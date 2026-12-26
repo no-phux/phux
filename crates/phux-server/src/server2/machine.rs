@@ -9,9 +9,10 @@ use bytes::Bytes;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
-    AGENTS, APPROVALS, APPROVE, ApproveAsked, AWAKE, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
-    KeepAwakeAsked, PATHS, PIECE, PUT, PathsAsked, RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT,
-    SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
+    AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKOUT, CheckoutAsked, FILE, FOLDER,
+    FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, PATHS, PIECE, PUT, PathsAsked,
+    RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked,
+    piece_bytes, read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
@@ -108,6 +109,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             host.with(|server, _| server.awake.asked = Some(mode));
             keep_awake::nudge();
             json(&())
+        }
         APPROVALS => json(&approvals::list(&host, asked(&call)?).await),
         APPROVE => {
             let ask: ApproveAsked = asked(&call)?;

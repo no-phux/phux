@@ -19,6 +19,7 @@ mod runner;
 mod again;
 mod asks;
 mod attach;
+mod audited;
 mod away;
 mod bar;
 mod box_there;
