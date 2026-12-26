@@ -338,6 +338,11 @@ impl Far {
     ) -> Tested<Result<ToClient, Failed>> {
         self.asked += 1;
         self.send(message(self.asked)).await?;
+        self.answers().await
+    }
+
+    /// The next answer, to whatever was asked.
+    async fn answers(&mut self) -> Tested<Result<ToClient, Failed>> {
         loop {
             match self.hear().await? {
                 ToClient::Failed(no) => return Ok(Err(no)),
@@ -347,9 +352,12 @@ impl Far {
         }
     }
 
+    pub(super) async fn answer(&mut self) -> Tested<String> {
+        Ok(in_a_word(self.answers().await?))
+    }
+
     pub(super) async fn says(&mut self, message: impl FnOnce(u32) -> FromClient) -> Tested<String> {
-        let answer = self.ask(message).await?;
-        Ok(answer.map_or_else(|no| why(&no), |_| "done".to_owned()))
+        Ok(in_a_word(self.ask(message).await?))
     }
 
     pub(super) async fn applies(&mut self, request: &Request) -> Tested<String> {
@@ -386,6 +394,10 @@ impl Far {
         }
         Ok((heard, None))
     }
+}
+
+fn in_a_word(answer: Result<ToClient, Failed>) -> String {
+    answer.map_or_else(|no| why(&no), |_| "done".to_owned())
 }
 
 pub(super) async fn local(test: impl Future<Output = Tested>) -> Tested {
