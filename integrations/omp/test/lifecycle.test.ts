@@ -107,6 +107,24 @@ describe("OMP host lifecycle", () => {
     expect(f.mutations()).toEqual([]);
   });
 
+  test("a name that a person gave stays when OMP comes, changes its session and goes", async () => {
+    const f = fixture(); const host = sdk(f.cli);
+    const named = (record: object) => { f.pane.sources = [{ kind: "agent_record", signal: "", confidence: 1, observed: JSON.stringify(record) }]; };
+    const record = () => JSON.parse(f.pane.sources[0].observed);
+    named({ name: "reviewer", kind: "claude", attention: "high" });
+    await host.event("session_start");
+    expect(record()).toEqual({ name: "reviewer", attention: "high", kind: "omp", session: "omp:one" });
+    host.setId("two"); await host.event("session_switch");
+    expect(record()).toEqual({ name: "reviewer", attention: "high", kind: "omp", session: "omp:two" });
+    // Named once more, which replaces the whole record. OMP goes on.
+    named({ name: "critic" });
+    await host.event("agent_start");
+    expect(f.calls.filter(call => call.verb === "prompt")).toHaveLength(1);
+    await host.event("session_shutdown");
+    expect(record()).toEqual({ name: "critic" });
+    expect(f.mutations().map(call => call.verb)).not.toContain("clear");
+  });
+
   test("adopt exact child; replacement fences emits and close and declaration clear", async () => {
     const f = fixture(); await f.cli.agentSet("@17", { name: "omp", kind: "omp", session: "omp:one" });
     f.pane.agent_session = { resource: "@99", provider: "omp", native_id: "one" }; f.calls.length = 0;

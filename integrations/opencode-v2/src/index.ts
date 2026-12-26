@@ -124,15 +124,15 @@ const plugin = Plugin.define({
     }
 
     if (reportLifecycle) {
+      // Nothing that a person or a model does waits for phux: its calls queue up behind.
       await ctx.session.hook("prompt", async ({ sessionID }) => {
-        // The prompt does not wait for phux.
         void lifecycle.show(sessionID, async () => (await ctx.session.get({ sessionID })).parentID === undefined);
       });
       await ctx.tool.hook("execute.before", async (event) => {
-        await lifecycle.toolStart(event.sessionID, event.tool, event.id);
+        void lifecycle.toolStart(event.sessionID, event.tool, event.id);
       });
       await ctx.tool.hook("execute.after", async (event) => {
-        await lifecycle.toolEnd(event.sessionID, event.tool, event.id);
+        void lifecycle.toolEnd(event.sessionID, event.tool, event.id);
       });
     }
 
@@ -144,7 +144,7 @@ const plugin = Plugin.define({
           selectedTargets.delete(deleted);
           await terminals.release(deleted);
         }
-        if (reportLifecycle) await applyServerEvent(lifecycle, event);
+        if (reportLifecycle) void applyServerEvent(lifecycle, event);
       }
     })();
     void events.catch((error: unknown) => {
@@ -185,15 +185,16 @@ async function server(input: V1Input, value?: unknown): Promise<V1Hooks> {
   });
   return {
     config,
+    // As above, nothing waits for phux.
     "chat.message": async ({ sessionID }) => {
       void lifecycle.show(sessionID, async () => {
         const { data } = await input.client.session.get({ path: { id: sessionID } });
         return data !== undefined && data.parentID === undefined;
       });
     },
-    event: ({ event }) => applyV1Event(lifecycle, event),
-    "tool.execute.before": (input) => lifecycle.toolStart(input.sessionID, input.tool, input.callID),
-    "tool.execute.after": (input) => lifecycle.toolEnd(input.sessionID, input.tool, input.callID),
+    event: async ({ event }) => { void applyV1Event(lifecycle, event); },
+    "tool.execute.before": async (input) => { void lifecycle.toolStart(input.sessionID, input.tool, input.callID); },
+    "tool.execute.after": async (input) => { void lifecycle.toolEnd(input.sessionID, input.tool, input.callID); },
     dispose: () => lifecycle.dispose(),
   };
 }

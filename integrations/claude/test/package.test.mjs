@@ -98,7 +98,7 @@ test("an idle notification settles the turn without an ask, and a permission one
 });
 
 test("against a server without resource kinds the arms keep the identity, ask, recap, and clear argv", async () => {
-  const fields = "sess-1 PreToolUse Bash permission_prompt 11 clear startup";
+  const fields = "sess-1 PreToolUse Bash permission_prompt 11 prompt_input_exit startup";
   const [start, working, toolStart, toolEnd, blocked, done, clear, silent] = await driven(
     { FAKE_FEATURES: '["report_agent_state"]', FAKE_FIELDS: fields },
     [

@@ -97,40 +97,73 @@ test("a second Claude in the pane has a session of its own", async () => {
   ]);
 });
 
-// What `agent show` has of a person who named the pane, with and without a kind.
-const named = (kind) => `{\\"name\\":\\"reviewer\\"${kind === undefined ? "" : `,\\"kind\\":\\"${kind}\\"`}}`;
+// A record as `agent show` has it.
+const record = (name, kind) => JSON.stringify(JSON.stringify({ name, ...(kind === undefined ? {} : { kind }), attention: "high" })).slice(1, -1);
 
-test("a name that a person gave stays until the agent leaves", async () => {
+/** Runs each hook of one agent against a pane that keeps its record. */
+async function inPane(provider, body) {
+  const temp = await mkdtemp(join(tmpdir(), "phux-named-"));
+  try {
+    const file = join(temp, "record");
+    const dataOf = (of) => join(temp, `of-${of}`);
+    const env = {
+      ...process.env, TMPDIR: temp, PHUX_AGENT_PHUX_BIN: await fakePhux(temp), PHUX_TERMINAL_ID: "42", PHUX_AGENT_REPORTING: "1",
+      PHUX_TEST_LOG: join(temp, "log"), FAKE_FEATURES: '["resource_kinds"]', FAKE_RECORD: file, FAKE_SESSION: "@7",
+      PHUX_AGENT_TRANSCRIPT: "0", FAKE_HANGS: join(temp, "hangs"),
+    };
+    const has = () => readFile(file, "utf8").catch(() => "");
+    const run = async (of, id, reason, ...command) => {
+      const script = fileURLToPath(new URL(`../../${of}/scripts/phux-hook.sh`, import.meta.url));
+      const said = { ...env, [DATA[of]]: dataOf(of), FAKE_FIELDS: `${id} Event - - 0 ${reason} -` };
+      spawnSync("sh", [...command, script], { env: said, stdio: "ignore" });
+      return has();
+    };
+    const hook = (arm, reason = "-") => run(provider, "one", reason, "-c", `exec sh "$0" ${arm}`);
+    const calls = async () => (await readFile(env.PHUX_TEST_LOG, "utf8").catch(() => "")).trim().split("\n");
+    await body({ env: { ...env, [DATA[provider]]: dataOf(provider) }, calls, data: dataOf(provider), hook, sets: (text) => writeFile(file, text), runs: (of) =>
+      run(of, "tool", "-", "-c", 'for arm in start working done clear; do sh "$0" "$arm"; done') });
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
+test("a name that a person gave stays until the person takes it away", async () => {
   for (const provider of Object.keys(DATA)) {
-    for (const record of [named(provider), named()]) {
-      const temp = await mkdtemp(join(tmpdir(), "phux-named-"));
-      try {
-        const file = join(temp, "record");
-        const env = {
-          ...process.env, TMPDIR: temp, PHUX_AGENT_PHUX_BIN: await fakePhux(temp), PHUX_TERMINAL_ID: "42", PHUX_AGENT_REPORTING: "1",
-          PHUX_TEST_LOG: join(temp, "log"), FAKE_FEATURES: '["resource_kinds"]', FAKE_RECORD: file, FAKE_SESSION: "@7",
-          [DATA[provider]]: join(temp, "of-it"), PHUX_AGENT_TRANSCRIPT: "0",
-        };
-        const script = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
-        const hook = (id, ...command) => spawnSync("sh", command, { env: { ...env, FAKE_FIELDS: `${id} Event - - 0 - -` }, stdio: "ignore" });
-        const one = async (arm) => { hook("one", script, arm); return readFile(file, "utf8").catch(() => ""); };
-        await writeFile(file, record);
-        for (const arm of ["start", "working", "done"]) assert.equal(await one(arm), record, `${provider} ${arm}`);
-        // It runs another one of its kind, which has a life of its own.
-        hook("tool", "-c", 'for arm in start working done clear; do sh "$0" "$arm"; done', script);
-        assert.equal(await readFile(file, "utf8"), record, `${provider} had a guest`);
-        assert.equal(await one("clear"), "", `${provider} has left`);
-        // Another kind took the name along, and what a killed one left does not count.
-        await writeFile(join(temp, "of-it", "pane-42-99999999-old"), "@3 guest\n");
-        await writeFile(file, named("other"));
-        await one("start");
-        assert.match(await one("done"), new RegExp(`name[^,]*${provider}`));
-        assert.equal(await one("clear"), "");
-        assert.deepEqual(await readdir(join(temp, "of-it")), []);
-      } finally {
-        await rm(temp, { recursive: true, force: true });
+    await inPane(provider, async ({ hook, sets, runs }) => {
+      const own = record("reviewer", provider);
+      for (const before of [own, record("reviewer"), record("reviewer", "other")]) {
+        await sets(before);
+        for (const arm of ["start", "working", "done"]) assert.equal(await hook(arm), own, `${provider} ${arm}`);
+        // One of its own kind and one of each other run inside.
+        for (const other of Object.keys(DATA)) assert.match(await runs(other), /reviewer.*high/, `${other} in ${provider}`);
+        assert.equal(await hook("done"), own, `${provider} after them`);
+        assert.equal(await hook("clear"), record("reviewer"), `${provider} has left`);
+        assert.equal(await hook("start"), own, `${provider} is back`);
       }
-    }
+      if (provider === "claude") assert.equal(await hook("clear", "clear"), own, "after /clear");
+    });
+  }
+});
+
+test("a name that nobody gave goes with the agent", async () => {
+  for (const provider of Object.keys(DATA)) {
+    await inPane(provider, async ({ data, hook, sets, runs }) => {
+      for (const before of ["", record("goose", "goose"), record("codex-2", "other")]) {
+        await sets(before);
+        assert.match(await hook("start"), new RegExp(`name[^,]*${provider}[^,]*,[^,]*kind[^,]*${provider}`));
+        for (const other of Object.keys(DATA)) await runs(other);
+        assert.match(await hook("done"), new RegExp(`name[^,]*${provider}`), `${provider} is named again`);
+        assert.equal(await hook("clear"), "", `${provider} has left`);
+      }
+      // A guest that outlived its host makes nobody a guest, and what a killed one left goes.
+      const guest = join(data, `pane-42-${process.ppid}-tool`);
+      await writeFile(guest, "tool @8 guest\n");
+      await writeFile(join(data, "pane-42-99999999-old"), "@3 \n");
+      assert.match(await hook("start"), new RegExp(`name[^,]*${provider}`));
+      assert.equal(await hook("clear"), "");
+      await rm(guest);
+      assert.deepEqual(await readdir(data), []);
+    });
   }
 });
 

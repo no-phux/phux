@@ -90,22 +90,60 @@ is_guest() {
     pid=${mark##*"pane-$PHUX_TERMINAL_ID-"}
     pid=${pid%%[!0-9]*}
     [ "$pid" != "$PPID" ] || continue
-    ! kill -0 "$pid" 2>/dev/null || return 0
+    if kill -0 "$pid" 2>/dev/null; then
+      # A guest that outlives its host makes nobody a guest.
+      case $(cat "$mark" 2>/dev/null) in *" guest") continue ;; esac
+      return 0
+    fi
     rm -f "$mark" 2>/dev/null || rmdir "$mark" 2>/dev/null
   done
   return 1
 }
 
-# Say that the pane has this agent. A person may have named it, or `phux agent
-# start` did: that name stays. A guest leaves the pane's name alone.
-name_pane() {
-  [ -z "$guest" ] || return 0
-  case $("$phux" agent show --json "$target" 2>/dev/null) in
-    '' | *'"agent_record"'*'\"kind\":\"codex\"'*) return 0 ;;
-    *'\"kind\":'*) ;;
-    *'"agent_record"'*) return 0 ;;
+# One text field of the pane's record, which `phux agent show` has as JSON in JSON.
+field() {
+  key="\\\"$1\\\":\\\""
+  case $record in *"$key"*) ;; *) return 0 ;; esac
+  value=${record#*"$key"}
+  printf %s "${value%%'\"'*}"
+}
+
+# What the pane's record says. Fails if phux does not answer.
+read_record() {
+  name='' kind='' attention=''
+  record=$("$phux" agent show --json "$target" 2>/dev/null) || return 1
+  case $record in *'"agent_record"'*) ;; *) return 0 ;; esac
+  record=${record#*'"agent_record"'}
+  record=${record%%'}"'*}
+  name=$(field name) kind=$(field kind) attention=$(field attention)
+}
+
+# A name that no integration gives is a person's. It stays when an agent
+# comes, goes or runs another one, until the person takes it away.
+is_persons() {
+  case ${name##*-} in '' | *[!0-9]*) plain=$name ;; *) plain=${name%-*} ;; esac
+  case $plain in
+    '' | amp | claude | codex | cursor-agent | gemini | goose | grok | omp | opencode | pi | shell-agent) return 1 ;;
   esac
-  run_phux agent set "$target" --name codex --kind codex
+}
+
+# Say of the pane's record that this agent (or with no kind: none) is there.
+write_record() {
+  set -- agent set "$target" --name "$name" ${1:+--kind "$1"} ${attention:+--attention "$attention"}
+  run_phux "$@"
+}
+
+# Say that the pane has this agent. A guest leaves that to its host.
+name_pane() {
+  [ -z "$guest" ] && read_record && [ "$kind" != codex ] || return 0
+  is_persons || { name=codex; attention=; }
+  write_record codex
+}
+
+# It has left the pane.
+leave_pane() {
+  [ -z "$guest" ] && read_record || return 0
+  if is_persons; then write_record ""; else run_phux agent clear "$target"; fi
 }
 
 # Say which conversation it has now.
@@ -171,7 +209,7 @@ case "$1" in
     fi
     [ "$streams" = no ] || run_phux agent session close "$stream"
     [ -z "$kept" ] || rm -f "$kept"
-    [ -n "$guest" ] || run_phux agent clear "$target"
+    leave_pane
     ;;
   *) exit 2 ;;
 esac

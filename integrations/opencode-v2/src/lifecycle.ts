@@ -10,6 +10,7 @@ import {
 } from "../../runtime/src/adapter.js";
 import {
   ownsAgentDeclaration,
+  personsPart,
   type AgentEmitResult,
   type AgentEventType,
   type AgentRecord,
@@ -180,7 +181,10 @@ export class OpenCodeLifecycle {
         }
       }
     });
-    await this.tail;
+    // A server that hangs does not keep OpenCode from leaving.
+    let timer: ReturnType<typeof setTimeout>;
+    await Promise.race([this.tail, new Promise<void>((resolve) => { timer = setTimeout(resolve, this.timeoutMs); })]);
+    clearTimeout(timer!);
   }
 
   settled(): Promise<void> {
@@ -217,7 +221,10 @@ export class OpenCodeLifecycle {
     const binding = { target, owner: `opencode:${sessionId}` };
     // Record before writing: a lost confirmation must still be cleaned up.
     this.owned.set(sessionId, binding);
-    await this.cli.agentSet(target, lifecycleRecord(binding.owner), this.execution());
+    const { agents } = await this.cli.agentShow({ target, ...this.execution() });
+    const now = agents[0]?.sources ?? [];
+    const named = isTitle(now) ? null : personsPart(now);
+    await this.cli.agentSet(target, { ...lifecycleRecord(binding.owner), ...named }, this.execution());
   }
 
   private async clearSession(sessionId: string): Promise<void> {
@@ -235,8 +242,10 @@ export class OpenCodeLifecycle {
     const pane = projection.agents.find((candidate) => candidate.sources.some((source) =>
       source.kind === "agent_record" && ownsAgentDeclaration(source.observed, "opencode", binding.owner)));
     if (pane === undefined) return;
-    // Clear the canonical pane selector `agent show` resolved.
-    await this.cli.agentClear(pane.terminal, this.execution());
+    // The canonical pane selector that `agent show` resolved.
+    const named = personsPart(pane.sources);
+    if (named === null) await this.cli.agentClear(pane.terminal, this.execution());
+    else await this.cli.agentSet(pane.terminal, named, this.execution());
   }
 
   private execution(): Required<Pick<ExecutionOptions, "signal" | "timeoutMs">> {
@@ -294,6 +303,17 @@ export class OpenCodeLifecycle {
  * Identity only. A declared `state` would outrank the server's
  * `rules/opencode.toml` derivation for the record's lifetime (L3 §3.7).
  */
+/**
+ * A 1.x server makes a record out of what OpenCode itself tells the terminal,
+ * with the title of its session as the name.
+ */
+function isTitle(sources: readonly { readonly kind: string; readonly observed: string }[]): boolean {
+  const source = sources.find(({ kind }) => kind === "agent_record");
+  if (source === undefined) return false;
+  const { name, kind, session } = JSON.parse(source.observed) as Partial<AgentRecord>;
+  return kind === "opencode" && session === undefined && /\s/.test(name ?? "");
+}
+
 function lifecycleRecord(owner: string): AgentRecord {
   return { name: "opencode", kind: "opencode", session: owner };
 }
