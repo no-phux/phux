@@ -79,9 +79,17 @@ test "any key comes back from its text" (seed: u64, mut t: std.Tape) {
 test "a hello is what a 2.0 server expects" {
     provide { std.sys.Host } {
         let out = std.bytes.Bytes.new()
-        hello(mut out, "ui", false)
+        hello(mut out, "ui", false, false)
         // The vector's name is another.
         assert_like("HELLO", out, bphux.HELLO, [1])
+    }
+}
+
+test "only a client that can open pages says so" {
+    for opens in [true, false] {
+        let out = std.bytes.Bytes.new()
+        hello(mut out, "ui", false, opens)
+        assert bphux.field(out.view_of()[5..], 18) == (if opens { .Some(b"\x00\x09open_link") } else { .None })
     }
 }
 

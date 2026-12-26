@@ -43,6 +43,8 @@ pub struct Link {
     priv locked: bool = false,
     /// Nothing this client does reaches a program, so it only watches.
     pub watches: bool = false,
+    /// Pages can be opened for the person here.
+    pub opens: bool = false,
     /// Nobody else types into what it draws, until it lets go.
     pub takes: bool = false,
     priv typed: u64 = 0,
