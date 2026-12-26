@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use phux_client::attach::AttachError;
 
-use super::computer_of;
+use super::any_open;
 use crate::commands::json_err::{Refusal, codes};
 
 /// The computer that was lost before anything came from it, and why. The verb
@@ -31,7 +31,7 @@ pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
     let other =
         |lost: &mut Option<(String, String)>| !matches!(lost, Some((name, _)) if name == computer);
     let mut lost = LOST.0.lock().unwrap_or_else(PoisonError::into_inner);
-    if computer_of(|_| true).is_some() {
+    if any_open() {
         lost = LOST
             .1
             .wait_timeout_while(lost, WHY_TAKES, other)
