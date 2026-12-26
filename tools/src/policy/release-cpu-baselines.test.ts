@@ -6,9 +6,7 @@ import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
 
 const REQUIRED: Record<string, string[]> = {
-  ".github/workflows/build-cli.yml": [
-    'bash packaging/build-release-binaries.sh "${{ matrix.target }}"',
-  ],
+  ".github/workflows/build-cli.yml": ['bash packaging/build-release-binaries.sh "$TARGET"'],
   // The mobile xcframework: an explicit Rust floor per Apple target, the
   // Blood engine for each, and no inherited RUSTFLAGS reaching a slice.
   "packaging/build-mobile-ffi-xcframework.sh": [
