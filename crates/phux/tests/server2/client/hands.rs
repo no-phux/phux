@@ -14,7 +14,21 @@ use phux_protocol::v2::terminal::{
     SIGNAL_ARGS, Signal, SignalArgs, act_of, colors_bytes, event_bytes,
 };
 
-use super::{Client, cells, same};
+use super::{Client, same};
+
+pub fn rand_bytes() -> [u8; 16] {
+    *uuid::Uuid::new_v4().as_bytes()
+}
+
+pub(super) fn cells((width, height): (u32, u32)) -> wire::Size {
+    wire::Size {
+        width,
+        height,
+        unit: wire::SizeUnit::Cells.into(),
+        cell: None,
+        scale: None,
+    }
+}
 
 impl Client {
     /// Hear until a view shows this.
@@ -36,7 +50,8 @@ impl Client {
     /// A key, a paste or the pointer, for the terminal to write as its
     /// program wants it.
     pub fn event_in(&mut self, stream: StreamId, event: &InputEvent) {
-        self.put_in(stream, act_of(event), 1, event_bytes(event));
+        let form = self.views[&stream].events;
+        self.put_in(stream, act_of(event), form, event_bytes(event));
     }
 
     /// What it draws text in, and what is behind that: a gray each.

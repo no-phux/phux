@@ -34,17 +34,33 @@ const LONGEST_RETRY: Duration = Duration::from_secs(5);
 const DRAIN_WITHIN: Duration = Duration::from_secs(2);
 
 pub(crate) fn run(args: CreatorArgs, socket: Option<PathBuf>) -> ExitCode {
-    let CreatorAction::Run { program } = args.action;
-    let Some((program, args)) = program.split_first() else {
-        error!("creator run: PROGRAM is required");
-        return ExitCode::from(2);
-    };
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let runtime = match crate::commands::cli_runtime() {
         Ok(runtime) => runtime,
         Err(code) => return code,
     };
+    let program = match args.action {
+        CreatorAction::Run { program } => program,
+        CreatorAction::Page => return page(&runtime, &socket),
+    };
+    let Some((program, args)) = program.split_first() else {
+        error!("creator run: PROGRAM is required");
+        return ExitCode::from(2);
+    };
     runtime.block_on(supervise(&socket, program, args))
+}
+
+fn page(runtime: &tokio::runtime::Runtime, socket: &Path) -> ExitCode {
+    // It goes on when the pane that a page was opened from is closed. One that
+    // a person started leads its group already, and ends with its terminal.
+    let _ = rustix::process::setsid();
+    match runtime.block_on(phux_page::run(socket)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            error!("creator page: {why}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCode {

@@ -15,7 +15,7 @@ use phux_protocol::v2::{AskForm, Private, Reply, Verdict};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agents, codes, not_yet, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agents, codes, document, without};
 use crate::commands::agent::AgentAction;
 use crate::commands::{AgentArgs, AskArgs, NoteLevelArg, NotifyArgs};
 use crate::output::quoted;
@@ -75,7 +75,7 @@ pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
     })))
 }
 
-/// `phux agent`: what an agent is, and what it asks. Others are not here yet.
+/// `phux agent`: what an agent is, what it asks, and what it does in a page.
 pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
     match args.action {
         AgentAction::List { flags } => {
@@ -107,7 +107,7 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
             )
             .await
         }
-        _ => Err(not_yet("this command")),
+        action => document::agent(two, action).await,
     }
 }
 

@@ -22,6 +22,10 @@ end.
 Keep the proof. Without it a creator starts anew and does not get its blocks
 back, and while it is away another program of yours can take its name.
 
+Web pages come from such a program too, `phux creator page`. You don't start it:
+the first `phux spawn --app NAME --browser URL` does. It ends by itself a minute
+after its last page was closed, and the browser of a page ends with that page.
+
 You send and read **one JSON object a line**, in UTF-8. `type` names the
 message. Every example below is played against phux's own test host, so it is
 exact.

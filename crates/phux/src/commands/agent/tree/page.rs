@@ -236,7 +236,7 @@ pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode
 }
 
 /// The key `name` names, or a usage error listing the keys.
-fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode> {
+pub(crate) fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode> {
     DocumentKey::parse(name).ok_or_else(|| {
         let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
         json_err::Refusal::new(

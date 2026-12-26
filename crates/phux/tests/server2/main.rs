@@ -43,6 +43,7 @@ mod line;
 mod looks;
 mod moving;
 mod open;
+mod page;
 mod person;
 mod pictures;
 mod place;

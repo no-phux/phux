@@ -18,12 +18,16 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{DeliveryKind, EndWhy, ToClient};
-use phux_protocol::v2::terminal::{Detail, Occupant};
+use phux_protocol::v2::terminal::{Detail, EVENT, Occupant};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 mod hands;
+
+pub use hands::rand_bytes;
+
+use hands::cells;
 
 use crate::server::{SOON, until};
 
@@ -43,6 +47,8 @@ pub struct Screen {
     pub cuts: u32,
     /// Its output shows only its newest.
     is_newest: bool,
+    /// The number of the form in which it takes keys and the pointer.
+    events: u16,
     ready: bool,
     last: u64,
     pub end: Option<EndWhy>,
@@ -248,8 +254,10 @@ impl Client {
             ToClient::EventSent(event) => self.event(event),
             ToClient::ViewOpened(view) => {
                 let is_newest = view.delivery == DeliveryKind::Snapshot;
+                let events = view.input.iter().position(|form| form == EVENT);
                 let screen = Screen {
                     is_newest,
+                    events: events.map_or(0, |at| u16::try_from(at).unwrap()),
                     ..Screen::default()
                 };
                 self.views.insert(view.stream, screen);
@@ -262,6 +270,7 @@ impl Client {
                     format: cut.format.as_str().to_owned(),
                     cuts: cut.cut,
                     is_newest: view.is_newest,
+                    events: view.events,
                     last: cut.after,
                     ..Screen::default()
                 };
@@ -505,20 +514,6 @@ impl Client {
         };
         assert_eq!(answer.format, "terminal.vt/1");
         answer.stream
-    }
-}
-
-pub fn rand_bytes() -> [u8; 16] {
-    *uuid::Uuid::new_v4().as_bytes()
-}
-
-fn cells((width, height): (u32, u32)) -> wire::Size {
-    wire::Size {
-        width,
-        height,
-        unit: wire::SizeUnit::Cells.into(),
-        cell: None,
-        scale: None,
     }
 }
 

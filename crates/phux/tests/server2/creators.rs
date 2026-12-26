@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::client::Client;
 use crate::life::session;
+use crate::page::{look, pixels};
 use crate::server::{SOON, Server, until};
 
 pub fn declaration(name: &str) -> Value {
@@ -277,6 +278,43 @@ fn a_block_is_there_again_when_its_program_is() {
 fn is_down(client: &Client, key: BlockKey) -> Option<bool> {
     let live = client.mirror.view()?.live_of(key)?;
     Some(live.down.is_some())
+}
+
+/// Whoever looks may have resized it while the program was away.
+#[test]
+fn a_program_that_is_back_hears_the_size_of_its_block() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let _work = session(&mut client, "work");
+    let mut words = declaration("acme.rooms");
+    let flavor = &mut words["flavors"][0];
+    flavor["size"] = json!("pixels");
+    flavor["outputs"][0] = json!({
+        "name": "log", "delivery": "snapshot", "formats": ["image/png"],
+        "watch": {"verbs": ["observe"]},
+    });
+    let register = |proof: &Value| {
+        json!({"type": "creator_register", "declaration": words, "proof": proof}).to_string()
+    };
+    let mut door = Door::open(&server.socket());
+    door.send_line(&register(&Value::Null));
+    let ready = door.until_type("creator_ready");
+    door.send_line(&announce(&ready, "r-81", "Release plan", "work"));
+    door.until_type("block_announced");
+    door.send_line(&list_done(&ready));
+    client.until("the room", |client| named(client, "Release plan").is_some());
+    let block = named(&client, "Release plan").unwrap().key;
+    look(&mut client, block, "image/png", pixels(640, 480, 100));
+    let told = door.until_type("block_resize");
+    drop(door);
+
+    let mut back = Door::open(&server.socket());
+    back.send_line(&register(&ready["proof"]));
+    let again = back.until_type("creator_ready");
+    back.send_line(&announce(&again, "r-81", "Release plan", "work"));
+    back.until_type("block_announced");
+    back.send_line(&list_done(&again));
+    assert_eq!(back.until_type("block_resize")["size"], told["size"]);
 }
 
 #[test]

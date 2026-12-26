@@ -17,6 +17,7 @@ mod asks;
 mod attach;
 mod change;
 mod doctor;
+mod document;
 mod download;
 mod git;
 mod look;

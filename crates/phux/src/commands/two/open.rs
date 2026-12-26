@@ -85,6 +85,17 @@ impl Two {
         })
     }
 
+    /// [`Self::make`] for a browser page.
+    async fn make_page(
+        &mut self,
+        operation: Option<wire::OperationId>,
+        request: &Request,
+    ) -> Result<wire::Applied, Refusal> {
+        let phux = std::env::current_exe().map_err(LinkError::from)?;
+        let link = &mut self.link;
+        Ok(phux_page::make(link, phux.as_os_str(), &self.socket, operation, request).await?)
+    }
+
     /// What a request did, if it was carried out before.
     pub(super) async fn done_before(
         &mut self,
@@ -175,20 +186,27 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
 pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
     without(&[
         ("--satellite", args.satellite.is_some()),
-        ("--app", args.app.is_some()),
+        ("--app", args.app.is_some() && args.browser.is_none()),
         ("--display", args.display),
         ("--parent", args.parent.is_some()),
     ])?;
     let operation = named(args.idempotency_key.as_deref())?;
     let at = spot(&mut two, &args).await;
-    let mut block = opening(args.command, args.cwd.map(PathBuf::from), Vec::new())?;
+    let mut block = match (&args.app, &args.browser) {
+        (Some(browser), Some(url)) => page_at(browser, url, args.command)?,
+        _ => opening(args.command, args.cwd.map(PathBuf::from), Vec::new())?,
+    };
     if args.retain.is_some() {
         block.block.on_end = OnEnd::Keep;
     }
     let applied = match at {
         Ok(at) => {
-            two.make(operation, &Request::open(&block, at, None))
-                .await?
+            let request = Request::open(&block, at, None);
+            if args.browser.is_some() {
+                two.make_page(operation, &request).await?
+            } else {
+                two.make(operation, &request).await?
+            }
         }
         // The place may be gone when this was carried out before.
         Err(why) => match two.done_before(operation).await? {
@@ -196,7 +214,11 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
             _ => return Err(why),
         },
     };
-    let made = two.made(&applied).await?;
+    say_made(two, &applied).await
+}
+
+async fn say_made(mut two: Two, applied: &wire::Applied) -> Done {
+    let made = two.made(applied).await?;
     if two.json {
         return Ok(crate::output::json(&made));
     }
@@ -209,6 +231,31 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         None => created!(at, "made {at}, which has ended"),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// A browser page at `url`, in the browser called `browser`.
+fn page_at(browser: &str, url: &str, args: Vec<String>) -> Result<Opening, LinkError> {
+    phux_page::opening(&phux_page::Options {
+        url: url.to_owned(),
+        browser: browser.to_owned(),
+        args,
+    })
+}
+
+/// `phux agent app run NAME --browser URL`: the page is beside the block this
+/// was typed in, or beside `pane`, and stays when this ends.
+pub(super) async fn page(
+    mut two: Two,
+    pane: Option<&str>,
+    (browser, url): (&str, &str),
+    args: Vec<String>,
+) -> Done {
+    let block = page_at(browser, url, args)?;
+    let at = beside(&mut two, pane.unwrap_or("."), SpawnSplit::Vertical, 0.5).await?;
+    let applied = two
+        .make_page(None, &Request::open(&block, at, None))
+        .await?;
+    say_made(two, &applied).await
 }
 
 /// Where the arguments want it.

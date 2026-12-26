@@ -379,7 +379,7 @@ impl Here {
     }
 }
 
-fn middle(all: &mut [Duration]) -> Duration {
+pub fn middle(all: &mut [Duration]) -> Duration {
     all.sort();
     all[all.len() / 2]
 }
@@ -387,19 +387,19 @@ fn middle(all: &mut [Duration]) -> Duration {
 /// What lies between a client and the server. It takes everything at once, as
 /// ssh and a kernel do, and hands on so much a second.
 #[derive(Clone, Copy)]
-struct Line {
-    one_way: Duration,
-    per_second: f64,
+pub struct Line {
+    pub one_way: Duration,
+    pub per_second: f64,
 }
 
-const HERE: Line = Line {
+pub const HERE: Line = Line {
     one_way: Duration::ZERO,
     per_second: f64::INFINITY,
 };
 
 impl Line {
     /// The socket at its near end, for one client.
-    fn to(self, server: &Path, home: &Path) -> PathBuf {
+    pub fn to(self, server: &Path, home: &Path) -> PathBuf {
         let near = home.join(format!("{}-{}", self.one_way.as_millis(), self.per_second));
         let listens = UnixListener::bind(&near).unwrap();
         let server = server.to_owned();
