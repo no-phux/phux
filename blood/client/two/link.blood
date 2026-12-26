@@ -113,6 +113,9 @@ pub fn Link.renew(mut l: Link) {
     let _ = l.mirror.missed()
 }
 
+/// Whether it goes on in the session that was shown, also when a server fell before it said anything.
+pub fn Link.comes_back(l: Link) -> bool { l.mirror.view is .Some(_) || l.start is .Joins }
+
 pub fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
 
 /// `seed` with the number of the request, so that no two are the same.
