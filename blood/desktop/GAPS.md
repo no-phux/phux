@@ -2,10 +2,6 @@
 
 ## The phux server
 
-Wanted from it, each with code of ours that goes when it comes:
-
-- **That a file was written.** Changes are read again when the agent stops, the folder is another, or the person asks.
-
 Not on a 2.0 server: a program for a new pane, search in all panes, which agents are installed, what runs in a pane and its branch (so closing
 always asks, and undo has the newest close only), changes, files, pages and documents, and what is in the tabs of other
 sessions. A session that is not back yet is made anew by its name.

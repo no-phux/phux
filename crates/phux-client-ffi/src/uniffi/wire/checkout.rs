@@ -224,6 +224,11 @@ impl From<CheckoutOutcome> for WireCheckoutResult {
                     error: refusal.code.into(),
                     message: refusal.message,
                 },
+                // Never asked for here.
+                CheckoutAnswer::Stamp { .. } => Self::Failed {
+                    error: CheckoutRefusalCode::Unknown.into(),
+                    message: String::new(),
+                },
                 CheckoutAnswer::Refused(refusal) => Self::Failed {
                     error: refusal.code.into(),
                     message: refusal.message,

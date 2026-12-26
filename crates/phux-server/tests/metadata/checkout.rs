@@ -112,6 +112,23 @@ async fn assert_outside_paths_refused(stream: &mut UnixStream, pane: &ResourceId
     }
 }
 
+async fn assert_a_write_is_told(stream: &mut UnixStream, pane: &ResourceId, repo: &Path) {
+    let wait = |seen: &str| CheckoutRequest::Wait {
+        seen: seen.to_owned(),
+        path: None,
+    };
+    let CheckoutAnswer::Stamp { stamp } = checkout(stream, 12, pane, wait("")).await else {
+        panic!("the first is answered at once");
+    };
+    let (told, ()) = tokio::join!(checkout(stream, 13, pane, wait(&stamp)), async {
+        std::fs::write(repo.join("new.txt"), "another\n").unwrap();
+    });
+    assert!(
+        matches!(&told, CheckoutAnswer::Stamp { stamp: next } if *next != stamp),
+        "{told:?}"
+    );
+}
+
 #[test]
 fn checkout_methods_read_and_stage_the_terminals_checkout() {
     run_local(async {
@@ -180,6 +197,7 @@ fn checkout_methods_read_and_stage_the_terminals_checkout() {
         );
 
         assert_outside_paths_refused(&mut stream, &pane).await;
+        assert_a_write_is_told(&mut stream, &pane, &repo).await;
 
         let missing = command(
             &mut stream,

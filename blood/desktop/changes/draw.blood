@@ -132,7 +132,8 @@ priv fn head(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let _ = at
     v.row("head", row_box(HEAD, mut v)) { mut v =>
         if s.query.is_empty() { desk.base.one_line("branch", summary(s), .Fill, face(f, f.look.text), mut v) } else { sought(s, f, mut v) }
-        if s.all is .Some(_) || !s.why.is_empty() { button(f, "read", if s.is_reading() { "Reading…" } else { "Read again" }, "Read the changes again", .Read, mut v) }
+        // An older server does not tell what is written.
+        if s.waits is .None && (s.all is .Some(_) || !s.why.is_empty()) { button(f, "read", "Read again", "Read the changes again", .Read, mut v) }
         button(f, "close", "Close", "Close the changes", .Close, mut v)
     }
 }

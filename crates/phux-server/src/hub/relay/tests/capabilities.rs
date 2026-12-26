@@ -1,10 +1,12 @@
 //! What a hub forwards only to a satellite that advertises it, and incarnation fences.
 
+use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
+use phux_protocol::checkout::CheckoutRequest;
+
 use super::*;
 
 #[test]
 fn ordinary_hub_admission_requires_each_commands_own_extended_bit() {
-    use phux_protocol::checkout::CheckoutRequest;
     let commands = [
         (
             Command::GetFile {
@@ -49,10 +51,10 @@ fn ordinary_hub_admission_requires_each_commands_own_extended_bit() {
 }
 
 #[test]
-fn hub_forwards_checkout_show_only_to_a_satellite_with_checkout_v2() {
+fn hub_forwards_checkout_show_and_wait_only_to_a_satellite_that_has_them() {
     let show = Command::Checkout {
         terminal_id: ResourceId::local(1),
-        request: phux_protocol::checkout::CheckoutRequest::Show {
+        request: CheckoutRequest::Show {
             sha: "abcd".to_owned(),
         },
         contract: phux_protocol::checkout::CHECKOUT_CONTRACT,
@@ -71,6 +73,20 @@ fn hub_forwards_checkout_show_only_to_a_satellite_with_checkout_v2() {
         ServerFeatureExt::CheckoutV2,
     ]));
     assert!(session.command_rejection(&show).is_none());
+
+    let wait = Command::Checkout {
+        terminal_id: ResourceId::local(1),
+        request: CheckoutRequest::Wait {
+            seen: String::new(),
+            path: None,
+        },
+        contract: phux_protocol::checkout::CHECKOUT_CONTRACT,
+    };
+    assert!(session.command_rejection(&wait).is_some());
+    session.set_satellite_features_ext2(ServerFeatureExt2Set::with(&[
+        ServerFeatureExt2::CheckoutWait,
+    ]));
+    assert!(session.command_rejection(&wait).is_none());
 }
 
 /// ADR-0124: `retain_secs` crosses only with `RETAIN_ON_EXIT`; the hub

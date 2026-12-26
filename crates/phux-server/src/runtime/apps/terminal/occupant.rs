@@ -181,8 +181,7 @@ mod tests {
                 let scope = Scope::Resource(pane);
                 let record = state.with(|s| s.metadata().get(&scope, RESOURCE_PANE_OCCUPANT_KEY));
                 let record: serde_json::Value =
-                    serde_json::from_slice(&record.unwrap_or_default())
-                        .unwrap_or_default();
+                    serde_json::from_slice(&record.unwrap_or_default()).unwrap_or_default();
                 record["branch"].as_str().unwrap_or_default().to_owned()
             })
         };

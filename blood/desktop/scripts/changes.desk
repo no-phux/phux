@@ -46,7 +46,7 @@ wait in-the-2-pane
 wait TWO words
 sh cd "$HOME/repo" && git checkout -q long; echo restored
 wait restored
-click Read again
+# Told by the server.
 wait trunk: 2 files
 click fresh, staged, 1 added
 wait made

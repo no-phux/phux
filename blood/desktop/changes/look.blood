@@ -32,8 +32,7 @@ priv fn seek(mut s: State, f: desk.base.Facts, move text: str, mut out: desk.bas
     if s.file() != kept { read_diff(mut s, mut out) }
 }
 
-/// Once after every change: follows the pane with the keyboard, and reads again when its agent has stopped or its
-/// folder is another.
+/// Once after every change: follows the pane with the keyboard.
 pub fn look(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if !s.open { return }
     if s.fit(f) { s.page.top = std.num.min(s.page.top, last_top(s, f)) }
@@ -41,22 +40,12 @@ pub fn look(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if s.doc is .Some(_) { look_at_file(mut s, f, mut out); return }
     let .Some(p) = f.focus else { return }
     s.away = false
-    let mark = mark_of(f, p)
-    let cwd = if f.tile(p) is .Some(t) { t.cwd.clone() } else { "" }
-    if s.on != .Some(p.clone()) {
-        s.on = .Some(p.clone())
-        s.mark = mark
-        s.cwd = move cwd
-        s.reads = .None
-        s.diffs = .None
-        read(mut s, mut out)
-        return
-    }
-    let stopped = mark != s.mark && s.mark is .Working
-    let moved = cwd != s.cwd
-    s.mark = mark
-    s.cwd = move cwd
-    if stopped || moved { read(mut s, mut out) }
+    if s.on == .Some(p.clone()) { return }
+    s.on = .Some(p.clone())
+    s.reads = .None
+    s.diffs = .None
+    s.waits = .None
+    read(mut s, mut out)
 }
 
 /// Whether what is read is out of reach. No answer comes then, so none is waited for.
@@ -68,18 +57,17 @@ priv fn State.lost(mut s: State, f: desk.base.Facts) -> bool {
     s.reads = .None
     s.diffs = .None
     s.texts = .None
+    s.waits = .None
     true
 }
 
-/// A file stays while the keyboard goes from pane to pane. It is read again when the agent of its own pane has stopped.
+/// A file stays while the keyboard goes from pane to pane. It is read again when its computer is back.
 priv fn look_at_file(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let .Some(d) = s.doc.clone() else { return }
     let on = f.today(d.on)
-    let mark = mark_of(f, on)
-    let back = std.mem.replace(mut s.away, false)
-    if mark == d.mark && !back { return }
-    s.doc = .Some(Doc { on: move on, path: d.path.clone(), line: d.line, mark, after: d.after })
-    if back || d.mark is .Working { read_file(mut s, mut out) }
+    if !std.mem.replace(mut s.away, false) { return }
+    s.doc = .Some(Doc { on: move on, path: d.path.clone(), line: d.line, after: d.after })
+    read_file(mut s, mut out)
 }
 
 /// What is there stays in view until the answer comes.
@@ -90,6 +78,34 @@ priv fn read(mut s: State, mut out: desk.base.Out) {
     s.turn += 1
     s.reads = .Some(s.turn)
     out.asks.push(.Checkout { on, of: .Status, turn: s.turn })
+    wait_on(mut s, mut out)
+}
+
+/// Asks to be told when what is read is written, unless that is out already.
+priv fn wait_on(mut s: State, mut out: desk.base.Out) {
+    if s.waits is .Some(_) { return }
+    s.seen = ""
+    wait(mut s, mut out)
+}
+
+priv fn wait(mut s: State, mut out: desk.base.Out) {
+    let (on, path) = if s.doc is .Some(d) { (d.on.clone(), d.path.clone()) } else if s.on is .Some(on) { (on.clone(), "") } else { return }
+    s.turn += 1
+    s.waits = .Some(s.turn)
+    out.asks.push(.Checkout { on, of: .Wait { seen: s.seen.clone(), path }, turn: s.turn })
+}
+
+/// Something was written, or nothing for a while. A server that cannot say is not asked again until the person reads.
+priv fn waited(mut s: State, answer: bphux.state.CheckoutAnswer, mut out: desk.base.Out) {
+    s.waits = .None
+    let .Stamp(now) = answer else { return }
+    if !s.open { return }
+    // The first only says from where to look: what is there was asked for at the same time.
+    let written = !s.seen.is_empty() && s.seen != now
+    s.seen = now.clone()
+    wait(mut s, mut out)
+    if !written { return }
+    if s.doc is .Some(_) { read_file(mut s, mut out) } else { read(mut s, mut out) }
 }
 
 /// One at a time, so that running through the files does not queue a diff for each.
@@ -110,7 +126,14 @@ priv fn State.show_nothing(mut s: State) {
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     let .Checkout { turn, answer } = move news else { return }
-    if s.texts == .Some(turn) { s.texts = .None; opened(mut s, f, move answer); s.page.stamp = turn; return }
+    if s.waits == .Some(turn) { waited(mut s, answer, mut out); return }
+    if s.texts == .Some(turn) {
+        s.texts = .None
+        opened(mut s, f, move answer)
+        s.page.stamp = turn
+        if s.again { read_file(mut s, mut out) }
+        return
+    }
     // The changes are read anew when the file is put away.
     if s.doc is .Some(_) { return }
     if s.reads == .Some(turn) {
@@ -136,7 +159,7 @@ priv fn listed(mut s: State, f: desk.base.Facts, move answer: bphux.state.Checko
             s.narrow(f, kept)
         },
         .Refused { why } => { s.why = why; s.all = .None; s.hits = []; s.picked = 0; s.files_top = 0 },
-        .Diff(_) | .File(_) => {},
+        .Diff(_) | .File(_) | .Stamp(_) => {},
     }
 }
 
@@ -154,6 +177,6 @@ priv fn showed(mut s: State, f: desk.base.Facts, of: Option<File>, move answer: 
             s.page.top = std.num.min(top, last_top(s, f))
         },
         .Refused { why } => { s.page.note = why },
-        .Status(_) | .File(_) => {},
+        .Status(_) | .File(_) | .Stamp(_) => {},
     }
 }

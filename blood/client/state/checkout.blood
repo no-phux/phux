@@ -13,6 +13,9 @@ pub enum CheckoutAsk {
     Diff { path: str, area: CheckoutArea },
     /// The start of any file on the pane's computer, by its whole path.
     File { path: str },
+    /// Whether something was written: in the checkout, or in the one file `path` when it is not empty. Answered at once
+    /// when that is not as `seen` says, else when it changes, and after some time in any case.
+    Wait { seen: str, path: str },
 }
 
 pub struct ChangedFile {
@@ -50,6 +53,8 @@ pub enum CheckoutAnswer {
     Status(Checkout),
     Diff(FileDiff),
     File(FileText),
+    /// How it is now: the next `seen`.
+    Stamp(str),
     /// In words for the person.
     Refused { why: str },
 }
@@ -80,6 +85,7 @@ pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     match ask {
         .Status => bphux.checkout(mut c.out, n, pane, "{\"op\":\"status\"}"),
         .Diff { path, area } => bphux.checkout(mut c.out, n, pane, "{\"op\":\"diff\",\"path\":${std.json.encode(path)},\"area\":\"${area_word(area)}\"}"),
+        .Wait { seen, path } => bphux.checkout(mut c.out, n, pane, "{\"op\":\"wait\",\"seen\":${std.json.encode(seen)}${if path.is_empty() { "" } else { ",\"path\":${std.json.encode(path)}" }}}"),
         .File { path } => bphux.get_file(mut c.out, n, pane.host, path, if is_picture(path) { PICTURE_BYTES } else { FILE_BYTES }),
     }
     n
@@ -87,7 +93,7 @@ pub fn Core.check_out(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
 
 /// Why the server would not know the question, or empty.
 priv fn Core.cannot(c: Core, ask: CheckoutAsk) -> str {
-    let (what, can) = if ask is .File { .. } { ("Showing files", c.can.files) } else { ("Showing changes", c.can.checkout) }
+    let (what, can) = match ask { .File { .. } => ("Showing files", c.can.files), .Wait { .. } => ("Watching files", c.can.wait), _ => ("Showing changes", c.can.checkout) }
     if c.two is .Some(_) || !can { c.needs_newer(what) } else { "" }
 }
 
@@ -148,6 +154,7 @@ priv fn read_checkout(v: std.json.Value) -> CheckoutAnswer {
     match word(v, "kind") {
         "status" => .Status(read_status(v)),
         "diff" => .Diff(FileDiff { text: word(v, "text"), cut: yes(v, "truncated"), binary: yes(v, "binary") }),
+        "stamp" => .Stamp(word(v, "stamp")),
         "refused" => .Refused { why: checkout_words(word(v, "code"), one_line(word(v, "message"))) },
         _ => .Refused { why: "The server answered something that this version does not know." },
     }

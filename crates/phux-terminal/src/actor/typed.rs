@@ -235,10 +235,10 @@ mod tests {
 
     /// dash marks its prompt and not that a command starts.
     #[test]
-    fn a_line_that_was_entered_is_no_longer_at_the_prompt() {
-        let mut terminal = GhosttyTerminal::new(30, 6).unwrap();
+    fn a_line_that_was_entered_is_no_longer_at_the_prompt() -> Result<(), libghostty_vt::Error> {
+        let mut terminal = GhosttyTerminal::new(30, 6)?;
         let pending = PendingEffects::default();
-        install(&mut terminal, &pending).unwrap();
+        install(&mut terminal, &pending)?;
         let mut typed = Typed::default();
         terminal.vt_write(b"\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07read x");
         assert_eq!(typed.observe(&terminal, &pending.take()), None);
@@ -247,5 +247,6 @@ mod tests {
         assert_eq!(typed.is_being_typed(&terminal), Some(true));
         terminal.vt_write(b"\r\n");
         assert_eq!(typed.is_being_typed(&terminal), Some(false));
+        Ok(())
     }
 }
