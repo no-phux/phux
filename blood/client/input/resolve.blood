@@ -60,8 +60,12 @@ priv fn starts_with(long: Vec<Chord>, short: Vec<Chord>) -> bool {
 
 /// The keymap the config layers make, oldest first, over the shipped keys. Bad entries are left out
 /// and named in `problems`, in phux's own words.
-pub fn Keymap.read(layers: [str]) -> Keymap {
-    let b = Bindings.read(layers)
+pub fn Keymap.read(layers: [str]) -> Keymap { Keymap.over("", layers) }
+
+/// The same with the keys of the person's Lua beneath the config's. Those that cannot be had beside
+/// another key are left out.
+pub fn Keymap.over(lua: str, layers: [str]) -> Keymap {
+    let b = Bindings.read(lua, layers)
     let problems = std.mem.take(mut b.problems)
     let prefix = try { parse_chord(b.prefix)? } catch {
         BadBinding { why } => {
@@ -71,6 +75,8 @@ pub fn Keymap.read(layers: [str]) -> Keymap {
     }
     let map = Keymap { prefix, which_key: b.which_key, which_key_ms: b.which_key_ms, copy_stay: b.copy_stay, mouse: b.mouse }
     let names = [m.name.clone() for m in b.modes if valid_mode_name(m.name)]
+    let own = [r.clone() for r in b.global if r.layer == LUA_LAYER]
+    b.global.retain { r => r.layer != LUA_LAYER }
     add_bindings(mut map.root, b.global, [], "", names, mut problems)
     if !b.after_prefix.is_empty() {
         let before = map.root.len()
@@ -88,13 +94,17 @@ pub fn Keymap.read(layers: [str]) -> Keymap {
         }
         add_bindings(mut map.root, b.after_prefix, [prefix], "", names, mut problems)
     }
+    add_bindings(mut map.root, own, [], "", names, mut problems)
     for m in b.modes {
         if !valid_mode_name(m.name) {
             problems.push("keybinding \"mode:${m.name}\": invalid key mode name `${m.name}`: use lowercase letters, digits, `-`, and `_`")
             continue
         }
         let mode = Mode { name: m.name.clone(), bindings: [], exclusive: m.exclusive }
-        add_bindings(mut mode.bindings, m.rows, [], "mode:${m.name} ", names, mut problems)
+        for lua in [false, true] {
+            let rows = [r.clone() for r in m.rows if (r.layer == LUA_LAYER) == lua]
+            add_bindings(mut mode.bindings, rows, [], "mode:${m.name} ", names, mut problems)
+        }
         map.modes.push(move mode)
     }
     map.unbound = std.mem.take(mut b.unbound)

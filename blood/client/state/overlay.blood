@@ -10,12 +10,12 @@ pub enum Overlay {
     WhichKey,
     Help { scroll: u64 },
     /// A fuzzy list: palette, tab picker, session picker. `chosen` counts the rows that match.
-    /// `foot` stands in the frame in place of the count of rows.
-    Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice>, foot: str = "" },
+    /// `foot` stands in the frame in place of the count of rows. `terms` are those of a question of Lua's.
+    Menu { title: str, filter: str, chosen: u64, rows: Vec<Choice>, foot: str = "", terms: Option<Terms> = .None },
     /// `selected`: the text it opened with is as yet untouched, and typing replaces it. `note` is why
     /// Enter did nothing. `title` is a plugin's or a question,
-    /// for `Ask.Plugin` and `Ask.Reply`.
-    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "", title: str = "" },
+    /// for `Ask.Plugin`, `Ask.Lua` and `Ask.Reply`.
+    Prompt { ask: Ask, text: str, cursor: u64, selected: bool = false, note: str = "", title: str = "", terms: Terms = Terms {} },
     /// Runs `yes` when confirmed.
     Confirm { text: str, yes: Action },
     /// Numbers on every pane; a digit focuses one.
@@ -65,7 +65,7 @@ pub struct PathsFound {
 
 /// What a typed line is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin, Reply }
+pub enum Ask { RenameTab, RenameSession, RenamePane, NewSession, FindInPanes, NewWorktree, Popup, Plugin, Lua, Reply }
 
 /// Whether a question may take the place of what is open: nothing, or something that any key closes.
 pub fn Client.may_be_asked(c: Client) -> bool {

@@ -57,7 +57,7 @@ pub fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
         // Only a spawn that failed says more than its kind.
         let why = "the server refused"
         if r.len() > 2 && r[0] == 1 && r[1] == 1 { from = 2; why = bphux.read_text(r, mut from)? }
-        c.talk_opened(n, .None, why)
+        c.box_opened(n, .None, why)
         c.say(.Warning, "could not open ${title}${if host.is_empty() { "" } else { " on ${one_line(host)}" }}: ${why}")
         return
     }
@@ -71,13 +71,13 @@ pub fn Core.spawned(mut c: Core, body: [u8]) fails { std.Malformed } {
     if early is .Some(e) { if e.gone {
         // Nothing is left to show, and nothing would take the box away.
         if hold && e.status != .Some(0) { c.say(.Warning, "${title}: ${how_it_ended(e)}") }
-        c.talk_opened(n, .Some(id.clone()), "")
+        c.box_opened(n, .Some(id.clone()), "")
         return
     } }
     c.client.popup = .Some(Popup { pane: id.clone(), title: title.clone(), hold })
     // Another machine may still not show it.
     if !host.is_empty() { c.berth_pane(id, Berth { name: title.clone(), spawned: true }) } else if c.pane_at(id) is .None { c.adopt(id) }
-    c.talk_opened(n, .Some(id.clone()), "")
+    c.box_opened(n, .Some(id.clone()), "")
     if early is .Some(e) { c.popup_ended(e.status, e.signal) }
 }
 

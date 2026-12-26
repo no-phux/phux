@@ -1,0 +1,31 @@
+/// One `phux lua serve` that runs beside the loop: `bphux.lua` has what is said between them.
+namespace bphux.net
+
+pub struct Engine {
+    pub tag: u64,
+    /// What it was told to do and has not said the end of. It is looked at often only then, and not
+    /// while it waits for the person.
+    priv open: u64 = 0,
+    priv heard: std.bytes.Bytes = std.bytes.Bytes.new(),
+}
+
+/// Starts one. `argv` is phux and the options that name the server.
+pub fn Engine.start(tag: u64, argv: [str], mut jobs: Jobs, now_ns: u64) -> Option<Engine> needs { std.sys.Process } {
+    if jobs.start(Task { tag, argv: argv.to_vec(), limit_ns: 1 << 62, errors: true, listens: true }, now_ns) { .Some(Engine { tag }) } else { .None }
+}
+
+pub fn Engine.tell(mut e: Engine, line: str, mut jobs: Jobs) needs { std.sys.Process } {
+    if !line.starts_with("{\"did\"") && !line.starts_with("{\"answer\"") { e.open += 1 }
+    jobs.tell(e.tag, "${line}\n", false)
+    jobs.rest(e.tag, false)
+}
+
+/// The lines it said since the last time.
+pub fn Engine.hear(mut e: Engine, mut jobs: Jobs) -> Vec<str> {
+    let lines = lines_of(mut e.heard, jobs.hear(e.tag))
+    for line in lines {
+        if (line.starts_with("{\"done\"") || line.starts_with("{\"loaded\"")) && e.open > 0 { e.open -= 1 }
+        jobs.rest(e.tag, e.open == 0 || line.starts_with("{\"ask\""))
+    }
+    lines
+}

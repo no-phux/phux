@@ -11,6 +11,9 @@ priv struct Row { key: str, value: toml.Value, layer: u64 }
 
 priv struct ModeRows { name: str, rows: Vec<Row> = [], exclusive: bool = false, options_layer: Option<u64> = .None }
 
+/// The keys of the person's Lua are over the shipped ones and under every config.
+priv const LUA_LAYER: u64 = 1
+
 /// The settled tables.
 pub struct Bindings {
     priv prefix: str = "C-a",
@@ -65,11 +68,12 @@ priv fn read_action(v: toml.Value) -> Option<Named> {
     }
 }
 
-/// Reads the layers, oldest first, over the shipped keys.
-pub fn Bindings.read(layers: [str]) -> Bindings {
+/// Reads the layers, oldest first, over the shipped keys and those of `lua`.
+pub fn Bindings.read(lua: str, layers: [str]) -> Bindings {
     let b = Bindings {}
     b.add_layer(SHIPPED_KEYS, 0)
-    for i in 0..layers.len() { b.add_layer(layers[i], i + 1) }
+    b.add_layer(lua, LUA_LAYER)
+    for i in 0..layers.len() { b.add_layer(layers[i], LUA_LAYER + 1 + i) }
     b.settle()
     b
 }
@@ -101,7 +105,7 @@ priv fn Bindings.add_layer(mut b: Bindings, text: str, layer: u64) {
     }
 }
 
-/// A later layer replaces an entry whole, or adds to it when `merge` is on.
+/// A later layer replaces an entry whole, or adds to it when `merge` is on. What Lua binds is always whole.
 priv fn add_rows(mut rows: Vec<Row>, table: toml.Value, layer: u64, merge: bool) -> bool {
     let .Table(entries) = table else { return false }
     for e in entries {
@@ -109,7 +113,7 @@ priv fn add_rows(mut rows: Vec<Row>, table: toml.Value, layer: u64, merge: bool)
         let at = rows.len()
         for i in 0..rows.len() { if rows[i].key == e.key { at = i } }
         if at < rows.len() {
-            if merge && rows[at].value is .Table(old) && e.value is .Table(new) { value = merged(old, new) }
+            if merge && layer != LUA_LAYER && rows[at].layer != LUA_LAYER && rows[at].value is .Table(old) && e.value is .Table(new) { value = merged(old, new) }
             rows[at].value = move value
             rows[at].layer = layer
         } else {

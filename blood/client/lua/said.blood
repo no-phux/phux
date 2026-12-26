@@ -1,0 +1,150 @@
+/// What `phux lua serve` and a client say to each other, a line of JSON at a time:
+/// `crates/phux/src/commands/lua/serve.rs`. It runs the person's Lua; the client has the keys, the
+/// commands and the screen.
+namespace bphux.lua
+
+/// What the file declares, or why it could not be read.
+pub struct File {
+    /// Empty when there is no file.
+    pub path: str,
+    pub error: str,
+    pub notes: Vec<str>,
+    /// Name and title.
+    pub actions: Vec<(str, str)>,
+    /// Each key without a mode, as Rex writes it, and the action that it runs when that is all it does.
+    pub keys: Vec<(str, str)>,
+    pub unbound: Vec<str>,
+    /// All its keys, those in modes and in a row too, as a layer of config.toml.
+    pub keymap: str,
+}
+
+/// Something only a client can do. Each `op` uses a few of these.
+pub struct Wish {
+    pub id: i64,
+    pub op: str,
+    /// The pane it was asked from, as `@7`.
+    pub on: str = "",
+    pub to: str = "",
+    pub pane: str = "",
+    pub session: str = "",
+    pub tab: str = "",
+    /// Counted from 1.
+    pub n: i64 = 0,
+    pub cells: i64 = 0,
+    pub want: Option<bool> = .None,
+    pub float: Float = Float {},
+}
+
+/// A program for a pane over the others.
+pub struct Float { pub argv: Vec<str> = [], pub cwd: str = "", pub env: Vec<(str, str)> = [], pub label: str = "", pub types: str = "" }
+
+/// A question: one or `several` of `rows`, or a line of text when there are none.
+pub struct Ask {
+    /// The computer whose Lua asks, empty for this one.
+    pub from: str,
+    pub id: i64,
+    pub title: str,
+    pub hint: str = "",
+    /// What Enter does, in a word.
+    pub confirm: str = "",
+    /// What is there from the start: words to look for, or the line.
+    pub text: str = "",
+    pub rows: Option<Vec<Row>> = .None,
+    pub several: bool = false,
+    /// What is typed is an answer too when no row has it.
+    pub other: bool = false,
+    pub until: u64,
+}
+
+pub struct Row { pub id: str, pub label: str, pub detail: str, pub ticked: bool }
+
+pub enum Said {
+    Loaded { file: File },
+    Do { wish: Wish },
+    Asks { ask: Ask },
+    /// Something the person should read.
+    Warns { text: str },
+    /// What was started as `id` has ended. `why` is empty when it went well.
+    Done { id: i64, name: str, why: str },
+}
+
+/// Reads a line of the Lua on the computer `from`. None for one that says nothing here.
+pub fn heard(from: str, line: str, now: u64) -> Option<Said> {
+    let v = std.json.decode<std.json.Value>(line) ?? { return .None }
+    if v.get_view("loaded") is .Some(x) { return .Some(.Loaded { file: file_of(x) }) }
+    if v.get_view("do") is .Some(x) { return .Some(.Do { wish: wish_of(x) }) }
+    if v.get_view("ask") is .Some(x) { return .Some(.Asks { ask: ask_of(from, x, now) }) }
+    if v.get_view("done") is .Some(x) { return .Some(.Done { id: number(x, "id"), name: text(x, "name"), why: text(x, "why") }) }
+    if v.get_view("log") is .Some(x) { if text(x, "level") == "warn" || text(x, "level") == "error" { return .Some(.Warns { text: text(x, "text") }) } }
+    .None
+}
+
+priv fn file_of(v: std.json.Value) -> File {
+    File {
+        path: text(v, "path"), error: text(v, "error"), notes: bphux.state.words(v, "notes"), unbound: bphux.state.words(v, "unbound"), keymap: text(v, "keymap"),
+        actions: [(text(x, "name"), text(x, "title")) for x in list(v, "actions")],
+        keys: [(text(x, "key"), text(x, "runs")) for x in list(v, "keys")],
+    }
+}
+
+priv fn wish_of(v: std.json.Value) -> Wish {
+    let env: Vec<(str, str)> = []
+    for x in list(v, "env") { if x.at_view(0) is .Some(name) && x.at_view(1) is .Some(value) { env.push((name.as_str() ?? "", value.as_str() ?? "")) } }
+    Wish {
+        id: number(v, "id"), op: text(v, "op"), on: text(v, "on"), to: text(v, "to"), pane: text(v, "pane"), session: text(v, "session"), tab: text(v, "tab"), n: number(v, "n"),
+        cells: std.num.max(number(v, "cells"), 1), want: if v.get_view("want") is .Some(x) { x.as_bool() } else { .None },
+        float: Float { argv: bphux.state.words(v, "argv"), cwd: text(v, "cwd"), env, label: text(v, "label"), types: text(v, "type") },
+    }
+}
+
+priv const DAY: f64 = 86400.0
+
+priv fn ask_of(from: str, v: std.json.Value, now: u64) -> Ask {
+    let rows: Option<Vec<Row>> = .None
+    if v.get_view("items") is .Some(_) { rows = .Some([Row { id: text(x, "id"), label: text(x, "label"), detail: text(x, "detail"), ticked: yes(x, "ticked") } for x in list(v, "items")]) }
+    let seconds = if v.get_view("seconds") is .Some(x) { x.as_f64() ?? 300.0 } else { 300.0 }
+    Ask {
+        from: from.clone(), id: number(v, "id"), title: text(v, "title"), hint: text(v, "hint"), confirm: text(v, "confirm"), text: text(v, "text"), rows,
+        several: yes(v, "several"), other: yes(v, "other"), until: now + (std.num.min(std.num.max(seconds, 0.0), DAY) * 1000000000.0).to_u64(),
+    }
+}
+
+pub const LOAD: str = "{\"load\":{}}"
+
+/// Starts the action `name`, or all that `key` does, for a pane of a session. Both may be empty.
+pub fn run_line(id: u64, name: str, key: str, pane: str, session: str) -> str {
+    let more = ""
+    for x in [("pane", pane.clone()), ("session", session.clone())] { if !x.1.is_empty() { more.push(",\"${x.0}\":${std.json.encode(x.1)}") } }
+    let what = if key.is_empty() { "\"run\":{\"name\":${std.json.encode(name)}" } else { "\"press\":{\"key\":${std.json.encode(key)}" }
+    "{${what}${more},\"id\":${id}}}"
+}
+
+/// A wish is done, or `why` it is not. `pane` is one that it opened.
+pub fn did_line(id: i64, pane: str, why: str) -> str {
+    let more = if !why.is_empty() { ",\"error\":${std.json.encode(why)}" } else if !pane.is_empty() { ",\"pane\":${std.json.encode(pane)}" } else { "" }
+    "{\"did\":{\"id\":${id}${more}}}"
+}
+
+/// Neither rows nor text: the person closed the question.
+pub fn answer_line(id: i64, picked: [str], said: Option<str>) -> str {
+    let more = if said is .Some(t) { ",\"text\":${std.json.encode(t)}" } else if picked.len() == 0 { "" } else { ",\"picked\":[${std.text.join([std.json.encode(p) for p in picked], ",")}]" }
+    "{\"answer\":{\"id\":${id}${more}}}"
+}
+
+pub fn way_of(to: str) -> Option<bphux.state.Direction> {
+    match to { "left" => .Some(.Left), "right" => .Some(.Right), "up" => .Some(.Up), "down" => .Some(.Down), _ => .None }
+}
+
+priv fn text(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn number(v: std.json.Value, key: str) -> i64 { if v.get_view(key) is .Some(x) { x.as_i64() ?? 0 } else { 0 } }
+
+priv fn yes(v: std.json.Value, key: str) -> bool { if v.get_view(key) is .Some(x) { x.as_bool() ?? false } else { false } }
+
+priv fn list(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let all = v.get_view(key) ?? { return out }
+    let k: u64 = 0
+    while all.at_view(k) is .Some(x) { k += 1; out.push(x.to_owned()) }
+    out
+}
