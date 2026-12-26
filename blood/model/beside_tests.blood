@@ -1,0 +1,23 @@
+namespace beside
+
+priv fn explore(bug: Bug) -> verify.Proof<Act> {
+    verify.spec<Beside, State, Act>(Beside { bug }).try_explore(.{ name: "beside" }).verdict
+}
+
+test "no key waits for the whole of a large picture in another view" {
+    explore(.None).assert_proved()
+}
+
+test "the server's test walks the graph of this model" {
+    provide { std.sys.Host } {
+        let file = "../../crates/phux-server/src/server2/beside.graph"
+        assert std.sys.Fs.read_text(file)? == models.graph(Beside {})
+    }
+}
+
+test "each way to get it wrong is found" {
+    verify.assert_all_break([
+        verify.breaks("small_waits", explore(.SmallWaits), kind: .Some(.Custom("late"))),
+        verify.breaks("no_turns", explore(.NoTurns), kind: .Some(.Custom("late"))),
+    ])
+}
