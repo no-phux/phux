@@ -2,8 +2,7 @@
 
 This first-party Grok plugin exposes the bundled `phux mcp` server and publishes
 lifecycle metadata for Grok Build sessions in phux panes. It requires `phux`
-(with its `phux-mcp` companion beside it or on `PATH`) and a running local phux
-server.
+and a running local phux server.
 
 ```sh
 grok plugin install 'no-phux/phux#integrations/grok' --trust

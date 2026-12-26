@@ -7,7 +7,7 @@ use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use crate::commands::sh_quote;
-use crate::companion::is_executable;
+use phux_config::is_executable;
 
 use super::rc::{install_rc_block, remove_rc_block, shell_activation, shell_rc};
 use super::wrapper::render_wrapper;

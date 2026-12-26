@@ -85,7 +85,7 @@ test.each<[string[], Surface[]]>([
   [["crates/phux-protocol/Cargo.toml"], ["phux", "web", "native", "rune"]],
   [["crates/phux-protocol/src/lib.rs"], ["phux", "web", "rune"]],
   [["crates/phux-protocol/tests/wire.rs"], ["phux"]],
-  [["crates/phux-mcp/src/lib.rs"], ["phux"]],
+  [["crates/phux-mcp/src/lib.rs"], ["phux", "web"]],
   [["crates/phux/build.rs"], ["phux", "web", "native"]],
   [["Cargo.toml"], ["phux", "web", "native", "rune"]],
   [["Cargo.lock"], ["phux", "web", "native"]],
@@ -146,7 +146,7 @@ test.each<[string[], Surface[]]>([
   [["brand.lock.json", "clients/rune/packaging/AppIcon.png"], ["rune"]],
   [
     ["clients/rune/src/main.rs", "crates/phux-mcp/src/lib.rs"],
-    ["phux", "rune"],
+    ["phux", "web", "rune"],
   ],
   [["clients/rune/README.md"], []],
   [["just/rune.just"], ["rune"]],

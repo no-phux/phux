@@ -3,7 +3,7 @@
 /// CLI verbs on the `docs/agents.md#commands-agents-use` list that have
 /// no MCP tool, each with its reason. The parity gate requires
 /// every agent-facing verb there to have a tool or a row here.
-pub(crate) const CLI_ONLY: &[(&str, &str)] = &[
+pub const CLI_ONLY: &[(&str, &str)] = &[
     (
         "config distro list",
         "local distro package inventory; no server action",

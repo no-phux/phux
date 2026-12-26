@@ -58,11 +58,9 @@ file="$SERVED/${url##*/}"
 if [ "$out" = - ]; then cat "$file"; else cp "$file" "$out"; fi
 CURL
 chmod 755 "$work/tools/curl"
-cp "$kit/phux" "$kit/phux-mcp" "$work/old/"
-for name in phux phux-mcp; do
-  LC_ALL=C perl -pe "s/$old/$new/g" "$kit/$name" >"$work/new/$name"
-  [ "$mac" -eq 0 ] || codesign --force --sign - "$work/new/$name" 2>/dev/null
-done
+cp "$kit/phux" "$work/old/"
+LC_ALL=C perl -pe "s/$old/$new/g" "$kit/phux" >"$work/new/phux"
+[ "$mac" -eq 0 ] || codesign --force --sign - "$work/new/phux" 2>/dev/null
 chmod 755 "$work"/{old,new}/*
 if [ "$mac" -eq 1 ]; then app="Phux Blood.app" build=Contents/Resources/phux-build program=Contents/MacOS/phux-blood
 else app=phux-blood build=phux-build program=phux-blood; fi

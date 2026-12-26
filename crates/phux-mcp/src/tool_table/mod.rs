@@ -1,23 +1,13 @@
 //! The MCP tool table: one row per tool naming the CLI verb it mirrors (or
 //! why it has none), how it executes, and what it can touch on the wire.
 //!
-//! Depends only on `phux-protocol` because it is compiled into three places:
-//! this adapter (annotations, the CLI residue gate), the parity test, and
-//! the `phux` binary's `docs/reference/parity.md` generator (via `#[path]`).
-
-#![allow(
-    dead_code,
-    reason = "compiled into three crates via #[path]; each uses a different subset"
-)]
+//! The adapter's annotations, its CLI residue gate and `phux`'s
+//! `docs/reference/parity.md` read it.
 
 mod cli_only;
 mod hints;
 
-#[allow(
-    unused_imports,
-    reason = "each of the three crates compiling this table reads a different subset"
-)]
-pub(crate) use {
+pub use {
     cli_only::CLI_ONLY,
     hints::{DESTRUCTIVE_SOURCE, Hints, UNMAPPED, hints, hints_for},
 };
@@ -28,7 +18,7 @@ use phux_protocol::wire::frame::{
 
 /// Which CLI verb a tool mirrors, if any.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Surface {
+pub enum Surface {
     /// The `phux` invocation path the tool mirrors (`ls`, `agent wait`).
     Cli(&'static str),
     /// No CLI verb: the tool exists only for automation, for this reason.
@@ -37,7 +27,7 @@ pub(crate) enum Surface {
 
 /// How the adapter executes a tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Exec {
+pub enum Exec {
     /// In-process over `phux-client` (or another library): no subprocess,
     /// and the result is built by the function the CLI verb itself calls.
     InProcess,
@@ -48,7 +38,7 @@ pub(crate) enum Exec {
 
 /// What one tool can touch.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Touches {
+pub enum Touches {
     /// Catalog methods, by wire name or metadata key.
     Wire(&'static [&'static str]),
     /// Runs a local program (a plugin action): arbitrary effects.
@@ -62,15 +52,15 @@ pub(crate) enum Touches {
 
 /// One tool.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Row {
+pub struct Row {
     /// The MCP tool name.
-    pub(crate) name: &'static str,
+    pub name: &'static str,
     /// The CLI verb it mirrors.
-    pub(crate) surface: Surface,
+    pub surface: Surface,
     /// How it executes.
-    pub(crate) exec: Exec,
+    pub exec: Exec,
     /// What it can touch; the source of its annotations.
-    pub(crate) touches: Touches,
+    pub touches: Touches,
 }
 
 /// The read methods every targeted tool resolves its selector with.
@@ -81,20 +71,21 @@ const RESOLVE: &str = "GET_STATE";
 /// Named apart from `SET_METADATA` because that method's rows include the
 /// config-reload doorbell, which needs `SIGNAL`; an ordinary write's hints
 /// come from the row the classifier gives one ([`phux_protocol::kinds::frame_rule`]).
-pub(crate) const METADATA_WRITE: &str = "SET_METADATA (ordinary key)";
+pub const METADATA_WRITE: &str = "SET_METADATA (ordinary key)";
 
 /// A `GET_PERF` that resets nothing: the report read alone.
 ///
 /// Named apart from `GET_PERF` because that method's rows include
 /// `{ reset: true }`, which needs `BIND`; a plain read's hints come from the
 /// row the classifier gives one ([`phux_protocol::kinds::command_rule`]).
-pub(crate) const PERF_READ: &str = "GET_PERF (no reset)";
+pub const PERF_READ: &str = "GET_PERF (no reset)";
 
 /// A `SHARE` read or list. The command's grant is `INPUT` because a write
 /// uses the same verb; the read or list payload does not change share bytes.
-pub(crate) const SHARE_READ: &str = "SHARE (read)";
+pub const SHARE_READ: &str = "SHARE (read)";
 
-pub(crate) const CURRENT_QUESTIONS: &str = "NATIVE_AGENT (current questions)";
+/// A `NATIVE_AGENT` that reads the questions that are open.
+pub const CURRENT_QUESTIONS: &str = "NATIVE_AGENT (current questions)";
 
 const DOCUMENT_INPUT: Touches = Touches::Wire(&[RESOLVE, "SEND_DOCUMENT_INPUT"]);
 const READ_SCREEN: Touches = Touches::Wire(&[RESOLVE, "GET_METADATA", "GET_SCREEN"]);
@@ -131,7 +122,7 @@ const fn residue(
 }
 
 /// Every tool in the catalog.
-pub(crate) const TOOLS: &[Row] = &[
+pub const TOOLS: &[Row] = &[
     Row {
         name: "phux_operation_status",
         surface: Surface::AutomationOnly(
@@ -533,6 +524,7 @@ pub(crate) const TOOLS: &[Row] = &[
 ];
 
 /// The row for `tool`.
-pub(crate) fn row(tool: &str) -> Option<&'static Row> {
+#[must_use]
+pub fn row(tool: &str) -> Option<&'static Row> {
     TOOLS.iter().find(|row| row.name == tool)
 }
