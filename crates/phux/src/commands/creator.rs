@@ -8,6 +8,7 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus, Stdio};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -24,7 +25,6 @@ use tokio::net::UnixStream;
 use tokio::net::unix::OwnedReadHalf;
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::signal::unix::{Signal, SignalKind, signal};
-use tokio::task::JoinHandle;
 
 use super::{CreatorAction, CreatorArgs};
 
@@ -42,17 +42,39 @@ const DRAIN_WITHIN: Duration = Duration::from_secs(2);
 const KEPT: usize = 16 * 1024;
 
 pub(crate) fn run(args: CreatorArgs, socket: Option<PathBuf>) -> ExitCode {
-    let CreatorAction::Run { program } = args.action;
-    let Some((program, args)) = program.split_first() else {
-        error!("creator run: PROGRAM is required");
-        return ExitCode::from(2);
-    };
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let runtime = match crate::commands::cli_runtime() {
         Ok(runtime) => runtime,
         Err(code) => return code,
     };
+    let program = match args.action {
+        CreatorAction::Run { program } => program,
+        CreatorAction::Page => return page(&runtime, &socket),
+    };
+    let Some((program, args)) = program.split_first() else {
+        error!("creator run: PROGRAM is required");
+        return ExitCode::from(2);
+    };
     runtime.block_on(supervise(&socket, program, args))
+}
+
+fn page(runtime: &tokio::runtime::Runtime, socket: &Path) -> ExitCode {
+    // It goes on when the pane that a page was opened from is closed. One that
+    // a person started leads its group already, and ends with its terminal.
+    let _ = rustix::process::setsid();
+    match runtime.block_on(phux_page::run(socket, Rc::new(browser))) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            error!("creator page: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// What shows web pages here, read again for each page.
+fn browser() -> Result<Vec<String>, String> {
+    let config = phux_config::loader::load().map_err(|why| format!("config.toml: {why}"))?;
+    Ok(config.defaults.browser.unwrap_or_default())
 }
 
 async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCode {
@@ -76,7 +98,14 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
         let connected = match connect(socket, hello_within).await {
             Ok(door) => door,
             Err(why) => {
-                if let Some(code) = away(&mut ends, why, was_connected, retry).await {
+                if let Some(code) = away(
+                    &mut ends,
+                    why,
+                    was_connected && can_come_back(socket),
+                    retry,
+                )
+                .await
+                {
                     return code;
                 }
                 retry = next_pause(retry);
@@ -100,7 +129,7 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
                 }
                 Ok(again) => again,
                 Err(why) => {
-                    if let Some(code) = away(&mut ends, why, true, retry).await {
+                    if let Some(code) = away(&mut ends, why, can_come_back(socket), retry).await {
                         return code;
                     }
                     retry = next_pause(retry);
@@ -139,18 +168,26 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
     }
 }
 
+/// A server that is replaced or started again keeps its folder. Where that is
+/// gone, no other comes.
+fn can_come_back(socket: &Path) -> bool {
+    let folder = socket.parent();
+    // `phux.sock` alone is in the folder that this runs in.
+    folder.is_some_and(|folder| folder.as_os_str().is_empty() || folder.exists())
+}
+
 /// `None` after a pause, so the caller tries again. A code ends the command.
 async fn away(
     ends: &mut Ends,
     why: ConnectError,
-    was_connected: bool,
+    waits: bool,
     retry: Duration,
 ) -> Option<ExitCode> {
     if matches!(why, ConnectError::Legacy) {
         error!("creators need a phux 2.0 server, and this one is 1.x");
         return Some(ExitCode::FAILURE);
     }
-    if was_connected && why.is_away() {
+    if waits && why.is_away() {
         warn!("creator run: {why}; waiting for the server");
         return ends.again(retry).await.map(signal_code);
     }
@@ -301,7 +338,7 @@ impl LastSaid {
     }
 }
 
-async fn pass(mut from: OwnedReadHalf, mut to: ChildStdin, last: LastSaid) -> io::Result<u64> {
+async fn pass(from: &mut OwnedReadHalf, to: &mut ChildStdin, last: &LastSaid) -> io::Result<u64> {
     let mut bytes = vec![0; 64 * 1024];
     let mut passed = 0;
     loop {
@@ -323,22 +360,22 @@ async fn run_program(
     last: &LastSaid,
     ends: &mut Ends,
 ) -> ProgramEnd {
-    let (from_server, to_server) = stream.into_split();
-    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+    let (mut from_server, mut to_server) = stream.into_split();
+    let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return ProgramEnd::Failed(io::Error::other("the program's pipes are missing"));
     };
-    last.clear();
-    let mut inbound = tokio::spawn(pass(from_server, stdin, last.clone()));
-    let mut outbound = tokio::spawn(async move {
-        let mut stdout = stdout;
-        let mut to_server = to_server;
-        tokio::io::copy(&mut stdout, &mut to_server).await
+    let mut outbound = Box::pin(async move {
+        tokio::io::copy(&mut stdout, &mut to_server).await?;
+        to_server.shutdown().await
     });
+    last.clear();
+    let mut inbound = Box::pin(pass(&mut from_server, &mut stdin, last));
     let (mut inbound_up, mut outbound_up) = (true, true);
     // Stdout reached EOF. A later close of the socket is that, not the server.
     let mut child_closed_out = false;
     let end = loop {
-        // The program's own exit wins when it and the connection end together.
+        // The first that is ready wins: the program's own exit, and then the end
+        // of its output, which is what makes the server hang up.
         tokio::select! {
             biased;
             status = child.wait() => {
@@ -348,90 +385,59 @@ async fn run_program(
                 };
             }
             signal = ends.next() => break ProgramEnd::Signaled(signal),
-            answer = &mut inbound, if inbound_up => {
-                inbound_up = false;
-                if inbound_lost(&answer) {
-                    if let Some(end) = closed_out(&mut child, child_closed_out).await {
-                        break end;
-                    }
-                    break ProgramEnd::ServerGone;
-                }
-            }
             answer = &mut outbound, if outbound_up => {
                 outbound_up = false;
-                if outbound_lost(&answer) {
+                if answer.is_err() {
                     break ProgramEnd::ServerGone;
                 }
                 child_closed_out = true;
             }
+            answer = &mut inbound, if inbound_up => {
+                inbound_up = false;
+                if inbound_lost(&answer) {
+                    break ProgramEnd::ServerGone;
+                }
+            }
         }
     };
-    // The exit wins the select while the last bytes are still in the pipe.
-    // A grandchild may hold that pipe, so this does not wait forever.
-    if matches!(end, ProgramEnd::Exited(_)) && outbound_up {
-        drain_outbound(&mut outbound).await;
-        outbound_up = false;
+    // Its input ends only now that it is known why. A program that ends with its
+    // input would else look like one that ended by itself.
+    drop(inbound);
+    drop(stdin);
+    let end = match end {
+        ProgramEnd::ServerGone if child_closed_out => exits_now(&mut child).await,
+        end => end,
+    };
+    let is_over = matches!(end, ProgramEnd::Exited(_));
+    if is_over && outbound_up {
+        // The last bytes may still be in the pipe. A grandchild may hold that
+        // pipe, so this does not wait forever.
+        let _ = tokio::time::timeout(DRAIN_WITHIN, &mut outbound).await;
     }
-    // A pump the select already joined must not be polled again.
-    stop_pumps(inbound, outbound, inbound_up, outbound_up).await;
-    if matches!(end, ProgramEnd::Exited(_)) {
-        return end;
+    drop(outbound);
+    if !is_over {
+        stop_child(&mut child).await;
     }
-    stop_child(&mut child).await;
     end
 }
 
 /// Stdout already ended. The program's exit is the answer if it comes promptly.
 /// One that stays up was let go: do not wait on it here.
-async fn closed_out(child: &mut Child, closed: bool) -> Option<ProgramEnd> {
-    if !closed {
-        return None;
-    }
+async fn exits_now(child: &mut Child) -> ProgramEnd {
     match tokio::time::timeout(END_WITHIN, child.wait()).await {
-        Ok(Ok(status)) => Some(ProgramEnd::Exited(status)),
-        Ok(Err(why)) => Some(ProgramEnd::Failed(why)),
-        Err(_) => None,
+        Ok(Ok(status)) => ProgramEnd::Exited(status),
+        Ok(Err(why)) => ProgramEnd::Failed(why),
+        Err(_) => ProgramEnd::ServerGone,
     }
 }
 
-fn inbound_lost(answer: &Result<io::Result<u64>, tokio::task::JoinError>) -> bool {
-    match answer {
-        // EOF is the server's. A broken pipe is only a child that closed stdin.
-        Ok(Err(why)) => why.kind() != io::ErrorKind::BrokenPipe,
-        Ok(Ok(_)) | Err(_) => true,
-    }
+fn inbound_lost(answer: &io::Result<u64>) -> bool {
+    // EOF is the server's. A broken pipe is only a child that closed stdin.
+    !matches!(answer, Err(why) if why.kind() == io::ErrorKind::BrokenPipe)
 }
 
-const fn outbound_lost(answer: &Result<io::Result<u64>, tokio::task::JoinError>) -> bool {
-    // EOF here is the child's stdout, which need not mean that the process ended.
-    matches!(answer, Ok(Err(_)) | Err(_))
-}
-
-async fn drain_outbound(outbound: &mut Pump) {
-    if tokio::time::timeout(DRAIN_WITHIN, &mut *outbound)
-        .await
-        .is_err()
-    {
-        outbound.abort();
-        drop(outbound.await);
-    }
-}
-
-async fn stop_pumps(inbound: Pump, outbound: Pump, inbound_up: bool, outbound_up: bool) {
-    if inbound_up {
-        inbound.abort();
-        drop(inbound.await);
-    }
-    if outbound_up {
-        outbound.abort();
-        drop(outbound.await);
-    }
-}
-
-type Pump = JoinHandle<io::Result<u64>>;
-
-/// Close stdin with the pumps, then give the program both chances to end: that
-/// and SIGTERM. What it started, as a shell does with a pipeline, ends with it.
+/// Its stdin is closed. Give the program both chances to end: that and SIGTERM.
+/// What it started, as a shell does with a pipeline, ends with it.
 async fn stop_child(child: &mut Child) {
     let group = child.id().and_then(|pid| i32::try_from(pid).ok());
     let tell = |signal| {
@@ -511,4 +517,18 @@ fn exit_status(status: ExitStatus) -> ExitCode {
 fn failure(doing: &str, why: &impl std::fmt::Display) -> ExitCode {
     error!("creator run: {doing}: {why}");
     ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_server_comes_back_only_where_its_folder_is() -> std::io::Result<()> {
+        let home = tempfile::tempdir()?;
+        assert!(can_come_back(Path::new("phux2.sock")));
+        assert!(can_come_back(&home.path().join("phux2.sock")));
+        assert!(!can_come_back(&home.path().join("gone/phux2.sock")));
+        Ok(())
+    }
 }
