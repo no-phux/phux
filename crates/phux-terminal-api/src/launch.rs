@@ -239,18 +239,24 @@ fn integrate(command: &mut LaunchCommand, shell: &str, dir: &std::path::Path) {
         }
         "bash" => {
             let mut prompt = OsString::from(BASH_PROMPT);
-            if let Some(theirs) = current("PROMPT_COMMAND").filter(|theirs| !theirs.is_empty()) {
-                prompt.push("; ");
-                prompt.push(theirs);
-            }
-            prompt.push("; ");
+            // On lines of their own, as theirs may end in `;`, `&` or a comment.
+            prompt.push("\n");
+            prompt.push(current("PROMPT_COMMAND").unwrap_or_default());
+            prompt.push("\n");
             prompt.push(BASH_INPUT);
             command.env("PROMPT_COMMAND", prompt);
             // bash 4.4 and newer print this as a command starts.
             command.env("PS0", "\u{1b}]133;C\u{7}");
         }
         "dash" => {
-            let theirs = current("PS1").unwrap_or_else(|| "$ ".into());
+            let usual = || {
+                if rustix::process::geteuid().is_root() {
+                    "# "
+                } else {
+                    "$ "
+                }
+            };
+            let theirs = current("PS1").unwrap_or_else(|| usual().into());
             let mut prompt = OsString::from("\u{1b}]133;D;$?\u{7}\u{1b}]133;A\u{7}");
             prompt.push(theirs);
             prompt.push("\u{1b}]133;B\u{7}");
@@ -466,6 +472,62 @@ mod tests {
         }
     }
 
+    /// What a person set before keeps running, whatever it ends in, and so do
+    /// our marks, unless their own startup file puts another command in place.
+    #[test]
+    #[cfg(unix)]
+    fn bash_runs_our_prompt_command_and_theirs() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let rc = dir.path().join("rc");
+        let said = |theirs: Option<&str>, startup: &str| -> Result<String, std::io::Error> {
+            std::fs::write(&rc, format!("PS1='$ '\n{startup}\n"))?;
+            let mut command = LaunchCommand::new("bash");
+            if let Some(theirs) = theirs {
+                command.env("PROMPT_COMMAND", theirs);
+            }
+            integrate(&mut command, "bash", dir.path());
+            let said = std::process::Command::new("bash")
+                .arg("--rcfile")
+                .arg(&rc)
+                .arg("-i")
+                .envs(command.environment())
+                .stdin(std::process::Stdio::null())
+                .output()?;
+            let mut all = said.stdout;
+            all.extend(said.stderr);
+            Ok(String::from_utf8_lossy(&all).into_owned())
+        };
+        let marked = |said: &str| said.contains("133;A") && said.contains("133;B");
+        for end in ["", ";", "; ", " &", " # why"] {
+            let said = said(Some(&format!("echo theirs{end}")), "")?;
+            assert!(marked(&said) && said.contains("theirs"), "{end:?}: {said}");
+            assert!(!said.contains("syntax error"), "{end:?}: {said}");
+        }
+        for (theirs, startup) in [
+            (None, ""),
+            (Some(""), ""),
+            (None, r#"PROMPT_COMMAND="echo theirs; $PROMPT_COMMAND""#),
+            (None, r#"PROMPT_COMMAND="$PROMPT_COMMAND; echo theirs""#),
+            (None, "PROMPT_COMMAND+=('echo theirs')"),
+        ] {
+            let said = said(theirs, startup)?;
+            assert!(marked(&said), "{startup}: {said}");
+            assert_eq!(said.contains("theirs"), !startup.is_empty(), "{startup}");
+            assert!(!said.contains("syntax error"), "{startup}: {said}");
+        }
+        for startup in [
+            "PROMPT_COMMAND='echo theirs'",
+            "PROMPT_COMMAND=('echo theirs' :)",
+        ] {
+            let said = said(None, startup)?;
+            assert!(
+                said.contains("theirs") && !said.contains("syntax error"),
+                "{said}"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn each_shell_is_integrated_its_own_way_and_keeps_what_was_set() {
         let dir = std::path::Path::new("/state/shell-integration");
@@ -491,7 +553,7 @@ mod tests {
         integrate(&mut bash, "bash", dir);
         let prompt = value(&bash, "PROMPT_COMMAND").unwrap_or_default();
         assert!(
-            prompt.starts_with("__phux_c=$?") && prompt.contains("; theirs; "),
+            prompt.starts_with("__phux_c=$?") && prompt.contains("\ntheirs\n"),
             "{prompt}"
         );
         assert!(value(&bash, "PS0").is_some_and(|ps0| ps0.contains("133;C")));

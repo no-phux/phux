@@ -94,3 +94,32 @@ async fn repeated_eof_preserves_the_real_child_exit_and_retained_process_identit
         "releasing the PTY retains the original child identity and exit"
     );
 }
+
+/// An agent may be the pane's own child and reads keys, as a shell at its
+/// prompt does. Its question must stay.
+#[tokio::test(flavor = "current_thread")]
+async fn a_program_that_reads_keys_is_no_shell_at_its_prompt() -> anyhow::Result<()> {
+    let mut command = CommandBuilder::new("/bin/sh");
+    command.args(["-c", "stty -icanon -echo; echo up; read x"]);
+    let mut bundle = TerminalActor::new_with_command(command, 20, 5)?;
+    let actor = &mut bundle.actor;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while actor.line_modes().is_none_or(|modes| modes.line) {
+            let output = actor.process.pty_rx.as_mut();
+            let event = output
+                .ok_or_else(|| anyhow::anyhow!("no output"))?
+                .recv()
+                .await;
+            actor.service_pty_event(event).await;
+        }
+        anyhow::Ok(())
+    })
+    .await??;
+    let facet = actor.process_facet();
+    assert_eq!(
+        facet.foreground.map(|group| group.pgid),
+        facet.child.map(|child| child.pid)
+    );
+    assert!(!facet.at_prompt);
+    Ok(())
+}

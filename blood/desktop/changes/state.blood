@@ -55,6 +55,8 @@ pub struct State {
     pub waits: Option<u64> = .None,
     /// What its last answer said, or empty.
     pub seen: str = "",
+    /// How the pane's agent stood. A server that cannot say what is written is asked again when it stops.
+    pub mark: desk.base.Mark = .Quiet,
     /// None until the first answer, and when `why` says that there is none.
     pub all: Option<bphux.state.Checkout> = .None,
     pub why: str = "",

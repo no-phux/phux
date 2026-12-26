@@ -161,9 +161,7 @@ fn pane_occupant(
 ) -> PaneOccupant {
     let leader = argv.first().map_or("", String::as_str);
     let leader = basename(leader).trim_start_matches('-');
-    let is_pane_shell = pane_child_pid == Some(pgid)
-        && PANE_SHELLS.contains(&leader)
-        && argv.iter().skip(1).all(|arg| interactive_flag(arg));
+    let is_pane_shell = pane_child_pid == Some(pgid) && is_interactive_shell(argv);
     let foreground = kind
         .filter(|_| is_runtime_wrapper(leader))
         .unwrap_or(leader);
@@ -282,6 +280,14 @@ fn interactive_flag(arg: &str) -> bool {
         || arg.starts_with('-') && !arg.contains('c'),
         |long| !long.starts_with("command"),
     )
+}
+
+/// Whether `argv` starts a shell that a person types into, not one that runs a
+/// script or a string.
+pub(crate) fn is_interactive_shell(argv: &[String]) -> bool {
+    let leader = argv.first().map_or("", String::as_str);
+    PANE_SHELLS.contains(&basename(leader).trim_start_matches('-'))
+        && argv.iter().skip(1).all(|arg| interactive_flag(arg))
 }
 
 /// The pure rule-matching core of [`foreground_occupancy`].
