@@ -283,6 +283,35 @@ pub fn probe(path: &Path) -> SocketState {
     }
 }
 
+/// How long a server may hold its lock and refuse, before it counts as busy.
+#[cfg(unix)]
+const SETTLES_WITHIN: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(unix)]
+const SETTLE_RETRY: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// [`probe`], for whoever starts a server when there is none. One that dies may
+/// let its address go before its lock, and reads as live in between.
+#[must_use]
+#[cfg(unix)]
+pub fn probe_settled(path: &Path) -> SocketState {
+    let start = std::time::Instant::now();
+    loop {
+        let state = probe(path);
+        let refuses = || UnixStream::connect(path).is_err_and(|err| is_unbound(&err));
+        if state != SocketState::Live || start.elapsed() >= SETTLES_WITHIN || !refuses() {
+            return state;
+        }
+        std::thread::sleep(SETTLE_RETRY);
+    }
+}
+
+/// Without Unix-socket probing there is nothing to wait for.
+#[must_use]
+#[cfg(not(unix))]
+pub fn probe_settled(path: &Path) -> SocketState {
+    probe(path)
+}
+
 /// Whether a server at `path` accepts a connection right now.
 ///
 /// Stricter than [`probe`]'s `Live`: a server that holds the lock but has
