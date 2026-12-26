@@ -65,12 +65,14 @@ pub struct Server {
     priv looks_until_ns: Option<u64> = .None,
     /// Knows which keys the server has taken.
     pub typing: bphux.net.Typing = bphux.net.Typing { on: true },
+    /// To the computers that this server has linked.
+    priv ways: bphux.net.FarWays,
     /// Until when nothing is read, since no picture would show it.
     priv rests_ns: Option<u64> = .None,
 }
 
 pub fn Server.at(path: str, host: str, move target: bphux.Target) -> Server {
-    Server { path: path.clone(), host: host.clone(), target, rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
+    Server { path: path.clone(), host: host.clone(), target, ways: bphux.net.FarWays.to(if host.is_empty() { path } else { "" }), rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
 }
 
 /// The session that it was told to go to, or empty when the server chooses.
@@ -81,6 +83,9 @@ pub fn Server.is_open(s: Server) -> bool { s.fd >= 0 && !s.asking }
 
 /// What wakes the window when the server says something.
 pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { if s.rests_ns is .None { .Some(s.fd) } else { .None } } else if s.door >= 0 { .Some(s.door) } else { .None } }
+
+/// What else does: the sockets of the ways to other computers.
+pub fn Server.watch_far(s: Server) -> Vec<i32> { if s.rests_ns is .None { s.ways.sockets() } else { [] } }
 
 /// Without this, output that goes on would keep the loop reading without a pause. While a key is on its way, its
 /// answer must not wait.
@@ -93,7 +98,8 @@ pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
     if s.more { return .Some(now_ns) }
     if s.door >= 0 { return .Some(now_ns + LOOK_NS) }
     if s.fd < 0 { return if s.stands is .Login | .Refused | .Old { .None } else { .Some(s.retry_ns) } }
-    if s.tx.len() > 0 { .Some(now_ns + FULL_NS) } else { .None }
+    let far = s.ways.wake(now_ns)
+    if s.tx.len() > 0 { .Some(std.num.min(far ?? now_ns + FULL_NS, now_ns + FULL_NS)) } else { far }
 }
 
 /// Reads what came and sends what is waiting. True when something changed.
@@ -109,6 +115,7 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     let heard = if rests { false } else { s.rests_ns = .None; s.read(mut core) }
     core.settle()
     s.send(mut core)
+    if !rests { s.ways.turn(mut core); heard = std.mem.take(mut core.touched) || heard }
     s.follow(mut core) || heard
 }
 
@@ -157,6 +164,7 @@ pub fn Server.wait(mut s: Server, now_ns: u64) {
 }
 
 pub fn Server.close(mut s: Server) needs { std.os.Libc } {
+    s.ways.close()
     if s.fd >= 0 { std.os.close_quiet(std.os.from_raw(s.fd)) }
     s.fd = -1
     s.more = false

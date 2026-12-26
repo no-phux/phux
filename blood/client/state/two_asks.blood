@@ -57,9 +57,8 @@ priv fn in_full(q: bphux.two.Ask) -> Vec<str> {
 }
 
 pub fn Core.reply_two(mut c: Core, to: bphux.two.Asked, reply: str) {
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.reply(mut c.out, c.seed, to, reply)
-    c.two = .Some(move l)
+    let seed = c.seed.clone()
+    c.on_link(to.block) { mut l, mut out => l.reply(mut out, seed, to, reply) }
     c.show_two()
 }
 
@@ -87,7 +86,7 @@ pub fn Core.put_away_question(mut c: Core, pane: PaneId, id: str) {
 /// The question of that name that a pane of any session asks now.
 priv fn Core.asked_by(c: Core, pane: PaneId, id: str) -> Option<(bphux.two.Asked, bphux.two.Ask)> {
     let block = c.block_of(pane)?
-    let .Some(l) = c.two else { return .None }
+    let .Some(l) = c.link_of(block) else { return .None }
     let q = l.ask_of(block, id)?
     .Some((bphux.two.Asked { block, ask: q.id.clone(), revision: q.revision }, q))
 }
