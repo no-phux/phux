@@ -1,0 +1,19 @@
+# only 2.0: a 1.x server drops such a pane
+# The server is started anew. A pane with a command of its own does not run it again: its row says that it
+# ended, the pane says so under what it showed last, and Enter there runs it.
+focus
+size 1000 640
+wait $
+sh echo 'echo it runs; read x' > "$HOME/build.sh"
+sh phux spawn --session work -- bash "$HOME/build.sh" > /dev/null
+wait build.sh
+click build.sh
+wait it runs
+sh phux server restart
+wait Press Enter to start it again.
+wait command
+shot run-again.png
+key enter
+wait build.sh
+wait it runs
+gone Press Enter

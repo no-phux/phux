@@ -1,3 +1,4 @@
+# only 1.x: a 2.0 server keeps the pane, see run-again
 # The server is started anew. A shell comes back by itself. A pane with a command of its own does not: the
 # list has it, the card says what ran there, and it runs again when the person says so. Of two, each does.
 focus
