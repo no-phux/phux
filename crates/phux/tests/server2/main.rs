@@ -18,6 +18,7 @@ mod runner;
 
 mod again;
 mod agents;
+mod agreed;
 mod asks;
 mod attach;
 mod away;
@@ -37,6 +38,7 @@ mod desk;
 mod door;
 mod far_tiles;
 mod files;
+mod goes_on;
 mod history;
 mod input;
 mod keep;
