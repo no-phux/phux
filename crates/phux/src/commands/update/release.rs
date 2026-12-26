@@ -4,7 +4,7 @@
 //! against a local fake.
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use phux_client_runtime::release::{
@@ -313,7 +313,7 @@ fn output_until(command: Command, end: End) -> Result<std::io::Result<Output>, U
             .build()?;
         runtime.block_on(async {
             let mut command = tokio::process::Command::from(command);
-            let output = command.kill_on_drop(true).output();
+            let output = command.stdin(Stdio::null()).kill_on_drop(true).output();
             let until = tokio::time::Instant::from_std(end.at);
             tokio::time::timeout_at(until, output)
                 .await

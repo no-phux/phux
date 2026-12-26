@@ -69,6 +69,15 @@ fn a_publish_that_does_not_end_changes_nothing_and_says_so() {
     assert!(refused.contains(installed), "{refused}");
 }
 
+/// The first one can be from before the publish, and would say that nothing is new.
+#[test]
+fn a_manifest_that_does_not_fit_is_not_believed_when_no_other_is_read() {
+    let fake = torn(body("a", OLD));
+    *fake.anew.borrow_mut() = VecDeque::from([Err(UpdateError::Fetch("no answer".to_owned()))]);
+    let refused = check_blood(&fake).unwrap_err().to_string();
+    assert!(refused.starts_with("no answer"), "{refused}");
+}
+
 #[test]
 fn an_old_manifest_whose_signature_never_fits_is_read_without_a_wait() -> Result<(), UpdateError> {
     let fake = torn(body("a", OLD));
