@@ -118,7 +118,7 @@ type Ending =
 
 type Options = {
   readonly phux: string;
-  /** Which phux the servers are of, from `PHUX_LINE`. */
+  /** Which phux the servers are of, from `DESK_LINE`. */
   readonly line: keyof typeof SOCKETS;
   readonly program: string;
   readonly config: string | undefined;
@@ -351,8 +351,8 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   if (!Number.isInteger(jobs) || jobs < 1) throw new UsageError(`--jobs cannot be ${values.jobs}`);
   const allowed = allowedSkips(values["may-skip"]);
   const phux = ownPhux();
-  const line = process.env["PHUX_LINE"] ?? "1.x";
-  if (line !== "1.x" && line !== "2.0") throw new UsageError(`PHUX_LINE cannot be ${line}`);
+  const line = process.env["DESK_LINE"] ?? "1.x";
+  if (line !== "1.x" && line !== "2.0") throw new UsageError(`DESK_LINE cannot be ${line}`);
   const given = process.env["DESK"];
   const program = resolve(given ?? join(ROOT, "blood/.work/desk/desk"));
   const built = given === undefined ? desk(["build", "desk.main", "-o", program]) : 0;
