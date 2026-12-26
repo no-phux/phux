@@ -104,7 +104,7 @@ if [ -z "$agent_target" ]; then
 fi
 
 try_phux() {
-  # A 2.0 server keeps a name that a person gave when an agent says who it is.
+  # A 2.0 server keeps a name that a person gave when an agent clears the pane.
   PHUX_AGENT_KIND=${agent_kind:-$agent_name} "$phux_bin" "$@" >/dev/null 2>&1
 }
 

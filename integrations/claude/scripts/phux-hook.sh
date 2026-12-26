@@ -140,8 +140,8 @@ forget_killed() {
   done
 }
 
-# A 2.0 server keeps a name that a person gave the pane, while this one names it
-# and also when it clears it, since PHUX_AGENT_KIND says that a hook does so.
+# A 2.0 server keeps a name that a person gave the pane. That a hook names it, it
+# knows by a name that is the kind; that one clears it, by PHUX_AGENT_KIND.
 name_pane() {
   run_phux agent set "$target" --name claude --kind claude
 }
