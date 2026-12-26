@@ -135,8 +135,8 @@ fn nothing_is_typed_where_no_shell_waits() {
     until("it is known where it is", || {
         (block(&server, &elsewhere)["directory"] == "/").then_some(())
     });
-    let moved = start(&server, "helper", &elsewhere, &["--force"]).refusal();
-    assert_eq!(moved.0, "agent_cwd_mismatch");
+    let not_there = start(&server, "helper", &elsewhere, &["--force"]).refusal();
+    assert_eq!(not_there.0, "agent_cwd_mismatch");
     let no_name = start(&server, "Not One", &busy, &["--force"]).refusal();
     assert_eq!(no_name.0, "invalid_agent_name");
     for at in [&busy, &elsewhere] {
