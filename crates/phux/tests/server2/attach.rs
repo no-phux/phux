@@ -201,7 +201,7 @@ fn who_is_gone_is_answered_where_they_were_last() {
     let server = Server::new();
     with(&server, "side", &["cat"]);
     let first = with(&server, "work", &["sh", "-c", "echo first; exec cat"]);
-    let said = phux(&server, &["snapshot"]).refusal();
+    let said = phux(&server, &["snapshot", "--json"]).refusal();
     assert_eq!(said.0, "ambiguous_target");
 
     let mut desk = Desk::new(&server, "work");

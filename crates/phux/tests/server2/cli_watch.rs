@@ -410,8 +410,12 @@ fn on_goes_on_after_an_upgrade() {
         let write = format!("cat >> '{}'", heard.display());
         let args = ["on", "asked", "--target", at, "--", "sh", "-c", &write];
         let child = starts(&server, &args);
+        let mut tries = 0;
         until("the handler ran", || {
-            phux(&server, &["ask", "--id", "on", at, "Are you there?"]);
+            // The same words again are the same question, which is told once.
+            tries += 1;
+            let ask = format!("Are you there? ({tries})");
+            phux(&server, &["ask", "--id", "on", at, &ask]);
             heard.exists().then_some(())
         });
         (child, heard)
@@ -428,8 +432,8 @@ fn on_goes_on_after_an_upgrade() {
     for (child, _) in &all {
         tell(child, libc::SIGCONT);
     }
-    let [(ends, _), (moved, of_moved), (stayed, of_stayed)] = &mut all;
-    assert!(ends.wait().unwrap().success());
+    let [(over, _), (moved, of_moved), (stayed, of_stayed)] = &mut all;
+    assert!(over.wait().unwrap().success());
     for (child, heard, at) in [(moved, of_moved, &moves), (stayed, of_stayed, &stays)] {
         phux(&server, &["ask", "--id", "last", at, "Is that all?"]).ok();
         until("the handler ran again", || {
