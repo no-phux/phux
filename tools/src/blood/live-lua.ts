@@ -1,9 +1,11 @@
 // The part of the live check about the person's init.lua: its keys, its questions, and what it has
 // the client do, with the same files that the other clients are checked with.
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Server, until } from "./live.ts";
 import { Failure } from "../lib/command.ts";
+import type { Two } from "./live-two.ts";
 
 const DESK = "desk";
 const WORK = "work";
@@ -26,6 +28,19 @@ end)
 rex.bind("ctrl+alt+d", "pane.split", { direction = "right" })
 `;
 
+/** A config with the init.lua above and the files that it takes. */
+function prepare(config: string): void {
+  mkdirSync(config, { recursive: true });
+  writeFileSync(
+    join(config, "config.toml"),
+    '[defaults]\nshell = "/bin/sh"\n[keybindings.global]\n"C-M-r" = "reload-config"\n',
+  );
+  writeFileSync(join(config, "init.lua"), INIT);
+  for (const name of ["greet", "layer", "window"])
+    copyFileSync(join(SAMPLES, `${name}.lua`), join(config, `${name}.lua`));
+  copyFileSync("examples/lua/sessions.lua", join(config, "sessions.lua"));
+}
+
 export async function luaCheck(
   client: string,
   phux: string,
@@ -46,15 +61,7 @@ export async function luaCheck(
   };
   const config = join(desk.env["XDG_CONFIG_HOME"] ?? "", "phux");
   try {
-    mkdirSync(config, { recursive: true });
-    writeFileSync(
-      join(config, "config.toml"),
-      '[defaults]\nshell = "/bin/sh"\n[keybindings.global]\n"C-M-r" = "reload-config"\n',
-    );
-    writeFileSync(join(config, "init.lua"), INIT);
-    for (const name of ["greet", "layer", "window"])
-      copyFileSync(join(SAMPLES, `${name}.lua`), join(config, `${name}.lua`));
-    copyFileSync("examples/lua/sessions.lua", join(config, "sessions.lua"));
+    prepare(config);
     await desk.start();
     await server.start();
     desk.run("new", "--json", "-s", DESK, "--", "/bin/sh");
@@ -106,5 +113,68 @@ export async function luaCheck(
   } finally {
     await server.close();
     await desk.close();
+  }
+}
+
+/** The same against a server of protocol 2.0, for what the client does there in another way. */
+export async function luaTwoCheck(
+  two: Two,
+  phux: string,
+  say: (line: string) => void,
+): Promise<void> {
+  const desk = new Server(phux);
+  const home = mkdtempSync(join(tmpdir(), "bphux2-"));
+  const text = (): string => desk.screen(DESK).lines.join("\n");
+  const keys = (...sent: string[]): void => void desk.run("send-keys", DESK, ...sent);
+  const divided = (): boolean =>
+    text()
+      .split("\n")
+      .filter((line) => line.split("│").length > 2).length > 12;
+  const step = async (what: string, ready: () => boolean): Promise<void> => {
+    try {
+      await until(what, ready);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      throw new Failure(`${why}\n${text()}`);
+    }
+    say(`ok  ${what}`);
+  };
+  prepare(join(desk.env["XDG_CONFIG_HOME"] ?? "", "phux"));
+  const server = Bun.spawn([resolve(two.server), "--dir", home, "--name", "here"], {
+    env: desk.env,
+    stdio: ["ignore", "ignore", "ignore"],
+  });
+  try {
+    await desk.start();
+    desk.run("new", "--json", "-s", DESK, "--", "/bin/sh");
+    keys(
+      `clear; PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${join(home, "phux2.sock")} --name ${WORK}`,
+      "Enter",
+    );
+    await step("attached to a 2.0 server with an init.lua", () => text().includes("+ session"));
+    keys("Enter");
+    keys("C-M-g");
+    await step("a Lua key asks there too", () => text().includes("Pick a greeting"));
+    keys("hell");
+    keys("Enter");
+    await step("and hears the answer", () => text().includes("picked hello"));
+    keys("C-M-n");
+    keys("w");
+    await step("a key in a Lua mode runs there", () => text().includes("walked"));
+    keys("q");
+    keys("C-M-d");
+    await step("a Lua key splits a 2.0 pane", divided);
+    keys("C-M-k");
+    await step("a box opens there and closes by its id", () =>
+      text().includes("Layer closed by id"),
+    );
+    keys("Escape");
+    keys("C-a", "d");
+    await step("detached after the Lua there", () => !text().includes("+ session"));
+  } finally {
+    server.kill("SIGTERM");
+    await server.exited;
+    await desk.close();
+    rmSync(home, { recursive: true, force: true });
   }
 }
