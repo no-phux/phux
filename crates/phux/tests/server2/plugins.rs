@@ -70,7 +70,9 @@ fn a_hook_hears_what_it_did_on_1x() -> Tested {
     drop(client);
     hears(home, "client-detached,,work,");
 
-    let ends = with(&server, "short", &["sh", "-c", "exit 3"]);
+    let ends = with(&server, "short", &["sh", "-c", "read go; exit 3"]);
+    let go = phux(&server, &["send-keys", &ends, "Enter"]);
+    assert_eq!(go.code, Some(0), "{go:?}");
     hears(
         home,
         &format!("pane-exit,{},,3", ends.trim_start_matches('@')),
@@ -205,5 +207,73 @@ fn a_plugin_that_is_turned_off_ends_at_once() -> Tested {
     let said = phux(&server, &["config", "reload"]);
     assert_eq!(said.code, Some(0), "{said:?}");
     until("its end", || (!runs(pid)).then_some(()));
+    Ok(())
+}
+
+/// The example plugin, as it is: it hears each session that comes, bells, and
+/// what a new server says, and nothing of what was there before it.
+#[test]
+fn an_event_script_goes_on_with_the_server_that_takes_over() -> Tested {
+    let home = tempfile::tempdir()?;
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins/lua-journal");
+    let manifest = example.join("phux-plugin.toml");
+    let of = format!("[[plugins]]\nmanifest = '{}'\n", manifest.display());
+    configure(home.path(), &of)?;
+    let server = Server::at(home);
+    let log = || phux(&server, &["plugin", "log", "--startup=journal"]).out;
+    let says = |line: &str, times: usize| {
+        until(line, || {
+            let log = log();
+            let had = log.lines().filter(|had| had.ends_with(line)).count();
+            (had == times).then_some(())
+        });
+    };
+    says("listening", 1);
+    with(&server, "first", &["cat"]);
+    says("session created first", 1);
+
+    let said = phux(&server, &["upgrade", "--json"]);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    says("listening", 2);
+    let rings = with(&server, "second", &["sh", "-c", "printf '\\007'; exec cat"]);
+    says("session created second", 1);
+    let block = rings.trim_start_matches('@');
+    says(&format!("bell in block:{block}"), 1);
+    assert_eq!(log().matches("session created first").count(), 1);
+    Ok(())
+}
+
+/// A script may do what its manifest grants, and here that is nothing: what a
+/// creator's method reaches, phux cannot tell.
+#[test]
+fn an_event_script_without_a_grant_calls_no_creator() -> Tested {
+    let home = tempfile::tempdir()?;
+    let root = home.path().join("plugin");
+    std::fs::create_dir(&root)?;
+    let manifest = root.join("phux-plugin.toml");
+    let text = r#"
+id = "test.asks"
+name = "Asks"
+version = "0.1.0"
+min_phux_version = "0.0.2"
+
+[[lua.scripts]]
+name = "asks"
+path = "asks.lua"
+"#;
+    std::fs::write(&manifest, text)?;
+    let script = r#"
+local _, why = rex.call("block.call", { block_id = "block:1", method = "end" })
+print(why, #rex.call("session.list").sessions)
+rex.stop(0)
+"#;
+    std::fs::write(root.join("asks.lua"), script)?;
+    let of = format!("[[plugins]]\nmanifest = '{}'\n", manifest.display());
+    configure(home.path(), &of)?;
+    let server = Server::at(home);
+    until("its refusal", || {
+        let said = phux(&server, &["plugin", "log", "--startup=asks"]).out;
+        said.contains("capability denied").then_some(())
+    });
     Ok(())
 }

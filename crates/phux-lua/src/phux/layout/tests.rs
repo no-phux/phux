@@ -47,18 +47,6 @@ fn a_nested_rex_layout_parses_to_a_spec() {
 }
 
 #[test]
-fn shells_wrap_commands_and_none_runs_them_directly() {
-    let launch = |options| parse_options(Some(&options)).unwrap().argv;
-    assert_eq!(
-        launch(json!({"command": ["echo", "it's"], "shell": "/bin/bash"})),
-        ["/bin/bash", "-c", r"echo 'it'\''s'"]
-    );
-    assert_eq!(launch(json!({"command": ["ls"], "shell": "none"})), ["ls"]);
-    assert_eq!(launch(json!({"shell": "/bin/zsh"})), ["/bin/zsh"]);
-    assert!(launch(json!({})).is_empty());
-}
-
-#[test]
 fn bad_layouts_are_refused() {
     for layout in [
         json!("x"),

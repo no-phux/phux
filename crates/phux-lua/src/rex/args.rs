@@ -5,12 +5,12 @@ use serde_json::Value;
 use crate::host::{ApiError, Args};
 
 /// A required string argument.
-pub(super) fn required<'a>(args: &'a Args, name: &str) -> Result<&'a str, ApiError> {
+pub(crate) fn required<'a>(args: &'a Args, name: &str) -> Result<&'a str, ApiError> {
     optional(args, name)?.ok_or_else(|| ApiError::bad_request(format!("{name} is required")))
 }
 
 /// An optional string argument; `null` and `""` read as absent.
-pub(super) fn optional<'a>(args: &'a Args, name: &str) -> Result<Option<&'a str>, ApiError> {
+pub(crate) fn optional<'a>(args: &'a Args, name: &str) -> Result<Option<&'a str>, ApiError> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) if text.is_empty() => Ok(None),
@@ -21,7 +21,7 @@ pub(super) fn optional<'a>(args: &'a Args, name: &str) -> Result<Option<&'a str>
 
 /// An optional string argument where `""` is a value, such as a label
 /// that an empty string clears.
-pub(super) fn text<'a>(args: &'a Args, name: &str) -> Result<Option<&'a str>, ApiError> {
+pub(crate) fn text<'a>(args: &'a Args, name: &str) -> Result<Option<&'a str>, ApiError> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text)),
@@ -30,7 +30,7 @@ pub(super) fn text<'a>(args: &'a Args, name: &str) -> Result<Option<&'a str>, Ap
 }
 
 /// An optional boolean argument, `false` when absent.
-pub(super) fn flag(args: &Args, name: &str) -> Result<bool, ApiError> {
+pub(crate) fn flag(args: &Args, name: &str) -> Result<bool, ApiError> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(value)) => Ok(*value),
@@ -39,7 +39,7 @@ pub(super) fn flag(args: &Args, name: &str) -> Result<bool, ApiError> {
 }
 
 /// An optional integer argument.
-pub(super) fn integer(args: &Args, name: &str) -> Result<Option<i64>, ApiError> {
+pub(crate) fn integer(args: &Args, name: &str) -> Result<Option<i64>, ApiError> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value
@@ -65,7 +65,7 @@ const fn float_to_int(value: f64) -> i64 {
 
 /// A block method's arguments: the call's own, with an `args` table (as
 /// `block.method` nests them) merged in.
-pub(super) fn flatten(mut args: Args) -> Args {
+pub(crate) fn flatten(mut args: Args) -> Args {
     if let Some(Value::Object(inner)) = args.remove("args") {
         for (key, value) in inner {
             args.entry(key).or_insert(value);

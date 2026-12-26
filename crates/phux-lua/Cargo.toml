@@ -19,7 +19,10 @@ decision-inbox = []
 # turns it off and gets the runtime core alone: the Lua state, the `rex`
 # table, its phase rules, capabilities and budgets.
 default = ["phux"]
-phux = ["dep:base64", "dep:phux-client", "dep:phux-config", "dep:phux-protocol", "dep:tokio"]
+phux = ["dep:base64", "dep:phux-client", "dep:phux-client-core", "dep:phux-config", "dep:phux-core", "dep:phux-protocol", "dep:tokio"]
+# `BlocksHost`, for a 2.0 server. Nothing that is shipped may turn it on
+# (tools/src/policy/line2.test.ts).
+line2 = ["phux", "phux-client/line2", "phux-protocol/line2"]
 
 [dependencies]
 # Rex runs gopher-lua, a Lua 5.1. PUC Lua 5.1, vendored, keeps setfenv,
@@ -32,7 +35,9 @@ thiserror.workspace = true
 # the native terminal engine, as the MCP adapter builds it.
 base64 = { workspace = true, optional = true }
 phux-client = { path = "../phux-client", default-features = false, optional = true }
+phux-client-core = { workspace = true, optional = true }
 phux-config = { workspace = true, optional = true }
+phux-core = { workspace = true, optional = true }
 phux-protocol = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tracing.workspace = true

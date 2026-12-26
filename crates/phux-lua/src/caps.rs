@@ -130,6 +130,13 @@ impl Denied {
 /// Client actions and server methods that type into a terminal.
 const TYPES: &[&str] = &["pane.send_key", "com.superlogical.terminal.write"];
 
+/// Methods that reach whatever a block's creator offers, so no single grant says
+/// what they do.
+const REACHES_ANYTHING: &[&str] = &["block.call"];
+
+/// How the flavors of a terminal begin. What one starts is checked by name.
+const TERMINALS: &str = "com.superlogical.terminal";
+
 /// Client actions that open a URL.
 const OPENS_URL: &[&str] = &["client.url.open"];
 
@@ -248,6 +255,9 @@ impl Capabilities {
         if self.is_all() {
             return Ok(());
         }
+        if REACHES_ANYTHING.contains(&name) {
+            return Err(unknown_reach(name));
+        }
         if OPENS_URL.contains(&name) {
             self.check_network(name)?;
         }
@@ -284,6 +294,10 @@ impl Capabilities {
 
     /// `command`, `shell`, and `initial_input` in one table of options.
     fn check_launch(&self, name: &str, options: &Args) -> Result<(), Denied> {
+        let flavor = options.get("flavor").and_then(Value::as_str);
+        if flavor.is_some_and(|flavor| !flavor.starts_with(TERMINALS)) {
+            return Err(unknown_reach(&format!("{name} with another flavor")));
+        }
         match options.get("command") {
             Some(Value::Array(argv)) => {
                 if let Some(argv0) = argv.first().and_then(Value::as_str) {
@@ -308,6 +322,12 @@ impl Capabilities {
         }
         Ok(())
     }
+}
+
+/// Only its creator knows what a block of another kind reaches.
+fn unknown_reach(what: &str) -> Denied {
+    let why = format!("{what} may do whatever its creator can, so it needs every capability");
+    Denied::new("exec", why)
 }
 
 fn check_path(

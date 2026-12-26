@@ -36,6 +36,7 @@ mod keys;
 mod lease;
 mod life;
 mod looks;
+mod lua;
 mod moving;
 mod open;
 mod person;
