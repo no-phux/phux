@@ -21,9 +21,9 @@ fn profiles(server: &Server) -> Vec<PathBuf> {
 
 impl Here {
     /// End the program that has the pages as nobody would, with SIGKILL.
-    fn lose_pages(&mut self) {
-        self._pages.0.kill().unwrap();
-        self._pages.0.wait().unwrap();
+    fn losepages(&mut self) {
+        self.pages.0.kill().unwrap();
+        self.pages.0.wait().unwrap();
     }
 }
 
@@ -36,7 +36,7 @@ fn pages_that_are_opened_at_once_all_stay() {
     says(&mut here.client, before, "empty");
     let left = profiles(&here.server);
     assert_eq!(left.len(), 1);
-    here.lose_pages();
+    here.losepages();
     assert_eq!(profiles(&here.server), left, "it had no time to tidy up");
 
     let one = format!("{}one", here.site);
@@ -51,9 +51,9 @@ fn pages_that_are_opened_at_once_all_stay() {
         &one,
     ];
     let server = &here.server;
-    let opened: Vec<_> = std::thread::scope(|all| {
-        let all: Vec<_> = (0..3).map(|_| all.spawn(|| phux(server, &spawn))).collect();
-        all.into_iter().map(|one| one.join().unwrap()).collect()
+    let opened = std::thread::scope(|all| {
+        let all = [(); 3].map(|()| all.spawn(|| phux(server, &spawn)));
+        all.map(|one| one.join().unwrap())
     });
     let pages: Vec<_> = opened
         .iter()
@@ -106,8 +106,8 @@ fn pages_end_with_what_holds_them() {
     let mut here = Here::new();
     let page = here.open("one");
     says(&mut here.client, page, "empty");
-    crate::server::tell(&here._pages.0, libc::SIGTERM);
-    let ended = until("it ends", || here._pages.0.try_wait().unwrap());
+    crate::server::tell(&here.pages.0, libc::SIGTERM);
+    let ended = until("it ends", || here.pages.0.try_wait().unwrap());
     assert!(ended.success(), "{ended}");
     assert_eq!(profiles(&here.server), Vec::<PathBuf>::new());
 }

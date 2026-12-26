@@ -1,6 +1,6 @@
 //! One page, from its browser's start to its end.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use crate::address::is_web;
 use crate::browser::Settings;
 use crate::declare::FORMAT;
+use crate::folder;
 use crate::keys::{self, Pointer};
 use crate::methods;
 use crate::tools::{Event, Tools};
@@ -142,8 +143,8 @@ pub(crate) async fn run(
                 errno: None,
                 why,
             };
+            tidy(home).await;
             voice.say(Said::Started(Err(failed)));
-            drop(std::fs::remove_dir_all(home));
             return;
         }
     };
@@ -180,8 +181,16 @@ pub(crate) async fn run(
         Some(code) => Outcome::Exited { code },
         None => Outcome::Finished { ok: false },
     };
+    tidy(home).await;
     voice.say(Said::Over(outcome));
-    drop(std::fs::remove_dir_all(home));
+}
+
+/// Before anybody hears that the page is over: who waits for that may end this
+/// program then.
+async fn tidy(home: &Path) {
+    if let Err(why) = folder::remove(home).await {
+        tracing::warn!(%why, "the profile of a page is left");
+    }
 }
 
 async fn until(due: Option<Instant>) {

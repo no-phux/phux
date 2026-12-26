@@ -318,7 +318,7 @@ fn pointer(client: &mut Client, stream: StreamId, action: MouseAction, button: M
 
 struct Here {
     server: Server,
-    _pages: Pages,
+    pages: Pages,
     client: Client,
     session: SessionKey,
     site: String,
@@ -333,7 +333,7 @@ impl Here {
         let pages = Pages::new(server.home.path(), &server.socket());
         Self {
             server,
-            _pages: pages,
+            pages,
             client,
             session,
             site: site(),

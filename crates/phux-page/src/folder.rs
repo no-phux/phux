@@ -38,9 +38,7 @@ impl Folder {
         for left in std::fs::read_dir(&at)? {
             let left = left?;
             if left.file_type()?.is_dir() {
-                // A browser writes there until its end, which is near.
-                drop(hold(&left.path().join(LOG)).await?);
-                std::fs::remove_dir_all(left.path())?;
+                remove(&left.path()).await?;
             }
         }
         Ok(Some(Self { at, _lock: lock }))
@@ -72,6 +70,13 @@ impl Folder {
         };
         kept().map_err(|why| format!("the proof cannot be kept: {why}"))
     }
+}
+
+/// Remove what is left of a page. Its browser writes there until its end, which
+/// is near.
+pub(crate) async fn remove(home: &Path) -> Result<()> {
+    drop(hold(&home.join(LOG)).await?);
+    std::fs::remove_dir_all(home)
 }
 
 async fn hold(at: &Path) -> Result<Option<File>> {
