@@ -35,7 +35,7 @@ type Failure = Box<dyn std::error::Error>;
 
 /// A server with nobody in it, whose store is in `dir`.
 pub(super) fn a_host(dir: &Path) -> Result<Host, Failure> {
-    let opened = super::open(&dir.join("store"), now_stamp())?;
+    let opened = super::open(&dir.join("store"), false, now_stamp())?;
     let stored = Stored::new(opened.store, opened.journal_seq);
     let server = InstanceId::from_bytes(OsKeys.fresh());
     let rest = Rest::new(InstanceId::from_bytes([7; 16]));

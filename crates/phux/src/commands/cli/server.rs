@@ -209,6 +209,11 @@ pub(crate) enum ServerAction {
         #[usage(long, conflicts("--from"))]
         empty: bool,
 
+        /// Take the sessions of phux 1.x again, as the first start of a 2.0
+        /// server does.
+        #[usage(long, conflicts("--from", "--empty"))]
+        from_1x: bool,
+
         /// Replace the store without asking.
         #[usage(long, short = 'y')]
         yes: bool,
