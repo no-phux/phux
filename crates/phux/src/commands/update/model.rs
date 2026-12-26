@@ -207,6 +207,11 @@ pub(crate) struct UpdateOpts {
     #[usage(long, conflicts("--check", "--dry-run", "--no-restart"))]
     pub(crate) close_agent_sessions: bool,
 
+    /// Say what a person should know now that this build is installed. An
+    /// update asks the build that it installed.
+    #[usage(long, hide)]
+    pub(crate) after: bool,
+
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,

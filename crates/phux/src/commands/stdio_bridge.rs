@@ -12,11 +12,13 @@
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client_runtime::connection::NO_SERVER;
+#[cfg(feature = "line2")]
+use phux_client_runtime::connection::OLD_SERVER;
 use phux_config::socket::default_socket_path;
 use phux_protocol::wire::LENGTH_PREFIX_LEN;
 use phux_protocol::wire::frame::{MAX_PRE_HELLO_FRAME_LEN, TYPE_PING};
@@ -60,7 +62,11 @@ pub(crate) fn run_stdio_bridge(socket: Option<PathBuf>) -> ExitCode {
         let stream = match tokio::net::UnixStream::connect(&socket_path).await {
             Ok(stream) => stream,
             Err(err) => {
-                error!("stdio-bridge: {NO_SERVER} {}: {err}", socket_path.display());
+                let at = socket_path.display();
+                error!(
+                    "stdio-bridge: {NO_SERVER} {at}: {err}{}",
+                    old_beside(&socket_path)
+                );
                 return ExitCode::FAILURE;
             }
         };
@@ -70,6 +76,18 @@ pub(crate) fn run_stdio_bridge(socket: Option<PathBuf>) -> ExitCode {
     // the peer typed again; abandon it instead.
     runtime.shutdown_background();
     code
+}
+
+/// Whoever called looks for 2.0, and this computer may still be in 1.x.
+#[cfg(feature = "line2")]
+fn old_beside(socket: &Path) -> String {
+    let old = phux_server::server2::Old::beside(socket);
+    old.map_or_else(String::new, |_| format!("; {OLD_SERVER}"))
+}
+
+#[cfg(not(feature = "line2"))]
+const fn old_beside(_: &Path) -> &'static str {
+    ""
 }
 
 /// The ssh endpoints from `SSH_CONNECTION`, or the older `SSH_CLIENT` (no

@@ -195,7 +195,21 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
     };
     let first = until("it counts", count);
 
+    // Before there is one of 2.0 they are not to think that all is gone.
+    let said = here.phux(&["ls"])?;
+    assert_eq!(said.code, Some(1), "{said:?}");
+    assert!(said.err.contains("1 pane in 1 session"), "{said:?}");
+    assert!(said.err.contains(&format!("phux --socket {old} ls")));
+    let said = here.phux(&["update", "--after"])?;
+    assert!(said.out.contains("1 pane in 1 session"), "{said:?}");
+    assert!(said.out.contains(&format!("phux --socket {old} attach")));
+
     here.does(&["server", "--ensure"])?;
+    assert_eq!(
+        here.phux(&["update", "--after"])?.out,
+        "",
+        "it has been seen"
+    );
     let said = here.phux(&["ls"])?;
     assert!(
         said.err.contains("1.x") && said.err.contains("1 pane in 1 session"),
@@ -205,6 +219,8 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
         said.err
             .contains(&format!("phux --socket {old} server stop"))
     );
+    let said = here.phux(&["status"])?.out;
+    assert!(said.contains("Sessions:  2\n"), "{said}");
     let listed = here.phux(&["status", "--json"])?.json();
     assert_eq!(listed["old_server"]["socket"], old);
     assert_eq!(listed["old_server"]["panes"], 1);
@@ -272,6 +288,7 @@ fn two_at_once_are_one_and_a_second_is_refused() -> Tested {
     let blocks = here.blocks()?;
     let second = here.phux(&["server"])?;
     assert_ne!(second.code, Some(0), "{second:?}");
+    assert!(second.err.contains("already"), "{second:?}");
     assert_eq!(here.blocks()?, blocks, "the first goes on");
     Ok(())
 }

@@ -111,6 +111,8 @@ fn no_unregistered_hidden_cli_surface() {
         "phux lua script",
         // The Blood desktop app runs one for each computer it shows.
         "phux lua serve",
+        // An update asks the build that it installed for the last words.
+        "phux update --after",
         // Auto-spawn / upgrade plumbing on `phux server`.
         "phux server --daemonize",
         "phux server --seed-command",

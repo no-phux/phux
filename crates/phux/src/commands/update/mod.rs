@@ -16,6 +16,7 @@
 //! `phux upgrade` re-execs the binary on disk; `phux update` puts a new
 //! binary there and then calls it so live panes survive.
 
+mod after;
 pub(crate) mod apply;
 pub(crate) mod channel;
 mod desktop;
@@ -451,6 +452,9 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
             reconcile_installed(outcome.action, opts.json, |print| {
                 super::service::reconcile_after_update(print);
             });
+            if outcome.action == Action::Installed && !opts.json {
+                after::ask(&outcome.plan.install.executable);
+            }
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(err) => err.report(opts.json),
@@ -513,6 +517,9 @@ fn reconcile_installed(action: Action, json: bool, reconcile: impl FnOnce(bool))
 /// Run `phux update` as parsed.
 pub(crate) fn run(args: crate::commands::UpdateArgs, socket: Option<&Path>) -> ExitCode {
     let crate::commands::UpdateArgs { opts } = args;
+    if opts.after {
+        return after::say();
+    }
     run_update(&opts, socket)
 }
 

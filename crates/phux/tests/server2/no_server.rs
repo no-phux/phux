@@ -48,6 +48,19 @@ fn who_goes_there_starts_it_and_who_only_looks_does_not() -> Tested {
     Ok(())
 }
 
+/// Its programs are not gone: nothing of 2.0 was started there yet.
+#[test]
+fn a_computer_still_in_1x_is_named_so() -> Tested {
+    let (near, far) = (Any::start(2), Computer::new()?);
+    near.knows("remote", &far.command(&[]));
+    let old = far.old();
+    std::fs::create_dir_all(old.parent().ok_or("no folder")?)?;
+    let _old = UnixListener::bind(old)?;
+    let said = near.says(&["ls", "box"]);
+    assert!(said.err.contains("but its 1.x one"), "{said:?}");
+    Ok(())
+}
+
 #[test]
 fn a_script_reads_whether_it_was_started() -> Tested {
     let (near, far) = (Any::start(2), Computer::new()?);

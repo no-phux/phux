@@ -101,7 +101,7 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
 }
 
 /// This host's sessions as every client lists them, with the intake last.
-fn in_order(host: &wire::HostView) -> Result<Vec<SessionLine>, LinkError> {
+pub(super) fn in_order(host: &wire::HostView) -> Result<Vec<SessionLine>, LinkError> {
     let mut ranked = Vec::new();
     for line in host.sessions.iter().filter(|line| line.host == host.host) {
         let session: phux_core::block::Session = same(&line.session)?;

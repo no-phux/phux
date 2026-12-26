@@ -25,6 +25,7 @@ use phux_client_runtime::session::Session;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
 
+use super::far::none_runs;
 use super::reconnect::{ProbeAttempt, verdict};
 
 pub(crate) fn run(host: &str, socket: Option<&Path>, no_server: NoServer) -> ExitCode {
@@ -131,7 +132,7 @@ async fn reach(host: &str, no_server: NoServer) -> Result<(Dial, Session), Strin
 fn told(host: &str, dial: &Dial, failure: AttachError) -> String {
     let said = failure.to_string();
     if said.contains(NO_SERVER) {
-        return format!("lost no phux server runs on '{host}'");
+        return format!("lost {}", none_runs(host, &said));
     }
     match verdict(dial, failure) {
         ProbeAttempt::HostKey(why) => line("sign-in", &why),

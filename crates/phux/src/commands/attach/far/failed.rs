@@ -4,7 +4,7 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use phux_client::attach::AttachError;
-use phux_client_runtime::connection::NO_SERVER;
+use phux_client_runtime::connection::{NO_SERVER, OLD_SERVER};
 
 use super::{computer_of, linked};
 use crate::commands::json_err::{Refusal, codes};
@@ -60,6 +60,16 @@ pub(super) fn in_words(why: &AttachError) -> String {
     of_ssh.map_or_else(|| why.clone(), |(_, said)| said.to_owned())
 }
 
+/// Nobody answers there, by what the bridge said: `why`.
+pub(in crate::commands::attach) fn none_runs(computer: &str, why: &str) -> String {
+    if why.contains(OLD_SERVER) {
+        return format!(
+            "no phux server runs on '{computer}' but its 1.x one, whose programs go on in it"
+        );
+    }
+    format!("no phux server runs on '{computer}'")
+}
+
 pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
     if why.contains(NO_SERVER) {
         // The server here starts nothing on the computers it has linked.
@@ -68,8 +78,7 @@ pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
         } else {
             format!("`phux attach {computer}` starts it")
         };
-        let message = format!("no phux server runs on '{computer}'");
-        return Refusal::new(codes::NO_SERVER, message, hint, exit);
+        return Refusal::new(codes::NO_SERVER, none_runs(computer, why), hint, exit);
     }
     Refusal::new(
         codes::TRANSPORT,

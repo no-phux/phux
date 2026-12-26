@@ -128,6 +128,7 @@ fn opts() -> UpdateOpts {
         rollback: false,
         no_restart: true,
         close_agent_sessions: false,
+        after: false,
         json: false,
     }
 }
