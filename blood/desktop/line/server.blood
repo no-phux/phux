@@ -185,6 +185,8 @@ pub fn Server.read(mut s: Server, mut core: bphux.state.Core) -> bool needs { st
             .Ok(read) => { n = read },
             .Err(e) => { if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return heard } },
         }
+        // It hung up after it named another version. That is no loss: `follow` greets it again.
+        if n == 0 && core.other_version { return true }
         if n == 0 { return s.late_word(mut core) || s.lose(mut core, s.gone()) }
         s.typing.heard_ns = core.now_ns
         if (try frames(mut s.rx, mut core, mut s.typing)) is .Err(_) { return s.late_word(mut core) || s.lose(mut core, "the server sent something this app cannot read") }
@@ -251,6 +253,9 @@ pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Lib
     s.tx.consume(sent)
 }
 
+/// What greets a 2.0 server.
+pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .None, if s.host.is_empty() { .Begins {} } else { .Joins }) }
+
 /// Goes where the person or the server says: another session, another version of the protocol, away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if core.placed && s.fd >= 0 { s.refused = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
@@ -262,7 +267,7 @@ pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { 
         }
         s.refused = true
         let had = std.mem.take(mut core.two)
-        core.two = if had is .Some(_) { .None } else { .Some(bphux.net.link_to(s.target, .None, if s.host.is_empty() { .Begins {} } else { .Joins })) }
+        core.two = if had is .Some(_) { .None } else { .Some(s.link()) }
         return s.again(mut core)
     }
     let go = std.mem.take(mut core.go)
