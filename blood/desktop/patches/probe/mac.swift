@@ -135,10 +135,10 @@ func click(_ name: String) {
   tap(CGPoint(x: frame.midX, y: frame.midY))
 }
 
-/// The close button of the window in front, by the mouse.
-func red() {
-  guard let front = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute), let button = attribute(front as! AXUIElement, kAXCloseButtonAttribute),
-    let place = attribute(button as! AXUIElement, "AXFrame") else { fail("no close button") }
+/// A round button of the window in front, by the mouse.
+func light(_ which: String) {
+  guard let front = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute), let button = attribute(front as! AXUIElement, which),
+    let place = attribute(button as! AXUIElement, "AXFrame") else { fail("no \(which)") }
   var frame = CGRect.zero
   AXValueGetValue(place as! AXValue, .cgRect, &frame)
   tap(CGPoint(x: frame.midX, y: frame.midY))
@@ -164,6 +164,14 @@ func shade(_ path: String) {
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
   var value: CFTypeRef?
   return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
+}
+/// Those of the app, in the Dock too.
+func windows() -> [AXUIElement] { attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] }
+func area(_ window: AXUIElement) -> String {
+  var at = CGPoint.zero, size = CGSize.zero
+  if let value = attribute(window, kAXPositionAttribute) { AXValueGetValue(value as! AXValue, .cgPoint, &at) }
+  if let value = attribute(window, kAXSizeAttribute) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+  return "\(Int(size.width)) x \(Int(size.height)) at \(Int(at.x)) \(Int(at.y))"
 }
 /// What a screen reader finds in the window: each thing with what it is in, and whether it is alone there.
 func tree(_ element: AXUIElement) {
@@ -284,9 +292,12 @@ case "mark":
   print("marks from \(from) to \(to)")
   mark(CGPoint(x: from.minX + 1, y: from.midY), CGPoint(x: to.maxX - 1, y: to.midY))
 case "frame": print("\(Int(window().width)) x \(Int(window().height))")
-case "red": red()
+case "red": light(kAXCloseButtonAttribute)
+case "yellow": light(kAXMinimizeButtonAttribute)
 case "shade": shade(args[3])
-case "windows": print("windows \((attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []).count)")
+case "windows": print("windows \(windows().count)")
+case "docked": print("docked \(windows().filter { attribute($0, kAXMinimizedAttribute) as? Bool == true }.count)")
+case "places": print(windows().map(area).sorted().joined(separator: "\n"))
 case "panels": print("panels \(onScreen().filter { $0.pid == pid && $0.level == Int(CGWindowLevelForKey(.floatingWindow)) }.count)")
 case "here": print("here \(onScreen().filter { $0.pid == pid && $0.level == 0 }.count)")
 // Whether a window of another program is as large as the screen.
@@ -299,7 +310,7 @@ case "picture":
   NSPasteboard.general.setData(try! Data(contentsOf: URL(fileURLWithPath: args[3])), forType: .png)
 case "dockmenu": dockMenu(args[3], args[4])
 case "iconmenu": iconMenu(args.count > 3 ? args[3] : nil)
-case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
+case "tree": for window in windows() { tree(window) }
 case "menus": menus(attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) as! AXUIElement, 0)
 case "drag": drag(Array(args.dropFirst(5)), to: part(args[3], args[4]))
 default: fail("no command \(args[1])")
