@@ -1,8 +1,7 @@
-// A main push skips ci when a pull request or a merge group already validated
-// the identical tree with the same lane coverage. Their aggregate uploads the
-// receipt; the push's plan looks it up. The merge queue fast-forwards main to
-// the group's own commit, so that push always finds its tree. Receipts are metadata, never
-// executable artifacts, and any API failure is a cache miss.
+// A main push skips ci when a pull request already validated the identical tree
+// with the same lane coverage. Its aggregate uploads the receipt; the push's
+// plan looks it up. Receipts are metadata, never executable artifacts, and any
+// API failure is a cache miss.
 import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
@@ -58,59 +57,23 @@ export function contentArtifactName(receipt: ContentReceipt): string {
   return `validation-content-${parse(receipt.workflow).name}-${receipt.content_hash}`;
 }
 
-function childMatchesTree(
-  run: Table,
-  repository: string,
-  workflow: string,
-  expectedTree: string,
-  source: Source,
-): boolean {
-  if (run["path"] === workflow) return true;
-  // A reusable workflow's run is recorded under its caller. Only ci's
-  // queue or release-PR run can attest its required Rune Apple child; all other
-  // workflows/events still need their own path. The immutable tree and
-  // exact receipt coverage are checked below, never inferred from a label.
-  if (
-    workflow !== ".github/workflows/rune-macos.yml" ||
-    !["merge_group", "pull_request"].includes(String(run["event"])) ||
-    run["path"] !== ".github/workflows/ci.yml"
-  )
-    return false;
-  return list(run["referenced_workflows"])
-    .map(table)
-    .some((child) => {
-      if (!(str(child["path"]) ?? "").startsWith(`${repository}/${workflow}@`)) return false;
-      const childSha = str(child["sha"]);
-      if (childSha === undefined) return false;
-      if (childSha === run["head_sha"]) return true;
-      // On pull_request events, GitHub runs reusable workflows from the
-      // synthetic refs/pull/N/merge commit rather than head_sha. Bind that
-      // child commit's immutable tree to expectedTree before trusting it.
-      if (run["event"] !== "pull_request") return false;
-      const childCommit = source.json(`repos/${repository}/git/commits/${childSha}`);
-      return table(table(childCommit)["tree"])["sha"] === expectedTree;
-    });
-}
-
 function trustedEvent(run: Table, pushSha: string | undefined): boolean {
   if (pushSha !== undefined) {
     return run["event"] === "push" && run["head_branch"] === "main" && run["head_sha"] === pushSha;
   }
-  return run["event"] === "pull_request" || run["event"] === "merge_group";
+  return run["event"] === "pull_request";
 }
 
 function trustedRun(
   run: Table,
   repository: string,
   workflow: string,
-  expectedTree: string,
-  source: Source,
   pushSha: string | undefined,
 ): boolean {
   return (
     run["conclusion"] === "success" &&
     trustedEvent(run, pushSha) &&
-    childMatchesTree(run, repository, workflow, expectedTree, source) &&
+    run["path"] === workflow &&
     typeof run["head_sha"] === "string" &&
     table(run["head_repository"])["full_name"] === repository &&
     table(run["repository"])["full_name"] === repository
@@ -148,12 +111,11 @@ function matches(
   if (artifact["expired"] || typeof size !== "number" || size > 65536) return false;
   if (typeof runId !== "number") return false;
   const run = table(source.json(`repos/${repository}/actions/runs/${runId}`));
-  if (!trustedRun(run, repository, expected.workflow, expected.tree, source, pushSha)) return false;
+  if (!trustedRun(run, repository, expected.workflow, pushSha)) return false;
   // Artifact JSON is not provenance. Bind it to the source run's immutable
   // commit through GitHub's Git database, including the workflow implementation
   // in that tree. For PRs this deliberately requires the head tree to equal
-  // the tested merge tree; a stale PR base is a safe cache miss. A merge
-  // group's head is the commit it tested.
+  // the tested merge tree; a stale PR base is a safe cache miss.
   const commit = source.json(`repos/${repository}/git/commits/${String(run["head_sha"])}`);
   if (table(table(commit)["tree"])["sha"] !== expected.tree) return false;
   return deepEqual(downloadReceipt(source, String(runId), artifactName(expected)), expected);
@@ -161,7 +123,7 @@ function matches(
 
 /**
  * The run that validated this exact tree/workflow/coverage.
- * Normally reuse only PR/queue evidence. A release supplies pushSha to require
+ * Normally reuse only PR evidence. A release supplies pushSha to require
  * a main push on that exact commit instead; a dispatch or another SHA cannot substitute.
  */
 export function findValidation(
@@ -178,7 +140,7 @@ export function findValidation(
   return found === undefined ? undefined : Number(table(found["workflow_run"])["id"]);
 }
 
-/** Whether a PR or merge group already validated `receipt`; failures are a miss. */
+/** Whether a PR already validated `receipt`; failures are a miss. */
 export function alreadyValidated(receipt: Receipt, repository: string): boolean {
   try {
     const run = findValidation(receipt, repository);
@@ -196,38 +158,10 @@ function trustedContentRun(
   expected: ContentReceipt,
   hashOf: (sha: string) => string | undefined,
 ): boolean {
-  if (
-    run["conclusion"] !== "success" ||
-    typeof run["head_sha"] !== "string" ||
-    table(run["head_repository"])["full_name"] !== repository ||
-    table(run["repository"])["full_name"] !== repository
-  )
-    return false;
-  const headSha = run["head_sha"];
-  if (run["event"] === "push") {
-    return (
-      run["head_branch"] === "main" &&
-      run["path"] === expected.workflow &&
-      hashOf(headSha) === expected.content_hash
-    );
-  }
-  if (
-    expected.workflow !== ".github/workflows/rune-macos.yml" ||
-    !["merge_group", "pull_request"].includes(String(run["event"])) ||
-    run["path"] !== ".github/workflows/ci.yml"
-  )
-    return false;
-  if (hashOf(headSha) !== expected.content_hash) return false;
-  return list(run["referenced_workflows"])
-    .map(table)
-    .some((child) => {
-      if (!(str(child["path"]) ?? "").startsWith(`${repository}/${expected.workflow}@`))
-        return false;
-      const childSha = str(child["sha"]);
-      if (childSha === undefined) return false;
-      if (childSha === headSha) return true;
-      return run["event"] === "pull_request" && hashOf(childSha) === expected.content_hash;
-    });
+  return (
+    trustedRun(run, repository, expected.workflow, str(run["head_sha"])) &&
+    hashOf(String(run["head_sha"])) === expected.content_hash
+  );
 }
 
 function matchesContent(

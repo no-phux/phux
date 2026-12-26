@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-26",
+    "title": "Name agent tabs and split panes after their task",
+    "body": "In 0.1.107."
+  },
+  {
     "date": "2026-12-25",
     "title": "Bound and escape question suggestions",
     "body": "In 0.1.106."
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-21",
     "title": "Talk to phux from the ios action button with a default host and folder",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Send a phone pane's size at once while its screen is resent",
     "body": "In 0.1.100."
   }
 ]

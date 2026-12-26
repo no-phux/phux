@@ -1,8 +1,7 @@
 // The required ci check: plan succeeded, and every other job passed or was
-// not selected. A filtered skip passes. Main, the merge queue and a release
-// bot's PR also require native setup and rust icount. The queue and a
-// Rune-affecting release PR require Apple; a release PR also requires its
-// selected Rune Linux lane. Other pull requests gate on their selected lanes
+// not selected. A filtered skip passes. Main and a release bot's PR also
+// require native setup and rust icount, and a release PR its selected Rune
+// Linux lane. Other pull requests gate on their selected lanes
 // only: Apple, Linux packaging and the mandatory lanes qualify on main.
 // Draft notices never qualify or write receipts. The renamed draft job cannot
 // invalidate an older same-SHA check; automated arming also needs pr-ready-ci.
@@ -49,7 +48,7 @@ const result = (results: Table, id: string): string | undefined =>
 export function requiredJobs(event: string, outputs: Table): Record<string, boolean> {
   const on = (key: string) => outputs[key] === "true";
   const release = event === "pull_request" && on("release_qualify");
-  const mandatory = event === "push" || event === "merge_group" || release;
+  const mandatory = event === "push" || release;
   return {
     guards: on("guards"),
     lint: on("lint"),
@@ -63,7 +62,6 @@ export function requiredJobs(event: string, outputs: Table): Record<string, bool
     native: mandatory || on("native"),
     icount: mandatory || on("icount"),
     rune: on("rune"),
-    "queue-apple": event === "merge_group",
   };
 }
 
@@ -123,7 +121,7 @@ export function parseResults(text: string): Table | undefined {
   }
 }
 
-/** The validation receipt the ci job uploads for a passing PR or queue run. */
+/** The validation receipt the ci job uploads for a passing PR. */
 export function writeReceipt(receipt: string, runnerTemp: string): void {
   mkdirSync(join(runnerTemp, "receipt"), { recursive: true });
   writeFileSync(join(runnerTemp, "receipt", "receipt.json"), `${receipt}\n`);

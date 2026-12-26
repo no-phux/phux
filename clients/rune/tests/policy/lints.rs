@@ -6,6 +6,7 @@ use toml::{Table, Value};
 /// Each one carries a comment in clients/rune/Cargo.toml saying why.
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("rust", "unsafe_code", "deny"),
+    ("rust", "linker_messages", "allow"),
     ("clippy", "suboptimal_flops", "allow"),
     ("clippy", "cast_precision_loss", "allow"),
     ("clippy", "many_single_char_names", "allow"),
