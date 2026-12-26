@@ -31,13 +31,14 @@ fn here_and_there() -> (Fixture, Fixture) {
     assert_success(&here.ensure());
     let phux = std::path::Path::new(crate::runner::phux_bin());
     let bin = phux.parent().expect("a folder").display();
-    let env: String = there
+    let env: Vec<String> = there
         .command()
         .get_envs()
         .filter_map(|(key, value)| Some((key.to_str()?, value?.to_str()?)))
         .filter(|(key, _)| *key != "PATH")
         .map(|(key, value)| format!(" {key}='{value}'"))
         .collect();
+    let env = env.concat();
     let script = format!(
         "#!/bin/sh\nfor c; do :; done\nexec env -i{env} PATH='{bin}:/usr/bin:/bin' sh -c \"$c\"\n"
     );
