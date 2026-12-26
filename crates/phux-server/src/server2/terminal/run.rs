@@ -30,7 +30,7 @@ use super::branch::Branch;
 use super::last::Last;
 use super::left::Left;
 use super::own::Own;
-use super::picture::{draw, missed};
+use super::picture::draw;
 use super::question::Question;
 use super::reader::{Speaker, agent_in_front};
 use super::says::{Said, Says};
@@ -204,6 +204,31 @@ struct Follow {
     screen: Option<StreamWriter>,
     run: Arc<Run>,
     runs: Runs,
+}
+
+/// What an engine said after `last` and up to `after`, which is what a picture
+/// stands for and nobody was sent yet. A copy is heard only in what a program
+/// says, never in a picture. The engine said all of it before it drew. After a
+/// gap there is nothing to go on from.
+fn missed(
+    output: &mut broadcast::Receiver<ResourceOutput>,
+    mut last: u64,
+    after: u64,
+) -> Vec<bytes::Bytes> {
+    let mut missed = Vec::new();
+    while last < after {
+        match output.try_recv() {
+            Ok(ResourceOutput::Live { seq, .. }) if seq > last + 1 => break,
+            Ok(ResourceOutput::Live { seq, bytes, .. }) if seq > last => {
+                missed.push(bytes);
+                last = seq;
+            }
+            // The picture is newer than whatever asked for one meanwhile.
+            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => break,
+        }
+    }
+    missed
 }
 
 /// The next one, and `None` once when no more come.

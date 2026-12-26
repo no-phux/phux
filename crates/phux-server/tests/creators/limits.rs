@@ -161,7 +161,7 @@ fn what_all_its_blocks_save_has_a_limit() {
 #[test]
 fn the_guide_is_right_about_ids() {
     let root = std::env::var_os("CARGO_MANIFEST_DIR").unwrap();
-    let page = std::path::Path::new(&root).join("../../docs/creators.md");
+    let page = std::path::Path::new(&root).join("../../docs/creator-jobs.md");
     let page = std::fs::read_to_string(page).unwrap();
     assert_eq!(MAX_IDS, 16_384);
     assert!(page.contains("**16,384**"));

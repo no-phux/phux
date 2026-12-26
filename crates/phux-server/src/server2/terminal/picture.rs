@@ -2,10 +2,9 @@
 
 use phux_protocol::caps::ImageProtocolSet;
 use phux_protocol::v2::terminal::USUAL_HISTORY;
-use phux_resource::ResourceOutput;
 use phux_resource::creator::{Cut, Size, SizeUnit};
 use phux_terminal_api::actor::{SnapshotRequest, TerminalHandle};
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::oneshot;
 
 use super::{VT, named};
 
@@ -111,29 +110,4 @@ async fn draw_with(
         leaves_out: drawn.leaves_out,
         body: body.into(),
     })
-}
-
-/// What an engine said after `last` and up to `after`, which is what a picture
-/// stands for and nobody was sent yet. A copy is heard only in what a program
-/// says, never in a picture. The engine said all of it before it drew. After a
-/// gap there is nothing to go on from.
-pub(super) fn missed(
-    output: &mut broadcast::Receiver<ResourceOutput>,
-    mut last: u64,
-    after: u64,
-) -> Vec<bytes::Bytes> {
-    let mut missed = Vec::new();
-    while last < after {
-        match output.try_recv() {
-            Ok(ResourceOutput::Live { seq, .. }) if seq > last + 1 => break,
-            Ok(ResourceOutput::Live { seq, bytes, .. }) if seq > last => {
-                missed.push(bytes);
-                last = seq;
-            }
-            // The picture is newer than whatever asked for one meanwhile.
-            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
-            Err(_) => break,
-        }
-    }
-    missed
 }
