@@ -362,7 +362,7 @@ pub(super) async fn wait_until(what: &str, done: impl Fn() -> bool) {
 }
 
 /// Run `case` on a current-thread runtime's `LocalSet`, as the server does.
-pub(in crate::runtime) fn local<T>(
+pub(crate) fn local<T>(
     case: impl std::future::Future<Output = T>,
 ) -> impl std::future::Future<Output = T> {
     // On the heap, as many cases hold a whole actor.

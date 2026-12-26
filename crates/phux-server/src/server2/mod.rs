@@ -305,8 +305,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     offer_agent(&host, address.path(), &config.stop);
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
-    let terminals = Terminals::new(config.engine, settings, start.login, own, file);
-    let terminals = Arc::new(terminals);
+    let engine = config.engine;
+    let terminals = Terminals::new(engine, settings, start.login, own, &config.dir, file);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = others.into_iter();
     let others = others.map(|creator| hold(&host, creator, before.as_mut()));
@@ -320,6 +320,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     keep_awake::spawn(host.clone(), &config.stop);
     // What went on in this process did not end with the one before.
     let is_wanted = before.is_none() && start.again;
+    // Whose lines are kept is known before anything runs.
+    terminals.keep_lines(&host);
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
@@ -376,7 +378,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // Nobody else comes in, and the ways in stay until those here have heard.
     open.send_replace(false);
     tokio::join!(
-        terminals.shut(LAST_WORDS),
+        terminals.shut(&host, LAST_WORDS),
         handover::part(&host),
         end_plugins(beside)
     );
