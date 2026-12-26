@@ -197,6 +197,12 @@ impl Link {
         self.stream.peer_cred().ok()?.pid()
     }
 
+    /// The session whose records are kept, if one is.
+    #[must_use]
+    pub const fn watched(&self) -> Option<SessionKey> {
+        self.session
+    }
+
     /// The session's records, as far as they are here.
     #[must_use]
     pub const fn mirror(&self) -> &Mirror {

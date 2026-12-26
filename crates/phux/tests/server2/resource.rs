@@ -93,7 +93,7 @@ fn a_block_can_be_listed_shown_and_waited_on() {
     let execution = phux(&server, &["resource", "execution", "--request-json", "{}"]);
     assert_ne!(execution.code, Some(0), "{execution:?}");
     assert!(
-        execution.err.contains("does not work"),
+        execution.err.contains("does not take"),
         "execution is refused, not ignored: {execution:?}"
     );
     let after = phux(

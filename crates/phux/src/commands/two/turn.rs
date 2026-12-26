@@ -1,0 +1,276 @@
+//! `phux agent wait`, `prompt` and `send-keys` on a 2.0 server. What counts
+//! as a transition, and all that is printed, is the same as on a 1.x one.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use phux_client::agent_meta::AgentRecord;
+use phux_client::agent_prompt::{
+    Delivery, PromptError, PromptOutcome, Refusal as Refused, prompt_events, validate_batch,
+    validate_prompt_text,
+};
+use phux_client::agent_wait::{
+    AgentWaitResult, EdgeSource, EdgeTracker, FleetAgentMatch, FleetAgentWaitResult, ObservedEdge,
+    Verdict,
+};
+use phux_client::wait::DEFAULT_POLL_INTERVAL;
+use phux_core::block::BlockKey;
+use phux_protocol::ResourceId;
+use phux_protocol::input::InputEvent;
+
+use super::agents::{all, resolve, watched};
+use super::send_keys::{Quiet, quiet};
+use super::{Done, EXIT_USAGE, Refusal, Two, codes};
+use crate::commands::agent::action_flags::{PromptFlags, SendKeysFlags, WaitFlags};
+use crate::commands::agent::turn::{
+    FailureVerb, departed, identity_mismatch, no_gate, no_record, refusal_of, report_any_agent,
+    report_delivered, report_prompt, report_wait, resolve_until,
+};
+use crate::commands::duration::DurationArg;
+use crate::commands::send_keys::key_spec_refusal;
+
+type States = Vec<phux_client::agent_meta::AgentMetaState>;
+
+pub(super) async fn wait(mut two: Two, target: Option<&str>, flags: &WaitFlags) -> Done {
+    let until = states(&flags.until)?;
+    let deadline = flags.timeout.map(|time| Instant::now() + time.get());
+    if flags.any {
+        return any(two, &until, deadline).await;
+    }
+    let (at, key) = resolve(&mut two, target).await?;
+    let record = two.agent(key)?.ok_or_else(|| no_record(&at))?;
+    let waited = two.transition(key, record, &until, deadline).await?;
+    let block = ResourceId::local(number(&at));
+    let mut agents = all(&mut two).await?.into_iter();
+    let report = agents.find(|one| one.key == key).map(|one| one.report);
+    Ok(report_wait(&block, &waited, report.as_ref(), two.json))
+}
+
+fn states(until: &[String]) -> Result<States, Refusal> {
+    resolve_until(until).map_err(|why| Refusal::from_error(why, EXIT_USAGE))
+}
+
+fn number(at: &str) -> u32 {
+    let number = at.trim_start_matches('@').parse();
+    number.unwrap_or_default()
+}
+
+/// The first of all agents here that gets to one of these states. A session
+/// is told of only to those that watch it, and an agent may come in any, so
+/// they are read again and again.
+async fn any(mut two: Two, until: &States, deadline: Option<Instant>) -> Done {
+    let mut known: HashMap<BlockKey, EdgeTracker> = HashMap::new();
+    let mut result = FleetAgentWaitResult {
+        matched: None,
+        agents: 0,
+        edges: 0,
+        polls: 0,
+        pushes: 0,
+    };
+    loop {
+        let agents = all(&mut two).await?;
+        result.agents = agents.iter().filter(|one| one.is_agent).count();
+        for one in agents.into_iter().filter(|one| one.is_agent) {
+            let record = one.record;
+            let new = || EdgeTracker::new(record.state, until);
+            let tracker = known.entry(one.key).or_insert_with(new);
+            let had = tracker.edges();
+            // One that goes away is none to wait for any more.
+            let verdict = tracker.observe(Some(&record));
+            result.edges += tracker.edges() - had;
+            if let Verdict::Satisfied { from, to } = verdict {
+                result.matched = Some(FleetAgentMatch {
+                    terminal: ResourceId::local(number(&one.report.terminal)),
+                    baseline: tracker.baseline(),
+                    edge: polled(from, to),
+                    record,
+                });
+                return Ok(report_any_agent(&result, Some(one.report), two.json));
+            }
+        }
+        if deadline.is_some_and(|at| Instant::now() >= at) {
+            return Ok(report_any_agent(&result, None, two.json));
+        }
+        tokio::time::sleep(DEFAULT_POLL_INTERVAL).await;
+        result.polls += 1;
+    }
+}
+
+const fn polled(
+    from: phux_client::agent_meta::AgentMetaState,
+    to: phux_client::agent_meta::AgentMetaState,
+) -> ObservedEdge {
+    ObservedEdge {
+        from,
+        to,
+        via: EdgeSource::Poll,
+    }
+}
+
+pub(super) async fn prompt(mut two: Two, target: &str, text: &str, flags: &PromptFlags) -> Done {
+    let names_a_gate =
+        !flags.until.is_empty() || (flags.timeout.is_some() && flags.when_quiet.is_none());
+    if !flags.wait && names_a_gate {
+        return Err(no_gate());
+    }
+    let until = states(&flags.until)?;
+    let started = Instant::now();
+    let sent = Sent {
+        verb: FailureVerb {
+            name: "agent prompt",
+            busy_code: codes::INPUT_BUSY,
+            recovery_operation: None,
+        },
+        expect_agent: flags.expect_agent.as_deref(),
+        expect_kind: flags.expect_kind.as_deref(),
+        quiet: quiet(flags.when_quiet, flags.timeout),
+    };
+    let checked = validate_prompt_text(text).map(|()| prompt_events(text));
+    let (at, key, mut outcome) = sent.send(&mut two, target, checked).await?;
+    if flags.wait {
+        let deadline = flags.timeout.map(DurationArg::get);
+        let deadline = deadline.map(|time| Instant::now() + time);
+        let before = outcome.agent.clone();
+        outcome.wait = Some(two.transition(key, before, &until, deadline).await?);
+    }
+    let elapsed = millis(started.elapsed());
+    Ok(report_prompt(&at, &outcome, elapsed, two.json))
+}
+
+fn millis(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
+}
+
+pub(super) async fn send_keys(
+    mut two: Two,
+    target: &str,
+    keys: &[String],
+    flags: &SendKeysFlags,
+) -> Done {
+    phux_client::send_keys::check_keys(keys).map_err(|why| key_spec_refusal(&why))?;
+    let events = phux_client::send_keys::events_for(keys);
+    let sent = Sent {
+        verb: FailureVerb {
+            name: "agent send-keys",
+            busy_code: codes::TRANSPORT,
+            recovery_operation: None,
+        },
+        expect_agent: flags.expect_agent.as_deref(),
+        expect_kind: flags.expect_kind.as_deref(),
+        quiet: None,
+    };
+    let (at, _, outcome) = sent.send(&mut two, target, Ok(events)).await?;
+    Ok(report_delivered(two.json, &at, &outcome, keys.len()))
+}
+
+/// Input for the agent that is expected, and for no other.
+struct Sent<'a> {
+    verb: FailureVerb<'a>,
+    expect_agent: Option<&'a str>,
+    expect_kind: Option<&'a str>,
+    quiet: Option<Quiet>,
+}
+
+impl Sent<'_> {
+    async fn send(
+        &self,
+        two: &mut Two,
+        target: &str,
+        events: Result<Vec<InputEvent>, Refused>,
+    ) -> Result<(String, BlockKey, PromptOutcome), Refusal> {
+        let found = two.block(target).await?;
+        let at = format!("@{}", found.alias.0);
+        let socket = two.socket.clone();
+        let refuse = |why| refusal_of(&self.verb, &at, &socket, &PromptError::Refused(why));
+        let events = events.map_err(refuse)?;
+        validate_batch(&events).map_err(refuse)?;
+        let key = watched(two, &found).await?;
+        let agent = two.agent(key)?;
+        let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
+        if let Some(other) = identity_mismatch(&agent, self.expect_agent, self.expect_kind) {
+            return Err(refuse(Refused::AgentMismatch(other)));
+        }
+        let started = Instant::now();
+        // It is for the run that was looked at: another one refuses it.
+        let operation = two.type_in(&found, &events, self.quiet).await?;
+        let outcome = PromptOutcome {
+            delivery: Delivery::Acked,
+            operation_id: operation.to_string(),
+            pre_submit_state: agent.state,
+            agent,
+            attempts: 1,
+            submit_ms: millis(started.elapsed()),
+            wait: None,
+            degraded_to_polling: false,
+        };
+        Ok((at, key, outcome))
+    }
+}
+
+impl Two {
+    /// The agent in a block whose session is watched.
+    fn agent(&self, key: BlockKey) -> Result<Option<AgentRecord>, Refusal> {
+        let agents = super::agents::read_all(self.view()?);
+        let mut agents = agents.into_iter();
+        let one = agents.find(|one| one.key == key && one.is_agent);
+        Ok(one.map(|one| one.record))
+    }
+
+    /// Wait until the agent in `key`, which was `before`, gets to one of
+    /// these states.
+    async fn transition(
+        &mut self,
+        key: BlockKey,
+        before: AgentRecord,
+        until: &States,
+        deadline: Option<Instant>,
+    ) -> Result<AgentWaitResult, Refusal> {
+        let mut tracker = EdgeTracker::new(before.state, until);
+        let mut waited = AgentWaitResult {
+            edge: None,
+            baseline: before.state,
+            last: before.state,
+            record: Some(before),
+            edges: 0,
+            polls: 0,
+            pushes: 0,
+        };
+        loop {
+            let now = self.agent(key)?;
+            let verdict = tracker.observe(now.as_ref());
+            waited.last = tracker.last();
+            waited.edges = tracker.edges();
+            match verdict {
+                Verdict::Pending => {}
+                Verdict::Satisfied { from, to } => {
+                    waited.record = now;
+                    waited.edge = Some(ObservedEdge {
+                        from,
+                        to,
+                        via: EdgeSource::Push,
+                    });
+                    return Ok(waited);
+                }
+                Verdict::Departed { from, reason } => {
+                    return Err(departed(waited.record.as_ref(), from, reason));
+                }
+            }
+            waited.record = now;
+            let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+            let next = self.link.next();
+            let told = match left {
+                Some(left) => match tokio::time::timeout(left, next).await {
+                    Ok(told) => told,
+                    Err(_) => return Ok(waited),
+                },
+                None => next.await,
+            };
+            match told {
+                // The next server has the same agents, and tells of them anew.
+                Err(why) if why.is_lost() => self.again().await?,
+                told => drop(told?),
+            }
+            waited.pushes += 1;
+        }
+    }
+}

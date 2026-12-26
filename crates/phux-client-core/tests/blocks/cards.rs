@@ -16,6 +16,7 @@ pub fn says(title: &str) -> Status {
         directory: None,
         progress: None,
         note: Some("two files left".to_owned()),
+        detail: None,
     }
 }
 
