@@ -15,6 +15,7 @@ use super::agents::Told;
 use super::answers::Answers;
 use super::approvals::Approvals;
 use super::awake::Awake;
+use super::came::Came;
 use super::client::Client;
 use super::closing::Closing;
 use super::handover::{Door, Waits};
@@ -60,6 +61,8 @@ pub(super) struct Server {
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
     pub(super) linked: Linked,
+    /// What came along from a 1.x server, if anything did.
+    pub(super) came: Option<Came>,
     pub(super) clients: BTreeMap<u32, Client>,
     /// How many of them there are, for who waits for that.
     pub(super) count: watch::Sender<usize>,
@@ -119,6 +122,7 @@ impl Host {
                 awake: Awake::default(),
                 keys: Broker::default(),
                 linked: Linked::default(),
+                came: None,
                 clients: BTreeMap::new(),
                 count: watch::Sender::default(),
                 views: Views::default(),

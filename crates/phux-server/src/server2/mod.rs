@@ -65,6 +65,7 @@ mod audited;
 mod awake;
 mod before;
 mod calls;
+mod came;
 mod changes;
 mod client;
 mod closing;
@@ -144,6 +145,7 @@ use settings::Current;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
+pub use came::Came;
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
 pub use old::Old;
@@ -267,7 +269,10 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
     let ended = before::settle(&host, &go_on).await;
-    host.with(|server, _| server.list_linked(linked::Linked::read(&config.dir)));
+    host.with(|server, _| {
+        server.list_linked(linked::Linked::read(&config.dir));
+        server.came = Came::read(&config.dir);
+    });
     let start = config.start;
     let own = config.dir.join(SOCKET);
     let socket = start.socket.as_deref().unwrap_or(&own);
@@ -299,11 +304,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
     // What went on in this process did not end with the one before.
-    let ended = if before.is_none() && start.again {
-        ended
-    } else {
-        Vec::new()
-    };
+    let ended = (before.is_none() && start.again).then_some(ended);
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
@@ -311,8 +312,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // What a person starts from here on is theirs, even if it ends at once.
     let over = again::over(&host);
     // Clients come in meanwhile: with many blocks it takes a while.
-    let stops = host.clone();
-    let stops = tokio::task::spawn_local(async move { again::stopped(&stops, over, &ended).await });
+    let stops = tokio::task::spawn_local(came::begin(host.clone(), over, ended));
     // Before anyone can do what a hook waits for.
     let beside = config.plugins;
     let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));
@@ -368,7 +368,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
 fn host(config: &Config, door: Door) -> Result<Host, Error> {
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
-    let opened = open(&path, now)?;
+    let opened = open(&path, place::is_usual(&config.dir), now)?;
     for aside in &opened.unseen {
         tracing::warn!(?aside, "a part of the store was set aside");
     }
@@ -430,10 +430,18 @@ fn take_over(again: Option<&Again>) -> Option<Before> {
         .ok()
 }
 
-fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
+/// The store, made if there is none: with what the 1.x server has, if this one
+/// `follows` it.
+fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened, v2::Error> {
     match Store::open(path, now) {
         Err(v2::Error::Missing(_) | v2::Error::Unfinished(_)) => {
-            drop(Store::create(path, &copies::first(now), now)?);
+            let came = follows.then(|| came::bring(path, now)).flatten();
+            if came.as_ref().is_none_or(|came| came.why.is_some()) {
+                drop(Store::create(path, &copies::first(now), now)?);
+            }
+            if let (Some(came), Some(dir)) = (came, path.parent()) {
+                came.write(dir);
+            }
             Store::open(path, now)
         }
         opened => opened,

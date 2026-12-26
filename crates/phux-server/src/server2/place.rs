@@ -30,7 +30,12 @@ pub fn dir_of(socket: &Path) -> io::Result<PathBuf> {
     dir_in(&instance::state_dir(), socket)
 }
 
-/// The same for a client, which may have the socket of a `phux2-server`: that
+/// Whether `dir` is that of the server on the usual socket.
+pub(super) fn is_usual(dir: &Path) -> bool {
+    dir_of(&instance::runtime_dir().join(SOCKET)).is_ok_and(|usual| usual == dir)
+}
+
+/// As [`dir_of`] for a client, which may have the socket of a `phux2-server`: that
 /// one keeps everything beside its socket.
 ///
 /// # Errors
