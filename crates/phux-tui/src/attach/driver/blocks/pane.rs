@@ -93,18 +93,18 @@ pub(super) fn cells((cols, rows): (u16, u16), cell: Option<(u16, u16)>) -> Size 
 }
 
 /// The request for a block's screen.
-pub(super) fn open(request_id: u32, block: BlockRef, size: Size) -> ViewOpen {
+pub(super) fn open(request_id: u32, block: BlockRef, size: Size, only_looks: bool) -> ViewOpen {
     ViewOpen {
         request_id,
         caller: None,
         block,
         output: SCREEN.to_owned(),
         formats: vec![VT.to_owned()],
-        size: Some(size),
+        size: (!only_looks).then_some(size),
         after_log: None,
         after_run: None,
         after: None,
-        only_looks: None,
+        only_looks: only_looks.then_some(true),
         up: None,
         answers: None,
         asked_by: None,
@@ -251,6 +251,11 @@ impl Pane {
     /// What is to be drawn.
     pub(super) fn seen(&self) -> Option<&Picture> {
         self.back.as_ref().or(self.shown.as_ref())
+    }
+
+    /// Whether there is something to show of it, if only why there is no more.
+    pub(super) const fn is_drawn(&self) -> bool {
+        self.shown.is_some() || self.note.is_some()
     }
 
     /// What is to be drawn, and what draws it.

@@ -51,7 +51,7 @@ async fn look(mut two: Two, session: Option<String>, lock_size: bool, rec: &RecO
 
 impl Two {
     /// The session for one who names none.
-    async fn only_session(&mut self) -> Result<String, Refusal> {
+    pub(super) async fn only_session(&mut self) -> Result<String, Refusal> {
         let host = self.link.host().await?;
         let here = host.sessions.iter().filter(|line| line.host == host.host);
         // The intake is there before anyone made a session.

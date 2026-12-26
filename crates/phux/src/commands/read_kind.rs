@@ -119,9 +119,17 @@ pub(crate) async fn snapshot_document(
         Ok(document) => document,
         Err(err) => return report_read(json, socket, "snapshot", &err),
     };
-    match (kind, out) {
-        (Kind::Document, None) => print_unfiled(json, &document),
+    match kind {
+        Kind::Document => print_snapshot(json, out, &document),
         _ => print_document(kind, json, out, &document),
+    }
+}
+
+/// A typed document: to the file, else its text, or its size and type.
+pub(crate) fn print_snapshot(json: bool, out: Option<&Path>, document: &Document) -> ExitCode {
+    match out {
+        None => print_unfiled(json, document),
+        Some(_) => print_document(Kind::Document, json, out, document),
     }
 }
 

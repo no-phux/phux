@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use phux_core::block::Opaque;
+use phux_core::screen::ScreenState;
 use phux_protocol::v2::host::TEXT;
-use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{GET_SCREEN, USUAL_HISTORY, read_older};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Cut, Gone, Hold, Input,
     InputVerdict, Local, OpenView, Refused, Size, Started, Stop, ViewFailed, ViewStart,
@@ -15,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::picture::{MOST_HISTORY, PICTURE_BYTES, draw};
 use super::text::Kept;
-use super::{VT, named, ready};
+use super::{VT, named, ready, screen};
 
 /// How it goes to the next server process: JSON.
 pub(super) const FORMAT: &str = "terminal.left/1";
@@ -30,6 +31,10 @@ pub(super) struct Left {
     /// The same as text.
     #[serde(default)]
     text: Kept,
+    /// What stood on the screen. Absent when it could not be read, or was kept
+    /// by a build that did not.
+    #[serde(default)]
+    pub(super) screen: Option<ScreenState>,
 }
 
 impl Left {
@@ -41,7 +46,13 @@ impl Left {
             None
         };
         let text = Kept::of(terminal, MOST_HISTORY, PICTURE_BYTES).await;
-        Some(Arc::new(Self { usual, whole, text }))
+        let screen = screen::last(terminal).await;
+        Some(Arc::new(Self {
+            usual,
+            whole,
+            text,
+            screen,
+        }))
     }
 
     /// The one that has so many lines of history, 0 for all.
@@ -76,8 +87,10 @@ impl BlockIo for Left {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        ready(match call.method.as_str() {
-            TEXT => self.text.answer(&call),
+        let screen = self.screen.as_ref();
+        ready(match (call.method.as_str(), screen) {
+            (TEXT, _) => self.text.answer(&call),
+            (GET_SCREEN, Some(screen)) => screen::answer_from(screen, &call),
             _ => Err(gone().into()),
         })
     }

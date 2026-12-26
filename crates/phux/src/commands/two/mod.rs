@@ -32,6 +32,7 @@ mod send_keys;
 mod snapshot;
 mod tag;
 mod upload;
+mod view;
 mod wait;
 mod watch;
 mod wheel;
