@@ -201,3 +201,14 @@ test "a divider whose answer was lost with the connection is let go" {
     let .Some(.Split { share, .. }) = l.own.screen(v).map({ move s => s.layout }) else { assert false; return }
     assert share == 5000
 }
+
+priv fn line_of(lo: u64, tabs: u64) -> Line { Line { key: Key { hi: 0, lo }, name: "s${lo}", tabs } }
+
+test "without a name it is a session that somebody made, shown ones first" {
+    let s = Sessions { intake: Key { hi: 0, lo: 1 }, lines: [line_of(1, 1), line_of(2, 0), line_of(3, 1), line_of(4, 1)], shown: [(9, Key { hi: 0, lo: 1 })] }
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 3 })
+    s.shown.push((8, Key { hi: 0, lo: 4 }))
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 4 })
+    s.lines = [line_of(1, 1), line_of(2, 0)]
+    assert s.liveliest() == .Some(Key { hi: 0, lo: 1 })
+}
