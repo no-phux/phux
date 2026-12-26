@@ -353,6 +353,56 @@ fn inline_pty_write_leaves_pending_output_for_the_authoritative_reader() {
     fast.run_writer(input_rx);
 }
 
+/// The thread that offers a key serves every pane, so it must not wait for one
+/// program that has stopped reading, not even for the rest of a key that fits in
+/// part. That comes once the program reads again, before any other.
+#[test]
+fn an_inline_write_never_waits_for_a_program_that_reads_nothing()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::actor::fast_pty::{DirectWrite, PtyFastPath};
+
+    let (master, _slave) = open_default_pty();
+    let mut program = std::fs::File::open(master.tty_name().ok_or("no name")?)?;
+    let mut modes = nix::sys::termios::tcgetattr(&program)?;
+    nix::sys::termios::cfmakeraw(&mut modes);
+    nix::sys::termios::tcsetattr(&program, nix::sys::termios::SetArg::TCSANOW, &modes)?;
+    // The reader shares its flags with the writer.
+    let reader = dup_master(&*master)?;
+    crate::actor::park::set_nonblock(&reader)?;
+    let writer = master.take_writer()?;
+    let (input_tx, input_rx) = mpsc::channel(crate::actor::INPUT_CREDITS + 2);
+    let fast = PtyFastPath::new(input_tx, Arc::new(Mutex::new(master)), writer);
+
+    // 4 bytes and 3, so that one of them does not fit whole.
+    let mut keys = ["\u{1f642}", "\u{3042}"].into_iter().cycle();
+    let (done, typed) = std::sync::mpsc::channel();
+    let offers = fast.clone();
+    std::thread::spawn(move || {
+        let taken: String = keys
+            .by_ref()
+            .take_while(|key| offers.try_direct(key.as_bytes()) == DirectWrite::Wrote)
+            .collect();
+        let _ = done.send(taken);
+    });
+    let typed = typed.recv_timeout(DELIVERY_DEADLINE)?;
+
+    let after = b"after".to_vec();
+    fast.enqueue(EncodedInputRequest::legacy(after))?;
+    let served = std::thread::spawn({
+        let fast = fast.clone();
+        move || fast.run_writer(input_rx)
+    });
+    let mut read = vec![0; typed.len() + b"after".len()];
+    program.read_exact(&mut read)?;
+    assert!(
+        read == [typed.as_bytes(), b"after"].concat(),
+        "out of order"
+    );
+    fast.close();
+    served.join().map_err(|_| "the writer failed")?;
+    Ok(())
+}
+
 /// Enter and Ctrl-U are not legacy printables, so they sit in the input
 /// lane while `pending` is still zero. The next letter must not write
 /// ahead of them.
