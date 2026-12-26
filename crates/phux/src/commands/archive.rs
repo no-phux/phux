@@ -103,7 +103,11 @@ pub(crate) fn run_import(archive_path: &Path, socket: Option<PathBuf>) -> ExitCo
         Err(RestoreError::Reported(code)) => return code,
         Err(RestoreError::Failed(err)) => return fail(&err),
     };
-    let summary = imported.summary();
+    print_summary(&imported.summary())
+}
+
+/// Print what an import made, and say on stderr what it could not.
+pub(crate) fn print_summary(summary: &RestoreSummary) -> ExitCode {
     for failed in &summary.failed {
         error!(
             "archive import: session {} failed: {}",
@@ -112,7 +116,7 @@ pub(crate) fn run_import(archive_path: &Path, socket: Option<PathBuf>) -> ExitCo
         );
     }
     let any_failed = !summary.failed.is_empty();
-    let print_code = crate::output::json(&summary);
+    let print_code = crate::output::json(summary);
     if any_failed {
         ExitCode::FAILURE
     } else {
@@ -236,7 +240,7 @@ pub(crate) async fn import_archive(
 include!("archive/records.rs");
 
 /// Read the archive document (a path or `-` for stdin) and parse it.
-fn load_archive(archive_path: &Path) -> Result<model::WorkspaceArchive, ExitCode> {
+pub(crate) fn load_archive(archive_path: &Path) -> Result<model::WorkspaceArchive, ExitCode> {
     let input = read_archive_text(archive_path).map_err(|err| fail(&err))?;
     parse_archive(&input).map_err(|err| fail(&err))
 }
@@ -289,7 +293,7 @@ async fn fetch_existing_sessions(socket_path: &Path, verb: &str) -> Result<Vec<S
         .map_err(|err| report_no_server(&err, socket_path, verb))
 }
 
-fn fail(message: &str) -> ExitCode {
+pub(crate) fn fail(message: &str) -> ExitCode {
     error!("{message}");
     ExitCode::FAILURE
 }

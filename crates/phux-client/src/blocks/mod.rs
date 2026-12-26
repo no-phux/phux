@@ -17,6 +17,7 @@
 //! [`Link`] is a connection that asks all of this, and keeps one session's
 //! records for a client that draws.
 
+mod archived;
 mod asker;
 mod launch;
 mod link;
@@ -26,6 +27,7 @@ mod row;
 mod same;
 mod upgrade;
 
+pub use archived::{archived, from_archive};
 pub use asker::{Asker, AskerError};
 pub use launch::terminal;
 pub use link::{Link, LinkError};

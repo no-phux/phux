@@ -12,6 +12,11 @@ pub(crate) fn run_export(socket: Option<PathBuf>, output: Option<&PathBuf>) -> E
         }
         Err(CaptureError::Failed(err)) => return fail(&err),
     };
+    write_out(&rendered, output.map(PathBuf::as_path))
+}
+
+/// Write an archive to the file, else print it.
+pub(crate) fn write_out(rendered: &str, output: Option<&Path>) -> ExitCode {
     let Some(path) = output else {
         outln!("{rendered}");
         return ExitCode::SUCCESS;

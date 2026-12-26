@@ -220,7 +220,10 @@ impl Two {
 
 /// The block that has the keyboard of the client that came last, of those
 /// that show this session or any.
-fn last_shown(host: &wire::HostView, session: Option<wire::SessionKey>) -> Option<wire::BlockRef> {
+pub(super) fn last_shown(
+    host: &wire::HostView,
+    session: Option<wire::SessionKey>,
+) -> Option<wire::BlockRef> {
     let shows = |client: &&wire::Kept<wire::ClientLine>| {
         client.block.is_some() && (session.is_none() || client.session == session)
     };
