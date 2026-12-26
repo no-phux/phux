@@ -38,7 +38,7 @@ pub fn Link.fill(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
     if !l.may_fill() { return .NoSession { why: "nothing is open in that session" } }
     let .Some(s) = l.session else { return .Changed }
     let n = l.ask(mut out, seed, open_tab(s, .None, bphux.Launch {}, ""))
-    l.own.asked_focus(n)
+    l.own.asked_focus(n, .None)
     .Changed
 }
 

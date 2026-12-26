@@ -16,9 +16,12 @@ priv fn Core.asks_two(mut c: Core, r: bphux.two.Request) -> Option<u32> {
 pub fn Core.send_away_two(mut c: Core, panes: [PaneId], r: bphux.two.Request) { if c.asks_two(r) is .Some(n) { c.sends_away(panes, n) } }
 
 /// Asks for a pane. It gets the keyboard, and what is typed until it is here.
-pub fn Core.open_two(mut c: Core, r: bphux.two.Request) {
+pub fn Core.open_two(mut c: Core, r: bphux.two.Request) { c.bring_two(r, .None) }
+
+/// The same for a block that is there already, and not in this session.
+priv fn Core.bring_two(mut c: Core, r: bphux.two.Request, block: Option<bphux.two.Key>) {
     let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.open(mut c.out, c.seed, r)
+    l.open(mut c.out, c.seed, r, block)
     c.two = .Some(move l)
     c.ahead = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS })
 }
@@ -157,7 +160,8 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         .TakePane { key, beside, side, .. } => {
             let .Some(block) = key_two(key) else { return true }
             let to: Option<bphux.two.Key> = if beside is .Some(b) { c.spot_two(b) } else { .None }
-            c.ask_two(if to is .Some(by) { bphux.two.place_beside(block, by, two_side(side)) } else { bphux.two.place_in_tab(block, s) })
+            // The person sent it here, so it gets the keyboard.
+            c.bring_two(if to is .Some(by) { bphux.two.place_beside(block, by, two_side(side)) } else { bphux.two.place_in_tab(block, s) }, .Some(block))
         },
         .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away_two([p.clone()], bphux.two.close_for(.Block { key }, if undo { KEPT_MS.to_u64() } else { 0 })) } } },
         .Reopen { panes } => c.reopen_two(panes),
