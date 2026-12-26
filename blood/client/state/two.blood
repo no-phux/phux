@@ -17,6 +17,9 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     c.tell_colors()
 }
 
+/// A 2.0 server has answered.
+pub fn Core.is_two(c: Core) -> bool { if c.two is .Some(l) { l.host != bphux.two.Key {} } else { false } }
+
 /// The number a pane goes by here. A block that this client may not see has none of its own.
 priv fn number_of(v: bphux.two.View, block: bphux.two.Key) -> u32 {
     if v.row(block) is .Some(r) { if r.block.alias > 0 && r.block.alias < 0x80000000 { return r.block.alias.to_u32() } }

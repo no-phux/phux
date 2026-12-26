@@ -40,4 +40,6 @@ pub struct Way {
     /// The one before it crashed.
     pub again: bool = false,
     pub start: Option<Start> = .None,
+    /// As in `Client.linked`.
+    pub linked: Vec<str> = [],
 }
