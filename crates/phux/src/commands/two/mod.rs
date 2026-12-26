@@ -389,7 +389,7 @@ async fn with_files(two: Two, command: Command) -> Done {
         Command::Forward(args) => forward::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,
-        other => in_a_block(two, other).await,
+        other => Box::pin(in_a_block(two, other)).await,
     }
 }
 

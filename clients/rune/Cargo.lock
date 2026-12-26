@@ -3496,7 +3496,7 @@ dependencies = [
 
 [[package]]
 name = "phux-agent-rules"
-version = "0.192.0"
+version = "0.192.4"
 dependencies = [
  "regex",
  "serde",
@@ -3507,7 +3507,7 @@ dependencies = [
 
 [[package]]
 name = "phux-beneath"
-version = "0.192.0"
+version = "0.192.4"
 dependencies = [
  "libc",
  "phux-protocol",
@@ -3515,7 +3515,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client"
-version = "0.192.0"
+version = "0.192.4"
 dependencies = [
  "bytes",
  "phux-agent-rules",
@@ -3669,7 +3669,7 @@ dependencies = [
 
 [[package]]
 name = "phux-git"
-version = "0.192.0"
+version = "0.192.4"
 dependencies = [
  "libc",
  "memchr",
@@ -3734,7 +3734,7 @@ dependencies = [
 
 [[package]]
 name = "phux-record"
-version = "0.192.0"
+version = "0.192.4"
 dependencies = [
  "phux-core",
  "serde_json",
@@ -3743,7 +3743,7 @@ dependencies = [
 
 [[package]]
 name = "phux-resource"
-version = "0.192.0"
+version = "0.192.4"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3851,7 +3851,7 @@ dependencies = [
 
 [[package]]
 name = "phux-work"
-version = "0.192.0"
+version = "0.192.4"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",

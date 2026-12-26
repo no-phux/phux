@@ -91,7 +91,11 @@ impl Paired {
         // As `phux pair` does it for a person.
         let enrolled = paired::enroll(home, "phone", &[&scope(&here)?], |args, stdin| {
             let is_key = args.contains(&"add-key");
-            let human: &[&str] = if is_key { &["--principal", "human"] } else { &[] };
+            let human: &[&str] = if is_key {
+                &["--principal", "human"]
+            } else {
+                &[]
+            };
             paired::output_with_stdin(here.command(&[args, human].concat()), stdin)
         });
         let text = |key: &str| pair[key].as_str().ok_or("not said");
