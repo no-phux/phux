@@ -44,6 +44,11 @@ without a title, outranks it, and lasts until `phux agent answer` answers it,
 the pane's agent record moves to `working`/`done`/`unknown` or clears, or the
 pane closes; prefer the title when possible.
 
+On a 2.0 server the answer to a title is typed only if a known agent set it,
+and that same process still has the terminal and reads keys. Any other program
+asks with [`phux ask --wait`](./building.md#read-and-answer-asks) and reads the
+answer itself.
+
 ## Shell integration (OSC 133)
 
 | Mark | phux does |

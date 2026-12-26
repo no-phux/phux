@@ -160,7 +160,7 @@ const fn opens_a_tab_instead(split: &Result<SpawnResult, PlacedSpawnError>) -> b
 
 /// Where the fork went.
 #[derive(Clone, Copy)]
-enum Placement {
+pub(crate) enum Placement {
     Split,
     Tab,
     /// A new tab, because the original is not in the shown layout.
@@ -170,7 +170,7 @@ enum Placement {
 /// The launch and argv that fork `record`'s conversation, plus the fork's
 /// own resume record when phux can name its session, or why `pane` cannot
 /// fork. `resolve` resolves an integration id to its current launch.
-fn plan(
+pub(crate) fn plan(
     pane: &ResourceId,
     record: Option<&AgentSessionRecord>,
     resolve: impl FnOnce(&str) -> Result<ResolvedLaunch, String>,
@@ -229,7 +229,7 @@ async fn record_parent(socket_path: &Path, child: &ResourceId, parent: u32) {
     }
 }
 
-fn print_forked(
+pub(crate) fn print_forked(
     pane: &ResourceId,
     child: &ResourceId,
     placement: Placement,

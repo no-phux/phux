@@ -137,6 +137,14 @@ pub(crate) fn command(socket: &Path, is_usual: bool) -> String {
     format!("phux --socket {socket} upgrade")
 }
 
+/// The same for whoever knows only the socket. Without a name `phux` takes the
+/// usual one.
+#[cfg(feature = "line2")]
+pub(crate) fn command_at(socket: &Path) -> String {
+    use phux_config::socket::{default_socket_path, same_socket};
+    command(socket, same_socket(socket, &default_socket_path()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -40,6 +40,7 @@ fn types(client: &mut Client, block: BlockKey, id: OperationId, line: &str) -> b
             act: Act::Typed,
             input: wire::Opaque::new(TYPED, line.as_bytes().to_vec()),
             quiet_ms: None,
+            for_reader: None,
             asked_by: None,
         };
         sent.into()
@@ -284,4 +285,27 @@ fn a_prompt_that_waited_is_no_command_for_the_shell() {
     );
     until("the shell is there", || after.exists().then_some(()));
     assert!(!ran.exists(), "the shell ran the prompt");
+}
+
+/// Whoever waits for a text or for an end only reads, and so reads on.
+#[test]
+fn a_wait_goes_on_over_an_upgrade() {
+    let server = Server::new();
+    let script = "read line; echo \"$line\"; read line; exit 7";
+    let pane = with(&server, "work", &["/bin/sh", "-c", script]);
+    let text = ["wait", "--until", "at last", "--timeout", "30s", &pane];
+    let end = ["resource", "wait", "--json", "--timeout", "30s", &pane];
+    let (text, end) = std::thread::scope(|scope| {
+        let text = scope.spawn(|| phux(&server, &text));
+        let end = scope.spawn(|| phux(&server, &end));
+        for _ in 0..3 {
+            upgrade(&server);
+        }
+        phux(&server, &["send-keys", &pane, "at last", "Enter"]).ok();
+        let text = text.join().unwrap();
+        phux(&server, &["send-keys", &pane, "and now", "Enter"]).ok();
+        (text, end.join().unwrap())
+    });
+    text.ok();
+    assert_eq!(end.json()["exit"]["status"], 7);
 }

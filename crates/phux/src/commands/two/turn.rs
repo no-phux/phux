@@ -189,27 +189,19 @@ impl Sent<'_> {
         validate_batch(&events).map_err(refuse)?;
         let key = watched(two, &found).await?;
         let declared = two.said_of(key).await?;
-        let expected = |two: &Two| {
-            let agent = two.agent(key, declared.as_ref())?;
-            let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
-            let other = identity_mismatch(&agent, self.expect_agent, self.expect_kind);
-            if let Some(other) = other {
-                return Err(refuse(Refused::AgentMismatch(other)));
-            }
-            Ok(agent)
+        let agent = two.agent(key, declared.as_ref())?;
+        let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
+        if let Some(other) = identity_mismatch(&agent, self.expect_agent, self.expect_kind) {
+            return Err(refuse(Refused::AgentMismatch(other)));
+        }
+        // The state that a program told of outlives it, so without a name
+        // nobody can tell whether it still reads there.
+        let Some(kind) = agent.kind.clone() else {
+            return Err(refuse(Refused::NoAgentRecord));
         };
-        let agent = expected(two)?;
         let started = Instant::now();
-        // It may end while this waits, and a shell would run what is typed.
-        let is_same = |two: &Two| {
-            let now = expected(two)?;
-            let is_same = now.name == agent.name && now.kind == agent.kind;
-            is_same.then_some(()).ok_or_else(|| {
-                let other = format!("{} now, and not {}", now.name, agent.name);
-                refuse(Refused::AgentMismatch(other))
-            })
-        };
-        let operation = two.type_in(&found, &events, self.quiet, is_same).await?;
+        let sent = two.type_in(&found, &events, self.quiet, Some(kind)).await;
+        let operation = sent?;
         let outcome = PromptOutcome {
             delivery: Delivery::Acked,
             operation_id: operation.to_string(),
@@ -226,7 +218,7 @@ impl Sent<'_> {
 
 impl Two {
     /// The agent in a block whose session is watched, and what was said of it.
-    fn agent(
+    pub(super) fn agent(
         &self,
         key: BlockKey,
         declared: Option<&Declared>,

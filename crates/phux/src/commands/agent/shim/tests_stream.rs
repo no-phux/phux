@@ -69,7 +69,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             vec![
                 "agent hook-payload",
                 "agent emit @42 --type ask",
-                "ask @42 Claude needs attention",
+                "ask --for-program @42 Claude needs attention",
             ],
         ),
         (
@@ -78,7 +78,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             vec![
                 "agent hook-payload",
                 "agent emit @42 --type notification --data {\"kind\":\"permission\"}",
-                "ask @42 Claude needs attention",
+                "ask --for-program @42 Claude needs attention",
             ],
         ),
         (
@@ -87,7 +87,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             vec![
                 "agent hook-payload",
                 "agent emit @42 --type notification --data {\"kind\":\"elicitation\"}",
-                "ask @42 Claude needs attention",
+                "ask --for-program @42 Claude needs attention",
             ],
         ),
         (
@@ -96,7 +96,7 @@ fn stream_arms_emit_exactly_these_command_lines() {
             vec![
                 "agent hook-payload",
                 "agent emit @42 --type notification --data {\"kind\":\"idle\"}",
-                "ask @42 Claude needs attention",
+                "ask --for-program @42 Claude needs attention",
             ],
         ),
         (

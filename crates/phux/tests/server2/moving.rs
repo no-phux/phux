@@ -107,6 +107,7 @@ impl Creator for Films {
             takes_flavors: false,
             flavors: vec![Flavor {
                 uses_ssh_keys: false,
+                knows_reader: false,
                 name: "film".parse().unwrap(),
                 other_names: Vec::new(),
                 title: "Film".to_owned(),

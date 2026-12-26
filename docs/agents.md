@@ -75,6 +75,7 @@ leave the one you're using alone, but that's good manners, not a locked door.
 The details live in [Agent commands and states](./agent-reference.md):
 
 - <a id="agent-states"></a>[What `working`, `blocked`, `idle`, `done` and `unknown` mean](./agent-reference.md#agent-states)
+- [Ask you from a script or an agent, and wait for your answer](./building.md#read-and-answer-asks)
 - <a id="driving-an-agent-in-a-pane"></a>[Prompt, answer and wait for an agent from a script](./agent-reference.md#driving-an-agent-in-a-pane)
 - <a id="mail-and-path-claims"></a>[Mail and path claims](./agent-reference.md#mail-and-path-claims)
 - <a id="mail-across-a-hub"></a>[Mail between machines](./agent-reference.md#mail-across-a-hub)

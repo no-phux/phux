@@ -1,5 +1,6 @@
 //! What `status`, `version` and `whoami` say of a 2.0 server.
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::blocks::{Asker, LinkError};
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use super::aim::SessionLine;
 use super::{Done, Refusal, Two, old};
 use crate::commands::status::keep_awake_value;
+use crate::commands::update::handoff::command_at;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
 use crate::human::{Table, key_values, name_cell};
 
@@ -23,12 +25,13 @@ fn version_json(version: Version) -> Value {
 }
 
 /// A server's version, and that of this phux where it is another.
-fn beside_ours(theirs: &str) -> String {
+fn beside_ours(theirs: &str, socket: &Path) -> String {
     let ours = env!("PHUX_VERSION_LABEL");
     if theirs == ours {
         return ours.to_owned();
     }
-    format!("{theirs} (this client: {ours}); `phux upgrade` takes it along")
+    let upgrade = command_at(socket);
+    format!("{theirs} (this client: {ours}); `{upgrade}` takes it along")
 }
 
 fn dotted(version: Version) -> String {
@@ -119,7 +122,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
         ("Host", host.name.clone()),
         ("Socket", two.socket.display().to_string()),
         ("Protocol", dotted(two.link.protocol())),
-        ("Version", beside_ours(two.link.version())),
+        ("Version", beside_ours(two.link.version(), &two.socket)),
         ("Clients", format!("{} attached", clients.len())),
         ("Sessions", here.len().to_string()),
     ];

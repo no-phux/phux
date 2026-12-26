@@ -89,6 +89,10 @@ pub struct Flavor {
     /// Whether what is started may use the ssh keys that people lend.
     #[serde(default)]
     pub uses_ssh_keys: bool,
+    /// Whether its creator sees which program reads the input, so that input
+    /// can be for that program alone.
+    #[serde(default)]
+    pub knows_reader: bool,
     /// What phux must know about its blocks.
     pub facts: Kept<Facts>,
 }

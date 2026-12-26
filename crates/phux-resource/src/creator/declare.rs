@@ -91,6 +91,10 @@ pub struct Flavor {
     /// server. It is told where in [`Start::ssh_keys`](super::Start).
     #[serde(default)]
     pub uses_ssh_keys: bool,
+    /// Whether its creator sees which program reads the input, so that input
+    /// can be [for that program alone](super::Input::for_reader).
+    #[serde(default)]
+    pub knows_reader: bool,
     /// What core's rules need to know.
     pub facts: Facts,
 }

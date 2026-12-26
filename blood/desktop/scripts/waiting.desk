@@ -6,9 +6,8 @@ wait This computer
 # dash does not say when it is at its prompt, unless shell-integration is on.
 type exec bash --norc
 key enter
-type phux ask --id live-q --suggest Yes --suggest No . "Ship it?" && read answer && echo heard:$answer
+type answer=$(~/ask --id live-q --suggest Yes --suggest No . "Ship it?") && echo heard:$answer
 key enter
-wait reported ask
 wait Waiting 1
 click Answer
 wait send the answer
@@ -17,13 +16,14 @@ key enter
 wait heard:Yes
 gone not found
 gone send the answer
-# The shell is at its prompt, where an answer would run as a command. The server withdraws the question or refuses it.
-sh phux ask --id dead-q --suggest Yes --suggest No work "Still there?"; echo dead-is-over
+# The shell is at its prompt, where a 1.x server would type the answer as a command. It withdraws the question or
+# refuses it. A 2.0 server types none, so the question stays for whoever comes to read the answer.
+sh [ "$SOCK" = phux2.sock ] || phux ask --id dead-q --suggest Yes --suggest No work "Still there?"; echo dead-is-over
 wait dead-is-over
 gone Waiting 1
 gone asks
 # One of a session that is not shown gets its answer too. The key for another panel goes there from an open one.
-sh phux new -s far --json -- bash -c 'phux ask --id far-q --suggest Blue . "Which colour?"; read answer; echo "$answer" > "$HOME/heard"; exec cat' > /dev/null
+sh phux new -s far --json -- bash -c 'answer=$(~/ask --id far-q --suggest Blue . "Which colour?"); echo "$answer" > "$HOME/heard"; exec cat' > /dev/null
 wait Waiting 1
 run waiting
 wait Which colour?
@@ -40,7 +40,7 @@ type ls ~ | grep heard
 key enter
 wait heard-Blue
 # Who goes to a pane with the card open types there, and what they type is no answer.
-sh phux new -s else --json -- bash -c 'phux ask --id else-q . "Which one?"; read answer; exec cat' > /dev/null
+sh phux new -s else --json -- bash -c '~/ask --id else-q . "Which one?"; exec cat' > /dev/null
 wait Waiting 1
 run waiting
 wait send the answer
@@ -63,9 +63,9 @@ sh phux kill --yes else
 gone Waiting 1
 # Two programs may call their questions the same. The answer to one is never for the other.
 key escape
-sh phux new -s one --json -- bash -c 'phux ask --id same --suggest Yes . "Delete it all?"; read answer; echo "$answer" > "$HOME/one"; exec cat' > /dev/null
+sh phux new -s one --json -- bash -c 'answer=$(~/ask --id same --suggest Yes . "Delete it all?"); echo "$answer" > "$HOME/one"; exec cat' > /dev/null
 wait Waiting 1
-sh phux new -s two --json -- bash -c 'phux ask --id same --suggest Tea . "What do you drink?"; read answer; echo "$answer" > "$HOME/two"; exec cat' > /dev/null
+sh phux new -s two --json -- bash -c 'answer=$(~/ask --id same --suggest Tea . "What do you drink?"); echo "$answer" > "$HOME/two"; exec cat' > /dev/null
 wait Waiting 2
 run waiting
 wait What do you drink?

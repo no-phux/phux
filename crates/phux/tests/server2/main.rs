@@ -18,8 +18,10 @@ mod runner;
 
 mod again;
 mod agent_log;
+mod agent_start;
 mod agents;
 mod agreed;
+mod ask_wait;
 mod asks;
 mod attach;
 mod audited;
@@ -42,6 +44,7 @@ mod desk;
 mod door;
 mod far_tiles;
 mod files;
+mod for_reader;
 mod goes_on;
 mod history;
 mod input;

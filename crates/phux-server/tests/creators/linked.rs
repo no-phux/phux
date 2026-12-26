@@ -57,6 +57,7 @@ fn text(body: &'static str) -> Input {
         act: InputAct::Typed,
         operation: Some(phux_core::OperationId::from_bytes([7; 16])),
         quiet_ms: None,
+        for_reader: None,
     }
 }
 

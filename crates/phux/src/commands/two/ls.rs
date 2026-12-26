@@ -4,6 +4,7 @@ use std::process::ExitCode;
 
 use phux_client::blocks::{BlockRow, row, same};
 use phux_core::activation::SessionLifetime;
+use phux_protocol::v2 as wire;
 use serde::Serialize;
 
 use super::aim::SessionLine;
@@ -47,15 +48,13 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
     }
     without(&[("--process", args.process)])?;
     let host = two.host().await?;
-    let mut lines = host.sessions.clone();
-    lines.retain(|line| line.host == host.host);
-    lines.sort_by(|a, b| a.session.name.cmp(&b.session.name));
-    if let Some(name) = &args.session {
-        lines = vec![two.known_session(name).await?];
-    }
+    let lines = match &args.session {
+        Some(name) => vec![two.known_session(name).await?],
+        None => in_order(&host)?,
+    };
     let shown = |line: &SessionLine| {
         let shows = |client: &&_| -> bool {
-            let client: &phux_protocol::v2::Kept<phux_protocol::v2::ClientLine> = client;
+            let client: &wire::Kept<wire::ClientLine> = client;
             client.session == Some(line.session.key)
         };
         host.clients.iter().filter(shows).count()
@@ -99,6 +98,18 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
         old::say(&two.socket);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// This host's sessions as every client lists them, with the intake last.
+fn in_order(host: &wire::HostView) -> Result<Vec<SessionLine>, LinkError> {
+    let mut ranked = Vec::new();
+    for line in host.sessions.iter().filter(|line| line.host == host.host) {
+        let session: phux_core::block::Session = same(&line.session)?;
+        let is_intake = line.session.key == host.intake;
+        ranked.push(((is_intake, session.standing()), line));
+    }
+    ranked.sort_by_key(|(standing, _)| *standing);
+    Ok(ranked.into_iter().map(|(_, line)| line.clone()).collect())
 }
 
 fn session_row(line: &SessionLine, clients: usize) -> Result<SessionRow, LinkError> {

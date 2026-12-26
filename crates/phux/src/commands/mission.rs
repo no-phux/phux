@@ -204,6 +204,23 @@ fn run_action(
         ));
     }
     let json = wants_json(&action);
+    let is_start = matches!(
+        action,
+        MissionAction::Add { start: true, .. } | MissionAction::Start { .. }
+    );
+    let server = socket
+        .clone()
+        .unwrap_or_else(phux_config::socket::default_socket_path);
+    if is_start && phux_config::socket::is_line_two(&server) {
+        // Before the task is added, so that nothing is left half done.
+        return Err(report_code(
+            json,
+            codes::UNSUPPORTED_SERVER,
+            "a phux 2.0 server starts no worker for a mission yet; nothing was changed",
+            "add the task without `--start`, and `phux worktree new BRANCH -- claude`",
+            1,
+        ));
+    }
     let store = client_watching(json, socket.clone())?;
     match action {
         MissionAction::Add {

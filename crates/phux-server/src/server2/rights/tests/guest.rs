@@ -456,6 +456,7 @@ pub(in crate::server2) fn send(block: wire::BlockRef, request_id: u32) -> FromCl
         act: wire::Act::Program,
         input: wire::Opaque::new("text/plain", &b"sent"[..]),
         quiet_ms: None,
+        for_reader: None,
         asked_by: None,
     };
     send.into()

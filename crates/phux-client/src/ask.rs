@@ -43,6 +43,11 @@ pub struct AskRequest {
     /// A screen for the person to open to answer: a document resource such
     /// as a `pixel_surface`, by id (`@7` or `host/@7`).
     pub surface: Option<String>,
+    /// Wait for the answer and return it as `answer`. Needs a 2.0 server,
+    /// which types an answer into no pane.
+    pub wait: Option<bool>,
+    /// With `wait`, how long at most. The question stays open then.
+    pub timeout_secs: Option<u64>,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
 }

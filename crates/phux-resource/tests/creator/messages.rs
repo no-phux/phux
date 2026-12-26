@@ -424,6 +424,7 @@ fn printing_a_message_never_shows_what_was_typed_or_said() {
         act: phux_resource::creator::InputAct::Typed,
         operation: None,
         quiet_ms: None,
+        for_reader: None,
     };
     let shown = format!("{input:?}");
     assert!(shown.contains("7 bytes"), "{shown}");

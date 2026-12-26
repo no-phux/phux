@@ -366,7 +366,14 @@ pub(crate) struct DenyArgs {
     long_about = "Report that an agent is waiting on a human\n\n\
             Emits the same `asked` event as the `phux-ask` title sentinel \
             without writing escape sequences into the pane. The command \
-            neither attaches nor resizes the pane.",
+            neither attaches nor resizes the pane.\n\n\
+            On a 2.0 server the answer is never typed into the pane: \
+            `--wait` waits for it and prints it on stdout, and without it \
+            the answer is kept for `phux ask --result ID TARGET`. A question \
+            that was taken back exits 1, and `--timeout` running out 124; the \
+            question stays open then. With `--for-program` it is told, and \
+            answered only in the pane, where the agent shows its dialog.",
+    example = "phux ask --wait --suggest yes --suggest no . \"Deploy?\"",
     example = "phux ask work:1.0 --id deploy --suggest Yes --suggest No \"Deploy?\"",
     example = "phux ask @3 --json \"Need approval\"",
     example = "phux ask @3 --surface @7 --suggest Done \"Sign in to GitHub on this screen\""
@@ -397,11 +404,33 @@ pub(crate) struct AskArgs {
     #[usage(long, value_name = "ID")]
     pub(crate) surface: Option<String>,
 
+    /// Wait for the answer and print it. Ctrl-C takes the question back.
+    #[usage(long)]
+    pub(crate) wait: bool,
+
+    /// How long to wait at most. A bare number is seconds.
+    #[usage(long, value_name = "DURATION", requires("--wait"))]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
+
+    /// Print the answer to the last question of this id, and ask nothing.
+    /// With `--wait`, wait for it.
+    #[usage(
+        long,
+        value_name = "ID",
+        conflicts("--id", "--suggest", "--elapsed-seconds", "--surface", "--for-program")
+    )]
+    pub(crate) result: Option<String>,
+
+    /// The agent in the pane shows a dialog of its own, which is answered there
+    /// and nowhere else. For hooks.
+    #[usage(long, conflicts("--wait", "--suggest"))]
+    pub(crate) for_program: bool,
+
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
 
-    /// Human-facing question text.
-    pub(crate) question: String,
+    /// Human-facing question text. Required unless `--result` is given.
+    pub(crate) question: Option<String>,
 }
 
 /// Offer a list in the attached client and print the choice.

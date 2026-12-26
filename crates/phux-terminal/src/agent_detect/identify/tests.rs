@@ -1,5 +1,5 @@
 use super::{
-    Occupancy, Occupant, foreground_occupancy, is_agent_for_sure, kind_from_argv, pane_occupant,
+    Occupancy, Occupant, foreground_occupancy, kind_for_sure, kind_from_argv, pane_occupant,
 };
 use crate::agent_detect::rules::{ManifestSpec, RuleSet};
 
@@ -131,6 +131,7 @@ fn argv(parts: &[&str]) -> Vec<String> {
 /// typed.
 #[test]
 fn only_an_agent_for_sure_gets_an_answer_typed() {
+    let sure = |parts: &[&str]| kind_for_sure(&argv(parts), &rules());
     for agent in [
         &["claude", "--resume"][..],
         &["/home/me/.local/bin/claude"],
@@ -138,7 +139,7 @@ fn only_an_agent_for_sure_gets_an_answer_typed() {
         &["node", "--no-warnings", "/lib/claude/cli.js"],
         &["sh", "/tmp/phux-agent-wrap.sh", "--", "claude"],
     ] {
-        assert!(is_agent_for_sure(&argv(agent), &rules()), "{agent:?}");
+        assert_eq!(sure(agent).as_deref(), Some("claude"), "{agent:?}");
     }
     for other in [
         &[][..],
@@ -152,7 +153,7 @@ fn only_an_agent_for_sure_gets_an_answer_typed() {
         &["python3", "-i", "/home/me/claude/tool.py"],
         &["node", "--interactive", "/lib/claude/cli.js"],
     ] {
-        assert!(!is_agent_for_sure(&argv(other), &rules()), "{other:?}");
+        assert_eq!(sure(other), None, "{other:?}");
     }
 }
 

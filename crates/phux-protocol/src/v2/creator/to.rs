@@ -155,6 +155,8 @@ messages! {
             operation: Option<OperationId> = 11,
             /// Only if nobody typed for this long.
             quiet_ms: Option<u32> = 12,
+            /// Only while the program of this name reads there.
+            for_reader: Option<String> = 13,
         }
         /// A block is drawn at another size.
         BlockResize = 0xB8 "BLOCK_RESIZE" {

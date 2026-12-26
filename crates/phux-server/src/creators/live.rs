@@ -28,8 +28,9 @@ pub const SETTLED_ASKS: usize = 256;
 pub(super) struct Live {
     pub(super) status: Status,
     pub(super) asks: BTreeMap<AskId, Ask>,
-    /// Questions that were answered or withdrawn, the newest last.
-    settled: VecDeque<AskId>,
+    /// The last revision of each question that was answered or withdrawn, the
+    /// newest last.
+    settled: VecDeque<(AskId, u64)>,
 }
 
 impl Live {
@@ -37,7 +38,8 @@ impl Live {
     /// what a creator does after it comes back.
     pub(super) fn ask(&mut self, ask: &Ask) -> Result<bool, Refused> {
         ask.check()?;
-        if self.settled.contains(&ask.id) {
+        let is_over = |(id, revision): &(AskId, u64)| *id == ask.id && ask.revision <= *revision;
+        if self.settled.iter().any(is_over) {
             let why = format!("asks {} again after it was settled", ask.id);
             return Err(Refused::new(why));
         }
@@ -65,14 +67,15 @@ impl Live {
     }
 
     pub(super) fn settle(&mut self, ask: &AskId) -> bool {
-        let was_open = self.asks.remove(ask).is_some();
-        if was_open {
-            self.settled.push_back(ask.clone());
-            if self.settled.len() > SETTLED_ASKS {
-                self.settled.pop_front();
-            }
+        let Some(was_open) = self.asks.remove(ask) else {
+            return false;
+        };
+        self.settled.retain(|(id, _)| id != ask);
+        self.settled.push_back((was_open.id, was_open.revision));
+        if self.settled.len() > SETTLED_ASKS {
+            self.settled.pop_front();
         }
-        was_open
+        true
     }
 }
 

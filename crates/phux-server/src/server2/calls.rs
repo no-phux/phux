@@ -295,18 +295,7 @@ impl Server {
             Some(RunState::Failed) => "it could not be started",
             Some(_) => "the program that shows it is away",
         };
-        let starts = known.is_some_and(|block| {
-            let is_over = run.is_none_or(|run| !run.state.may_be_running());
-            let is_let = run.is_none() || block.facts.can_run_again;
-            is_over && is_let && self.registry.declared_by(&block.made_by.creator).is_some()
-        });
-        let how = if starts {
-            ". Press Enter in it to start it"
-        } else {
-            ""
-        };
-        let why = format!("{what}{how}");
-        No::new(ErrorCode::NotFound, "nothing_to_show", why)
+        No::new(ErrorCode::NotFound, "nothing_to_show", what)
     }
 }
 

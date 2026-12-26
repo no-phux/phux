@@ -75,7 +75,7 @@ impl Two {
         blocks: &[(&str, &One)],
         summary: &str,
     ) -> Done {
-        self.link.done(request).await?;
+        self.done(request).await?;
         if !self.json {
             outln!("{summary}{}", far::on_there());
             return Ok(ExitCode::SUCCESS);

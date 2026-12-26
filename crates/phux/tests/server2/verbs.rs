@@ -102,6 +102,12 @@ fn a_list_says_what_runs_and_where() {
         assert!(listed.contains("work"), "{listed}");
         assert!(!listed.contains("intake"), "{listed}");
     }
+    let made = phux(&server, &["spawn", "--", "cat"]);
+    let listed = phux(&server, &["ls", "work"]).out;
+    assert!(
+        listed.contains(made.out.trim()),
+        "where a person is: {listed}"
+    );
 }
 
 /// What still runs is not removed, only killed, and a locked tab not even
@@ -270,4 +276,15 @@ fn the_server_says_what_it_is_and_ends_when_asked() {
             .is_err()
             .then_some(())
     });
+}
+
+/// It starts its worker on a 1.x server alone, and says so before it adds the
+/// task.
+#[test]
+fn a_mission_is_not_begun_by_half() {
+    let server = Server::new();
+    let args = ["mission", "add", "Tidy", "--repo", "a", "--json"];
+    let start = ["--start", "--agent", "claude"];
+    let said = phux(&server, &[&args[..], &start].concat());
+    assert_eq!(said.refusal().0, "unsupported_server");
 }

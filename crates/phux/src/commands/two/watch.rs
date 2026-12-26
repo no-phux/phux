@@ -52,7 +52,7 @@ async fn watched(two: &mut Two, target: Option<&str>, all: bool) -> Result<Optio
     if all {
         return Ok(None);
     }
-    Ok(Some(two.block_or_shown(target).await?))
+    Ok(Some(two.block_to_read(target).await?))
 }
 
 #[derive(Default)]

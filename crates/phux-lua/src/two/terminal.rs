@@ -80,6 +80,7 @@ impl Line {
             act: Act::Program,
             input: wire::Opaque::new(EVENTS, events_bytes(&events_of(text))),
             quiet_ms: None,
+            for_reader: None,
         };
         let sent = self.link().await?.send_input(&sending).await;
         self.settle(sent)

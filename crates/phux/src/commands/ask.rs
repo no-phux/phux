@@ -7,11 +7,19 @@ use phux_client::attach::AttachError;
 use phux_client::read::Verb;
 use phux_protocol::ResourceId;
 
+use crate::commands::json_err::{Refusal, codes};
 use crate::commands::targets::own_or_focused;
 use crate::commands::{ctx, parse_selector, resolve_terminal_target};
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> ExitCode {
     let (target, json) = (args.target.as_str(), args.json.json);
+    let question = match args.asks() {
+        Ok(_) if args.wait => return only_two("--wait").emit(json),
+        Ok(Some(question)) => question.to_owned(),
+        Ok(None) => return only_two("--result").emit(json),
+        Err(why) => return why.emit(json),
+    };
     let selector = match parse_selector(Some(target), json) {
         Ok(sel) => sel,
         Err(code) => return code,
@@ -20,11 +28,11 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
         None => None,
         Some(Ok(id)) => Some(id),
         Some(Err(message)) => {
-            return crate::commands::json_err::Refusal::new(
-                crate::commands::json_err::codes::INVALID_SELECTOR,
+            return Refusal::new(
+                codes::INVALID_SELECTOR,
                 message,
                 "name the screen by its resource id: --surface @7",
-                crate::exit_codes::EXIT_FAILURE,
+                EXIT_FAILURE,
             )
             .emit(json);
         }
@@ -35,7 +43,7 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
             let pane = resolve_terminal_target(ctx.socket(), &selector, Verb::Ask).await?;
             let payload = AskedPayload {
                 id: ask_id(args.id),
-                question: args.question,
+                question,
                 suggestions: args.suggestions,
                 elapsed_seconds: args
                     .elapsed_seconds
@@ -56,6 +64,29 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
             }
         })
     })
+}
+
+impl crate::commands::AskArgs {
+    /// The question, or `None` for the answer to an earlier one.
+    pub(crate) fn asks(&self) -> Result<Option<&str>, Refusal> {
+        let why = match (&self.question, &self.result) {
+            (Some(question), None) => return Ok(Some(question)),
+            (None, Some(_)) => return Ok(None),
+            (None, None) => "ask needs a question",
+            (Some(_), Some(_)) => "--result asks nothing, so it takes no question",
+        };
+        Err(Refusal::new(codes::USAGE_ERROR, why, "", EXIT_USAGE))
+    }
+}
+
+/// A 1.x server types the answer into the pane, and nobody else has it.
+fn only_two(flag: &str) -> Refusal {
+    Refusal::new(
+        codes::UNSUPPORTED_SERVER,
+        format!("{flag} needs a phux 2.0 server"),
+        "",
+        EXIT_USAGE,
+    )
 }
 
 /// The id an answer is matched against. Without `--id` one is minted: an ask

@@ -165,6 +165,7 @@ impl Log {
             },
             question,
             suggestions,
+            for_program: true,
         })
     }
 

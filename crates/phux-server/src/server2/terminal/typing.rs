@@ -18,6 +18,7 @@ use phux_terminal_api::actor::{
 use phux_terminal_api::input::{InputError, InputPort, LaneEncoder, PreparedInput};
 use tokio::sync::{mpsc, oneshot};
 
+use super::reader::Speaker;
 use super::{COLORS, EVENT, EVENTS, LastColors, TYPED, lock};
 
 /// Most bytes that wait for a program to read them.
@@ -34,6 +35,8 @@ struct Typed {
     /// When it came in. A size that was asked for later does not go first
     /// once the terminal has both.
     turn: Turn,
+    /// Only while the program of this name reads there.
+    for_reader: Option<String>,
     _room: Room,
 }
 
@@ -94,7 +97,7 @@ impl Queue {
         if !self.is_quiet(input) {
             return Some(InputVerdict::NotTaken);
         }
-        let is_queued = self.put(what, input.body.len(), input.operation);
+        let is_queued = self.put(what, input.body.len(), Some(input));
         (!is_queued).then_some(InputVerdict::NotTaken)
     }
 
@@ -107,14 +110,16 @@ impl Queue {
         self.put(What::Event(reply), bytes, None)
     }
 
-    fn put(&self, what: What, bytes: usize, operation: Option<OperationId>) -> bool {
+    /// `asked` is what a client sent, if this comes from one.
+    fn put(&self, what: What, bytes: usize, asked: Option<&Input>) -> bool {
         let Some(room) = Room::take(&self.left, bytes.clamp(LEAST, ROOM)) else {
             return false;
         };
         let typed = Typed {
             what,
-            operation,
+            operation: asked.and_then(|input| input.operation),
             turn: Turn::now(),
+            for_reader: asked.and_then(|input| input.for_reader.clone()),
             _room: room,
         };
         self.typed.send(typed).is_ok()
@@ -127,6 +132,7 @@ impl Queue {
             what: What::Mark(seen),
             operation: None,
             turn: Turn::now(),
+            for_reader: None,
             _room: Room {
                 left: Arc::clone(&self.left),
                 bytes: 0,
@@ -208,6 +214,7 @@ pub(super) async fn write(
     terminal: TerminalHandle,
     last: LastColors,
     port: BlockPort,
+    speaker: Speaker,
     mut queue: Waiting,
 ) {
     let input = &terminal.ordered_input;
@@ -219,6 +226,12 @@ pub(super) async fn write(
             }
         };
         let credit = input.credits().take().await.since(typed.turn);
+        if let Some(name) = typed.for_reader
+            && !speaker.is(&terminal, &name).await
+        {
+            say(InputVerdict::NoReader { name });
+            continue;
+        }
         let request = match typed.what {
             What::Bytes(bytes) => Ok(Some(EncodedInputRequest::legacy(bytes))),
             What::Colors(colors) => {
@@ -305,6 +318,7 @@ mod tests {
             format: named(TYPED),
             body: "a".into(),
             quiet_ms: None,
+            for_reader: None,
         };
         assert_eq!(queue.take(&input), None);
         let later = Turn::now();
@@ -322,6 +336,7 @@ mod tests {
             format: named(TYPED),
             body: "a".into(),
             quiet_ms,
+            for_reader: None,
         };
         let hour = Some(3_600_000);
         assert_eq!(queue.take(&input(InputAct::Program, hour)), None);

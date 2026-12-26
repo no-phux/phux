@@ -83,6 +83,7 @@ pub struct Link {
     server: wire::InstanceId,
     protocol: Version,
     program: String,
+    features: Vec<String>,
     session: Option<SessionKey>,
     mirror: Mirror,
     /// Changes of a commit that is not all here.
@@ -134,6 +135,7 @@ impl Link {
             server: wire::InstanceId::from_bytes([0; 16]),
             protocol: wire::VERSION,
             program: String::new(),
+            features: Vec::new(),
             session: None,
             mirror: Mirror::new(),
             gathered: Vec::new(),
@@ -154,6 +156,7 @@ impl Link {
                     patch: hello.patch,
                 };
                 self.program = hello.program;
+                self.features = hello.features.unwrap_or_default();
                 Ok(self)
             }
             ToClient::Failed(failed) => Err(LinkError::Refused(failed.into())),
@@ -189,6 +192,11 @@ impl Link {
     #[must_use]
     pub fn version(&self) -> &str {
         self.program.rsplit(' ').next().unwrap_or_default()
+    }
+
+    /// Whether the server says that this optional thing is on.
+    pub(super) fn has(&self, feature: &str) -> bool {
+        self.features.iter().any(|has| has == feature)
     }
 
     /// The server's process, where the system tells.

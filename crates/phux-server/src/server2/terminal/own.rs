@@ -26,6 +26,11 @@ impl Own {
         }
     }
 
+    /// What it says that it is.
+    pub(super) fn name(&self) -> Option<String> {
+        self.0.borrow().first()?.app.as_deref().and_then(line)
+    }
+
     /// The status of its block: what was found out, and what it says over that.
     pub(super) fn over(&self, told: &Told) -> Status {
         let status = told.status.clone();

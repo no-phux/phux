@@ -11,6 +11,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -34,6 +35,11 @@ async function stopAt(server: Server, socket: string): Promise<void> {
 
 /** What a server's socket is called. That says which phux it is of, so another computer has the same name. */
 const SOCKETS = { "1.x": "s", "2.0": "phux2.sock" } as const;
+/** `~/ask ARGS` asks with `phux ask` and prints the answer. A 1.x server types it, a 2.0 one gives it to who asked. */
+const ASKS = {
+  "1.x": '#!/bin/sh\nphux ask "$@" >&2 && read -r answer && printf "%s\\n" "$answer"\n',
+  "2.0": '#!/bin/sh\nexec phux ask --wait "$@"\n',
+} as const;
 
 /** Ends the servers that the script started as other computers, each at `NAME/$SOCK` in its home. */
 async function stopOthers(server: Server, home: string, socket: string): Promise<void> {
@@ -162,6 +168,7 @@ async function drive(
   const bin = join(folder, "bin");
   mkdirSync(bin, { recursive: true });
   symlinkSync(phux, join(bin, "phux"));
+  writeFileSync(join(folder, "home", "ask"), ASKS[options.line], { mode: 0o755 });
   // Only this server's environment: one of the person's own is never reached.
   const env: Record<string, string> = {
     ...server.env,

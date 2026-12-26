@@ -75,20 +75,6 @@ const READY_STATES: &[AgentMetaState] = &[
     AgentMetaState::Done,
 ];
 
-/// One `agent start` invocation, as parsed.
-#[derive(Debug)]
-pub(super) struct StartRequest<'a> {
-    pub(super) name: &'a str,
-    pub(super) kind: &'a str,
-    pub(super) target: &'a str,
-    pub(super) integration: Option<&'a str>,
-    pub(super) timeout: Option<u64>,
-    pub(super) no_wait: bool,
-    pub(super) force: bool,
-    pub(super) json: bool,
-    pub(super) args: &'a [String],
-}
-
 /// Whether `name` is spellable under the addressable agent-name grammar
 ///, checked locally so a typo fails before any round trip.
 #[must_use]
@@ -242,21 +228,21 @@ pub(super) fn start(req: &StartRequest<'_>, socket: Option<PathBuf>) -> ExitCode
 
 /// Everything resolved before a socket is opened.
 #[derive(Debug)]
-struct Plan {
+pub(crate) struct Plan {
     /// Canonical detection-manifest kind slug.
-    kind: String,
+    pub(crate) kind: String,
     /// The resolved argv the line runs; its shell line is checked here so
     /// every refusal it can raise happens before a round trip.
     argv: Vec<String>,
     /// The environment the line exports.
     env: BTreeMap<String, String>,
-    resolved_cwd: PathBuf,
-    integration_id: String,
-    timeout: Duration,
+    pub(crate) resolved_cwd: PathBuf,
+    pub(crate) integration_id: String,
+    pub(crate) timeout: Duration,
 }
 
 /// Resolve the kind, the integration, and the shell line — all locally.
-fn preflight(req: &StartRequest<'_>) -> Result<Plan, Refusal> {
+pub(crate) fn preflight(req: &StartRequest<'_>) -> Result<Plan, Refusal> {
     if !is_addressable_name(req.name) {
         return Err(Refusal::new(
             codes::INVALID_AGENT_NAME,
@@ -774,8 +760,12 @@ fn check_cwd_agreement(
 /// The available-shell precondition (shared verdict with `phux run`),
 /// rendered as this verb's refusals.
 async fn check_shell_available(socket_path: &Path, terminal: &ResourceId) -> Result<(), Refusal> {
-    let label = format_terminal_id(terminal);
-    match pane_shell_availability(socket_path, terminal).await {
+    let availability = pane_shell_availability(socket_path, terminal).await;
+    shell_available(&format_terminal_id(terminal), availability)
+}
+
+pub(crate) fn shell_available(label: &str, availability: ShellAvailability) -> Result<(), Refusal> {
+    match availability {
         ShellAvailability::Available => Ok(()),
         ShellAvailability::BusyProcess(foreground) => Err(Refusal::new(
             codes::AGENT_PANE_NOT_AVAILABLE,
@@ -1083,7 +1073,10 @@ fn wait_refusal(terminal: &ResourceId, err: AgentWaitError) -> Refusal {
 
 /// `--no-wait`: the honest escape hatch. Submitted, readiness unclaimed.
 fn report_submitted(req: &StartRequest<'_>, plan: &Plan, terminal: &ResourceId) -> ExitCode {
-    let label = format_terminal_id(terminal);
+    submitted(req, plan, format_terminal_id(terminal))
+}
+
+pub(crate) fn submitted(req: &StartRequest<'_>, plan: &Plan, label: String) -> ExitCode {
     if req.json {
         return crate::output::json(&AgentStartDocument {
             schema_version: V1,
@@ -1255,6 +1248,9 @@ fn report_timeout(
     )
     .emit(req.json)
 }
+
+mod request;
+pub(crate) use request::StartRequest;
 
 #[cfg(test)]
 mod tests;

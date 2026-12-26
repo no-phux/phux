@@ -119,6 +119,7 @@ fn flavor() -> Flavor {
         options_format: named(OPTIONS),
         outputs: Vec::new(),
         input: Vec::new(),
+        knows_reader: false,
         // It takes none.
         input_need: Need::of(&[Verb::Input]),
         methods: vec![

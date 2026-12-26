@@ -48,7 +48,7 @@ async fn place(two: &mut Two, ready: launch::TerminalReady) -> Done {
     ))
 }
 
-fn pane_id(made: &open::Made) -> Result<u32, super::Refusal> {
+pub(super) fn pane_id(made: &open::Made) -> Result<u32, super::Refusal> {
     let Some(id) = made.terminal_id else {
         let message = "the block was made and has already gone";
         return Err(super::Refusal::new(

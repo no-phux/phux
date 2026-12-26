@@ -91,7 +91,19 @@ test("an idle notification settles the turn without an ask, and a permission one
     ], hookScript);
     assert.ok(idle.includes("agent emit @42 --type stop"), `${provider} idle settles the turn: ${idle}`);
     assert.ok(idle.every(line => !line.startsWith("ask ")), `${provider} idle raises no ask: ${idle}`);
-    assert.ok(permission.some(line => line.startsWith("ask @42 ")), `${provider} permission still asks: ${permission}`);
+    assert.ok(permission.some(line => line.startsWith("ask --for-program @42 ")), `${provider} asks: ${permission}`);
+  }
+});
+
+test("a dialog is heard of if phux cannot type its answer", async () => {
+  for (const [provider, name] of [["claude", "Claude"], ["grok", "Grok"]]) {
+    const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
+    const env = { FAKE_FEATURES: "[]", FAKE_FIELDS: "" };
+    const [old, refused] = await driven(env, [
+      ["blocked", "{}", { FAKE_DIALOG: "2" }], ["blocked", "{}", { FAKE_DIALOG: "1" }],
+    ], hookScript);
+    assert.equal(old.at(-1), `ask @42 ${name} needs attention`, "a phux before that");
+    assert.equal(refused.at(-1), `notify --pane @42 ${name} needs attention`);
   }
 });
 
@@ -109,7 +121,7 @@ test("against a server without resource kinds the arms keep the identity, ask, r
   assert.deepEqual(working, ["status --json", "agent hook-payload"]);
   assert.deepEqual(toolStart, ["status --json", "agent hook-payload"]);
   assert.deepEqual(toolEnd, ["status --json", "agent hook-payload"]);
-  assert.deepEqual(blocked, ["status --json", "agent hook-payload", "ask @42 Claude needs attention"]);
+  assert.deepEqual(blocked, ["status --json", "agent hook-payload", "ask --for-program @42 Claude needs attention"]);
   // A recap is plain pane metadata: it needs no session stream.
   assert.deepEqual(done, ["status --json", "agent hook-payload", "agent hook-recap @42"]);
   assert.deepEqual(clear, ["status --json", "agent hook-payload", "agent clear @42"]);
@@ -154,10 +166,10 @@ test("against a server with resource kinds the arms open, feed, and close the se
     [...probe, 'agent emit @42 --type prompt --data {"chars":18}', "agent hook-transcript"],
     [...probe, 'agent emit @42 --type tool_start --data {"tool_name":"Bash"}'],
     [...probe, 'agent emit @42 --type tool_end --data {"tool_name":"mcp__phux__phux_ls"}', "agent hook-transcript"],
-    [...probe, "agent emit @42 --type ask", "ask @42 Claude needs attention"],
-    [...probe, 'agent emit @42 --type notification --data {"kind":"permission"}', "ask @42 Claude needs attention"],
-    [...probe, 'agent emit @42 --type notification --data {"kind":"elicitation"}', "ask @42 Claude needs attention"],
-    [...probe, 'agent emit @42 --type notification --data {"kind":"idle"}', "ask @42 Claude needs attention"],
+    [...probe, "agent emit @42 --type ask", "ask --for-program @42 Claude needs attention"],
+    [...probe, 'agent emit @42 --type notification --data {"kind":"permission"}', "ask --for-program @42 Claude needs attention"],
+    [...probe, 'agent emit @42 --type notification --data {"kind":"elicitation"}', "ask --for-program @42 Claude needs attention"],
+    [...probe, 'agent emit @42 --type notification --data {"kind":"idle"}', "ask --for-program @42 Claude needs attention"],
     [...probe, "agent hook-recap @42", "agent hook-transcript", "agent emit @42 --type stop"],
     [...probe, 'agent emit @42 --type session_end --data {"reason":"prompt_input_exit"}',
       "agent session close @42", "agent clear @42"],
@@ -255,7 +267,7 @@ test("a phux without the payload helper still runs the every-server arms", async
     [["start", "{}"], ["blocked", "{}"], ["clear", "{}"]],
   );
   assert.deepEqual(start, ["status --json", "agent hook-payload", "agent set @42 --name claude --kind claude"]);
-  assert.deepEqual(blocked, ["status --json", "agent hook-payload", "ask @42 Claude needs attention"]);
+  assert.deepEqual(blocked, ["status --json", "agent hook-payload", "ask --for-program @42 Claude needs attention"]);
   assert.deepEqual(clear, ["status --json", "agent hook-payload", "agent clear @42"]);
 });
 

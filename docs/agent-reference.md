@@ -88,6 +88,9 @@ phux agent answer --id Q7 --choice 2 %reviewer
 - **`agent prompt` sends one line.** Success means the input was queued. If
   delivery is unknown, read the pane and do not resend. A second concurrent
   prompt to the same pane is refused.
+  A 2.0 server types it only while that agent reads there. Behind `ssh` it sees
+  only `ssh`: when the agent there has just ended, the remote shell gets the
+  prompt.
 - **`agent answer` requires the current question's `--id`.** Use `--choice`
   for a numbered suggestion or `--text` for your answer. Add
   `--allow-unlisted` only when your text falls outside a nonempty list of

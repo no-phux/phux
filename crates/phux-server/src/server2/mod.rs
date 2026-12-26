@@ -109,7 +109,7 @@ mod withdraw;
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -269,12 +269,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let mut ended = before::settle(&host, &go_on).await;
     host.with(|server, _| server.list_linked(linked::Linked::read(&config.dir)));
     let start = config.start;
-    let own = config.dir.join(SOCKET);
-    let socket = start.socket.as_deref().unwrap_or(&own);
-    let address = match before {
-        Some(_) => Address::keep(socket)?,
-        None => Address::claim(socket)?,
-    };
+    let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
     if settings.now().agent {
         ssh_agent::start(&host, address.path(), &config.stop);
     }
@@ -360,6 +355,17 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     ended
+}
+
+/// Where it is reached. One that goes on for another has that address already.
+fn address(dir: &Path, named: Option<&Path>, goes_on: bool) -> Result<Address, Error> {
+    let own = dir.join(SOCKET);
+    let socket = named.unwrap_or(&own);
+    if goes_on {
+        Address::keep(socket)
+    } else {
+        Address::claim(socket)
+    }
 }
 
 /// The server with what is on record, before anything happens in it.

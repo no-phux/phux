@@ -4,9 +4,10 @@
 //! bytes, like any other's: they go in [`Opaque`](super::Opaque),
 //! [`ViewOpen`](super::client::ViewOpen) and [`Input`](super::client::Input).
 
+mod ask;
 mod told;
 
-pub use told::{Asked, Commands, Conversation, Ended, NoteLevel, Notify, Report};
+pub use told::{Commands, Conversation, Ended, NoteLevel, Notify, Report};
 
 use std::fmt;
 
@@ -17,6 +18,8 @@ use super::client::Act;
 use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
+
+pub use ask::{ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, UNASK};
 
 /// The creator. A converted 1.x terminal has it too.
 pub const CREATOR: &str = "phux.terminal";
@@ -64,12 +67,6 @@ pub const COMMAND_STARTED: &str = "command_started";
 pub const COMMAND_FINISHED: &str = "command_finished";
 /// How [`Commands`] are written: JSON.
 pub const COMMAND_BODY: &str = "terminal.command/1";
-/// The method that asks a person a question, as a program does with its title.
-/// It is asked an [`Asked`] as [`ASK_ARGS`]. Asking again under the same id
-/// while that question is open replaces it.
-pub const ASK: &str = "ask";
-/// How an [`Asked`] is written: JSON.
-pub const ASK_ARGS: &str = "terminal.ask/1";
 /// The method by which an integration's hook says what the agent in a terminal
 /// does. It is asked a [`Report`] as [`REPORT_ARGS`].
 pub const REPORT: &str = "report";
@@ -91,6 +88,11 @@ pub const BELL: &str = "bell";
 pub const GET_SCREEN: &str = "GET_SCREEN";
 /// How [`GET_SCREEN`] is asked and answers.
 pub const SCREEN_JSON: &str = "terminal.screen/1";
+/// The method that says which TCP ports the programs in a terminal listen on.
+/// It is asked nothing and answers a `PortsRecord` of phux-core.
+pub const PORTS: &str = "ports";
+/// How that answer is written: JSON.
+pub const PORTS_JSON: &str = "terminal.ports/1";
 /// The method that sends a program a signal it can go on after. Its arguments
 /// are [`SIGNAL_ARGS`].
 pub const SIGNAL: &str = "signal";
@@ -476,20 +478,8 @@ mod tests {
         assert!(!act_of(&InputEvent::Focus(FocusEvent::Lost)).is_typing());
     }
 
-    /// The method arguments are JSON, and a question with no suggestions
-    /// leaves that field out.
     #[test]
-    fn an_ask_and_a_note_keep_their_words() -> serde_json::Result<()> {
-        let asked = super::Asked {
-            id: "q1".to_owned(),
-            question: "Go?".to_owned(),
-            suggestions: vec!["yes".to_owned(), "no".to_owned()],
-        };
-        let text = serde_json::to_string(&asked)?;
-        assert_eq!(serde_json::from_str::<super::Asked>(&text)?, asked);
-        let bare = r#"{"id":"q1","question":"Go?"}"#;
-        let bare: super::Asked = serde_json::from_str(bare)?;
-        assert!(bare.suggestions.is_empty());
+    fn a_note_keeps_its_words() -> serde_json::Result<()> {
         let note = super::Notify {
             title: "built".to_owned(),
             body: Some("all of it".to_owned()),

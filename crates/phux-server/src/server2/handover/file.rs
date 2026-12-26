@@ -146,6 +146,7 @@ mod tests {
                 act: InputAct::Typed,
                 operation: None,
                 quiet_ms: None,
+                for_reader: None,
             },
         };
         let input = typed.input.clone();

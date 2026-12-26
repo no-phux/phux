@@ -155,9 +155,7 @@ impl AgentDetector {
 
     /// The manifest's name for `kind`, or the slug itself.
     pub(super) fn manifest_name(&self, kind: &str) -> String {
-        self.rules
-            .manifest(kind)
-            .map_or_else(|| kind.to_owned(), |m| m.name.clone())
+        self.rules.name_of(kind)
     }
 
     /// Everything after the kernel answered who owns the foreground group.

@@ -1,19 +1,22 @@
 //! The question a program asks with its title, and the answer that is typed
 //! for it.
 
+use std::collections::VecDeque;
+
 use phux_agent_session::asked::AskedPayload;
 use phux_core::block::Open;
 use phux_core::process::AgentInFront;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
-use phux_protocol::v2::terminal::event_bytes;
+use phux_protocol::v2::terminal::{AskRef, AskState, event_bytes};
 use phux_resource::creator::{
-    Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct, Reply,
+    Activity, Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct,
+    MAX_STATUS_TEXT_BYTES, Reply,
 };
+use phux_resource::proc_query;
 use serde::{Deserialize, Serialize};
 
-use super::found::line;
 use super::{EVENT, named, typing};
 
 /// Most bytes in an answer. No system lets a program read a shorter line.
@@ -22,37 +25,36 @@ const MOST_TYPED: usize = 1000;
 /// Most answers a program may propose.
 const MOST_PROPOSED: usize = 16;
 
+/// Most questions of `phux ask` that are remembered when they are over.
+const MOST_OVER: usize = 16;
+
 /// What [`Question::open_named`] changed. `ask` of `None` is the same
 /// question again: nothing is told.
 #[derive(Debug)]
 pub(super) struct Turn {
+    /// The number it has.
+    pub(super) revision: u64,
     pub(super) withdraw: Option<AskId>,
     pub(super) ask: Option<Ask>,
 }
 
-impl Turn {
-    const fn same() -> Self {
-        Self {
-            withdraw: None,
-            ask: None,
-        }
-    }
-
-    const fn open(ask: Ask) -> Self {
-        Self {
-            withdraw: None,
-            ask: Some(ask),
-        }
-    }
-}
-
-/// Who asked. An answer is typed for an agent alone, and never after a guess
-/// about who else may read it: a shell would run it as a command.
+/// Who asked. An answer is typed only for an agent that asks with its title,
+/// and never after a guess about who else may read it: a shell would run it as
+/// a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum By {
+pub(super) enum By {
     /// The program itself, with its title, and the agent that it is.
     Program(Option<AgentInFront>),
-    /// `phux ask`, for whoever ran it.
+    /// A dialog of an agent, of which its hook told. It is answered in the
+    /// block alone: Enter in a menu takes what is marked there, whatever was
+    /// typed before.
+    Dialog {
+        /// None for one that phux knows by its session alone.
+        agent: Option<AgentInFront>,
+        /// The agent was seen to wait since. When it goes on, it has its answer.
+        waits: bool,
+    },
+    /// `phux ask`, for whoever ran it, who reads the answer.
     Command,
 }
 
@@ -63,7 +65,7 @@ impl Default for By {
 }
 
 /// What a program asks now, if anything.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Question {
     open: Option<Ask>,
@@ -74,9 +76,36 @@ pub(super) struct Question {
     /// find once more.
     #[serde(skip)]
     before: Option<AskedPayload>,
-    /// Names the next one. A program may use its own name again, and a
-    /// question that was settled may not.
+    /// The number of the last one. It only grows, since a question that was
+    /// settled is asked again only under a higher one.
     asked: u64,
+    /// Those of `phux ask` that are over, the newest last.
+    over: VecDeque<Over>,
+}
+
+impl Default for Question {
+    /// For a program that starts. Those that ran in its block before may have
+    /// asked under the same id, so it counts from the clock, which is ahead of
+    /// them.
+    fn default() -> Self {
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+        Self {
+            open: None,
+            said: None,
+            by: By::default(),
+            before: None,
+            asked: u64::try_from(now.as_millis()).unwrap_or_default(),
+            over: VecDeque::new(),
+        }
+    }
+}
+
+/// A question of `phux ask` that is over.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Over {
+    id: AskId,
+    revision: u64,
+    state: AskState,
 }
 
 impl Question {
@@ -91,7 +120,8 @@ impl Question {
     }
 
     /// The program asks this now, and nothing else any more. `agent` is what
-    /// has the terminal meanwhile. Gives what is over and what is open.
+    /// has the terminal meanwhile. Gives what is over and what is open. A
+    /// question of `phux ask` stays, as whoever asked it still waits.
     pub(super) fn asks(
         &mut self,
         asked: Option<AskedPayload>,
@@ -104,6 +134,9 @@ impl Question {
         {
             return (None, None);
         }
+        if self.is_waited_for() {
+            return (None, None);
+        }
         self.asked += 1;
         self.said.clone_from(&asked);
         let ask = asked.and_then(|asked| ask_of(asked, self.asked));
@@ -112,59 +145,141 @@ impl Question {
             answerable: agent.is_some(),
             ..ask
         });
+        let had = self.close();
         self.by = By::Program(agent);
-        let had = std::mem::replace(&mut self.open, ask.clone());
-        (had.map(|had| had.id), ask)
+        self.open.clone_from(&ask);
+        (had, ask)
+    }
+
+    /// Whether what is open is a question of `phux ask`.
+    const fn is_waited_for(&self) -> bool {
+        self.open.is_some() && matches!(self.by, By::Command)
     }
 
     /// Open `asked` under `id`. The same id while it is open replaces that
     /// question. Anything else that was open is withdrawn: the last question
-    /// wins, as a title does.
-    pub(super) fn open_named(&mut self, id: &str, asked: AskedPayload) -> Result<Turn, String> {
+    /// wins, as a title does. Only a dialog does not take the place of a
+    /// question of `phux ask`.
+    pub(super) fn open_named(
+        &mut self,
+        id: &str,
+        asked: AskedPayload,
+        by: By,
+    ) -> Result<Turn, String> {
         let id = AskId::new(id).map_err(|why| why.to_string())?;
-        let fresh = named_ask(&id, asked).ok_or_else(|| "the question is empty".to_owned())?;
-        let fresh = Ask {
-            answerable: false,
-            ..fresh
-        };
-        self.by = By::Command;
-        let Some(open) = &self.open else {
-            self.open = Some(fresh.clone());
-            return Ok(Turn::open(fresh));
-        };
-        if open.id != id {
-            let withdraw = open.id.clone();
-            self.open = Some(fresh.clone());
+        if self.is_waited_for() && matches!(by, By::Dialog { .. }) {
+            return Err("somebody waits for the answer to another question there".to_owned());
+        }
+        let mut fresh = named_ask(&id, asked, self.asked + 1)?;
+        fresh.answerable = !matches!(by, By::Dialog { .. });
+        let is_command = |by| matches!(by, By::Command);
+        if let Some(open) = &self.open
+            && open.id == id
+            && same_words(open, &fresh)
+            && is_command(self.by) == is_command(by)
+        {
+            self.by = by;
             return Ok(Turn {
-                withdraw: Some(withdraw),
-                ask: Some(fresh),
+                revision: open.revision,
+                withdraw: None,
+                ask: None,
             });
         }
-        if same_words(open, &fresh) {
-            return Ok(Turn::same());
-        }
-        let mut fresh = fresh;
-        fresh.revision = open.revision.saturating_add(1);
+        self.asked += 1;
+        let withdraw = self.close().filter(|had| *had != id);
+        self.by = by;
         self.open = Some(fresh.clone());
-        Ok(Turn::open(fresh))
+        Ok(Turn {
+            revision: self.asked,
+            withdraw,
+            ask: Some(fresh),
+        })
     }
 
-    /// The program is gone. Nothing it asked is for a person any more.
+    /// Nothing that is asked now is for a person any more.
     pub(super) fn close(&mut self) -> Option<AskId> {
-        self.open.take().map(|ask| ask.id)
+        self.settle(AskState::Withdrawn)
     }
 
-    /// What runs there went on, or is over. A hook asks with fixed words and
-    /// never takes them back, so this answers it.
+    /// The agent itself says that it goes on, or that it is over. Its hook tells
+    /// of a dialog and never takes that back, so this ends it. Whoever ran
+    /// `phux ask` still waits.
     pub(super) fn went_on(&mut self) -> Option<AskId> {
-        if self.by == By::Command {
-            return self.close();
+        matches!(self.by, By::Dialog { .. })
+            .then(|| self.close())
+            .flatten()
+    }
+
+    fn settle(&mut self, state: AskState) -> Option<AskId> {
+        let ask = self.open.take()?;
+        if matches!(self.by, By::Command) {
+            if self.over.len() == MOST_OVER {
+                self.over.pop_front();
+            }
+            self.over.push_back(Over {
+                id: ask.id.clone(),
+                revision: ask.revision,
+                state,
+            });
+        }
+        Some(ask.id)
+    }
+
+    /// What became of a question of `phux ask`.
+    pub(super) fn state_of(&self, of: &AskRef) -> Option<AskState> {
+        let is_it = |id: &AskId, revision: u64| {
+            id.as_str() == of.id && of.revision.is_none_or(|of| of == revision)
+        };
+        let is_open = matches!(self.by, By::Command)
+            && (self.open.as_ref()).is_some_and(|ask| is_it(&ask.id, ask.revision));
+        if is_open {
+            return Some(AskState::Open);
+        }
+        let mut over = self.over.iter().rev();
+        let over = over.find(|over| is_it(&over.id, over.revision));
+        over.map(|over| over.state.clone())
+    }
+
+    /// Whoever asked it does not wait any more.
+    pub(super) fn take_back(&mut self, of: &AskRef) -> Option<AskId> {
+        self.state_of(of)
+            .filter(|state| *state == AskState::Open)
+            .and_then(|_| self.close())
+    }
+
+    /// The agent does this now. A dialog is over when it goes on, however it
+    /// got its answer. That it is idle is only a guess of what its screen shows,
+    /// and a dialog may still wait there.
+    pub(super) fn agent_is(&mut self, activity: Activity) -> Option<AskId> {
+        let By::Dialog { waits, .. } = &mut self.by else {
+            return None;
+        };
+        match activity {
+            Activity::NeedsYou => *waits = true,
+            Activity::Unknown | Activity::Idle => {}
+            _ if *waits => return self.close(),
+            _ => {}
         }
         None
     }
 
-    /// Type an answer as a person would, if the very agent that asked it has
-    /// the terminal, `front`, and reads keys.
+    /// Withdraw what an agent asked that has ended, since nobody reads the
+    /// answer.
+    pub(super) fn close_if_gone(&mut self) -> Option<AskId> {
+        let (By::Program(Some(agent))
+        | By::Dialog {
+            agent: Some(agent), ..
+        }) = self.by
+        else {
+            return None;
+        };
+        let is_there = proc_query::process_start_time(agent.pgid) == Some(agent.started);
+        if is_there { None } else { self.close() }
+    }
+
+    /// Keep an answer for whoever ran `phux ask`. For an agent that asked with
+    /// its title, type it as a person would, if that very agent has the
+    /// terminal, `front`, and reads keys.
     pub(super) fn answer(
         &mut self,
         answer: &Answer,
@@ -175,10 +290,16 @@ impl Question {
         if !self.open.as_ref().is_some_and(asks) {
             return AnswerVerdict::TooLate;
         }
+        let text = match text_of(&answer.reply, self.open.as_ref()) {
+            Ok(text) => text,
+            Err(why) => return refused(why),
+        };
         let by = match self.by {
             By::Program(by) => by,
+            By::Dialog { .. } => return refused("the agent asks this in its pane; answer there"),
             By::Command => {
-                return refused("answering `phux ask` does not work on a phux 2.0 server yet");
+                self.settle(AskState::Answered { answer: text });
+                return AnswerVerdict::Taken;
             }
         };
         let Some(by) = by else {
@@ -192,10 +313,6 @@ impl Question {
                 "the agent that asked does not read the keyboard now, so the answer was not typed",
             );
         }
-        let text = match text_of(&answer.reply, self.open.as_ref()) {
-            Ok(text) => text,
-            Err(why) => return refused(why),
-        };
         if typed.take(&input(&pasted(text))).is_some() {
             return refused("the program does not read what is typed");
         }
@@ -209,11 +326,31 @@ impl Question {
 
 fn ask_of(asked: AskedPayload, number: u64) -> Option<Ask> {
     let id = AskId::new(number.to_string()).ok()?;
-    named_ask(&id, asked)
+    named_ask(&id, asked, number).ok()
+}
+
+/// What stands for `question` in one line, and all of it when that line has not.
+fn in_words(question: &str) -> (String, Option<String>) {
+    let plain = |c: &char| !c.is_control();
+    let words: Vec<_> = question.split_whitespace().collect();
+    let mut title: String = words.join(" ").chars().filter(plain).collect();
+    let is_cut = title.len() > MAX_STATUS_TEXT_BYTES;
+    if is_cut {
+        title.truncate(title.floor_char_boundary(MAX_STATUS_TEXT_BYTES - '…'.len_utf8()));
+        title.push('…');
+    }
+    let body = (is_cut || question.trim().contains('\n')).then(|| {
+        let whole = question.trim().chars();
+        whole
+            .filter(|c| plain(c) || matches!(c, '\n' | '\t'))
+            .collect()
+    });
+    (title, body)
 }
 
 /// The same question a title opens, under an id the caller chose.
-fn named_ask(id: &AskId, asked: AskedPayload) -> Option<Ask> {
+fn named_ask(id: &AskId, asked: AskedPayload, revision: u64) -> Result<Ask, String> {
+    let (title, body) = in_words(&asked.question);
     let proposed = asked.suggestions.into_iter();
     let proposed = proposed
         .filter(|text| is_one_line(text))
@@ -235,23 +372,25 @@ fn named_ask(id: &AskId, asked: AskedPayload) -> Option<Ask> {
             custom: true,
         }
     };
-    Some(Ask {
+    let ask = Ask {
         id: id.clone(),
-        revision: 1,
-        title: line(&asked.question)?,
-        body: None,
+        revision,
+        title,
+        body,
         form: Open::Known(form),
         open_in: None,
         answerable: true,
         answer_by: AnswerBy::Person,
         until: None,
         exact: true,
-    })
+    };
+    let is_fine = ask.check().map(|()| ask);
+    is_fine.map_err(|why| format!("the question is {}", why.why))
 }
 
 /// Whether replacing would change nothing a person reads.
 fn same_words(open: &Ask, fresh: &Ask) -> bool {
-    open.title == fresh.title && open.form == fresh.form
+    (&open.title, &open.body, &open.form) == (&fresh.title, &fresh.body, &fresh.form)
 }
 
 /// Whether it can be typed and entered as it is.
@@ -309,6 +448,7 @@ fn input(event: &InputEvent) -> Input {
         act: InputAct::Program,
         operation: None,
         quiet_ms: None,
+        for_reader: None,
     }
 }
 
@@ -319,169 +459,4 @@ fn refused(why: &str) -> AnswerVerdict {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeSet;
-
-    use phux_agent_session::asked::AskedPayload;
-    use phux_core::OperationId;
-    use phux_core::block::Open;
-    use phux_resource::creator::{Answer, AnswerVerdict, Ask, Reply};
-
-    use super::{AgentInFront, Question, text_of, typing};
-    use crate::server2::host::owner;
-
-    fn asked(suggestions: &[&str]) -> AskedPayload {
-        AskedPayload {
-            id: String::new(),
-            question: "Go on?".to_owned(),
-            suggestions: suggestions.iter().map(|&text| text.to_owned()).collect(),
-            elapsed_seconds: None,
-            resource: None,
-        }
-    }
-
-    fn asks(question: &mut Question, suggestions: &[&str]) -> Result<Ask, &'static str> {
-        let (_, ask) = question.asks(Some(asked(suggestions)), Some(AGENT));
-        ask.ok_or("it asks nothing")
-    }
-
-    /// What a program proposes and a person says ends in a terminal, where a
-    /// second line would be a second answer.
-    #[test]
-    fn only_one_plain_line_is_typed() -> Result<(), &'static str> {
-        let mut question = Question::default();
-        let ask = asks(&mut question, &["yes", "no\rrm x"])?;
-        let chose = |id: &str| {
-            let chosen = BTreeSet::from([id.to_owned()]);
-            text_of(
-                &Open::Known(Reply::Choice {
-                    chosen,
-                    custom: None,
-                }),
-                Some(&ask),
-            )
-        };
-        assert_eq!(chose("0"), Ok("yes".to_owned()));
-        assert!(chose("1").is_err());
-        for text in ["", " ", "a\nb", "a\u{1b}[201~b"] {
-            let reply = Open::Known(Reply::Text(text.to_owned()));
-            assert!(text_of(&reply, Some(&ask)).is_err(), "{text:?}");
-        }
-        Ok(())
-    }
-
-    const AGENT: AgentInFront = AgentInFront {
-        pgid: 7,
-        started: 70,
-        reads_keys: true,
-    };
-
-    /// Whatever else has the terminal may be a shell, which would run the
-    /// answer as a command.
-    #[test]
-    fn an_answer_is_typed_for_the_agent_that_asked_and_nobody_else() -> Result<(), String> {
-        let (typed, _waiting) = typing::Queue::new();
-        let reads_lines = AgentInFront {
-            reads_keys: false,
-            ..AGENT
-        };
-        let other = AgentInFront { pgid: 8, ..AGENT };
-        let later = AgentInFront {
-            started: 71,
-            ..AGENT
-        };
-        let table = [
-            (Some(AGENT), Some(AGENT), true),
-            // It asks before it reads keys.
-            (Some(reads_lines), Some(AGENT), true),
-            (Some(AGENT), Some(reads_lines), false),
-            (Some(AGENT), Some(other), false),
-            (Some(AGENT), Some(later), false),
-            (Some(AGENT), None, false),
-            (None, Some(AGENT), false),
-            (None, None, false),
-        ];
-        for (asker, front, is_typed) in table {
-            let mut question = Question::default();
-            let ask = question.asks(Some(asked(&["yes"])), asker).1;
-            let ask = ask.ok_or("it asks nothing")?;
-            assert_eq!(ask.answerable, asker.is_some());
-            let verdict = question.answer(&yes_to(&ask), &typed, front);
-            let is_taken = verdict == AnswerVerdict::Taken;
-            assert_eq!(is_taken, is_typed, "{asker:?} {front:?} {verdict:?}");
-            assert_eq!(question.open().is_none(), is_typed, "it stays open");
-        }
-        let mut question = Question::default();
-        let ask = question.open_named("go", asked(&["yes"]))?.ask;
-        let ask = ask.ok_or("no question")?;
-        let verdict = question.answer(&yes_to(&ask), &typed, Some(AGENT));
-        assert!(matches!(verdict, AnswerVerdict::Refused { .. }));
-        assert!(question.open().is_some());
-        Ok(())
-    }
-
-    fn yes_to(ask: &Ask) -> Answer {
-        Answer {
-            ask: ask.id.clone(),
-            revision: ask.revision,
-            operation: OperationId::from_bytes([1; 16]),
-            by: owner().attribution(),
-            reply: Open::Known(Reply::Text("yes".to_owned())),
-        }
-    }
-
-    /// The next engine finds the question that is still open.
-    #[test]
-    fn a_question_that_goes_on_is_the_same_one() -> serde_json::Result<()> {
-        let mut before = Question::default();
-        let open = before.asks(Some(asked(&["yes"])), Some(AGENT)).1;
-        let state = serde_json::to_vec(&before)?;
-        let next = || serde_json::from_slice(&state).map(Question::goes_on);
-        let mut same = next()?;
-        assert_eq!(same.asks(Some(asked(&["yes"])), Some(AGENT)), (None, None));
-        assert_eq!(same.open(), open.as_ref());
-        let (over, again) = same.asks(Some(asked(&["yes"])), Some(AGENT));
-        assert_eq!(over, open.clone().map(|open| open.id));
-        assert!(again.is_some(), "it was asked again");
-        let (over, _) = next()?.asks(None, None);
-        assert_eq!(over, open.map(|open| open.id));
-        Ok(())
-    }
-
-    /// Core shows no question again that was settled.
-    #[test]
-    fn a_question_that_is_asked_again_is_another_one() -> Result<(), &'static str> {
-        let mut question = Question::default();
-        let first = asks(&mut question, &[])?;
-        let (over, again) = question.asks(Some(asked(&[])), Some(AGENT));
-        assert_eq!(over.as_ref(), Some(&first.id));
-        assert!(again.is_some_and(|again| again.id != first.id));
-        assert_eq!(question.asks(None, None).1, None);
-        Ok(())
-    }
-
-    /// A method asks under its own id. The same id replaces; another id wins.
-    #[test]
-    fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
-        let mut question = Question::default();
-        let mut ask = |id: &str, payload| {
-            let turn = question.open_named(id, payload)?;
-            let asks = turn
-                .ask
-                .map(|ask| (ask.id.as_str().to_owned(), ask.revision));
-            Ok::<_, String>((asks, turn.withdraw.map(|id| id.as_str().to_owned())))
-        };
-        let deploy = |revision| Some(("deploy".to_owned(), revision));
-        assert_eq!(ask("deploy", asked(&["yes"]))?, (deploy(1), None));
-        let same = ask("deploy", asked(&["yes"]))?;
-        assert_eq!(same, (None, None), "the same words are not a new question");
-        let mut changed = asked(&["no"]);
-        changed.question = "Stop?".to_owned();
-        assert_eq!(ask("deploy", changed)?, (deploy(2), None));
-        let (other, gone) = ask("other", asked(&[]))?;
-        assert_eq!(other.map(|(id, _)| id).as_deref(), Some("other"));
-        assert_eq!(gone.as_deref(), Some("deploy"));
-        assert!(ask("", asked(&[])).is_err());
-        Ok(())
-    }
-}
+mod tests;

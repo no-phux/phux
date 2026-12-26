@@ -35,7 +35,7 @@ pub(super) async fn run(mut two: Two, args: crate::commands::TagArgs) -> Done {
         for one in &found {
             let block = same(&one.block.block).map_err(LinkError::from)?;
             let request = Request::tag(block, add.clone(), remove.clone());
-            two.link.done(&request).await?;
+            two.done(&request).await?;
         }
     }
     let rows = read_back(&mut two, &found).await?;

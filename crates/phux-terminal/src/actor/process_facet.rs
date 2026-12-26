@@ -15,7 +15,7 @@ use phux_resource::proc_query;
 
 use super::process::TerminalProcess;
 use super::{ProcessFacetRequest, PtyOwned, TerminalActor};
-use crate::agent_detect::identify::{is_agent_for_sure, is_interactive_shell};
+use crate::agent_detect::identify::{is_interactive_shell, kind_for_sure};
 use crate::agent_detect::rules;
 
 /// Facts about the PTY child captured once, right after it is spawned or
@@ -58,13 +58,17 @@ impl TerminalActor {
         let front = facet.foreground.as_ref().map(|group| group.pgid);
         let argv = front.and_then(proc_query::process_argv);
         // An agent may be the pane's own child, and reads keys as a shell does.
+        facet.shell_in_front = argv.as_deref().is_some_and(is_interactive_shell);
         facet.at_prompt = child.is_some()
             && front == child
-            && argv.as_deref().is_some_and(is_interactive_shell)
+            && facet.shell_in_front
             && self.line_modes().is_some_and(|modes| !modes.line);
-        facet.agent = argv
-            .filter(|argv| is_agent_for_sure(argv, &rules::global()))
-            .and_then(|_| self.agent_in_front(front?));
+        let rules = rules::global();
+        let kind = argv.and_then(|argv| kind_for_sure(&argv, &rules));
+        if let Some(kind) = kind {
+            facet.agent = front.and_then(|front| self.agent_in_front(front));
+            facet.agent_name = Some(rules.name_of(&kind));
+        }
         facet
     }
 
@@ -92,6 +96,8 @@ impl TerminalProcess {
             exit: self.exit.clone(),
             at_prompt: false,
             agent: None,
+            shell_in_front: false,
+            agent_name: None,
         }
     }
 

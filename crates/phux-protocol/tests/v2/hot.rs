@@ -122,6 +122,7 @@ fn hot() -> Vec<(bool, Bytes, Encode)> {
             bytes: bytes.clone(),
             operation: None,
             quiet_ms: None,
+            for_reader: None,
         }
         .into(),
         BlockResize {

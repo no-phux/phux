@@ -112,7 +112,7 @@ pub(super) async fn rename(mut two: Two, args: RenameArgs) -> Done {
         Thing::Tab(tab) => Request::rename_tab(tab, Some(name.clone())),
         Thing::Block(block) => Request::rename_block(block, Some(name.clone())),
     };
-    two.link.done(&request).await?;
+    two.done(&request).await?;
     if two.json {
         return Ok(crate::output::json(&rename_document(&args.target, &name)));
     }
@@ -145,7 +145,7 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
         let remedy = "name a tab as `SESSION:NAME`, or a block that is in it, such as `@7`";
         Refusal::new(codes::NO_SUCH_TARGET, message, remedy, EXIT_USAGE)
     })?;
-    two.link.done(&Request::lock_tab(tab, locked)).await?;
+    two.done(&Request::lock_tab(tab, locked)).await?;
     let verb = if locked { "lock" } else { "unlock" };
     if two.json {
         return Ok(crate::output::json(&serde_json::json!({
@@ -213,8 +213,7 @@ async fn kill_tagged(mut two: Two, target: &str, yes: bool, json: bool) -> Done 
     }
     for one in &found {
         let block = same(&one.block.block).map_err(LinkError::from)?;
-        two.link
-            .done(&Request::close(CloseTarget::Block(block), 0))
+        two.done(&Request::close(CloseTarget::Block(block), 0))
             .await?;
     }
     let members = u32::try_from(found.len()).ok();
@@ -268,9 +267,7 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
         let refusal = Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE);
         return Err(refusal);
     }
-    two.link
-        .done(&Request::close_if_empty(thing.close()))
-        .await?;
+    two.done(&Request::close_if_empty(thing.close())).await?;
     if json {
         return Ok(crate::output::json(&serde_json::json!({
             "schema_version": 1,

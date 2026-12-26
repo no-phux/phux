@@ -1,6 +1,6 @@
 //! What the host knows about running blocks and does not store.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use phux_core::block::{Attribution, CreatorName, OutsideKind, Party};
 use phux_core::{OperationId, PrincipalId, Stamp};
@@ -16,7 +16,7 @@ pub(super) struct Live {
     pub(super) status: Status,
     pub(super) asks: BTreeMap<AskId, Ask>,
     /// Questions that were answered or withdrawn.
-    pub(super) asked: BTreeSet<AskId>,
+    pub(super) asked: BTreeMap<AskId, u64>,
     pub(super) logs: BTreeMap<Tag, Log>,
     pub(super) snapshots: BTreeMap<Tag, SnapshotValue>,
     pub(super) streams: BTreeMap<Tag, Stream>,
@@ -161,7 +161,8 @@ impl Live {
     /// after it comes back.
     pub(super) fn ask(&mut self, ask: Ask) -> Result<(), String> {
         ask.check().map_err(|refused| refused.why)?;
-        if self.asked.contains(&ask.id) {
+        let settled = self.asked.get(&ask.id);
+        if settled.is_some_and(|revision| ask.revision <= *revision) {
             return Err(format!("asks {} again after it was settled", ask.id));
         }
         if let Some(old) = self.asks.get(&ask.id) {
@@ -186,8 +187,8 @@ impl Live {
     }
 
     pub(super) fn settle(&mut self, ask: &AskId) {
-        if self.asks.remove(ask).is_some() {
-            self.asked.insert(ask.clone());
+        if let Some(over) = self.asks.remove(ask) {
+            self.asked.insert(over.id, over.revision);
         }
     }
 }
