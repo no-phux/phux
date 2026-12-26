@@ -318,17 +318,16 @@ pub(super) fn report_registered(
     match row.role {
         HostRole::Remote => {
             let name = &row.name;
-            let mut rows = vec![(format!("phux attach {name}"), "attach (over ssh)")];
-            // An ssh:// entry carries only an interactive attach.
+            let mut rows = vec![
+                (format!("phux attach {name}"), "attach (over ssh)"),
+                (format!("phux ls --remote {name}"), "list its sessions"),
+            ];
+            // `doctor` needs a direct route.
             if let Ok(remote::Endpoint::Ssh(destination)) = remote::Endpoint::parse(&row.endpoint) {
                 let entry = remote::find(name);
                 let phux = entry.as_ref().map_or("phux", RemoteEntry::remote_phux);
-                let over = |verb| server_target::over_ssh(&destination, phux, verb);
-                rows.push((
-                    over("ls"),
-                    "list its sessions (--remote needs a direct route)",
-                ));
-                rows.push((over("doctor"), "what works there"));
+                let doctor = server_target::over_ssh(&destination, phux, "doctor");
+                rows.push((doctor, "what works there"));
             } else {
                 let relayed =
                     remote::find(name).is_some_and(|entry| entry.tls_server_name.is_some());
@@ -337,7 +336,6 @@ pub(super) fn report_registered(
                 } else {
                     "attach (direct, no ssh in the path)"
                 };
-                rows.push((format!("phux ls --remote {name}"), "list its sessions"));
                 rows.push((format!("phux doctor --remote {name}"), "what works there"));
             }
             rows.push(("phux host ls".to_owned(), "every registered machine"));
