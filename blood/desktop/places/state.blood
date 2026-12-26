@@ -64,6 +64,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "pause-computer", title: "Pause", group: .App, given: "name" },
         desk.base.Command { name: "resume-computer", title: "Resume", group: .App, given: "name" },
         desk.base.Command { name: "remove-computer", title: "Remove", group: .App, given: "name" },
+        desk.base.Command { name: "open-old", title: "Open the phux from Before 2.0", group: .App, also: "old previous 1.x lost sessions", needs: .Old },
         desk.base.Command { name: "restore-sessions", title: "Restore Sessions", group: .Session, also: "reopen restart lost reboot" },
         desk.base.Command { name: "allow-signature", title: "Sign with Your SSH Key", group: .App, needs: .Sign },
         desk.base.Command { name: "refuse-signature", title: "Do Not Sign with Your SSH Key", group: .App, needs: .Sign },
@@ -100,6 +101,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         "pause-computer" => s.start("Pausing ${name}", "changed", ["phux", "host", "disable", "--", name], mut out),
         "resume-computer" => s.start("Resuming ${name}", "changed", ["phux", "host", "enable", "--", name], mut out),
         "remove-computer" => s.start("Removing ${name}", "changed", ["phux", "host", "rm", "--role", "remote", "--", name], mut out),
+        "open-old" => open_old(f, mut out),
         // Its own phux knows what ran, and starts only what is not there.
         "restore-sessions" => out.asks.push(.Exec { area: "places", what: "restored", args: ["phux", "restore"], cwd: "" }),
         "allow-signature" => sign(f, true, mut out),
@@ -121,6 +123,20 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         "install-update" => { s.open("update", mut out); s.start("Installing the new version; everything goes on running", "install", ["phux", "update", "--json"], mut out) },
         "update-channel" => s.follow(desk.base.argument(act, "channel"), mut out),
         _ => {},
+    }
+}
+
+/// The session that shows the phux from before 2.0.
+priv const OLD: str = "phux-1"
+
+/// That phux draws itself in a pane, with all that it has.
+priv fn open_old(f: desk.base.Facts, mut out: desk.base.Out) {
+    for c in f.computers {
+        let .Some(old) = c.old else { continue }
+        // The word that it runs has done its work.
+        out.asks.push(.Run { act: desk.base.named("put-away"), on: .None })
+        if c.sessions.any({ s => s.name == OLD && !s.tabs.is_empty() }) { out.asks.push(.Visit { computer: "", session: OLD.clone(), put: .Here }) }
+        else { out.asks.push(.Make { computer: "", session: OLD.clone(), cwd: "", argv: ["phux", "--socket", old.socket.clone(), "attach"], put: .Here }) }
     }
 }
 
