@@ -17,6 +17,7 @@ use super::declare::{Contributed, Declaration};
 use super::input::{FastPort, Input, InputVerdict};
 use super::output::{OpenView, ViewFailed, ViewStart};
 use super::port::{BlockPort, CreatorPort, Gone};
+use super::tag::Tag;
 use super::values::{Refused, Size, StartHints, StartSummary, Stop};
 
 /// Work awaited on the server's own thread, after its state lock is
@@ -155,6 +156,13 @@ pub trait BlockIo: Send + Sync + Debug {
     ///
     /// [`Refused`] for one it can't be.
     fn resize(&self, size: Size) -> Result<(), Refused>;
+
+    /// Whether anyone looks at an output now. One nobody looks at need not be
+    /// drawn, and everything else goes on
+    /// ([`BlockWatched`](super::ToCreator::BlockWatched)).
+    fn watched(&self, output: &Tag, watched: bool) {
+        let _ = (output, watched);
+    }
 
     /// Use a method on this block.
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>>;
