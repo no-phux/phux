@@ -6,25 +6,36 @@
 //! signal, which nobody asked for through phux, is told a little later: a
 //! server that is ending tells no more ends.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use phux_core::ExitOutcome;
 use tokio_util::sync::CancellationToken;
 
+use super::lock;
+
 /// How much later. The system asks everyone within a moment.
 const LATER: Duration = Duration::from_secs(1);
+
+/// How long an end counts as asked for. A program may take no notice of who asked
+/// and go on, and what ends it days later is something else.
+const COUNTS_FOR: Duration = Duration::from_secs(10);
 
 /// The signals of a system that wants a program to end, SIGHUP and SIGTERM.
 const ASKS: [i32; 2] = [1, 15];
 
-/// Somebody asked the program to end through phux.
+/// When somebody last asked the program to end through phux.
 #[derive(Debug, Default)]
-pub(super) struct Asked(AtomicBool);
+pub(super) struct Asked(Mutex<Option<Instant>>);
 
 impl Asked {
     pub(super) fn now(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        *lock(&self.0) = Some(Instant::now());
+    }
+
+    fn just_now(&self) -> bool {
+        let asked = *lock(&self.0);
+        asked.is_some_and(|at| at.elapsed() < COUNTS_FOR)
     }
 
     /// Wait if the system may be ending this server too, but not past `ends`.
@@ -33,7 +44,7 @@ impl Asked {
         outcome: Option<ExitOutcome>,
         ends: &CancellationToken,
     ) {
-        if self.0.load(Ordering::Relaxed) || !outcome.is_some_and(is_by_the_system) {
+        if self.just_now() || !outcome.is_some_and(is_by_the_system) {
             return;
         }
         drop(tokio::time::timeout(LATER, ends.cancelled()).await);

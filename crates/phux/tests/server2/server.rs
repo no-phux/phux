@@ -160,6 +160,14 @@ impl Server {
         self.again();
     }
 
+    /// The same for one that is frozen: once it goes on, it finds all that
+    /// happened meanwhile together with the word to end.
+    pub fn restart_frozen(&mut self) {
+        self.send(libc::SIGTERM);
+        assert!(self.signal(libc::SIGCONT).success());
+        self.again();
+    }
+
     /// Start it after its end.
     pub fn again(&mut self) {
         self.child = Self::start(self.home.path(), None);
