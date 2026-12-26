@@ -243,11 +243,9 @@ test "a session that is made begins with the folder and the program that were ch
     let l = bphux.net.link_to(.Create { name: "new", argv: ["cat"], cwd: "/srv" }, .None, .Joins)
     let c = Core.new(81, 24, [1])
     c.meet(move l)
-    let _ = gone_out(mut c)
-    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     let out = gone_out(mut c)
-    let first = std.text.from_utf8_lossy(bphux.field(out[0].1, 6) ?? b"")
-    assert out[0].0 == bphux.two.APPLY && first.contains("cat") && first.contains("/srv")
+    let first = std.text.from_utf8_lossy(bphux.field(out[1].1, 6) ?? b"")
+    assert out[1].0 == bphux.two.APPLY && first.contains("cat") && first.contains("/srv")
 }
 
 priv fn last_words(mut c: Core) fails { std.Malformed } {

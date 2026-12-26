@@ -10,6 +10,7 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     link.watches = c.role == bphux.VIEWER
     link.takes = c.role == bphux.TAKE
     if c.elsewhere.on { link.look_everywhere(mut c.out) }
+    link.begin(mut c.out, c.seed)
     c.two = .Some(move link)
     c.can.list = true
     c.can.paths = true

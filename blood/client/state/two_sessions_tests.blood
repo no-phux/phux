@@ -55,13 +55,13 @@ test "the session that takes in what names none shows when it has something" {
 priv fn finds(name: str) -> Core fails { std.Malformed } {
     let c = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     c.meet(bphux.net.link_to(.Name { name: name.clone() }, .None, .Begins {}))
-    let _ = gone_out(mut c)
-    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    // Both at once, so that a far line is crossed once.
     let out = gone_out(mut c)
-    assert out.len() == 1 && out[0].0 == bphux.two.HOST_READ
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    assert out.len() == 2 && out[0].0 == bphux.HELLO && out[1].0 == bphux.two.HOST_READ && gone_out(mut c).is_empty()
     let old = line_json(S, "work", 0).replace("\"name\"", "\"created\":7,\"name\"")
     let new = line_json(OTHER, "side", 0).replace("\"name\"", "\"created\":8,\"name\"")
-    c.apply(bphux.two.HOST_VIEW, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"live\":5,\"sessions\":[${new},${old}]}"))]))?
+    c.apply(bphux.two.HOST_VIEW, frame([(1, (bphux.field(out[1].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"live\":5,\"sessions\":[${new},${old}]}"))]))?
     c
 }
 
@@ -105,9 +105,8 @@ test "a session of the list is gone to by its key, and another by its name" {
     for name in ["side", "new"] {
         let to = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
         to.meet(l.towards(name, .Makes { what: bphux.Launch {} }))
-        let _ = gone_out(mut to)
         to.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
-        let first = gone_out(mut to)[0]
+        let first = gone_out(mut to)[1]
         assert first.0 == (if name == "side" { bphux.two.SUBSCRIBE } else { bphux.two.APPLY })
     }
 }

@@ -22,10 +22,9 @@ priv fn arrives(target: bphux.Target, start: bphux.two.Start, role: u8, sessions
 /// The server greets it and says which sessions it has.
 priv fn reads_the_list(mut c: Core, sessions: str) -> (Vec<u8>, Vec<u8>) fails { std.Malformed } {
     let host = S.bytes().view_of().to_vec()
-    let _ = gone_out(mut c)
-    c.apply(bphux.HELLO_OK, frame([(5, host.clone()), (12, host), (13, num(4, 4))]))?
     let (asked, body) = asked_now(mut c)
-    assert asked == [bphux.two.HOST_READ]
+    assert asked == [bphux.HELLO, bphux.two.HOST_READ]
+    c.apply(bphux.HELLO_OK, frame([(5, host.clone()), (12, host), (13, num(4, 4))]))?
     let number = (bphux.field(body, 1) ?? b"").to_vec()
     c.apply(bphux.two.HOST_VIEW, frame([(1, number), (4, std.bytes.of_str("{\"live\":1,\"sessions\":[${sessions}],\"clients\":[]}"))]))?
     asked_now(mut c)

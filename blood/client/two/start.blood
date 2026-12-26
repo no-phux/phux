@@ -14,6 +14,12 @@ pub enum Start {
 /// The first session of a 1.x server that does not choose a name for it.
 pub const FIRST: str = "main"
 
+/// Goes out with the hello, whose answer it does not need: that saves a far server's line a round trip.
+pub fn Link.begin(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
+    // A session that is known is only good at the server that it is of.
+    if l.session is .None { l.settle_on(mut out, seed) }
+}
+
 /// Asks for the session, or for the list to find it in.
 pub fn Link.settle_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
     match l.start {

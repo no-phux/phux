@@ -172,7 +172,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     l.server = w.server
     l.own.us = .Some(w.client)
     if l.session is .Some(s) { l.watch(mut out, s); l.reply_again(mut out); return }
-    l.settle_on(mut out, seed)
+    if l.stage is .Greeting { l.settle_on(mut out, seed) }
 }
 
 /// Listens first and reads then, so that nothing falls in between.
