@@ -5,51 +5,35 @@
 //! session. It has no process: it is there until its block goes, which is
 //! bound to the block that the agent runs in.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+mod log;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use bytes::Bytes;
-use phux_agent_session::session::record::{MAX_RECORD_BYTES, RecordError, validate};
-use phux_agent_session::session::{RecordRing, StreamAsk, StreamEvidence};
-use phux_core::OperationId;
+use phux_agent_session::session::RecordRing;
 use phux_core::block::{
     BlockKey, CreatorName, EndsWith, Facts, FlavorName, Opaque, Outcome, RunId,
 };
 use phux_protocol::kinds::Verb;
-use phux_protocol::v2::Activity;
 use phux_protocol::v2::agent::{
-    ADD, ADDED, About, Added, CREATOR, Detail, OPTIONS, PAGE, Page, READ, READ_ARGS, RECORDED,
-    RECORDS, Read, SESSION,
+    ADD, ADDED, About, CREATOR, OPTIONS, PAGE, READ, READ_ARGS, RECORDED, RECORDS, SESSION,
 };
-use phux_protocol::v2::terminal::Asked;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, CONTRACT, Call, CallFailed, Carried, Creator,
     CreatorPort, Declaration, Effect, EventSpec, Flavor, Gone, Hold, Input, InputVerdict, Local,
     MethodSpec, Need, OpenView, Refused, Repeat, Resume, Review, Size, SizeUnit, Start,
-    StartFailed, Started, Status, Stop, ViewFailed, ViewStart,
+    StartFailed, Started, Stop, ViewFailed, ViewStart,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tokio::sync::watch;
 
+use self::log::{Log, Total};
 use super::settings::Current;
 use super::terminal::named;
-use crate::state::now_stamp;
 
-/// How [`Kept`] goes to the next server process: a line of JSON, and then the
-/// records.
-const FORMAT: &str = "agent.carried/1";
-
-/// Most bytes added at once.
-const MOST_ADDED: usize = 64 * 1024;
-
-/// About how many bytes of records go into one [`Page`].
-const PAGE_BYTES: usize = 256 * 1024;
-
-/// Most sessions at a time. Each has a log.
+/// Most sessions at a time. One whose agent said that it is over makes room.
 const MOST_SESSIONS: usize = 256;
-
-/// Most additions of one session that are remembered.
-const REMEMBERED: usize = 256;
 
 type Result<T = Opaque, E = CallFailed> = std::result::Result<T, E>;
 
@@ -58,38 +42,20 @@ type Result<T = Opaque, E = CallFailed> = std::result::Result<T, E>;
 pub(super) struct Agents {
     settings: Current,
     /// Those that are not over, so that a start that is repeated finds its own.
-    sessions: Mutex<BTreeMap<(BlockKey, RunId), Weak<Session>>>,
+    sessions: Mutex<Sessions>,
+    total: Total,
 }
+
+type Sessions = BTreeMap<(BlockKey, RunId), Weak<Session>>;
 
 /// One session.
 #[derive(Debug)]
 struct Session {
     me: Weak<Self>,
     port: BlockPort,
-    kept: Mutex<Kept>,
+    log: Mutex<Log>,
     /// It is on its way to the next server process.
     is_carried: watch::Sender<bool>,
-}
-
-/// All that there is of one.
-#[derive(Debug)]
-struct Kept {
-    head: Head,
-    records: RecordRing,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Head {
-    says: Detail,
-    /// The number of the last record.
-    seq: u64,
-    /// Its agent said that it is over, so nothing is added any more.
-    #[serde(default)]
-    ended: bool,
-    /// What became of each addition, so that one that is sent again is not
-    /// added twice.
-    #[serde(default)]
-    added: VecDeque<(OperationId, Added)>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -177,10 +143,11 @@ fn flavor() -> Flavor {
 }
 
 impl Agents {
-    pub(super) const fn new(settings: Current) -> Self {
+    pub(super) fn new(settings: Current) -> Self {
         Self {
             settings,
-            sessions: Mutex::new(BTreeMap::new()),
+            sessions: Mutex::default(),
+            total: Total::default(),
         }
     }
 
@@ -192,12 +159,12 @@ impl Agents {
         RecordRing::new(self.settings.now().agent_log)
     }
 
-    fn holds(&self, key: (BlockKey, RunId), port: BlockPort, kept: Kept) -> Started {
-        port.status(kept.status());
+    fn holds(&self, key: (BlockKey, RunId), port: BlockPort, log: Log) -> Started {
+        port.status(log.status());
         let io = Arc::new_cyclic(|me| Session {
             me: me.clone(),
             port,
-            kept: Mutex::new(kept),
+            log: Mutex::new(log),
             is_carried: watch::Sender::new(false),
         });
         lock(&self.sessions).insert(key, Arc::downgrade(&io));
@@ -211,10 +178,6 @@ impl Agents {
         if let Some(running) = sessions.get(&key).and_then(Weak::upgrade) {
             return Ok(started(running));
         }
-        if sessions.len() >= MOST_SESSIONS {
-            return Err(failed(format!("{MOST_SESSIONS} agents have a session")));
-        }
-        drop(sessions);
         let options = &start.options;
         if *options.format != *OPTIONS {
             return Err(failed(format!("its options are {OPTIONS}")));
@@ -223,30 +186,43 @@ impl Agents {
         if about.provider.trim().is_empty() {
             return Err(failed("it does not say what runs the agent"));
         }
-        let head = Head {
-            says: Detail {
-                about,
-                activity: Activity::Unknown,
-            },
-            seq: 0,
-            ended: false,
-            added: VecDeque::new(),
-        };
-        let kept = Kept {
-            head,
-            records: self.records(),
-        };
+        let log = Log::new(about, self.records(), Arc::clone(&self.total));
         // Whose it is stands in there, and may be too long.
-        kept.status().check().map_err(failed)?;
-        Ok(self.holds(key, port, kept))
+        log.status().check().map_err(failed)?;
+        if sessions.len() >= MOST_SESSIONS {
+            end_oldest(&mut sessions)?;
+        }
+        drop(sessions);
+        Ok(self.holds(key, port, log))
     }
 
     fn go_on(&self, resume: &Resume, port: BlockPort) -> Result<Started, StartFailed> {
         let state = &resume.carried.state;
-        let kept = Kept::read(state, self.records()).map_err(failed)?;
+        let log = Log::read(state, self.records(), Arc::clone(&self.total));
+        let log = log.map_err(failed)?;
         let key = (resume.start.block.block, resume.start.run);
-        Ok(self.holds(key, port, kept))
+        Ok(self.holds(key, port, log))
     }
+}
+
+/// Make room for another session.
+fn end_oldest(sessions: &mut Sessions) -> Result<(), StartFailed> {
+    let ended = sessions.iter().filter_map(|(key, session)| {
+        let session = session.upgrade()?;
+        let ended = lock(&session.log).ended()?;
+        Some((ended, *key, session))
+    });
+    let Some((_, key, session)) = ended.min_by_key(|(ended, key, _)| (*ended, *key)) else {
+        // Of a start that failed, people see the stage.
+        return Err(StartFailed {
+            stage: format!("{MOST_SESSIONS} agents have a session"),
+            errno: None,
+            why: String::new(),
+        });
+    };
+    sessions.remove(&key);
+    session.port.ended(Outcome::Finished { ok: true });
+    Ok(())
 }
 
 fn started(io: Arc<Session>) -> Started {
@@ -296,134 +272,6 @@ fn no_such_method(call: &Call) -> CallFailed {
     Refused::new(format!("no method {}", call.method)).into()
 }
 
-impl Kept {
-    fn status(&self) -> Status {
-        Status {
-            detail: serde_json::to_value(&self.head.says).ok(),
-            ..Status::default()
-        }
-    }
-
-    /// Check, number and keep some records, all or none. What they are not
-    /// taken for is said as `record_invalid: ` or `overflow: ` and why.
-    fn add(&mut self, bytes: &[u8]) -> Result<(Added, Vec<Bytes>), Refused> {
-        let invalid = |why: RecordError| Refused::new(format!("record_invalid: {why}"));
-        let full = |why: &str| Refused::new(format!("overflow: {why}"));
-        if bytes.len() > MOST_ADDED {
-            return Err(full("at most 64 KiB are added at once"));
-        }
-        let records = validate(bytes, self.head.ended).map_err(invalid)?;
-        let ts_ms = now_stamp().as_millis();
-        let mut seq = self.head.seq;
-        let mut lines = Vec::with_capacity(records.len());
-        let mut asks = None;
-        for record in &records {
-            let next = seq.checked_add(1);
-            seq = next.ok_or_else(|| full("the session is out of numbers"))?;
-            let line = record.stamp(seq, ts_ms);
-            if line.len() > MAX_RECORD_BYTES {
-                return Err(invalid(RecordError::Oversized { len: line.len() }));
-            }
-            lines.push(line);
-        }
-        let mut says = None;
-        for (record, line) in records.iter().zip(&lines) {
-            self.records.push(line.clone());
-            self.head.ended |= record.ends_session();
-            says = record.evidence().or(says);
-            asks = record.ask().or(asks);
-        }
-        self.head.seq = seq;
-        let says = says.map(|evidence| match evidence {
-            StreamEvidence::Working => Activity::Working,
-            StreamEvidence::Blocked => Activity::NeedsYou,
-            StreamEvidence::Done => Activity::Done,
-            StreamEvidence::Retract => Activity::Unknown,
-        });
-        if let Some(activity) = says {
-            self.head.says.activity = activity;
-        }
-        let added = Added {
-            seq,
-            ts_ms,
-            // The block is told neither that it rests nor that its session
-            // is over.
-            says: says.filter(|activity| *activity != Activity::Unknown),
-            // One that others came after is over.
-            asks: asks
-                .filter(|_| says == Some(Activity::NeedsYou))
-                .map(|ask| asked(ask, seq)),
-        };
-        Ok((added, lines))
-    }
-
-    fn page(&self, read: Read) -> Result<Page, serde_json::Error> {
-        let kept = self.records.retained();
-        let most = read.tail.map_or(kept, |tail| at_most(tail, kept));
-        let new = read.after.map_or(kept, |after| {
-            at_most(self.head.seq.saturating_sub(after), kept)
-        });
-        let count = most.min(new);
-        let mut records = Vec::new();
-        let mut bytes = 0;
-        for line in self.records.records_from(kept - count) {
-            bytes += line.len();
-            // The first always fits.
-            if bytes > PAGE_BYTES && !records.is_empty() {
-                break;
-            }
-            records.push(serde_json::from_slice(line)?);
-        }
-        Ok(Page {
-            about: self.head.says.about.clone(),
-            before: self.head.seq - count as u64,
-            more: records.len() < count,
-            records,
-        })
-    }
-
-    fn write(&self) -> Result<Opaque, serde_json::Error> {
-        let mut bytes = serde_json::to_vec(&self.head)?;
-        bytes.push(b'\n');
-        for line in self.records.records() {
-            bytes.extend_from_slice(line);
-        }
-        Ok(opaque(FORMAT, bytes))
-    }
-
-    /// Read what [`Self::write`] wrote, as far as it fits into `records`.
-    fn read(state: &Opaque, mut records: RecordRing) -> Result<Self, String> {
-        if *state.format != *FORMAT {
-            return Err(format!("{} is not {FORMAT}", state.format));
-        }
-        let mut lines = state.bytes.split_inclusive(|byte| *byte == b'\n');
-        let head = lines.next().unwrap_or_default();
-        let head = serde_json::from_slice(head).map_err(|why| why.to_string())?;
-        for line in lines {
-            // Not a slice of the whole, which would then stay as long as it.
-            records.push(Bytes::copy_from_slice(line));
-        }
-        Ok(Self { head, records })
-    }
-}
-
-fn asked(ask: StreamAsk, seq: u64) -> Asked {
-    let id = if ask.id.is_empty() {
-        format!("record-{seq}")
-    } else {
-        ask.id
-    };
-    Asked {
-        id,
-        question: ask.question,
-        suggestions: ask.suggestions,
-    }
-}
-
-fn at_most(count: u64, most: usize) -> usize {
-    usize::try_from(count).map_or(most, |count| count.min(most))
-}
-
 impl Session {
     /// Add it when the next server process did not come after all. When it does
     /// come, whoever asks loses this one and asks that one.
@@ -443,18 +291,14 @@ impl Session {
             return Err(Refused::new("it does more than read").into());
         };
         let bytes = args(call, RECORDS)?;
-        let mut kept = lock(&self.kept);
-        if let Some((_, had)) = kept.head.added.iter().find(|(id, _)| *id == operation) {
-            return json(ADDED, had);
+        let mut log = lock(&self.log);
+        if let Some(had) = log.had(operation) {
+            return json(ADDED, &had);
         }
-        let before = kept.head.says.activity;
-        let (added, lines) = kept.add(bytes)?;
-        if kept.head.added.len() == REMEMBERED {
-            kept.head.added.pop_front();
-        }
-        kept.head.added.push_back((operation, added.clone()));
-        let status = (kept.head.says.activity != before).then(|| kept.status());
-        drop(kept);
+        let before = log.activity();
+        let (added, lines) = log.add(operation, bytes)?;
+        let status = (log.activity() != before).then(|| log.status());
+        drop(log);
         if let Some(status) = status {
             self.port.status(status);
         }
@@ -471,7 +315,7 @@ impl Session {
     fn read(&self, call: &Call) -> Result {
         let read = serde_json::from_slice(args(call, READ_ARGS)?);
         let read = read.map_err(|why| Refused::new(why.to_string()))?;
-        let page = lock(&self.kept).page(read);
+        let page = lock(&self.log).page(read);
         json(PAGE, &page.map_err(|why| Refused::new(why.to_string()))?)
     }
 }
@@ -515,7 +359,7 @@ impl BlockIo for Session {
     }
 
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
-        let state = lock(&self.kept).write();
+        let state = lock(&self.log).write();
         ready(
             state
                 .map_err(|why| Refused::new(why.to_string()))
