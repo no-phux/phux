@@ -49,7 +49,17 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
     let host = two.host().await?;
     let mut lines = host.sessions.clone();
     lines.retain(|line| line.host == host.host);
-    lines.sort_by(|a, b| a.session.name.cmp(&b.session.name));
+    // As every client lists them, with the intake last.
+    let standing = |line: &SessionLine| -> Result<_, LinkError> {
+        let session: phux_core::block::Session = same(&line.session)?;
+        Ok((line.session.key == host.intake, session.standing()))
+    };
+    let mut ranked = Vec::new();
+    for line in lines {
+        ranked.push((standing(&line)?, line));
+    }
+    ranked.sort_by_key(|(standing, _)| *standing);
+    let mut lines: Vec<_> = ranked.into_iter().map(|(_, line)| line).collect();
     if let Some(name) = &args.session {
         lines = vec![two.known_session(name).await?];
     }

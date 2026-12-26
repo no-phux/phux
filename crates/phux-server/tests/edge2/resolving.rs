@@ -181,7 +181,7 @@ fn a_name_apart_counts_no_hidden_block() {
         desk.host.model.block(block).unwrap().name.clone().unwrap()
     };
     assert_eq!(called(below, &Viewer::owner(), None), "claude");
-    assert_eq!(called(above, &guest, apart(None)), "claude");
+    assert_eq!(called(above, &guest, apart(Some("tests"))), "claude");
     // The owner sees both.
     assert_eq!(
         called(above, &Viewer::owner(), apart(Some("claude"))),

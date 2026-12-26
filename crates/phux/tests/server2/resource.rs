@@ -48,6 +48,16 @@ fn a_block_says_who_is_at_it_and_what_listens_in_it() {
     assert!(sized["controller"].is_null(), "nobody took the keyboard");
 }
 
+/// As every client lists them, and not by name.
+#[test]
+fn sessions_are_listed_in_the_order_they_have() {
+    let server = Server::new();
+    for name in ["work", "play"] {
+        with(&server, name, &["cat"]);
+    }
+    assert_eq!(phux(&server, &["ls", "--quiet"]).out, "work\nplay\n");
+}
+
 #[test]
 fn a_block_can_be_listed_and_shown() {
     let server = Server::new();
