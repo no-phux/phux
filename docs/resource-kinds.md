@@ -332,6 +332,21 @@ The frozen 1.0 gate names are `agent_state`, `asked`, `bell`,
 event outside that set (names added after 1.0). Check actual `event` on stdout.
 Read the optional [resume cursor](./building.md#follow-events) on stderr.
 
+### On a 2.0 server
+
+`bell`, `command_started`, `command_finished`, `pane_spawned`, `pane_closed`,
+`title_changed`, `cwd_changed` and `asked` are the same. `exited` and `killed`
+say how the program ended, also while its pane stays. `idle`, `working`,
+`needs_you` and `done` are what an agent does, and replace `agent_state`; for a
+screen that holds still use `phux wait --idle`. `notify` has the `title` and
+`body` of a program's notification. An event that any other creator declares
+comes under its own name with its own JSON fields.
+
+With `--all` come `session_created`, `session_renamed` and `session_deleted`,
+each with `session` and `name`. There is no
+`dirty`, no `seq` and no cursor. After a gap `watch` reads again and prints the
+difference.
+
 ## Authority
 
 A new kind starts denied. A scoped grant opens a kind only once its spawn
