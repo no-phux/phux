@@ -33,6 +33,7 @@ mod colors;
 mod commands;
 mod copy;
 mod creators;
+mod damage;
 mod data;
 mod desk;
 mod door;

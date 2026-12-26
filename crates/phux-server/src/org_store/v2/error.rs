@@ -188,8 +188,7 @@ fn offer(backups: &[PathBuf]) -> String {
         || "; there is no backup of it".to_owned(),
         |newest| {
             format!(
-                "; the newest backup is {}. Put it back with Store::restore, which moves the \
-                 store's files aside first: copied over the store it would not open",
+                "; its newest backup is {}, which must not be copied over it by hand",
                 newest.display()
             )
         },
