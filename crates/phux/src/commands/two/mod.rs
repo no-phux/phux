@@ -355,13 +355,13 @@ fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Resul
         Ok(Err(why)) => Refusal::new(
             codes::NO_SERVER,
             format!("no phux 2.0 server answers at {}: {why}", socket.display()),
-            &look(socket),
+            look(socket),
             EXIT_FAILURE,
         ),
         Err(_) => Refusal::new(
             codes::TIMEOUT,
             format!("the server at {} does not answer", socket.display()),
-            &look(socket),
+            look(socket),
             EXIT_UNREACHABLE,
         ),
     };
