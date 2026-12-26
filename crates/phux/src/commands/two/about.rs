@@ -21,6 +21,15 @@ fn version_json(version: Version) -> Value {
     json!({ "major": version.major, "minor": version.minor, "patch": version.patch })
 }
 
+/// A server's version, and that of this phux where it is another.
+fn beside_ours(theirs: &str) -> String {
+    let ours = env!("PHUX_VERSION_LABEL");
+    if theirs == ours {
+        return ours.to_owned();
+    }
+    format!("{theirs} (this client: {ours}); `phux upgrade` takes it along")
+}
+
 fn dotted(version: Version) -> String {
     format!("{}.{}.{}", version.major, version.minor, version.patch)
 }
@@ -107,7 +116,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
         ("Host", host.name.clone()),
         ("Socket", two.socket.display().to_string()),
         ("Protocol", dotted(two.link.protocol())),
-        ("Version", two.link.version().to_owned()),
+        ("Version", beside_ours(two.link.version())),
         ("Clients", format!("{} attached", clients.len())),
         ("Sessions", here.len().to_string()),
     ];
