@@ -59,17 +59,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
-          archive="phux-blood.$REF-$TARGET.tar.gz"
-          if [ "$OWN" = true ]; then
-            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET"
+          gh release download channels -R "$GITHUB_REPOSITORY" --pattern blood.json
+          named() { jq -er --arg target "$TARGET" ".products.phux.$1" blood.json; }
+          out="$(named "artifacts[\$target].name")" archive="phux-blood.$REF-$TARGET.tar.gz" earlier="" its=""
+          if [ "$OWN" != true ]; then
+            archive="$out"
           else
-            gh release download channels -R "$GITHUB_REPOSITORY" --pattern blood.json
-            named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" blood.json; }
-            archive="$(named name)"
-            gh release download blood -R "$GITHUB_REPOSITORY" --pattern "$archive"
-            echo "$(named sha256)  $archive" | shasum -a 256 --check
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET"
+            its="$(gh api "repos/$GITHUB_REPOSITORY/compare/$(named sha)...$REF" --jq .status)"
+            if [ "$its" = ahead ]; then earlier="$out"; else echo "::notice::$out is not earlier than this one: no update from it is shown"; fi
           fi
-          bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit"
+          if [ "$OWN" != true ] || [ -n "$earlier" ]; then
+            gh release download blood -R "$GITHUB_REPOSITORY" --pattern "$out"
+            echo "$(named "artifacts[\$target].sha256")  $out" | shasum -a 256 --check
+          fi
+          bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit" ${earlier:+"$earlier"}
       - name: Unpack the app
         run: |
           mkdir "$RUNNER_TEMP/app"

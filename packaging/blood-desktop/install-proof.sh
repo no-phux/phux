@@ -58,7 +58,9 @@ file="$SERVED/${url##*/}"
 if [ "$out" = - ]; then cat "$file"; else cp "$file" "$out"; fi
 CURL
 chmod 755 "$work/tools/curl"
-cp "$kit/phux" "$work/old/"
+# With an earlier phux that people have, its server is updated.
+cp "$kit/phux" "$work/old/phux"
+[ ! -f "$kit/earlier" ] || cp "$kit/earlier" "$work/old/phux"
 LC_ALL=C perl -pe "s/$old/$new/g" "$kit/phux" >"$work/new/phux"
 [ "$mac" -eq 0 ] || codesign --force --sign - "$work/new/phux" 2>/dev/null
 chmod 755 "$work"/{old,new}/*
@@ -85,10 +87,11 @@ for name in old new; do
     say "FAIL  pack phux: $(tail -2 "$work/pack.log")"
 done
 for file in "$SERVED"/*.sha256; do minisign -S -s "$kit/key" -m "$file" -x "$file.minisig" </dev/null >/dev/null; done
-version="$("$kit/phux" --version | awk '{ print $2; exit }')"
-version="${version%%[+-]*}"
 publish() { # COMMIT [APP]: the channel's newest phux, and its newest app or none
-  local file="phux-blood.$1-$target.tar.gz"
+  local file="phux-blood.$1-$target.tar.gz" version name=new
+  [ "$1" = "$new" ] || name=old
+  version="$("$work/$name/phux" --version | awk '{ print $2; exit }')"
+  version="${version%%[+-]*}"
   jq --arg sha "$1" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "${2:-}" \
     '(if $app == "" then del(.products["phux-blood"]) else .products["phux-blood"] = {version: $version, sha: $app} end) | .products.phux |= (.sha = $sha | .version = $version | .artifacts = {($target): {name: $file, sha256: $digest,
       url: "https://github.com/no-phux/phux/releases/download/blood/\($file)"}})' \
@@ -105,18 +108,17 @@ done
 export HOME="$work/home"
 mkdir -p "$HOME/.config/phux" "$work/run"
 # zsh asks a new person questions first, and would get what is typed here.
-printf '[defaults]\nshell = "/bin/sh"\n' >"$HOME/.config/phux/config.toml"
+printf '[defaults]\nshell = "/bin/sh"\nhistory-bytes = 67108864\n' >"$HOME/.config/phux/config.toml"
 chmod 700 "$work/run"
 bin="$HOME/.local/bin"
 tools="$(dirname "$(command -v minisign)")"
-export PATH="$work/tools:$bin:$PATH" PHUX_SOCKET="$work/run/s" PHUX_NO_SERVICE=1 PHUX_REQUIRE_SIGNATURE=1 SHELL=/bin/sh
+export XDG_RUNTIME_DIR="$work/run" PATH="$work/tools:$bin:$PATH" PHUX_SOCKET="$work/run/s" PHUX_NO_SERVICE=1 PHUX_REQUIRE_SIGNATURE=1 SHELL=/bin/sh
 # Never another one, which would be the person's own.
 phux() { "$bin/phux" "$@"; }
 if [ "$mac" -eq 1 ]; then
   if [ -w /Applications ]; then place=/Applications; else place="$HOME/Applications"; fi
   rust="${RUST_APP:-}"
 else
-  export XDG_RUNTIME_DIR="$work/run"
   place="$HOME/.local/share"
   rust="$place/phux-rune"
   mkdir -p "$rust" "$place/applications"
@@ -176,6 +178,42 @@ server=$!
 for _ in $(seq 100); do phux ls >/dev/null 2>&1 && break; sleep 0.1; done
 check "start a session" "$bin/phux" new --json -s proof -- /bin/sh
 
+# --- a server of 2.0 of the same installation ------------------------------------
+
+# Where phux looks for it by itself, so an update has to find it.
+two() { "$bin/phux" --socket "$XDG_RUNTIME_DIR/phux/phux2.sock" "$@"; }
+two_pid() { two status --json | jq -er .pid; }
+until_ok() { # COMMAND...: it may take 20 seconds
+  local tries=100
+  until "$@"; do tries=$((tries - 1)); [ "$tries" -gt 0 ] || return 1; sleep 0.2; done
+}
+shows() { two snapshot "$1" | grep -qx "$2"; }
+says() { # SESSION WORD: a command there says it
+  two send-keys "$1" "echo ${2:0:1}''${2:1}" Enter && until_ok shows "$1" "$2"
+}
+falls() { # As when the power goes: nothing is said to it.
+  local pid
+  pid="$(two_pid)" && [ "$pid" -gt 1 ] && kill -KILL "$pid"
+}
+counted() { two snapshot --scrollback counts | sed 's/ *$//' | grep -xE '[0-9]+'; }
+no_gap() { # and further than at the last look
+  local n
+  n="$(counted | awk '$1 != NR { print "after " NR - 1 " comes " $1; exit 1 } END { if (NR) print NR }')" || { echo "$n"; return 1; }
+  [ "${n:-0}" -gt "$(cat "$work/count" 2>/dev/null || echo 0)" ] || { echo "it stands at ${n:-nothing}"; return 1; }
+  echo "$n" >"$work/count"
+}
+serves() { [ "$(two whoami --json | jq -r .server_version | awk '{ print $NF }')" = "$("$bin/phux" --version | awk '{ print $2; exit }')" ]; }
+two_goes_on() { # WHEN [refused]: the same server, with what counts in it, and of the build that is installed now
+  [ -n "${2:-}" ] || check "$1, the server of 2.0 is of the build that is installed" until_ok serves
+  check "$1, it is the same server" test "$(two_pid)" = "${two:-none}"
+  check "$1, what counts in it has lost no number" until_ok no_gap
+}
+check "the installed phux starts a server of 2.0" two new --json -s works -- /bin/sh
+check "a command runs in it" says works runs
+check "a program counts in it" two new --json -s counts -- /bin/sh -c 'i=0; while :; do i=$((i+1)); echo $i; sleep 0.02; done'
+two="$(two_pid)"
+two_goes_on "before an update"
+
 check "the person gives it the links" "$installed/$program" --open-links
 check "Phux Blood opens phux:// links" links blood
 [ -z "$rust" ] || check "and gives them back" "$installed/$program" --open-links sh.phux.rune
@@ -189,6 +227,7 @@ updates() { # FILE ARGUMENT...
 # A release has the app some minutes after phux.
 publish "$new" "$old_app"
 updates update-phux.txt
+two_goes_on "after phux update"
 check "phux alone is new until the app is there too" is "$new" "$old_app"
 check "it knows which build it put aside" jq -e --arg sha "$old" ".sha == \$sha" "$bin/.phux-update-backup/manifest.json"
 publish "$new" "$new"
@@ -217,12 +256,28 @@ fi
 updates rollback.txt --rollback
 check "phux update --rollback says that the app went back" grep -q "Phux Blood went back" "$out/rollback.txt"
 check "both are the old build again" is "$old" "$old_app"
+# 2.0 is not finished: one of before may not read what a later one hands over. Then it says so, and goes on.
+if grep -q 'phux2.sock: the running server refused the handoff' "$out/rollback.txt"; then
+  say "      the server of 2.0 stays with the new build: $(grep 'phux2.sock: ' "$out/rollback.txt")"
+  two_goes_on "after the way back" refused
+else
+  two_goes_on "after the way back"
+fi
 check "the session goes on after it" sessions
 check "the app of before starts" "$installed/$program" --version
 updates update-again.txt
 check "and both can be updated once more" is "$new"
+two_goes_on "after the second update"
+check "the server of 2.0 falls" falls
+check "the next command starts it again" two new --json -s next -- /bin/sh
+check "it is another server" bash -c '[ -n "$1" ] && [ "$1" != "$2" ]' _ "$(two_pid)" "$two"
+check "what ran in it before starts again" two relaunch works
+check "and runs a command" says works again
+check "the server of 2.0 is stopped" two server stop --yes
 
 # As a person has it: nobody names a socket. A server of 2.0 is only for who does.
+of_two() { find "$work" \( -name "phux2*" -o -name "*.two" \) | sort; }
+of_two >"$work/of-two"
 (
   unset PHUX_SOCKET
   export XDG_RUNTIME_DIR="$work/unnamed"
@@ -239,7 +294,7 @@ check "and both can be updated once more" is "$new"
   wait
   phux server stop --yes >>"$out/unnamed.log" 2>&1
 )
-check "neither the app nor an update started one of 2.0" bash -c '! find "$1" \( -name "phux2*" -o -name "*.two" \) | grep .' _ "$work"
+check "neither the app nor an update started one of 2.0" diff "$work/of-two" <(of_two)
 check "and both are the new build" is "$new"
 publish "$new"
 updates taken-back.txt
