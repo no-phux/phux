@@ -10,7 +10,7 @@ use tokio::task::LocalSet;
 
 use guest::{
     DISPLAY, LINE, NAMES_A_BLOCK, Place, Tested, is_answer, lease, lease_an_hour, opening, read,
-    reason, same, send, why,
+    reason, send, why,
 };
 
 use super::*;
@@ -18,6 +18,7 @@ use crate::policy::testing::{parse_scopes, scoped_grant};
 use crate::state::OsKeys;
 
 mod guest;
+mod moves;
 
 /// The verbs of a session but one, as a grant names them.
 fn all_but(lacks: Verb, session: SessionKey) -> String {
@@ -301,96 +302,6 @@ async fn content_of_a_class_takes_a_grant_that_names_it() -> Tested {
         Ok(())
     };
     LocalSet::new().run_until(named).await
-}
-
-/// A move is no way to more than the owner gave, whatever way it is made.
-#[tokio::test(start_paused = true)]
-async fn nobody_gains_a_right_by_moving() -> Tested {
-    let moves = async {
-        let place = Place::new().await?;
-        let (here, there) = (
-            place.block(LINE, place.ours).await?,
-            place.block(LINE, place.theirs).await?,
-        );
-        let mut owner = place.join(&ConnectionGrant::owner());
-        let hidden = |session| {
-            let why = Why::Hidden;
-            PlaceAt::Detached { session, why }
-        };
-        let tab = |block| {
-            let of = |server: &Server| server.known.tab_of(block).map(|tab| tab.key);
-            place.host.with(|server, _| of(server)).ok_or("in no tab")
-        };
-        let new_tab = |session| PlaceAt::NewTab {
-            session,
-            index: None,
-            name: None,
-        };
-        // The owner took one to where the guest may only look.
-        let left = place.block(LINE, place.ours).await?;
-        let took = Request::place(left, hidden(place.theirs));
-        let took = owner.apply(&took).await?.map_err(|no| no.message)?;
-        let back = Request::undo(same(&took.operation)?);
-
-        let all = format!("*@session:{}", place.ours);
-        let less = format!("observe,organize@session:{}", place.theirs);
-        let mut guest = place.guest(&[&all, &less])?;
-        for (way, request) in [
-            ("alone", Request::place(there, new_tab(place.ours))),
-            ("hidden", Request::place(there, hidden(place.ours))),
-            (
-                "stacked",
-                Request::place(there, PlaceAt::Stack { with: here }),
-            ),
-            ("swapped", Request::swap(here, there)),
-            ("its tab", Request::move_tab(tab(there)?, place.ours, 0)),
-        ] {
-            let no = guest.apply(&request).await?.err().ok_or(way)?;
-            assert_eq!(why(&no), "gives_rights", "{way}");
-            assert!(
-                no.message.contains(&there.to_string()),
-                "{way}: {}",
-                no.message
-            );
-        }
-        // Its old tab is nobody's but the owner's to bring back.
-        assert_eq!(reason(guest.apply(&back).await?), "not_allowed");
-        // Nor for somebody else, who sees only where it goes.
-        let mut third = place.guest(&[&format!("observe@session:{}", place.theirs)])?;
-        let gives = Request::place(here, hidden(place.theirs));
-        assert_eq!(reason(guest.apply(&gives).await?), "gives_rights");
-        assert_eq!(reason(third.view(here).await?), "not_found");
-        // What gives nobody more is theirs to do, and the owner may do all.
-        let renamed = Request::rename_session(place.ours, "other".to_owned());
-        assert_eq!(reason(guest.apply(&renamed).await?), "done");
-        let within = Request::place(here, hidden(place.ours));
-        assert_eq!(reason(guest.apply(&within).await?), "done");
-        assert_eq!(reason(owner.apply(&gives).await?), "done");
-        assert_eq!(reason(third.view(here).await?), "done");
-        Ok(())
-    };
-    LocalSet::new().run_until(moves).await
-}
-
-/// Closing leaves a block where it was, and so does taking that back.
-#[tokio::test(start_paused = true)]
-async fn a_close_taken_back_gives_nobody_more() -> Tested {
-    let closes = async {
-        let place = Place::new().await?;
-        let block = place.block(LINE, place.ours).await?;
-        let mut guest = place.guest(&[&format!("*@session:{}", place.ours)])?;
-        let mut other = place.guest(&[&format!("*@session:{}", place.theirs)])?;
-        let close = Request::close(CloseTarget::Block(block), 60_000);
-        assert_eq!(reason(guest.apply(&close).await?), "done");
-        assert_eq!(
-            reason(guest.apply(&Request::undo_close(None)).await?),
-            "done"
-        );
-        assert_eq!(reason(guest.view(block).await?), "done");
-        assert_eq!(reason(other.view(block).await?), "not_found");
-        Ok(())
-    };
-    LocalSet::new().run_until(closes).await
 }
 
 #[tokio::test(start_paused = true)]
