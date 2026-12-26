@@ -8,7 +8,8 @@ ms=${MINISIGN:-minisign}
 W=$(mktemp -d /tmp/updp.XXXX); W=$(cd "$W" && pwd -P); trap 'for p in ${pids:-}; do kill $p 2>/dev/null; done; rm -rf "${W:?}"' EXIT; pids=
 ok() { if "${@:2}"; then echo "ok    $1"; else echo "FAIL  $1"; fi; }
 mkdir -p $W/{served,tools,home/.local/bin,run,new}; chmod 700 $W/run
-$ms -G -W -f -p $W/key.pub -s $W/key >/dev/null; key=$(tail -n1 $W/key.pub)
+# Keys of minisign 2 are of a kind that phux does not read; -E asks for the old kind.
+{ $ms -G -E -W -f -p $W/key.pub -s $W/key >/dev/null 2>&1 || $ms -G -W -f -p $W/key.pub -s $W/key >/dev/null; }; key=$(tail -n1 $W/key.pub)
 patch() { LC_ALL=C K="$key" perl -pe 's/RWTJVmT0UFkQn2Zw1mG2cIcm5O\/9kLuffefLpHw3vwhWAxgn\/gcsoxiX/$ENV{K}/g' "$1" >"$2"; chmod 755 "$2"; [ $mac -eq 0 ] || codesign --force --sign - "$2" 2>/dev/null; LC_ALL=C grep -aqF "$key" "$2" || echo "FAIL no key in $2"; }
 bin=$W/home/.local/bin
 patch $old/phux $bin/phux; cp $old/phux-mcp $bin/; echo blood >$bin/.phux-channel

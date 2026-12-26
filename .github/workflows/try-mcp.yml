@@ -25,5 +25,6 @@ jobs:
             ls -l "$RUNNER_TEMP/${one%:*}"
           done
           bash .github/try/mcp-update.sh "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$(printf '%040d' 1)" "$PWD" 2>&1 | tee said.txt
-          ! grep -q '^FAIL' said.txt
+          if grep "^FAIL" said.txt; then exit 1; fi
+          grep -q "^installed: phux .*0000000" said.txt
           [ "$(grep -c '^ok' said.txt)" -ge 14 ]
