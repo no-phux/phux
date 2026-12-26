@@ -81,7 +81,7 @@ test "null puts every setting of a terminal back" {
 priv fn anchors(t: Addr) -> Option<u64> needs { std.Unsafe } {
     let .Some(term) = take(t) else { return .None }
     defer { give(t, move term) }
-    .Some(term.tracked.len())
+    .Some(term[0].tracked.len())
 }
 
 test "a gesture is freed without its terminal, and leaves no anchor there" {
