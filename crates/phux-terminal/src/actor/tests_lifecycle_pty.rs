@@ -1,4 +1,5 @@
 use super::*;
+use phux_terminal_api::handoff::EngineState;
 
 /// A real 20x5 PTY with a `cat` child, set up for adoption: the child's pid,
 /// an owned duplicate of the master fd for the actor, and the original
@@ -74,7 +75,7 @@ async fn adopted_actor_replays_seed_and_serves_live_pty() {
             5,
             test_scrollback(1000),
             CancellationToken::new(),
-            b"resumed",
+            &EngineState::drawn(b"resumed".to_vec()),
         )
         .expect("new_with_adopted_pty");
         let handle = bundle.handle.clone();
@@ -154,7 +155,7 @@ async fn signal_freezes_resumes_and_kills_the_child() {
             5,
             test_scrollback(1000),
             CancellationToken::new(),
-            b"",
+            &EngineState::default(),
         )
         .expect("new_with_adopted_pty");
         let handle = bundle.handle.clone();
@@ -313,7 +314,7 @@ async fn the_first_output_names_the_pane_before_any_tick() -> Result<(), Box<dyn
             5,
             test_scrollback(1000),
             CancellationToken::new(),
-            b"",
+            &EngineState::default(),
         )?;
         let mut actor = bundle.actor;
         let (tx, mut rx) = mpsc::channel(8);
