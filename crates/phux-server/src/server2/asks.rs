@@ -245,16 +245,15 @@ impl Server {
             return Err(not_found("that host"));
         }
         let (moment, viewer) = (self.moment(), one.viewer());
-        let read = |key| {
-            let view = moment.session(key, &viewer).map_err(|why| broken(&why))?;
-            Ok::<_, No>(view.map(|view| (key, view)))
+        // A key that is gone is not found, whatever name comes with it.
+        let key = *ask.session.as_bytes();
+        let key = match &ask.name {
+            Some(name) if key == [0; 16] => moment.meant(name, &viewer, &self.shown_to(one)),
+            _ => Some(SessionKey::from_bytes(key)),
         };
-        let mut found = read(SessionKey::from_bytes(*ask.session.as_bytes()))?;
-        if let (None, Some(name)) = (&found, &ask.name) {
-            let meant = moment.meant(name, &viewer, &self.shown_to(one));
-            found = meant.map(read).transpose()?.flatten();
-        }
-        let (key, mut view) = found.ok_or_else(|| not_found("that session"))?;
+        let key = key.ok_or_else(|| not_found("that session"))?;
+        let view = moment.session(key, &viewer).map_err(|why| broken(&why))?;
+        let mut view = view.ok_or_else(|| not_found("that session"))?;
         view.last_shown = self.last_shown(one, key, &view);
         one.out.say(SessionViewed {
             request_id: ask.request_id,
