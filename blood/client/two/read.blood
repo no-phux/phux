@@ -203,6 +203,7 @@ pub fn read_view(json: [u8]) -> Read fails { std.json.Bad, std.Malformed } {
     let closes = c.field("closes")?
     while closes.next_elem()? is .Some(x) { r.closes.push(read_close(x)?) }
     if c.opt_field("left")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { r.left.push(read_left(x)?) } }
+    if c.opt_field("last_shown")? is .Some(x) { r.last = .Some((key_of(x, "tab")?, opt_key(x, "block")?)) }
     r
 }
 
