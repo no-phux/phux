@@ -272,7 +272,7 @@ fn what_is_left_of_nothing_is_said() {
     ] {
         let said = phux(&server, verb);
         assert_ne!(said.code, Some(0), "{said:?}");
-        for part in ["it has ended", "`phux relaunch @N` starts"] {
+        for part in ["it has ended", "`phux relaunch --help`"] {
             assert!(said.err.contains(part), "{said:?}");
         }
     }

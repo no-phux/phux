@@ -27,7 +27,8 @@ use crate::output::quoted;
 
 /// `phux notify`. An id is not on this server.
 pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
-    without(&[("--id", args.id.is_some())])?;
+    let instead = "leave it out: each note stands beside the others";
+    without(&[("--id", args.id.is_some(), instead)])?;
     // It is about the block that it was typed in, else about the one in front:
     // a plugin's sidecar is in none.
     let is_outside = args.pane.is_none() && two.own_block().await?.is_none();
@@ -70,7 +71,10 @@ async fn report(mut two: Two, target: &str, state: &str) -> Done {
         "working" => Activity::Working,
         "blocked" => Activity::NeedsYou,
         "done" => Activity::Done,
-        _ => return Err(not_yet(&format!("the state {}", quoted(state)))),
+        _ => {
+            let instead = "say `working`, `blocked` or `done`";
+            return Err(not_yet(&format!("the state {}", quoted(state)), instead));
+        }
     };
     let activity = Open::Known(activity);
     let found = two.block(target).await?;
@@ -175,7 +179,7 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
             )
             .await
         }
-        _ => Err(not_yet("this command")),
+        _ => Err(not_yet("this command", "")),
     }
 }
 

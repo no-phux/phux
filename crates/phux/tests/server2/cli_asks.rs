@@ -242,13 +242,11 @@ fn agents_are_listed_and_named() {
     let shown = phux(&server, &["agent", "show", "--json", &at]).json();
     assert_eq!(shown["agents"][0]["address"], serde_json::Value::Null);
 
-    let state = refusal(
-        &server,
-        &[
-            "agent", "set", &at, "--name", "x", "--state", "idle", "--json",
-        ],
-    );
-    assert_eq!(state, "unsupported_server");
+    let blocked = ["--name", "critic", "--state", "blocked", "--json"];
+    let set = phux(&server, &[&["agent", "set", &at], &blocked[..]].concat()).json();
+    assert_eq!(set["record"]["state"], "blocked", "{set}");
+    let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+    assert_eq!(shown["agents"][0]["state"], "blocked", "{shown}");
     let cleared = phux(&server, &["agent", "clear", &other]);
     assert_eq!(cleared.code, Some(0), "{cleared:?}");
     let shown = phux(&server, &["agent", "show", "--json", &at]).json();
