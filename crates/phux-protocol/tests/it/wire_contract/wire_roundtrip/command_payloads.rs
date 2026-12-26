@@ -307,8 +307,9 @@ fn detach_reason_wire_values_match_spec() {
     assert_eq!(DetachReason::AuthenticationFailed.as_wire(), 5);
     assert_eq!(DetachReason::AuthorizationRevoked.as_wire(), 6);
     assert_eq!(DetachReason::AuthorizationExpired.as_wire(), 7);
+    assert_eq!(DetachReason::Restarting.as_wire(), 8);
     assert_eq!(DetachReason::InternalError.as_wire(), 255);
-    for unallocated in [8u8, 42, 254] {
+    for unallocated in [9u8, 42, 254] {
         assert_eq!(DetachReason::from_wire(unallocated), None);
     }
 }

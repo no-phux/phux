@@ -222,6 +222,7 @@ pub(super) fn arb_detach_reason() -> impl Strategy<Value = Option<DetachReason>>
         Just(Some(DetachReason::AuthenticationFailed)),
         Just(Some(DetachReason::AuthorizationRevoked)),
         Just(Some(DetachReason::AuthorizationExpired)),
+        Just(Some(DetachReason::Restarting)),
         Just(Some(DetachReason::InternalError)),
     ]
 }

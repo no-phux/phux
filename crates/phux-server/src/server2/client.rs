@@ -166,8 +166,7 @@ impl Out {
     }
 
     /// The server ends. The client is told so, and nothing after it.
-    pub(super) fn part(&self) {
-        let why = DetachReason::ServerShutdown;
+    pub(super) fn part(&self, why: DetachReason) {
         self.say_why(why, why.describe());
         self.finish();
     }

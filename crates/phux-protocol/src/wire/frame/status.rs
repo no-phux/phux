@@ -234,6 +234,8 @@ pub enum DetachReason {
     /// The credential behind the connection's authority reached its expiry
     /// (`docs/remote.md#managing-credentials`).
     AuthorizationExpired = 7,
+    /// The server ends and is started again right after: wait for it.
+    Restarting = 8,
     /// The server hit an unrecoverable internal fault.
     InternalError = 255,
 }
@@ -253,6 +255,7 @@ impl DetachReason {
             Self::AuthenticationFailed => "authentication failed",
             Self::AuthorizationRevoked => "this connection's authorization was revoked",
             Self::AuthorizationExpired => "this connection's authorization expired",
+            Self::Restarting => "the server is starting again",
             Self::InternalError => "the server hit an internal error",
         }
     }
