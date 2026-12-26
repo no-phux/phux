@@ -322,3 +322,22 @@ fn creator_run_stops_on_term() {
     assert_eq!(status.signal(), None);
     assert_eq!(status.code(), Some(128 + libc::SIGTERM));
 }
+
+/// A shell ends before the rest of what it runs does.
+#[test]
+fn what_the_program_started_ends_with_it() {
+    let server = Server::new();
+    let helper = server.home.path().join("helper");
+    let script = format!("sleep 300 & echo $! > '{}'; read line", helper.display());
+    let mut run = Run::start(&server, Path::new("sh"), &["-c", &script]);
+    let pid = until("the helper", || {
+        let written = std::fs::read_to_string(&helper).ok()?;
+        written.trim().parse().ok()
+    });
+    run.signal(libc::SIGTERM);
+    until("the command ends", || run.child.try_wait().unwrap());
+    let helper = nix::unistd::Pid::from_raw(pid);
+    until("the helper ends", || {
+        nix::sys::signal::kill(helper, None).is_err().then_some(())
+    });
+}

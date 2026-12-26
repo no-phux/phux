@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
+use nix::sys::signal::killpg;
+use nix::unistd::Pid;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ErrorCode;
@@ -160,6 +162,8 @@ fn start(program: &OsStr, args: &[OsString]) -> io::Result<Child> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
+        // Its own group, so that what it started ends with it.
+        .process_group(0)
         .spawn()
 }
 
@@ -425,26 +429,22 @@ async fn stop_pumps(inbound: Pump, outbound: Pump, inbound_up: bool, outbound_up
 
 type Pump = JoinHandle<io::Result<u64>>;
 
-/// Close stdin with the pumps, then give the program both chances to end.
+/// Close stdin with the pumps, then give the program both chances to end: that
+/// and SIGTERM. What it started, as a shell does with a pipeline, ends with it.
 async fn stop_child(child: &mut Child) {
-    if wait_within(child, END_WITHIN).await {
+    let group = child.id().and_then(|pid| i32::try_from(pid).ok());
+    let tell = |signal| {
+        if let Some(group) = group {
+            let _ = killpg(Pid::from_raw(group), signal);
+        }
+    };
+    let ended = wait_within(child, END_WITHIN).await;
+    tell(nix::sys::signal::Signal::SIGTERM);
+    if ended || wait_within(child, TERM_WITHIN).await {
         return;
     }
-    signal_stop(child).await;
-}
-
-/// The first pause was already given. Ask it to end, then force it.
-async fn signal_stop(child: &mut Child) {
-    if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
-        let _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
-    }
-    if wait_within(child, TERM_WITHIN).await {
-        return;
-    }
-    drop(child.kill().await);
+    tell(nix::sys::signal::Signal::SIGKILL);
+    drop(child.wait().await);
 }
 
 async fn wait_within(child: &mut Child, within: Duration) -> bool {
