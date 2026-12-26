@@ -1,7 +1,7 @@
 //! A client: protocol 2 on a socket, and the records and requests every 2.0
 //! client has from [`phux_client_core::blocks`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -17,7 +17,7 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::server::{EndWhy, ToClient};
+use phux_protocol::v2::server::{EndWhy, Snapshot, ToClient};
 use phux_protocol::v2::terminal::{Detail, Occupant};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
@@ -70,6 +70,8 @@ pub struct Client {
     pub mirror: Mirror,
     changes: Vec<Change>,
     pub views: BTreeMap<StreamId, Screen>,
+    /// What came of outputs that show only their newest, oldest first.
+    pub newest: VecDeque<Snapshot>,
     /// What creators said of their own: the block, the name and the body.
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// What was last told to run in each block.
@@ -109,6 +111,7 @@ impl Client {
             mirror: Mirror::new(),
             changes: Vec::new(),
             views: BTreeMap::new(),
+            newest: VecDeque::new(),
             said: Vec::new(),
             occupants: BTreeMap::new(),
             refused: Vec::new(),
@@ -205,6 +208,7 @@ impl Client {
                 self.output.extend_from_slice(&output.bytes.0);
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
+            ToClient::Snapshot(newest) => self.newest.push_back(newest.clone()),
             ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
             ToClient::ViewRefused(refused) => self.refused.push(refused.clone()),
             _ => {}
