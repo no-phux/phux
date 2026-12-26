@@ -46,6 +46,15 @@ test "a server that was started anew is said to have" {
     assert l.note().contains("started again")
 }
 
+test "what was typed for a program that has ended is said to be left out, once" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.other_program = .Some(false)
+    assert !l.keep_failures() && l.note().is_empty()
+    l.core.other_program = .Some(true)
+    assert l.keep_failures() && l.note() == bphux.state.LEFT_OUT
+    assert !l.keep_failures() && l.notes.len() == 1
+}
+
 test "a pane that is closed while its server runs is not missed" {
     let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
     let id = bphux.state.PaneId.local(1)

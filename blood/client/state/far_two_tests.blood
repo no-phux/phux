@@ -255,7 +255,7 @@ test "a key typed before that computer has said what runs is not for the next pr
     c.call_far(0)
     let _ = sent_there(mut c)
     c.act(.SendKey { key: Key { code: 20, text: "a" } })
-    assert c.far[0].link.unopened() == 0
+    assert c.far[0].link.drop_typed() == 0
     c.hear_far(0, bphux.HELLO_OK, frame([(5, YONDER.bytes().view_of().to_vec()), (12, YONDER.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     c.act(.SendKey { key: Key { code: 20, text: "b" } })
     answers_rest(mut c, ",\"run\":{\"id\":2,\"state\":\"running\"}")?
