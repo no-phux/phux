@@ -68,7 +68,9 @@ pub fn Core.on_screen(c: Core) -> Vec<PaneId> {
 /// Reports the panes that came on screen or left it since the last report. Nothing is on screen while
 /// the window does not have the focus. The server forgets the reports when this client goes.
 pub fn Core.report_in_view(mut c: Core) {
-    let shown = if c.client.focused { c.on_screen() } else { [] }
+    let shown = c.on_screen()
+    c.give_back(shown)
+    if !c.client.focused { shown.clear() }
     shown.retain { p => p.host.is_empty() && c.pane_at(p) is .Some(_) }
     if shown == c.in_view { return }
     for p in shown { if !c.in_view.contains(p) { bphux.set_metadata(mut c.out, .Some(p.clone()), IN_VIEW_KEY, b"true") } }

@@ -63,6 +63,16 @@ pub const SESSION_KEEP_EMPTY_KEY: &str = "phux.session.keep_empty/v1";
 /// each `ATTACHED`. An older server stores the value and ignores it.
 pub const VIEW_SIZE_LOCK_KEY: &str = "phux.view.size-lock/v1";
 
+/// Terminal key a view sets (`true`) when it no longer shows a pane that it
+/// sized with `RESIZE_TERMINAL`, as when another tab comes to the front.
+///
+/// Applied to the writing attachment, not stored or broadcast. The size that
+/// view gave is forgotten; the pane takes the one asked for by the view used
+/// last, and keeps its own when there is none. A view that shows the pane again
+/// sends `RESIZE_TERMINAL` again. An older server stores the value and ignores
+/// it, so see [`ServerFeatureExt2::SizeRelease`](crate::caps::ServerFeatureExt2::SizeRelease).
+pub const VIEW_SIZE_RELEASE_KEY: &str = "phux.view.size-release/v1";
+
 /// Global key grouping sessions under a project tag.
 ///
 /// Stored, not intercepted (`docs/organization.md`). Value: `name\0project`,

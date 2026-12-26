@@ -4,8 +4,6 @@
 
 Wanted from it, each with code of ours that goes when it comes:
 
-- **Sizes of hidden panes.** A window that closes gives its sizes back, a view that hides a pane does not
-  (`phux.view.size-release/v1`). Two views on one tab have the size of the one that had the keyboard last.
 - **That a question's program is gone.** Known only for shells that turn line mode off at their prompt, so not for dash.
 - **That a file was written.** Changes are read again when the agent stops, the folder is another, or the person asks.
 
