@@ -99,9 +99,26 @@ notarize() {
     fi
 }
 
+# Apple's timestamp service is away for a moment now and then. Only that is tried
+# again; any other failure is final.
+sign() {
+    local wait log="$work/codesign.log"
+    for wait in 10 30 60 120 0; do
+        if codesign --keychain "$keychain" --sign "$identities" --timestamp "$@" 2> "$log"; then
+            cat "$log" >&2
+            return 0
+        fi
+        cat "$log" >&2
+        grep -qi 'timestamp' "$log" || return 1
+        [[ "$wait" -gt 0 ]] || return 1
+        echo "Apple gave no timestamp; trying again in ${wait}s" >&2
+        sleep "$wait"
+    done
+}
+
 if [[ ${#binaries[@]} -gt 0 ]]; then
     for file in "${binaries[@]}"; do
-        codesign --force --keychain "$keychain" --sign "$identities" --options runtime --timestamp "$file"
+        sign --force --options runtime "$file"
         codesign --verify --strict --verbose=2 "$file"
     done
     zip -qj "$work/submission.zip" "${binaries[@]}"
@@ -113,10 +130,10 @@ fi
 for helper in phux tmd; do
     if [[ -e "$app/Contents/MacOS/$helper" ]]; then
         test -x "$app/Contents/MacOS/$helper"
-        codesign --force --keychain "$keychain" --sign "$identities" --options runtime --timestamp "$app/Contents/MacOS/$helper"
+        sign --force --options runtime "$app/Contents/MacOS/$helper"
     fi
 done
-codesign --force --keychain "$keychain" --sign "$identities" --options runtime --timestamp "$app"
+sign --force --options runtime "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 
 # Staple the app BEFORE making the final container so ZIP updaters receive
@@ -142,7 +159,7 @@ ln -s /Applications "$work/stage/Applications"
 hdiutil create -volname "$name" -srcfolder "$work/stage" \
     -fs HFS+ -format UDZO -ov "$work/download.dmg"
 hdiutil verify "$work/download.dmg"
-codesign --keychain "$keychain" --sign "$identities" --timestamp "$work/download.dmg"
+sign "$work/download.dmg"
 notarize "$work/download.dmg" "${archive%.zip}-dmg-notary.json"
 xcrun stapler staple "$work/download.dmg"
 xcrun stapler validate "$work/download.dmg"
