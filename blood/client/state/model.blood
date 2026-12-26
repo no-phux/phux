@@ -84,6 +84,8 @@ pub struct Pane {
     pub replica: bphux.Replica,
     /// It is no terminal: `Core.contents` has what it is, and `replica` shows that as well as a terminal can.
     pub is_content: bool = false,
+    /// It takes keys and the pointer all the same.
+    pub takes: bool = false,
     /// How large it is drawn here.
     pub cols: u64 = 80,
     pub rows: u64 = 24,

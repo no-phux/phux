@@ -57,7 +57,10 @@ priv fn Input.leave_in_place(mut i: Input, p: bphux.state.Pane) {
     if p.scroll > 0 { i.out.push(.Scroll { pane: p.id.clone(), rows: p.scroll.to_i64() }) }
 }
 
-priv fn wants_mouse(p: bphux.state.Pane) -> bool { p.ended is .None && p.stopped.is_empty() && !(p.replica.screen.modes().mouse_tracking is .None) }
+priv fn wants_mouse(p: bphux.state.Pane) -> bool { p.ended is .None && p.stopped.is_empty() && (p.takes || !(p.replica.screen.modes().mouse_tracking is .None)) }
+
+/// Also where the mouse moves with nothing held.
+priv fn wants_moves(p: bphux.state.Pane) -> bool { wants_mouse(p) && (p.takes || p.replica.screen.modes().mouse_tracking == .Any) }
 
 pub fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: bphux.state.Mouse, now_ns: u64) {
     let wheel = m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN
@@ -104,7 +107,7 @@ priv fn Input.over_popup(mut i: Input, c: bphux.state.Client, pane: bphux.state.
     let at = bphux.state.Mouse { col: m.col - box.1.x, row: m.row - box.1.y, ..m }
     if wheel { if m.kind is .Down { i.wheel(c, p, at) }; return }
     if !wants_mouse(p) { return }
-    if m.kind is .Move && m.button == B_NONE && p.replica.screen.modes().mouse_tracking != .Any { return }
+    if m.kind is .Move && m.button == B_NONE && !wants_moves(p) { return }
     i.out.push(.SendMouse { pane: pane.clone(), mouse: at })
 }
 
@@ -122,7 +125,7 @@ priv fn Input.on_pane(mut i: Input, c: bphux.state.Client, pane: bphux.state.Pan
     let focused = focus_of(c) == .Some(pane.clone())
     if !(m.kind is .Down) {
         // Motion with nothing held: only a program that asked for all of it.
-        if m.kind is .Move && wants_mouse(p) && p.replica.screen.modes().mouse_tracking == .Any { i.out.push(.SendMouse { pane: pane.clone(), mouse: m }) }
+        if m.kind is .Move && wants_moves(p) { i.out.push(.SendMouse { pane: pane.clone(), mouse: m }) }
         return
     }
     if !focused { i.out.push(.FocusPane { pane: pane.clone() }) }

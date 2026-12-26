@@ -1,0 +1,65 @@
+/// What a person does with the mouse or a command to a tile of a 2.0 server that is no terminal. A key or a paste goes
+/// to it as to any program.
+namespace bphux.state
+
+priv const LEFT: u32 = 1
+/// Places that a drag goes through.
+priv const STEPS: u32 = 8
+
+/// Places are in the pixels of its picture.
+pub fn Core.drive_two(mut c: Core, id: PaneId, input: PageInput) {
+    match input {
+        .Click { x, y } => { for kind in [MouseKind.Move, MouseKind.Down, MouseKind.Up] { c.points(id, kind, x, y) } },
+        .Drag { x, y, to_x, to_y } => {
+            c.points(id, .Down, x, y)
+            for n in 1..STEPS + 1 { c.points(id, .Move, between(x, to_x, n), between(y, to_y, n)) }
+            c.points(id, .Up, to_x, to_y)
+        },
+        .Scroll { right, down, at } => {
+            let there = match at { .Some(p) => ",\"x\":${p.0},\"y\":${p.1}", .None => "" }
+            c.ask_tile(id, "scroll", "{\"dx\":$right,\"dy\":$down$there}")
+        },
+        .Type { text } => c.press(id, Key { text: text.clone() }),
+        .Key { key } => c.press(id, Key { code: code_of(key) }),
+        .Paste { text } => c.put_two(id, .Paste { text: std.bytes.of_str(text), trusted: true }),
+        .SelectAll => c.press(id, Key { code: bphux.KEY_A, mods: bphux.MOD_CTRL }),
+        .Copy => c.ask_tile(id, "copy", "{}"),
+        .Visit { url } => c.ask_tile(id, "navigate", "{\"url\":${std.json.encode(url)}}"),
+    }
+}
+
+/// After `n` of the steps from one to the other.
+priv fn between(from: u32, to: u32, n: u32) -> u32 { (from * (STEPS - n) + to * n) / STEPS }
+
+priv fn code_of(key: PageKey) -> u32 {
+    match key {
+        .Enter => bphux.input.K_ENTER, .Tab => bphux.input.K_TAB, .Backspace => bphux.input.K_BACKSPACE, .Escape => bphux.input.K_ESCAPE,
+        .Up => bphux.input.K_UP, .Down => bphux.input.K_DOWN, .Left => bphux.input.K_LEFT, .Right => bphux.input.K_RIGHT,
+    }
+}
+
+/// Down and up again.
+priv fn Core.press(mut c: Core, id: PaneId, key: Key) { for press in [Press.Down, Press.Release] { c.put_two(id, .Key { key: Key { press, ..key.clone() } }) } }
+
+priv fn Core.points(mut c: Core, id: PaneId, kind: MouseKind, x: u32, y: u32) { c.put_two(id, .Point { kind, button: LEFT, x, y }) }
+
+/// Has it do what it declares by this name.
+priv fn Core.ask_tile(mut c: Core, id: PaneId, method: str, args: str) {
+    let k = c.block_of(id) ?? { return }
+    let copies = method == "copy"
+    let n = c.ask(.Drive { id: id.clone(), copies })
+    if c.two is .Some(l) { l.ask_block(mut c.out, c.seed, n, k, method, args, copies) }
+}
+
+/// Takes the answer to one of them. False when it answers something else.
+pub fn Core.drove_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+    let request = bphux.uint(body, 1).to_u32()
+    let i = c.waiting.find_index({ w => w.request == request && w.why is .Drive { .. } }) ?? { return false }
+    let w = c.waiting.remove(i) ?? { return false }
+    let .Drive { id, copies } = w.why else { return false }
+    if kind == bphux.ERROR { if c.content_at(id) is .Some(k) { c.contents[k].says = one_line(text_of(body, 3)) }; return true }
+    if !copies { return true }
+    let got = std.json.decode_bytes<std.json.Value>(bphux.two.block_result(body)?.1) ?? std.json.Value.Null
+    c.drove(id, true, .Some(word(got, "text")))
+    true
+}
