@@ -301,7 +301,8 @@ impl RemoteListenersReport {
     /// relay rows are keyed by transport and relay, one per connector. A row
     /// that stands in for another is kept beside it, until it is known what became of that one.
     pub fn upsert(&mut self, slot: RemoteListenerSlot) {
-        let is_settled = slot.bound || slot.disabled_reason.is_some();
+        let gave_up = slot.disabled_reason.is_some() && slot.waiting.is_none();
+        let is_settled = slot.bound || gave_up;
         if is_settled && slot.instead_of.is_none() {
             let stands_in = |row: &RemoteListenerSlot| row.instead_of.is_some();
             self.listeners
@@ -439,6 +440,7 @@ mod tests {
             let mut report = RemoteListenersReport::new();
             report.upsert(RemoteListenerSlot::waiting(quic, "a:1", "in use"));
             report.upsert(RemoteListenerSlot::bound(quic, "a:3").standing_in_for("a:1"));
+            report.upsert(RemoteListenerSlot::waiting(quic, "a:1", "no address"));
             assert_eq!(report.stand_ins().count(), 1);
             report.upsert(ended.clone());
             assert_eq!(report.listeners, [ended]);
