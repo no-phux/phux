@@ -181,15 +181,18 @@ pub(super) async fn serve(
             suggestions,
             elapsed_seconds,
             resource,
-        } => handle_report_asked(
-            state,
-            &terminal_id,
-            id,
-            question,
-            suggestions,
-            elapsed_seconds,
-            resource,
-        ),
+        } => {
+            handle_report_asked(
+                state,
+                &terminal_id,
+                id,
+                question,
+                suggestions,
+                elapsed_seconds,
+                resource,
+            )
+            .await
+        }
         Command::ReportAgentState {
             terminal_id,
             state: reported,
