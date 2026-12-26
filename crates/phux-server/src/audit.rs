@@ -28,6 +28,8 @@ pub use phux_config::AuditReads;
 pub use reader::{Unreadable, VerifyFailure, VerifyReport, tail, verify_dir};
 #[cfg(test)]
 pub(crate) use reader::{log_files, read_records};
+#[cfg(feature = "line2")]
+pub(crate) use sink::write_out;
 pub use sink::{
     Recording, default_dir, dir_of, emit, enabled, flush_due, init, init_with_reads, record,
     refused, run_summary_flush_task, shutdown,
@@ -152,6 +154,8 @@ pub const fn is_local_owner(actor: &AuditActor) -> bool {
 /// Whether `action` is a read-only command action name.
 #[must_use]
 pub fn is_read_action(action: &str) -> bool {
+    // 2.0 says after `BLOCK_READ` which method was read with.
+    let action = action.split(' ').next().unwrap_or(action);
     action.starts_with("GET_")
         || matches!(
             action,
@@ -162,6 +166,16 @@ pub fn is_read_action(action: &str) -> bool {
                 | "HOST_CHECKLIST"
                 | "FORWARD_LIST"
                 | "SEARCH"
+                | "HOST_READ"
+                | "SESSION_READ"
+                | "RESOLVE"
+                | "FLAVORS_READ"
+                | "CREATORS_READ"
+                | "RECEIPT_READ"
+                | "SUBSCRIBE"
+                | "VIEW_OPEN"
+                | "BLOCK_READ"
+                | "DATA_READ"
         )
 }
 

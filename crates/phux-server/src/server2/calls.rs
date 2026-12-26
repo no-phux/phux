@@ -18,7 +18,7 @@ use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need, Refuse
 use tokio::sync::oneshot::error::RecvError;
 
 use super::asks::{not_allowed, not_found};
-use super::audited::record_call;
+use super::audited::Deed;
 use super::client::Client;
 use super::host::Server;
 use super::machine;
@@ -161,7 +161,7 @@ impl Server {
             return Ok(());
         };
         if spec.effect != Effect::Read {
-            record_call(one, whose.recorded(), &ask.method, method.args.bytes.len());
+            Deed::call(whose.recorded(), &ask.method, method.args.bytes.len()).keep(one);
         }
         let mut waiting: Waiting = match &whose {
             Whose::Block(block) => Box::pin(self.registry.call(*block, method).map_err(failed)?),
