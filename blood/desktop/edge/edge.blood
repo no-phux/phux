@@ -104,7 +104,12 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     let out: Vec<desk.app.Event> = []
     for x in std.mem.take(mut a.effects) {
         match x {
-            .Dial { n, computer, target } => a.lines.push(desk.line.Line.open(n, computer, e.socket, target.clone())),
+            .Dial { n, computer, target } => {
+                let l = desk.line.Line.open(n, computer, e.socket, target.clone())
+                // A way to another computer is slow, so it does not begin with a version that was refused there.
+                if a.lines.any({ x => x.computer == computer && x.core.two is .Some(_) }) { l.core.two = .Some(l.server.link()) }
+                a.lines.push(move l)
+            },
             .Copy { text } => if e.dry { e.said.push("copied: ${text}\n"); e.clip = text.clone() } else { e.copied = .Some(text.clone()) },
             .Paste { to } => if e.dry { out.push(.Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: .Some(e.clip.clone()), fault: "" } }) } else { e.pasting.push(to.clone()) },
             .Selected { text } => if e.dry { e.picked = text.clone() } else { e.selected = .Some(text.clone()) },
