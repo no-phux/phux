@@ -109,7 +109,7 @@ fn one_whom_the_server_cannot_place_is_not_taken_for_the_person() -> Tested {
     let ran = || std::fs::read_to_string(server.home.path().join("ran")).unwrap_or_default();
     until("it ran", || (ran() == "ran\n").then_some(()));
     let refused = until("it ended", || {
-        let said = phux(&server, &["relaunch", at, "--approve-raw"]);
+        let said = phux(&server, &["relaunch", at]);
         (!said.err.contains("still running")).then_some(said)
     });
     assert!(

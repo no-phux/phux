@@ -3,6 +3,7 @@
 use std::io::IsTerminal as _;
 use std::process::ExitCode;
 
+use phux_client::blocks::Asker;
 use phux_client_core::blocks::Request;
 use phux_core::block::BlockKey;
 use phux_protocol::v2::host::Reviewed;
@@ -13,6 +14,8 @@ use super::{Done, Refusal, Two, codes};
 use crate::commands::RelaunchArgs;
 use crate::commands::confirm::{NOT_CONFIRMED, confirmed_for};
 use crate::exit_codes::EXIT_FAILURE;
+
+const OUTSIDE: &str = "press Enter in it, or relaunch it from a terminal outside of phux";
 
 /// A command that only a person has run again needs `--approve-raw`, which
 /// shows it and waits for their yes. Anything else is just started.
@@ -32,6 +35,11 @@ pub(super) async fn run(mut two: Two, args: RelaunchArgs) -> Done {
         let read = two.review(&block).await?;
         let read =
             read.map_err(|(code, why)| Refusal::new(code, format!("relaunch: {why}"), "", 2))?;
+        let is_refused = read.needs_owner && !read.may_agree;
+        if is_refused && *two.link.asker() == Asker::Unconfirmed {
+            let why = "only a person has it run again, and phux can't tell which program asks";
+            return Err(unread(why, OUTSIDE));
+        }
         if let Err(code) = agree(key, target, &read, &args)? {
             return Ok(code);
         }
@@ -72,8 +80,7 @@ fn agree(
     }
     if !read.may_agree {
         let why = format!("only a person has {target} run again, and not from inside of a block");
-        let hint = "press Enter in it, or relaunch it from a terminal outside of phux";
-        return Err(unread(&why, hint));
+        return Err(unread(&why, OUTSIDE));
     }
     if !args.approve_raw {
         let why = format!("only a person has {target} run again");

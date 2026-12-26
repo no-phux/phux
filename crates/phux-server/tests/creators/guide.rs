@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use phux_core::block::{CreatorName, ExternalId};
+use phux_core::block::{CreatorName, Evidence, ExternalId};
 use phux_creator_kit::{Core, Use, owner};
 use phux_resource::creator::{Answer, AnswerVerdict, OpaqueText};
 use serde_json::Value;
@@ -134,8 +134,15 @@ fn cause(server: &Server, message: &Value) {
                 by: owner(),
                 reply: serde_json::from_value(message["answer"]["reply"].clone()).unwrap(),
             };
+            // The guide's question is for a person.
+            let mut unplaced = answer.clone();
+            unplaced.by.evidence = Evidence::Unconfirmed.into();
+            let refused = Core::answer(&server, block, unplaced);
             let verdict = Core::answer(&server, block, answer);
             tokio::task::spawn_local(async move {
+                assert!(
+                    matches!(refused.await, AnswerVerdict::Refused { why } if why.contains("can't tell"))
+                );
                 assert_eq!(verdict.await, AnswerVerdict::Taken);
             });
         }

@@ -175,6 +175,9 @@ async fn a_program_in_a_block_gives_nobody_their_yes() -> Tested {
         let mut inside = place.join(&ConnectionGrant::owner());
         inside.sits_in(block);
         assert_eq!(reason(inside.apply(&again).await?), "needs_owner");
+        let mut unplaced = place.join(&ConnectionGrant::owner());
+        unplaced.is_unplaced();
+        assert_eq!(reason(unplaced.apply(&again).await?), "needs_owner");
         let mut owner = place.join(&ConnectionGrant::owner());
         owner.apply(&again).await?.map_err(|no| no.message)?;
         until(&place, block, RunState::Running).await;
