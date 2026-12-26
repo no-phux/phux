@@ -1,0 +1,64 @@
+# What an earlier run of blood.yml built of this very commit, for a landing to publish in place of building
+# it again (tools/src/blood/built.ts says which run counts). The Linux archives are then this run's own, as
+# cli-TARGET and desk-TARGET. A Mac still has to sign, and gets its own as built-aarch64-apple-darwin.
+name: blood-built
+description: Take phux's archives from a green run on the same commit, if there is one.
+
+inputs:
+  github-token:
+    description: Reads this repository's runs and artifacts.
+    required: true
+  desk:
+    description: The desktop app's archives too. One run must have both.
+    required: true
+
+outputs:
+  run:
+    description: The run that built them, or nothing.
+    value: ${{ steps.find.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-bun
+    - id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        DESK: ${{ inputs.desk == 'true' && 'desk' || '' }}
+      run: bun tools/main.ts blood-built "$GITHUB_SHA" "$RUNNER_TEMP/built" cli ${DESK:+"$DESK"}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.find.outputs.run != ''
+      with:
+        name: cli-x86_64-unknown-linux-gnu
+        path: ${{ runner.temp }}/built/cli-x86_64-unknown-linux-gnu
+        if-no-files-found: error
+        overwrite: true
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.find.outputs.run != '' && inputs.desk == 'true'
+      with:
+        name: desk-x86_64-unknown-linux-gnu
+        path: ${{ runner.temp }}/built/desk-x86_64-unknown-linux-gnu
+        if-no-files-found: error
+        overwrite: true
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.find.outputs.run != ''
+      with:
+        name: cli-aarch64-unknown-linux-gnu
+        path: ${{ runner.temp }}/built/cli-aarch64-unknown-linux-gnu
+        if-no-files-found: error
+        overwrite: true
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.find.outputs.run != '' && inputs.desk == 'true'
+      with:
+        name: desk-aarch64-unknown-linux-gnu
+        path: ${{ runner.temp }}/built/desk-aarch64-unknown-linux-gnu
+        if-no-files-found: error
+        overwrite: true
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.find.outputs.run != ''
+      with:
+        name: built-aarch64-apple-darwin
+        path: ${{ runner.temp }}/built/mac
+        if-no-files-found: error
+        overwrite: true

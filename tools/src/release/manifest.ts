@@ -44,6 +44,18 @@ export function assetName(channel: Channel, id: string, target: string): string 
   return `phux-${isCommitChannel(channel) ? `${channel}.` : "v"}${id}-${target}.tar.gz`;
 }
 
+/** Of a channel's moving prerelease. */
+export const NOTES: Record<CommitChannel, string> = {
+  next: "Moving next channel (green main). Not a stable release.",
+  blood: "Moving blood channel (green BLOOD: phux on the Blood engine). Not a stable release.",
+};
+
+/** For a channel's notes: which run compiled the phux of `sha`. The one that signs it may be another. */
+export function origin(sha: string, run: string): string {
+  valid(/^\d+$/, run, "--built-by");
+  return `phux ${sha} was built by https://github.com/no-phux/phux/actions/runs/${run}`;
+}
+
 /** The one target `phux Server.app` is built for. */
 export const SERVER_TARGET = "aarch64-apple-darwin";
 

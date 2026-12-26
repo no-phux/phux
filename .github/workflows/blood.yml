@@ -1,17 +1,15 @@
 # Blood's terminal engine in place of libghostty (blood/README.md), and the blood channel.
 #
 # A push to BLOOD is tested and built for release side by side, and published when all of it is green.
-# `engine` builds the engine and the terminal client once for each Linux, and every other job takes them.
-# `plan` leaves out what the change cannot break, and what another run has passed on the same files (`passed`).
-# A run started by hand or by the clock on BLOOD does all of the rest. While the push of its commit still has
-# a run, that is only x86_64.
+# `engine` builds engine and terminal client once for each Linux, and every other job takes them.
+# `plan` leaves out what the change cannot break, and what has passed on the same files (`passed`). By hand or
+# by the clock BLOOD does all of the rest, but only x86_64 while the push of its commit still has a run.
 #
 # That run also tries Blood's newest green commit (`tip`). When every lane passes, that commit, the
 # packages locked for it and the browser module it built are committed to BLOOD, and its compilers stay
-# as artifacts. When `tip` fails, the run stays green, since this commit's release must not wait for Blood.
-# The pin stays too, and an issue says so.
+# as artifacts. When `tip` fails, pin and result stay, as a release must not wait for Blood. An issue tells.
 name: blood
-# The next run looks for the last one that says something about all of a commit.
+# The next run looks for the last one that is about all of a commit.
 run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}
 
 on:
@@ -38,8 +36,7 @@ permissions:
   actions: read
 
 concurrency:
-  # Each push to BLOOD is tested and built at once. Only `publish` waits for another. The clock's runs
-  # try Blood's tip, one after the other.
+  # Each push to BLOOD is tested and built at once, and only `publish` waits. The clock's runs wait too.
   group: blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
   # On BLOOD a run may be publishing.
   cancel-in-progress: ${{ github.ref != 'refs/heads/BLOOD' }}
@@ -67,12 +64,13 @@ jobs:
       unit_mode: ${{ steps.lanes.outputs.unit_mode }}
       unit_targets: ${{ steps.lanes.outputs.unit_targets }}
       release: ${{ steps.release.outputs.phux }}
+      built: ${{ steps.built.outputs.run }}
       desk: ${{ steps.desk.outputs.desk }}
       busy: ${{ steps.push.outputs.busy }}
       kept: ${{ steps.lanes.outputs.kept }}
       sums: ${{ steps.lanes.outputs.sums }}
     steps:
-      # All of the history hangs now and then. Then it is fetched again.
+      # It hangs now and then. Then it is fetched again.
       - &fetch
         id: source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,10 +103,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun tools/main.ts desk-plan "$GITHUB_SHA"
+      # With the variable BLOOD_BUILT off, each landing builds its own.
+      - id: built
+        if: steps.release.outputs.phux == 'true' && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_BUILT != 'off'
+        uses: ./.github/actions/blood-built
+        with:
+          github-token: ${{ github.token }}
+          desk: ${{ steps.desk.outputs.desk }}
       - id: lanes
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE: ${{ steps.release.outputs.phux }}
+          RELEASE: ${{ steps.release.outputs.phux == 'true' && steps.built.outputs.run == '' }}
           BUSY: ${{ steps.push.outputs.busy }}
           ONLY: ${{ github.ref_name != 'BLOOD' && inputs.only || '' }}
         run: |
@@ -267,8 +272,7 @@ jobs:
           "$RUNNER_TEMP/pdev" bench blood/client
           "$RUNNER_TEMP/pdev" bench blood/engine
 
-  # The terminal client in Blood: every probe and those end-to-end tests of phux that can judge it. The second
-  # is on a server of 2.0.
+  # Every probe, and those end-to-end tests of phux that can judge it. The second is on a server of 2.0.
   terminal:
     name: terminal client, ${{ matrix.check }}
     needs: [plan, test-build]
@@ -304,7 +308,7 @@ jobs:
     if: needs.plan.outputs.windows == 'true'
     uses: ./.github/workflows/desk-ui-linux.yml
 
-  # The browser client in real Chrome against a real server, both on this engine.
+  # In real Chrome against a real server, both on this engine.
   browser:
     name: browser client
     needs: [plan, engine]
@@ -323,8 +327,7 @@ jobs:
           workspaces: |
             clients/phux-web
             . -> target/web-native
-      # `tip` decides the module's bytes; this one only shows that it builds and works.
-      # The committed module may be older than the engine's sources, so build it first.
+      # `tip` decides the module's bytes, and the committed one may be older than the engine's sources.
       - name: Browser engine
         env:
           BLOOD_WASM_LINKER: wasm-ld-20
@@ -333,7 +336,7 @@ jobs:
           nix develop -c just web-vt-check
       - run: nix develop .#browser -c just web-client-check
 
-  # The desktop client has a workspace, and so tests, of its own.
+  # It has a workspace, and so tests, of its own.
   rune:
     name: rune
     needs: [plan, engine]
@@ -358,10 +361,11 @@ jobs:
     with:
       needs: ${{ toJSON(needs) }}
 
-  # The archives that `publish` puts out. They wait for no test. Each is installed and attaches.
+  # The archives to publish. They wait for no test, and each is installed and attaches. What a candidate
+  # built of this very commit is taken, and only the Mac signs its own.
   cli:
     needs: [plan, engine]
-    if: needs.plan.outputs.release == 'true'
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.built == ''
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ github.sha }}
@@ -377,8 +381,9 @@ jobs:
       ref: ${{ github.sha }}
       channel: blood
       hosts: macos
+      built: ${{ needs.plan.outputs.built != '' }}
       sign: ${{ github.ref == 'refs/heads/BLOOD' }}
-    # The same Developer ID as stable: one macOS privacy identity per install. For BLOOD alone.
+    # The same Developer ID as stable: one macOS privacy identity. For BLOOD alone.
     secrets: &apple
       APPLE_DEVELOPER_ID_P12: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_DEVELOPER_ID_P12 || '' }}
       APPLE_DEVELOPER_ID_PASSWORD: ${{ github.ref == 'refs/heads/BLOOD' && secrets.APPLE_DEVELOPER_ID_PASSWORD || '' }}
@@ -391,7 +396,7 @@ jobs:
     needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli, cli-mac]
     if: >-
       ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' &&
-      needs.cli.result == 'success' && needs.cli-mac.result == 'success' }}
+      (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -407,7 +412,7 @@ jobs:
       - *fetch
       - *refetch
       - uses: ./.github/actions/setup-bun
-      # Another run may have published a newer commit meanwhile.
+      # Another run may have published a newer commit.
       - id: plan
         run: bun tools/main.ts next-plan blood "$GITHUB_SHA"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -416,20 +421,18 @@ jobs:
           pattern: cli-*
           path: dist
           merge-multiple: true
-      - name: Sign the checksums
-        if: steps.plan.outputs.phux == 'true'
-        env:
-          PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-        run: bash packaging/sign-release.sh dist/*.sha256
-      - name: Publish phux
+      - name: Sign the checksums and publish phux
         if: steps.plan.outputs.phux == 'true'
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
           # Off again, the switch takes back an app that was published.
           APP: ${{ vars.BLOOD_DESKTOP != 'on' && '--no-desktop' || '' }}
-        run: bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist ${APP:+"$APP"}
+          BUILT: ${{ needs.plan.outputs.built || github.run_id }}
+        run: |
+          bash packaging/sign-release.sh dist/*.sha256
+          bun tools/main.ts release-manifest blood --sha "$GITHUB_SHA" --dist dist --built-by "$BUILT" ${APP:+"$APP"}
 
-  # Phux Blood, the desktop app, when it has changed since the last one. The client never waits for it.
+  # The desktop app, when it has changed since the last one. The client never waits for it.
   desk:
     needs: plan
     if: needs.plan.outputs.desk == 'true'
@@ -437,6 +440,7 @@ jobs:
     with:
       ref: ${{ github.sha }}
       channel: blood
+      built: ${{ needs.plan.outputs.built != '' }}
       sign: ${{ github.ref == 'refs/heads/BLOOD' }}
     secrets: *apple
   # With the phux of this run, or without one the phux that is out.
@@ -447,6 +451,7 @@ jobs:
     with:
       ref: ${{ github.sha }}
       phux: ${{ needs.plan.outputs.release == 'true' }}
+      built: ${{ needs.plan.outputs.built != '' }}
       signed: ${{ github.ref == 'refs/heads/BLOOD' }}
 
   # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.
