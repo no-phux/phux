@@ -1,6 +1,14 @@
 // Builds the desktop app (`blood/desktop`). It draws with Blood's `ui`, which only a workspace of its own
 // can build, so one is put together in `blood/.work/desk` out of phux's two packages and Blood's.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -17,13 +25,9 @@ const PATCHES = join(DESKTOP, "patches");
 /** Makes the Wayland bindings that the patches include. */
 const BINDINGS = join(PATCHES, "bindings.sh");
 export const WORK = join(ROOT, "blood/.work/desk");
-/**
- * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
- * of the last release may not fit a newer standard library.
- */
-const PACKAGES = "abi ansi diff fuzzy html http image md motion pty schedule tls toml ui vt"
-  .split(" ")
-  .map((name) => `pkg/${name}`);
+/** The packages of phux that are members. What they name decides which of Blood's are. */
+const OURS = ["client", "desktop", "desktop/native"];
+/** What of Blood's packages no desktop needs. */
 const LEFT_OUT =
   "web android examples inbox cabi h3 export_tests refusals *_tests.blood .blood".split(" ");
 /** The same, as a patch names them: Blood's patches change its tests too. */
@@ -36,22 +40,61 @@ function done(argv: readonly string[], cwd: string): void {
   throw new Failure(`${argv.slice(0, 3).join(" ")} failed (exit ${ran.code})`);
 }
 
-/** Blood's own packages at the pinned commit, fetched once for this machine. */
-function source(cache: string, commit: string): string {
+/** The folders of Blood's `pkg` that hold what MANIFESTS name: `ui.tokens` is in `ui`. */
+export function foldersOf(manifests: readonly string[]): string[] {
+  const text = manifests.map(asMember).join("\n");
+  const names = (pattern: RegExp) => [...text.matchAll(pattern)].map((found) => found[1] ?? "");
+  const own = new Set(names(/^ {4}name: "([^"]+)"/gm));
+  const others = names(/\bDep \{ name: "([^"]+)"/g).filter((name) => !own.has(name));
+  return [...new Set(others.map((name) => name.replace(/\..*/, "")))];
+}
+
+function wanted(): string[] {
+  const manifest = (name: string) => join(ROOT, "blood", name, "package.blood");
+  return foldersOf(OURS.map((name) => readFileSync(manifest(name), "utf8")));
+}
+
+/** The folders that phux wants, and those that they need in turn, as far as they are in PKG. */
+export function needed(pkg: string, from = wanted()): string[] {
+  const all = new Set(from);
+  // A set hands out what is added on the way too.
+  for (const folder of all) {
+    const manifests = [...new Bun.Glob(`${folder}/**/package.blood`).scanSync({ cwd: pkg })]
+      .filter((file) => !file.split("/").some((part) => LEFT_OUT.includes(part)))
+      .map((file) => readFileSync(join(pkg, file), "utf8"));
+    for (const other of foldersOf(manifests)) all.add(other);
+  }
+  return [...all].toSorted();
+}
+
+/**
+ * Blood's packages at COMMIT that phux needs, fetched once for this machine. All come from one commit:
+ * those of the last release may not fit a newer standard library.
+ */
+function source(cache: string, commit: string): { pkg: string; names: string[] } {
   const directory = join(cache, `source-${commit.slice(0, 10)}`);
-  // One that an older phux fetched may lack a package.
-  if (PACKAGES.every((name) => existsSync(join(directory, name, "package.blood"))))
-    return directory;
-  status("info", `fetching Blood's packages at ${commit.slice(0, 10)}`);
+  const pkg = join(directory, "pkg");
+  mkdirSync(pkg, { recursive: true });
+  const lacks = (name: string) => !existsSync(join(pkg, name, "package.blood"));
+  for (;;) {
+    const names = needed(pkg);
+    const missing = names.filter(lacks);
+    if (missing.length === 0) return { pkg, names };
+    fetchPackages(directory, commit, missing);
+    const gone = missing.filter(lacks);
+    if (gone.length > 0) throw new Failure(`Blood ${commit} has no pkg/${gone.join(", pkg/")}`);
+  }
+}
+
+function fetchPackages(directory: string, commit: string, names: readonly string[]): void {
+  status("info", `fetching ${names.join(", ")} of Blood ${commit.slice(0, 10)}`);
   // Another checkout of phux may use packages there that this one does not.
   const verb = existsSync(join(directory, ".git")) ? "add" : "set";
-  mkdirSync(directory, { recursive: true });
   done(["git", "init", "-q"], directory);
-  done(["git", "sparse-checkout", verb, ...PACKAGES], directory);
+  done(["git", "sparse-checkout", verb, ...names.map((name) => `pkg/${name}`)], directory);
   const url = "https://github.com/anomalyco/blood.git";
   done(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], directory);
   done(["git", "checkout", "-q", commit], directory);
-  return directory;
 }
 
 /** A package's manifest without its tests, whose packages would be fetched too. */
@@ -76,10 +119,10 @@ export function withMembers(manifest: string): string {
 /** Says whether phux's patches fit Blood's packages at COMMIT. Needs no compiler. */
 export function patchCheck(commit = pinned()): number {
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Failure(`${commit}: give the whole commit`);
-  const from = source(cacheDirectory(), commit);
+  const { pkg, names } = source(cacheDirectory(), commit);
   const tree = mkdtempSync(join(tmpdir(), "desk-patches-"));
   try {
-    for (const name of PACKAGES) done(["rsync", "-a", "-R", name, `${tree}/`], from);
+    done(["rsync", "-a", ...names, `${tree}/pkg/`], pkg);
     const patches = patchFiles(PATCHES);
     applyPatches(tree, patches);
     status("ok", `${patches.length} patches fit Blood ${commit.slice(0, 10)}`);
@@ -109,18 +152,20 @@ function packages(cache: string, commit: string): void {
   const patches = existsSync(PATCHES) ? patchFiles(PATCHES) : [];
   const text = [...patches, BINDINGS].map((name) => readFileSync(name, "utf8"));
   const stamp = Bun.hash(
-    [commit, asMember.toString(), ...PACKAGES, ...LEFT_OUT, ...text].join("\0"),
+    [commit, asMember.toString(), ...wanted(), ...LEFT_OUT, ...text].join("\0"),
   ).toString();
   const mark = join(WORK, "packages");
   if (existsSync(mark) && readFileSync(mark, "utf8") === stamp) return;
-  const from = source(cache, commit);
+  const { pkg, names } = source(cache, commit);
   // A patch that fails leaves a tree that no stamp may name.
   rmSync(mark, { force: true });
   const exclude = LEFT_OUT.map((name) => `--exclude=${name}`);
   mkdirSync(join(WORK, "pkg"), { recursive: true });
-  for (const name of PACKAGES) {
-    done(["rsync", "-a", "--delete", ...exclude, join(from, name), "pkg/"], WORK);
-  }
+  // Every folder there is a member, also one that nothing needs any longer.
+  const old = readdirSync(join(WORK, "pkg")).filter((name) => !names.includes(name));
+  for (const name of old) rmSync(join(WORK, "pkg", name), { recursive: true });
+  const from = names.map((name) => join(pkg, name));
+  done(["rsync", "-a", "--delete", ...exclude, ...from, "pkg/"], WORK);
   applyPatches(WORK, patches, UNPATCHED);
   done(["sh", BINDINGS, "pkg/ui", "desktop/native"], WORK);
   for (const file of new Bun.Glob("pkg/**/package.blood").scanSync({ cwd: WORK })) {
