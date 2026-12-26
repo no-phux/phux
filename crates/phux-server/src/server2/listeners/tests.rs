@@ -1,0 +1,358 @@
+//! Who comes in from elsewhere, and how they go.
+
+use std::time::Duration;
+
+use bytes::BytesMut;
+use phux_client_core::blocks::Request;
+use phux_core::block::{CloseTarget, PlaceAt, Why};
+use phux_dial::TlsClientIdentity;
+use phux_protocol::v2::client::{self as ask, FromClient, Hello};
+use phux_protocol::v2::server::ToClient;
+use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind};
+use tokio::io::AsyncReadExt as _;
+
+use site::{Far, SOON, Site, enroll, local};
+
+use super::SEATS;
+use crate::audit::{
+    AuditRecord, Kind, LOG_FILE, Transport, capture_for_test, release_test_capture,
+};
+use crate::auth::TOKEN_LEN;
+use crate::server2::host::Server;
+use crate::server2::rights::tests::guest::{NAMES_A_BLOCK, Tested, lease, lease_an_hour, view};
+use crate::server2::socket::serve;
+use crate::transport::peer_identity_from_uds;
+use crate::workload::{WorkloadPaths, WorkloadRegistry, init_authority};
+
+mod site;
+
+fn leave_all(request_id: u32) -> FromClient {
+    ask::DetachClients {
+        request_id,
+        caller: None,
+        session: None,
+        asked_by: None,
+    }
+    .into()
+}
+
+/// No certificate, that of another authority, a wrong token, or a record that
+/// was taken back: not a byte.
+#[tokio::test(start_paused = true)]
+async fn a_stranger_hears_nothing() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (known, _) = site.pair("known", &["*@global"])?;
+        let (removed, id) = site.pair("removed", &["*@global"])?;
+        WorkloadRegistry::revoke(&site.paths.registry, &id)?;
+        let mut nobody = known.clone();
+        nobody.identity = Some(TlsClientIdentity::None);
+        let other = tempfile::tempdir()?;
+        let theirs = WorkloadPaths::in_dir(other.path());
+        init_authority(&theirs.ca_cert, &theirs.ca_key)?;
+        let mut wrong = known.clone();
+        wrong.identity = Some(enroll(&theirs, other.path(), &["*@global"])?.0);
+        let mut guesses = known.clone();
+        guesses.token = Some(vec![0x12; TOKEN_LEN]);
+        for stranger in [nobody, wrong, guesses, removed] {
+            let heard = async {
+                let mut far = Far::dial(&stranger).await?;
+                far.send(Hello::new("far")).await?;
+                far.frame().await?.ok_or_else(|| "nothing".into())
+            };
+            let heard: Tested<BytesMut> = heard.await;
+            assert!(heard.is_err(), "{heard:?}");
+        }
+        assert_eq!(site.devices(), 0);
+        Far::dial(&known).await?.greet().await?;
+        Ok(())
+    })
+    .await
+}
+
+/// What the record gives, and what it does not.
+#[tokio::test(start_paused = true)]
+async fn a_device_does_what_its_record_says() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let owner = site.owner();
+        let (mut far, _) = site.device("looks", "inventory,observe").await?;
+        for message in NAMES_A_BLOCK {
+            let at = owner.here(site.hidden);
+            assert_eq!(far.says(|n| message(at, n)).await?, "not_found");
+        }
+        let at = owner.here(site.block);
+        assert_eq!(far.says(|n| view(at, n)).await?, "done");
+        assert_eq!(far.says(|n| lease(at, n)).await?, "not_allowed");
+        let closes = Request::close(CloseTarget::Block(site.block), 0);
+        assert_eq!(far.applies(&closes).await?, "not_allowed");
+        // A session is not the machine.
+        assert_eq!(far.says(leave_all).await?, "not_allowed");
+        Ok(())
+    })
+    .await
+}
+
+/// In the middle of typing, with a view open: what the owner typed before is
+/// heard, and nothing after.
+#[tokio::test(start_paused = true)]
+async fn a_record_that_shrinks_ends_the_connection() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let registry = &site.paths.registry;
+        for (name, is_revoked) in [("shrinks", false), ("goes", true)] {
+            let (mut far, id) = site.device(name, "*").await?;
+            let mut owner = site.owner();
+            let at = owner.here(site.block);
+            // It keeps the keyboard for an hour, also when it is gone.
+            assert_eq!(far.says(|n| lease_an_hour(at, n)).await?, "done");
+            let Ok(ToClient::ViewOpened(opened)) = far.ask(|n| view(at, n)).await? else {
+                return Err("no view".into());
+            };
+            far.types(opened.stream, "before").await?;
+            loop {
+                if let ToClient::Output(out) = far.hear().await?
+                    && *out.bytes.0 == *b"before"
+                {
+                    break;
+                }
+            }
+            if is_revoked {
+                WorkloadRegistry::revoke(registry, &id)?;
+            } else {
+                let all = format!("*@session:{}", site.place.ours);
+                let less = format!("observe@session:{}", site.place.ours);
+                WorkloadRegistry::change_scope(registry, &id, &less, true)?;
+                WorkloadRegistry::change_scope(registry, &id, &all, false)?;
+            }
+            let (_, reason) = far.last().await?;
+            assert_eq!(reason, Some(DetachReason::AuthorizationRevoked));
+            // Too late, and the keyboard is free.
+            drop(far.types(opened.stream, "after").await);
+            let taken = owner.ask(|n| lease(at, n)).await?;
+            assert!(taken.is_ok(), "{taken:?}");
+            assert_eq!(site.devices(), 0);
+            owner.leave();
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// A device that left with the keyboard has it no longer than its record.
+#[tokio::test(start_paused = true)]
+async fn the_keyboard_goes_with_the_record_of_who_left() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (mut far, id) = site.device("left", "*").await?;
+        let at = site.owner().here(site.block);
+        assert_eq!(far.says(|n| lease_an_hour(at, n)).await?, "done");
+        far.send(ask::Detach {}).await?;
+        far.last().await?;
+        let is_held = || {
+            let left = |server: &mut Server| server.leases.of_who_left().count();
+            site.place.host.with(|server, _| left(server) == 1)
+        };
+        assert!(is_held());
+        // Less than it takes to type is as good as nothing.
+        let less = format!("observe@session:{}", site.place.ours);
+        WorkloadRegistry::change_scope(&site.paths.registry, &id, &less, true)?;
+        let all = format!("*@session:{}", site.place.ours);
+        WorkloadRegistry::change_scope(&site.paths.registry, &id, &all, false)?;
+        let given_up = async {
+            while is_held() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(SOON, given_up).await?;
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_device_has_so_many_connections_and_no_more() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (one, _) = site.pair("one", &["*@global"])?;
+        let (other, _) = site.pair("other", &["*@global"])?;
+        let mut all = Vec::new();
+        for _ in 0..SEATS {
+            let mut far = Far::dial(&one).await?;
+            far.greet().await?;
+            all.push(far);
+        }
+        let mut late = Far::dial(&one).await?;
+        assert_eq!(late.last().await?, (Vec::new(), None));
+        Far::dial(&other).await?.greet().await?;
+        // One that leaves makes room.
+        let mut first = all.remove(0);
+        first.send(ask::Detach {}).await?;
+        first.last().await?;
+        drop(first);
+        let again = async {
+            loop {
+                let mut far = Far::dial(&one).await?;
+                if far.greet().await.is_ok() {
+                    return Tested::Ok(());
+                }
+            }
+        };
+        tokio::time::timeout(SOON, again).await?
+    })
+    .await
+}
+
+/// A phone or a laptop with a 1.x app that was paired, in its own words.
+#[tokio::test(start_paused = true)]
+async fn an_app_of_1x_is_told_to_update() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (way, _) = site.pair("old", &["*@global"])?;
+        let mut far = Far::dial(&way).await?;
+        let hello = Hello {
+            major: 1,
+            ..Hello::new("old")
+        };
+        far.send(hello).await?;
+        let frame = far.frame().await?.ok_or("nothing")?;
+        let FrameKind::Error { code, message, .. } = FrameKind::decode(&frame)?.0 else {
+            return Err("not an error".into());
+        };
+        assert_eq!(code, ErrorCode::VersionIncompatible);
+        assert!(message.contains("update phux"), "{message}");
+        // A long first message is not read at all.
+        let mut far = Far::dial(&way).await?;
+        far.send(Hello::new("a".repeat(17_000))).await?;
+        assert_eq!(far.last().await?, (Vec::new(), None));
+        Ok(())
+    })
+    .await
+}
+
+/// One whose record goes while it is at the door is told so.
+#[tokio::test(start_paused = true)]
+async fn who_is_not_let_in_hears_why() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (way, id) = site.pair("late", &["*@global"])?;
+        let mut far = Far::dial(&way).await?;
+        site.has_let_through().await?;
+        WorkloadRegistry::revoke(&site.paths.registry, &id)?;
+        far.send(Hello::new("far")).await?;
+        let (heard, reason) = far.last().await?;
+        assert!(heard.is_empty(), "{heard:?}");
+        assert_eq!(reason, Some(DetachReason::AuthenticationFailed));
+        assert_eq!(site.devices(), 0);
+        Ok(())
+    })
+    .await
+}
+
+/// It gives its place back after ten seconds.
+#[tokio::test(start_paused = true)]
+async fn one_that_says_nothing_is_let_go() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        tokio::time::pause();
+        let (mut silent, here) = tokio::net::UnixStream::pair()?;
+        let identity = peer_identity_from_uds(&here)?.into();
+        let began = tokio::time::Instant::now();
+        Box::pin(serve(site.entry.clone(), identity, here)).await;
+        assert!(began.elapsed() >= Duration::from_secs(10));
+        let mut heard = Vec::new();
+        silent.read_to_end(&mut heard).await?;
+        assert!(heard.is_empty(), "{heard:?}");
+        Ok(())
+    })
+    .await
+}
+
+/// Who is paired gains by a move too, though they are not here to see it.
+#[tokio::test(start_paused = true)]
+async fn nobody_gains_by_a_move_while_away() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (ours, theirs) = (site.place.ours, site.place.theirs);
+        let both = [format!("*@session:{ours}"), format!("*@session:{theirs}")];
+        let (mover, _) = site.pair("mover", &[&both[0], &both[1]])?;
+        let (_, away) = site.pair("away", &[&format!("observe@session:{theirs}")])?;
+        let mut mover = Far::dial(&mover).await?;
+        mover.greet().await?;
+        let to = PlaceAt::Detached {
+            session: theirs,
+            why: Why::Hidden,
+        };
+        let goes = Request::place(site.block, to);
+        assert_eq!(mover.applies(&goes).await?, "gives_rights");
+        // Nor when nobody can say who is paired.
+        let registry = &site.paths.registry;
+        let kept = std::fs::read(registry)?;
+        std::fs::write(registry, "{")?;
+        assert_eq!(mover.applies(&goes).await?, "gives_rights");
+        std::fs::write(registry, kept)?;
+        WorkloadRegistry::revoke(registry, &away)?;
+        assert_eq!(mover.applies(&goes).await?, "done");
+        Ok(())
+    })
+    .await
+}
+
+/// The computers that are linked here take this server for its owner.
+#[tokio::test(start_paused = true)]
+async fn no_device_goes_on_from_here_to_a_linked_computer() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (way, _) = site.pair("hops", &["*@global"])?;
+        let mut far = Far::dial(&way).await?;
+        let to = ask::To {
+            request_id: 1,
+            computer: "box".to_owned(),
+        };
+        far.send(to).await?;
+        let ToClient::Failed(no) = far.hear().await? else {
+            return Err("it was not refused".into());
+        };
+        assert_eq!(no.code, ErrorCode::PermissionDenied);
+        assert!(far.frame().await?.is_none());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_comes_from_outside_is_written_down() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let log = tempfile::tempdir()?;
+        capture_for_test(log.path(), u64::MAX);
+        let (way, id) = site.pair("seen", &["*@global"])?;
+        let mut far = Far::dial(&way).await?;
+        far.greet().await?;
+        far.send(ask::Detach {}).await?;
+        far.last().await?;
+        let mut far = Far::dial(&way).await?;
+        site.has_let_through().await?;
+        WorkloadRegistry::revoke(&site.paths.registry, &id)?;
+        far.send(Hello::new("far")).await?;
+        far.last().await?;
+        release_test_capture();
+        let text = std::fs::read_to_string(log.path().join(LOG_FILE))?;
+        let lines: Result<Vec<AuditRecord>, _> = text.lines().map(serde_json::from_str).collect();
+        let lines = lines?;
+        let ours = lines
+            .iter()
+            .filter(|one| one.actor.transport == Transport::Quic);
+        let ours: Vec<_> = ours
+            .map(|one| (one.kind, one.actor.credential.clone()))
+            .collect();
+        let expected = [
+            (Kind::ConnectionOpen, Some(id.clone())),
+            (Kind::ConnectionClose, Some(id)),
+            (Kind::ConnectionRefused, None),
+        ];
+        assert_eq!(ours, expected);
+        Ok(())
+    })
+    .await
+}

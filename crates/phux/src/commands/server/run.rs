@@ -12,8 +12,7 @@ use crate::print_banner;
 mod config;
 pub(super) use config::build_server_config;
 mod listeners;
-mod machine_policy;
-use listeners::with_network_listeners;
+pub(super) mod machine_policy;
 
 /// The fatal message for a config that exists but fails to load, shared by
 /// stderr and the log.
@@ -344,7 +343,7 @@ pub(crate) fn run_server(
         .iter()
         .map(|entry| entry.relay.clone())
         .collect();
-    let mut server = with_network_listeners(
+    let mut server = listeners::with_network_listeners(
         ServerRuntime::new(cfg, std::sync::Arc::new(phux_terminal::TerminalEngine)),
         listen,
         quic,

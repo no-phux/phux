@@ -4,27 +4,32 @@ use std::io;
 use std::rc::Rc;
 use std::time::Duration;
 
-use bytes::{Bytes, BytesMut};
-use phux_core::block::Caller;
+use bytes::BytesMut;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
 use phux_protocol::v2::server::{Detached, HelloOk};
-use phux_protocol::wire::frame::{MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN};
+use phux_protocol::wire::frame::{DetachReason, MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN};
 use phux_protocol::wire::framing::split_frame_bounded;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::io::AsyncReadExt as _;
+use tokio::net::unix::OwnedReadHalf;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
+use super::listeners::{self, Guests, Visit, Who};
 use super::rights::Rights;
 use super::same;
 use super::shown::Drawn;
 use super::way::{self, Ways};
-use crate::policy::ConnectionGrant;
+use crate::auth::ConnectionIdentity;
+use crate::policy::WatchedConnection;
+use crate::state::ClientId;
+use crate::transport::quic::QuicMuxReader;
+use crate::transport::{FrameReader, FrameWriter, Incoming, UdsWriter, peer_identity_from_uds};
 
 /// Most bytes of a picture in one message.
 const CHUNK_BYTES: u32 = 256 * 1024;
@@ -36,37 +41,98 @@ const LEAST_CHUNK: u32 = 1024;
 /// How long a new connection may take to say hello.
 pub(super) const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
+/// How long to wait when no connection can be taken.
+const TRIES_AGAIN: Duration = Duration::from_millis(100);
+
 /// How long a client gets to read the last that is said to it.
 pub(super) const LAST_WITHIN: Duration = Duration::from_secs(2);
 
-/// Take connections until the task is stopped.
-pub(super) async fn accept(host: Host, ways: Rc<Ways>, listener: Rc<UnixListener>) {
+/// Longest name of a client that is passed on to others.
+const NAME_CHARS: usize = 128;
+
+/// Where a connection comes to.
+#[derive(Clone)]
+pub(super) struct Entry {
+    pub(super) host: Host,
+    pub(super) guests: Rc<Guests>,
+    pub(super) ways: Rc<Ways>,
+}
+
+impl Entry {
+    /// Take connections on each of these, until the tasks are stopped.
+    pub(super) fn open<L: Incoming + 'static>(
+        &self,
+        here: &Rc<UnixListener>,
+        outside: Option<&Rc<L>>,
+    ) -> Vec<JoinHandle<()>>
+    where
+        L::Reader: Ear,
+    {
+        let here = accept(self.clone(), here.clone());
+        let here = tokio::task::spawn_local(here);
+        let outside = outside.map(|at| accept_outside(self.clone(), at.clone()));
+        let outside = outside.map(tokio::task::spawn_local);
+        std::iter::once(here).chain(outside).collect()
+    }
+}
+
+/// Take connections of this user until the task is stopped.
+async fn accept(entry: Entry, listener: Rc<UnixListener>) {
     loop {
         match listener.accept().await {
-            Ok((stream, _)) if is_mine(&stream) => {
-                tokio::task::spawn_local(serve(host.clone(), ways.clone(), stream));
-            }
-            Ok(_) => tracing::warn!("someone else tried to connect"),
+            Ok((stream, _)) => match peer_identity_from_uds(&stream) {
+                Ok(peer) if peer.uid == nix::unistd::geteuid().as_raw() => {
+                    tokio::task::spawn_local(serve(entry.clone(), peer.into(), stream));
+                }
+                _ => tracing::warn!("someone else tried to connect"),
+            },
             Err(error) => {
                 // Out of descriptors, most likely. It passes.
                 tracing::warn!(%error, "a connection was not taken");
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep(TRIES_AGAIN).await;
             }
         }
     }
 }
 
-fn is_mine(stream: &UnixStream) -> bool {
-    let me = nix::unistd::geteuid().as_raw();
-    stream.peer_cred().is_ok_and(|peer| peer.uid() == me)
+/// Take connections of others until the task is stopped.
+pub(super) async fn accept_outside<L: Incoming>(entry: Entry, listener: Rc<L>)
+where
+    L::Reader: Ear,
+{
+    loop {
+        match listener.accept().await {
+            Ok((reader, writer, identity)) => {
+                let deadline = Instant::now() + HELLO_WITHIN;
+                let client = serve_client(entry.clone(), identity, reader, writer, deadline);
+                tokio::task::spawn_local(client);
+            }
+            // The rules of this machine keep that address out.
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                tracing::debug!(at = listener.kind(), %error, "a connection was refused");
+            }
+            Err(error) => {
+                tracing::warn!(at = listener.kind(), %error, "a connection was not taken");
+                tokio::time::sleep(TRIES_AGAIN).await;
+            }
+        }
+    }
 }
 
-/// Reads whole messages off a connection.
+/// The end of a connection that is read.
+pub(super) trait Ear: FrameReader {
+    /// Take nothing more that is not here yet: from now on the client fails to
+    /// send it, and knows. What is here is still read. A network can't say so:
+    /// there everything is read until the client goes.
+    fn close(&self) {}
+}
+
+impl Ear for QuicMuxReader {}
+
+/// Reads whole messages off the socket.
 pub(super) struct Reader {
     from: OwnedReadHalf,
     bytes: BytesMut,
-    /// Most bytes in one: few until it is known who is there.
-    most: u32,
 }
 
 impl Reader {
@@ -80,13 +146,12 @@ impl Reader {
         Ok(self.bytes.first().copied())
     }
 
-    /// It said who it is, so its messages may be large.
-    pub(super) const fn let_in(&mut self) {
-        self.most = MAX_FRAME_LEN;
+    pub(super) fn into_parts(self) -> (OwnedReadHalf, BytesMut) {
+        (self.from, self.bytes)
     }
+}
 
-    /// Take nothing more that is not here yet: from now on the client fails to
-    /// send it, and knows. What is here is still read.
+impl Ear for Reader {
     fn close(&self) {
         // Elsewhere it would throw away what is here.
         #[cfg(target_os = "linux")]
@@ -94,19 +159,16 @@ impl Reader {
             tracing::debug!(%error, "a client is gone already");
         }
     }
+}
 
-    pub(super) fn into_parts(self) -> (OwnedReadHalf, BytesMut) {
-        (self.from, self.bytes)
-    }
-
+impl FrameReader for Reader {
     /// The next one, or `None` at the end. Nothing is lost when this is
     /// dropped.
-    pub(super) async fn next(&mut self) -> io::Result<Option<Bytes>> {
+    async fn read_frame_capped(&mut self, most: u32) -> io::Result<Option<BytesMut>> {
         loop {
-            if let Some(frame) =
-                split_frame_bounded(&mut self.bytes, self.most).map_err(io::Error::other)?
-            {
-                return Ok(Some(frame.freeze()));
+            let frame = split_frame_bounded(&mut self.bytes, most);
+            if let Some(frame) = frame.map_err(io::Error::other)? {
+                return Ok(Some(frame));
             }
             if self.from.read_buf(&mut self.bytes).await? == 0 {
                 return Ok(None);
@@ -115,20 +177,19 @@ impl Reader {
     }
 }
 
-async fn serve(host: Host, ways: Rc<Ways>, stream: UnixStream) {
-    let pid = stream.peer_cred().ok().and_then(|peer| peer.pid());
+pub(super) async fn serve(entry: Entry, identity: ConnectionIdentity, stream: UnixStream) {
     let (from, to) = stream.into_split();
     let mut reader = Reader {
         from,
         bytes: BytesMut::new(),
-        most: MAX_PRE_HELLO_FRAME_LEN,
     };
-    let deadline = tokio::time::Instant::now() + HELLO_WITHIN;
+    let deadline = Instant::now() + HELLO_WITHIN;
     let first = tokio::time::timeout_at(deadline, reader.first()).await;
     let Ok(Ok(Some(first))) = first else {
         return;
     };
     if first == b'{' {
+        let host = entry.host;
         if host.with(|server, _| server.take_door()) {
             door::serve(host.clone(), reader, to, deadline).await;
             host.with(|server, _| server.leave_door());
@@ -137,33 +198,41 @@ async fn serve(host: Host, ways: Rc<Ways>, stream: UnixStream) {
         }
         return;
     }
-    serve_client(host, ways, pid, reader, to, deadline).await;
+    serve_client(entry, identity, reader, UdsWriter::from(to), deadline).await;
 }
 
-async fn serve_client(
-    host: Host,
-    ways: Rc<Ways>,
-    pid: Option<i32>,
-    mut reader: Reader,
-    to: OwnedWriteHalf,
-    deadline: tokio::time::Instant,
+async fn serve_client<R: Ear, W: FrameWriter + 'static>(
+    entry: Entry,
+    identity: ConnectionIdentity,
+    mut reader: R,
+    to: W,
+    deadline: Instant,
 ) {
-    let hello = tokio::time::timeout_at(deadline, greet(&mut reader)).await;
-    let hello = match hello {
-        Ok(Ok(Some(First::Hello(hello)))) => hello,
-        Ok(Ok(Some(First::To(ask)))) => return way::carry(&host, ways, pid, ask, reader, to).await,
-        Ok(Err(last)) => {
-            drop(tokio::time::timeout(LAST_WITHIN, write_last(to, last)).await);
-            return;
-        }
+    let Entry { host, guests, ways } = entry;
+    let Some(_seat) = guests.seat(&identity) else {
+        listeners::refused(&identity, "connections");
+        let last = over(None, "too many connections of one device");
+        return say_last(to, &mut reader, last).await;
+    };
+    let first = tokio::time::timeout_at(deadline, greet(&mut reader)).await;
+    let first = match first {
+        Ok(Ok(Some(first))) => first,
+        Ok(Err(last)) => return say_last(to, &mut reader, last).await,
         Ok(Ok(None)) | Err(_) => return,
     };
+    let Some(who) = guests.who(&host, &identity).await else {
+        listeners::refused(&identity, "record");
+        let why = "this device is not let in; it has to be paired again";
+        let last = over(Some(DetachReason::AuthenticationFailed), why);
+        return say_last(to, &mut reader, last).await;
+    };
+    let hello = match first {
+        First::Hello(hello) => hello,
+        First::To(ask) => return way::carry(&host, ways, &identity, &who, ask, reader, to).await,
+    };
     let (out, written) = Out::new();
-    reader.let_in();
-    let id = host.with(|server, _| {
-        let caller = server.caller(pid);
-        server.join(&hello, &ConnectionGrant::owner(), caller, out.clone())
-    });
+    let id = host.with(|server, _| server.join(&hello, who, out.clone()));
+    let visit = Visit::begins(id, &identity);
     let mut writer = tokio::task::spawn_local(write(host.clone(), id, to, written));
     let last = tokio::select! {
         last = listen(&host, id, &mut reader, &out) => last,
@@ -177,13 +246,46 @@ async fn serve_client(
     drop(out);
     // Its queue ends with the client.
     host.with(|server, _| server.leave(id));
-    if !writer.is_finished()
-        && tokio::time::timeout(LAST_WITHIN, &mut writer)
-            .await
-            .is_err()
-    {
+    drop(visit);
+    let wrote =
+        writer.is_finished() || tokio::time::timeout(LAST_WITHIN, &mut writer).await.is_ok();
+    if !wrote {
         tracing::debug!(client = id, "a client left before it had read everything");
+        return writer.abort();
     }
+    linger(&mut reader).await;
+}
+
+/// The end of a connection, in words.
+fn over(reason: Option<DetachReason>, message: &str) -> BytesMut {
+    let mut last = BytesMut::new();
+    let over = Detached {
+        reason: reason.map(|reason| reason as u8),
+        message: Some(message.to_owned()),
+    };
+    drop(over.encode(&mut last));
+    last
+}
+
+/// Write the last that a connection hears, which may be nothing.
+async fn say_last<R: Ear, W: FrameWriter>(mut to: W, reader: &mut R, last: BytesMut) {
+    let say = async {
+        if !last.is_empty() {
+            to.write_frame(&last).await?;
+            to.flush().await?;
+        }
+        to.close().await
+    };
+    if matches!(tokio::time::timeout(LAST_WITHIN, say).await, Ok(Ok(()))) {
+        linger(reader).await;
+    }
+}
+
+/// Wait for the other side to hang up. A network connection that ends before
+/// takes with it what was written last.
+pub(super) async fn linger<R: Ear>(reader: &mut R) {
+    let gone = async { while let Ok(Some(_)) = reader.read_frame_capped(MAX_FRAME_LEN).await {} };
+    drop(tokio::time::timeout(LAST_WITHIN, gone).await);
 }
 
 /// What a connection may begin with.
@@ -194,11 +296,13 @@ enum First {
 }
 
 /// The first message. `Err` has what to say before the connection ends.
-async fn greet(reader: &mut Reader) -> Result<Option<First>, BytesMut> {
+async fn greet<R: Ear>(reader: &mut R) -> Result<Option<First>, BytesMut> {
     let none = |_| BytesMut::new();
-    let Some(frame) = reader.next().await.map_err(none)? else {
+    let first = reader.read_frame_capped(MAX_PRE_HELLO_FRAME_LEN).await;
+    let Some(frame) = first.map_err(none)? else {
         return Ok(None);
     };
+    let frame = frame.freeze();
     if let Ok(wire::ToServer::Client(FromClient::To(ask))) = wire::ToServer::decode(&frame) {
         return Ok(Some(First::To(ask)));
     }
@@ -217,7 +321,7 @@ async fn greet(reader: &mut Reader) -> Result<Option<First>, BytesMut> {
 }
 
 /// Hear a client until it is done. What to say to it last, if anything.
-async fn listen(host: &Host, id: u32, reader: &mut Reader, out: &Out) -> Option<Detached> {
+async fn listen<R: Ear>(host: &Host, id: u32, reader: &mut R, out: &Out) -> Option<Detached> {
     let bye = |message: Option<String>| Detached {
         reason: None,
         message,
@@ -231,10 +335,10 @@ async fn listen(host: &Host, id: u32, reader: &mut Reader, out: &Out) -> Option<
                 closed = true;
                 continue;
             }
-            next = reader.next() => next,
+            next = reader.read_frame_capped(MAX_FRAME_LEN) => next,
         };
         let frame = match next {
-            Ok(Some(frame)) => frame,
+            Ok(Some(frame)) => frame.freeze(),
             Ok(None) => return None,
             Err(error) => return Some(bye(Some(error.to_string()))),
         };
@@ -263,11 +367,6 @@ async fn listen(host: &Host, id: u32, reader: &mut Reader, out: &Out) -> Option<
     }
 }
 
-async fn write_last(mut to: OwnedWriteHalf, last: BytesMut) -> io::Result<()> {
-    to.write_all(&last).await?;
-    to.shutdown().await
-}
-
 /// Until nothing more can be written, unless that is because everything is.
 async fn is_cut(writer: &mut JoinHandle<bool>) {
     if matches!(writer.await, Ok(true)) {
@@ -276,29 +375,37 @@ async fn is_cut(writer: &mut JoinHandle<bool>) {
 }
 
 /// `true` once all that is said to the client is written.
-async fn write(host: Host, id: u32, mut to: OwnedWriteHalf, mut from: Written) -> bool {
+async fn write<W: FrameWriter>(host: Host, id: u32, mut to: W, mut from: Written) -> bool {
     let mut batch = BytesMut::new();
     while from.fill(&mut batch).await {
-        if to.write_all(&batch).await.is_err() {
+        let bytes = batch.len();
+        let written = to.write_frames(&mut batch, from.ends()).await;
+        if written.is_err() || to.flush().await.is_err() {
             return false;
         }
-        if from.wrote(batch.len()) {
+        if from.wrote(bytes) {
             host.with(|server, _| server.caught_up(id));
         }
         batch.clear();
     }
-    to.shutdown().await.is_ok()
+    to.close().await.is_ok()
+}
+
+/// What a client says of itself, as others may see it.
+fn plain(said: &str) -> String {
+    let chars = said.chars().filter(|c| !c.is_control());
+    chars.take(NAME_CHARS).collect()
 }
 
 impl super::host::Server {
-    /// A client said hello. `grant` is what it may do, and `caller` who it is.
-    pub(super) fn join(
-        &mut self,
-        hello: &Hello,
-        grant: &ConnectionGrant,
-        caller: Caller,
-        out: Out,
-    ) -> u32 {
+    /// Someone who may come in said hello.
+    pub(super) fn join(&mut self, hello: &Hello, who: Who, out: Out) -> u32 {
+        let Who {
+            grant,
+            bearer,
+            caller,
+            actor,
+        } = who;
         self.last_client += 1;
         let id = self.last_client;
         let chunk = hello.max_chunk_bytes.unwrap_or(CHUNK_BYTES);
@@ -320,12 +427,18 @@ impl super::host::Server {
         });
         let client = Client {
             id,
-            name: hello.client_name.clone(),
-            platform: hello.platform.clone(),
+            name: plain(&hello.client_name),
+            platform: hello.platform.as_deref().map(plain),
             caller,
-            rights: Rights::new(grant, hello.only_looks == Some(true), &self.known),
+            actor,
+            rights: Rights::new(&grant, hello.only_looks == Some(true), &self.known),
             calls: 0,
             kind: grant.kind(),
+            proof: (!grant.is_owner() || bearer.is_some()).then(|| WatchedConnection {
+                client: ClientId(id.into()),
+                grant,
+                bearer,
+            }),
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             shown: Drawn::default(),
@@ -341,6 +454,9 @@ impl super::host::Server {
             block: None,
             zoomed: None,
         };
+        if client.proof.is_some() {
+            self.comes.notify_one();
+        }
         self.clients.insert(id, client);
         self.count.send_replace(self.clients.len());
         let news = self.live.client(line);
@@ -350,13 +466,15 @@ impl super::host::Server {
 
     /// A client is gone, and so is all it had open.
     pub(super) fn leave(&mut self, id: u32) {
-        self.end_leases_of(id);
-        self.keys.withdraw(id);
         self.withdraw_approvals_of(id);
         self.shows_no_more(id);
-        if let Some(one) = self.clients.remove(&id) {
-            one.gone.cancel();
-        }
+        let Some(one) = self.clients.remove(&id) else {
+            // It was made to leave.
+            return;
+        };
+        one.gone.cancel();
+        self.end_leases_of(id);
+        self.keys.withdraw(id);
         self.count.send_replace(self.clients.len());
         for view in self.views.of_client(id) {
             self.end_view(view, wire::EndWhy::Asked, None);
