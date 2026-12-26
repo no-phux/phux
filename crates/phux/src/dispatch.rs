@@ -173,7 +173,13 @@ fn run(
         Some(Command::Tag(args)) => commands::tag::run(args, socket),
         Some(Command::AgentPipe(args)) => commands::agent_pipe::run(&args.host),
         Some(Command::HostPipe(args)) => {
-            commands::attach::host_pipe::run(&args.host, args.socket.as_deref())
+            use phux_client::attach::NoServer;
+            let no_server = if args.start {
+                NoServer::Start
+            } else {
+                NoServer::Say
+            };
+            commands::attach::host_pipe::run(&args.host, args.socket.as_deref(), no_server)
         }
         Some(Command::TargetPipe(args)) => {
             use commands::attach::far::{Asks, pipe};

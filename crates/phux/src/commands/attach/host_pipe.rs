@@ -8,6 +8,9 @@
 //! find out only later that it cannot get there; the line then comes in
 //! place of the server's first frame.
 //!
+//! A client that comes back by itself starts nothing there. It asks for that
+//! when a person opens the computer.
+//!
 //! Without a socket it only opens the way, from a terminal in which ssh may
 //! ask. The way stays open a while for the pipes that come after it.
 
@@ -15,16 +18,16 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::attach::AttachError;
-use phux_client::attach::Dial;
+use phux_client::attach::{Dial, NoServer};
 use phux_client_runtime::Target;
-use phux_client_runtime::connection::{ssh_batch_control_options, ssh_program};
+use phux_client_runtime::connection::{NO_SERVER, ssh_batch_control_options, ssh_program};
 use phux_client_runtime::session::Session;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
 
 use super::reconnect::{ProbeAttempt, verdict};
 
-pub(crate) fn run(host: &str, socket: Option<&Path>) -> ExitCode {
+pub(crate) fn run(host: &str, socket: Option<&Path>, no_server: NoServer) -> ExitCode {
     let runtime = match crate::commands::cli_runtime() {
         Ok(runtime) => runtime,
         Err(code) => return code,
@@ -36,12 +39,14 @@ pub(crate) fn run(host: &str, socket: Option<&Path>) -> ExitCode {
         let near = std::os::unix::net::UnixStream::connect(socket)?;
         near.set_nonblocking(true)?;
         let mut last = UnixStream::from_std(near.try_clone()?)?;
-        let why = match reach(host).await {
+        let why = match reach(host, no_server).await {
             Ok((dial, session)) => {
                 last.write_all(b"\n").await?;
                 let ended = session.relay(UnixStream::from_std(near)?).await;
                 match ended.failure {
-                    Some(failure) if !ended.answered => told(&dial, AttachError::from(failure)),
+                    Some(failure) if !ended.answered => {
+                        told(host, &dial, AttachError::from(failure))
+                    }
                     _ => return Ok(()),
                 }
             }
@@ -113,17 +118,21 @@ fn plain(name: &str) -> Result<(), String> {
 }
 
 /// A connection on which nothing was said yet, or the line that says why not.
-async fn reach(host: &str) -> Result<(Dial, Session), String> {
+async fn reach(host: &str, no_server: NoServer) -> Result<(Dial, Session), String> {
     let target = resolve(host).map_err(|why| line("refused", &why))?;
     let dial = plan(&target).await.map_err(|why| line("lost", &why))?;
+    let dial = dial.without_a_server(no_server);
     match Box::pin(Session::dial(&dial)).await {
         Ok(session) => Ok((dial, session)),
-        Err(failure) => Err(told(&dial, AttachError::from(failure))),
+        Err(failure) => Err(told(host, &dial, AttachError::from(failure))),
     }
 }
 
-fn told(dial: &Dial, failure: AttachError) -> String {
+fn told(host: &str, dial: &Dial, failure: AttachError) -> String {
     let said = failure.to_string();
+    if said.contains(NO_SERVER) {
+        return format!("refused no phux server runs on '{host}'");
+    }
     match verdict(dial, failure) {
         ProbeAttempt::HostKey(why) => line("sign-in", &why),
         // ssh's own last line; hints for a terminal are before it.
@@ -147,7 +156,7 @@ mod tests {
         Dial::Ssh {
             destination: "box".into(),
             remote_phux: "phux".into(),
-            no_server: phux_client::attach::NoServer::Start,
+            no_server: NoServer::Start,
             askpass: None,
         }
     }
@@ -186,12 +195,12 @@ mod tests {
     #[test]
     fn only_what_a_person_can_mend_asks_for_one() {
         let denied = "a hint\nme@box: Permission denied (publickey,password).";
-        let said = told(&ssh(), AttachError::Connect(denied.into()));
+        let said = told("box", &ssh(), AttachError::Connect(denied.into()));
         assert_eq!(
             said,
             "sign-in me@box: Permission denied (publickey,password)."
         );
         let away = AttachError::Unreachable("no route to host".into());
-        assert!(told(&ssh(), away).starts_with("lost "));
+        assert!(told("box", &ssh(), away).starts_with("lost "));
     }
 }
