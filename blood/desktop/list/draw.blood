@@ -43,6 +43,8 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
         let window = ui.ListAt { first: start, end, anchor: start, top: 0.0, sticky: .None, count: all.len() }
         v.list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: !s.slides }) }, window) { mut v =>
             for i in start..end { row(s, f, all[i], i, mut v) }
+            // A drag ends without a word when its row is gone, so that one stays, below what can be seen.
+            if pulled_row(s, all) is .Some(i) && (i < start || i >= end) { row(s, f, all[i], i, mut v) }
         }
         v.on_input { move e => scrolled(e.kind) }
         if used > room || end < all.len() { more(f, room, mut v) }
@@ -166,7 +168,7 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         // On what takes the click: a press goes to the innermost, and the row around it would never hear of it.
-        if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { line: r.line, key: key.clone(), drag: e }) } }
+        if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
         if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
         if r.join != .Alone { joined(f, r.join, mut v) }
         // What runs stands out from the folder it runs in.
