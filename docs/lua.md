@@ -68,7 +68,7 @@ Run this in the workspace where you edit your Lua files:
 phux lua types > rex.d.lua
 ```
 
-LuaLS reads the definition file for completion and diagnostics. Keep it in
+LuaLS reads the file for completion and diagnostics. Keep it in
 the workspace or add its directory to `Lua.workspace.library`. Set
 `Lua.runtime.version` to `Lua 5.1`. In scripts that use script-only methods,
 give a local alias the script type:
@@ -142,7 +142,7 @@ highlighted ID. For one choice, `allow_other = true` accepts unmatched
 text as `{ text = ... }`.
 
 A question waits until no other question is on screen. Dismissal returns
-`cancelled`. Its timeout counts from the queue and defaults to 300 seconds
+`cancelled`. Its timeout includes the queue and defaults to 300 seconds
 (maximum 3,600). Errors from an action show on the status bar.
 
 Lua reaches the server over the socket the client attached through. Attached
