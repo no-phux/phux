@@ -1,10 +1,14 @@
 namespace desk.pane
 
 /// What is selected after two clicks at a cell, and a drag from there.
-priv fn picked(text: str, at: (u64, u64), to: Option<(u64, u64)>) -> str {
+priv fn picked(text: str, at: (u64, u64), to: Option<(u64, u64)>) -> str { picked_with(text, .None, at, to) }
+
+/// The same after this one.
+priv fn picked_with(text: str, first: Option<desk.base.Touch>, at: (u64, u64), to: Option<(u64, u64)>) -> str {
     let panes = Panes.new()
     let p = pane_with(text, 1)
     let _ = panes.look_at(on(), mut p, true, 1.0, 0)
+    if first is .Some(touch) { let _ = panes.touch(on(), mut p, touch.clone(), 0) }
     let mods = vt.KeyMods {}
     let _ = panes.touch(on(), mut p, .Input { input: .PointerDown { button: .Left, col: at.1, row: at.0, mods, clicks: .Double, x_pt: at.1.to_f32() * 8.0, y_pt: at.0.to_f32() * 16.0 } }, 0)
     if to is .Some((row, col)) {
@@ -30,4 +34,8 @@ test "a word goes on in the next row only when its line does" {
 test "a drag after two clicks takes whole words, forwards and back" {
     assert picked("a/1 b/2 c/3", (0, 0), .Some((0, 4))) == "a/1 b/2"
     assert picked("a/1 b/2 c/3", (0, 9), .Some((0, 5))) == "b/2 c/3"
+}
+
+test "a search leaves every row to the mouse, also where a terminal of ui has its own bar for it" {
+    assert picked_with("first row\r\nsome words here", .Some(.Find { text: "row", exact: false }), (1, 12), .None) == "here"
 }
