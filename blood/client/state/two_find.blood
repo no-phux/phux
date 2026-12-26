@@ -1,0 +1,46 @@
+/// The same search on a 2.0 server, which looks in every block whose creator has text to give.
+namespace bphux.state
+
+/// Begins the search that waits until all sessions are read, as their panes are what is looked through.
+pub fn Core.find_due(mut c: Core) {
+    if c.to_find is .None { return }
+    let .Some(l) = c.two else { return }
+    let .Some(shown) = l.mirror.view else { return }
+    if !l.sessions.here { return }
+    let panes: Vec<PaneId> = []
+    let names: Vec<(PaneId, str)> = []
+    list_blocks(shown, mut panes, mut names)
+    for o in l.others {
+        let .Some(v) = o.mirror.view else { return }
+        list_blocks(v, mut panes, mut names)
+    }
+    let text = std.mem.take(mut c.to_find) ?? { return }
+    c.find_in = names
+    c.hunt_in(Hunt { text, exact: true, each: 20, most: 500 }, panes)
+}
+
+priv fn list_blocks(v: bphux.two.View, mut panes: Vec<PaneId>, mut names: Vec<(PaneId, str)>) {
+    for r in v.blocks {
+        // What is part of another pane is no pane, and what is closing is gone for the person.
+        if r.block.runs_in is .Some(_) || v.closing(r.block.key) is .Some(_) { continue }
+        let id = PaneId.local(number_of(v, r.block.key))
+        names.push((id.clone(), v.session.name.clone()))
+        panes.push(id)
+    }
+}
+
+@derive(std.Json)
+priv struct BlockAt { host: str, block: str }
+@derive(std.Json)
+priv struct Question2 { blocks: Vec<BlockAt>, text: str, exact: bool, each: u16, limit: u16, after: Option<FindFrom> }
+
+/// Asks for the next page of the first of `todo`.
+pub fn Core.hunt_two(mut c: Core, request: u32, h: Hunt) {
+    let .Some(l) = c.two else { return }
+    let host = l.host.text()
+    // One that went meanwhile keeps its place, and the server passes over it.
+    let blocks = [BlockAt { host: host.clone(), block: (c.block_of(p) ?? bphux.two.Key { hi: 0, lo: 0 }).text() } for p in h.todo[0]]
+    let limit = std.num.min(h.most - h.lines.len(), 500).to_u16()
+    let ask = Question2 { blocks, text: h.text.clone(), exact: h.exact, each: h.each, limit, after: h.after }
+    bphux.two.ask_host(mut c.out, request, "host.search", std.json.encode(ask))
+}

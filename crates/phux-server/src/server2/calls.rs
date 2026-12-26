@@ -14,7 +14,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
 use phux_protocol::v2::server::{BlockResult, Failure};
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need};
+use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need, Refused};
 use tokio::sync::oneshot::error::RecvError;
 
 use super::asks::not_allowed;
@@ -27,8 +27,9 @@ use crate::edge2::No;
 /// took too long.
 const SLACK: Duration = Duration::from_millis(500);
 
-/// Most answers that one client waits for at a time.
-const MOST_CALLS: usize = 8;
+/// Most answers that one client waits for at a time. Some stay open for long,
+/// as one for each file that it shows and watches.
+const MOST_CALLS: usize = 32;
 
 /// Whose method it is.
 #[derive(Debug)]
@@ -163,6 +164,9 @@ impl Server {
                 .operation
                 .map(|id| OperationId::from_bytes(*id.as_bytes())),
         };
+        let Some(host) = self.host() else {
+            return Ok(());
+        };
         let mut waiting: Waiting = match &whose {
             Whose::Block(block) => Box::pin(self.registry.call(*block, method).map_err(failed)?),
             Whose::Creator(name) => {
@@ -170,11 +174,15 @@ impl Server {
                 Box::pin(waiting.map_err(failed)?)
             }
             Whose::Host => {
-                let door = self.door.clone();
-                Box::pin(async { Ok(machine::answer(method, door).await) })
+                let (host, gone) = (host.clone(), one.gone.clone());
+                Box::pin(async move {
+                    let answer = machine::answer(host, client, method);
+                    let left = || Err(Refused::new("its client left").into());
+                    Ok(gone.run_until_cancelled(answer).await.unwrap_or_else(left))
+                })
             }
         };
-        let (Some(host), Some(one)) = (self.host(), self.clients.get_mut(&client)) else {
+        let Some(one) = self.clients.get_mut(&client) else {
             return Ok(());
         };
         one.calls += 1;

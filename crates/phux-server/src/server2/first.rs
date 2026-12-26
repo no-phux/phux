@@ -14,15 +14,13 @@ use super::{COMMAND, CREATOR, OPTIONS, SHELL};
 #[derive(Debug)]
 pub(super) struct First {
     names: FirstSession,
-    /// What it runs, when that is not the shell.
-    argv: Option<Vec<String>>,
+    /// What runs in a terminal that was opened with nothing to run.
+    pub(super) shell: String,
 }
 
 impl First {
-    pub(super) fn new(names: FirstSession, shell: &str) -> Self {
-        let text = names.command.clone();
-        let argv = text.map(|text| vec![shell.to_owned(), "-c".to_owned(), text]);
-        Self { names, argv }
+    pub(super) fn new(names: FirstSession, shell: String) -> Self {
+        Self { names, shell }
     }
 
     /// Give the session its name, and the shell in it what the config runs
@@ -45,10 +43,10 @@ impl First {
             DEFAULT_SESSION_NAME.clone_into(name);
         }
 
-        let (Some(argv), Some((block, options, mut launch))) = (&self.argv, shell) else {
+        let (Some(text), Some((block, options, mut launch))) = (&self.names.command, shell) else {
             return;
         };
-        launch.argv.clone_from(argv);
+        launch.argv = vec![self.shell.clone(), "-c".to_owned(), text.clone()];
         let (Ok(bytes), Ok(flavor)) = (
             serde_json::to_vec(&LaunchSpec::Terminal(launch)),
             COMMAND.parse(),

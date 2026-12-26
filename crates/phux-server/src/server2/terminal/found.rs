@@ -16,10 +16,11 @@ pub(super) fn line(text: &str) -> Option<String> {
 pub(super) fn tell(detail: &mut Detail, found: AgentDetectEvent) -> Option<Activity> {
     match found {
         AgentDetectEvent::Occupant(found) => {
-            // The engine tells of the icon by itself, and not again.
-            let icon = detail.occupant.take().and_then(|had| had.icon);
+            // These are told of by themselves, and not again.
+            let had = detail.occupant.take().unwrap_or_default();
             detail.occupant = Some(Occupant {
-                icon,
+                icon: had.icon,
+                branch: had.branch,
                 ..occupant(&found)
             });
         }
@@ -35,10 +36,9 @@ pub(super) fn tell(detail: &mut Detail, found: AgentDetectEvent) -> Option<Activ
             detail.agent = None;
             return Some(Activity::Unknown);
         }
-        // `Settled` is for the branch of its folder, which no status says yet.
         AgentDetectEvent::AskSentinel(_)
-        | AgentDetectEvent::Ports(_)
-        | AgentDetectEvent::Settled(_) => {}
+        | AgentDetectEvent::Settled(_)
+        | AgentDetectEvent::Ports(_) => {}
     }
     None
 }
@@ -52,6 +52,10 @@ fn occupant(found: &PaneOccupant) -> Occupant {
         line_mode: found.line_mode,
         icon: None,
         script: found.script.as_deref().and_then(line),
+        since: found.since,
+        command: found.ran.command.as_deref().and_then(line),
+        exit: found.ran.exit,
+        branch: None,
     }
 }
 

@@ -9,15 +9,16 @@ use bytes::Bytes;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
-    CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, PATHS, PIECE, PathsAsked,
-    REPLY, UPGRADE, UpgradeAsked, piece_bytes, reply_bytes,
+    AGENTS, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, PATHS, PIECE,
+    PathsAsked, REPLY, SEARCH, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use super::handover::Door;
+use super::host::Host;
+use super::search;
 use super::terminal::named;
 use crate::about;
 use crate::creators::Method;
@@ -28,14 +29,14 @@ const WITHIN_MS: u32 = 100_000;
 
 type Answered = Result<Opaque, CallFailed>;
 
-/// Each that reads takes the right to type: whoever has it could run the same
-/// in a shell, and nobody else reads more of the machine than what its blocks
-/// show. Only who may do everything replaces the server.
+/// Each that reads takes the right to type, but the search: whoever has it could
+/// run the same in a shell, and nobody else reads more of the machine than what
+/// its blocks show. Only who may do everything replaces the server.
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
-    let method = |name| MethodSpec {
+    let method = |(name, need)| MethodSpec {
         name: named(name),
         effect: Effect::Read,
-        need: Need::of(&[Verb::Input]),
+        need: Need::of(&[need]),
         drives: false,
         args_schema: None,
         result_schema: None,
@@ -49,18 +50,29 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
             class: None,
         },
         repeat: Repeat::Once,
-        ..method(UPGRADE)
+        ..method((UPGRADE, Verb::Input))
     };
-    let reads = [CHECKOUT, FILE, FOLDER, PATHS].map(method);
-    reads.into_iter().chain([upgrade]).collect()
+    let types = [AGENTS, CHECKOUT, FILE, FOLDER, PATHS].map(|name| (name, Verb::Input));
+    let looks = [(SEARCH, Verb::Observe)];
+    let reads = types.into_iter().chain(looks).map(method);
+    reads.chain([upgrade]).collect()
 });
 
 pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
     METHODS.iter().find(|method| method.name == *name)
 }
 
-pub(super) async fn answer(call: Method, door: Door) -> Answered {
+/// `client` asks it.
+pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
     match call.name.as_str() {
+        AGENTS => agents(&host).await,
+        SEARCH => {
+            let ask: SearchAsked = asked(&call)?;
+            if !ask.is_valid() {
+                return Err(refused("a search is for a short text on one line"));
+            }
+            json(&search::page(&host, client, &ask).await)
+        }
         CHECKOUT => checkout(asked(&call)?).await,
         FILE => file(asked(&call)?).await,
         FOLDER => {
@@ -81,6 +93,7 @@ pub(super) async fn answer(call: Method, door: Door) -> Answered {
         }
         UPGRADE => {
             let ask: UpgradeAsked = asked(&call)?;
+            let door = host.with(|server, _| server.door.clone());
             json(&door.ask(ask).await.map_err(refused)?)
         }
         other => Err(refused(format!("no method {other}"))),
@@ -105,15 +118,15 @@ fn opaque(format: &str, bytes: Bytes) -> Opaque {
     }
 }
 
-fn reply(message: &FrameKind) -> Opaque {
-    opaque(REPLY, reply_bytes(message))
-}
-
 fn json(answer: &impl Serialize) -> Answered {
     let json = serde_json::to_vec(answer).map_err(|why| CallFailed::Failed {
         why: why.to_string(),
     })?;
     Ok(opaque(JSON, json.into()))
+}
+
+fn reply(message: &FrameKind) -> Opaque {
+    opaque(REPLY, reply_bytes(message))
 }
 
 async fn checkout(ask: CheckoutAsked) -> Answered {
@@ -124,8 +137,15 @@ async fn checkout(ask: CheckoutAsked) -> Answered {
     if !folder.is_absolute() {
         return Err(refused("a folder is named by its whole path"));
     }
-    let answer = about::checkout::of_folder(folder, ask.request).await;
-    json(&answer)
+    json(&about::checkout::of_folder(folder, ask.request).await)
+}
+
+async fn agents(host: &Host) -> Answered {
+    let shell = host.with(|server, _| server.first.shell.clone());
+    let found = about::agents::installed(&shell, false).await;
+    json(&found.ok_or_else(|| CallFailed::Failed {
+        why: "the shell did not say what it would run".to_owned(),
+    })?)
 }
 
 async fn file(ask: FileAsked) -> Answered {

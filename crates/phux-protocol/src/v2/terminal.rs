@@ -107,6 +107,18 @@ pub struct Occupant {
     /// The file name of the script that a shell or interpreter runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
+    /// When the program in the foreground began, in Unix seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+    /// The last command that was typed, from a shell that marks its commands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Its exit status, once it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    /// Git's branch in the folder it is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 /// What [`GET_SCREEN`] is asked, as the 1.x command of that name.

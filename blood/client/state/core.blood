@@ -79,6 +79,8 @@ pub struct Core {
     priv hunting: u64 = 0,
     /// The panes of the search that `find-in-panes` began, each with its session.
     pub find_in: Vec<(PaneId, str)> = [],
+    /// What `find-in-panes` looks for once every session of a 2.0 server is read.
+    priv to_find: Option<str> = .None,
     /// This client, as the server names it.
     priv me: u64 = 0,
     pub redraw: bool = false,
