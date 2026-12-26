@@ -185,8 +185,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
                 ui.typing.lost()
-                let kept = if two is .None { "" } else if ui.typing.broke_off() || core.left_behind() > 0 { "; what you type is left out" } else { "; what you type waits" }
-                core.client.connection = .Lost { why: "${if core.restarts { "the server is starting again" } else { why }}${kept}", tries }
+                core.client.connection = .Lost { why: "${if core.restarts { "the server is starting again" } else { why }}${if two is .None { "" } else { ui.typing.fate(core.left_behind()) }}", tries }
             },
         }
         // What is typed until then waits in the link.
@@ -282,6 +281,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         core.settle()
         ui.announce(mut core)
         let silent: Option<(str, u64)> = if ui.typing.silent(core.now_ns) is .Some(n) { .Some((ui.far.name.clone(), n)) } else { core.silent_far() }
+        if server is .Some(_) && overdue(mut core, ui.since_ns, ui.typing) { ui.dirty = true }
         if silent != core.client.silent { core.client.silent = move silent; ui.dirty = true }
         if std.mem.take(mut core.opening) is .Some(o) { ui.open_for(o, mut core) }
         if ui.far.name.is_empty() && name_branches(mut ui.known, mut core.client, core.now_ns) { ui.dirty = true }
