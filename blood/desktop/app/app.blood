@@ -45,8 +45,8 @@ pub struct App {
     pub asked: Vec<Opening> = [],
     priv hosts: Vec<Host> = [],
     pub local: Local = .New,
-    /// Whether phux was asked for a 1.x server beside this one.
-    pub asked_old: bool = false,
+    /// What phux said when it found or started the server, until a window can tell of a 1.x one beside it.
+    pub beside: str = "",
     /// Which panes are told apart by a number.
     priv numbers: Vec<Number> = [],
     priv seeking: Option<Search> = .None,

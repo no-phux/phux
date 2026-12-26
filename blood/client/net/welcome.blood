@@ -21,19 +21,6 @@ pub fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } {
     if owner.is_empty() || id.is_empty() || host.is_empty() || owner == me { dir } else { "${dir}/machines/${me}" }
 }
 
-/// Where the server of this person listens when nobody says otherwise, as phux itself has it
-/// (`crates/phux-config-core/src/instance.rs`). Everybody may write in `/tmp`, so the folder there has their name.
-pub fn default_socket() -> str needs { std.sys.Env, std.sys.Fs } {
-    let base = var("XDG_RUNTIME_DIR")
-    if base.is_empty() && std.os.current_euid() is .Some(uid) {
-        let login = "/run/user/${uid}"
-        if std.sys.Fs.exists(login) ?? false { base = login }
-    }
-    if !base.is_empty() { return "${base}/phux${of_profile()}/phux.sock" }
-    let who = std.sys.Env.var("UID") ?? (std.sys.Env.var("USER") ?? "default")
-    "/tmp/phux-${who}${of_profile()}/phux.sock"
-}
-
 /// Why the folder of the socket at `path` is not to be trusted, or empty. Only the one in `/tmp` is looked
 /// at, where anyone could have made it first. Whoever may set its mode owns it, and nobody else can put
 /// another in its place.

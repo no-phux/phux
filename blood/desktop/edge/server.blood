@@ -1,0 +1,12 @@
+/// The server of this computer, for an app that nobody told where it is.
+namespace desk.edge
+
+/// Starts it when there is none. Only phux knows where it is and which one a person has, so this is asked before
+/// the window is made: about 10 ms, and 60 when it has to start.
+pub fn ensured() -> desk.base.News needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let c = std.sys.command(phux())
+    for a in desk.app.ENSURE[1..] { std.sys.arg(mut c, a) }
+    let ran: Option<std.sys.Output> = try std.sys.Process.run(c)
+    let .Some(o) = ran else { return .Ran { what: "", status: .None, out: "", err: "" } }
+    .Ran { what: "", status: if o.status is .Code { code } { .Some(code.to_i64()) } else { .Some(-1) }, out: std.text.from_utf8_lossy(o.stdout), err: std.text.from_utf8_lossy(o.stderr) }
+}
