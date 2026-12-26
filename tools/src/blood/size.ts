@@ -1,0 +1,49 @@
+// Holds a packed archive against the one that people have of the same channel and system.
+import { statSync } from "node:fs";
+import { basename } from "node:path";
+import { Failure } from "../lib/command.ts";
+import { list, str, table } from "../lib/value.ts";
+
+const RELEASES = "https://api.github.com/repos/no-phux/phux/releases/tags/";
+/** How much larger one build may be than the one before. A 2.0 server beside the 1.x one costs most of it. */
+export const MOST = 1.15;
+const mib = (bytes: number): string => (bytes / 2 ** 20).toFixed(1);
+
+/** The newest archive like `archive` in the release, of another commit. */
+export function published(release: unknown, archive: string): { name: string; size: number } {
+  const like = /^(phux-[a-z]+\.)[0-9a-f]{40}(-.+)$/.exec(archive);
+  if (like === null) throw new Failure(`${archive} is not named by its commit`);
+  const [, before = "", after = ""] = like;
+  const found = list(table(release)["assets"])
+    .map(table)
+    .map((it) => ({
+      name: str(it["name"]) ?? "",
+      size: Number(it["size"]),
+      at: str(it["created_at"]) ?? "",
+    }))
+    .filter(({ name }) => name !== archive && name.startsWith(before) && name.endsWith(after))
+    .filter(({ name }) => name.length === archive.length)
+    .sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (found === undefined || !(found.size > 0)) {
+    throw new Failure(`the channel has no other archive like ${archive}`);
+  }
+  return found;
+}
+
+export function compared(size: number, before: { name: string; size: number }): string {
+  const share = size / before.size;
+  const by = `${((share - 1) * 100).toFixed(1)} %`;
+  const said = `${mib(size)} MiB, ${by} more than the ${mib(before.size)} of ${before.name}`;
+  if (share > MOST) throw new Failure(`the archive is too large: ${said}`);
+  return said;
+}
+
+export async function sizeCheck(archive: string, token: string | undefined): Promise<string> {
+  const name = basename(archive);
+  const channel = /^phux-([a-z]+)\./.exec(name)?.[1] ?? "";
+  const headers: Record<string, string> =
+    token === undefined || token === "" ? {} : { Authorization: `Bearer ${token}` };
+  const answer = await fetch(`${RELEASES}${channel}`, { headers });
+  if (!answer.ok) throw new Failure(`GitHub answers ${String(answer.status)} for ${channel}`);
+  return compared(statSync(archive).size, published(await answer.json(), name));
+}

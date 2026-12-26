@@ -26,6 +26,7 @@ import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { packedTwoCheck } from "./packed-two.ts";
+import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { upgradesCheck } from "./upgrades.ts";
 import { realCheck } from "./outer-real.ts";
@@ -182,6 +183,16 @@ export const commands: Record<string, Command> = {
       };
       await packedCheck(required(archive, "ARCHIVE"), say);
       await packedTwoCheck(required(archive, "ARCHIVE"), say);
+      return 0;
+    },
+  },
+  "blood-size": {
+    summary: "Fail when a packed archive is much larger than the one that its channel has now",
+    usage: "ARCHIVE",
+    async run(args) {
+      const [archive, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      console.log(await sizeCheck(required(archive, "ARCHIVE"), process.env["GITHUB_TOKEN"]));
       return 0;
     },
   },
