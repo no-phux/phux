@@ -432,9 +432,9 @@ fn on_goes_on_after_an_upgrade() {
     for (child, _) in &all {
         tell(child, libc::SIGCONT);
     }
-    let [(ends, _), (moved, of_moved), (stayed, of_stayed)] = &mut all;
+    let [(ends, _), others @ ..] = &mut all;
     assert!(ends.wait().unwrap().success());
-    for (child, heard, at) in [(moved, of_moved, &moves), (stayed, of_stayed, &stays)] {
+    for ((child, heard), at) in others.iter_mut().zip([&moves, &stays]) {
         phux(&server, &["ask", "--id", "last", at, "Is that all?"]).ok();
         until("the handler ran again", || {
             let heard = std::fs::read_to_string(&*heard).unwrap();
