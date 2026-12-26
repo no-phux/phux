@@ -158,6 +158,9 @@ rule_table! {
     C_KILL_RESOURCE = verbs("`KILL_RESOURCE`", [Signal], NamedTerminal);
     C_KILL_RESOURCE_IF = verbs("`KILL_RESOURCE_IF`", [Signal], NamedTerminal);
     C_GET_SCREEN = verbs("`GET_SCREEN`", [Observe], NamedTerminal);
+    // Every Terminal is judged by itself, as `GET_SCREEN` would be, and one
+    // that the caller may not observe is skipped like one that is gone.
+    C_SEARCH = verbs("`SEARCH`", [Observe], ObservableTerminals);
     C_INPUT = verbs("`ROUTE_INPUT`, `APPLY_INPUT`", [Input], NamedTerminal);
     C_KILL_RESOURCES = verbs("`KILL_RESOURCES`", [Signal], EveryNamedTerminal);
     C_CLOSE_TAB_RESOURCES = verbs("`CLOSE_TAB_RESOURCES`", [Signal], EveryNamedTerminal);

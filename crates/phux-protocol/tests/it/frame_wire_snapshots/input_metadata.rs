@@ -293,6 +293,28 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
                 }),
             },
         ),
+        // `blood/client/wire_send_tests.blood` holds the same bytes.
+        (
+            "snap_command_search",
+            FrameKind::Command {
+                request_id: 0x0000_0021,
+                command: phux_protocol::wire::frame::Command::Search {
+                    query: phux_protocol::search::SearchQuery {
+                        panes: vec![ResourceId::local(5)],
+                        text: "error".to_owned(),
+                        exact: true,
+                        each: 20,
+                        limit: 200,
+                        after: Some(phux_protocol::search::SearchAt {
+                            pane: 0,
+                            up: 4_096,
+                            rows: 50_000,
+                            hits: 3,
+                        }),
+                    },
+                },
+            },
+        ),
         (
             "snap_directory_listing_denied",
             FrameKind::DirectoryListing {

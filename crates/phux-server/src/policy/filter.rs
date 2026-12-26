@@ -189,6 +189,18 @@ pub(crate) fn admits_resource(
     View::of(s.connection_grant(client)).admits(verb, &Point::Terminal(local_point(s, resource)))
 }
 
+/// Whether `client` may act on the Terminal `id` with `verb`, here or on a
+/// satellite, as a command that names it would be judged.
+#[must_use]
+pub(crate) fn admits_terminal(
+    s: &ServerState,
+    client: ClientId,
+    verb: Verb,
+    id: &WireResourceId,
+) -> bool {
+    View::of(s.connection_grant(client)).admits(verb, &Point::Terminal(TerminalPoint::of(s, id)))
+}
+
 /// Whether `client` holds `verb` at Global (server-wide data).
 #[must_use]
 pub(crate) fn admits_global(s: &ServerState, client: ClientId, verb: Verb) -> bool {

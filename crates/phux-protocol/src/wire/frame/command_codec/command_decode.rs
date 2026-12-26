@@ -126,6 +126,10 @@ pub(in crate::wire) fn decode_command(dec: &mut Decoder<'_>) -> Result<Command, 
         }
         crate::wire::frame::COMMAND_TAG_HOLD_CLOSE
         | crate::wire::frame::COMMAND_TAG_REOPEN_CLOSED => super::undo_close::decode(tag, dec),
+        crate::wire::frame::COMMAND_TAG_SEARCH => {
+            let panes = super::decode_resource_ids(dec)?;
+            crate::search::SearchQuery::decode(panes, dec).map(|query| Command::Search { query })
+        }
         crate::wire::frame::COMMAND_TAG_SHARE => super::json_decode::decode_share_command(dec),
         crate::wire::frame::COMMAND_TAG_AGENT_SESSION_ENDPOINT => {
             Ok(Command::AgentSessionEndpoint {

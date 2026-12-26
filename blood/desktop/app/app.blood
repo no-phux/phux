@@ -55,8 +55,6 @@ pub struct App {
     priv awaited: Vec<Awaited> = [],
     /// What was said of them.
     priv missing: Vec<str> = [],
-    /// There is work left for the next turn, which is to come at once.
-    pub busy: bool = false,
     /// Something was told since the last `settle`, which works out what is drawn of it.
     priv behind: bool = false,
     pub quit: bool = false,
