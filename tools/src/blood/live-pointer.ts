@@ -137,6 +137,14 @@ export async function pointerCheck(
       terminal.sent().includes(`\x1b]52;c;${copy}\x07`),
     );
 
+    const clipboard = `${resolve(phux)} clipboard`;
+    const piped = Buffer.from("piped").toString("base64");
+    own.type(`clear; printf piped | ${clipboard} copy && echo gone$((1+1))\r`);
+    await step("so does a program with phux clipboard", () => terminal.sent().includes(piped));
+    await until("the program to hear of it", () => has(0, "gone2"));
+    own.type(`clear; ${clipboard} paste || echo refused$((1+1))\r`);
+    await step("and hears that it may not read it", () => has(0, "refused2"));
+
     own.type("\x01|");
     await until("a split", () => panes().length === 2);
     own.type("clear; seq 1 60\r");

@@ -104,7 +104,7 @@ test "what a session is asked for with is as on the Rust side" {
         let json = bphux.field(sub.view_of()[5..sub.len()], 4) ?? b""
         assert json == b"{\"host\":true,\"every_session\":false,\"sessions\":[{\"host\":\"vkvkvkvkvkvkvkvkvkvkvkvkvi\",\"session\":\"aeaqcaibaeaqcaibaeaqcaibae\"}],\"blocks\":[]}"
         let show = std.bytes.Bytes.new()
-        showing(mut show, Showing { session: ONES, tab: .Some(ONES), block: .Some(ONES), zoomed: true, visible: [ONES, TWOS] })
+        showing(mut show, Showing { session: .Some(ONES), tab: .Some(ONES), block: .Some(ONES), zoomed: true, visible: [ONES, TWOS] })
         assert_like("SHOWING", show, SHOWING, [])
     }
 }

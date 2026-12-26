@@ -294,7 +294,20 @@ pub fn Link.tell(mut l: Link, mut out: std.bytes.Bytes, seen: bool) {
     if !(l.stage is .Watching) || !l.mirror.current { return }
     let .Some(v) = l.mirror.view else { return }
     let now = l.own.showing(v, seen)
+    l.say_shown(mut out, now)
+}
+
+/// The same of a computer that has a tile here: `drawn` are its blocks before the person, by themselves
+/// and in no session, and `focus` the one with the keyboard. So it does not count as attached there.
+pub fn Link.tell_tiles(mut l: Link, mut out: std.bytes.Bytes, drawn: [Key], focus: Option<Key>) {
+    if !(l.stage is .Watching) { return }
+    l.say_shown(mut out, Showing { block: focus, visible: drawn.to_vec() })
+}
+
+priv fn Link.say_shown(mut l: Link, mut out: std.bytes.Bytes, now: Showing) {
     if l.told == .Some(now.clone()) { return }
+    // Now it can be told whose clipboard a program means.
+    if l.told is .None { l.offer_clipboard(mut out) }
     showing(mut out, now)
-    l.told = .Some(now)
+    l.told = .Some(now.clone())
 }

@@ -189,7 +189,7 @@ test "what a client shows is told with everything that is drawn" {
     let w = watch(h)
     let tab: Option<Key> = .Some(h.tab(left))
     let first = w.own.showing(w.view(), true)
-    assert first.session == h.now.session.key && first.tab == tab && first.block == .Some(left)
+    assert first.session == .Some(h.now.session.key) && first.tab == tab && first.block == .Some(left)
     assert first.visible == [left, right] && !first.zoomed
     assert w.zoom(true)
     let zoomed = w.own.showing(w.view(), true)

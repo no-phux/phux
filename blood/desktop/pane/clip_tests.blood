@@ -1,0 +1,23 @@
+namespace desk.pane
+
+test "a program reads the clipboard only after a yes, and a no lets it know" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Read)
+    let f = facts(t)
+    let no = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: false }, mut no)
+    assert no.asks.len() == 1 && no.asks[0] is .Input { act: .Dismiss, .. }
+    let yes = desk.base.Out {}
+    update(mut s, f, .Allow { on: on(), yes: true }, mut yes)
+    assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .ReadClipboard { .. }, .. }
+}
+
+test "a copy that a program asks for goes the way it came, so that the program hears of it" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Write { text: "hi" })
+    let yes = desk.base.Out {}
+    update(mut s, facts(t), .Allow { on: on(), yes: true }, mut yes)
+    assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .CopyText { text }, .. } && text == "hi"
+}

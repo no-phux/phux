@@ -1,0 +1,33 @@
+# A program in a pane copies to the clipboard here and pastes from it, also from another computer. Nobody has
+# to say yes to a copy, and to a paste each time.
+# needs host-pipe
+# only 2.0: who asked hears of a no there too
+focus
+size 1100 700
+wait $
+type clear; echo from-here | phux clipboard copy && echo copied$((1+1))
+key enter
+wait copied2
+wait copied: from-here
+type clear; echo "got-$(phux clipboard paste)"
+key enter
+wait wants to read your clipboard
+wait Allow Once, button
+shot clipboard.png
+click Allow Once
+wait got-from-here
+type clear; phux clipboard paste || echo refused$((1+1))
+key enter
+wait wants to read your clipboard
+click No
+wait refused2
+gone wants to read
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *"-O forward"*) exit 0;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"; phux server --ensure; phux new -s far --json; unset PHUX_SOCKET; phux host add box ssh://box
+wait ended 0
+run reconnect
+wait far, text
+run show session=far
+type clear; echo from-there | phux clipboard copy && echo there$((1+1))
+key enter
+wait there2
+wait copied: from-there

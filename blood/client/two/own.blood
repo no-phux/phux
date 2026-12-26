@@ -159,8 +159,8 @@ pub fn Own.whole_tab(o: Own, v: View, tab: Key) -> Option<Screen> {
 
 /// What to tell the server about it. `seen`: a person can see this client now.
 pub fn Own.showing(o: Own, v: View, seen: bool) -> Showing {
-    let .Some(s) = o.screen(v) else { return Showing { session: v.session.key } }
-    Showing { session: v.session.key, tab: s.tab, block: .Some(s.focus), zoomed: s.zoomed, visible: if seen { s.drawn() } else { [] } }
+    let .Some(s) = o.screen(v) else { return Showing { session: .Some(v.session.key) } }
+    Showing { session: .Some(v.session.key), tab: s.tab, block: .Some(s.focus), zoomed: s.zoomed, visible: if seen { s.drawn() } else { [] } }
 }
 
 /// The block that gets what is typed: this client's topmost popup, else the one it shows.

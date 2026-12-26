@@ -137,6 +137,7 @@ pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malf
         c.show_two()
     }
     if kind == bphux.two.VIEW_OPENED && news is .Shows { block, .. } { for t in mut c.far[i].tiles { if t.block == block { t.came = true } } }
+    if news is .Clipboard { wanted } { c.clipboard_two(wanted, .Some(i)); return }
     c.take_news(news, kind, body)
 }
 
@@ -181,6 +182,28 @@ pub fn Core.fit_far(mut c: Core, at: [(bphux.two.Key, u64, u64)]) {
             l.trim(mut out)
             for s in mine { l.fit(mut out, s.0, s.1, s.2) }
         }
+    }
+}
+
+/// Tells every server what the person sees and types into.
+pub fn Core.tell_two(mut c: Core) {
+    c.tell_far()
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.tell(mut c.out, c.client.focused)
+    c.two = .Some(move l)
+}
+
+/// Tells each computer which of its tiles the person sees and types into.
+priv fn Core.tell_far(mut c: Core) {
+    if c.far.is_empty() { return }
+    let focus: Option<bphux.two.Key> = if c.focused() is .Some(p) { c.block_of(p) } else { .None }
+    let seen: Vec<bphux.two.Key> = []
+    if c.client.focused { if c.client.tab() is .Some(t) { for s in t.root.slots() { if c.block_of(s.pane()) is .Some(k) { seen.push(k) } } } }
+    for i in 0..c.far.len() {
+        if !(c.far[i].stands is .Here) { continue }
+        let drawn = [t.block for t in c.far[i].tiles if seen.contains(t.block)]
+        let used: Option<bphux.two.Key> = if focus is .Some(k) { if c.far[i].tiles.any({ t => t.block == k }) { .Some(k) } else { .None } } else { .None }
+        c.on_far(i) { mut l, mut out => l.tell_tiles(mut out, drawn, used) }
     }
 }
 

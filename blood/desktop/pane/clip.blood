@@ -9,7 +9,7 @@ priv fn allow(f: desk.base.Facts, on: desk.base.PaneRef, yes: bool, mut out: des
     if !yes { return }
     match w {
         .Read => out.input(on.line, .ReadClipboard { pane: on.pane.clone() }),
-        .Write { text } => out.asks.push(.Copy { text: text.clone() }),
+        .Write { text } => out.input(on.line, .CopyText { text: text.clone() }),
         .Open { .. } => {},
     }
 }

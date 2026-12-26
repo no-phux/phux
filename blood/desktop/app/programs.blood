@@ -4,15 +4,19 @@ namespace desk.app
 /// Carries out what came from the programs of each connection.
 pub fn App.hear_programs(mut a: App) {
     for i in 0..a.lines.len() {
+        let here = a.typed_in(a.lines[i].id)
+        let used = a.is_used(a.lines[i].id)
+        a.lines[i].core.reads_here = here is .Some(_)
+        a.lines[i].core.copies_here = used
         if std.mem.take(mut a.lines[i].core.opening) is .Some(o) {
             a.effects.push(.Reach { to: Reach { line: a.lines[i].id.n, computer: a.lines[i].computer.clone(), url: o.url.clone(), port: o.port, endpoint: a.endpoint(a.lines[i].computer), asked: .Some((o.pane.clone(), o.id)) } })
         }
         let said = std.mem.replace(mut a.lines[i].core.tty, std.bytes.Bytes.new())
         if said.len() == 0 { continue }
-        let win = a.typed_in(a.lines[i].id) ?? { continue }
+        if !used { continue }
         for c in clips(std.text.from_utf8(said.view_of().to_vec()) ?? "") {
             match c {
-                .Read => a.effects.push(.Paste { to: Asker { win, area: "program", what: "${a.lines[i].id.n}" } }),
+                .Read => if here is .Some(win) { a.effects.push(.Paste { to: Asker { win, area: "program", what: "${a.lines[i].id.n}" } }) },
                 .Write { text } => a.effects.push(.Copy { text: text.clone() }),
                 .Open { .. } => {},
             }
@@ -33,6 +37,12 @@ pub fn App.reach(mut a: App, on: desk.base.PaneRef, url: str) {
 priv fn App.endpoint(a: App, computer: str) -> str {
     for h in a.hosts { if h.name == computer { return h.endpoint.clone() } }
     ""
+}
+
+/// Whether a window has its keyboard in a pane of that connection, also behind the windows of others: what is
+/// copied there while the person looks elsewhere is still for them.
+priv fn App.is_used(a: App, line: desk.base.LineId) -> bool {
+    a.windows.any { w => match w.facts.focus { .Some(p) => p.line == line, .None => false } }
 }
 
 /// The window in use, when it has the keyboard in a pane of that connection.

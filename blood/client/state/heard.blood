@@ -84,16 +84,25 @@ pub fn Core.program_copy(mut c: Core, pane: PaneId, text: str) {
         .Allow => c.to_clipboard(text),
         .Ask => {
             if c.client.overlay is .Some(_) { return }
-            let question = "Let pane @${pane.id.to_u64()} put ${text.len()} bytes on your clipboard?"
-            c.client.overlay = .Some(.Confirm { text: question, yes: .CopyText { text: text.clone() } })
+            c.ask_copy(pane, text)
         },
         .Deny => {},
     }
 }
 
+priv fn Core.ask_copy(mut c: Core, pane: PaneId, text: str) {
+    let question = "Let pane @${pane.id.to_u64()} put ${text.len()} bytes on your clipboard?"
+    c.client.overlay = .Some(.Confirm { text: question, yes: .CopyText { text: text.clone() } })
+}
+
+priv fn Core.ask_read(mut c: Core, pane: PaneId) {
+    c.client.overlay = .Some(.Confirm { text: "Let pane @${pane.id.to_u64()} read your clipboard?", yes: .ReadClipboard { pane: pane.clone() } })
+}
+
 /// A program waits for the clipboard. `asked` while the person or their terminal has not answered.
 /// `quiet`: it was heard in what the program printed, and a no is told to nobody.
-pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false, pub quiet: bool = false }
+/// `wanted`: a 2.0 server waits for what becomes of it. With a text in there it copies.
+pub struct Reading { pub pane: PaneId, pub since_ns: u64, pub asked: bool = false, pub quiet: bool = false, pub wanted: Option<bphux.two.Wanted> = .None }
 
 /// How long the terminal has to answer: some never do.
 priv const READING_NS: u64 = 5000000000
@@ -102,8 +111,7 @@ pub fn Core.wants_clipboard(mut c: Core, pane: PaneId) {
     if c.reads is .Deny { c.refuse_read(pane, 1); return }
     if c.focused() != .Some(pane.clone()) || c.reading is .Some(_) || (c.reads is .Ask && c.client.overlay is .Some(_)) { c.refuse_read(pane, 0); return }
     c.reading = .Some(Reading { pane: pane.clone(), since_ns: c.now_ns })
-    if c.reads is .Allow { c.read_clipboard(pane); return }
-    c.client.overlay = .Some(.Confirm { text: "Let pane @${pane.id.to_u64()} read your clipboard?", yes: .ReadClipboard { pane: pane.clone() } })
+    if c.reads is .Allow { c.read_clipboard(pane) } else { c.ask_read(pane) }
 }
 
 /// Between two times that a program may have the person asked.
@@ -117,10 +125,17 @@ pub fn Core.program_reads(mut c: Core, i: u64) {
     if c.client.panes[i].scan.asked_ns is .Some(t) { if c.now_ns < t + PESTER_NS { return } }
     c.client.panes[i].scan.asked_ns = .Some(c.now_ns)
     c.wants_clipboard(id)
-    if c.reading is .Some(r) { c.reading = .Some(Reading { pane: r.pane.clone(), since_ns: r.since_ns, asked: r.asked, quiet: true }) }
+    if c.reading is .Some(r) { c.reading = .Some(Reading { quiet: true, ..r.clone() }) }
 }
 
-priv fn Core.refuse(mut c: Core, r: Reading, why: u8) { if !r.quiet { c.refuse_read(r.pane, why) } }
+priv fn Core.refuse(mut c: Core, r: Reading, why: u8) {
+    if r.wanted is .Some(w) {
+        if why == 2 { if c.pane_of(w.block) is .Some(i) { c.client.panes[i].scan.asked_ns = .Some(c.now_ns) } }
+        c.clipped(w, if why == 1 { .Disabled } else if why == 2 { .Declined } else { .Unavailable })
+        return
+    }
+    if !r.quiet { c.refuse_read(r.pane, why) }
+}
 
 priv fn Core.refuse_read(mut c: Core, pane: PaneId, why: u8) {
     let n = c.ask(.Plain { what: "Could not refuse the clipboard" })
@@ -129,8 +144,9 @@ priv fn Core.refuse_read(mut c: Core, pane: PaneId, why: u8) {
 
 /// Asks the terminal for its clipboard.
 pub fn Core.read_clipboard(mut c: Core, pane: PaneId) {
-    let quiet = if c.reading is .Some(r) { r.quiet } else { false }
-    c.reading = .Some(Reading { pane: pane.clone(), since_ns: c.now_ns, asked: true, quiet })
+    let now = Reading { pane: pane.clone(), since_ns: c.now_ns, asked: true }
+    if c.reading is .Some(r) { now.quiet = r.quiet; now.wanted = r.wanted.clone() }
+    c.reading = .Some(move now)
     c.tty.push_str("\x1b]52;c;?\x1b\\")
 }
 
@@ -141,7 +157,10 @@ pub fn Core.declined(mut c: Core) { if c.reading is .Some(r) { if !r.asked { c.d
 pub fn Core.clipboard(mut c: Core, base64: [u8]) {
     let .Some(r) = std.mem.take(mut c.reading) else { return }
     let text: Option<str> = try { .Some(std.text.from_utf8(std.enc.base64_decode_vec(base64, .Standard)?)?) } catch { std.Malformed { .. } => .None }
-    if text is .Some(t) { if r.asked && c.focused() == .Some(r.pane.clone()) { c.give_clipboard(r.pane, t); return } }
+    if text is .Some(t) { if r.asked && c.focused() == .Some(r.pane.clone()) {
+        if r.wanted is .Some(w) { c.clipped(w, .Text { text: t }) } else { c.give_clipboard(r.pane, t) }
+        return
+    } }
     c.refuse(r, 0)
 }
 
@@ -150,6 +169,44 @@ priv fn Core.give_clipboard(mut c: Core, pane: PaneId, text: str) {
     let .Some(k) = c.block_of(pane) else { return }
     let seed = c.seed.clone()
     c.on_link(k) { mut l, mut out => l.give_clipboard(mut out, seed, k, text) }
+}
+
+/// A program in a block runs `phux clipboard`. It is let as far as one that prints the sequence for it, and always
+/// hears what became of it.
+/// `from` is the linked computer that passes it on, whose server speaks for its own tiles only.
+pub fn Core.clipboard_two(mut c: Core, w: bphux.two.Wanted, from: Option<u64>) {
+    if c.far_of(w.block) != from { return }
+    let may = if w.copy is .Some(_) { c.copies } else { c.reads }
+    if may is .Deny { c.clipped(w, .Disabled); return }
+    let there = if w.copy is .Some(_) { c.copies_here } else { c.reads_here }
+    let pane: PaneId = if c.pane_of(w.block) is .Some(i) { c.client.panes[i].id.clone() } else { c.clipped(w, .Unavailable); return }
+    let busy = c.reading is .Some(_) || (may is .Ask && c.client.overlay is .Some(_))
+    if !there || busy || c.focused() != .Some(pane.clone()) { c.clipped(w, .Unavailable); return }
+    if may is .Ask && c.pestered(w.block) { c.clipped(w, .Declined); return }
+    if may is .Allow { if w.copy is .Some(text) { c.to_clipboard(text); c.clipped(w, .Copied); return } }
+    c.reading = .Some(Reading { pane: pane.clone(), since_ns: c.now_ns, wanted: .Some(w.clone()) })
+    if w.copy is .Some(text) { c.ask_copy(pane, text) } else if may is .Allow { c.read_clipboard(pane) } else { c.ask_read(pane) }
+}
+
+/// Whether the person has just said no to a program there.
+priv fn Core.pestered(c: Core, block: bphux.two.Key) -> bool {
+    let i = c.pane_of(block) ?? { return false }
+    if c.client.panes[i].scan.asked_ns is .Some(t) { c.now_ns < t + PESTER_NS } else { false }
+}
+
+priv fn Core.clipped(mut c: Core, w: bphux.two.Wanted, what: bphux.two.Clipped) {
+    let seed = c.seed.clone()
+    c.on_link(w.block) { mut l, mut out => l.reply_clipboard(mut out, seed, w.id, what) }
+}
+
+/// The person agreed to a copy, and it is done.
+pub fn Core.agreed_copy(mut c: Core, text: str) {
+    let .Some(r) = c.reading else { return }
+    let .Some(w) = r.wanted.clone() else { return }
+    if w.copy != .Some(text.clone()) { return }
+    c.reading = .None
+    c.declines = false
+    c.clipped(w, .Copied)
 }
 
 pub fn Core.settle_reading(mut c: Core) {

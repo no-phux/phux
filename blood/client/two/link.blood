@@ -57,6 +57,9 @@ pub struct Link {
     priv dragged: Option<Dragged> = .None,
     /// Answers to questions that nothing was heard of yet, by their request.
     priv replies: Vec<Answering> = [],
+    /// The number of the question for what a program wants of the clipboard, and those of the replies.
+    priv clips: u32 = 0,
+    priv clipped: Vec<u32> = [],
     /// Questions whose answer went out, and nobody can say whether it arrived.
     priv unsure: Vec<Asked> = [],
 }
@@ -89,6 +92,8 @@ pub enum News {
     Shows { block: Key, format: str, lost: bool },
     /// Nothing more comes of a block, or it never came.
     Over { block: Key, why: str, how: ViewEnd = .Cut },
+    /// A program asks for the clipboard of the person here.
+    Clipboard { wanted: Wanted },
     /// The server read the config again, and so are its clients to.
     ReadConfig,
     /// An answer counts.
@@ -112,6 +117,8 @@ pub fn Link.renew(mut l: Link) {
     l.close_looks()
     l.typed = 0
     l.told = .None
+    l.clips = 0
+    l.clipped.clear()
     l.opening = .None
     l.dragged = .None
     l.own.shut.clear()
@@ -161,6 +168,7 @@ pub fn Link.give_clipboard(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], bl
 /// Applies one frame. `seed` is random and this process's own.
 pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, body: [u8]) -> News fails { std.Malformed } {
     if kind == bphux.HELLO_OK { l.greeted(mut out, seed, body)?; return .Nothing }
+    if l.heard_clipboard(mut out, kind, body)? is .Some(news) { return news }
     if kind == bphux.ERROR { if l.take_reply(bphux.uint(body, 1).to_u32()) is .Some(_) { return .Say { text: not_answered(body) } } }
     if kind == ANSWERED { return l.answered(body) }
     if kind == bphux.ERROR { return l.refused(mut out, seed, body) }

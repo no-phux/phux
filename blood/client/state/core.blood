@@ -30,6 +30,9 @@ pub struct Core {
     /// What a program that copies may do.
     pub copies: Copies = .Allow,
     pub reads: Copies = .Deny,
+    /// Whether the clipboard of the person can be set and read from here now.
+    pub copies_here: bool = true,
+    pub reads_here: bool = true,
     priv reading: Option<Reading> = .None,
     priv declines: bool = false,
     /// The link request on screen, and when one was last turned down.

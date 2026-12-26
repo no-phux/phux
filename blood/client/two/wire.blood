@@ -196,11 +196,11 @@ pub fn is_typing(body: [u8]) -> bool { let act = bphux.uint(body, 5); act == TYP
 
 /// What the person has before them. Nothing is `visible` while the window is out of sight.
 @derive(Eq, Show)
-pub struct Showing { pub session: Key, pub tab: Option<Key> = .None, pub block: Option<Key> = .None, pub zoomed: bool = false, pub visible: Vec<Key> = [] }
+pub struct Showing { pub session: Option<Key> = .None, pub tab: Option<Key> = .None, pub block: Option<Key> = .None, pub zoomed: bool = false, pub visible: Vec<Key> = [] }
 
 pub fn showing(mut out: std.bytes.Bytes, s: Showing) {
     let body = std.bytes.Bytes.new()
-    put_key(mut body, 4, s.session)
+    if s.session is .Some(of) { put_key(mut body, 4, of) }
     if s.tab is .Some(t) { put_key(mut body, 5, t) }
     if s.block is .Some(b) { put_key(mut body, 6, b) }
     bphux.put_field(mut body, 7, [if s.zoomed { 1 } else { 0 }])

@@ -89,6 +89,7 @@ pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
         .Picture { block } => if !c.newest(block, kind, body) { c.picture(block, kind, body) },
         .Shows { block, format, lost } => c.shows(block, format, lost),
         .Note { block, note } => { c.show_two(); c.note_two(block, note) },
+        .Clipboard { wanted } => c.clipboard_two(wanted, .None),
         .Over { block, why, how } => c.view_over(block, one_line(why), how),
     }
     c.talk_changed(kind, body)
@@ -307,9 +308,7 @@ pub fn Core.settle_two(mut c: Core) {
         if focus is .Some(p) { c.color_two(p); c.put_two(p, .Focus { gained: true }) }
         c.told = move focus
     }
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.tell(mut c.out, c.client.focused)
-    c.two = .Some(move l)
+    c.tell_two()
 }
 
 /// Gives a pane the keyboard, wherever it is.

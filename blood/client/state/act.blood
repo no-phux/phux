@@ -22,7 +22,7 @@ pub fn Core.act(mut c: Core, a: Action) {
             let n = c.ask(.Plain { what: "Could not signal the program" })
             bphux.signal_pane(mut c.out, n, p, signal)
         },
-        .CopyText { text } => { c.to_clipboard(text); c.say(.Info, copied_words(text)) },
+        .CopyText { text } => { c.to_clipboard(text); c.agreed_copy(text); c.say(.Info, copied_words(text)) },
         .ReloadConfig => { c.reload = true },
         .Welcome => { c.welcome = true },
         .ReportBug { note } => { c.reporting = .Some(note.clone()) },

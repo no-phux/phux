@@ -184,7 +184,8 @@ test "what is seen is told once" {
     let _ = sent(mut out)
     l.tell(mut out, true)
     l.tell(mut out, true)
-    assert kinds(sent(mut out)) == [SHOWING]
+    // With the first it offers its clipboard too.
+    assert kinds(sent(mut out)) == [BLOCK_READ, SHOWING]
     l.tell(mut out, false)
     assert kinds(sent(mut out)) == [SHOWING]
 }
