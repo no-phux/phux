@@ -130,8 +130,12 @@ fn elsewhere(text: &str) -> Result<Option<(String, String)>, ExitCode> {
     if matches!(parse(&target), Ok(Selector::Session(_))) {
         return Ok(Some((computer, target)));
     }
-    let far = commands::attach::far::Far::open(&computer, commands::attach::far::Ends::OnEvery)
-        .map_err(refused)?;
+    let far = commands::attach::far::Far::open(
+        &computer,
+        commands::attach::far::Takes::Targets,
+        commands::attach::far::Ends::OnEvery,
+    )
+    .map_err(refused)?;
     let session = commands::cli_runtime()?
         .block_on(commands::attach::session_of_target(far.socket(), &target))
         .map_err(refused)?;

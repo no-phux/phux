@@ -1,0 +1,57 @@
+//! What a verb says when the other computer does not answer, or refuses.
+
+use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Duration;
+
+use phux_client::attach::AttachError;
+
+use super::computer_of;
+use crate::commands::json_err::{Refusal, codes};
+
+/// The computer that was lost before anything came from it, and why. The verb
+/// sees only its own connection close, and that a moment earlier.
+pub(super) static LOST: (Mutex<Option<(String, String)>>, Condvar) =
+    (Mutex::new(None), Condvar::new());
+
+/// How long [`failed`] waits for [`LOST`].
+const WHY_TAKES: Duration = Duration::from_millis(500);
+
+/// The refusal for a `computer` that did not answer, or no longer does.
+pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
+    let exit = crate::exit_codes::transport_exit(why);
+    // It is reached: it answered.
+    if let AttachError::Refused(said) | AttachError::WrongResourceKind(said) = why {
+        return Refusal::new(
+            codes::TRANSPORT,
+            format!("the computer '{computer}' refused the request: {said}"),
+            format!("`phux resource show {computer}/@N` says what a target there is"),
+            exit,
+        );
+    }
+    let other =
+        |lost: &mut Option<(String, String)>| !matches!(lost, Some((name, _)) if name == computer);
+    let mut lost = LOST.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if computer_of(|_| true).is_some() {
+        lost = LOST
+            .1
+            .wait_timeout_while(lost, WHY_TAKES, other)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+    let known = lost.take_if(|lost| lost.0 == computer);
+    drop(lost);
+    refused(
+        computer,
+        &known.map_or_else(|| why.to_string(), |(_, why)| why),
+        exit,
+    )
+}
+
+pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
+    Refusal::new(
+        codes::TRANSPORT,
+        format!("the computer '{computer}' is not reached: {why}"),
+        format!("`phux attach {computer}` sets the connection up again; `phux host ls` lists it"),
+        exit,
+    )
+}

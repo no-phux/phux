@@ -6,7 +6,10 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use serde_json::json;
+
 use crate::common::{Out, ServerGuard, eventually, phux_cmd, signal, write_executable};
+use crate::mcp::Mcp;
 use crate::runner::phux_bin;
 
 const SOON: Duration = Duration::from_secs(20);
@@ -52,12 +55,16 @@ impl Two {
         let mut cmd = phux_cmd(phux_bin());
         cmd.args(args)
             .env("PHUX_SOCKET", &self.near.socket)
-            .env("PHUX_TIMEOUT", "2")
+            .stdin(Stdio::null());
+        self.knows(&mut cmd);
+        cmd
+    }
+
+    fn knows(&self, cmd: &mut Command) {
+        cmd.env("PHUX_TIMEOUT", "2")
             .env("PHUX_SSH", self.dir.path().join("ssh"))
             .env("XDG_CONFIG_HOME", self.dir.path())
-            .env("TMPDIR", self.dir.path().join("tmp"))
-            .stdin(Stdio::null());
-        cmd
+            .env("TMPDIR", self.dir.path().join("tmp"));
     }
 
     fn run(&self, args: &[&str]) -> Out {
@@ -236,4 +243,72 @@ fn an_error_shows_what_is_unseen_in_a_name_and_does_not_send_it_to_the_screen() 
         let unseen = |ch: char| (ch.is_control() && ch != '\n') || ch == '\u{202e}';
         assert!(!out.stderr.contains(unseen), "{:?}", out.stderr);
     }
+}
+
+#[test]
+#[ignore = "spawns real private servers; runs in the e2e lane"]
+fn a_pane_is_moved_only_on_its_own_computer() {
+    let two = Two::new("main", "work");
+    let made = two.run(&["spawn", "--json", "--target", "box/@1"]).json();
+    let pane = format!("box/@{}", made["terminal_id"]);
+    for other in ["@1", "main", "box/work"] {
+        let out = two.run(&["mv", &pane, other]);
+        assert_eq!(out.code, 2, "{other}: {}", out.stdout);
+        assert!(out.stderr.contains("box/@N"), "{other}: {}", out.stderr);
+    }
+    assert_eq!(two.run(&["swap-pane", &pane, "box/@1"]).code, 0);
+}
+
+#[test]
+#[ignore = "spawns real private servers; runs in the e2e lane"]
+fn a_document_there_is_named_as_a_pane_is_and_refused_by_its_kind() {
+    let two = Two::new("main", "work");
+    let made = two.run(&["agent", "doc", "open", "box/@1", "--type", "text/plain"]);
+    let doc = made.stdout.trim().to_owned();
+    assert!(doc.starts_with("box/@"), "{doc}{}", made.stderr);
+    assert_eq!(two.run(&["rename", &doc, "notes"]).code, 0);
+    assert_eq!(two.run(&["insert-pane", "box/@1", &doc]).code, 0);
+
+    let keys = two.run(&["send-keys", &doc, "a"]);
+    let says = format!("does not apply to {doc}, a document");
+    assert!(keys.stderr.contains(&says), "{}", keys.stderr);
+    let git = two.run(&["git", "status", &doc]);
+    assert!(git.stderr.contains("refused the request"), "{}", git.stderr);
+    assert!(git.stderr.contains("document"), "{}", git.stderr);
+    let agent = two.run(&["agent", "show", &doc]);
+    assert!(agent.stderr.contains("is a document"), "{}", agent.stderr);
+
+    assert_eq!(two.run(&["kill", "--yes", &doc]).code, 0);
+    assert_ne!(two.run(&["snapshot", &doc]).code, 0);
+}
+
+#[test]
+#[ignore = "spawns real private servers; runs in the e2e lane"]
+fn a_tool_call_follows_the_same_rule() {
+    let two = Two::new("box/work", "work");
+    let mut mcp = Mcp::start(&two.near.socket, "added", |cmd| {
+        two.knows(cmd);
+        cmd.env_remove("PHUX_PROFILE");
+    });
+    let seen = mcp.call("phux_snapshot", &json!({ "target": "box/@1" }));
+    assert_eq!(seen["computer"], "box", "{seen}");
+    let made = mcp.call("phux_spawn", &json!({ "target": "box/@1" }));
+    assert_eq!(
+        made["resource_id"],
+        format!("box/@{}", made["terminal_id"]),
+        "{made}"
+    );
+
+    // Here first, and a change to a name never leaves here.
+    let here = mcp.call("phux_snapshot", &json!({ "target": "box/work" }));
+    assert!(here.get("computer").is_none(), "{here}");
+    let kill = json!({
+        "name": "phux_kill",
+        "arguments": { "target": "box/work", "confirm": true },
+    });
+    assert_eq!(mcp.request("tools/call", &kill)["isError"], false);
+    let again = mcp.request("tools/call", &kill);
+    assert_eq!(again["isError"], true, "{again}");
+    assert!(again.to_string().contains("HOST/@N"), "{again}");
+    assert!(Two::sessions(&two.far).contains(&"work".to_owned()));
 }

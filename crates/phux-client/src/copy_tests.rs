@@ -1,4 +1,5 @@
 use super::*;
+use phux_protocol::wire::frame::UPLOAD_CHUNK_RETRY_TEXT;
 
 fn empty_transfer() -> Transfer {
     Transfer::new(CopyRequest {

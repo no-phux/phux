@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::commands::attach::far::address;
+use crate::commands::attach::far::{address, asked};
 use phux_client::attach::AttachError;
 use phux_client::deadline::Deadline;
 use phux_client::read::{
@@ -15,6 +15,7 @@ use phux_client::read::{
 };
 use phux_client::tree::{Document, Kind, TreeError};
 use phux_client::wait::Condition;
+use phux_protocol::ids::ResourceId;
 
 use crate::commands::agent::tree::{print_document, report};
 use crate::commands::json_err::{self, codes};
@@ -27,12 +28,25 @@ pub(crate) fn wrong_kind(json: bool, err: &WrongKind) -> ExitCode {
 
 /// The refusal behind [`wrong_kind`].
 pub(crate) fn wrong_kind_refusal(err: &WrongKind) -> json_err::Refusal {
+    let err = &WrongKind {
+        resource: there(&err.resource),
+        parent: err.parent.as_ref().map(there),
+        ..*err
+    };
     json_err::Refusal::new(
         codes::WRONG_RESOURCE_KIND,
         err.to_string(),
         err.remedy(),
         EXIT_USAGE,
     )
+}
+
+/// `id` as this computer names it, when it is on one that was asked.
+fn there(id: &ResourceId) -> ResourceId {
+    match (id, asked()) {
+        (ResourceId::Local { id }, Some(computer)) => ResourceId::satellite(computer, *id),
+        _ => id.clone(),
+    }
 }
 
 /// A Terminal option given for another kind: a usage error, exit 2.

@@ -5,21 +5,26 @@
 //! the destination acknowledged, reusing the upload id, so the destination
 //! publishes nothing until the source SHA-256 matches the digest it verifies.
 
-use std::io::Write as _;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use bytes::Bytes;
 use phux_protocol::ids::{FileUploadId, ResourceId};
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, ErrorCode, FileChunk, MAX_FILE_UPLOAD_CHUNK,
-    MAX_FILE_UPLOAD_SIZE, UPLOAD_CHUNK_RETRY_TEXT,
+    MAX_FILE_UPLOAD_SIZE,
 };
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, timeout_at};
 
 use crate::attach::connection::Connection;
 use crate::attach::{AttachError, Dial};
+
+mod hook;
+mod refusal;
+
+use hook::TestHook;
+pub(crate) use refusal::retries_copy_refusal;
+use refusal::{refused, surface};
 
 /// Bytes asked for per round trip: the wire's chunk ceiling.
 #[allow(
@@ -64,9 +69,12 @@ pub struct CopyReceipt {
 /// Why a copy did not publish a file.
 #[derive(Debug, thiserror::Error)]
 pub enum CopyError {
-    /// The connection failed before any byte was acknowledged.
+    /// The connection to the source failed before any byte was acknowledged.
     #[error(transparent)]
     Transport(AttachError),
+    /// The same, for a destination that is another server.
+    #[error("the destination: {0}")]
+    Destination(AttachError),
     /// The server refused, or the digests disagreed. Nothing was published.
     #[error("{message}")]
     Refused {
@@ -95,15 +103,17 @@ pub fn sha256_hex(digest: &[u8; 32]) -> String {
         .collect()
 }
 
-/// Copy `request` through `dial`, reconnecting until `deadline`.
+/// Copy `request` from the server at `dial`, reconnecting until `deadline`.
+/// `to` is the server that takes it, when that is another one.
 ///
 /// # Errors
 ///
-/// [`CopyError::Transport`] when the first dial fails, [`CopyError::Deadline`]
+/// [`CopyError::Transport`] or [`CopyError::Destination`] when the first dial fails, [`CopyError::Deadline`]
 /// when `deadline` passes, and [`CopyError::Refused`] when the server refuses
 /// or the digests differ. A refusal publishes nothing.
 pub async fn copy_on(
     dial: Dial,
+    to: Option<Dial>,
     request: CopyRequest,
     deadline: Instant,
 ) -> Result<CopyReceipt, CopyError> {
@@ -114,9 +124,9 @@ pub async fn copy_on(
             return Err(transfer.finish_deadline());
         }
         if conn.is_none() {
-            match connect(&dial, &transfer).await {
+            match Ends::connect(&dial, to.as_ref(), &transfer).await {
                 Ok(next) => conn = Some(next),
-                Err(err) if transfer.acked == 0 => return Err(CopyError::Transport(err)),
+                Err(err) if transfer.acked == 0 => return Err(err),
                 Err(_) => {
                     pause_until(deadline, transfer.bump_pause()).await;
                     continue;
@@ -144,10 +154,36 @@ async fn pause_until(deadline: Instant, pause: Duration) {
     tokio::time::sleep_until(wake.min(deadline)).await;
 }
 
-async fn connect(dial: &Dial, transfer: &Transfer) -> Result<Connection, AttachError> {
-    let conn = Connection::connect_dial(dial).await?;
-    transfer.hook.note_resume(transfer.acked);
-    Ok(conn)
+/// The source, and the destination when it is another server.
+struct Ends {
+    from: Connection,
+    to: Option<Connection>,
+}
+
+impl Ends {
+    async fn connect(
+        dial: &Dial,
+        to: Option<&Dial>,
+        transfer: &Transfer,
+    ) -> Result<Self, CopyError> {
+        let from = Connection::connect_dial(dial)
+            .await
+            .map_err(CopyError::Transport)?;
+        let to = match to {
+            Some(to) => Some(
+                Connection::connect_dial(to)
+                    .await
+                    .map_err(CopyError::Destination)?,
+            ),
+            None => None,
+        };
+        transfer.hook.note_resume(transfer.acked);
+        Ok(Self { from, to })
+    }
+
+    fn to(&mut self) -> &mut Connection {
+        self.to.as_mut().unwrap_or(&mut self.from)
+    }
 }
 
 #[derive(Debug)]
@@ -159,13 +195,13 @@ enum Exchange {
     Finished(Result<CopyReceipt, CopyError>),
 }
 
-async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Instant) -> Exchange {
+async fn exchange(ends: &mut Ends, transfer: &mut Transfer, deadline: Instant) -> Exchange {
     if transfer
         .pending
         .as_ref()
         .is_some_and(|pending| pending.offset == transfer.acked)
     {
-        return put_held(conn, transfer, deadline).await;
+        return put_held(ends.to(), transfer, deadline).await;
     }
     transfer.pending = None;
     let command = Command::GetFile {
@@ -174,7 +210,7 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
         offset: transfer.acked,
         max_bytes: CHUNK,
     };
-    let reply = match round_trip(conn, transfer, deadline, command).await {
+    let reply = match round_trip(&mut ends.from, transfer, deadline, command).await {
         Ok(reply) => reply,
         Err(end) => return end,
     };
@@ -207,7 +243,7 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
         source_sha,
         hasher: hasher.clone(),
     });
-    put_chunk(conn, transfer, deadline, data, source_sha, hasher).await
+    put_chunk(ends.to(), transfer, deadline, data, source_sha, hasher).await
 }
 
 async fn put_held(conn: &mut Connection, transfer: &mut Transfer, deadline: Instant) -> Exchange {
@@ -272,32 +308,6 @@ async fn round_trip(
         Ok(Ok(reply)) => Ok(reply.into_result_ignoring_interleaved()),
         Ok(Err(_)) => Err(Exchange::Reconnect),
         Err(_) => Err(Exchange::Finished(Err(CopyError::Deadline))),
-    }
-}
-
-fn refused(code: Option<ErrorCode>, message: &str) -> CopyError {
-    CopyError::Refused {
-        code,
-        message: message.to_owned(),
-    }
-}
-
-/// Whether `phux cp` should send the same chunk again.
-///
-/// Only the worker-budget text is retryable. Satellite-link saturation,
-/// a full operation record, and bulk-command capacity are permanent for
-/// this transfer.
-pub(crate) fn retries_copy_refusal(code: ErrorCode, message: &str) -> bool {
-    code == ErrorCode::ResourceExhausted && message.contains(UPLOAD_CHUNK_RETRY_TEXT)
-}
-
-/// `UNSUPPORTED_SATELLITE_ROUTE` is the wire name. Other codes keep the
-/// server's message, which already says what was refused.
-fn surface(code: ErrorCode, message: &str) -> String {
-    if code == ErrorCode::UnsupportedSatelliteRoute {
-        format!("UNSUPPORTED_SATELLITE_ROUTE: {message}")
-    } else {
-        message.to_owned()
     }
 }
 
@@ -508,98 +518,6 @@ fn fresh_upload_id() -> FileUploadId {
     loop {
         if let Some(id) = FileUploadId::new(*uuid::Uuid::new_v4().as_bytes()) {
             return id;
-        }
-    }
-}
-
-/// Debug-build knobs. Unset, or in a release build, they do nothing: a copy
-/// never drops itself and never writes a trace.
-struct TestHook {
-    fail_after_acks: Option<u64>,
-    lose_ack: bool,
-    lost: bool,
-    acks: u64,
-    dropped: bool,
-    trace: Option<PathBuf>,
-}
-
-impl TestHook {
-    fn from_env() -> Self {
-        if !cfg!(debug_assertions) {
-            return Self {
-                fail_after_acks: None,
-                lose_ack: false,
-                lost: false,
-                acks: 0,
-                dropped: false,
-                trace: None,
-            };
-        }
-        Self {
-            fail_after_acks: std::env::var("PHUX_TEST_CP_FAIL_AFTER_ACKS")
-                .ok()
-                .and_then(|value| value.parse().ok()),
-            lose_ack: std::env::var_os("PHUX_TEST_CP_LOSE_ACK").is_some(),
-            lost: false,
-            acks: 0,
-            dropped: false,
-            trace: std::env::var_os("PHUX_TEST_CP_TRACE").map(PathBuf::from),
-        }
-    }
-
-    /// `true` once, after a `PUT_FILE` acknowledgement the caller has not
-    /// recorded yet, so the resend looks like that acknowledgement was lost.
-    const fn take_lost_ack(&mut self) -> bool {
-        if !self.lose_ack || self.lost {
-            return false;
-        }
-        self.lost = true;
-        self.dropped = true;
-        true
-    }
-
-    fn on_ack(&mut self, offset: u64) {
-        self.acks = self.acks.saturating_add(1);
-        self.line(&format!("ack {offset}"));
-    }
-
-    /// `true` once, after the configured acknowledgement, so the caller
-    /// drops the connection and resumes from that offset.
-    fn take_drop(&mut self) -> bool {
-        if self.dropped {
-            return false;
-        }
-        if self.fail_after_acks == Some(self.acks) {
-            self.dropped = true;
-            return true;
-        }
-        false
-    }
-
-    fn note_backoff(&self) {
-        self.line("backoff");
-    }
-
-    fn note_reuse(&self) {
-        self.line("reuse");
-    }
-
-    fn note_resume(&self, offset: u64) {
-        if self.dropped {
-            self.line(&format!("resume {offset}"));
-        }
-    }
-
-    fn line(&self, text: &str) {
-        let Some(path) = &self.trace else {
-            return;
-        };
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-        {
-            let _ = writeln!(file, "{text}");
         }
     }
 }

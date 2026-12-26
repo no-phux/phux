@@ -286,14 +286,14 @@ fn run_open(
     let verb = "agent tree open";
     run_on_target(target, verb, json, socket, async |conn, parent| {
         let opened = tree::open_kind(conn, kind, parent, app, control).await?;
-        let resource = phux_client::selector::format_terminal_id(&opened.resource);
+        let resource = crate::commands::attach::far::address(&opened.resource);
         if json {
             outln!(
                 "{}",
                 serde_json::json!({
                     "schema_version": SCHEMA_VERSION,
                     "resource": resource,
-                    "parent": phux_client::selector::format_terminal_id(&opened.parent),
+                    "parent": crate::commands::attach::far::address(&opened.parent),
                     "app": app,
                     "control": control.map(ControlClass::name),
                 })

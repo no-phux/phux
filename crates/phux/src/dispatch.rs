@@ -151,6 +151,11 @@ fn run(
         Some(Command::HostPipe(args)) => {
             commands::attach::host_pipe::run(&args.host, args.socket.as_deref())
         }
+        Some(Command::TargetPipe(args)) => {
+            use commands::attach::far::{Asks, pipe};
+            let asks = if args.reads { Asks::Read } else { Asks::Change };
+            pipe(args.targets, asks)
+        }
         Some(Command::StdioBridge(_)) => commands::stdio_bridge::run_stdio_bridge(socket),
         Some(Command::Bootstrap(args)) => commands::bootstrap::run(args, socket),
         Some(Command::Relay(args)) => commands::relay::run(args, socket),
