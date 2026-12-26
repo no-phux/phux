@@ -311,6 +311,41 @@ fn a_program_without_its_proof_registers_again_and_leaves_its_blocks() {
     assert!(runs.iter().any(|run| run["external"] == "r-81"));
 }
 
+/// Its record still says that it runs, which nobody can tell now.
+#[test]
+fn a_block_whose_program_is_away_says_so_until_it_is_back() {
+    let mut server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let mut door = Door::open(&server.socket());
+    door.send_line(&register("acme.rooms", None));
+    let ready = door.until_type("creator_ready");
+    door.send_line(&announce(&ready, "r-81", "Release plan", "work"));
+    door.until_type("block_announced");
+    door.send_line(&list_done(&ready));
+    client.until("the room", |client| is_away(client) == Some(false));
+
+    drop(door);
+    client.until("nobody there", |client| is_away(client) == Some(true));
+    server.restart();
+    let mut client = Client::new(&server.socket());
+    client.watch(work);
+    client.until("still nobody", |client| is_away(client) == Some(true));
+
+    let mut back = Door::open(&server.socket());
+    back.send_line(&register("acme.rooms", ready["proof"].as_str()));
+    let ready = back.until_type("creator_ready");
+    back.send_line(&announce(&ready, "r-81", "Release plan", "work"));
+    back.until_type("block_announced");
+    back.send_line(&list_done(&ready));
+    client.until("it is back", |client| is_away(client) == Some(false));
+}
+
+fn is_away(client: &Client) -> Option<bool> {
+    let key = named(client, "Release plan")?.key;
+    Some(client.mirror.view()?.live_of(key)?.down.is_some())
+}
+
 #[test]
 fn a_thirty_third_program_is_refused() {
     let server = Server::new();

@@ -281,7 +281,10 @@ pub enum News {
         /// Its body.
         body: Opaque,
     },
-    /// A creator is gone, and why.
+    /// A creator is there and can start things, which it could not before or
+    /// could through another connection.
+    Up(CreatorName),
+    /// A connection of a creator is gone, and why.
     Down {
         /// The creator.
         creator: CreatorName,

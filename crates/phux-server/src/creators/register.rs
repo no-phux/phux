@@ -15,7 +15,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::conn::CREDIT;
 use super::registry::{ConnId, Failed, Registration, Registry, base_of, is_open, store};
-use super::{Around, Keep, ProofHash};
+use super::{Around, Keep, News, ProofHash};
 
 pub(super) fn hash(proof: &Secret) -> ProofHash {
     Sha256::digest(proof.as_bytes()).into()
@@ -119,10 +119,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
         self.up.entry(name.clone()).or_default().insert(generation);
         if linked {
-            self.ready
-                .entry(name.clone())
-                .or_default()
-                .insert(generation);
+            self.is_up(name.clone(), generation);
         }
         self.say(
             id,
@@ -143,6 +140,15 @@ impl<K: Keep, A: Around> Registry<K, A> {
             .collect();
         self.refresh_facts(&ours, now);
         Ok(())
+    }
+
+    /// This connection of `name` says what its blocks do from now on.
+    fn is_up(&mut self, name: CreatorName, generation: CreatorGeneration) {
+        self.ready
+            .entry(name.clone())
+            .or_default()
+            .insert(generation);
+        self.around.news(News::Up(name));
     }
 
     /// Refuse a connection and end it.
@@ -265,7 +271,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         at.listed = true;
         let generation = at.generation;
         let expected = at.expected.clone();
-        self.ready.entry(name).or_default().insert(generation);
+        self.is_up(name, generation);
         let left = expected
             .into_iter()
             .filter_map(|(block, run)| self.not_taken_back(generation, block, run));

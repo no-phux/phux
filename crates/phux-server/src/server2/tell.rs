@@ -1,5 +1,7 @@
 //! What happened, told to every client in the order it did.
 
+use std::collections::BTreeSet;
+
 use phux_core::Stamp;
 use phux_core::block::{BlockKey, CreatorName, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
@@ -24,6 +26,9 @@ impl Server {
                 Heard::News(News::Live(block)) => self.stirred(block, now),
                 Heard::News(News::Effect(effect)) => self.stop_unheld(&effect),
                 Heard::News(News::Down { creator, why, .. }) => self.down(&creator, &why),
+                Heard::News(News::Up(creator)) => {
+                    self.set_down(&creator, None);
+                }
                 Heard::News(News::Forget(block)) => {
                     self.registry.around_mut().forget(block, None);
                 }
@@ -124,23 +129,46 @@ impl Server {
     }
 
     fn down(&mut self, creator: &CreatorName, why: &str) {
-        tracing::warn!(%creator, why, "a creator is gone");
+        tracing::warn!(%creator, why, "a connection of a creator is gone");
+        // Another connection of it may be there already.
+        if self.registry.is_ready(creator) {
+            return;
+        }
+        for block in self.set_down(creator, Some(why)) {
+            self.end_views(block, None, EndWhy::CreatorAway);
+        }
+    }
+
+    /// Say of every block that its creator is not there, when it is not. It is
+    /// said once, when the server starts.
+    pub(super) fn say_who_is_away(&mut self) {
+        let creators = self.known.blocks().map(|block| &block.made_by.creator);
+        let creators: BTreeSet<_> = creators.cloned().collect();
+        for creator in creators {
+            if !self.registry.is_ready(&creator) {
+                self.set_down(&creator, Some("it has not connected yet"));
+            }
+        }
+    }
+
+    /// Why the blocks of `creator` can't be used now, or that they can.
+    fn set_down(&mut self, creator: &CreatorName, why: Option<&str>) -> Vec<BlockKey> {
         let blocks = self.known.blocks();
         let theirs = blocks.filter(|block| block.made_by.creator == *creator);
         let theirs: Vec<_> = theirs.map(|block| block.key).collect();
-        let down = wire::Down {
-            why: wire::DownWhy::CreatorAway.into(),
-            note: Some(why.to_owned()),
-            again: None,
-        };
-        let down = Some(down.into());
+        let down = why.map(|why| {
+            let down = wire::Down {
+                why: wire::DownWhy::CreatorAway.into(),
+                note: Some(why.to_owned()),
+                again: None,
+            };
+            down.into()
+        });
         let news = self
             .live
             .down(&self.known, theirs.iter().copied(), down.as_ref());
         self.announce(&news);
-        for block in theirs {
-            self.end_views(block, None, EndWhy::CreatorAway);
-        }
+        theirs
     }
 }
 
