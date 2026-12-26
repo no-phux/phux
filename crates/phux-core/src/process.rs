@@ -164,6 +164,13 @@ pub struct TerminalProcessState {
     /// The program in front, if it is an agent for sure. Never on the wire.
     #[serde(skip)]
     pub agent: Option<AgentInFront>,
+    /// The program in front is a shell that someone types into. Never on the
+    /// wire.
+    #[serde(skip)]
+    pub shell_in_front: bool,
+    /// What [`Self::agent`] is called, such as `claude`. Never on the wire.
+    #[serde(skip)]
+    pub agent_name: Option<String>,
 }
 
 /// An agent that has a terminal.

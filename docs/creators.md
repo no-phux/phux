@@ -23,8 +23,7 @@ Keep the proof. Without it a creator starts anew and does not get its blocks
 back, and while it is away another program of yours can take its name.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
-message. Every example below is played against phux's own test host, so it is
-exact.
+message. phux's own tests play every example below.
 
 [What to remember](#what-to-remember) · [Every message](#every-message) ·
 [Rules](#rules) · [Mistakes](#mistakes-we-have-seen)
@@ -703,8 +702,9 @@ The exact JSON of each is in the
 - **A field you don't know:** ignore it.
 - **Nobody watches an output:** draw nothing for it, and go on with everything
   else: a page loads, a job runs. Once `block_watched` says `true`, send what is
-  true then. A method that reads (`block_read`) is answered from what is true
-  then too, watched or not: a script needs no view.
+  true then. `block_read` is always answered from what is true then.
+- **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
+  program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
 - **One end per run**, and nothing about the run after it.
@@ -713,12 +713,10 @@ The exact JSON of each is in the
 
 ## Mistakes we have seen
 
-- **Counting records from 0.** The first is 1.
+- **Counting records from 0.** Count from 1.
 - **Reconnecting after `creator_replaced`.** Someone started a second copy with
-  your proof. If both come back by themselves, they throw each other out
-  forever.
-- **A new `external` on every reconnect.** Each is another block, and phux
-  keeps every id.
+  your proof. If both come back by themselves, neither ever stays.
+- **A new `external` on every reconnect.** Each is another block, kept forever.
 - **Trusting a name.** `"principal": "owner"` with other evidence than `issued`
   is somebody saying so.
 - **Asking again after a lost answer** under a new `operation`. Then it happens

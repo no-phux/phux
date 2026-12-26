@@ -26,6 +26,7 @@ mod requests;
 mod row;
 mod same;
 pub mod search;
+mod sending;
 mod upgrade;
 
 pub use archived::{archived, from_archive};
@@ -33,7 +34,8 @@ pub use asker::{Asker, AskerError};
 pub use launch::terminal;
 pub use link::{Link, LinkError};
 pub use only::{Candidate, NotOne, only_one};
-pub use requests::{DataRow, Sending};
+pub use requests::DataRow;
 pub use row::{BlockRow, Placed, RowOutcome, RowPlace, RowRef, Who, WhoKind, row};
 pub use same::{NotTheSame, changes, read, same};
+pub use sending::Sending;
 pub use upgrade::{Upgraded, upgrade};

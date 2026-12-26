@@ -18,7 +18,7 @@ use super::{Done, Refusal, Two, codes};
 use crate::commands::SendKeysArgs;
 use crate::commands::duration::DurationArg;
 use crate::commands::send_keys::{check_send_keys, key_spec_refusal, report_receipt};
-use crate::exit_codes::{EXIT_FAILURE, EXIT_WAIT_TIMEOUT};
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
 
 /// How often it is looked whether nobody types any more.
 const LOOK: Duration = Duration::from_millis(200);
@@ -42,7 +42,7 @@ pub(super) async fn run(mut two: Two, args: SendKeysArgs) -> Done {
     let mut events = 0;
     for one in &found {
         let typed = two.keys_for(one, &args.keys).await?;
-        two.type_in(one, &typed, quiet, |_| Ok(())).await?;
+        two.type_in(one, &typed, quiet, None).await?;
         events = events.max(typed.len());
     }
     let panes: Vec<_> = found
@@ -88,13 +88,15 @@ impl Two {
     /// Put events into a block, with nothing of anyone else between them, and
     /// say what that is called.
     ///
-    /// `is_meant` looks before every try whether it is still for what is there.
+    /// Only while `agent` reads there, if there is one: a shell would run what
+    /// is typed for an agent that ended. The server looks, right before it
+    /// types. For an older one this looks before every try.
     pub(super) async fn type_in(
         &mut self,
         to: &wire::Match,
         events: &[InputEvent],
         quiet: Option<Quiet>,
-        is_meant: impl Fn(&Self) -> Result<(), Refusal>,
+        agent: Option<String>,
     ) -> Result<wire::OperationId, Refusal> {
         let mut sending = Sending {
             operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
@@ -102,12 +104,16 @@ impl Two {
             act: Act::Program,
             input: wire::Opaque::new(EVENTS, events_bytes(events)),
             quiet_ms: quiet.map(|(quiet, _)| u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX)),
+            for_reader: None,
         };
         let run = self.run_in(to);
         let until = quiet.map(|(_, patience)| Instant::now() + patience);
         let mut is_first = true;
         loop {
-            is_meant(self)?;
+            sending.for_reader = agent.clone().filter(|_| self.link.looks_who_reads());
+            if sending.for_reader.is_none() && agent.is_some() {
+                self.still_reads(to, agent.as_deref())?;
+            }
             let why = match self.link.send_input(&sending).await {
                 Ok(()) => return Ok(sending.operation),
                 Err(LinkError::Refused(why)) => why,
@@ -142,24 +148,19 @@ impl Two {
                     EXIT_WAIT_TIMEOUT,
                 ));
             }
-            self.listen(LOOK).await?;
+            tokio::time::sleep(LOOK).await;
             // Nothing went in, and that is remembered for the old one.
             sending.operation = wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes());
         }
     }
 
-    /// Take in for this long what the server says.
-    async fn listen(&mut self, long: Duration) -> Result<(), Refusal> {
-        let end = Instant::now() + long;
-        while let Ok(said) = tokio::time::timeout_at(end, self.link.next()).await {
-            match said {
-                Ok(_) => {}
-                // Whoever sends next finds out, and comes back.
-                Err(why) if why.is_lost() => return Ok(()),
-                Err(why) => return Err(why.into()),
-            }
+    fn still_reads(&self, to: &wire::Match, agent: Option<&str>) -> Result<(), Refusal> {
+        let now = self.agent(same(&to.block.block).map_err(LinkError::from)?)?;
+        if now.is_some_and(|now| now.kind.as_deref() == agent) {
+            return Ok(());
         }
-        Ok(())
+        let why = "the agent it is for does not read there any more, so nothing was sent";
+        Err(Refusal::new(codes::AGENT_MISMATCH, why, "", EXIT_USAGE))
     }
 
     /// What runs in a block whose session is watched.

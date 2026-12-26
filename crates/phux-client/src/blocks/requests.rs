@@ -28,21 +28,6 @@ pub struct DataRow {
     pub revision: Option<u64>,
 }
 
-/// Input for a block that the sender does not watch.
-#[derive(Debug, Clone)]
-pub struct Sending {
-    /// Names it. Sent again with the same one, nothing goes in twice.
-    pub operation: wire::OperationId,
-    /// The block.
-    pub block: wire::BlockRef,
-    /// Who or what typed it.
-    pub act: ask::Act,
-    /// The input, in a format the block takes.
-    pub input: wire::Opaque,
-    /// Only if nobody typed there for this long.
-    pub quiet_ms: Option<u32>,
-}
-
 fn json(ask: &impl serde::Serialize) -> Result<wire::Opaque, LinkError> {
     let bytes = serde_json::to_vec(ask).map_err(|why| LinkError::Nonsense(why.to_string()))?;
     Ok(wire::Opaque::new(JSON, bytes))
@@ -397,27 +382,6 @@ impl Link {
         let args = json(&ApproveAsked { id, approve })?;
         self.call(wire::Target::Host, APPROVE, args, false).await?;
         Ok(())
-    }
-
-    /// Put input into a block, and wait until it is there.
-    ///
-    /// # Errors
-    ///
-    /// [`LinkError`].
-    pub async fn send_input(&mut self, sending: &Sending) -> Result<(), LinkError> {
-        let request_id = self.number();
-        let input = ask::SendInput {
-            request_id,
-            caller: None,
-            operation: sending.operation,
-            block: sending.block,
-            act: sending.act,
-            input: sending.input.clone(),
-            quiet_ms: sending.quiet_ms,
-            asked_by: None,
-        };
-        self.send(input).await?;
-        self.finished(request_id).await
     }
 
     /// What a flavor name means here. `name` is a flavor, or `plugin/name`.

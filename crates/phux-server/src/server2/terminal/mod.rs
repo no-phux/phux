@@ -21,6 +21,7 @@ mod left;
 mod own;
 mod picture;
 mod question;
+mod reader;
 mod report;
 mod run;
 mod says;
@@ -178,6 +179,7 @@ impl Terminals {
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
             uses_ssh_keys: true,
+            knows_reader: true,
             // The same that conversion gives a 1.x terminal.
             facts: Facts {
                 placeable: true,
