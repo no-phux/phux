@@ -45,7 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
-          tested=(.config/blood-toolchain.json blood/client/package.blood blood/client/package.lock blood/engine/package.blood blood/engine/package.lock clients/phux-web/vendor/ghostty-vt.wasm)
+          tested=(.config/blood-toolchain.json blood/*/package.* clients/phux-web/vendor/ghostty-vt.wasm)
           git diff --quiet -- "${tested[@]}" && { echo "already at $TIP"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

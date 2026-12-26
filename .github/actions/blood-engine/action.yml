@@ -9,7 +9,7 @@ inputs:
     description: Reads this repository's artifacts, for a compiler an earlier run built.
     required: true
   lock:
-    description: Lock the packages of the engine and the terminal client again, after moving the pin.
+    description: Lock the packages of all our Blood again, after moving the pin.
     required: false
     default: "false"
   compiler:
@@ -104,8 +104,7 @@ runs:
       if: inputs.lock == 'true'
       shell: bash
       run: |
-        (cd blood/engine && "$BLOOD" pkg lock)
-        (cd blood/client && "$BLOOD" pkg lock)
+        for lock in blood/*/package.lock; do (cd "$(dirname "$lock")" && "$BLOOD" pkg lock); done
     # Building the engine does this too. Whoever compiles more of it needs them as well.
     - name: Fetch the packages
       if: steps.handed.outputs.engine == 'true' && steps.toolchain.outcome == 'success'
