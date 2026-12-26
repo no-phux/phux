@@ -122,6 +122,8 @@ pub struct Pane {
     pub holder: Option<bool> = .None,
     /// The machine it is on does not answer.
     pub down: bool = false,
+    /// `shell` or `command`.
+    pub flavor: str = "",
     /// Why its program does not run, written under what it showed last. Empty while it runs.
     pub stopped: str = "",
     /// That is written there.

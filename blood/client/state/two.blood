@@ -210,6 +210,7 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
         let .Some(r) = v.row(k) else { continue }
         c.client.panes[i].id = PaneId.local(number_of(v, k))
         c.client.panes[i].title = r.block.name.clone()
+        c.client.panes[i].flavor = r.block.flavor.clone()
         c.client.panes[i].program_title = if r.live.status is .Some(s) { s.title.clone() } else { "" }
         c.client.panes[i].cwd = if r.live.status is .Some(s) { s.directory.clone() } else { "" }
         c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(c.is_us(h.0)) } else { .None }

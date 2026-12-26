@@ -194,6 +194,6 @@ priv fn mark_ink(f: desk.base.Facts, mark: desk.base.Mark) -> ui.Color {
         .Asks | .Rang => f.look.warn,
         .Failed => f.look.bad,
         .Finished => f.look.good,
-        .Quiet | .Hidden | .Lost | .Working => f.look.quiet,
+        .Quiet | .Hidden | .Lost | .Ended | .Working => f.look.quiet,
     }
 }
