@@ -336,7 +336,7 @@ fn a_session_is_meant_by_its_name_or_by_who_is_in_it() {
 
     let mut line = facts::client_line(1, false);
     line.session = Some(wire::SessionKey::from_bytes(*new.as_bytes()));
-    host.live.client(line);
+    let _ = host.live.client(line);
     assert_eq!(host.moment().meant("", &owner, &[]), Some(new));
 
     // Where this person was last goes before what anybody shows.
