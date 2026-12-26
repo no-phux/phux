@@ -139,8 +139,7 @@ impl Around for Rest {
         None
     }
 
-    /// Only a program of its own names a process someone has to have seen,
-    /// and none connects here yet.
+    /// Never: this server has seen no process that a program of its own names.
     fn has_seen(&self, _: &ProcIdentity) -> bool {
         false
     }

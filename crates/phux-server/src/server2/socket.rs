@@ -18,6 +18,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::client::{Client, Out, Written};
+use super::door;
 use super::host::Host;
 use super::same;
 use crate::edge2::Viewer;
@@ -30,10 +31,10 @@ const CHUNK_BYTES: u32 = 256 * 1024;
 const LEAST_CHUNK: u32 = 1024;
 
 /// How long a new connection may take to say hello.
-const HELLO_WITHIN: Duration = Duration::from_secs(10);
+pub(super) const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long a client gets to read the last that is said to it.
-const LAST_WITHIN: Duration = Duration::from_secs(2);
+pub(super) const LAST_WITHIN: Duration = Duration::from_secs(2);
 
 /// Take connections until the task is stopped.
 pub(super) async fn accept(host: Host, listener: Rc<UnixListener>) {
@@ -58,12 +59,26 @@ fn is_mine(stream: &UnixStream) -> bool {
 }
 
 /// Reads whole messages off a connection.
-struct Reader {
+pub(super) struct Reader {
     from: OwnedReadHalf,
     bytes: BytesMut,
 }
 
 impl Reader {
+    /// The first byte, which says which protocol this connection speaks.
+    async fn first(&mut self) -> io::Result<Option<u8>> {
+        while self.bytes.is_empty() {
+            if self.from.read_buf(&mut self.bytes).await? == 0 {
+                return Ok(None);
+            }
+        }
+        Ok(self.bytes.first().copied())
+    }
+
+    pub(super) fn into_parts(self) -> (OwnedReadHalf, BytesMut) {
+        (self.from, self.bytes)
+    }
+
     /// The next one, or `None` at the end. Nothing is lost when this is
     /// dropped.
     async fn next(&mut self) -> io::Result<Option<Bytes>> {
@@ -85,8 +100,31 @@ async fn serve(host: Host, stream: UnixStream) {
         from,
         bytes: BytesMut::new(),
     };
+    let deadline = tokio::time::Instant::now() + HELLO_WITHIN;
+    let first = tokio::time::timeout_at(deadline, reader.first()).await;
+    let Ok(Ok(Some(first))) = first else {
+        return;
+    };
+    if first == b'{' {
+        if host.with(|server, _| server.take_door()) {
+            door::serve(host.clone(), reader, to, deadline).await;
+            host.with(|server, _| server.leave_door());
+        } else {
+            door::full(to).await;
+        }
+        return;
+    }
+    serve_client(host, reader, to, deadline).await;
+}
+
+async fn serve_client(
+    host: Host,
+    mut reader: Reader,
+    to: OwnedWriteHalf,
+    deadline: tokio::time::Instant,
+) {
     let (out, written) = Out::new();
-    let hello = tokio::time::timeout(HELLO_WITHIN, greet(&mut reader)).await;
+    let hello = tokio::time::timeout_at(deadline, greet(&mut reader)).await;
     let Ok(Ok(Some(hello))) = hello else {
         if let Ok(Err(last)) = hello {
             drop(tokio::time::timeout(LAST_WITHIN, write_last(to, last)).await);
@@ -158,7 +196,7 @@ async fn listen(host: &Host, id: u32, reader: &mut Reader, out: &Out) -> Option<
                 }
             }
             Ok(wire::ToServer::Creator(_)) => {
-                let why = "no creator connects to this server yet";
+                let why = "a creator speaks JSON lines, not binary client frames";
                 return Some(bye(Some(why.to_owned())));
             }
             Err(why) if why.ends_connection() => return Some(bye(Some(why.to_string()))),

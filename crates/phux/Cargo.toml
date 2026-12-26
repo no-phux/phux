@@ -44,8 +44,8 @@ required-features = ["line2"]
 # `PHUX_BLOOD_TUI` names when it runs. Only the `blood` channel's releases have it.
 blood-tui = []
 decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
-# The unfinished 2.0: `phux preview-upgrade`, `phux2-server` and
-# `phux2-attach`. No release turns it on yet.
+# The unfinished 2.0: `phux preview-upgrade`, `phux creator run`,
+# `phux2-server` and `phux2-attach`. No release turns it on yet.
 line2 = ["phux-server/line2", "phux-protocol/line2", "phux-client/line2", "phux-tui/line2"]
 
 [dependencies]
@@ -57,6 +57,7 @@ hex = "0.4"
 anstyle = "1.0"
 phux-protocol.workspace = true
 phux-core.workspace = true
+bytes.workspace = true
 # `snapshot --format vt` decodes the server's base64 rendered capture.
 base64.workspace = true
 # Defaults are controlled by this executable's feature forwarding below.
@@ -132,12 +133,12 @@ phux-server = { path = "../phux-server", default-features = false, features = ["
 # Creators to ask and to be asked, for the 2.0 server's tests.
 phux-creator-kit = { path = "../phux-creator-kit" }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
+# Command-level wire mocks, and the 2.0 server tests, encode frames with `BytesMut`.
+bytes.workspace = true
 # The one scripted server (`phux_client::testkit`); dev-only.
 phux-client = { workspace = true, features = ["testkit"] }
 # The cell-projection conformance test drives `ReplicaWalk` through its test seam.
 phux-tui = { workspace = true, features = ["testkit"] }
-# Command-level wire mocks encode framed replies with `BytesMut`.
-bytes.workspace = true
 # The WebSocket HELLO test serves a WebSocket handshake.
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

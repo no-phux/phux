@@ -85,9 +85,11 @@ fn only_internal_commands_are_hidden_from_the_inventory() {
             "agent-pipe",
             "agent-stats-worker",
             "bootstrap",
+            // Until 2.0 is released.
+            #[cfg(feature = "line2")]
+            "creator",
             "gen-reference-docs",
             "host-pipe",
-            // Until 2.0 is released.
             #[cfg(feature = "line2")]
             "preview-upgrade",
             "stdio-bridge",
