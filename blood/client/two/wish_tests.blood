@@ -95,7 +95,7 @@ test "what a request makes gets the keyboard, unless the person went elsewhere" 
         let (h, left) = with_shell()
         let other = h.open(.NewTab)
         let w = watch(h)
-        w.own.asked_focus(1)
+        w.own.asked_focus(1, .None)
         let made = h.open(.Beside { block: left, side: .Right })
         h.answer(1, .Some(made), false)
         w.own.answered(w.view(), 1, h.answers[0].1)
