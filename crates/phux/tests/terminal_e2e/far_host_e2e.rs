@@ -363,12 +363,11 @@ fn keys_lost_with_the_link_are_reported_and_not_sent_again() {
         let lost = "Keys typed as the link dropped didn't reach the pane.";
         // Whoever types on without a pause is told, and nothing of it arrives.
         let said = common::eventually(DEADLINE, || {
-            client.send(b"x");
+            client.send(b"echo un''paused\r");
             std::thread::sleep(Duration::from_millis(100));
             client.painted().contains(lost)
         });
         assert!(said, "nothing is said:\n{}", client.painted());
-        client.send(b"\recho un''paused\r");
     }
     far.types_again(&mut client, "after");
     let screen = far.screen();
