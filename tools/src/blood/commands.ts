@@ -18,6 +18,7 @@ import { harmCheck } from "./live-harm.ts";
 import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
 import { luaCheck, luaTwoCheck } from "./live-lua.ts";
+import { showsCheck } from "./live-shows.ts";
 import { talkCheck } from "./live-talk.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { escapeGaps } from "./outer-escape.ts";
@@ -87,7 +88,7 @@ export const commands: Record<string, Command> = {
         pointerCheck,
         liveCheck,
       ];
-      for (const one of two ? both : [...both, linkedCheck, harmCheck, gapCheck]) {
+      for (const one of two ? [showsCheck, ...both] : [...both, linkedCheck, harmCheck, gapCheck]) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
