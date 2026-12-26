@@ -18,10 +18,10 @@ pub(crate) fn argv() -> &'static [OsString] {
 /// alone would open a session.
 fn given(argv: Vec<OsString>, from: impl BufRead) -> Vec<OsString> {
     match argv.as_slice() {
-        [program, word] if word == ON_STDIN => match read_words(from) {
-            Some(words) => std::iter::once(program.clone()).chain(words).collect(),
-            None => argv,
-        },
+        [program, word] if word == ON_STDIN => {
+            let given = read_words(from).map(|words| [vec![program.clone()], words].concat());
+            given.unwrap_or(argv)
+        }
         _ => argv,
     }
 }
