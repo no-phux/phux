@@ -10,6 +10,26 @@ wait Document
 click Document
 wait first step
 shot published.png
+# Its text can be looked through, marked and copied.
+linux key ctrl-shift-f
+mac key cmd-f
+wait Match capitals
+type STEP
+wait none
+key backspace
+key backspace
+key backspace
+key backspace
+type step
+wait 1 of 1
+shot found.png
+key escape
+gone Match capitals
+drag 800 80 1090 500
+key c
+wait Copied what is marked.
+wait first step
+shot marked.png
 click the site
 wait Open this link to far.example?
 key escape

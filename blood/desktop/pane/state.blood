@@ -30,11 +30,7 @@ pub enum Msg {
     Mouse { on: desk.base.PaneRef, event: ui.InputEvent },
     /// A link in the pane was clicked with Command or Control. `clear`: the person saw all of where it goes.
     Follow { on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool },
-    /// The search: what is typed, whether capitals count, the next match, the end.
-    Look { text: str },
-    Case,
-    Step { older: bool },
-    EndFind,
+    Finding(desk.base.Finding),
     /// Something was let go over it.
     Dropped { on: desk.base.PaneRef, text: str },
     /// A link of another program asks for a shell in that folder.
@@ -148,10 +144,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Menu { on, x, y } => menu(on, x, y, mut out),
         .Follow { on, target, clear } => follow(mut s, f, on, target, clear, mut out),
-        .Look { text } => if s.find is .Some(x) { s.find = .Some(Find { on: x.on.clone(), text, exact: x.exact }); look(s, mut out) },
-        .Case => if s.find is .Some(x) { s.find = .Some(Find { on: x.on.clone(), text: x.text.clone(), exact: !x.exact }); look(s, mut out) },
-        .Step { older } => if s.find is .Some(x) { out.asks.push(.Touch { on: x.on.clone(), touch: .Step { older } }) },
-        .EndFind => out.asks.push(.Close),
+        .Finding(m) => finds(mut s, move m, mut out),
         .Dropped { on, text } => paste(mut s, f, on, text, mut out),
         .Folder { path, session } => {
             s.folder = .Some((path, session))

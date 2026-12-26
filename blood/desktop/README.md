@@ -83,7 +83,8 @@ Rules:
 - What Git says of a pane's checkout, and the text of a file, are asked with `Checkout`. The pane's own server answers, and
   nothing runs or is read here. `view-file` with `file` and `line` shows a file there.
 - What programs publish (`phux agent page mirror`, `agent doc`) is in `Facts.shares`, and is sent only while a window shows
-  it. `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages` shows them.
+  it. `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages.body` draws one in
+  any place, with a `Page` that is its own; `paper.Reader` in it is where the person reads, looks and marks.
 - `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
   and `ask-link` with `url` puts a question before a link opens.
 - To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.

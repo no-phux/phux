@@ -3,12 +3,9 @@ namespace desk.pane
 
 pub struct Find { pub on: desk.base.PaneRef, pub text: str = "", pub exact: bool = false }
 
-priv const BAR: f32 = 30.0
-priv const FIELD: f32 = 200.0
-
 priv fn find(mut s: State, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
     s.find = .Some(Find { on: on.clone(), text: text.clone() })
-    out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "find", on: .Some(on.clone()), keys: "place/bar/keys" } })
+    out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "find", on: .Some(on.clone()), keys: "place/find/bar/keys" } })
 }
 
 /// Looks for a text that was there before its pane was: one found in the history of another session.
@@ -17,10 +14,21 @@ pub fn catch_up(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if !x.text.is_empty() && f.tile(x.on) is .Some(t) && t.found is .None { look(s, mut out) }
 }
 
-/// A capital that was typed counts, as in most editors.
+priv fn finds(mut s: State, move does: desk.base.Finding, mut out: desk.base.Out) {
+    let .Some(x) = std.mem.take(mut s.find) else { return }
+    match move does {
+        .Look { text } => x.text = text,
+        .Case => x.exact = !x.exact,
+        .Step { older } => { out.asks.push(.Touch { on: x.on.clone(), touch: .Step { older } }); s.find = .Some(move x); return },
+        .End => { out.asks.push(.Close); s.find = .Some(move x); return },
+    }
+    s.find = .Some(move x)
+    look(s, mut out)
+}
+
 priv fn look(s: State, mut out: desk.base.Out) {
     let .Some(x) = s.find else { return }
-    out.asks.push(.Touch { on: x.on.clone(), touch: .Find { text: x.text.clone(), exact: x.exact || x.text != x.text.lower() } })
+    out.asks.push(.Touch { on: x.on.clone(), touch: .Find { text: x.text.clone(), exact: desk.base.is_exact(x.text, x.exact) } })
 }
 
 /// In the row above its pane, so that it hides no text, and what is found least of all. The pane still takes the wheel
@@ -35,35 +43,9 @@ priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
             _ => .Pass,
         } }
     }
-    let wide = std.num.min(FIELD + 190.0, t.at.w)
-    let place = v.style(ui.Style { pad: ui.Insets { left: t.at.x + t.at.w - wide, top: t.head.y + t.head.h - BAR, right: 0.0, bottom: 0.0 } })
+    let wide = std.num.min(desk.base.FIND_WIDE, t.at.w)
+    let place = v.style(ui.Style { pad: ui.Insets { left: t.at.x + t.at.w - wide, top: t.head.y + t.head.h - desk.base.FIND_BAR, right: 0.0, bottom: 0.0 } })
     v.col("place", ui.Box.fill().with_style(place)) { mut v =>
-        v.row("bar", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: BAR }, gap: 4.0, align: .Center, style: v.style(ui.Style { radius: desk.base.ROUND, pad: ui.Insets.xy(2.0, 2.0), ..desk.base.raised(f) }) }) { mut v =>
-            v.field("keys", "Find", x.text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: desk.base.BUTTON }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..desk.base.field_look(f, true, f.look.text) }) }, |move text: str| -> Msg { .Look { text } })
-            // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
-            v.on_key(.Up, ui.Mods {}, .Step { older: true })
-            v.on_key(.Down, ui.Mods {}, .Step { older: false })
-            v.text("count", counted(x, t), v.style(desk.base.words(desk.base.SMALL, f.look.quiet)))
-            tool(f, "case", "Aa", "Match capitals", .Case, x.exact, mut v)
-            tool(f, "older", "\u{2191}", "Older match", .Step { older: true }, false, mut v)
-            tool(f, "newer", "\u{2193}", "Newer match", .Step { older: false }, false, mut v)
-            tool(f, "done", "\u{00d7}", "Close", .EndFind, false, mut v)
-        }
-        v.key(.Enter, ui.Mods {}, .Step { older: true })
-        v.key(.Enter, ui.Mods { shift: true }, .Step { older: false })
-        v.key(.Up, ui.Mods {}, .Step { older: true })
-        v.key(.Down, ui.Mods {}, .Step { older: false })
+        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found, .Back, wide, mut v))
     }
-}
-
-priv fn counted(x: Find, t: desk.base.Tile) -> str {
-    if x.text.is_empty() { return "" }
-    let .Some(n) = t.found else { return "" }
-    if n.1 == 0 { "none" } else { "${n.0} of ${n.1}" }
-}
-
-priv fn tool(f: desk.base.Facts, key: str, label: str, says: str, move msg: Msg, on: bool, mut v: ui.View<Msg>) {
-    let look = ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..desk.base.row_ground(f, on) }
-    v.button_box(key, label, .Hug, .Fixed { pt: desk.base.BUTTON }, v.style(desk.base.with_words(look, desk.base.SMALL, if on { f.look.text } else { f.look.quiet })), move msg)
-    v.describe(0, says)
 }

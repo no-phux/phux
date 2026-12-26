@@ -358,8 +358,8 @@ test "a search counts capitals when one was typed, and ends when it is closed" {
     let f = facts(tile_of())
     let out = desk.base.Out {}
     find(mut s, on(), "", mut out)
-    update(mut s, f, .Look { text: "err" }, mut out)
-    update(mut s, f, .Look { text: "Err" }, mut out)
+    update(mut s, f, .Finding(.Look { text: "err" }), mut out)
+    update(mut s, f, .Finding(.Look { text: "Err" }), mut out)
     assert out.asks[1] is .Touch { touch: .Find { exact: false, .. }, .. }
     assert out.asks[2] is .Touch { touch: .Find { exact: true, .. }, .. }
     heard(mut s, f, .Shut { what: "find" }, mut out)
