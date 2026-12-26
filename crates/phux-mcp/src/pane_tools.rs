@@ -176,7 +176,12 @@ async fn spawn_placed(
         if let PlacedSpawnError::Attach(err) = &err {
             transport_error(err, socket, "spawn")
         } else {
-            let (refusal, exit) = err.refusal(target);
+            let (mut refusal, exit) = err.refusal(target);
+            if let PlacedSpawnError::Miss(miss) = &err
+                && let Some(why) = &miss.why
+            {
+                refusal.message = format!("{}: {why}", refusal.message);
+            }
             refusal_error(&refusal, exit)
         }
     };

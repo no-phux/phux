@@ -310,6 +310,77 @@ fn cp_surfaces_unsupported_satellite_route_verbatim() {
     assert!(!hub_root.exists() || std::fs::read_dir(&hub_root).unwrap().next().is_none());
 }
 
+/// The far server is reached only through `ssh`, from the registered name.
+#[test]
+#[ignore = "spawns real private servers; runs in the e2e lane"]
+fn a_computer_you_added_takes_files_and_panes_under_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let far_root = dir.path().join("far-uploads");
+    let far = upload_server("added-far", &far_root, &[]);
+    let near = upload_server("added-near", &dir.path().join("near-uploads"), &[]);
+    let config = dir.path().join("config");
+    std::fs::create_dir_all(config.join("phux")).unwrap();
+    std::fs::write(
+        config.join("phux/config.toml"),
+        "[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\n",
+    )
+    .unwrap();
+    let fake_ssh = fake_ssh(dir.path(), &[("ssh://box", &far.socket)]);
+    let run = |args: &[&str]| {
+        let mut cmd = common::phux_cmd(runner::phux_bin());
+        cmd.args(args)
+            .env("PHUX_SOCKET", &near.socket)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("PHUX_SSH", &fake_ssh);
+        common::Out::of(&mut cmd)
+    };
+    let source = dir.path().join("source.txt");
+    std::fs::write(&source, b"both ways").unwrap();
+
+    let sent = run(&["cp", "--json", source.to_str().unwrap(), "box:"]).json();
+    let sent = PathBuf::from(sent["dst_path"].as_str().unwrap());
+    assert!(sent.starts_with(&far_root), "{}", sent.display());
+    assert_eq!(std::fs::read(&sent).unwrap(), b"both ways");
+
+    let back = dir.path().join("back.txt");
+    let named = format!("box:{}", sent.display());
+    run(&["download", "--json", &named, back.to_str().unwrap()]).json();
+    assert_eq!(std::fs::read(&back).unwrap(), b"both ways");
+
+    let spawned = run(&["spawn", "--json", "--target", "box/@1"]).json();
+    assert_eq!(spawned["computer"], "box");
+    let pane = format!("box/@{}", spawned["terminal_id"]);
+    let link = run(&["pane", "link", "--json", &pane]).json();
+    assert_eq!(link["link"], format!("phux://pane/{pane}"));
+    let there = far.success(&["ls", "--json"]);
+    assert!(
+        there.contains(&format!("@{}", spawned["terminal_id"])),
+        "{there}"
+    );
+
+    let link = format!("phux://pane/{pane}");
+    let to_pane = ["cp", source.to_str().unwrap(), "box:", "--pane", &link];
+    assert_eq!(run(&to_pane).code, 0);
+
+    // The pane is of this computer, though the file comes from the other.
+    let here = run(&["whoami", "--json"]).json();
+    let here = format!("{}:", here["host"].as_str().unwrap());
+    let missed = run(&["cp", &named, &here, "--pane", "@9999"]);
+    assert_ne!(missed.code, 0);
+    assert!(missed.stderr.contains("@9999"), "{}", missed.stderr);
+    assert!(!missed.stderr.contains("'box'"), "{}", missed.stderr);
+
+    let mixed = run(&["swap-pane", &pane, "@1"]);
+    assert_eq!(mixed.code, 2);
+    let detach = run(&["detach", "--yes", "box/@1"]);
+    assert_eq!(detach.code, 2);
+    assert!(
+        detach.stderr.contains("run it on 'box'"),
+        "{}",
+        detach.stderr
+    );
+}
+
 fn copy_json(server: &ServerGuard, args: &[&str]) -> Value {
     let mut full = vec!["cp"];
     full.extend_from_slice(args);

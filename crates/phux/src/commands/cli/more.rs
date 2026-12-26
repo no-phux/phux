@@ -328,6 +328,18 @@ pub(crate) struct HostPipeArgs {
     pub(crate) socket: Option<std::path::PathBuf>,
 }
 
+// Its help is declared on the `Command::TargetPipe` variant.
+#[derive(Debug, Args)]
+pub(crate) struct TargetPipeArgs {
+    /// The targets are only read, so a name may be one of the added computer.
+    #[usage(long)]
+    pub(crate) reads: bool,
+
+    /// Targets on one computer, such as `HOST/@7`.
+    #[usage(value_name = "TARGET", required = true)]
+    pub(crate) targets: Vec<String>,
+}
+
 // `phux stdio-bridge` takes no arguments; its help is declared on the
 // `Command::StdioBridge` variant.
 #[derive(Debug, Args)]

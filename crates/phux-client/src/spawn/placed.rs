@@ -54,7 +54,7 @@ pub enum PlacedSpawnError {
     Agent(#[from] AgentResolveError),
     /// The selector matched nothing in this view.
     #[error("no such target")]
-    Miss(Degradation),
+    Miss(selector::Miss),
     /// A `#tag` matched several panes; the message names them.
     #[error("{0}")]
     Ambiguous(String),
@@ -331,8 +331,8 @@ async fn resolve_local(
     match selector::pick_target_pane(&candidates, &snapshot.focused_resource) {
         Some(id @ ResourceId::Local { .. }) => Ok((id, degradation)),
         Some(_) => Err(PlacedSpawnError::Satellite),
-        None => Err(awaiting_restore(conn, selector).await.map_or(
-            PlacedSpawnError::Miss(degradation),
+        None => Err(awaiting_restore(conn, selector).await.map_or_else(
+            || PlacedSpawnError::Miss(selector::Miss::new(selector, &snapshot, degradation)),
             PlacedSpawnError::AwaitingRestore,
         )),
     }
