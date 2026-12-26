@@ -335,10 +335,8 @@ priv fn draw_side_tab(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y
         let failed = e.signal is .Some(_) || (e.status ?? 0) != 0
         after.push(inked(ended_mark(t, e), if failed { t.bold(AGENT_FAILED) } else { t.fg(SIDEBAR_SECTION) }))
     }
-    // Two tabs of one name can only be told apart by their numbers.
-    let same: u64 = 0
-    for o in d.tabs { if o.name == info.name { same += 1 } }
-    let name = if same > 1 { "${index} ${info.name}" } else { info.name.clone() }
+    // The number is the key that goes there.
+    let name = "${index} ${info.name}"
     let used = 4 + strip_width_of(after)
     let style = if active { t.bold(ACCENT) } else if info.ended is .Some(_) { t.fg(DIM) } else { t.fg(TEXT) }
     let left: Vec<Piece> = [Piece { text: "  " }, inked("${mark} ", ink), inked(clip(name, w - std.num.min(w, used)), style)]

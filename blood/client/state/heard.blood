@@ -63,11 +63,25 @@ priv fn copied(body: [u8]) -> Option<str> {
     .Some(std.text.from_utf8(text) ?? { return .None })
 }
 
+/// The terminal keeps it, and says nothing when it does not take copies.
+pub fn Core.to_clipboard(mut c: Core, text: str) {
+    c.tty.push_str("\x1b]52;c;")
+    c.tty.push_str(std.enc.base64_str(std.bytes.of_str(text), .Standard))
+    c.tty.push_str("\x07")
+}
+
+/// What the person copied: itself when it is short, else how much.
+priv fn copied_words(text: str) -> str {
+    let lines: u64 = 0
+    for _ in text.trim_end().split("\n") { lines += 1 }
+    if lines > 1 { "copied ${lines} lines" } else if text.len() <= 32 { "copied ${one_line(text.trim())}" } else { "copied 1 line" }
+}
+
 /// A program copies: only the pane in use may.
 pub fn Core.program_copy(mut c: Core, pane: PaneId, text: str) {
     if c.focused() != .Some(pane.clone()) || text.is_empty() { return }
     match c.copies {
-        .Allow => c.act(.CopyText { text: text.clone() }),
+        .Allow => c.to_clipboard(text),
         .Ask => {
             if c.client.overlay is .Some(_) { return }
             let question = "Let pane @${pane.id.to_u64()} put ${text.len()} bytes on your clipboard?"

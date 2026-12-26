@@ -14,3 +14,18 @@ test "slots come left to right" {
     assert got.len() == 3
     for i in 0..3 { assert got[i].pane().id.to_u64() == i + 1 }
 }
+
+test "a side panel that nobody asked for waits for room, and one that is asked for does not" {
+    let c = a_core()
+    c.client.sidebar = true
+    c.client.sidebar_from = 100
+    assert !c.client.sidebar_open()
+    c.act(.ToggleSidebar)
+    assert c.client.sidebar_open()
+    c.act(.ToggleSidebar)
+    assert !c.client.sidebar_open()
+    c.client.sidebar_from = 100
+    c.client.cols = 100
+    c.client.sidebar = true
+    assert c.client.sidebar_open()
+}

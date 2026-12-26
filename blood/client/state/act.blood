@@ -22,11 +22,7 @@ pub fn Core.act(mut c: Core, a: Action) {
             let n = c.ask(.Plain { what: "Could not signal the program" })
             bphux.signal_pane(mut c.out, n, p, signal)
         },
-        .CopyText { text } => {
-            c.tty.push_str("\x1b]52;c;")
-            c.tty.push_str(std.enc.base64_str(std.bytes.of_str(text), .Standard))
-            c.tty.push_str("\x07")
-        },
+        .CopyText { text } => { c.to_clipboard(text); c.say(.Info, copied_words(text)) },
         .ReloadConfig => { c.reload = true },
         .Welcome => { c.welcome = true },
         .ReportBug { note } => { c.reporting = .Some(note.clone()) },
@@ -108,7 +104,7 @@ priv fn Core.act_on_view(mut c: Core, a: Action) {
         .LeaveCopy => { c.client.copy = .None; c.scroll_to(.Bottom) },
         .SetMode { name } => { c.client.mode = name.clone() },
         .SetPending { keys } => { c.client.pending = keys.clone() },
-        .ToggleSidebar => { c.client.sidebar = !c.client.sidebar },
+        .ToggleSidebar => { c.client.sidebar = !c.client.sidebar_open(); c.client.sidebar_from = 0 },
         .ShowAgents { scope } => { c.client.agents_shown = scope; c.filtered = true },
         .ShowAgentsOn { host } => { c.client.agents_on = if host == "all" { "" } else { host.clone() }; c.filtered = true },
         .FoldProject { key } => c.fold_project(key),
