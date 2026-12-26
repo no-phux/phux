@@ -281,7 +281,9 @@ Other errors: exit 2 for `update_invalid_tag`/`update_unsupported_platform`;
 exit 1 for `update_fetch_failed`, `update_checksum_invalid`,
 `update_checksum_mismatch`, `update_signature_invalid`,
 `update_archive_rejected`, `update_install_failed`, `update_no_backup`,
-`internal_error`, `json_serialize`, or the downgrade refusal. On `next`
+`internal_error`, `json_serialize`, or the downgrade refusal. A check gives up
+after 10 seconds when GitHub does not answer; the error's `message` then names
+the installed build and its channel. On `next`
 and `blood`, packaging embeds up to 512 ancestor SHAs via `PHUX_BUILD_ANCESTORS`; a
 known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.

@@ -84,6 +84,8 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     pub own_client_id: Option<phux_protocol::ids::ClientId>,
     /// Terminals whose close this client requested (no exit notice).
     pub expected_closes: &'a mut HashSet<ResourceId>,
+    /// What is typed until the server answers such a close.
+    pub kept_typing: &'a mut crate::attach::kept_typing::KeptTyping,
     /// Terminal-kind members of the attached session, arranged or not.
     pub session_members: &'a HashSet<ResourceId>,
     /// `request_id` -> Terminal for sent kills; a `TerminalNotFound` refusal

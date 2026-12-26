@@ -1,10 +1,10 @@
 {
-  "desk.app.bench_crowd_prints": 15,
-  "desk.app.bench_crowd_switch": 1508,
+  "desk.app.bench_crowd_prints": 14,
+  "desk.app.bench_crowd_switch": 1053,
   "desk.app.bench_cursor_repeat": 51,
   "desk.app.bench_find_letter": 1334,
   "desk.app.bench_keys_step": 266,
-  "desk.app.bench_picture_key": 64,
+  "desk.app.bench_picture_key": 59,
   "desk.app.bench_picture_next": 75,
   "desk.app.bench_window": 300
 }

@@ -117,6 +117,11 @@ fn resolve_plan(
     }
     // A marker chooses the feed, never the identity of the running binary.
     let installed = own_build()?;
+    let follows = channel::resolve(None, &install).as_str();
+    let here = format!(
+        "installed is phux {}, on the {follows} channel",
+        installed.label(current)
+    );
     (env.progress)(Phase::Checking(channel));
     let body = manifest::trusted(env, channel);
     let app = body
@@ -124,6 +129,8 @@ fn resolve_plan(
         .ok()
         .and_then(|body| release::published_app(body, channel));
     let published = body.and_then(|body| release::published(&body, channel, host_target));
+    // That much is known without the network, and it is what was asked.
+    let published = published.map_err(|why| if opts.check { why.beside(&here) } else { why });
     let plan = plan(
         install,
         current,
@@ -417,7 +424,7 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
         .then(|| desktop::left_alone(install.bin_dir()))
         .flatten();
     let env = UpdateEnv {
-        releases: &release::NetworkReleaseSource,
+        releases: &release::NetworkReleaseSource::new(opts.check),
         handoff: &handoff,
         progress: &report,
         install,

@@ -20,6 +20,7 @@ use crate::attach::actions::{self, PendingSplit};
 use crate::attach::connection::Connection;
 use crate::attach::input::make_named_key;
 use crate::attach::input_replay::{InputReplayJournal, mint_input_operation_id};
+use crate::attach::kept_typing;
 use crate::attach::outcome::AttachError;
 use crate::attach::paint::{SidebarReservation, content_rect};
 use crate::attach::pane_state::{PaneSlot, clear_attention_on_input, published_terminal};
@@ -154,11 +155,17 @@ pub(in crate::attach) async fn dispatch_input_events<W: crate::attach::RenderSin
             panes,
             ctx,
         };
-        let mut layout_changed = env.poll_extensions().await?;
+        let mut layout_changed = env.settle_kept_typing().await?;
+        layout_changed |= env.poll_extensions().await?;
         // Drained rather than consumed: the driver owns `events` for the life of
         // the attach and reuses its allocation for every batch.
         for ev in events.drain(..) {
+            let before = kept_typing::focused(env.ctx.workspace).cloned();
             let change = env.dispatch_event(ev).await?;
+            // Those keys were not for the pane the user went to.
+            if before.as_ref() != kept_typing::focused(env.ctx.workspace) {
+                env.ctx.kept_typing.leave_out("you went to another pane");
+            }
             layout_changed |= change.layout_changed;
             layout_changed |= env.poll_extensions().await?;
         }

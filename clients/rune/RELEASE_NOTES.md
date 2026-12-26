@@ -1,3 +1,3 @@
-**Phux app 0.1.106**: 1 change since 0.1.105.
+**Phux app 0.1.107**: 1 change since 0.1.106.
 
-- Bound and escape question suggestions (#3958)
+- Name agent tabs and split panes after their task

@@ -21,22 +21,31 @@ pub(super) fn trusted(env: &UpdateEnv<'_>, channel: Channel) -> Result<String, U
     let mut body = env.releases.manifest(channel)?;
     let mut signature = env.releases.manifest_signature(channel);
     let mut attempt = 0;
+    let mut failed = None;
     while !fits(env, &body, &signature) {
         // The first reading anew comes at once and is not worth a word.
         if attempt > 0 {
             (env.progress)(Phase::Publishing(channel));
         }
         let Some(read) = env.releases.manifest_anew(channel, attempt) else {
+            // What was read first may be the one from before the publish.
+            if let Some(why) = failed {
+                return Err(why);
+            }
             if is_new(&body, Timestamp::now()) {
                 return Err(publishing(channel));
             }
             break;
         };
         attempt += 1;
-        let Ok((fresh, minisig)) = read else {
-            continue;
+        let (fresh, minisig) = match read {
+            Ok(read) => read,
+            Err(why) => {
+                failed = Some(why);
+                continue;
+            }
         };
-        (body, signature) = (fresh, Ok(minisig));
+        (body, signature, failed) = (fresh, Ok(minisig), None);
         if !fits(env, &body, &signature) && !is_new(&body, Timestamp::now()) {
             break;
         }

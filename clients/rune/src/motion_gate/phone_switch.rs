@@ -23,7 +23,6 @@ use phux_protocol::ids::{ResourceId, SessionId, WindowId};
 use phux_protocol::wire::frame::{AttachTarget, FrameKind};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames, decode_one};
-use rune::Env;
 use rune::TouchPhase::{Ended, Moved, Started};
 use rune::motion_gate::{AllowRow, Job, Recording, Run};
 use server::{Server, screen};
@@ -31,7 +30,6 @@ use server::{Server, screen};
 use super::phone::PHONE;
 use super::{Stage, cell, film, times};
 use crate::desk::Desk;
-use crate::test_support::live;
 
 /// The sessions, one terminal each: the first streams from the start.
 const SESSIONS: [&str; 3] = ["budget", "website", "mobile"];
@@ -250,7 +248,7 @@ impl Switch {
                 typed: Vec::new(),
             });
         });
-        let mut rt = live::live(desk, PHONE, Env::new(true, crate::test_support::SCALE));
+        let mut rt = super::window(desk, PHONE);
         rt.poll = Some(poll);
         let mut run = Run::new(rt, super::HZ);
         // The phone fits the home terminal and the server answers: settled

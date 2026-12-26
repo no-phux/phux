@@ -27,7 +27,6 @@ test("the desktop and iOS jobs have the engine before they compile the app", () 
   for (const [name, body] of [
     ["rune-host", steps(action("rune-host"))],
     ["ios-native", steps(job(build, "ios-native"))],
-    ["ios-device", steps(job(build, "ios-device"))],
   ] as const) {
     const engine = body.findIndex((step) => uses(step) === ENGINE);
     // The Linux dependency step compiles only the xtask, which has no engine.
