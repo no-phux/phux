@@ -228,6 +228,12 @@ fn asking_again_with_the_same_key_makes_nothing() {
     let first = phux(&server, &ask).json();
     let again = phux(&server, &ask).json();
     assert_eq!(first["terminal_id"], again["terminal_id"]);
+    // Published integrations refuse an answer without it.
+    assert!(
+        first
+            .get("satellite")
+            .is_some_and(serde_json::Value::is_null)
+    );
     assert_eq!(again["replayed"], true);
 }
 
