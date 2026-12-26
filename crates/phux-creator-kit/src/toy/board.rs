@@ -137,6 +137,7 @@ impl Creator for Board {
                 }],
                 size: SizeUnit::Pixels,
                 uses_ssh_keys: false,
+                knows_reader: false,
                 facts: Facts {
                     controllable: true,
                     converses: true,
