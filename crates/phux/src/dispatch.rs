@@ -117,11 +117,14 @@ fn run(
         Some(Command::Credentials(args)) => commands::credentials::run(args, socket),
         Some(Command::Approve(args)) => commands::approvals::approve(args, socket),
         Some(Command::Deny(args)) => commands::approvals::deny(args, socket),
-        Some(Command::Update(args)) => commands::update::run(args, socket),
-        Some(Command::Channel(args)) => commands::channel::run(args, socket),
-        Some(Command::Upgrade(args)) => {
-            commands::upgrade::run_upgrade(socket, args.close_agent_sessions, args.json.json)
-        }
+        Some(Command::Update(args)) => commands::update::run(args, socket.as_deref()),
+        Some(Command::Channel(args)) => commands::channel::run(args, socket.as_deref()),
+        Some(Command::Upgrade(args)) => commands::upgrade::run_upgrade(
+            socket,
+            args.all,
+            args.close_agent_sessions,
+            args.json.json,
+        ),
         Some(Command::Rename(args)) => commands::rename::run(args, socket),
         Some(Command::Lock(args)) => commands::org::run_lock(
             &args.target,
