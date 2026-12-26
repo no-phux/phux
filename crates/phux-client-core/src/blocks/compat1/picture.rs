@@ -186,6 +186,7 @@ impl Compat1 {
                 },
                 needs_you: count(&Live::needs_you),
                 unseen: count(&calls),
+                shown_at: None,
                 session: picture
                     .as_ref()
                     .map_or_else(|| describe::session(old, Vec::new()), |r| r.session.clone()),

@@ -129,6 +129,8 @@ pub struct Read {
     pub blocks: Vec<Row> = [],
     pub closes: Vec<Close> = [],
     pub left: Vec<Left> = [],
+    /// The tab this person was last in, and the block in it.
+    pub last: Option<(Key, Option<Key>)> = .None,
 }
 
 /// Which of a session's two counts a change raises: that of what is stored, or of all else.

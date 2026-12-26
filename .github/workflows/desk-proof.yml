@@ -134,6 +134,11 @@ jobs:
           set -euo pipefail
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
           bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
+      - name: Quit with three windows, and start again
+        if: ${{ !cancelled() && matrix.part == 'scripts' }}
+        env:
+          ONLY: quit
+        run: bash blood/desktop/patches/probe/whole.sh "$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood" "$RUNNER_TEMP/kit/phux" "$RUNNER_TEMP/proof/quit"
       - name: Try the installer
         if: ${{ !cancelled() && matrix.part == 'install' }}
         run: |
@@ -164,6 +169,8 @@ jobs:
           path: |
             ${{ runner.temp }}/proof
             !${{ runner.temp }}/proof/*/mac-probe
+            !${{ runner.temp }}/proof/quit/mac
+            !${{ runner.temp }}/proof/quit/*.app/**
           if-no-files-found: warn
           retention-days: 14
 

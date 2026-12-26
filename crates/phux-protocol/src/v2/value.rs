@@ -570,9 +570,20 @@ impl<T: Record> Written<T> {
     ///
     /// # Errors
     ///
-    /// [`Fault`] when it nests too deep.
+    /// [`Fault`] when it is over its limit.
     pub fn new(record: &T) -> Result<Self, Fault> {
-        json::write(record).map(|text| Self {
+        Self::of_same(record)
+    }
+
+    /// `record`, written out, which is no `T` and has the same JSON. A
+    /// server keeps its rows in types of their own, and one it only passes on
+    /// need not become a `T` first.
+    ///
+    /// # Errors
+    ///
+    /// [`Fault`] when it is over the limit of a `T`.
+    pub fn of_same(record: &impl Serialize) -> Result<Self, Fault> {
+        json::write::<T>(record).map(|text| Self {
             text: text.into(),
             of: PhantomData,
         })
@@ -623,7 +634,7 @@ impl<T: Record> Value for Box<T> {
     const TYPE: &'static str = T::NAME;
 
     fn put(&self, id: u32, out: &mut BytesMut) -> Result<(), Fault> {
-        field(id, &json::write(&**self)?, out);
+        field(id, &json::write::<T>(&**self)?, out);
         Ok(())
     }
 

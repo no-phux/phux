@@ -29,6 +29,7 @@ fn line(host: phux_core::block::HostKey, n: u8, needs_you: u32) -> SessionLine {
         blocks: 3,
         needs_you,
         unseen: needs_you / 2,
+        shown_at: None,
     }
 }
 

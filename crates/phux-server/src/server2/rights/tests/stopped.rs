@@ -61,9 +61,10 @@ async fn a_session_is_read_whatever_its_blocks_would_run() -> Tested {
         let ToClient::SessionViewed(read) = read.await?.map_err(|no| no.message)? else {
             return Err("no session".into());
         };
+        let view = read.view.read()?;
         let title = |block: BlockKey| -> Tested<_> {
             let block: wire::BlockKey = same(&block)?;
-            let mut blocks = read.view.blocks.iter();
+            let mut blocks = view.blocks.iter();
             let view = blocks.find(|view| view.block.key == block);
             let status = view.ok_or("no block")?.status.as_ref();
             Ok(status.and_then(|status| status.title.clone()))

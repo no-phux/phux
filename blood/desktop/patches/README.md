@@ -5,7 +5,7 @@ phux's own; none has been offered to Blood.
 
 What can be written beside `ui` is in [`../native`](../native), where a new Blood cannot conflict with
 it (`AppHost`): the menu bar of the Mac, opened links, files and folders, and Services; notifications, file
-dialogs and drops on the Mac and Linux; on the Mac what Quit means, the keyboard for the window that is left, and short
+dialogs and drops on the Mac and Linux; on the Mac the keyboard for the window that is left, and short
 waits that end on time; on Linux screen readers, pictures from the clipboard, what was selected
 last, X11's input methods and keys that work in every program. A patch is for what only `ui` can do, and keeps its code in new files where it
 can.
@@ -23,9 +23,9 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 
 | Patch | What a program gets | Blood's issue |
 | --- | --- | --- |
-| 0001 | Linux, for the C in `../native`: `blood_linux_tap` hears what the display says to a window before `ui` does, `blood_linux_native` hands out the window, `blood_linux_ime` takes composed text. An app that taps also gets Ctrl+Q and F11 | #159, #4339 |
+| 0001 | Linux, for the C in `../native`: `blood_linux_tap` hears what the display says to a window before `ui` does, `blood_linux_native` hands out the window, `blood_linux_ime` takes composed text | #159 |
 | 0002 | Linux: both axes, and the phases of a touchpad | #687 |
-| 0003 | Linux: Ctrl+Shift+comma is the key of the comma, Insert and the arrows of the keypad arrive | #5569, #5571 |
+| 0003 | Linux: Ctrl+Shift+comma is the key of the comma. An app that taps the window gets Ctrl+Q and F11 | #5571, #4339 |
 | 0004 | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on | #6239 |
 | 0005 | The side buttons of a mouse, also for programs in a terminal | #3940 |
 | 0006 | Wayland: `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 | #174 |

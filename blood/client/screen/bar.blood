@@ -68,6 +68,8 @@ priv fn shortened(s: str, max: u64) -> str { clip("${s}  ", max) }
 /// What the bar is drawn from, once per frame.
 priv struct Bar {
     session: str,
+    /// The computer it is on, when that is another one, and `/`: as `phux attach` takes them.
+    on: str = "",
     cwd: str,
     clock: std.time.DateTime,
     tabs: Vec<TabInfo>,
@@ -297,7 +299,7 @@ priv fn render_widget(b: Bar, s: Slotted, max: u64) -> Vec<Piece> {
                     i += 1
                 }
             }
-            clip_strip([Piece { text: "${before}${format.replace("{name}", name)}" }], max)
+            clip_strip([Piece { text: "${before}${format.replace("{name}", "${b.on}${name}")}" }], max)
         },
         // A clock cut short tells no time, and a button cut short is a smaller target.
         .Time { format } => whole([Piece { text: std.time.format_civil(b.clock, format) }], max),

@@ -94,6 +94,12 @@ impl Host {
         }
     }
 
+    /// A session as this viewer reads it.
+    pub fn reads(&self, session: SessionKey, viewer: &Viewer<'_>) -> Option<wire::SessionView> {
+        let view = self.moment().session(session, viewer).unwrap()?;
+        Some(view.written().unwrap().read().unwrap())
+    }
+
     /// Carry out a request as the server itself, which core refuses nothing
     /// for want of permission.
     pub fn ask(&mut self, op: Op) -> Result<Done, Refusal> {

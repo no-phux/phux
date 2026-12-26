@@ -126,7 +126,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             viewer: ask.viewer,
             may: ask.may,
         };
-        let mut asked = edge2::Asked::carry_out(
+        let asked = edge2::Asked::carry_out(
             ask.operation,
             ask.op,
             ask.options,

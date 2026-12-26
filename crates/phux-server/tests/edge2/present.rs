@@ -44,7 +44,7 @@ fn one(reach: Reach) -> One {
 
 impl One {
     fn row(&self, viewer: &Viewer<'_>) -> BlockView {
-        let view = self.host.moment().session(self.session, viewer).unwrap();
+        let view = self.host.reads(self.session, viewer);
         let key = self.block.to_string();
         let mut rows = view.unwrap().blocks.into_iter();
         rows.find(|row| row.block.key.to_string() == key).unwrap()

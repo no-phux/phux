@@ -46,6 +46,7 @@ mod read;
 mod restore;
 mod rows;
 mod schema;
+mod shown;
 mod table;
 mod write;
 
@@ -65,6 +66,7 @@ pub use mend::SetAside;
 pub use read::Claimed;
 pub use restore::{Restored, Whose};
 pub use schema::{FORMAT, MIN_READER, READS};
+pub use shown::Place;
 pub use write::Beside;
 
 use schema::Lock;

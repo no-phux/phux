@@ -67,6 +67,7 @@ looks() {
 . "$here/quick.sh"
 . "$here/keys-mac.sh"
 . "$here/crash.sh"
+. "$here/quit.sh"
 begin() {
   open --stdout "$out/$mode.log" --stderr "$out/$mode.log" --env HOME="$HOME" --env PHUX_SOCKET="$PHUX_SOCKET" --env PHUX_BIN="$phux" -a "$app"
   for _ in $(seq 50); do pid="$(pgrep -nf "^$app/Contents/MacOS/phux-desk")" && break; sleep 0.2; done
@@ -96,8 +97,9 @@ if [ "${ONLY:-}" = quit ]; then
   settle_in
   begin
   reads "the window shows the session" work
-  asked_to_quit "asked to quit"
-  begin
+  three_windows
+  quits by_key
+  quits by_system
   no_window_quits
   tail -n 20 "$out/$mode.log"
   exit "$failed"

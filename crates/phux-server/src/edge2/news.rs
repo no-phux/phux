@@ -295,7 +295,7 @@ pub(super) fn told(change: &Change, seen: &Seen<'_>) -> Result<Option<Change>, M
             lease: Some(lease),
         } => Some(Change::Lease {
             block: *block,
-            lease: Some(seen.lease(lease)?),
+            lease: Some(seen.lease(lease)?.into_owned()),
         }),
         other => Some(other.clone()),
     })
