@@ -67,6 +67,7 @@ impl Brokers for Host {
         let notify = Notify {
             title: title.to_owned(),
             body: Some(body),
+            level: None,
         };
         let Ok(bytes) = serde_json::to_vec(&notify) else {
             return;
