@@ -124,3 +124,25 @@ fn comes_once(server: &Server, block: BlockKey, per_second: f64) {
     assert_eq!(later.views[&view].cuts, 1, "{per_second}: {ticks} ticks");
     assert!(ticks > 100, "{per_second}: {ticks} ticks");
 }
+
+/// Who types in one block sees it at once, though a large picture of another
+/// is on its way to the same client.
+#[test]
+fn a_large_picture_holds_up_no_key_elsewhere() -> Tested {
+    let server = Server::new();
+    let (mut client, pictures) = shows(&server, 1300, "exec cat")?;
+    let session = client.session.ok_or("no session")?;
+    let opening = OpenTab::of(command(&["/bin/cat"]));
+    let typed = made(&client.done(&Request::open_tab(session, None, &opening)));
+    let typed = client.open_view(typed, Some((80, 24)));
+    let shown = client.open_view(pictures, None);
+    client.until("the picture", |client| client.views[&shown].cuts == 1);
+    client.type_in(typed, "hello\n");
+    client.shows(typed, "hello");
+    let had = client.views[&shown].bytes.len();
+    assert!(had < 2_000_000, "{had} bytes came before the key");
+    client.until("the rest of the picture", |client| {
+        client.views[&shown].bytes.len() > 4_000_000
+    });
+    Ok(())
+}

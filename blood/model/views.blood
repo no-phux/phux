@@ -1,0 +1,305 @@
+/// A client that watches a block and may read slowly: crates/phux-server/src/server2/views.rs. What the
+/// block shows is a row of changes and now and then a large picture of all of it. It may be a terminal,
+/// a browser or a video. No view knows of another, so one is enough here; the test on the server has
+/// a second client that never reads.
+namespace views
+
+/// How many changes the block shows, and how often everybody gets a picture.
+pub const CHANGES: u64 = 4
+pub const REDRAWS: u64 = 2
+
+/// What waits to be written to a client.
+@derive(Eq, Ord, Hash, Copy)
+pub enum Sent {
+    Change { seq: u64 },
+    /// All that was shown up to a change.
+    Picture { after: u64 },
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Phase {
+    Closed,
+    /// It waits for a picture and keeps the changes that come meanwhile.
+    Waits,
+    /// It has everything up to a change.
+    Follows { last: u64 },
+    /// Too much waits for its client. It gets a picture once the client has read that.
+    Behind,
+}
+
+/// What a view has while it waits.
+@derive(Eq, Ord, Hash)
+pub struct Held {
+    /// The last change that it had, if it was following.
+    pub from: Option<u64> = .None,
+    /// A picture that already has a change that did not come yet.
+    pub early: Option<u64> = .None,
+    pub kept: Vec<u64>,
+    /// The newest change that was not kept.
+    pub lost: u64 = 0,
+}
+
+/// How far the picture is that the view asked for.
+@derive(Eq, Ord, Hash, Copy)
+pub enum Asked { No, Yes, Drawn { after: u64 } }
+
+@derive(Eq, Ord, Hash)
+pub struct View {
+    pub phase: Phase = .Closed,
+    pub held: Held,
+    pub asked: Asked = .No,
+    pub queue: Vec<Sent>,
+    /// The last change that the client shows, whether it read it or saw it in a picture.
+    pub shows: Option<u64> = .None,
+    /// The client got a change that does not follow what it shows.
+    pub torn: bool = false,
+}
+
+@derive(Eq, Ord, Hash)
+pub struct State {
+    pub view: View,
+    /// The last change that came, and the last that the creator drew. A picture may overtake a change.
+    pub told: u64 = 0,
+    pub drawn: u64 = 0,
+    pub redraws: u64 = 0,
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Act {
+    Open,
+    /// The block changes a little.
+    Change,
+    /// Everybody gets a picture, as after another size.
+    Redraw,
+    /// The creator draws what a view asked for.
+    Draw,
+    /// The same, but the picture has a change that is still on its way.
+    DrawAhead,
+    /// It is there. The block may have changed since it was drawn.
+    Arrive,
+    /// The client reads all that waits for it.
+    Read,
+    /// The client wants its picture another way.
+    Up,
+    /// Pictures that wait for a change wait no longer.
+    Time,
+}
+
+@derive(Eq, Copy)
+pub enum Bug {
+    None,
+    /// A view that is behind stays so once its client has read everything.
+    StaysBehind,
+    /// A picture is sent however much already waits.
+    PilesUp,
+    /// The changes that came while a picture was drawn are dropped.
+    DropsKept,
+    /// A picture is taken though changes it does not have were dropped.
+    TakesOld,
+}
+
+@derive(Copy)
+pub struct Views { pub bug: Bug = .None }
+
+/// More than one change, or any picture, is as much as may wait before a client gets another picture.
+priv fn is_full(v: View) -> bool { pictures(v) > 0 || v.queue.len() > 1 }
+/// A picture alone puts nobody behind.
+priv fn is_behind(v: View) -> bool { v.queue.len() - pictures(v) > 1 }
+
+priv fn pictures(v: View) -> u64 {
+    let all: u64 = 0
+    for sent in v.queue { if sent is .Picture { .. } { all += 1 } }
+    all
+}
+
+/// Ask for a picture, and go on keeping what comes meanwhile.
+priv fn ask(mut v: View) {
+    v.held.early = .None
+    if !(v.phase is .Waits) {
+        v.held = Held { from: if v.phase is .Follows { last } { .Some(last) } else { .None }, kept: [] }
+    }
+    v.phase = .Waits
+    v.asked = .Yes
+}
+
+priv fn settle(mut v: View, phase: Phase) {
+    v.phase = phase
+    v.held = Held { kept: [] }
+    v.asked = .No
+}
+
+priv fn change(m: Views, mut v: View, seq: u64) {
+    match v.phase {
+        .Closed | .Behind => {},
+        .Waits => {
+            v.held.kept.push(seq)
+            if v.held.kept.len() > 1 { v.held.kept.clear(); v.held.lost = seq }
+            if v.held.early is .Some(after) && after <= seq { picture(m, mut v, after) }
+        },
+        .Follows { last } => {
+            if seq <= last { return }
+            if is_behind(v) { settle(mut v, .Behind); return }
+            v.phase = .Follows { last: seq }
+            v.queue.push(.Change { seq })
+        },
+    }
+}
+
+/// The changes that a client which was following gets before a picture that has them: a picture does
+/// not have what they ask for, such as a copy. One that missed something gets only the picture.
+priv fn before(held: Held, after: u64) -> Vec<Sent> {
+    let out: Vec<Sent> = []
+    if held.from is .None { return out }
+    let next = (held.from ?? 0) + 1
+    for seq in held.kept {
+        if seq == next && seq <= after {
+            out.push(.Change { seq })
+            next += 1
+        }
+    }
+    out
+}
+
+priv fn picture(m: Views, mut v: View, after: u64) {
+    if v.phase is .Closed { return }
+    if v.phase is .Behind || (is_full(v) && !(m.bug is .PilesUp)) { settle(mut v, .Behind); return }
+    if v.held.lost > after && !(m.bug is .TakesOld) { ask(mut v); return }
+    let rest: Vec<u64> = v.held.kept.clone()
+    rest.retain { seq => seq > after }
+    v.queue.append_move(before(v.held, after))
+    settle(mut v, .Follows { last: after })
+    v.queue.push(.Picture { after })
+    if m.bug is .DropsKept { return }
+    for seq in rest { change(m, mut v, seq) }
+}
+
+/// The picture that a view asked for is there.
+priv fn drawn(m: Views, mut v: View, after: u64) {
+    v.asked = .No
+    if !(v.phase is .Waits) { return }
+    let kept = v.held.kept
+    let last = if kept.len() > 0 { kept[kept.len() - 1] } else { v.held.lost }
+    if v.held.from is .Some(from) && after > std.num.max(from, last) {
+        v.held.early = .Some(after)
+    } else {
+        picture(m, mut v, after)
+    }
+}
+
+priv fn read(m: Views, mut v: View) {
+    for sent in v.queue {
+        match sent {
+            .Picture { after } => v.shows = .Some(after),
+            .Change { seq } => {
+                if v.shows is .Some(shows) && seq != shows + 1 { v.torn = true }
+                if v.shows is .None { v.torn = true }
+                v.shows = .Some(seq)
+            },
+        }
+    }
+    v.queue.clear()
+    if v.phase is .Behind && !(m.bug is .StaysBehind) { ask(mut v) }
+}
+
+pub fn is_possible(s: State, act: Act) -> bool {
+    match act {
+        .Open => s.view.phase is .Closed,
+        .Change => s.told < CHANGES,
+        .Redraw => s.redraws < REDRAWS && s.drawn == s.told,
+        .Draw => s.view.asked is .Yes,
+        .DrawAhead => s.view.asked is .Yes && s.told < CHANGES,
+        .Arrive => s.view.asked is .Drawn { .. },
+        .Read => s.view.queue.len() > 0,
+        .Up => !(s.view.phase is .Closed | .Behind) && s.view.asked is .No,
+        .Time => s.view.held.early is .Some(_),
+    }
+}
+
+pub fn does(m: Views, mut s: State, act: Act) {
+    match act {
+        .Open | .Up => ask(mut s.view),
+        .Change => {
+            s.told += 1
+            s.drawn = std.num.max(s.drawn, s.told)
+            change(m, mut s.view, s.told)
+        },
+        .Redraw => {
+            s.redraws += 1
+            picture(m, mut s.view, s.told)
+        },
+        .Draw => s.view.asked = .Drawn { after: s.drawn },
+        .DrawAhead => {
+            s.drawn = s.told + 1
+            s.view.asked = .Drawn { after: s.drawn }
+        },
+        .Arrive => if s.view.asked is .Drawn { after } { drawn(m, mut s.view, after) },
+        .Read => read(m, mut s.view),
+        .Time => if s.view.held.early is .Some(after) { picture(m, mut s.view, after) },
+    }
+}
+
+pub fn first() -> State { State { view: View { held: Held { kept: [] }, queue: [] } } }
+
+/// Nothing is on its way to a client, and it still does not show the newest change.
+priv fn is_stuck(s: State) -> bool {
+    let v = s.view
+    let is_quiet = v.queue.len() == 0 && v.asked is .No && v.held.early is .None
+    let has = v.phase is .Follows { last } && last >= s.told && v.shows == .Some(last)
+    is_quiet && !(v.phase is .Closed) && !has
+}
+
+priv fn rule(name: str) -> verify.FailureId { verify.FailureId.invariant("views", .Custom(name.clone())) }
+
+impl verify.Model<State, Act> for Views {
+    fn init(_m: Views, mut out: Vec<State>) { out.push(first()) }
+
+    fn actions(_m: Views, _s: State, mut out: Vec<Act>) { out.append_move([.Open, .Change, .Redraw, .Draw, .DrawAhead, .Arrive, .Read, .Up, .Time]) }
+
+    fn step(m: Views, s: State, act: Act) -> Option<State> {
+        if !is_possible(s, act) { return .None }
+        let next = s.clone()
+        does(m, mut next, act)
+        .Some(next)
+    }
+
+    fn check(_m: Views, s: State, mut broken: Vec<verify.FailureId>) {
+        if s.view.torn { broken.push(rule("torn")) }
+        if pictures(s.view) > 1 { broken.push(rule("piles")) }
+        if is_stuck(s) { broken.push(rule("stuck")) }
+    }
+}
+
+impl verify.Named<Act> for Views {
+    fn action_name(_m: Views, act: Act) -> str {
+        match act {
+            .Open => "O",
+            .Change => "C",
+            .Redraw => "W",
+            .Draw => "D",
+            .DrawAhead => "A",
+            .Arrive => "P",
+            .Read => "R",
+            .Up => "U",
+            .Time => "T",
+        }
+    }
+}
+
+/// How the view is, then what waits for its client. A picture is `p` and the last change that it has.
+pub fn seen(s: State) -> str {
+    let out = match s.view.phase {
+        .Closed => "closed",
+        .Waits => if s.view.held.early is .Some(_) { "early" } else { "waits" },
+        .Follows { last } => "$last",
+        .Behind => "behind",
+    }
+    for sent in s.view.queue {
+        out.push(match sent { .Change { seq } => ",$seq", .Picture { after } => ",p$after" })
+    }
+    out
+}
+
+impl models.Drawn<State, Act> for Views {
+    fn seen(_m: Views, s: State) -> str { seen(s) }
+    fn is_let(_m: Views, _s: State, _act: Act) -> bool { true }
+}

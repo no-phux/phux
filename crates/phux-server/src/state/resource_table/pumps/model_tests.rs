@@ -26,6 +26,7 @@ struct Source {
     task: Option<(JoinHandle<()>, CancellationToken, CancellationToken)>,
 }
 
+#[derive(Default)]
 struct Play {
     table: ResourceTable,
     terminal: ResourceId,
@@ -33,12 +34,9 @@ struct Play {
 }
 
 impl Real for Play {
-    fn start() -> Tested<Self> {
-        Ok(Self {
-            table: ResourceTable::default(),
-            terminal: ResourceId::default(),
-            sources: Vec::new(),
-        })
+    fn start(&mut self) -> Tested {
+        *self = Self::default();
+        Ok(())
     }
 
     async fn act(&mut self, step: &Step) -> Tested<bool> {
@@ -189,5 +187,5 @@ impl Play {
 
 #[tokio::test]
 async fn the_table_does_every_step_as_the_model_says() -> Tested {
-    walk_all::<Play>(include_str!("../pumps.graph")).await
+    walk_all(&mut Play::default(), include_str!("../pumps.graph")).await
 }

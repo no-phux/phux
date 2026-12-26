@@ -22,8 +22,9 @@ struct State<'a> {
 }
 
 /// The real thing, driven by the steps of a model.
-pub(crate) trait Real: Sized {
-    fn start() -> Result<Self, Box<dyn Error>>;
+pub(crate) trait Real {
+    /// Go back to where the model begins.
+    fn start(&mut self) -> Result<(), Box<dyn Error>>;
 
     /// Do a step, and say whether it was let.
     async fn act(&mut self, step: &Step) -> Result<bool, Box<dyn Error>>;
@@ -65,7 +66,7 @@ fn ways(graph: &[State<'_>]) -> Vec<Option<(usize, usize)>> {
     ways
 }
 
-pub(crate) async fn walk_all<R: Real>(graph: &str) -> Result<(), Box<dyn Error>> {
+pub(crate) async fn walk_all(real: &mut impl Real, graph: &str) -> Result<(), Box<dyn Error>> {
     let lines = graph.lines().filter(|line| !line.starts_with('#'));
     let graph: Option<Vec<_>> = lines.map(state).collect();
     let graph = graph.ok_or("no graph of a model")?;
@@ -79,7 +80,7 @@ pub(crate) async fn walk_all<R: Real>(graph: &str) -> Result<(), Box<dyn Error>>
                 path.push(step);
                 at = from;
             }
-            walk::<R>(&graph, path, &mut left).await?;
+            walk(real, &graph, path, &mut left).await?;
         }
     }
     Ok(())
@@ -87,12 +88,13 @@ pub(crate) async fn walk_all<R: Real>(graph: &str) -> Result<(), Box<dyn Error>>
 
 /// Go along `path`, last first, and on from there as long as there is a step
 /// nobody did.
-async fn walk<R: Real>(
+async fn walk(
+    real: &mut impl Real,
     graph: &[State<'_>],
     mut path: Vec<usize>,
     left: &mut [usize],
 ) -> Result<(), Box<dyn Error>> {
-    let mut real = R::start()?;
+    real.start()?;
     let mut tale = String::new();
     let mut at = 0;
     loop {
