@@ -55,6 +55,7 @@ mod lua;
 mod mcp;
 mod moving;
 mod open;
+mod page;
 mod person;
 mod pictures;
 mod place;
