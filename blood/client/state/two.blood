@@ -16,6 +16,7 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     c.can.paths = true
     c.can.search = true
     c.tell_colors()
+    c.hear_approvals(.None)
 }
 
 /// A 2.0 server has answered.
@@ -74,7 +75,8 @@ pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
     match news {
         .Nothing => {},
         .Changed => c.show_two(),
-        .Gone => c.finish(detach_reason(2)),
+        // The server says no more: somebody ended it, or its last program did.
+        .Gone => c.finish("the session has ended"),
         .Refused { why } => { c.no_session = kind == bphux.ERROR && bphux.uint(body, 2) == SESSION_NOT_FOUND; c.client.connection = .Ended { why: one_line(why) } },
         .NoSession { why } => { c.no_session = true; c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
@@ -120,10 +122,11 @@ priv fn Core.is_ending(c: Core, block: bphux.two.Key) -> bool {
 }
 
 /// What a block showed last stays. One that never showed anything says why.
-priv fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str, how: bphux.two.ViewEnd) {
+pub fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str, how: bphux.two.ViewEnd) {
     let .Some(i) = c.pane_of(block) else { return }
     if !c.client.panes[i].stopped.is_empty() { c.write_stop(i); return }
-    if !c.client.panes[i].replica.drawable() && how == .Nothing { c.shows_nothing(block); return }
+    // A tile that says so already is asked for again whenever it comes back into sight.
+    if how == .Nothing && (c.client.panes[i].is_content || !c.client.panes[i].replica.drawable()) { c.shows_nothing(block); return }
     // The title of a box says it. Anything else that ended and does not say so runs again by now.
     if c.client.panes[i].replica.drawable() && (how == .Ended || c.is_popup(c.client.panes[i].id)) { return }
     if c.client.panes[i].replica.drawable() { c.say(.Warning, "${c.client.panes[i].title}: ${why}") } else { c.client.panes[i].replica.note(why) }
@@ -248,6 +251,7 @@ pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, 
     c.client.panes[i].cwd = if status is .Some(s) { s.directory.clone() } else { "" }
     c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(l.own.us == .Some(h.0)) } else { .None }
     c.client.panes[i].down = r.live.down is .Some(d) && d.why == "host_unreachable"
+    if r.live.down is .Some(d) && d.why == "creator_away" && c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].gone = true }
     let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
     // The box says it in its title.
     let key = r.block.key
@@ -257,7 +261,7 @@ pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, 
 
 
 pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
-    let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
+    let enter = key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) && key.press is .Down
     if enter && c.enter_two(pane) || c.use_content(pane, .SendKey { key: key.clone() }) { return }
     c.put_two(pane, .Key { key: key.clone() })
 }
@@ -354,6 +358,8 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         .Welcome | .ReportBug { .. } | .ReadClipboard { .. } | .ListFolder { .. } | .FindPaths { .. } | .Browse { .. } | .Find { .. } | .FindAgents => return false,
         // Recordings, plugins and the config file are this machine's, whatever server this is.
         .RunPhux { args, .. } if args.len() > 0 && (args[0] == "rec" || args[0] == "plugin" || args[0] == "config") => return false,
+        // What waits for a yes, phux asks that server.
+        .RunPhux { args, .. } if args.len() > 0 && (args[0] == "approvals" || args[0] == "approve" || args[0] == "deny") => return false,
         .Signal { signal } => c.signal_two(signal),
         .LockSize { locked } => c.lock_size_two(locked),
         .TakeInput => c.take_keyboard_two(true),

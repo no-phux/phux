@@ -240,3 +240,8 @@ test "help shows every key side by side where they fit, and one to a line where 
         assert l.columns.len() == columns && shown == keys.len()
     }
 }
+
+test "a sheet breaks between words and loses nothing" {
+    assert broken("one two three", 8) == ["one two ", "three"]
+    assert broken("abcdefghij kl", 4) == ["abcd", "efgh", "ij ", "kl"]
+}

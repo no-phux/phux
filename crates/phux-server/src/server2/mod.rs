@@ -57,11 +57,14 @@
 
 mod agents;
 mod answers;
+mod approvals;
 mod asker;
 mod asks;
+mod audited;
 mod awake;
 mod before;
 mod calls;
+mod changes;
 mod client;
 mod closing;
 mod data;
@@ -78,6 +81,8 @@ mod keys;
 mod lease;
 mod linked;
 mod machine;
+#[cfg(any(test, feature = "testing"))]
+pub mod measured;
 mod old;
 mod others;
 mod place;
@@ -332,7 +337,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     for task in [accepts, wakes, pump].into_iter().chain(others) {
         task.abort();
     }
-    tokio::join!(terminals.shut(LAST_WORDS), async {
+    tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {
         if let Some(beside) = beside {
             beside.end().await;
         }

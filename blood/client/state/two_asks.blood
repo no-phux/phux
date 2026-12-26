@@ -3,6 +3,8 @@ namespace bphux.state
 
 priv const YES: str = "Yes"
 priv const NO: str = "No"
+/// The key A, as `bphux.input` numbers it.
+priv const KEY_A: u32 = 20
 
 /// The answer that is being typed: the question it is for, and whether it stands in for a choice.
 pub struct Typing { priv to: bphux.two.Asked, priv custom: bool }
@@ -16,7 +18,7 @@ pub fn Core.question_two(c: Core, l: bphux.two.Link, block: bphux.two.Key, asks:
         if title.is_empty() { title = "It asks something" }
         let sent = l.is_answering(to)
         if sent || l.is_unsure(to) { title = "Answer sent, not confirmed · ${title}" }
-        return .Some(Question { id: q.name(), text: title, answers: if sent { [] } else { words_of(q) }, choices: if sent { [read_all(q)] } else { choices_of(q, to) } })
+        return .Some(Question { id: q.name(), text: title, answers: if sent { [] } else { words_of(q) }, choices: if sent { [read_all(q, [])] } else { choices_of(q, to) } })
     }
     .None
 }
@@ -29,8 +31,8 @@ priv fn words_of(q: bphux.two.Ask) -> Vec<str> {
 
 priv fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
     // First, so that Enter pressed too soon agrees to nothing.
-    let out: Vec<Choice> = [read_all(q)]
-    if !q.takes_answer() { return out }
+    if !q.takes_answer() { return [read_all(q, [])] }
+    let out: Vec<Choice> = []
     match q.form {
         .Confirm => {
             out.push(Choice { label: NO.clone(), action: .Reply { to: to.clone(), reply: bphux.two.reply_yes(false) } })
@@ -43,14 +45,26 @@ priv fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
         .Text => out.push(Choice { label: "Type an answer…", action: .TypeReply { to: to.clone(), custom: false, title: one_line(q.title) } }),
         .Other => {},
     }
-    out
+    let all: Vec<Choice> = [read_all(q, out)]
+    all.append_move(out)
+    all
 }
 
-priv fn read_all(q: bphux.two.Ask) -> Choice { Choice { label: "Read all of it", action: .Show { overlay: .Card { title: one_line(q.title), lines: in_full(q) } } } }
+/// It scrolls, and Enter does nothing there: it is not to reach the program that asks.
+priv fn read_all(q: bphux.two.Ask, answers: Vec<Choice>) -> Choice {
+    let title = "Question"
+    let keys: Vec<(u32, Action)> = if answers.is_empty() { [] } else { [(KEY_A, .Show { overlay: .Menu { title: one_line(q.title), filter: "", chosen: 0, rows: answers.clone() } })] }
+    let foot = if answers.is_empty() { "↑↓ scroll · esc" } else { "↑↓ scroll · a answer · esc" }
+    Choice { label: "Read all of it", action: .Show { overlay: .Sheet { title, lines: in_full(q), scroll: 0, keys, foot } } }
+}
 
 priv fn in_full(q: bphux.two.Ask) -> Vec<str> {
-    let out: Vec<str> = []
-    for line in q.body.split("\n") { out.push(one_line(line)) }
+    // Some say all of it in the title, which no frame may cut unseen, and some begin the body with it.
+    let title = one_line(q.title)
+    let body: Vec<str> = if q.body.is_empty() { [] } else { [one_line(line) for line in q.body.split("\n")] }
+    let begun = title.strip_suffix("…") ?? title
+    let out: Vec<str> = if body.len() > 0 && body[0].starts_with(begun) { [] } else if body.is_empty() { [title] } else { [title, ""] }
+    out.append_move(body)
     if q.takes_answer() { return out }
     out.push(if q.open_in.is_empty() { "It cannot be answered here. Answer it in the program that asks." } else { "It cannot be answered here. Answer it at ${one_line(q.open_in)}" })
     out

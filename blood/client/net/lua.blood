@@ -84,7 +84,7 @@ pub fn Ui.run_lua(mut ui: Ui, r: bphux.state.PluginRun, mut core: bphux.state.Co
     if ui.lua.engine is .None { core.say(.Warning, "lua: there is no init.lua"); return }
     ui.lua.count += 1
     ui.lua.asks.begin()
-    let what = bphux.lua.Start { pane: match r.on { .Some(p) => p.address(), .None => "" }, session: core.order_key(core.client.session.id) }
+    let what = bphux.lua.Start { pane: match r.on { .Some(p) => p.address(), .None => "" }, session: core.lua_session(core.client.session.id) }
     if r.action.starts_with(bphux.state.LUA_KEY) { what.key = r.action[bphux.state.LUA_KEY.len()..].clone() } else { what.name = r.action.clone() }
     ui.tell_lua(bphux.lua.run_line(ui.lua.count, what))
 }

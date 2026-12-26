@@ -141,6 +141,8 @@ fn returning_to_a_row_with_identical_text_starts_a_new_draft() {
             method: "SIGNAL_TERMINAL".into(),
             signal: Some("TERM".into()),
             subjects: vec!["terminal:worker".into()],
+            says: None,
+            sent: None,
             credential: None,
             requested_at_ms: 0,
             expires_at_ms: u64::MAX,

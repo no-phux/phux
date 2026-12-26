@@ -113,7 +113,7 @@ priv fn overlay_hit(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, least
         .Link { link } => if holds(link_box(area, look, link).0, col, row) { .Overlay } else { .Nothing },
         .Sign { ask } => button_hit(confirm_box(look, area, ask.text, "Sign", "Refuse"), "Sign", "Refuse", col, row).turned(),
         .Help { .. } => if holds(help_box(look, keys, area), col, row) { .Overlay } else { .Nothing },
-        .Sheet { .. } => if holds(sheet_box(area, look), col, row) { .Overlay } else { .Nothing },
+        .Sheet { lines, .. } => if holds(sheet_box(area, look, lines), col, row) { .Overlay } else { .Nothing },
         .Settings { page } => settings_hit(look, area, page, col, row),
         .WhichKey | .PaneNumbers | .SidebarCursor { .. } | .Card { .. } | .Toast { .. } => .Nothing,
         .Wait { text } => if holds(wait_box(look, area, text), col, row) { .Overlay } else { .Nothing },

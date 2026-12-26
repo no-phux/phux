@@ -4,12 +4,13 @@
 //! [`phux_usage`]; this verb only adds state, the refresh hint, and the
 //! write. It never starts a server.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client::attach::AttachError;
 use phux_config::socket::default_socket_path;
 use phux_usage::{MAX_DOCUMENT_BYTES, Plan, REFRESH_KEY, Snapshot, USAGE_KEY};
+use tokio::runtime::Runtime;
 
 use crate::commands::json_err::{self, CliError, codes};
 use crate::commands::published::{self, NotKept};
@@ -62,11 +63,11 @@ pub(crate) fn run_usage(
         info!("usage: published moments ago; nothing to do (pass --refresh to force)");
         return ExitCode::SUCCESS;
     }
-    let target = ServerTarget::local(&socket.unwrap_or_else(default_socket_path));
+    let socket = socket.unwrap_or_else(default_socket_path);
     let published = if publish {
-        match rt.block_on(read_published(&target)) {
+        match read_published(&rt, &socket, json) {
             Ok(published) => published,
-            Err(err) => return target.report_unreachable(json, &err, "usage"),
+            Err(code) => return code,
         }
     } else {
         Published::default()

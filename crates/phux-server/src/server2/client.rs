@@ -158,11 +158,24 @@ impl Out {
 
     /// Someone wants the client to leave. It is told so, and then given up.
     pub(super) fn dismiss(&self) {
-        self.say(Detached {
-            reason: Some(DetachReason::Requested as u8),
-            message: Some("another client asked this one to leave".to_owned()),
-        });
+        self.say_why(
+            DetachReason::Requested,
+            "another client asked this one to leave",
+        );
         self.over.notify_one();
+    }
+
+    /// The server ends. The client is told so, and nothing after it.
+    pub(super) fn part(&self, why: DetachReason) {
+        self.say_why(why, why.describe());
+        self.finish();
+    }
+
+    fn say_why(&self, reason: DetachReason, message: &str) {
+        self.say(Detached {
+            reason: Some(reason as u8),
+            message: Some(message.to_owned()),
+        });
     }
 
     /// This is the last it hears, once all of that is written. It is still

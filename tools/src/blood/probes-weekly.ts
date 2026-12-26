@@ -224,10 +224,13 @@ export const WEEKLY: Record<string, Probe> = {
     covers: ["config:sidebar.position", "config:sidebar.width"],
     config: '[sidebar]\nposition = "right"\nwidth = 30\n',
     async run(c) {
-      await width(c, await ready(c), (cols) => cols >= 66 && cols <= 71, "30 columns to be kept");
+      const pane = await ready(c);
+      // It opens by itself where the panes keep 80 columns.
+      await c.resize(130, 30);
+      await width(c, pane, (cols) => cols >= 96 && cols <= 101, "30 columns to be kept");
       await eventually(async () => {
         expect((await c.find("ready")).x < 5, "the pane to be on the left");
-        expect((await c.find("Sessions")).x >= 65, "the sidebar to be on the right");
+        expect((await c.find("Sessions")).x >= 95, "the sidebar to be on the right");
       });
     },
   },

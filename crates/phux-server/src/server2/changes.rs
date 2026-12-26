@@ -1,0 +1,96 @@
+//! A change that a client asks for: carried out, or only worked out.
+
+use std::cell::Cell;
+
+use phux_core::OperationId;
+use phux_core::Stamp;
+use phux_core::block::{Command, Op};
+use phux_protocol::v2::client::Apply as ApplyAsked;
+use phux_protocol::v2::server::AppliedOk;
+use phux_protocol::wire::frame::ErrorCode;
+
+use super::asks::{Answer, not_found};
+use super::host::Server;
+use super::keep::Stored;
+use super::rest::Rest;
+use super::rights::{On, may_go, not_approved, verb};
+use crate::creators::{Apply, Opening, Registry};
+use crate::edge2::{Asked, No, applied};
+
+/// [`Registry::apply_for`] or [`Registry::would`].
+pub(super) type Change = fn(&mut Registry<Stored, Rest>, Apply<'_>, Stamp) -> Result<Asked, No>;
+
+impl Server {
+    pub(super) fn apply(&mut self, client: u32, ask: ApplyAsked, now: Stamp) -> Answer {
+        let request_id = ask.request_id;
+        let asked = self.change(client, ask, now, Registry::apply_for)?;
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        let answer = applied(&asked.applied, self.registry.model(), &one.viewer())?;
+        one.out.say(AppliedOk {
+            request_id,
+            applied: Box::new(answer),
+        });
+        Ok(())
+    }
+
+    /// Ask the registry for a change as this client: to carry it out, or only
+    /// what it would do.
+    pub(super) fn change(
+        &mut self,
+        client: u32,
+        mut ask: ApplyAsked,
+        now: Stamp,
+        what: Change,
+    ) -> Result<Asked, No> {
+        self.settings.now().choose(&mut ask);
+        let operation = OperationId::from_bytes(*ask.operation.as_bytes());
+        if self.claimed.contains(&operation) {
+            return Err(No::used());
+        }
+        let gone = || not_found("that client");
+        let one = self.clients.get(&client).ok_or_else(gone)?;
+        let caller = one.caller.clone();
+        // One that core can't read is refused below, in better words.
+        let op: Option<Op> = serde_json::to_value(&*ask.op)
+            .and_then(serde_json::from_value)
+            .ok();
+        if let Some(op) = op {
+            let command = Command { operation, op };
+            let model = self.registry.model();
+            let busy = self.young.admit(model, &command, &caller, now);
+            busy.map_err(|busy| {
+                let mut no = No::new(ErrorCode::ResourceExhausted, "busy", busy.to_string());
+                let left = busy.until.as_millis().saturating_sub(now.as_millis());
+                no.refusal.again_in_ms = Some(u32::try_from(left).unwrap_or(u32::MAX));
+                no
+            })?;
+        }
+        let viewer = one.viewer();
+        let held = Cell::new(false);
+        let asked = Apply {
+            operation: ask.operation,
+            op: &ask.op,
+            options: ask.options.unwrap_or_default(),
+            caller: &caller,
+            viewer: &viewer,
+            may: &|asks, record| {
+                let may = one.rights.on_record(&self.known, record);
+                held.set(held.get() || may.is_held(verb(asks)));
+                may.has(verb(asks))
+            },
+            may_go: &|was, now| may_go(&one.rights, self.clients.values(), was, now),
+            may_open: &|need, block| one.rights.check(need, On::Block(block), "open that"),
+            opening: Opening::default(),
+        };
+        what(&mut self.registry, asked, now).map_err(|no| {
+            let lacks = no.refusal.reason == "not_allowed";
+            if lacks && held.get() {
+                not_approved("do that")
+            } else {
+                no
+            }
+        })
+    }
+}

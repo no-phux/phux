@@ -46,10 +46,14 @@ pub fn Link.choose(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
 
 priv fn Link.may_fill(l: Link) -> bool { !(l.start is .Joins) && !l.watches }
 
-/// A session is made with a shell. One that was there may have nothing left in it.
+/// A session is made with a shell. One that was there may have nothing left in it, or only what no tab shows
+/// yet: that gets its tabs, and no shell beside it.
 pub fn Link.fill(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
     if !l.may_fill() { return .NoSession { why: "nothing is open in that session" } }
     let .Some(s) = l.session else { return .Changed }
+    let waits: Vec<Key> = match l.mirror.view { .Some(v) => v.off_screen(), .None => [] }
+    for block in waits { let _ = l.ask(mut out, seed, place_in_tab(block, s)) }
+    if !waits.is_empty() { return .Changed }
     let n = l.ask(mut out, seed, open_tab(s, .None, bphux.Launch {}, ""))
     l.own.asked_focus(n, .None)
     .Changed

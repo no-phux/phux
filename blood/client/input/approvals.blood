@@ -15,6 +15,9 @@ pub struct Approval {
     priv signal: Option<str> = .None,
     priv subjects: Vec<str> = [],
     priv credential: Option<Credential> = .None,
+    /// What it would do, in the words of a 2.0 server, and what came with it.
+    priv says: Option<str> = .None,
+    priv sent: Option<str> = .None,
     priv asked_ms: i64 = 0,
     priv ends_ms: i64 = 0,
 }
@@ -64,6 +67,8 @@ priv fn read_approvals(json: str) -> Option<Vec<Approval>> {
             id, method, credential,
             who: who_at(a, "requester"),
             signal: text_at(a, "signal"),
+            says: text_at(a, "says"),
+            sent: text_at(a, "sent"),
             subjects: bphux.state.words(a, "subjects"),
             asked_ms: number_at(a, "requested_at_ms"),
             ends_ms: number_at(a, "expires_at_ms"),
@@ -104,6 +109,7 @@ priv fn one_of(word: str, all: [str]) -> bool {
 
 /// "Close pane @4".
 priv fn held_words(a: Approval) -> str {
+    if a.says is .Some(says) { return plain(says) }
     let sessions = [s.clone() for s in a.subjects if s.starts_with("session:")]
     // A close that can be undone and ends a session also lists the panes in it.
     let object = if a.method == "HOLD_CLOSE" && !sessions.is_empty() { objects(sessions) } else { objects(a.subjects) }
@@ -192,6 +198,10 @@ pub fn Approval.lines(a: Approval) -> Vec<str> {
         out.push("  ${safe(c.purpose)}")
     } else {
         out.push("Signal: ${or_none(a.signal)}")
+        if a.sent is .Some(sent) {
+            out.push("Sent with it (whoever asks wrote this):")
+            for line in sent.split("\n") { out.push("  ${plain(line)}") }
+        }
         out.push("Subjects: ${if a.subjects.is_empty() { "none" } else { std.text.join([safe(s) for s in a.subjects], ", ") }}")
     }
     out.push("Requested: ${a.asked_ms} Unix ms")
@@ -204,7 +214,7 @@ priv fn decide(id: str, approve: bool) -> bphux.state.Action {
     .RunPhux { args, starting: "", failed: "", then: .Decided { id: id.clone(), approve } }
 }
 
-priv fn told(title: str, lines: Vec<str>) -> bphux.state.Overlay { .Card { title: title.clone(), lines: lines.clone() } }
+priv fn told(title: str, lines: Vec<str>) -> bphux.state.Overlay { .Toast { title: title.clone(), lines: lines.clone() } }
 
 /// What to show for the list phux printed: a row for each, or with `review` that one in full.
 pub fn approvals_shown(json: str, review: Option<str>) -> bphux.state.Overlay {
@@ -243,6 +253,8 @@ pub struct ApprovalRow {
     pub title: str,
     /// Who asks. The name is what the asker says of itself.
     pub who: str,
+    /// What came with it, which the asker wrote. Only a 2.0 server says.
+    pub sent: str = "",
     /// phux refuses to approve a credential for a program; only a review in the terminal client can.
     pub credential: bool = false,
 }
@@ -250,7 +262,7 @@ pub struct ApprovalRow {
 /// The rows of `phux approvals --json`, or `.None` when `json` is not such a list.
 pub fn approval_rows(json: str) -> Option<Vec<ApprovalRow>> {
     let all = read_approvals(json)?
-    .Some([ApprovalRow { id: a.id.clone(), title: a.title(), who: asker(a.who), credential: a.credential is .Some(_) || !a.reviewable() } for a in all])
+    .Some([ApprovalRow { id: a.id.clone(), title: a.title(), who: asker(a.who), sent: a.sent.clone() ?? "", credential: a.credential is .Some(_) || !a.reviewable() } for a in all])
 }
 
 priv fn asker(w: Who) -> str {

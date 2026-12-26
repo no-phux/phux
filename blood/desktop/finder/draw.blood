@@ -57,7 +57,7 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
                 .End => if s.query.is_empty() { .Send(.Step { by: all.len.to_i64() }) } else { .Pass },
                 .PageDown => .Send(.Step { by: 8 }),
                 .PageUp => .Send(.Step { by: -8 }),
-                .Enter => .Send(.Take { row: .None }),
+                .Enter => .Send(.Take { row: .None, put: if e.mods.cmd { .Right } else { .Here } }),
                 _ => .Pass,
             }
         },
@@ -95,6 +95,7 @@ priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below:
     let at = picked(all, s.at)
     let keys: Vec<(str, str)> = []
     if at < all.len && all[at].why.is_empty() { keys.push((desk.base.sign(f, .Enter), if o.what == "keys" { "change it" } else { "open" })) }
+    if at < all.len && all[at].go is .Show { .. } | .Visit { .. } { keys.push((desk.base.Chord { key: .Enter, mods: ui.Mods { cmd: true } }.shown(f.mac), "beside")) }
     desk.base.hint(f, if fault_of(s).is_empty() { below.clone() } else { "${fault_of(s)}." }, keys, mut v)
 }
 

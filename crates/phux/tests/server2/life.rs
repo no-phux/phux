@@ -219,6 +219,48 @@ fn a_crash_loses_programs_and_no_records() {
     until("a lost program is ended", || (!runs(pid)).then_some(()));
 }
 
+/// As in a container whose first program does not know that it is one: the
+/// programs of the killed server come to it, and it collects none.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_program_that_nobody_collects_has_ended() {
+    nix::sys::prctl::set_child_subreaper(true).unwrap();
+    let mut server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(sh()))));
+    client.until("it runs", |client| {
+        state(client, block) == Some(RunState::Running)
+    });
+    let view = client.open_view(block, Some((80, 24)));
+    client.type_in(view, "echo pid''-$$.\n");
+    let pid = number(&mut client, view, "pid-");
+
+    server.crash();
+    let mut client = Client::new(&server.socket());
+    client.watch(session);
+    assert_eq!(state(&client, block), Some(RunState::Ended));
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    assert!(stat.contains(") Z "), "it was collected: {stat}");
+}
+
+#[test]
+fn a_server_that_is_ended_tells_its_clients() {
+    let mut server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let one = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(sh()))));
+    let mut other = Client::new(&server.socket());
+    client.until("it runs", |client| {
+        state(client, one) == Some(RunState::Running)
+    });
+    assert!(server.end().success());
+    for client in [&mut client, &mut other] {
+        assert_eq!(client.last_words(), "the server is shutting down");
+        assert!(client.is_over());
+    }
+}
+
 #[test]
 fn a_block_that_ends_says_how_and_keeps_its_last_picture() {
     let server = Server::new();

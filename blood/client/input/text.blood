@@ -170,3 +170,9 @@ priv fn next_hit(hits: Vec<vt.SearchMatch>, at: bphux.state.Pos, back: bool) -> 
 priv fn find(t: vt.Terminal, needle: str, at: bphux.state.Pos, back: bool) -> Option<vt.SearchMatch> {
     next_hit(vt.search_find_all_icase(screen_of(t), needle), at, back)
 }
+
+/// As the search of all panes counts them.
+priv fn matches_of(t: vt.Terminal, text: str) -> Vec<vt.SearchMatch> {
+    let s = screen_of(t)
+    if bphux.state.is_exact(text) { vt.search_find_all(s, text) } else { vt.search_find_all_icase(s, text) }
+}

@@ -4,6 +4,8 @@
 //! bytes, like any other's: they go in [`Opaque`](super::Opaque),
 //! [`ViewOpen`](super::client::ViewOpen) and [`Input`](super::client::Input).
 
+use std::fmt;
+
 mod told;
 
 pub use told::{Asked, Ended, NoteLevel, Notify};
@@ -101,6 +103,15 @@ pub const SIGNAL_ARGS: &str = "terminal.signal/1";
 /// What both return, with no bytes: the signal was sent. What the program does
 /// with it is not known.
 pub const SENT: &str = "terminal.sent/1";
+/// The method that answers a program which asked for the clipboard (OSC 52).
+///
+/// Its arguments are [`CLIPBOARD_ARGS`], and it returns [`SENT`]. A client calls it only when its person lets
+/// that program read.
+pub const CLIPBOARD: &str = "clipboard";
+/// How those are written: [`ClipboardArgs`] as JSON.
+pub const CLIPBOARD_ARGS: &str = "terminal.clipboard/1";
+/// Most bytes of text in one answer.
+pub const MOST_CLIPBOARD: usize = 1024 * 1024;
 /// The note in the status of a terminal whose program is frozen.
 pub const FROZEN: &str = "frozen";
 /// What [`older_bytes`] starts with.
@@ -195,6 +206,21 @@ pub struct Report {
 pub struct SignalArgs {
     /// Which.
     pub signal: Signal,
+}
+
+/// What a person's clipboard has.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardArgs {
+    /// The text.
+    pub text: String,
+}
+
+/// Never the text.
+impl fmt::Debug for ClipboardArgs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut args = f.debug_struct("ClipboardArgs");
+        args.field("bytes", &self.text.len()).finish()
+    }
 }
 
 /// A signal.

@@ -6,6 +6,7 @@ use phux_core::Stamp;
 use phux_core::block::{Block, BlockKey, CreatorName, Delta, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
+use phux_resource::creator::Item;
 
 use super::client::Client;
 use super::host::Server;
@@ -23,8 +24,17 @@ impl Server {
     pub(super) fn tell(&mut self, now: Stamp) {
         while let Some(heard) = self.registry.around_mut().next() {
             match heard {
-                Heard::Output { at, output, item } => self.put_out(at, &output, &item),
-                Heard::Newest { at, output } => self.renewed(at, &output),
+                Heard::Output { at, output, item } => {
+                    self.put_out(at, &output, &item);
+                    // A cut only draws again what was there.
+                    if matches!(item, Item::Chunk { .. }) {
+                        self.is_new(at.block, now);
+                    }
+                }
+                Heard::Newest { at, output } => {
+                    self.renewed(at, &output);
+                    self.is_new(at.block, now);
+                }
                 Heard::News(News::Committed(commit)) => self.committed(&commit),
                 Heard::News(News::Live(block)) => self.stirred(block, now),
                 Heard::News(News::Effect(effect)) => self.stop_unheld(&effect),
@@ -121,6 +131,13 @@ impl Server {
                 Ok(events) => client.tell(events),
                 Err(why) => tracing::error!(%why, "a change can't be told"),
             }
+        }
+    }
+
+    /// A block of any kind put something out.
+    fn is_new(&mut self, block: BlockKey, now: Stamp) {
+        if let Some(news) = self.live.put_out(&self.known, block, now) {
+            self.announce(&news);
         }
     }
 

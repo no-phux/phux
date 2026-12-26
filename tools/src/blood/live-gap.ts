@@ -64,7 +64,7 @@ export async function gapCheck(
     }));
     try {
       keys(`clear; ${resolve(client)} attach ${socket} --name ${WORK}`, "Enter");
-      await until("the client to attach", () => /○ work/.test(text()));
+      await until("the client to attach", () => text().includes("+ session"));
       await until("the card of a first attach", () => text().includes("Your session is live"));
       keys("Enter");
       await Bun.sleep(500);

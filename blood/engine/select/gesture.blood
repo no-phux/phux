@@ -100,7 +100,7 @@ priv fn drop_anchor(mut term: Term, handle: Addr) { term.tracked.retain { e => e
 priv fn release_anchor(handle: Addr) needs { std.Unsafe } {
     let .Some(block) = load<CGesture>(handle).block.get() else { return }
     let .Some(term) = take(block) else { return }
-    drop_anchor(mut term, handle)
+    drop_anchor(mut term[0], handle)
     give(block, move term)
 }
 
@@ -311,13 +311,13 @@ pub fn selection_gesture_event(gesture: Option<Addr>, t: Option<Addr>, event: Op
         if !g.block.is_null() && g.block.raw() != t.raw() { release_anchor(gesture); g = idle(null()) }
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
-        unpack(mut term)
-        let answer = handle_event(t, mut term, gesture, mut g, load<CGestureEvent>(event))
+        unpack(mut term[0])
+        let answer = handle_event(t, mut term[0], gesture, mut g, load<CGestureEvent>(event))
         let _ = store<CGesture>(gesture, g)
         match answer {
             .Err(code) => code,
             .Ok(.None) => NO_VALUE,
-            .Ok(.Some(p)) => store_selection(t, term, out, p.from, p.to, p.rectangle),
+            .Ok(.Some(p)) => store_selection(t, term[0], out, p.from, p.to, p.rectangle),
         }
     }
 }

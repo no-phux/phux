@@ -146,7 +146,7 @@ export async function luaTwoCheck(
   const divided = (): boolean =>
     text()
       .split("\n")
-      .filter((line) => line.split("│").length > 2).length > 12;
+      .filter((line) => line.includes("│")).length > 12;
   const step = async (what: string, ready: () => boolean): Promise<void> => {
     try {
       await until(what, ready);

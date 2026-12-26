@@ -210,3 +210,6 @@ fn validate_asked_payload(id: &str, question: &str, suggestions: &[String]) -> O
     }
     None
 }
+
+#[cfg(test)]
+mod tests;

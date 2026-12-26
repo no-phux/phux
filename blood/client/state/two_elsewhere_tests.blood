@@ -15,6 +15,7 @@ priv fn looking() -> Core fails { std.Malformed } {
     let _ = gone_out(mut c)
     c.look_everywhere()
     let out = gone_out(mut c)
+    out.retain { m => m.0 != bphux.two.BLOCK_READ }
     assert out.len() == 2 && out[0].0 == bphux.two.SUBSCRIBE && text_of(out[0].1, 4).contains("\"every_session\":true")
     assert out[1].0 == bphux.two.SESSION_READ && (bphux.field(out[1].1, 4) ?? b"").to_vec() == OTHER.bytes().view_of().to_vec()
     c.apply(bphux.two.SESSION_VIEW, frame([(1, (bphux.field(out[1].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(side_json()))]))?

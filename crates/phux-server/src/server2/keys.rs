@@ -10,6 +10,7 @@ use phux_protocol::v2::host::{SshAsked, ssh_asked_bytes};
 use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, Notify};
 use tokio::sync::{Mutex, mpsc};
 
+use super::audited::actor;
 use super::host::{Host, Server};
 use crate::audit::AuditActor;
 use crate::ssh_agent::{self, Broker, Brokers, MAX_PENDING, Offers};
@@ -84,9 +85,11 @@ impl Brokers for Host {
         });
     }
 
-    fn who(&self, client: u32) -> (AuditActor, u64) {
-        // Every way in is a socket of the owner's own.
-        (AuditActor::server(), client.into())
+    fn who(&self, client: u32) -> (AuditActor, u64, Option<String>) {
+        self.with(|server, _| {
+            let one = server.clients.get(&client);
+            (actor(one), client.into(), one.map(|one| one.name.clone()))
+        })
     }
 }
 

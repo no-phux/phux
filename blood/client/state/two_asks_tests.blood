@@ -18,7 +18,7 @@ test "an answer names the revision that was read, and the first row agrees to no
     asks_two(mut c, 1, 2, ",\"answerable\":true,\"form\":\"confirm\"")?
     let rows = answers_of(c)
     assert rows.len() == 3 && rows[2].label == "Yes"
-    assert rows[0].action is .Show { overlay } && overlay is .Card { lines, .. } && lines == ["rm x", "rm y"]
+    assert rows[0].action is .Show { overlay } && overlay is .Sheet { lines, .. } && lines == ["Delete it?", "", "rm x", "rm y"]
     // It changes while the person reads.
     asks_two(mut c, 2, 3, ",\"answerable\":true,\"form\":\"confirm\"")?
     let _ = gone_out(mut c)
@@ -56,7 +56,7 @@ test "what cannot be answered here is only shown" {
     asks_two(mut c, 1, 1, ",\"answerable\":false,\"form\":\"confirm\",\"open_in\":\"https://x.dev/1\"")?
     let rows = answers_of(c)
     assert rows.len() == 1
-    assert rows[0].action is .Show { overlay } && overlay is .Card { lines, .. } && lines[2].contains("https://x.dev/1")
+    assert rows[0].action is .Show { overlay } && overlay is .Sheet { lines, .. } && lines[4].contains("https://x.dev/1")
     asks_two(mut c, 2, 2, ",\"answerable\":true,\"form\":{\"choice\":{\"options\":[],\"many\":true,\"custom\":false}}")?
     assert answers_of(c).len() == 1
     asks_two(mut c, 3, 3, ",\"answerable\":true,\"form\":{\"dance\":{}}")?
@@ -130,4 +130,10 @@ test "an answer in words is one of the choices, and never for a question that ch
     c.act(.Answer { pane: PaneId.local(1), id: "3:q", text: .Some("Yes") })
     let out = sent_reply(mut c)
     assert out.len() == 1 && text_of(out[0], 8) == "{\"choice\":{\"chosen\":[\"a\"]}}"
+}
+
+test "a title that the body begins with is not said twice" {
+    for (title, body, want) in [("Do it?", "", 1u64), ("Do it?", "all", 3), ("Do it…", "Do it with care\nand now", 2)] {
+        assert in_full(bphux.two.Ask { id: "q", revision: 1, title: title.clone(), body: body.clone(), form: .Confirm, answerable: true }).len() == want
+    }
 }

@@ -96,11 +96,11 @@ export async function twoTilesCheck(
     keys("C-a", "s");
     await step("a linked computer is in the list", () => text().includes("another computer"));
     keys("box", "Enter");
-    await step("which goes to its session", () => /○ work/.test(text()));
+    await step("which goes to its session", () => / work \w+ \d+:/.test(text()));
     keys("C-a", "s");
     await step("this one is in the list there", () => text().includes("this computer"));
     keys("local", "Enter");
-    await step("which goes back", () => /○ here/.test(text()));
+    await step("which goes back", () => / here \w+ \d+:/.test(text()));
     keys("C-a", "d");
     await step("detach exits 0", () => text().includes("rc=0"));
   } finally {

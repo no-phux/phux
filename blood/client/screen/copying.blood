@@ -7,17 +7,19 @@ priv const COPY_KEYS: [str; 3] = [
     "⏎ copy · esc",
 ]
 
-priv fn copy_text(c: bphux.state.Copy) -> str {
+/// What `y` would take. Nothing is selected before a key or the search has done so.
+priv fn copy_size(c: bphux.state.Copy) -> str {
+    if c.anchor is .None { return "" }
     let s = Span.of(c)
     let rows = s.to.row - s.from.row + 1
-    let block = s.shape == .Block
-    let across = if block {
-        std.num.max(s.from.col, s.to.col) - std.num.min(s.from.col, s.to.col) + 1
-    } else {
-        s.to.col - std.num.min(s.to.col, s.from.col) + 1
-    }
-    let cells = rows * across
-    let text = " Copy mode · ${if block { "block" } else { "linear" }} · ${cells} ${if cells == 1 { "cell" } else { "cells" }} "
+    let across = std.num.max(s.from.col, s.to.col) - std.num.min(s.from.col, s.to.col) + 1
+    if s.shape == .Block { return "· ${across} × ${rows} block " }
+    if rows > 1 || s.shape == .Line { return "· ${rows} ${if rows == 1 { "line" } else { "lines" }} " }
+    "· ${across} ${if across == 1 { "cell" } else { "cells" }} "
+}
+
+priv fn copy_text(c: bphux.state.Copy) -> str {
+    let text = " Copy mode ${copy_size(c)}"
     if c.search.is_empty() && !c.typing { return text }
     if c.missed { return "${text}· ${if c.search_back { "?" } else { "/" }}${c.search}: no match " }
     "${text}· ${if c.search_back { "?" } else { "/" }}${c.search}${if c.typing { "_" } else { "" }} "
@@ -27,19 +29,16 @@ priv fn copy_text(c: bphux.state.Copy) -> str {
 priv fn copy_words(c: bphux.state.Copy, w: u64) -> str {
     let text = copy_text(c)
     if width(text) + width(COPY_KEYS[COPY_KEYS.len() - 1]) + 4 <= w { return text }
-    let from = text.find(" mode · ") ?? return text
-    let rest = text[from + " mode · ".len()..]
-    " Copy · ${rest[(rest.find("· ") ?? return text) + "· ".len()..]}"
+    " Copy${text[" Copy mode".len()..]}"
 }
 
-/// Over the last row, as wide as the panes.
-priv fn draw_copy_row(mut f: Frame, t: Theme, c: bphux.state.Copy, area: bphux.state.Rect) {
-    if area.w == 0 || f.rows == 0 { return }
+/// In place of the bar `r`, so that no row of the pane, the cursor's least of all, lies under it.
+priv fn draw_copy_row(mut f: Frame, t: Theme, c: bphux.state.Copy, r: bphux.state.Rect) {
     let s = t.selected(t.fg(SELECTION_FG))
-    let y = f.rows - 1
-    let end = area.x + area.w
-    f.fill(bphux.state.Rect { x: area.x, y, w: area.w, h: 1 }, s)
-    let x = f.write(area.x, y, end, clip(copy_words(c, area.w), area.w), s)
+    let y = r.y
+    let end = r.x + r.w
+    f.fill(r, s)
+    let x = f.write(r.x, y, end, clip(copy_words(c, r.w), r.w), s)
     for keys in COPY_KEYS {
         if width(keys) + 4 > end - x { continue }
         let _ = f.write(end - width(keys) - 1, y, end, keys, s)

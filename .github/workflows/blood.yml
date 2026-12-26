@@ -5,9 +5,8 @@
 # `plan` leaves out what the change cannot break, and what has passed on the same files (`passed`). By hand or
 # by the clock BLOOD does all of the rest, but only x86_64 while the push of its commit still has a run.
 #
-# That run also tries Blood's newest green commit (`tip`). When every lane passes, that commit, the
-# packages locked for it and the browser module it built are committed to BLOOD, and its compilers stay
-# as artifacts. When `tip` fails, pin and result stay, as a release must not wait for Blood. An issue tells.
+# That run also tries Blood's newest green commit (blood-tip.yml), which `roll` commits when every lane passes.
+# When `tip` fails, pin and result stay: a release must not wait for it. An issue tells.
 name: blood
 # The next run looks for one about a whole commit.
 run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}
@@ -23,7 +22,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, desktop, windows, browser, rune.
+        description: On another branch, run no more than these - pool, client, desktop, windows, browser, rune, counts.
         type: string
         default: ""
       tip:
@@ -61,6 +60,7 @@ jobs:
       windows: ${{ steps.lanes.outputs.windows }}
       browser: ${{ steps.lanes.outputs.browser }}
       rune: ${{ steps.lanes.outputs.rune }}
+      counts: ${{ steps.lanes.outputs.counts }}
       unit_mode: ${{ steps.lanes.outputs.unit_mode }}
       unit_targets: ${{ steps.lanes.outputs.unit_targets }}
       release: ${{ steps.release.outputs.phux }}
@@ -123,6 +123,14 @@ jobs:
           if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = BLOOD/workflow_dispatch ]; then options+=(--everything); fi
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
+
+  # For a candidate. When they are red it cannot land, and the run ends.
+  guards:
+    if: github.repository == 'no-phux/phux' && github.ref != 'refs/heads/BLOOD' && inputs.only == ''
+    permissions:
+      actions: write
+      contents: read
+    uses: ./.github/workflows/blood-guards.yml
 
   engine:
     name: engine ${{ matrix.target }}
@@ -293,7 +301,7 @@ jobs:
     needs: [plan, test-build]
     if: needs.plan.outputs.desktop == 'true'
     uses: ./.github/workflows/blood-desktop.yml
-    secrets:
+    secrets: &cachix
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # After a new Blood or a changed patch. The app waits for it, the client does not.
@@ -304,31 +312,12 @@ jobs:
 
   # In real Chrome against a real server, both on this engine.
   browser:
-    name: browser client
+    name: browser
     needs: [plan, engine]
     if: needs.plan.outputs.browser == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - *checkout
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - uses: ./.github/actions/setup-web-cache
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-key: phux-web-client
-          workspaces: |
-            clients/phux-web
-            . -> target/web-native
-      # `tip` decides the module's bytes, and the committed one may be older than the engine's sources.
-      - name: Browser engine
-        env:
-          BLOOD_WASM_LINKER: wasm-ld-20
-        run: |
-          nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
-          nix develop -c just web-vt-check
-      - run: nix develop .#browser -c just web-client-check
+    uses: ./.github/workflows/blood-browser.yml
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # It has tests of its own, and takes longest. So it builds its own engine, and starts with the others.
   rune:
@@ -349,11 +338,18 @@ jobs:
           phase: test
 
   passed:
-    needs: [plan, engine, tests, tests-x86, client, terminal, desktop, windows, browser, rune]
+    needs: [plan, engine, tests, tests-x86, client, terminal, desktop, windows, browser, rune, counts]
     if: ${{ !failure() && !cancelled() && needs.engine.result == 'success' }}
     uses: ./.github/workflows/blood-passed.yml
     with:
       needs: ${{ toJSON(needs) }}
+
+  # main's check of the speed.
+  counts:
+    needs: [plan, engine]
+    if: needs.plan.outputs.counts == 'true'
+    uses: ./.github/workflows/blood-counts.yml
+    secrets: *cachix
 
   # The archives to publish. They wait for no test, and each is installed and attaches. What a candidate
   # built of this very commit is taken, and only the Mac signs its own.
@@ -483,8 +479,7 @@ jobs:
       contents: read
       issues: write
     uses: ./.github/workflows/blood-tip.yml
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    secrets: *cachix
 
   roll:
     name: commit what was tested
@@ -502,7 +497,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, tip, roll]
+    needs: [plan, guards, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, counts, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:

@@ -488,7 +488,11 @@ impl BlockIo for Run {
                 call,
             ));
         }
-        Box::pin(self.signals.clone().call(self.terminal.clone(), call))
+        Box::pin(
+            self.signals
+                .clone()
+                .call(self.terminal.clone(), self.typed.clone(), call),
+        )
     }
 
     fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {

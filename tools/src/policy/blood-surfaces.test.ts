@@ -161,7 +161,8 @@ test("a landing takes what a candidate built, on BLOOD alone, and does everythin
 
 test("a run says what it has proven only when nothing in it failed, and from every judge", () => {
   const passed = job(workflow("blood.yml"), "passed");
-  expect(needsOf(passed).toSorted()).toEqual(["plan", ...JUDGES].toSorted());
+  // Nothing waits for the counts, but a run that failed there has not passed as a whole.
+  expect(needsOf(passed).toSorted()).toEqual(["plan", "counts", ...JUDGES].toSorted());
   expect(str(passed["if"])).toContain("!failure() && !cancelled()");
   for (const [id, lane] of Object.entries(jobs(workflow("blood.yml")))) {
     expect([id, needsOf(lane).includes("passed")]).toEqual([id, id === "report"]);

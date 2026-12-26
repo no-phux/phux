@@ -246,7 +246,7 @@ priv fn at_ref(r: Addr, f: (vt.Screen, u64, u64) -> i32) -> i32 needs { std.Unsa
     let above = row - std.num.min(row, 1)
     let packed = look<bool>(t, false) { term => !alternate && row < term.vt.total_rows() && is_packed(term.vt.primary, above, row + 1) }
     if packed {
-        if take_to_read(t) is .Some(term) { open_rows(mut term, false, above, row + 1); give(t, move term) }
+        if take_to_read(t) is .Some(term) { open_rows(mut term[0], false, above, row + 1); give(t, move term) }
     }
     look<i32>(t, INVALID) { term =>
         let s = screen_of(term.vt, alternate)

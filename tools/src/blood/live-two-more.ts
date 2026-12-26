@@ -96,7 +96,7 @@ export async function paths(
   writeFileSync(join(look, "attic/it's needle"), "");
   keys(`cd ${look}; clear; echo at$((6*7))`, "Enter");
   await step("a folder to look in", () => text().includes("at42"));
-  await step("which the client knows", () => text().includes("sh · look"));
+  await step("which the client knows", () => text().includes(" look "));
   keys("C-a", "F");
   keys("needle");
   await step("a path is found by a part of its name", () => text().includes("attic/it's needle"));
@@ -164,4 +164,42 @@ export async function switches(
   await step("ending it asks first", () => /kill session side/i.test(text()));
   keys("y");
   await step("and it leaves the list", () => !text().includes("side") && divided());
+}
+
+/** A server that is killed and started again, with a client attached. */
+export async function returns(
+  { keys, right, step }: Pick<Both, "keys" | "right" | "step">,
+  text: () => string,
+  divided: () => boolean,
+  { left, die, boot }: { left: () => string[]; die: () => Promise<void>; boot: () => void },
+): Promise<void> {
+  await die();
+  await step("a server that dies is said to be gone", () => text().includes("trying again"));
+  keys("Enter", "echo st''ray", "Enter");
+  boot();
+  await step("what was typed for a program that has ended is left out", () =>
+    text().includes("Left out: what you typed"),
+  );
+  await step(
+    "and is attached to again when it returns",
+    () => !text().includes("trying again") && text().includes("+ session") && divided(),
+  );
+  await step("its programs ended with it, and it says so", () =>
+    left().join("").includes("Press Enter"),
+  );
+  await step("what they showed last is still there", () =>
+    left().some((line) => line.trim() === "left"),
+  );
+  // What is typed at once comes before the program runs, and is for it.
+  keys("Enter", "echo at o''nce", "Enter");
+  await step("Enter starts one again, with what was typed at once", () =>
+    left().some((line) => line.trim() === "at once"),
+  );
+  keys("C-a", "l");
+  keys("Enter");
+  const prompt = (): boolean =>
+    right().some((line) => line.trim() === "$") && !right().join("").includes("Press Enter");
+  await step("the other one starts too", prompt);
+  keys("echo ba''ck", "Enter");
+  await step("typing works again", () => right().some((line) => line.trim() === "back"));
 }

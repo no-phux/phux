@@ -9,9 +9,9 @@ pub fn kitty_graphics_get(graphics: Option<Addr>, data: i32, out: Option<Addr>) 
         if data == 0 { return INVALID }
         let .Some(term) = take(graphics) else { return INVALID }
         defer { give(graphics, move term) }
-        if data == 2 { return store<u64>(out, storage_generation(term)) }
+        if data == 2 { return store<u64>(out, storage_generation(term[0])) }
         let .Some(walk) = load<Slot>(out).get() else { return INVALID }
-        if data == 1 { start_placement_walk(term, walk) } else { start_image_walk(mut term, walk) }
+        if data == 1 { start_placement_walk(term[0], walk) } else { start_image_walk(mut term[0], walk) }
     }
 }
 

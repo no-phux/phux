@@ -93,7 +93,7 @@ priv fn State.reader(s: State) -> Option<view desk.paper.Reader> {
 priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
     if x.away { return ("Its computer is out of reach. This is the last of it.", f.look.warn) }
     if !x.says.is_empty() { return (x.says.clone(), f.look.warn) }
-    if x.gone && x.version > 0 { return ("The program that shows this has ended. This is the last of it.", f.look.warn) }
+    if x.gone && x.version > 0 { return ("Its program has ended. This is the last of it.", f.look.warn) }
     if !x.refused.is_empty() { return (x.refused.clone(), f.look.quiet) }
     if x.drives { return ("You are using this page.", f.look.good) }
     let pane = if x.parent is .Some(p) { if f.row(p) is .Some(r) { r.name.clone() } else { "" } } else { "" }

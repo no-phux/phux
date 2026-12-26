@@ -162,6 +162,12 @@ test "nothing of 1.x is ever sent to a 2.0 server" {
     assert c.client.connection is .Ended { why } && why.is_empty() && c.clean
 }
 
+test "a server that starts again is waited for" {
+    let c = met()?
+    c.apply(bphux.DETACHED, frame([(1, num(8, 1))]))?
+    assert c.restarts && !(c.client.connection is .Ended { .. })
+}
+
 test "a view that never came says why where it would be" {
     let c = met()?
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }])
@@ -183,6 +189,8 @@ test "a tile whose program was gone before anybody looked is no terminal, and sa
     c.settle()
     let k = c.content_at(PaneId.local(1)) ?? { assert false; return }
     assert c.client.panes[i].is_content && c.contents[k].gone && c.client.panes[i].replica.text().contains("Its program is gone.")
+    c.view_over(block, "nothing is left", .Nothing)
+    assert c.client.notices.is_empty()
     c.shows(block, "text/plain", false)
     assert !c.contents[k].gone
 }
@@ -199,7 +207,7 @@ test "a server that refuses the version is greeted with the other" {
     assert new.other_version
 }
 
-test "a program reads the clipboard once the person says yes, in the bytes of a terminal" {
+test "a program reads the clipboard once the person says yes" {
     let c = met()?
     open_first(mut c)?
     c.reads = .Ask
@@ -210,8 +218,8 @@ test "a program reads the clipboard once the person says yes, in the bytes of a 
     c.act(yes)
     c.clipboard(b"aGk=")
     let out = gone_out(mut c)
-    assert out.len() == 1 && out[0].0 == bphux.two.INPUT && bphux.uint(out[0].1, 5) == 5
-    assert (bphux.field(out[0].1, 7) ?? b"") == b"\x1b]52;c;aGk=\x1b\\"
+    assert out.len() == 1 && out[0].0 == bphux.two.BLOCK_CALL && text_of(out[0].1, 5) == "clipboard"
+    assert text_of(out[0].1, 6).ends_with("terminal.clipboard/1{\"text\":\"hi\"}")
 }
 
 test "a program that was refused the clipboard may ask for it again later" {
@@ -228,7 +236,7 @@ test "a program that was refused the clipboard may ask for it again later" {
         c.now_ns += PESTER_NS
     }
     // Nor does it get an answer.
-    assert !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT && bphux.uint(f.1, 5) == 5 })
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.BLOCK_CALL })
 }
 
 test "a program is stopped where it is, and only an end that a person asked for is confirmed" {
@@ -350,6 +358,12 @@ priv fn away_and_back(presses: bool, typed: bool) -> Core needs { std.sys.Random
     if presses { next.act(.FocusPane { pane: PaneId.local(2) }); next.act(.FocusPane { pane: PaneId.local(1) }) }
     if typed { next.act(.Paste { text: std.bytes.of_str("rm -rf x") }) }
     next
+}
+
+test "every pane has a lasting name of its own, so that closing one hides no other" {
+    let c = met()?
+    let names = [c.key_name(p.id) for p in c.client.panes]
+    assert names.len() > 1 && !names.contains("") && names[0] != names[1]
 }
 
 test "a click before the read does not say that the session is here" {

@@ -18,6 +18,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_protocol::wire::framing::split_frame;
+use phux_resource::proc_query;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedReadHalf;
@@ -454,20 +455,32 @@ async fn wait_within(child: &mut Child, within: Duration) -> bool {
 struct Ends {
     interrupt: Signal,
     terminate: Signal,
+    /// The terminal is gone. Nothing under `nohup`.
+    hangup: Option<Signal>,
 }
 
 impl Ends {
     fn new() -> io::Result<Self> {
+        let hangup = SignalKind::hangup();
+        let is_heard = !proc_query::ignores(hangup.as_raw_value());
         Ok(Self {
             interrupt: signal(SignalKind::interrupt())?,
             terminate: signal(SignalKind::terminate())?,
+            hangup: is_heard.then(|| signal(hangup)).transpose()?,
         })
     }
 
     async fn next(&mut self) -> i32 {
+        let hangup = async {
+            match &mut self.hangup {
+                Some(hangup) => hangup.recv().await,
+                None => std::future::pending().await,
+            }
+        };
         tokio::select! {
             _ = self.interrupt.recv() => 130,
             _ = self.terminate.recv() => 143,
+            _ = hangup => 129,
         }
     }
 

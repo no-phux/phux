@@ -114,11 +114,12 @@ test "the menu has only what applies to the pane that was clicked, and acts on t
 
 test "what cannot be done is not taken, and moving the highlight asks for nothing" {
     let f = some_facts()
+    f.commands.push(desk.base.Command { name: "copy-pane-id", title: "Copy Address", group: .Pane })
     let s = State { query: "copy" }
     let all = rows(s, f, open_all())
-    assert all[0].title == "Copy" && !all[0].why.is_empty()
+    assert all[0].title == "Copy Address" && all[1].title == "Copy" && !all[1].why.is_empty()
     let out = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(0) }, mut out)
+    update(mut s, f, .Take { row: .Some(1) }, mut out)
     assert out.asks.is_empty()
     update(mut s, f, .Step { by: 1 }, mut out)
     assert out.asks.is_empty()
@@ -260,4 +261,14 @@ test "the marked row is the one that Return takes, past the headings" {
     let row = Row { title: "a", go: .None }
     assert picked([head("History"), row.clone(), row.clone()], 0) == 1
     assert picked([head("History"), row.clone(), row.clone()], 2) == 2
+}
+
+test "a pane can be opened beside the one with the keyboard" {
+    let f = some_facts()
+    let s = State {}
+    let all = rows(s, f, open_all())
+    let i = all.find_index({ r => r.go is .Show { .. } }) ?? { assert false; return }
+    let out = desk.base.Out {}
+    update(mut s, f, .Take { row: .Some(i), put: .Right }, mut out)
+    assert out.asks.any({ a => a is .Show { put: .Right, .. } })
 }

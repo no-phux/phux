@@ -4,6 +4,8 @@ namespace bphux.screen
 
 priv const SHELLS: [str; 9] = ["zsh", "bash", "fish", "sh", "dash", "ksh", "nu", "pwsh", "login"]
 
+priv fn is_shell(name: str) -> bool { SHELLS.any({ s => s == name }) }
+
 /// The program that runs in the pane, as far as this client knows.
 priv fn program(p: bphux.state.Pane) -> str { if p.foreground.is_empty() { p.agent.clone() } else { p.foreground.clone() } }
 
@@ -21,7 +23,11 @@ priv fn work_of(said: str, ran: str, cwd: str) -> str {
     let task = task_of(title, runs, cwd)
     if !task.is_empty() { return task }
     let at = if cwd.trim().is_empty() { "" } else { folder(cwd.trim()) }
-    if !runs.is_empty() { return if at.is_empty() { runs } else { "${runs} · ${at}" } }
+    if !runs.is_empty() {
+        if at.is_empty() { return runs }
+        // Of a shell the place says all.
+        return if is_shell(program_name(runs)) { at } else { "${runs} · ${at}" }
+    }
     if !title.is_empty() && !title.starts_with("phux-ask") { return title }
     at
 }
@@ -61,7 +67,7 @@ priv fn task_of(title: str, runs: str, cwd: str) -> str {
     if title.starts_with("~") || title.starts_with("/") || title.starts_with(".") { return "" }
     if title.starts_with("phux-ask") { return "" }
     let who = program_name(runs)
-    for s in SHELLS { if s == who { return "" } }
+    if is_shell(who) { return "" }
     let task = untag(from_first_word(title))
     let n: u64 = 0
     for _ in task.chars() { n += 1 }

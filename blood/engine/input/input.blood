@@ -189,13 +189,13 @@ pub fn key_encoder_set_from_terminal(encoder: Option<Addr>, t: Option<Addr>) -> 
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
         store<CKeyOptions>(encoder, CKeyOptions {
-            cursor_app: get_mode(term, 1) ?? false,
-            keypad_app: get_mode(term, 66) ?? false,
-            ignore_keypad: get_mode(term, 1035) ?? false,
-            alt_esc: get_mode(term, 1036) ?? false,
-            other_keys: term.vt.modes.modify_other_keys is .All,
-            kitty: term.vt.kitty_flags().bits(),
-            backarrow: get_mode(term, 67) ?? false,
+            cursor_app: get_mode(term[0], 1) ?? false,
+            keypad_app: get_mode(term[0], 66) ?? false,
+            ignore_keypad: get_mode(term[0], 1035) ?? false,
+            alt_esc: get_mode(term[0], 1036) ?? false,
+            other_keys: term[0].vt.modes.modify_other_keys is .All,
+            kitty: term[0].vt.kitty_flags().bits(),
+            backarrow: get_mode(term[0], 67) ?? false,
             win32: false,
             option_as_alt: 0,
         })

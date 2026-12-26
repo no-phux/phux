@@ -10,6 +10,7 @@ use phux_protocol::v2::host::Reloaded;
 use super::host::Host;
 use crate::keep_awake;
 use crate::runtime::ConfigSections;
+use crate::state::ApprovalLimits;
 
 /// What the server goes by. What already runs keeps what it was started with.
 #[derive(Debug, Clone)]
@@ -25,6 +26,8 @@ pub struct Settings {
     pub(super) agent: bool,
     /// Whether what a program notifies of (OSC 9 and 777) is for the person.
     pub(super) notes: bool,
+    /// How much may wait until the owner approves it, and how long.
+    pub(super) approvals: ApprovalLimits,
     /// How much a terminal keeps of what it showed.
     pub(super) history: ScrollbackLimits,
     /// Most bytes of records in one agent's session.
@@ -42,6 +45,7 @@ impl Settings {
             awake: config.defaults.keep_awake,
             agent: config.forward.agent,
             notes: config.notifications.from_programs == FromPrograms::Notes,
+            approvals: ApprovalLimits::of(&config.defaults),
             history: config.defaults.scrollback_limits(),
             agent_log: usize::try_from(config.defaults.agent_log_bytes).unwrap_or(usize::MAX),
             sections: ConfigSections::default(),

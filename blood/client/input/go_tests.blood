@@ -128,7 +128,7 @@ test "a config read again keeps the session before and takes the new keys" {
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "one" } else { false } })
 }
 
-test "a card goes at any key, which still does what it does unless it is Esc" {
+test "a card goes at any key, which still does what it does unless it is Esc or Enter" {
     let r = Rig.new("")
     r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
     r.send("x")
@@ -139,6 +139,10 @@ test "a card goes at any key, which still does what it does unless it is Esc" {
     r.wait(200)
     assert r.core.client.overlay is .None
     std.test.assert_eq("the program sees no Esc", r.typed(), "")
+    r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
+    r.send("\r")
+    assert r.core.client.overlay is .None
+    std.test.assert_eq("nor an Enter", r.typed(), "")
     r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
     r.send(sgr(0, 5, 5, true))
     assert r.core.client.overlay is .None
@@ -198,4 +202,14 @@ test "close-view hides the focused pane and reopen-views brings the hidden back"
     assert r.did.any({ a => if a is .HidePane { pane } { pane == pid(1) } else { false } })
     r.send(F2)
     assert r.did.any({ a => a is .ShowHidden })
+}
+
+test "Num Lock changes nothing of what closes a card or a sheet" {
+    let r = Rig.new("")
+    r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
+    r.send("\x1b[13;129u")
+    assert r.core.client.overlay is .None && r.typed().is_empty()
+    r.core.act(.Show { overlay: .Sheet { title: "Question", lines: ["one"], scroll: 0, keys: [], foot: "" } })
+    r.send("\x1b[27;129u")
+    assert r.core.client.overlay is .None && r.typed().is_empty()
 }

@@ -413,17 +413,17 @@ priv fn next_page(mut src: Source, mut h: History, move head: Head, t: Addr) -> 
 priv fn still_fits(state: Restored, alternate: bool, t: Addr) -> bool needs { std.Unsafe } {
     if alternate { return false }
     let .Some(term) = take(t) else { return false }
-    let s = term.vt.primary
-    let fits = s.has_scrollback && s.cols == state.cols && s.evicted_rows == state.oldest && term.history_clears == state.clears
+    let s = term[0].vt.primary
+    let fits = s.has_scrollback && s.cols == state.cols && s.evicted_rows == state.oldest && term[0].history_clears == state.clears
     give(t, move term)
     fits
 }
 
 priv fn apply_page(mut state: Restored, p: WirePage, t: Addr) -> u64 needs { std.Unsafe } {
     let .Some(term) = take(t) else { return 0 }
-    let rows = prepend_page(mut term.vt.primary, p, mut state.lowest_id)
-    state.oldest = term.vt.primary.evicted_rows
-    term.vt.sink.kitty_last_pruned = state.oldest
+    let rows = prepend_page(mut term[0].vt.primary, p, mut state.lowest_id)
+    state.oldest = term[0].vt.primary.evicted_rows
+    term[0].vt.sink.kitty_last_pruned = state.oldest
     give(t, move term)
     rows
 }

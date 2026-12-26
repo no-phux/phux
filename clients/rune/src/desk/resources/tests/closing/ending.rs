@@ -123,6 +123,8 @@ fn held(rt: &Runtime<Desk>, method: &str) -> Approval {
         method: method.to_owned(),
         signal: None,
         subjects: vec![format!("session:{}", session())],
+        says: None,
+        sent: None,
         credential: None,
         requested_at_ms: 0,
         expires_at_ms: 0,

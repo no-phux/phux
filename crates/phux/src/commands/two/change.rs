@@ -2,10 +2,7 @@
 //! and `rm`.
 
 use std::process::ExitCode;
-use std::time::Duration;
 
-use nix::sys::signal::{Signal, kill as kill_process};
-use nix::unistd::Pid;
 use phux_client::blocks::{LinkError, same};
 use phux_client::kill::KillDocument;
 use phux_client::session::rename_document;
@@ -232,26 +229,15 @@ fn killed(json: bool, target: &str, members: Option<u32>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// How long a server has to end its programs and go.
-const GOING: Duration = Duration::from_secs(10);
-
 /// End the server itself, which keeps what it knows for the next one. The
 /// process is the one at the other end of this connection.
-async fn stop_server(mut two: Two) -> Done {
-    let pid = two.link.server_pid().map(Pid::from_raw);
-    let ended = pid.is_some_and(|pid| kill_process(pid, Signal::SIGTERM).is_ok());
-    if !ended {
+async fn stop_server(two: Two) -> Done {
+    if crate::commands::server::two::end(&two.link).is_none() {
         let message = "the server can't be ended from here: its process is not known, or another \
                        user's";
         return Err(Refusal::new(codes::CLI_ERROR, message, "", EXIT_FAILURE));
     }
-    let gone = async { while two.link.next().await.is_ok() {} };
-    if tokio::time::timeout(GOING, gone).await.is_err() {
-        let message = format!("the server is still there after {}s", GOING.as_secs());
-        return Err(Refusal::new(codes::TIMED_OUT, message, "", EXIT_FAILURE));
-    }
-    ok!("server stopped");
-    Ok(ExitCode::SUCCESS)
+    Ok(crate::commands::kill::until_gone(&two.socket).await)
 }
 
 pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {

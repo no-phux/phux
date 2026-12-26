@@ -17,7 +17,8 @@ use super::*;
 use crate::policy::testing::{parse_scopes, scoped_grant};
 use crate::state::OsKeys;
 
-mod guest;
+pub(in crate::server2) mod guest;
+mod looking;
 mod moves;
 
 /// The verbs of a session but one, as a grant names them.
@@ -302,21 +303,6 @@ async fn content_of_a_class_takes_a_grant_that_names_it() -> Tested {
         Ok(())
     };
     LocalSet::new().run_until(named).await
-}
-
-#[tokio::test(start_paused = true)]
-async fn what_needs_an_approval_says_so() -> Tested {
-    let held = async {
-        let place = Place::new().await?;
-        let block = place.block(LINE, place.ours).await?;
-        let mut guest = place.guest(&["observe,?terminate@global"])?;
-        let closed = Request::close(CloseTarget::Block(block), 0);
-        assert_eq!(reason(guest.apply(&closed).await?), "needs_approval");
-        let renamed = Request::rename_block(block, None);
-        assert_eq!(reason(guest.apply(&renamed).await?), "not_allowed");
-        Ok(())
-    };
-    LocalSet::new().run_until(held).await
 }
 
 pub(in crate::server2) fn a_model() -> Model {

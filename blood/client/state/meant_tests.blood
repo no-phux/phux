@@ -1,0 +1,32 @@
+namespace bphux.state
+
+priv fn keyed_core() -> Core {
+    let c = a_core()
+    for i in 0..c.client.panes.len() { c.client.panes[i].key = id16((i + 1).to_u8()) }
+    c
+}
+
+test "keys for a program go to no other that took its place" {
+    let c = keyed_core()
+    let had = c.meant()
+    assert c.still_meant(had) == .Some(true)
+    let bad: Vec<str> = []
+    let on = c.typed_into()[0].clone()
+    let at_pane = c.pane_at(on) ?? 99
+    let m = c.members.find_index({ m => m.live == .Some(on.clone()) }) ?? 99
+    let was = c.members[m].clone()
+    c.members[m].activation += 1
+    if c.still_meant(had) != .Some(false) { bad.push("started again") }
+    c.members[m] = Member { instance: id16(2), ..was.clone() }
+    if c.still_meant(had) != .Some(false) { bad.push("another server") }
+    c.members[m] = Member { instance: [], ..was.clone() }
+    if c.still_meant(had) is .Some(_) { bad.push("not known yet") }
+    c.members[m] = was.clone()
+    c.client.panes[at_pane].ended = .Some(Ended { status: .Some(0) })
+    if c.still_meant(had) != .Some(false) { bad.push("ended, so Enter starts another") }
+    c.client.panes[at_pane].ended = .None
+    c.client.panes[at_pane].key = id16(77)
+    if c.still_meant(had) != .Some(false) { bad.push("another pane") }
+    if c.still_meant([]) != .Some(false) { bad.push("nothing had the keyboard") }
+    std.test.assert_eq("goes wrong", bad, [])
+}

@@ -25,7 +25,7 @@ pub fn Core.show_elsewhere(mut c: Core, l: bphux.two.Link) {
 pub fn Core.keep_shown(mut c: Core, mut old: Core) {
     c.client.sessions = std.mem.take(mut old.client.sessions)
     // On the way to another session it has nothing of that one yet.
-    if c.two is .Some(l) && l.mirror.view is .Some(_) {
+    if c.two is .Some(l) && l.comes_back() {
         c.client.session = old.client.session.clone()
         c.client.tabs = std.mem.take(mut old.client.tabs)
         c.client.active = old.client.active

@@ -70,8 +70,12 @@ priv fn detach_reason(reason: u64) -> str {
     "detached: ${why}"
 }
 
+/// It ends and is started again right after, so it is waited for.
+priv const RESTARTING: u64 = 8
+
 /// The server's own word that this attach is over, with what it `said` of it, if anything.
 pub fn Core.detached(mut c: Core, reason: u64, said: str) {
+    if reason == RESTARTING { c.restarts = true; return }
     c.stopping = reason == 1
     let why = detach_reason(reason)
     c.finish(if why.is_empty() || said.is_empty() { why } else { "detached: ${one_line(said)}" })

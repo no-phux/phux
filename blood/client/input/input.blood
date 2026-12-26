@@ -206,7 +206,8 @@ pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k:
         if o is .Sheet { .. } { i.sheet_key(c, s, o, k); return }
         if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
         i.out.push(.Dismiss)
-        if k.code == K_ESCAPE && k.mods == 0 { i.map.reset(); return }
+        // Enter only closes a card as well: a program would take it for a yes.
+        if (k.code == K_ESCAPE || (k.code == K_ENTER && o is .Card { .. })) && is_bare(k) { i.map.reset(); return }
     } else if c.copy is .Some(copy) { i.copy_key(c, copy, k); return }
     if k.press is .Down {
         i.which_at = .None
@@ -224,7 +225,7 @@ pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k:
     let ended = if c.pane(id) is .Some(p) { p.ended is .Some(_) && p.stopped.is_empty() && p.going.is_empty() } else { false }
     if ended {
         if c.popup is .Some(_) { i.out.push(.ClosePopup); return }
-        if k.code == K_ENTER && k.mods == 0 { i.out.push(.ClosePane { pane: id.to_owned() }) }
+        if k.code == K_ENTER && is_bare(k) { i.out.push(.ClosePane { pane: id.to_owned() }) }
         return
     }
     if !i.held.contains(k.code) && i.held.len() < 128 { i.held.push(k.code) }

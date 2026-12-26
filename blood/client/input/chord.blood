@@ -17,8 +17,10 @@ priv const KEY_NAMES: [(str, u32); 17] = [
     ("PageUp", K_PAGE_UP), ("PageDown", K_PAGE_DOWN), ("Insert", K_INSERT),
 ]
 
-/// The chord a key press makes. A kitty terminal reports Caps Lock and Num Lock too, and no binding
-/// names those.
+/// Whether no modifier is held. A kitty terminal reports Caps Lock and Num Lock too, and those are not held.
+pub fn is_bare(k: bphux.state.Key) -> bool { k.mods & CHORD_MODS == 0 }
+
+/// The chord a key press makes, with no more than a binding can name.
 pub fn Chord.of(k: bphux.state.Key) -> Chord { Chord { mods: k.mods & ~(CAPS_LOCK | NUM_LOCK), code: k.code } }
 
 pub fn parse_chord(s: str) -> Chord fails { BadBinding } { parse_chord_at(s, 0)? }

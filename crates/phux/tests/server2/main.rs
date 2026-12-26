@@ -21,6 +21,7 @@ mod agent_log;
 mod agents;
 mod asks;
 mod attach;
+mod audited;
 mod away;
 mod bar;
 mod box_there;

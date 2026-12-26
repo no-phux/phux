@@ -8,9 +8,11 @@ use std::time::Duration;
 use phux_core::block::{Applied, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
 use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::{Notify, watch};
+use tokio::time::Instant;
 
 use super::agents::Told;
 use super::answers::Answers;
+use super::approvals::Approvals;
 use super::awake::Awake;
 use super::client::Client;
 use super::closing::Closing;
@@ -71,8 +73,11 @@ pub(super) struct Server {
     pub(super) sent: Sent,
     /// None before they are started, and when nobody wants any.
     pub(super) plugins: Option<Plugins>,
+    pub(super) approvals: Approvals,
     pub(super) last_client: u32,
     pub(super) door: Door,
+    /// When somebody said that it is to be ended and started again.
+    pub(super) returns: Option<Instant>,
     /// What clients say while the server is about to be replaced.
     pub(super) waiting: Option<Vec<Waits>>,
     /// Programs at the creator door, before and after they register.
@@ -122,8 +127,10 @@ impl Host {
                 answers: Answers::new(judges_within),
                 sent: Sent::default(),
                 plugins: None,
+                approvals: Approvals::default(),
                 last_client: 0,
                 door,
+                returns: None,
                 waiting: None,
                 doors: 0,
                 me: me.clone(),

@@ -62,7 +62,7 @@ test "two panes with a sidebar and the bar on top" {
     assert f.at(50, 1).style.fg == t.slots[DIVIDER_FOCUS]
     assert f.at(20, 1).style.fg == t.slots[DIVIDER]
     assert f.at(50, 4).glyph == 0x2502 && f.at(50, 4).style.fg == t.slots[DIVIDER_FOCUS]
-    assert f.at(51, 2).style.fg == vt.PackedColor.rgb(0xCC, 0x66, 0x66)
+    assert f.at(51, 2).style.fg == vt.PackedColor.indexed(1)
     // The cursor follows the prompt of the focused pane, whose terminal is wider than its cells.
     assert f.cursor == .Some(Cursor { x: 58, y: 2, code: 2 })
 }
@@ -103,7 +103,7 @@ test "a wide character cut by a pane's edge is a blank" {
     c.panes[0] = pane_with(1, 11, 5, "\x1b[44m123456789日")
     let f = s.frame(c, NOON)
     assert f.text_at(8, 2) == "9" && f.text_at(9, 2) == " "
-    assert f.at(9, 2).style.bg == vt.PackedColor.rgb(0x81, 0xA2, 0xBE)
+    assert f.at(9, 2).style.bg == vt.PackedColor.indexed(4)
     assert f.at(10, 2).glyph == 0x2502
 }
 
@@ -144,7 +144,7 @@ test "a notice and a pending key lie over the bar's right end" {
     c.pending = "C-a"
     assert s.frame(c, NOON).row_text(0).ends_with("  copied   C-a ")
     c.connection = .Lost { why: "closed", tries: 2 }
-    assert s.frame(c, NOON).row_text(0).contains("lost the server: closed · trying again (2)")
+    assert s.frame(c, NOON).row_text(0).contains("closed · trying again (2)")
 }
 
 test "every size can be drawn" (seed: u64) {
@@ -169,20 +169,20 @@ test "copy mode marks its cells and says what is selected" {
     let c = two_panes(80, 12)
     c.copy = .Some(bphux.state.Copy { pane: bphux.state.PaneId.local(2), cursor: bphux.state.Pos { row: 0, col: 4 }, anchor: .Some(bphux.state.Pos { row: 0, col: 1 }) })
     let f = s.frame(c, NOON)
-    assert f.row_text(11).ends_with("  ⏎ copy · / find · tab block · esc ")
-    assert f.row_text(11).contains(" Copy mode · linear · 4 cells  ")
+    assert f.row_text(0).contains(" Copy mode · 4 cells  ") && f.row_text(0).ends_with(" · esc ")
     let marked = ""
     for x in 0..f.cols { if f.at(x, 2).style.attrs & vt.ATTR_REVERSE != 0 { marked.push(f.text_at(x, 2)) } }
     assert marked == "ight"
+    assert s.hit(c, 40, 0) is .Nothing
 }
 
 test "a search that finds nothing says so" {
     let copy = bphux.state.Copy { pane: bphux.state.PaneId.local(1), cursor: bphux.state.Pos {}, search: "foo", search_back: false }
-    assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo "
+    assert copy_text(copy) == " Copy mode · /foo "
     // The way out is always said.
-    assert copy_words(copy, 80) == copy_text(copy) && copy_words(copy, 40) == " Copy · 1 cell · /foo "
+    assert copy_words(copy, 80) == copy_text(copy) && copy_words(copy, 18) == " Copy · /foo "
     copy.missed = true
-    assert copy_text(copy) == " Copy mode · linear · 1 cell · /foo: no match "
+    assert copy_text(copy) == " Copy mode · /foo: no match "
 }
 
 test "panes that share their input say so" {

@@ -109,6 +109,8 @@ export async function besideCheck(
 
     await step("the bar shows what a command prints", () => text().includes("bar42"));
     await step("and a plugin's beside it", () => text().includes("badge51"));
+    // A terminal as narrow as this one shows it when asked.
+    keys("C-a", "b");
     await step("a plugin's section is in the sidebar", () => /Live Panes[^]*at 0/i.test(text()));
     keys("C-a", "Y");
     const note = join(home, "plugin/note.json");
@@ -177,7 +179,7 @@ export async function besideCheck(
         server.screen(work).lines[0] === "$ ".trimEnd() || server.screen(work).lines[0] === "$ ",
     );
     // The server says where a shell is once it is quiet, and the search begins there.
-    await step("the client knows it too", () => text().includes("sh · places"));
+    await step("the client knows it too", () => text().includes(" places "));
     keys("C-a", "F");
     await step("the server's paths are listed", () => text().includes("insert this directory"));
     keys("needle");
@@ -204,14 +206,14 @@ export async function besideCheck(
     );
 
     keys(`cd ${repo}; clear`, "Enter");
-    await step("the client knows the repository", () => /sh · repo(?!-)/.test(text()));
+    await step("the client knows the repository", () => / repo (?!-)/.test(text()));
     keys("C-a", "T");
     await step("a branch is asked for", () => /branch|worktree/i.test(text()));
     keys("side");
     keys("Enter");
     await step(
       "phux makes the worktree and its session is gone to",
-      () => server.run("ls").includes("repo-side") && /sh · repo-side/.test(text()),
+      () => server.run("ls").includes("repo-side") && / repo-side /.test(text()),
     );
     keys("C-a", "Space");
     keys("lock view size");

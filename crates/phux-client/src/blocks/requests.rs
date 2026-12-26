@@ -1,9 +1,12 @@
 //! What a command asks a [`Link`]: a question, and the answer to it.
 
+use phux_protocol::approvals::Approval;
+use phux_protocol::ids::ApprovalId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::host::{
-    FILE, FileAsked, JSON, PUT, PUT_PIECE, Put, REPLY, put_bytes, read_piece, read_reply,
+    APPROVALS, APPROVE, ApprovalsAnswer, ApprovalsAsked, ApproveAsked, FILE, FileAsked, JSON, PUT,
+    PUT_PIECE, Put, REPLY, put_bytes, read_piece, read_reply,
 };
 use phux_protocol::v2::server::{Failed, Failure, ToClient};
 use phux_protocol::v2::words::Phrase;
@@ -38,6 +41,11 @@ pub struct Sending {
     pub input: wire::Opaque,
     /// Only if nobody typed there for this long.
     pub quiet_ms: Option<u32>,
+}
+
+fn json(ask: &impl serde::Serialize) -> Result<wire::Opaque, LinkError> {
+    let bytes = serde_json::to_vec(ask).map_err(|why| LinkError::Nonsense(why.to_string()))?;
+    Ok(wire::Opaque::new(JSON, bytes))
 }
 
 impl Link {
@@ -392,6 +400,32 @@ impl Link {
         };
         self.send(call).await?;
         self.result(request_id).await
+    }
+
+    /// What waits until the owner approves it, the oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn approvals(&mut self) -> Result<Vec<Approval>, LinkError> {
+        let args = json(&ApprovalsAsked::default())?;
+        let host = wire::Target::Host;
+        let answer = self.read_from(host, APPROVALS, args).await?;
+        let answer: ApprovalsAnswer = serde_json::from_slice(&answer.bytes)
+            .map_err(|why| LinkError::Nonsense(why.to_string()))?;
+        Ok(answer.approvals)
+    }
+
+    /// Say yes or no to one of them.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`]. It is refused when nothing waits under that id any more.
+    pub async fn approve(&mut self, id: ApprovalId, approve: bool) -> Result<(), LinkError> {
+        let id = id.to_string();
+        let args = json(&ApproveAsked { id, approve })?;
+        self.call(wire::Target::Host, APPROVE, args, false).await?;
+        Ok(())
     }
 
     /// Put input into a block, and wait until it is there.

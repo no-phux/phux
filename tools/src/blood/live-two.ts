@@ -15,7 +15,7 @@ import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
 import { installTalk, talksTwo, TALK_KEYS } from "./live-talk.ts";
-import { paths, PLUGIN, plugins, sizes, switches, WORK } from "./live-two-more.ts";
+import { paths, PLUGIN, plugins, returns, sizes, switches, WORK } from "./live-two-more.ts";
 import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
@@ -150,7 +150,9 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("C-a", "d");
     await step("detached with exit 0", () => left(0));
     start();
-    await step("attached to look back", () => divided() && text().includes("8000"));
+    await step("attached to look back", () => text().includes("8000"));
+    keys("C-a", "b");
+    await step("with its side panel", divided);
     keys("C-a", "l");
     keys("C-a", "[");
     keys("g");
@@ -346,6 +348,8 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       text().includes("+ session"),
     );
     keys("Enter");
+    // A terminal as narrow as this one shows the side panel when asked.
+    keys("C-a", "b");
     keys("stty size; echo fir''st", "Enter");
     await step("typing reaches its shell", () => /^\W*first/m.test(text()));
     rust(`clear; ${resolve(two.rust)} --dir ${home} --session ${WORK}`, "Enter");
@@ -417,36 +421,14 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     );
 
     start("--name", WORK);
-    await step("attached again, all of it is there", () => divided() && text().includes("left"));
-    await stop("SIGKILL");
-    await step("a server that dies is said to be gone", () => text().includes("trying again"));
-    keys("Enter", "echo st''ray", "Enter");
-    server = boot();
-    await step("what was typed for a program that has ended is left out", () =>
-      text().includes("Left out: what you typed"),
-    );
-    await step(
-      "and is attached to again when it returns",
-      () => !text().includes("trying again") && text().includes("+ session") && divided(),
-    );
-    await step("its programs ended with it, and it says so", () =>
-      half(0).join("").includes("Press Enter"),
-    );
-    await step("what they showed last is still there", () =>
-      half(0).some((line) => line.trim() === "left"),
-    );
-    // What is typed at once comes before the program runs, and is for it.
-    keys("Enter", "echo at o''nce", "Enter");
-    await step("Enter starts one again, with what was typed at once", () =>
-      half(0).some((line) => line.trim() === "at once"),
-    );
-    keys("C-a", "l");
-    keys("Enter");
-    const prompt = (): boolean =>
-      right().some((line) => line.trim() === "$") && !right().join("").includes("Press Enter");
-    await step("the other one starts too", prompt);
-    keys("echo ba''ck", "Enter");
-    await step("typing works again", () => right().some((line) => line.trim() === "back"));
+    await step("attached again, all of it is there", () => text().includes("left"));
+    keys("C-a", "b");
+    await step("side by side", divided);
+    await returns({ keys, right, step }, text, divided, {
+      left: () => half(0),
+      die: () => stop("SIGKILL"),
+      boot: () => void (server = boot()),
+    });
     process.kill(Number(readFileSync(pidFile, "utf8")), "SIGTERM");
     await step("SIGTERM gives the terminal back", () => left(143));
   } finally {

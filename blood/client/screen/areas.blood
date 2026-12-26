@@ -41,10 +41,16 @@ pub fn share_out(cols: u64, rows: u64, edge: Edge, width: u64, side: Side) -> Ar
 /// The collapsed sidebar's width.
 pub const RAIL_WIDTH: u64 = 3
 
+priv const PROGRAM_COLS: u64 = 80
+
+/// From how many columns on the sidebar opens by itself.
+pub fn Look.sidebar_from(l: Look) -> u64 { PROGRAM_COLS + (if l.width == 0 { 28 } else { l.width }) }
+
 /// The columns the sidebar gets of `cols`: its `width`, or a quarter of them for 0. It gives way when
-/// the panes would keep fewer than `min_pane_cols`, to its rail if that is on and fits.
-priv fn strip_width(cols: u64, look: Look, shown: bool) -> u64 {
-    let least = look.min_pane_cols
+/// the panes would keep fewer than `min_pane_cols`, to its rail if that is on and fits. One that nobody
+/// asked for leaves them what programs are written for.
+priv fn strip_width(cols: u64, look: Look, shown: bool, unasked: bool) -> u64 {
+    let least = if unasked { std.num.max(look.min_pane_cols, PROGRAM_COLS) } else { look.min_pane_cols }
     let w = if look.width == 0 { std.num.min(std.num.max(cols / 4, 28), 40) } else { look.width }
     if shown && cols >= w && cols - w >= least { return w }
     if look.rail && cols >= RAIL_WIDTH && cols - RAIL_WIDTH >= least { return RAIL_WIDTH }

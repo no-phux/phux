@@ -11,6 +11,8 @@ priv const RETRY_NS: u64 = 500000000
 priv const TRIES: u64 = 20
 /// How long a server is waited for that said it starts again. launchd can hold one back for a minute.
 priv const RESTART_NS: u64 = 90000000000
+/// How long one that ended by itself is not started again.
+priv const RAISE_NS: u64 = 60000000000
 
 /// Tells the launcher that the server did not come back. It says the rest.
 priv const GONE: u8 = 69
@@ -84,6 +86,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     wake_on_resize()
     let core = fresh(size.cols.to_u64(), size.rows.to_u64())
     core.client.sidebar = ui.look.sidebar()
+    core.client.sidebar_from = ui.look.screen.look.sidebar_from()
     core.role = way.role
     core.locked = way.locked
     core.client.recorded = way.recorded
@@ -94,7 +97,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     if far.agent { ui.agent = Serving.to(far.name, if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }, AGENT) }
     ui.far = move far
     // Only what is tried first: a server that refuses this is greeted the other way.
-    if path.ends_with("/phux2.sock") { core.meet(link_to(target, .None, .Begins { cwd: here("") })) }
+    if path.ends_with("/phux2.sock") { core.look_everywhere(); core.meet(link_to(target, .None, .Begins { cwd: here("") })) }
     ui.settle(mut core)
     ui.since_ns = core.now_ns
     ui.notifier = Notifier.new(core.now_ns)
@@ -131,6 +134,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
     let usual = if ui.far.name.is_empty() { RETRY_NS * TRIES } else { FAR_NS }
     let patience = usual
     let lost_ns = core.now_ns
+    let raised_ns: Option<u64> = .None
     // How often in a row a server refused the version it was greeted with.
     let refused: u64 = 0
     // Whether a session was shown. From then on nothing is started by coming back.
@@ -152,16 +156,19 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         came = came || !core.client.session.name.is_empty()
         if core.placed { tries = 0; refused = 0; patience = usual; lost_ns = std.sys.Clock.now() }
         if core.restarts { patience = std.num.max(patience, RESTART_NS) }
+        if core.placed && core.two is .None { ui.meant = .Some(core.meant()); ui.missed = false }
         let two = std.mem.take(mut core.two)
         match move next {
             .Over { why } => {
                 let first: Option<bphux.Target> = if came { .None } else { first_session(core, target, here(ui.far.name)) }
                 let .Some(to) = first else { core.two = move two; return why }
+                ui.meant = .None
                 target = to.clone()
                 at_once = true
                 ui.typing.anew()
             },
             .Go { target: to } => {
+                ui.meant = .None
                 target = move to
                 at_once = true
                 ui.typing.anew()
@@ -176,20 +183,32 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
-                core.client.connection = .Lost { why: if core.restarts { "it is starting again" } else { why.clone() }, tries }
                 ui.typing.lost()
+                let kept = if two is .None { "" } else if ui.typing.broke_off() || core.left_behind() > 0 { "; what you type is left out" } else { "; what you type waits" }
+                core.client.connection = .Lost { why: "${if core.restarts { "the server is starting again" } else { why }}${kept}", tries }
             },
         }
         // What is typed until then waits in the link.
+        // One for a 1.x server is never started from here.
+        let is_two = two is .Some(_) && path.ends_with("/phux2.sock")
         core.two = move two
         core.line_over()
         // Until a server answers, keep the last screen up and listen for the person leaving.
         loop {
             if at_once {
-                let again = dial(path)
-                if move again is .Ok(fd) {
-                    server = move fd
-                    break
+                match dial(path) {
+                    .Ok(fd) => {
+                        server = move fd
+                        break
+                    },
+                    .Err(e) => {
+                        let now = std.sys.Clock.now()
+                        if is_two && ui.far.name.is_empty() && fell(e.code) && !core.restarts && now >= (raised_ns ?? 0) + RAISE_NS {
+                            raised_ns = .Some(now)
+                            patience = std.num.max(patience, RAISE_NS)
+                            core.errands.push(raise())
+                        }
+                    },
                 }
                 // The launcher's own socket takes every connection while there is a launcher.
                 if !ui.far.name.is_empty() { return "phux ended, and with it the link to ${ui.far.name}" }
@@ -210,6 +229,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             match move waited {
                 .Over { why } => return why,
                 .Go { target: to } => {
+                    ui.meant = .None
                     target = move to
                     let had = std.mem.take(mut core.two)
                     if had is .Some(_) { core.two = .Some(link_to(target, had, .Begins {})) }
@@ -219,8 +239,6 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         }
         ui.typing.unsent += core.left_behind()
         let plain = core.plain
-        // Over a line that broke, too much time may have gone by.
-        if !ui.far.name.is_empty() { ui.typing.unsent += core.drop_typed() }
         let two = std.mem.take(mut core.two)
         core = renewed(mut core, move two, role)
         if plain && !told_plain { told_plain = true; ui.tell_plain = true }
@@ -261,7 +279,6 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         if held && ui.renew is .No && ui.lua.reads(core.now_ns) is .None { continue }
         // Send and draw what the last round came to.
         core.settle()
-        if core.placed && !ui.typing.said.is_empty() { core.say(.Warning, std.mem.take(mut ui.typing.said)); ui.dirty = true }
         ui.announce(mut core)
         let silent: Option<(str, u64)> = if ui.typing.silent(core.now_ns) is .Some(n) { .Some((ui.far.name.clone(), n)) } else { core.silent_far() }
         if silent != core.client.silent { core.client.silent = move silent; ui.dirty = true }
@@ -289,7 +306,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
             continue
         }
         if core.go.clone() is .Some(to) { return .Go { target: to } }
-        if core.retry { return .Lost { why: "" } }
+        if core.retry { return .Lost { why: "reaching the server" } }
         if until is .Some(t) { if now >= t { return .Lost { why: "" } } }
 
         if server is .Some(fd) && full != (tx.len() > 0) {

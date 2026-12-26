@@ -62,7 +62,7 @@ export async function twoFarCheck(
     await until("another link", () => link() !== old);
   };
   const shown = (line: string): boolean => new RegExp(`(^|│)\\s*${line}\\s*$`, "m").test(text());
-  /** What is typed before the client is back is lost, so it is typed until it runs. */
+  /** What is typed as the link breaks is lost, so it is typed until it runs. */
   const typed = async (what: string, command: string, line: string): Promise<void> => {
     let last = 0;
     await step(what, () => {
@@ -100,11 +100,13 @@ export async function twoFarCheck(
     // Nothing shows that a client sent a key into a link that stalls.
     await Bun.sleep(500);
     await cut();
+    keys("; echo ne''ver", "Enter");
     await step("keys that went into a stalled link are said to be lost", () =>
       text().includes(LOST),
     );
     await typed("and typing works", "echo $kept-af''ter", "yes-after");
     if (text().includes("go''ne") || shown("gone")) throw new Failure(`sent again\n${text()}`);
+    if (shown("never")) throw new Failure(`the end of a command ran without its start\n${text()}`);
 
     server.kill("SIGKILL");
     await server.exited;

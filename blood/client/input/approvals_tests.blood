@@ -25,6 +25,15 @@ test "a held action says what it does to what" {
     for c in cases { std.test.assert_eq("${c.0} ${held(c.0, c.1, c.2)}", held(c.0, c.1, c.2), c.3) }
 }
 
+test "a 2.0 server says itself what it would do, and nothing in it steers the screen" {
+    let json = "{\"approvals\":[{\"id\":\"cc\",\"requester\":{\"client\":3},\"method\":\"signal\",\"says\":\"Use 'signal' on 'a\\u001b[2J' (@4)\",\"sent\":\"one\\ntwo\\u202e\",\"subjects\":[\"resource:x\"]}]}"
+    let rows = approval_rows(json) ?? []
+    std.test.assert_eq("title", rows[0].title, "Use 'signal' on 'a[2J' (@4)")
+    let all = read_approvals(json) ?? []
+    let lines = all[0].lines()
+    assert lines.contains("  one") && lines.contains("  two")
+}
+
 priv const PLAIN: str = "{\"id\":\"aa\",\"requester\":{\"client\":3,\"credential_id\":\"sha256:x\",\"client_name\":\"a\\u001b[2J\"},\"method\":\"KILL_RESOURCE\",\"subjects\":[\"terminal:4\"],\"requested_at_ms\":1,\"expires_at_ms\":2}"
 priv const SECRET: str = "{\"id\":\"bb\",\"requester\":{\"client\":3},\"method\":\"CREDENTIAL_REQUEST\",\"credential\":{\"request\":{\"provider\":\"desktop\",\"references\":[\"op://vault/item/field\"],\"purpose\":\"Run tests\"},\"provider\":{\"client\":2}},\"requested_at_ms\":1,\"expires_at_ms\":2}"
 
@@ -121,7 +130,7 @@ test "what a requester says cannot steer the terminal" {
 
 test "one that is gone, or a list that is none, approves nothing" {
     for shown in [approvals_shown(listed(), .Some("cc")), approvals_shown("phux: no", .None), approvals_shown("{\"approvals\":[{}]}", .Some("aa"))] {
-        let .Card { title, .. } = shown else { assert false; return }
+        let .Toast { title, .. } = shown else { assert false; return }
         assert title == "Approval not confirmed"
     }
     let .Menu { rows, foot, .. } = approvals_shown("{\"approvals\":[]}", .None) else { assert false; return }

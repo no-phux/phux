@@ -325,6 +325,18 @@ pub(super) fn ensure_server_with(
         return Ok(EnsureDisposition::Joined);
     }
 
+    // One that was stopped takes its socket away, so this one fell. Its service
+    // would start the next only after a while.
+    let state = socket::probe(socket_path);
+    if state == SocketState::Stale && restarted_by_its_service(socket_path) {
+        let result = wait_for_service(socket_path);
+        drop(guard);
+        return noting_failure(
+            socket_path,
+            result.map(|()| EnsureDisposition::SupervisedStarted),
+        );
+    }
+
     // Nothing is accepting; remove a dead server's socket entry.
     if let Err(err) = socket::reap_stale(socket_path) {
         tracing::warn!(
@@ -352,6 +364,20 @@ pub(super) fn ensure_server_with(
         .map(|()| EnsureDisposition::DaemonStarted);
     drop(guard);
     noting_failure(socket_path, result)
+}
+
+/// Have the init system start the server of this socket, if that is its own.
+fn restarted_by_its_service(socket_path: &Path) -> bool {
+    use crate::commands::service::supervision::{restart_command, run_restart_command, tends};
+
+    let Some(supervision) = tends(socket_path) else {
+        return false;
+    };
+    restart_command(supervision).is_some_and(|command| {
+        run_restart_command(command)
+            .inspect_err(|why| warn!("its service did not start again: {why}"))
+            .is_ok()
+    })
 }
 
 /// Park a failed start for the verb's later JSON `no_server` error, which
