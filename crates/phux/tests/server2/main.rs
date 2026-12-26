@@ -76,6 +76,7 @@ mod resource;
 mod retry;
 mod run;
 mod says;
+mod scripts;
 mod server;
 mod sessions;
 mod signals;
