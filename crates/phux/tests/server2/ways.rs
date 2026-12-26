@@ -56,6 +56,29 @@ fn a_block_on_a_linked_computer_is_reached() {
 }
 
 #[test]
+fn a_file_is_copied_there_and_back() {
+    let (near, far) = pair();
+    let file = near.home().join("long.txt");
+    // More than one piece.
+    let text = "0123456789".repeat(150_000);
+    std::fs::write(&file, &text).unwrap();
+    let there = near.does(&["cp", file.to_str().unwrap(), "box:"]);
+    let there = there.trim();
+    assert!(there.starts_with(far.home().to_str().unwrap()), "{there}");
+    assert_eq!(std::fs::read_to_string(there).unwrap(), text);
+
+    let host = near.does(&["whoami", "--json"]);
+    let host: serde_json::Value = serde_json::from_str(&host).unwrap();
+    let here = format!("{}:", host["host"].as_str().unwrap());
+    let back = near.does(&["cp", &format!("box:{there}"), &here]);
+    assert_eq!(std::fs::read_to_string(back.trim()).unwrap(), text);
+
+    let gone = near.says(&["cp", "box:/no-such-file", &here]);
+    assert_eq!(gone.code, Some(1));
+    assert!(gone.err.contains("doesn't exist on box"), "{gone:?}");
+}
+
+#[test]
 fn a_large_message_crosses() {
     let (near, far) = pair();
     far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);

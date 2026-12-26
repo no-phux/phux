@@ -21,6 +21,7 @@ mod archive;
 mod asks;
 mod attach;
 mod change;
+mod cp;
 mod declared;
 mod doctor;
 mod download;
@@ -393,6 +394,7 @@ async fn verb(two: Two, command: Command) -> Done {
 /// The verbs that read or write files where the server is.
 async fn with_files(two: Two, command: Command) -> Done {
     match command {
+        Command::Cp(args) => cp::run(two, args).await,
         Command::Download(args) => download::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,

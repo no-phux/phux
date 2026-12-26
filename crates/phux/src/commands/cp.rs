@@ -118,7 +118,7 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
 
 /// `HOST:/abs/path` names a satellite; a bare absolute path reads the server
 /// itself. The split is only taken when the prefix contains no `/`.
-fn parse_source(source: &str) -> Result<(Option<String>, String), &'static str> {
+pub(super) fn parse_source(source: &str) -> Result<(Option<String>, String), &'static str> {
     match split_host(source) {
         Some((host, path)) if path.starts_with('/') => Ok((Some(host), path.to_owned())),
         None if source.starts_with('/') => Ok((None, source.to_owned())),
@@ -127,7 +127,7 @@ fn parse_source(source: &str) -> Result<(Option<String>, String), &'static str> 
 }
 
 /// `HOST:` names the destination. The server chooses the path.
-fn parse_dest(dest: &str) -> Result<String, &'static str> {
+pub(super) fn parse_dest(dest: &str) -> Result<String, &'static str> {
     match split_host(dest) {
         Some((host, "")) => Ok(host),
         _ => Err("DEST must be HOST: with no path; the server chooses where the file lands"),
@@ -246,7 +246,7 @@ fn on_host(id: &ResourceId, host: &str, hub: &str, snapshot: &SessionSnapshot) -
     host == hub && id.is_local()
 }
 
-fn print_receipt(src: &str, dst_host: &str, receipt: &CopyReceipt, json: bool) -> ExitCode {
+pub(super) fn print_receipt(src: &str, dst_host: &str, receipt: &CopyReceipt, json: bool) -> ExitCode {
     if json {
         outln!(
             "{}",
