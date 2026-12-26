@@ -23,11 +23,15 @@ pub fn Core.call_host_two(mut c: Core, method: str, form: str, args: [u8]) {
 pub fn Core.send_away_two(mut c: Core, panes: [PaneId], r: bphux.two.Request) { if c.asks_two(r) is .Some(n) { c.sends_away(panes, n) } }
 
 /// Asks for a pane. It gets the keyboard, and what is typed until it is here.
-pub fn Core.open_two(mut c: Core, r: bphux.two.Request) {
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.open(mut c.out, c.seed, r)
+pub fn Core.open_two(mut c: Core, r: bphux.two.Request) { let _ = c.opens_two(r) ?? { return } }
+
+/// The same, with the number that its answer names.
+pub fn Core.opens_two(mut c: Core, r: bphux.two.Request) -> Option<u32> {
+    let .Some(l) = std.mem.take(mut c.two) else { return .None }
+    let n = l.open(mut c.out, c.seed, r)
     c.two = .Some(move l)
     c.ahead = .Some(Ahead { until_ns: c.now_ns + AHEAD_NS })
+    .Some(n)
 }
 
 /// After the session changed: hands over what was typed ahead, or drops it when its pane never came.
@@ -84,23 +88,26 @@ pub fn Core.room_two(mut c: Core, from: PaneId, dir: SplitDir) -> Option<bphux.t
     .Some(spot)
 }
 
-/// Moves a divider to `ratio`, or as near as the panes beside it allow.
-priv fn Core.divide_two(mut c: Core, m: Moved) {
-    let i = c.client.active
-    let .Some(a) = key_two(m.a) else { return }
-    let .Some(b) = key_two(m.b) else { return }
+/// Moves a divider of the tab in view to `ratio`, or as near as the panes beside it allow.
+priv fn Core.divide_two(mut c: Core, m: Moved) { let _ = c.divides_two(c.client.active, m) }
+
+/// The same in the tab `i`. False when it stays where it was.
+pub fn Core.divides_two(mut c: Core, i: u64, m: Moved) -> bool {
+    let .Some(a) = key_two(m.a) else { return false }
+    let .Some(b) = key_two(m.b) else { return false }
     let stood = drawn_ratio(c.client.tabs[i].root, m.a, m.b, c.area)
-    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let .Some(l) = std.mem.take(mut c.two) else { return false }
     let before = l.own.clone()
     if l.mirror.view is .Some(v) { l.own.set_divider(v, a, b, share_of(m.ratio)) }
     c.two = .Some(move l)
     c.show_two()
     let stands: Option<f64> = if i < c.client.tabs.len() { drawn_ratio(c.client.tabs[i].root, m.a, m.b, c.area) } else { .None }
-    let .Some(now) = std.mem.take(mut c.two) else { return }
+    let .Some(now) = std.mem.take(mut c.two) else { return false }
     now.own = before
     if stands != stood { if stands is .Some(r) { now.drag(mut c.out, c.seed, a, b, share_of(r)) } }
     c.two = .Some(move now)
     c.show_two()
+    stands != stood
 }
 
 priv fn share_of(ratio: f64) -> u64 { std.num.clamp((ratio * bphux.two.WHOLE.to_f64() + 0.5).to_u64(), 1, bphux.two.WHOLE - 1) }

@@ -242,6 +242,7 @@ pub fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
     out.push("\"route\":${std.json.encode(if c.client.away.is_empty() { "local" } else { c.client.away })},\"transport\":${std.json.encode(c.client.transport)}")
     if !c.authority.is_empty() { out.push("\"authority\":\"${bphux.key_text(c.authority)}\"") }
     if !c.session.is_empty() { out.push("\"session\":\"${bphux.key_text(c.session)}\"") }
+    if c.session_two() is .Some(s) { out.push("\"session\":\"${s.text()}\"") }
     out.push("\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}")
     if !c.layout.is_empty() { out.push("\"arrangement\":\"${bphux.key_text(c.layout)}\"") }
     if id is .Some(p) {
@@ -251,6 +252,10 @@ pub fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
             out.push("\"resource\":\"${bphux.key_text(m.key)}\"")
             if !m.instance.is_empty() { out.push("\"activation\":${m.activation},\"instance\":\"${std.enc.hex_str(m.instance)}\"") }
         }
+        if c.two is .Some(_) { if c.block_of(p) is .Some(k) {
+            out.push("\"resource\":\"${k.text()}\"")
+            if c.held_run(p) is .Some((server, run)) { out.push("\"activation\":${run},\"instance\":\"${std.enc.hex_str(server)}\"") }
+        } }
         if placed { if c.entry_of(p) is .Some(entry) { for t in c.client.tabs { if t.root.holds(p) {
             out.push("\"group\":\"${std.enc.hex_str(t.id)}\",\"entry\":\"${std.enc.hex_str(entry)}\"")
         } } } }
