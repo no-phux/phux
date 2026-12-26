@@ -192,6 +192,23 @@ fn a_question_starts_no_server() {
     assert!(!server.socket().exists());
 }
 
+/// The socket that an attach to another computer opens is no place for a server
+/// of this one, also when the attach is over.
+#[test]
+fn a_way_to_another_computer_starts_no_server() {
+    let home = tempfile::tempdir().unwrap();
+    let way = home.path().join("phux2.sock");
+    let said = phux_command(home.path(), &way)
+        .env("PHUX_WAY", &way)
+        // Should it start one after all, that one does not stay.
+        .env("PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE", "1")
+        .args(["new", "--json", "-s", "work"])
+        .output()
+        .unwrap();
+    assert!(!said.status.success(), "{said:?}");
+    assert!(!way.exists(), "a server was started: {said:?}");
+}
+
 /// A request with a name is done once.
 #[test]
 fn asking_again_with_the_same_key_makes_nothing() {
