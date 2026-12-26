@@ -6,10 +6,9 @@ use phux_core::block::Open;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
-use phux_protocol::v2::terminal::event_bytes;
+use phux_protocol::v2::terminal::{Occupant, event_bytes};
 use phux_resource::creator::{
-    Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct, Occupant,
-    Reply,
+    Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct, Reply,
 };
 
 use super::found::line;
@@ -177,7 +176,8 @@ mod tests {
 
     use phux_agent_session::asked::AskedPayload;
     use phux_core::block::Open;
-    use phux_resource::creator::{Occupant, Reply};
+    use phux_protocol::v2::terminal::Occupant;
+    use phux_resource::creator::Reply;
 
     use super::{Question, text_of};
 
@@ -196,10 +196,7 @@ mod tests {
     #[test]
     fn only_one_plain_line_is_typed() {
         let mut question = Question::default();
-        let ask = question
-            .asks(Some(asked(&["yes", "no\rrm x"])))
-            .1
-            .unwrap();
+        let ask = question.asks(Some(asked(&["yes", "no\rrm x"]))).1.unwrap();
         let chose = |id: &str| {
             let chosen = BTreeSet::from([id.to_owned()]);
             text_of(

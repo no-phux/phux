@@ -7,7 +7,7 @@ use std::time::Duration;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::caps::ImageProtocolSet;
-use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
@@ -98,6 +98,7 @@ impl Run {
             events: engine.events,
             found: engine.agent_state,
             status: Status::default(),
+            detail: Detail::default(),
             last,
             says: Says::new(notes.then_some(engine.program_note)),
             screen: Some(screen),
@@ -238,6 +239,7 @@ struct Follow {
     found: Option<mpsc::Receiver<AgentDetectEvent>>,
     /// What was last said of it.
     status: Status,
+    detail: Detail,
     last: Last,
     says: Says,
     /// Always there, but while it is moved past a picture.
@@ -362,8 +364,11 @@ impl Follow {
             }
             return;
         }
-        found::tell(&mut self.status, found);
-        if let Some(occupant) = &self.status.occupant {
+        if let Some(activity) = found::tell(&mut self.detail, found) {
+            self.status.activity = activity;
+        }
+        self.status.detail = serde_json::to_value(&self.detail).ok();
+        if let Some(occupant) = &self.detail.occupant {
             lock(&self.run.question).occupied(occupant);
         }
         self.run.port.status(self.status.clone());

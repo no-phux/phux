@@ -307,7 +307,8 @@ impl State {
             }
             Report::BlockAsk(ask) => {
                 if !flavor.may_ask() {
-                    let why = "its flavor says neither that it converses nor that it can be typed into";
+                    let why =
+                        "its flavor says neither that it converses nor that it can be typed into";
                     return Err(why.to_owned());
                 }
                 live.ask(*ask)?;

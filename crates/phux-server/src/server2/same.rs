@@ -70,8 +70,7 @@ pub(super) fn status(status: &core::Status) -> wire::Status {
         directory: directory.map(|path| path.to_string_lossy().into_owned()),
         progress: progress.map(Into::into),
         note: status.note.clone(),
-        agent: status.agent.clone(),
-        occupant: status.occupant.as_ref().and_then(record),
+        detail: status.detail.clone(),
     }
 }
 

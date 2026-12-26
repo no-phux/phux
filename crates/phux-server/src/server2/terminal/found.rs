@@ -1,6 +1,7 @@
 //! What the engine finds out about the program in a terminal, as its status.
 
-use phux_resource::creator::{Activity, MAX_STATUS_TEXT_BYTES, Occupant, Status};
+use phux_protocol::v2::terminal::{Detail, Occupant};
+use phux_resource::creator::{Activity, MAX_STATUS_TEXT_BYTES};
 use phux_terminal_api::agent_detect::{AgentDetectEvent, AgentReport, DetectedState, PaneOccupant};
 
 /// A program chose these words, and a status takes only one plain line.
@@ -10,28 +11,33 @@ pub(super) fn line(text: &str) -> Option<String> {
     (!line.is_empty()).then_some(line)
 }
 
-/// Put what was found into `status`, if it says anything of that.
-pub(super) fn tell(status: &mut Status, found: AgentDetectEvent) {
+/// Put what was found into `detail`, and give what the program does if that
+/// says it.
+pub(super) fn tell(detail: &mut Detail, found: AgentDetectEvent) -> Option<Activity> {
     match found {
         AgentDetectEvent::Occupant(found) => {
             // The engine tells of the icon by itself, and not again.
-            let icon = status.occupant.take().and_then(|had| had.icon);
-            status.occupant = Some(Occupant {
+            let icon = detail.occupant.take().and_then(|had| had.icon);
+            detail.occupant = Some(Occupant {
                 icon,
                 ..occupant(&found)
             });
         }
         AgentDetectEvent::Icon(icon) => {
-            status.occupant.get_or_insert_default().icon = icon.as_deref().and_then(line);
+            detail.occupant.get_or_insert_default().icon = icon.as_deref().and_then(line);
         }
-        AgentDetectEvent::State(report) => state(status, &report),
-        AgentDetectEvent::Reidentified { name, .. } => status.agent = line(&name),
+        AgentDetectEvent::State(report) => {
+            detail.agent = line(&report.name);
+            return Some(activity(&report));
+        }
+        AgentDetectEvent::Reidentified { name, .. } => detail.agent = line(&name),
         AgentDetectEvent::Retract => {
-            status.agent = None;
-            status.activity = Activity::Unknown;
+            detail.agent = None;
+            return Some(Activity::Unknown);
         }
         AgentDetectEvent::AskSentinel(_) | AgentDetectEvent::Ports(_) => {}
     }
+    None
 }
 
 fn occupant(found: &PaneOccupant) -> Occupant {
@@ -46,12 +52,11 @@ fn occupant(found: &PaneOccupant) -> Occupant {
     }
 }
 
-fn state(status: &mut Status, report: &AgentReport) {
-    status.agent = line(&report.name);
-    status.activity = match report.state {
+const fn activity(report: &AgentReport) -> Activity {
+    match report.state {
         DetectedState::Idle => Activity::Idle,
         DetectedState::Working => Activity::Working,
         DetectedState::Blocked => Activity::NeedsYou,
         DetectedState::Done => Activity::Done,
-    };
+    }
 }

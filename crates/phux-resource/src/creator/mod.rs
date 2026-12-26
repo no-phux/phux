@@ -141,6 +141,6 @@ pub use port::{
 };
 pub use tag::{AskId, Body, Tag};
 pub use values::{
-    Activity, MAX_DIRECTORY_BYTES, MAX_LABEL_BYTES, MAX_STATUS_TEXT_BYTES, Occupant, Progress,
-    Refused, Size, SizeUnit, StartHints, StartSummary, Status, Stop, vouched,
+    Activity, MAX_DETAIL_BYTES, MAX_DIRECTORY_BYTES, MAX_LABEL_BYTES, MAX_STATUS_TEXT_BYTES,
+    Progress, Refused, Size, SizeUnit, StartHints, StartSummary, Status, Stop, vouched,
 };

@@ -81,6 +81,48 @@ const OLDER: u8 = 1;
 /// The most lines above the screen in a picture that nobody asked more of.
 pub const USUAL_HISTORY: u32 = 5_000;
 
+/// What the server sees of the program in a terminal: the `detail` of its
+/// [`Status`](super::Status).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Detail {
+    /// The agent in it, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// What runs in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occupant: Option<Occupant>,
+}
+
+/// What runs in a terminal, in the words of the 1.x record
+/// `phux.pane-occupant/v1`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one terminal"
+)]
+pub struct Occupant {
+    /// The program in the foreground.
+    pub foreground: String,
+    /// That is the shell the terminal was started with.
+    #[serde(default)]
+    pub is_pane_shell: bool,
+    /// More runs behind it.
+    #[serde(default)]
+    pub background: bool,
+    /// It reads a password.
+    #[serde(default)]
+    pub password: bool,
+    /// It reads whole lines, not keys.
+    #[serde(default)]
+    pub line_mode: bool,
+    /// The icon it set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The file name of the script that a shell or interpreter runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+}
+
 /// What [`GET_FILE`] is asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileAsked {

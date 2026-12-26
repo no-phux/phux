@@ -19,7 +19,9 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EndWhy, ToClient};
-use phux_protocol::v2::terminal::{SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes};
+use phux_protocol::v2::terminal::{
+    Detail, Occupant, SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes,
+};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -72,7 +74,7 @@ pub struct Client {
     /// What creators said of their own: the block, the name and the body.
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// What was last told to run in each block.
-    pub occupants: BTreeMap<BlockKey, wire::Occupant>,
+    pub occupants: BTreeMap<BlockKey, Occupant>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
     /// Bytes read so far.
@@ -201,9 +203,10 @@ impl Client {
             self.said.push((same(block), name.clone(), body));
         }
         if let Some(wire::Change::Status { block, status }) = event.event.change.known()
-            && let Some(occupant) = &status.occupant
+            && let Some(detail) = &status.detail
+            && let Some(occupant) = same::<Detail>(detail).occupant
         {
-            self.occupants.insert(same(block), occupant.known.clone());
+            self.occupants.insert(same(block), occupant);
         }
         self.changes
             .extend(change(event.event.change.known().unwrap()));

@@ -70,6 +70,9 @@ pub const MAX_DIRECTORY_BYTES: usize = 4096;
 /// Most bytes in each text of a [`Status`].
 pub const MAX_STATUS_TEXT_BYTES: usize = 256;
 
+/// Most bytes in [`Status::detail`], written as text.
+pub const MAX_DETAIL_BYTES: usize = 4096;
+
 /// The small common set every list can show. The newest replaces the last
 /// whole: what is left out is no longer so.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,40 +89,9 @@ pub struct Status {
     pub progress: Option<Progress>,
     /// One plain line.
     pub note: Option<String>,
-    /// The agent in it, when the block itself is none.
-    pub agent: Option<String>,
-    /// What runs in it, when that is seen.
-    pub occupant: Option<Occupant>,
-}
-
-/// What the server sees running in a terminal, in the words of the 1.x record
-/// `phux.pane-occupant/v1`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts about one terminal"
-)]
-pub struct Occupant {
-    /// The program in the foreground.
-    pub foreground: String,
-    /// That is the shell the terminal was started with.
-    #[serde(default)]
-    pub is_pane_shell: bool,
-    /// More runs behind it.
-    #[serde(default)]
-    pub background: bool,
-    /// It reads a password.
-    #[serde(default)]
-    pub password: bool,
-    /// It reads whole lines, not keys.
-    #[serde(default)]
-    pub line_mode: bool,
-    /// The icon it set.
-    #[serde(default)]
-    pub icon: Option<String>,
-    /// The file name of the script that a shell or interpreter runs.
-    #[serde(default)]
-    pub script: Option<String>,
+    /// More about it, in words of the creator's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
 }
 
 impl Status {
@@ -129,16 +101,7 @@ impl Status {
     ///
     /// [`Refused`] for text that is too long or is not one plain line.
     pub fn check(&self) -> Result<(), Refused> {
-        let runs = self.occupant.as_ref();
-        let texts = [
-            ("title", self.title.as_ref()),
-            ("note", self.note.as_ref()),
-            ("agent", self.agent.as_ref()),
-            ("foreground", runs.map(|runs| &runs.foreground)),
-            ("icon", runs.and_then(|runs| runs.icon.as_ref())),
-            ("script", runs.and_then(|runs| runs.script.as_ref())),
-        ];
-        for (name, text) in texts {
+        for (name, text) in [("title", &self.title), ("note", &self.note)] {
             let Some(text) = text else { continue };
             if text.len() > MAX_STATUS_TEXT_BYTES || text.chars().any(char::is_control) {
                 return Err(Refused::new(format!(
@@ -149,6 +112,11 @@ impl Status {
         let directory = self.directory.as_ref();
         if directory.is_some_and(|path| path.as_os_str().len() > MAX_DIRECTORY_BYTES) {
             return Err(Refused::new("the directory is too long"));
+        }
+        let detail = self.detail.as_ref().map(ToString::to_string);
+        if detail.is_some_and(|text| text.len() > MAX_DETAIL_BYTES) {
+            let why = format!("its detail is over {MAX_DETAIL_BYTES} bytes");
+            return Err(Refused::new(why));
         }
         Ok(())
     }

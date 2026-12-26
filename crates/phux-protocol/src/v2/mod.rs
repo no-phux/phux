@@ -113,7 +113,7 @@ pub use run::{
 pub use server::{DeliveryKind, EndWhy, Failure, ToClient};
 pub use session::{Attrs, Repository, Session, SessionLifetime, Tab};
 pub use status::{
-    Activity, ClientRef, InputLease, Occupant, Progress, Size, SizeOwner, SizeUnit, Status, Unseen,
+    Activity, ClientRef, InputLease, Progress, Size, SizeOwner, SizeUnit, Status, Unseen,
     UnseenWhat,
 };
 pub use value::{
