@@ -127,8 +127,10 @@ fn state_beside(socket: &Path) -> PathBuf {
     #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(socket) {
         let own = phux_server::server2::dir_of(socket);
-        let beside = socket.parent().filter(|_| !own.is_dir());
-        return beside.map_or(own.clone(), Path::to_path_buf);
+        return match socket.parent() {
+            Some(dir) if !own.is_dir() => dir.to_path_buf(),
+            _ => own,
+        };
     }
     #[cfg(not(feature = "line2"))]
     let _ = socket;
