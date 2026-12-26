@@ -392,6 +392,7 @@ refused by name with `unsupported_server`, exit 2.
 | `notify --id` | Each note stands by itself |
 | `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |
 | `agent set --state` | Refused. An integration says its state with `agent emit` |
+| `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
 | `share`, `mission start`, `agent fork` | Not there yet |
