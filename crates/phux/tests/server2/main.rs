@@ -58,6 +58,7 @@ mod lua;
 mod mcp;
 mod moving;
 mod open;
+mod own_pane;
 mod person;
 mod pictures;
 mod place;
