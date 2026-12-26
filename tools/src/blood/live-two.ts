@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
+import { installTalk, talksTwo, TALK_KEYS } from "./live-talk.ts";
 import { PLUGIN, plugins, sizes, switches, WORK } from "./live-two-more.ts";
 import { Peer, shell } from "./two-peer.ts";
 
@@ -313,11 +314,14 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
         'P = { action = "popup", command = "read a; echo $a; exit 3" }\n' +
         `O = { action = "popup", command = "until test -e ${join(home, "box-end")}; do sleep .1; done" }\n` +
         'Q = { action = "kill-session", name = "side" }\n' +
-        '[[plugins]]\nmanifest = "plugin/phux-plugin.toml"\n',
+        TALK_KEYS +
+        '[[plugins]]\nmanifest = "plugin/phux-plugin.toml"\n' +
+        '[[plugins]]\nmanifest = "talk/phux-plugin.toml"\n',
     );
     const plugin = join(desk.dir, "CONFIG/phux/plugin");
     mkdirSync(plugin);
     writeFileSync(join(plugin, "phux-plugin.toml"), PLUGIN);
+    installTalk(join(desk.dir, "CONFIG/phux"));
     await desk.start();
     for (const name of [OURS, RUST]) desk.run("new", "--json", "-s", name, "--", "/bin/sh");
     keys("tty", "Enter");
@@ -386,6 +390,12 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await tells();
     await boxes();
     await plugins({ keys, step }, text, divided);
+    await talksTwo(
+      { keys, step, text, divided },
+      join(desk.dir, "CONFIG/phux"),
+      dir,
+      desk.env["XDG_STATE_HOME"] ?? "",
+    );
     await switches({ keys, step }, text, divided);
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));
