@@ -63,6 +63,29 @@ pub(in crate::actor) fn write_all_pty(
     write_all_retry(writer, bytes, Some(master))
 }
 
+/// [`write_all_pty`], unless the program has left no room for any of it:
+/// `false`, and nothing was written. A few bytes that begin to fit fit whole.
+pub(in crate::actor) fn write_if_room(
+    writer: &mut (dyn Write + Send),
+    master: &Mutex<Box<dyn MasterPty + Send>>,
+    bytes: &[u8],
+) -> Result<bool, WriteError> {
+    let first = loop {
+        match writer.write(bytes) {
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            first => break first,
+        }
+    };
+    match first {
+        Ok(written) if written > 0 => {
+            write_all_pty(writer, master, &bytes[written..]).map(|()| true)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
+        // It fails again, and is told apart there.
+        _ => write_all_pty(writer, master, bytes).map(|()| true),
+    }
+}
+
 fn write_all_retry(
     writer: &mut (dyn Write + Send),
     bytes: &[u8],

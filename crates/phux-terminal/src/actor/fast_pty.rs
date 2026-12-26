@@ -177,7 +177,9 @@ impl PtyFastPath {
         }
     }
 
-    /// Write `bytes` on this thread when the writer is idle in `recv`.
+    /// Write `bytes` on this thread when the writer is idle in `recv` and the
+    /// program has room for them. A program that reads nothing holds up the
+    /// writer thread, never this one.
     #[allow(
         clippy::significant_drop_tightening,
         reason = "the admit lock covers both the idle checks and the phase claim"
@@ -305,11 +307,18 @@ impl PtyFastPath {
         let started = Instant::now();
         // Before the write: the echo can follow it at once.
         self.echo.arm(started);
-        let outcome = spawn::write_all_pty(&mut **writer, &self.master, bytes)
-            .and_then(|()| spawn::flush_pty(&mut **writer, &self.master));
+        let outcome =
+            spawn::write_if_room(&mut **writer, &self.master, bytes).and_then(|is_written| {
+                spawn::flush_pty(&mut **writer, &self.master)?;
+                Ok(is_written)
+            });
         crate::perf::INPUT_PTY_WRITE.record_elapsed(started);
         match outcome {
-            Ok(()) => {
+            Ok(false) => {
+                self.echo.disarm();
+                DirectWrite::Busy
+            }
+            Ok(true) => {
                 phux_perf::echo_hop::record("pty_write");
                 crate::perf::INPUT_EVENTS.incr();
                 DirectWrite::Wrote

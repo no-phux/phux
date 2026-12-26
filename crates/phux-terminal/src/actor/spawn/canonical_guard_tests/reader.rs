@@ -353,6 +353,35 @@ fn inline_pty_write_leaves_pending_output_for_the_authoritative_reader() {
     fast.run_writer(input_rx);
 }
 
+/// The thread that offers a key serves every pane, so it must not wait for one
+/// program that has stopped reading.
+#[test]
+fn an_inline_write_never_waits_for_a_program_that_reads_nothing()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::actor::fast_pty::{DirectWrite, PtyFastPath};
+
+    let (master, _slave) = open_default_pty();
+    // The reader shares its flags with the writer.
+    let reader = dup_master(&*master)?;
+    crate::actor::park::set_nonblock(&reader)?;
+    let writer = master.take_writer()?;
+    let (input_tx, input_rx) = mpsc::channel(1);
+    let fast = PtyFastPath::new(input_tx, Arc::new(Mutex::new(master)), writer);
+
+    let (done, is_done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        // A line now and then: a line that is too long is dropped, not kept.
+        let mut keys = [b"a".as_slice(), b"\r"].into_iter().cycle();
+        let full = (0..1 << 20)
+            .any(|_| keys.next().map(|key| fast.try_direct(key)) == Some(DirectWrite::Busy));
+        fast.close();
+        let _ = done.send(full);
+    });
+    assert_eq!(is_done.recv_timeout(DELIVERY_DEADLINE), Ok(true));
+    drop(input_rx);
+    Ok(())
+}
+
 /// Enter and Ctrl-U are not legacy printables, so they sit in the input
 /// lane while `pending` is still zero. The next letter must not write
 /// ahead of them.
