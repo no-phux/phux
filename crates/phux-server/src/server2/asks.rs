@@ -245,13 +245,14 @@ impl Server {
             return Err(not_found("that host"));
         }
         let key = SessionKey::from_bytes(*ask.session.as_bytes());
-        let view = self.moment().session(key, &one.viewer());
+        let viewer = one.viewer();
+        let view = self.moment().session(key, &viewer);
         let view = view.map_err(|why| broken(&why))?;
         let mut view = view.ok_or_else(|| not_found("that session"))?;
         view.last_shown = self.last_shown(one, key, &view);
         one.out.say(SessionViewed {
             request_id: ask.request_id,
-            view: Box::new(view),
+            view: view.written().map_err(|why| broken(&why))?,
             more: None,
         });
         Ok(())
