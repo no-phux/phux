@@ -7,6 +7,7 @@ use std::time::Duration;
 use phux_client::attach::{AttachEnd, AttachError, Dial};
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use phux_tui::attach::driver::blocks::{Left, run as show};
+use phux_tui::attach::hosts::{AttachOrigin, set_attach_origin};
 use phux_tui::attach::{attach_role, set_attach_role};
 
 use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
@@ -39,17 +40,31 @@ async fn look(mut two: Two, session: Option<String>, lock_size: bool, rec: &RecO
         // It has said why.
         Err(code) => return Ok(code),
     };
-    let target = match session {
-        Some(name) => {
-            let known = two.known_session(&name).await?;
-            AttachTarget::ByName(known.session.name.clone())
-        }
-        None => AttachTarget::Last,
-    };
+    let target = two.target(session).await?;
     two.present(target, rec.as_ref(), lock_size).await
 }
 
+/// A session on another computer.
+pub(super) async fn there(
+    mut two: Two,
+    computer: &str,
+    session: Option<String>,
+    rec: Option<&RecordSpec>,
+) -> Done {
+    set_attach_origin(AttachOrigin::Remote(computer.to_owned()));
+    let target = two.target(session).await?;
+    two.present(target, rec, false).await
+}
+
 impl Two {
+    async fn target(&mut self, session: Option<String>) -> Result<AttachTarget, Refusal> {
+        let Some(name) = session else {
+            return Ok(AttachTarget::Last);
+        };
+        let known = self.known_session(&name).await?;
+        Ok(AttachTarget::ByName(known.session.name.clone()))
+    }
+
     /// The session for one who names none.
     pub(super) async fn only_session(&mut self) -> Result<String, Refusal> {
         let host = self.link.host().await?;

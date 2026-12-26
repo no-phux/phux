@@ -5,9 +5,11 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
+use portable_pty::CommandBuilder;
 use tempfile::TempDir;
 
 use crate::cli::Said;
+use crate::desk::{Desk, cells};
 use crate::server::{Server, built, until};
 
 /// A server of either protocol.
@@ -60,6 +62,18 @@ impl Any {
         }
     }
 
+    pub fn at_a_terminal(&self, args: &[&str]) -> Desk {
+        let mut command = CommandBuilder::new(built("phux"));
+        command.env_clear();
+        for (key, value) in command_env(self.home(), &self.socket()) {
+            command.env(key, value);
+        }
+        command.env("TERM", "xterm-256color");
+        command.cwd(self.home());
+        command.args(args);
+        Desk::of(command, cells(100, 24))
+    }
+
     pub fn does(&self, args: &[&str]) -> String {
         let said = self.says(args);
         assert_eq!(said.code, Some(0), "{args:?}: {said:?}");
@@ -105,13 +119,19 @@ fn command(home: &Path, socket: &Path) -> Command {
     let mut command = Command::new(built("phux"));
     command
         .env_clear()
-        .env("HOME", home)
-        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
-        .env("SHELL", "/bin/sh")
-        .env("PHUX_SOCKET", socket)
-        .env("PHUX_SSH", home.join("ssh"))
+        .envs(command_env(home, socket))
         .current_dir(home);
     command
+}
+
+fn command_env(home: &Path, socket: &Path) -> [(&'static str, PathBuf); 5] {
+    [
+        ("HOME", home.to_owned()),
+        ("PATH", "/usr/bin:/bin:/run/current-system/sw/bin".into()),
+        ("SHELL", "/bin/sh".into()),
+        ("PHUX_SOCKET", socket.to_owned()),
+        ("PHUX_SSH", home.join("ssh")),
+    ]
 }
 
 #[test]
@@ -146,6 +166,23 @@ fn a_block_on_an_added_computer_is_reached() {
     near.does(&["snapshot", "box"]);
 }
 
+/// Whether it was added or is linked, and nothing is set up there first.
+#[test]
+fn a_person_attaches_to_another_computer() {
+    for know in [Any::adds, Any::links] {
+        let near = Any::start(2);
+        let far = Any::start(2);
+        know(&near, &far);
+        far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
+        for args in [&["attach", "box"][..], &["attach", "box/work"]] {
+            let mut desk = near.at_a_terminal(args);
+            desk.runs("clear; echo $((40+2))", "42");
+            assert!(far.does(&["snapshot", "@1"]).contains("42"));
+            desk.detaches();
+        }
+    }
+}
+
 #[test]
 fn a_computer_that_runs_1x_is_to_be_updated() {
     let near = Any::start(2);
@@ -155,6 +192,8 @@ fn a_computer_that_runs_1x_is_to_be_updated() {
         let said = near.says(args);
         assert!(said.err.contains("'box' runs phux 1.x"), "{said:?}");
     }
+    near.at_a_terminal(&["attach", "box"])
+        .shows("'box' runs phux 1.x");
 }
 
 #[test]
