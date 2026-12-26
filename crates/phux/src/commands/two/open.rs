@@ -118,11 +118,11 @@ impl Two {
         &mut self,
         operation: Option<wire::OperationId>,
         request: &Request,
-    ) -> Result<wire::Applied, Refusal> {
-        Ok(match operation {
-            Some(operation) => self.link.done_as(operation, request).await?,
-            None => self.link.done(request).await?,
-        })
+    ) -> Result<wire::Applied, LinkError> {
+        match operation {
+            Some(operation) => self.link.done_as(operation, request).await,
+            None => self.link.done(request).await,
+        }
     }
 
     /// What a request did, if it was carried out before.
@@ -185,6 +185,16 @@ impl Two {
     }
 }
 
+/// Whether nothing was made because a session has that name.
+pub(super) fn is_taken(why: &LinkError) -> bool {
+    let LinkError::Refused(no) = why else {
+        return false;
+    };
+    no.refusal
+        .as_ref()
+        .is_some_and(|why| why.reason == "name_taken")
+}
+
 pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
     let json = args.json;
     let operation = named(args.idempotency_key.as_deref())?;
@@ -226,7 +236,7 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
     };
     let create = Request::create_session(name.clone(), lifetime, attrs, &tabs);
     let applied = match two.make(operation, &create).await {
-        Err(_) if two.session(&name).await?.is_some() => return Err(name_taken(&name)),
+        Err(why) if is_taken(&why) => return Err(name_taken(&name)),
         applied => applied?,
     };
     if !json {

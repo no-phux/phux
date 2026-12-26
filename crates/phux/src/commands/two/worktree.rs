@@ -14,7 +14,7 @@ use phux_protocol::ids::SessionId;
 use phux_protocol::wire::frame::AttachTarget;
 use phux_protocol::wire::info::SessionInfo;
 
-use super::open::{attrs_at, opening};
+use super::open::{attrs_at, is_taken, opening};
 use super::{Done, Refusal, Two, done, there};
 use crate::commands::attach::interactive_tty_preflight;
 use crate::commands::worktree::emit_binding;
@@ -57,19 +57,18 @@ async fn bound(mut two: Two, want: Wanted<'_>) -> Done {
     let name = want.name;
     let id = match new {
         Some(id) => id,
-        None if want.json => two.block(name).await?.alias.0,
+        None if want.json => two.block(name).await?.alias.0.into(),
         None => {
             outln!("Session {name} is already open. Next: `phux attach {name}`.");
             return Ok(ExitCode::SUCCESS);
         }
     };
-    let id = u64::from(id);
     Ok(emit_binding(want.json, want.branch, want.path, name, id))
 }
 
 /// The number of its first block. `None` when somebody else made the session
 /// in the meantime, and that is as good.
-async fn make(two: &mut Two, want: &Wanted<'_>) -> Result<Option<u32>, Refusal> {
+async fn make(two: &mut Two, want: &Wanted<'_>) -> Result<Option<u64>, Refusal> {
     let path = want.path.canonicalize();
     let path = path.unwrap_or_else(|_| want.path.to_owned());
     let tab = OpenTab::of(opening(
@@ -85,9 +84,9 @@ async fn make(two: &mut Two, want: &Wanted<'_>) -> Result<Option<u32>, Refusal> 
     let lifetime = SessionLifetime::Persistent;
     let create = Request::create_session(want.name.to_owned(), lifetime, attrs, &[tab]);
     match two.make(None, &create).await {
-        Ok(applied) => Ok(applied.blocks.first().map(|made| made.alias.0)),
-        Err(_) if want.open && two.session(want.name).await?.is_some() => Ok(None),
-        Err(why) => Err(why),
+        Ok(applied) => Ok(two.made(&applied).await?.terminal_id),
+        Err(why) if want.open && is_taken(&why) => Ok(None),
+        Err(why) => Err(why.into()),
     }
 }
 
