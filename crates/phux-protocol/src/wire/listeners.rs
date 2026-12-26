@@ -299,9 +299,10 @@ impl RemoteListenersReport {
 
     /// Upsert a slot by transport (later writes win for the same transport);
     /// relay rows are keyed by transport and relay, one per connector. A row
-    /// that stands in for another is kept beside it, until that one is bound.
+    /// that stands in for another is kept beside it, until it is known what became of that one.
     pub fn upsert(&mut self, slot: RemoteListenerSlot) {
-        if slot.bound && slot.instead_of.is_none() {
+        let is_settled = slot.bound || slot.disabled_reason.is_some();
+        if is_settled && slot.instead_of.is_none() {
             let stands_in = |row: &RemoteListenerSlot| row.instead_of.is_some();
             self.listeners
                 .retain(|row| row.transport != slot.transport || !stands_in(row));
@@ -423,6 +424,25 @@ mod tests {
             old.listeners[0].unbound_label(),
             "disabled (no_overlay_address)"
         );
+    }
+
+    /// Its port is closed when the search for the real one ends, however it
+    /// ends.
+    #[test]
+    fn a_second_port_is_named_only_while_the_first_is_waited_for() {
+        let quic = RemoteListenerTransport::Quic;
+        let refused = ListenerDisabledReason::BindFailed;
+        for ended in [
+            RemoteListenerSlot::bound(quic, "a:1"),
+            RemoteListenerSlot::disabled(quic, Some("a:1".into()), refused),
+        ] {
+            let mut report = RemoteListenersReport::new();
+            report.upsert(RemoteListenerSlot::waiting(quic, "a:1", "in use"));
+            report.upsert(RemoteListenerSlot::bound(quic, "a:3").standing_in_for("a:1"));
+            assert_eq!(report.stand_ins().count(), 1);
+            report.upsert(ended.clone());
+            assert_eq!(report.listeners, [ended]);
+        }
     }
 
     /// Each connector keeps its own relay row, replaced in place as its
