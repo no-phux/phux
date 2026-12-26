@@ -120,6 +120,7 @@ impl Host {
                 door_waits: door_waits.clone(),
             })
         });
+        server.borrow_mut().starts();
         Self {
             server,
             waits,

@@ -192,18 +192,21 @@ impl Server {
         self.registry.declared_by(&block.made_by.creator).is_some()
     }
 
+    /// When a server starts, no creator is back yet. Each says so itself, and
+    /// until then a client need not ask for what nobody can show.
+    pub(super) fn starts(&mut self) {
+        let all: Vec<_> = self.known.blocks().map(|block| block.key).collect();
+        // Nobody listens yet.
+        drop(self.live.down(&self.known, all, Some(&away(None))));
+    }
+
     fn down(&mut self, creator: &CreatorName, why: &str) {
         tracing::warn!(%creator, why, "a creator is gone");
         let theirs = self.blocks_of(creator, false);
-        let down = wire::Down {
-            why: wire::DownWhy::CreatorAway.into(),
-            note: Some(why.to_owned()),
-            again: None,
-        };
-        let down = Some(down.into());
+        let down = away(Some(why));
         let news = self
             .live
-            .down(&self.known, theirs.iter().copied(), down.as_ref());
+            .down(&self.known, theirs.iter().copied(), Some(&down));
         self.announce(&news);
         for block in theirs {
             self.end_views(block, None, EndWhy::CreatorAway);
@@ -227,4 +230,13 @@ impl Server {
             tokio::task::spawn_local(before::stop(host, block.block, *run, *proc, *force));
         }
     }
+}
+
+fn away(why: Option<&str>) -> wire::Kept<wire::Down> {
+    let down = wire::Down {
+        why: wire::DownWhy::CreatorAway.into(),
+        note: why.map(str::to_owned),
+        again: None,
+    };
+    down.into()
 }
