@@ -134,7 +134,9 @@ impl TerminalActor {
                     self.reply_screen_state(req),
 
                 Some(req) = self.upgrade_rx.recv(), if !bootstrap_pending =>
-                    self.reply_upgrade_handle(req),
+                    self.leave(req),
+
+                step = self.leave.next() => self.leave_step(step),
 
                 Some(req) = self.pwd_rx.recv() => self.reply_pane_cwd(req),
 

@@ -91,6 +91,8 @@ async fn adopted_actor_replays_seed_and_serves_live_pty() {
         let h = request_upgrade(&handle).await;
         assert_eq!(h.child_pid, Some(pid));
         assert!(h.master_fd.is_some());
+        // Nobody takes it, so this one reads on.
+        drop(h);
 
         // `cat` echoes; the adopted actor's grid shows it.
         writer.write_all(b"ping\n").expect("write to pty");

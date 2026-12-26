@@ -51,6 +51,7 @@ mod fd_shrink;
 mod hangup;
 mod io;
 mod keep;
+mod leave;
 mod native;
 mod osc_scan;
 #[cfg(target_os = "linux")]
@@ -79,6 +80,7 @@ mod tests_resize;
 mod tests_state_sync;
 #[cfg(any(test, feature = "test-support"))]
 pub mod typing_fixture;
+mod unfinished;
 
 use ask_marker::AskMarker;
 pub(crate) use ask_marker::plain_title;
@@ -186,6 +188,8 @@ pub struct TerminalActor {
     screen_rx: mpsc::Receiver<ScreenRequest>,
     text_rx: mpsc::Receiver<TextRequest>,
     upgrade_rx: mpsc::Receiver<UpgradeHandleRequest>,
+    leave: leave::Leave,
+    unfinished: unfinished::Unfinished,
     /// Supervisory control.
     control_rx: mpsc::Receiver<ControlRequest>,
     /// Requests addressed to the agent running here.

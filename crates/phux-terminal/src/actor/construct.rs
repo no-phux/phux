@@ -260,6 +260,8 @@ impl TerminalActor {
             screen_rx,
             text_rx,
             upgrade_rx,
+            leave: super::leave::Leave::default(),
+            unfinished: super::unfinished::Unfinished::default(),
             control_rx,
             agent_parent_rx,
             pwd_rx,
@@ -450,6 +452,7 @@ impl TerminalActor {
     /// Restore engine-owned state before reports and the actor loop start.
     pub(crate) fn seed_before_run(&mut self, bytes: &[u8]) {
         self.terminal.borrow_mut().vt_write(bytes);
+        self.unfinished.wrote(bytes);
         self.restore_program_status();
         self.refresh_title();
         self.publish_input_snapshot();
