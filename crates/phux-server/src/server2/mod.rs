@@ -241,7 +241,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
-    let ended = before::settle(&host, &go_on).await;
+    let ended = before::settle(&host, &go_on).await?;
     host.with(|server, _| server.list_linked(linked::Linked::read(&config.dir)));
     let start = config.start;
     let own = config.dir.join(SOCKET);
