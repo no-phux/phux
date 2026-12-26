@@ -55,10 +55,12 @@ impl Declared {
     }
 }
 
-/// Whether an agent's own hook clears it, which says so by naming the agent. One
-/// that names a pane is known by its words: the name is the kind.
-pub(super) fn by_an_agent() -> bool {
-    std::env::var_os("PHUX_AGENT_KIND").is_some_and(|kind| !kind.is_empty())
+/// The agent whose hook or wrapper runs this, which says so by naming it. A person's
+/// shell may have the variable too, so what is said has to fit it where it can.
+pub(super) fn speaker() -> Option<String> {
+    std::env::var("PHUX_AGENT_KIND")
+        .ok()
+        .filter(|kind| !kind.is_empty())
 }
 
 impl Two {

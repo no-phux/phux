@@ -20,7 +20,7 @@ use phux_protocol::v2::Match;
 use phux_protocol::v2::terminal::Detail;
 
 use super::agent_log::{is_session, session_in};
-use super::declared::{Declared, by_an_agent};
+use super::declared::{Declared, speaker};
 use super::{Done, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::agent::action_flags::{ListFlags, SetFlags};
 
@@ -65,14 +65,16 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
     // An integration says the kind twice: nobody chose this name.
     let is_plain = flags.kind.as_ref().or(had.kind.as_ref());
     let is_plain = is_plain.is_some_and(|kind| kind.eq_ignore_ascii_case(&name));
-    let kept = had.clone().chosen().filter(|_| is_plain);
+    // A wrapper may give its agent another name, for as long as it is there.
+    let by_an_agent = is_plain || speaker().as_ref() == Some(flags.kind.as_ref().unwrap_or(&name));
+    let kept = had.clone().chosen().filter(|_| by_an_agent);
     let name = kept
         .as_ref()
         .and_then(|kept| kept.name.clone())
         .unwrap_or(name);
     let mut declared = Declared {
         name: Some(name.clone()),
-        is_chosen: kept.is_some() || !is_plain,
+        is_chosen: kept.is_some() || !by_an_agent,
         kind: flags.kind.clone().or(had.kind),
         attention: flags
             .attention
@@ -150,7 +152,7 @@ pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
     let kept = had
         .clone()
         .and_then(Declared::chosen)
-        .filter(|_| by_an_agent());
+        .filter(|_| speaker().is_some());
     // A name that somebody else gave it is not this one's to take away.
     if kept.is_none()
         && let Some(name) = had.and_then(|had| had.name)
@@ -162,6 +164,10 @@ pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
         name_block(&mut two, key, None).await?;
     }
     two.declare(key, kept.as_ref()).await?;
+    if let Some(name) = kept.and_then(|kept| kept.name) {
+        warn!("the name {name} stays: PHUX_AGENT_KIND says that an agent clears it");
+        hint!("run `env -u PHUX_AGENT_KIND phux agent clear {at}` to take it away");
+    }
     if two.json {
         return Ok(crate::output::json(&AgentClearDocument::new(at)));
     }
