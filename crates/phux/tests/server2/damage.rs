@@ -114,6 +114,22 @@ fn damaged() -> Person {
     person
 }
 
+/// The kernel may let a dead server's lock go after its address.
+#[test]
+fn a_server_starts_beside_the_lock_of_one_that_is_dying() {
+    let person = Person::new();
+    person.does(&["new", "--json", "-s", "early"]);
+    person.dies();
+    let lock = std::fs::File::open(person.0.path().join("phux2.sock.lock")).unwrap();
+    until("the lock", || lock.try_lock().ok());
+    // Its input is the lock, which goes when it ends.
+    let mut holds = std::process::Command::new("sleep");
+    let mut holds = holds.arg("0.3").stdin(lock).spawn().unwrap();
+    person.does(&["new", "--json", "-s", "more"]);
+    holds.wait().unwrap();
+    assert!(person.sessions().contains(&"more".to_owned()));
+}
+
 fn has(files: &[String], end: &str) -> bool {
     files
         .iter()
