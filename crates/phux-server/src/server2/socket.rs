@@ -168,17 +168,9 @@ async fn write_last(mut to: OwnedWriteHalf, last: BytesMut) -> io::Result<()> {
     to.shutdown().await
 }
 
-/// Most bytes written at once, so that many small messages are one write.
-const WRITE_BYTES: usize = 64 * 1024;
-
 async fn write(host: Host, id: u32, mut to: OwnedWriteHalf, mut from: Written) {
     let mut batch = BytesMut::new();
-    while let Some(first) = from.next().await {
-        batch.extend_from_slice(&first);
-        while batch.len() < WRITE_BYTES {
-            let Some(more) = from.try_next() else { break };
-            batch.extend_from_slice(&more);
-        }
+    while from.fill(&mut batch).await {
         if to.write_all(&batch).await.is_err() {
             return;
         }

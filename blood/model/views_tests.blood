@@ -1,0 +1,25 @@
+namespace views
+
+priv fn explore(bug: Bug) -> verify.Proof<Act> {
+    verify.spec<Views, State, Act>(Views { bug }).try_explore(.{ name: "views" }).verdict
+}
+
+test "however slowly a client reads, it comes to show the newest, without a gap and with one picture waiting" {
+    explore(.None).assert_proved()
+}
+
+test "the server's test walks the graph of this model" {
+    provide { std.sys.Host } {
+        let file = "../../crates/phux-server/src/server2/views.graph"
+        assert std.sys.Fs.read_text(file)? == models.graph(Views {})
+    }
+}
+
+test "each way to get it wrong is found" {
+    verify.assert_all_break([
+        verify.breaks("stays_behind", explore(.StaysBehind), kind: .Some(.Custom("stuck"))),
+        verify.breaks("piles_up", explore(.PilesUp), kind: .Some(.Custom("piles"))),
+        verify.breaks("drops_kept", explore(.DropsKept), kind: .Some(.Custom("stuck"))),
+        verify.breaks("takes_old", explore(.TakesOld), kind: .Some(.Custom("stuck"))),
+    ])
+}

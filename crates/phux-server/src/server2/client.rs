@@ -1,10 +1,12 @@
 //! One connected client, and what waits to be written to it.
 
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
+use phux_protocol::ids::StreamId;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EventSent, ToClient};
@@ -14,11 +16,16 @@ use crate::edge2::Viewer;
 
 /// Bytes that may wait for a client before its views stop following. They go
 /// on from a new picture once it has read them. An estimate, not measured.
-pub(super) const BEHIND_BYTES: usize = 1024 * 1024;
+/// Little in tests, which put a client behind thousands of times.
+pub(super) const BEHIND_BYTES: usize = if cfg!(test) { 16 * 1024 } else { 1024 * 1024 };
 
 /// Bytes that may wait before it is given up. One picture of the longest
 /// history sent fits several times. An estimate too.
 const MOST_BYTES: usize = 32 * 1024 * 1024;
+
+/// Most bytes written at once, so that many small messages are one write. A
+/// part of a picture comes on top.
+const WRITE_BYTES: usize = 64 * 1024;
 
 /// A client.
 #[derive(Debug)]
@@ -55,6 +62,8 @@ pub(super) struct Out {
 #[derive(Debug)]
 struct Queued {
     frame: Bytes,
+    /// The view it is for.
+    stream: Option<StreamId>,
     is_picture: bool,
 }
 
@@ -62,6 +71,11 @@ struct Queued {
 #[derive(Debug)]
 pub(super) struct Written {
     recv: mpsc::UnboundedReceiver<Queued>,
+    /// What goes first.
+    soon: VecDeque<Queued>,
+    /// Pictures, and what comes after one in its view. Everything else
+    /// overtakes them: a large picture in one view holds up no key in another.
+    later: VecDeque<Queued>,
     waits: Rc<Cell<usize>>,
     pictures: Rc<Cell<usize>>,
     /// Bytes of pictures that were taken and not written yet.
@@ -81,6 +95,8 @@ impl Out {
         };
         let written = Written {
             recv,
+            soon: VecDeque::new(),
+            later: VecDeque::new(),
             waits,
             pictures,
             taken: 0,
@@ -116,8 +132,11 @@ impl Out {
             return;
         }
         // One that is gone needs nothing.
-        let frame = frame.freeze();
-        drop(self.send.send(Queued { frame, is_picture }));
+        drop(self.send.send(Queued {
+            frame: frame.freeze(),
+            stream: stream_of(message),
+            is_picture,
+        }));
     }
 
     /// Whether so much waits that another picture has to wait too. So at most
@@ -145,22 +164,69 @@ impl Out {
     }
 }
 
+/// The view that a message has to stay in order with.
+const fn stream_of(message: &ToClient) -> Option<StreamId> {
+    match message {
+        ToClient::CutBegin(it) => Some(it.stream),
+        ToClient::CutChunk(it) => Some(it.stream),
+        ToClient::CutReady(it) => Some(it.stream),
+        ToClient::Output(it) => Some(it.stream),
+        ToClient::LogRecord(it) => Some(it.stream),
+        ToClient::LogGap(it) => Some(it.stream),
+        ToClient::Snapshot(it) => Some(it.stream),
+        ToClient::ViewDown(it) => Some(it.stream),
+        ToClient::ViewEnd(it) => Some(it.stream),
+        _ => None,
+    }
+}
+
+/// Whether something of the same view is before it.
+fn waits_for(before: &VecDeque<Queued>, queued: &Queued) -> bool {
+    queued.stream.is_some() && before.iter().any(|held| held.stream == queued.stream)
+}
+
 impl Written {
-    pub(super) async fn next(&mut self) -> Option<Bytes> {
-        let next = self.recv.recv().await;
-        next.map(|queued| self.take(queued))
-    }
-
-    pub(super) fn try_next(&mut self) -> Option<Bytes> {
-        let next = self.recv.try_recv().ok();
-        next.map(|queued| self.take(queued))
-    }
-
-    fn take(&mut self, queued: Queued) -> Bytes {
-        if queued.is_picture {
-            self.taken += queued.frame.len();
+    /// Put what to write next into `batch`, once there is something. `false`
+    /// when nothing more comes.
+    pub(super) async fn fill(&mut self, batch: &mut BytesMut) -> bool {
+        if self.soon.is_empty() && self.later.is_empty() {
+            match self.recv.recv().await {
+                Some(first) => self.sort(first),
+                None => return false,
+            }
         }
-        queued.frame
+        self.pull(batch)
+    }
+
+    /// The same for what is there now. `false` when nothing is.
+    pub(super) fn pull(&mut self, batch: &mut BytesMut) -> bool {
+        let had = batch.len();
+        while let Ok(more) = self.recv.try_recv() {
+            self.sort(more);
+        }
+        while batch.len() < WRITE_BYTES {
+            let Some(next) = self.soon.pop_front() else {
+                break;
+            };
+            batch.extend_from_slice(&next.frame);
+        }
+        // One at least each time, or a busy view would keep it back forever.
+        while let Some(next) = self.later.pop_front_if(|next| !waits_for(&self.soon, next)) {
+            batch.extend_from_slice(&next.frame);
+            if next.is_picture {
+                self.taken += next.frame.len();
+                break;
+            }
+        }
+        batch.len() > had
+    }
+
+    fn sort(&mut self, queued: Queued) {
+        if queued.is_picture || waits_for(&self.later, &queued) {
+            self.later.push_back(queued);
+        } else {
+            self.soon.push_back(queued);
+        }
     }
 
     /// So much was written. Whether so little waits now that views can go on.
