@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use phux_core::OperationId;
-use phux_core::block::{BlockKey, CreatorName, Opaque};
+use phux_core::block::{BlockKey, CreatorName, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
 use phux_protocol::v2::server::{BlockResult, Failure};
@@ -234,10 +234,10 @@ impl Server {
 
     fn method_of(&self, whose: &Whose, name: &str) -> Result<&MethodSpec, No> {
         let method = match whose {
-            Whose::Block(block) => {
-                let flavor = self.registry.flavor_of(*block);
-                flavor.and_then(|flavor| flavor.method(name))
-            }
+            Whose::Block(block) => match self.registry.flavor_of(*block) {
+                Some(flavor) => flavor.method(name),
+                None => return Err(self.nothing_of(*block)),
+            },
             Whose::Creator(creator) => {
                 let declared = self.registry.declared_by(creator);
                 declared.and_then(|declared| declared.method(name))
@@ -249,6 +249,32 @@ impl Server {
             let why = format!("this server does not know {name} here");
             No::new(ErrorCode::NotFound, "not_found", why)
         })
+    }
+
+    /// Why nothing can be seen or asked of a block that nobody has the run of,
+    /// for a person.
+    pub(super) fn nothing_of(&self, block: BlockKey) -> No {
+        let known = self.known.block(block);
+        let run = known.and_then(|block| block.run.as_ref());
+        let what = match run.map(|run| run.state) {
+            None => "it was not started yet",
+            Some(RunState::Starting) => "it is still starting",
+            Some(RunState::Ended) => "it has ended, and nothing it showed was kept",
+            Some(RunState::Failed) => "it could not be started",
+            Some(_) => "the program that shows it is away",
+        };
+        let starts = known.is_some_and(|block| {
+            let is_over = run.is_none_or(|run| !run.state.may_be_running());
+            let is_let = run.is_none() || block.facts.can_run_again;
+            is_over && is_let && self.registry.declared_by(&block.made_by.creator).is_some()
+        });
+        let how = if starts {
+            ". Press Enter in it to start it"
+        } else {
+            ""
+        };
+        let why = format!("{what}{how}");
+        No::new(ErrorCode::NotFound, "nothing_to_show", why)
     }
 }
 
