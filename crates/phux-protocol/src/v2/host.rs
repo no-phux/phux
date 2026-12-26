@@ -62,6 +62,14 @@ pub const SEARCH: &str = "host.search";
 /// in [`JSON`].
 pub const AGENTS: &str = "host.agents";
 
+/// Where to say how much waits for the person while the app that asks is closed.
+///
+/// Called with an [`AwayAsked`], it answers `null`. From when that connection is
+/// gone, the server posts each change of two counts there, as 1.x does for
+/// `phux.live/v1`: what waits and what works. It is only for the owner's own
+/// devices, and ends with the record of the one that asked.
+pub const AWAY: &str = "host.away";
+
 /// What works on this computer, and what mends the rest. Asked `{}`, it answers
 /// in [`JSON`] the `checklist` of `phux doctor --json` run there.
 pub const CHECKLIST: &str = "host.checklist";
@@ -179,6 +187,23 @@ pub struct CheckoutAsked {
     pub folder: String,
     /// What to say of it. One that changes the checkout is refused.
     pub request: CheckoutRequest,
+}
+
+/// What [`AWAY`] is asked. It holds a secret, so it is never printed.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AwayAsked {
+    /// Names the device, in 1 to 64 letters, digits, `-` and `_`. Asked again, it
+    /// replaces what that one asked before.
+    pub device: String,
+    /// The `gateway`, `grant` and `host` that 1.x takes. Absent: no more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<serde_json::Value>,
+}
+
+impl std::fmt::Debug for AwayAsked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AwayAsked(..)")
+    }
 }
 
 /// What [`APPROVALS`] is asked.

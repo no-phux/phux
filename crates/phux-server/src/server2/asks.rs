@@ -342,6 +342,7 @@ impl Server {
                 flavor.input.clone()
             },
             looks,
+            gives_way: ask.gives_way == Some(true),
             cuts: 0,
             pace: paced.then(Pace::new),
             state,

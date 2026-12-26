@@ -113,7 +113,11 @@ server on the usual socket takes anything over.
 
 Both can run at once, and then the old one keeps the ports on which other
 devices reach it, also while it restarts. The 2.0 server takes a port once it
-was free for three minutes.
+was free for three minutes. Until then it listens two ports further on the same
+address: 8790 instead of 8788. The same devices are let in there and nobody
+else, and `phux status` names it. A firewall that lets the first port through has to
+let that one through too, or your phone sees phux 1.x alone. Relays and iroh
+lead to phux 1.x until it is gone.
 
 To go back to phux 1.x, run `phux channel stable`: your 1.x sessions are as you
 left them, and what you make in 2.0 stays in 2.0. Programs run on in the old

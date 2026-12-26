@@ -4,11 +4,12 @@
 //! not hear the answer can ask with the same one and nothing goes in twice, not
 //! even when another server process took over meanwhile.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use phux_core::block::BlockKey;
 use phux_core::{OperationId, PrincipalId};
+use phux_protocol::v2::RunId;
 use phux_protocol::v2::client::SendInput;
 use phux_protocol::v2::server::{Done, Failure};
 use phux_protocol::wire::frame::ErrorCode;
@@ -46,6 +47,12 @@ struct One {
     became: Became,
 }
 
+impl One {
+    const fn is_over(&self) -> bool {
+        matches!(self.became, Became::Said(_))
+    }
+}
+
 #[derive(Debug)]
 enum Became {
     /// The block has it and did not say yet. These want to hear.
@@ -63,6 +70,24 @@ pub(super) struct Said {
 }
 
 impl Sent {
+    /// Whether one more can be remembered. For that the oldest is forgotten
+    /// whose sender has its answer, of whoever has the most there. So nobody
+    /// makes it forget what another may still ask about.
+    fn makes_room(&mut self) -> bool {
+        if self.0.len() < KEPT {
+            return true;
+        }
+        let mut each = HashMap::<&PrincipalId, usize>::new();
+        for one in self.0.iter().filter(|one| one.is_over()) {
+            *each.entry(&one.by).or_default() += 1;
+        }
+        let most = each.into_iter().max_by_key(|(_, count)| *count);
+        let most = most.map(|(by, _)| by);
+        let is_theirs = |one: &One| one.is_over() && Some(&one.by) == most;
+        let oldest = self.0.iter().position(is_theirs);
+        oldest.and_then(|at| self.0.remove(at)).is_some()
+    }
+
     /// Whether someone waits to hear what became of one.
     pub(super) fn is_waited_for(&self) -> bool {
         let mut all = self.0.iter();
@@ -112,6 +137,7 @@ impl Server {
         if self.sent_before((operation, &by, block), waiter)? {
             return Ok(());
         }
+        self.is_still(block, ask.run)?;
         let format = self.takes(block, ask.input.format.as_str())?;
         let for_reader = match ask.for_reader {
             Some(agent) => self.for_reader(block, agent)?,
@@ -120,7 +146,7 @@ impl Server {
         if let Some(no) = self.held_from(block, client) {
             return Err(no);
         }
-        if self.waiting_for(block) >= WAITING || !self.has_room_to_send() {
+        if self.waiting_for(block) >= WAITING || !self.sent.makes_room() {
             let why = "too much input waits to be taken";
             return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
         }
@@ -179,6 +205,20 @@ impl Server {
         Ok(true)
     }
 
+    /// Refuse what was typed for another run than the one that is there, as by a
+    /// client that was away meanwhile.
+    fn is_still(&self, block: BlockKey, meant: Option<RunId>) -> Result<(), No> {
+        let Some(meant) = meant else {
+            return Ok(());
+        };
+        let run = self.known.block(block).and_then(|block| block.run.as_ref());
+        if run.is_some_and(|run| run.id.0 == meant.0) {
+            return Ok(());
+        }
+        let why = "another program is there now; nothing was typed";
+        Err(No::new(ErrorCode::PreconditionFailed, "other_run", why))
+    }
+
     /// The input format a client named, if the block takes it.
     fn takes(&self, block: BlockKey, format: &str) -> Result<Tag, No> {
         let flavor = self.registry.flavor_of(block);
@@ -217,17 +257,6 @@ impl Server {
     fn waiting_for(&self, block: BlockKey) -> usize {
         let waits = |one: &&One| one.block == block && matches!(one.became, Became::Waiting(_));
         self.sent.0.iter().filter(waits).count()
-    }
-
-    /// Whether one more can be remembered. For that the oldest is forgotten
-    /// whose sender has its answer.
-    fn has_room_to_send(&mut self) -> bool {
-        if self.sent.0.len() < KEPT {
-            return true;
-        }
-        let is_over = |one: &One| matches!(one.became, Became::Said(_));
-        let oldest = self.sent.0.iter().position(is_over);
-        oldest.and_then(|at| self.sent.0.remove(at)).is_some()
     }
 
     fn became(&mut self, operation: OperationId, verdict: &InputVerdict) {
@@ -274,5 +303,37 @@ impl Server {
             },
         };
         self.say(client, no.failed(Some(request_id), operation));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_makes_it_forget_what_another_sent() {
+        let phone = PrincipalId::Credential("phone".to_owned());
+        let one = |n: u16, by: &PrincipalId| {
+            let mut id = [0; 16];
+            id[..2].copy_from_slice(&n.to_be_bytes());
+            One {
+                operation: OperationId::from_bytes(id),
+                by: by.clone(),
+                block: BlockKey::from_bytes([1; 16]),
+                became: Became::Said(InputVerdict::Taken),
+            }
+        };
+        let mut sent = Sent::default();
+        sent.0.push_back(one(0, &phone));
+        for n in 1..=1000 {
+            assert!(sent.makes_room());
+            sent.0.push_back(one(n, &PrincipalId::Owner));
+        }
+        assert_eq!(sent.0.len(), KEPT);
+        assert_eq!(sent.0[0].by, phone);
+        for one in &mut sent.0 {
+            one.became = Became::Waiting(Vec::new());
+        }
+        assert!(!sent.makes_room(), "each of them is still waited for");
     }
 }

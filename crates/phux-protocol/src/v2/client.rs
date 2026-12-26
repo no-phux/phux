@@ -89,7 +89,7 @@ messages! {
             /// run a block again with. The request holds only the SHA-256 of
             /// each one's bytes, exactly as they are here.
             options: Option<Vec<Opaque>> = 6,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Asks what an earlier request did.
@@ -100,7 +100,7 @@ messages! {
             caller: Option<u32> = 3,
             /// The request.
             operation: OperationId = 4,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Reads the host.
@@ -109,7 +109,7 @@ messages! {
             request_id: u32 = 1,
             /// The attached caller.
             caller: Option<u32> = 3,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Reads one session, whole.
@@ -125,7 +125,7 @@ messages! {
             /// Its name, for who has no key yet and sends zeros. Empty: what
             /// this person was shown last, else what anybody shows.
             name: Option<String> = 6,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Asks which blocks some words mean: `self`, `right`, `starter`,
@@ -140,7 +140,7 @@ messages! {
             /// The block that `right` and the like start from. Absent: the
             /// caller's own.
             of: Option<BlockRef> = 5,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Asks what a flavor name means on the host that will run it.
@@ -155,7 +155,7 @@ messages! {
             creator: Option<CreatorName> = 5,
             /// The linked host that will run it. Absent: this one.
             host: Option<HostKey> = 6,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Reads what can make blocks.
@@ -164,7 +164,7 @@ messages! {
             request_id: u32 = 1,
             /// The attached caller.
             caller: Option<u32> = 3,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Says what to send `EVENT`s about.
@@ -175,7 +175,7 @@ messages! {
             caller: Option<u32> = 3,
             /// Everything wanted.
             to: Box<Subscription> = 4,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
 
@@ -203,15 +203,16 @@ messages! {
             after_run: Option<RunId> = 8,
             /// For a log: the number of the last record it has.
             after: Option<u64> = 9,
-            /// Whether it only looks. It then never owns the size and can't
-            /// type.
+            /// Whether it only looks: it can't type or own the size.
             only_looks: Option<bool> = 10,
             /// Its first `VIEW_UP`. What ended has no other.
             up: Option<Data> = 12,
             /// For a snapshot: it answers pictures with `VIEW_SHOWN`, so few
             /// are on their way. Absent, what is written counts.
             answers: Option<bool> = 13,
-            /// Who asked another host for it.
+            /// Its size counts only while no other has one.
+            gives_way: Option<bool> = 14,
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Says that this client is done with a picture of a snapshot: it is
@@ -278,7 +279,9 @@ messages! {
             quiet_ms: Option<u32> = 8,
             /// Only while the program of this name reads there. Else `no_reader`.
             for_reader: Option<String> = 9,
-            /// Who asked another host for it.
+            /// Only into this run. Else `other_run`.
+            run: Option<RunId> = 10,
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Changes who sizes a block.
@@ -291,7 +294,7 @@ messages! {
             block: BlockRef = 4,
             /// What to do.
             claim: Hold = 5,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Asks to be the only one who may type into a block, or stops
@@ -307,7 +310,7 @@ messages! {
             claim: Hold = 5,
             /// For how long.
             for_ms: Option<u32> = 6,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Says what this client shows, so others can read it. What is left
@@ -335,7 +338,7 @@ messages! {
             /// What, and how far. A later time than the server's counts
             /// as now.
             looked: Box<Looked> = 4,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Makes other clients leave: those that show the session, or all.
@@ -346,7 +349,7 @@ messages! {
             caller: Option<u32> = 3,
             /// The session. Absent: every one of the host.
             session: Option<SessionKey> = 4,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Asks a client to show a block.
@@ -359,7 +362,7 @@ messages! {
             client: u32 = 4,
             /// The block.
             block: BlockRef = 5,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
 
@@ -376,7 +379,7 @@ messages! {
             method: String = 5,
             /// Its arguments.
             args: Opaque = 6,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Runs a method that may change something. It is checked, approved
@@ -398,7 +401,7 @@ messages! {
             confirm: Option<bool> = 9,
             /// How long the caller waits.
             within_ms: Option<u32> = 10,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Answers a block's question.
@@ -417,7 +420,7 @@ messages! {
             operation: OperationId = 7,
             /// The answer.
             reply: Box<Private<Open<Reply>>> = 8,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
 
@@ -427,7 +430,7 @@ messages! {
             request_id: u32 = 1,
             /// The identity's secret.
             token: Secret = 4,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Takes an identity off this connection. The identity stays good.
@@ -436,7 +439,7 @@ messages! {
             request_id: u32 = 1,
             /// The caller.
             caller: u32 = 3,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Gives an agent a block and an identity, one per conversation.
@@ -456,7 +459,7 @@ messages! {
             runs_in: Option<BlockRef> = 8,
             /// The block it ends with.
             bound_to: Option<BlockKey> = 9,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
 
@@ -472,7 +475,7 @@ messages! {
             key: String = 5,
             /// Whether `key` is only the start.
             prefix: Option<bool> = 6,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
         /// Keeps a value for a plugin, or removes it. No key means anything
@@ -490,7 +493,7 @@ messages! {
             value: Option<Data> = 6,
             /// Only if this is its revision now; 0 is none.
             expected: Option<u64> = 7,
-            /// Who asked another host for it.
+            /// Who asked another host.
             asked_by: AskedBy = 15,
         }
     }

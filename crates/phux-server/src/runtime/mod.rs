@@ -99,9 +99,13 @@ use listeners::remote::build_quic_listener_for;
 use listeners::remote::remote_certificate;
 #[cfg(feature = "line2")]
 pub(crate) use listeners::two::Listening;
+#[cfg(test)]
+pub(crate) use listeners::{AutoOverlayPorts, serve_auto_overlay_listeners};
 pub use listeners::{DEFAULT_QUIC_PORT, DEFAULT_WS_PORT};
 #[cfg(test)]
 use phux_protocol::wire::ListenerDisabledReason;
+#[cfg(test)]
+pub(crate) use posture::auto_overlay_allowed;
 #[cfg(feature = "line2")]
 pub(crate) use revocation::Watcher;
 pub use server::ServerRuntime;

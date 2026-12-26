@@ -436,7 +436,7 @@ impl super::host::Server {
             client: id,
             you: same::attribution(&caller).map(Box::new),
             features: Some(
-                [wire::FOR_READER, wire::OPEN_LINK]
+                [wire::FOR_READER, wire::FOR_RUN, wire::OPEN_LINK]
                     .map(str::to_owned)
                     .into(),
             ),

@@ -12,6 +12,7 @@ use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use super::absent::Absent;
 use super::again::Read;
 use super::agents::Told;
 use super::answers::Answers;
@@ -67,6 +68,7 @@ pub(super) struct Server {
     /// What the blocks that agents run in were told of them.
     pub(super) agents: Told,
     pub(super) awake: Awake,
+    pub(super) absent: Absent,
     pub(super) keys: Broker<Offer>,
     pub(super) clipboards: Clipboards,
     pub(super) linked: Linked,
@@ -102,6 +104,8 @@ pub(super) struct Server {
     pub(super) at: PathBuf,
     /// Who is paired, when anybody can be.
     pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
+    /// Whether the owner's own tailnet devices come in without a record.
+    pub(super) tailnet_owner: bool,
     /// Where others come in, and what became of each listener.
     pub(super) reached_at: ListenerReport,
     pub(super) door: Door,
@@ -143,6 +147,7 @@ impl Host {
                 settings,
                 agents: Told::default(),
                 awake: Awake::default(),
+                absent: Absent::default(),
                 keys: Broker::default(),
                 clipboards: Clipboards::default(),
                 linked: Linked::default(),
@@ -167,6 +172,7 @@ impl Host {
                 forwards: Forwards::default(),
                 at: PathBuf::new(),
                 records: None,
+                tailnet_owner: false,
                 reached_at: ListenerReport::default(),
                 door,
                 returns: None,

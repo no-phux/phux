@@ -90,7 +90,7 @@ fn counts(s: &ServerState) -> Counts {
     }
 }
 
-async fn post(target: &GrantValue, counts: Counts) -> Result<u16, String> {
+pub(crate) async fn post(target: &GrantValue, counts: Counts) -> Result<u16, String> {
     let body = serde_json::json!({
         "schema_version": 1,
         "host": target.host,

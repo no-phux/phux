@@ -107,6 +107,11 @@ grant as bearer:
 `waiting` = agents `blocked` + held approvals; `working` = `working` records.
 Nothing else leaves the host; both 0 ends the card.
 
+A 2.0 server takes the same object from the `host.away` method, as `to` beside
+the `device`: 1 to 64 letters, digits, `-` and `_`. Without `to` it posts no
+more. Only the owner's own devices may ask, and what one left goes with its
+pairing.
+
 ## Shares
 
 `SHARE` (tag `0x59`, `features_ext2.SHARE`) reads, writes, edits, moves,

@@ -10,10 +10,10 @@ use crate::server2::approvals::tests::{decides, waits};
 use crate::server2::rights::tests::guest::{Guest, Tested, change};
 use crate::workload::WorkloadRegistry;
 
-const ASKS: &str = "observe,?terminate";
+pub(super) const ASKS: &str = "observe,?terminate";
 
 /// What comes over the network takes its time.
-async fn one_waits(owner: &mut Guest) -> Tested<Approval> {
+pub(super) async fn one_waits(owner: &mut Guest) -> Tested<Approval> {
     let comes = async {
         loop {
             if let Some(one) = waits(owner).await?.pop() {
@@ -26,7 +26,7 @@ async fn one_waits(owner: &mut Guest) -> Tested<Approval> {
 }
 
 /// It asks to close the block of the session for guests.
-async fn asks_to_close(site: &Site, far: &mut Far) -> Tested {
+pub(super) async fn asks_to_close(site: &Site, far: &mut Far) -> Tested {
     let close = Request::close(CloseTarget::Block(site.block), 0);
     far.send(change(&close, 1)?).await
 }

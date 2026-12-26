@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{LIVE_GRANT_KEY_PREFIX, PUSH_GRANT_KEY_PREFIX, Scope};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tracing::{debug, warn};
 
@@ -32,7 +32,7 @@ const MAX_HOST_BYTES: usize = 128;
 const MAX_GATEWAY_BYTES: usize = 512;
 
 /// The value a device writes under its grant key.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct GrantValue {
     /// Where to post: `https://...`, or `http://` on loopback only.
     pub(crate) gateway: String,

@@ -313,6 +313,7 @@ fn remote_reach(server: Option<&ServerInputs>, reachable: Option<&Check>) -> Ite
                 format!("{} listener not bound: {words}", slot.transport)
             })
             .collect();
+        let reasons: Vec<_> = reasons.into_iter().chain(report.stand_ins()).collect();
         let item = Item::new(ID, TITLE, verdict, reasons.join("; "));
         return match fix {
             Some(command) => item.fix(command),

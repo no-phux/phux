@@ -79,7 +79,10 @@ pub(super) fn live_listeners(
             .listeners
             .iter()
             .find(|slot| slot.transport == transport && slot.bound)
-            .map(|slot| slot.addr.clone().unwrap_or_default())
+            // A device keeps the address it is paired with, and finds the port
+            // that stands in for it by itself.
+            .map(|slot| slot.instead_of.as_ref().or(slot.addr.as_ref()))
+            .map(|addr| addr.cloned().unwrap_or_default())
     };
     let live = LiveListeners {
         wss: bound_addr(RemoteListenerTransport::Wss),
