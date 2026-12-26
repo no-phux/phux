@@ -23,7 +23,8 @@ Keep the proof. Without it a creator starts anew and does not get its blocks
 back, and while it is away another program of yours can take its name.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
-message. phux's own tests play every example below.
+message. Every example below is played against phux's own test host, so it is
+exact.
 
 [What to remember](#what-to-remember) · [Every message](#every-message) ·
 [Rules](#rules) · [Mistakes](#mistakes-we-have-seen)
@@ -612,29 +613,7 @@ find that socket: this is how to ask for it, not a wall around it.
 
 Write it down before you say it. Then you can be killed at any moment.
 
-## Many short-lived things
-
-phux keeps every `external` you ever used, so that something a person closed
-never comes back by itself. A creator can use **16,384** of them. That is about
-45 new ones a day for a year. After that a new one is refused, and everything
-you announced before still works:
-
-```text
-"answer": {"failed": {"why": "it has used 16384 ids of its own; …"}}
-```
-
-If you make many things that end quickly:
-
-- **Announce what a person would look for**, such as a conversation. Its steps,
-  tool runs and messages are records in its log.
-- **Use one `external` for one place that is used again**, such as `worker-3` or
-  `nightly-build`. When the job in it ends, send `block_ended`. Announce the
-  same `external` for the next job: it gets the same block and a new `run`. If
-  a person closed it, it stays closed until a person asks for it.
-- **Let phux start it** when a person or an agent in phux asks for it
-  (`"opens": true`). Such a block has no `external` and uses none up.
-
-Don't announce something again only to show that it is still there.
+A creator gets 16,384 `external` ids, ever: [use few](./creator-jobs.md).
 
 ## Credit
 
@@ -730,7 +709,7 @@ The exact JSON of each is in the
 
 ## Mistakes we have seen
 
-- **Counting records from 0.** Count from 1.
+- **Counting records from 0.** The first is 1.
 - **Reconnecting after `creator_replaced`.** Someone started a second copy with
   your proof. If both come back by themselves, neither ever stays.
 - **A new `external` on every reconnect.** Each is another block, kept forever.

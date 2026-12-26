@@ -34,6 +34,8 @@ const DOC_INPUTS: Record<string, Surface[]> = {
   "docs/building.md": ["phux"],
   // phux-creator-kit plays its conversation.
   "docs/creators.md": ["phux"],
+  // phux-server checks its number of ids.
+  "docs/creator-jobs.md": ["phux"],
   "CHANGELOG.md": [],
 };
 
