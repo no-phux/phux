@@ -47,7 +47,7 @@ pub(crate) async fn session_of(target: &str, socket: &Path) -> Result<Option<Str
         return Ok(None);
     };
     let found = two.block(target).await?;
-    let host = two.link.host().await?;
+    let host = two.host().await?;
     let mut lines = host.sessions.into_iter();
     Ok(lines
         .find(|line| line.session.key == found.session)

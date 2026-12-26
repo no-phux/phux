@@ -11,15 +11,18 @@
 //! block's creator declares, never from its name.
 
 mod about;
+mod again;
 mod agents;
 mod aim;
 mod archive;
 mod asks;
 mod attach;
 mod change;
+pub(crate) mod data;
 mod doctor;
 mod download;
 mod git;
+mod launch;
 mod look;
 mod ls;
 mod named;
@@ -28,17 +31,20 @@ mod open;
 mod paste;
 mod place;
 mod rec;
+mod reopen;
 mod resource;
 mod restore;
 mod search;
 mod send_keys;
 mod snapshot;
 mod tag;
+mod turn;
 mod upload;
 mod view;
 mod wait;
 mod watch;
 mod wheel;
+pub(crate) mod worktree;
 
 pub(crate) use doctor::doctor;
 pub(crate) use named::{names, session_of};
@@ -53,9 +59,13 @@ use phux_protocol::v2::server::Failure;
 use phux_protocol::wire::frame::ErrorCode;
 use tokio::runtime::Runtime;
 
+use crate::commands::agent::AgentAction;
+use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server::ensure_server_unseeded;
-use crate::commands::{Command, LuaAction, LuaArgs, RecOpts, socketless_verb, verb_remote};
+use crate::commands::{
+    AgentArgs, Command, LaunchArgs, LuaAction, LuaArgs, RecOpts, socketless_verb, verb_remote,
+};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
@@ -157,6 +167,16 @@ const fn stays(command: &Command) -> bool {
     matches!(
         command,
         Command::Server(_)
+            // Git's own, but for the session a worktree has.
+            | Command::Worktree(_)
+            // Read or kept here.
+            | Command::Agent(AgentArgs {
+                action: AgentAction::Usage { .. }
+                    | AgentAction::Stats { publish: false }
+                    | AgentAction::Explain { flags: ExplainFlags { file: Some(_), .. } }
+            })
+            // Read from the plugins here.
+            | Command::Launch(LaunchArgs { list: true, .. } | LaunchArgs { print: true, .. })
             | Command::Creator(_)
             | Command::Audit(_)
             // Tasks, mail and claims are in a store of their own.
@@ -213,8 +233,29 @@ fn old(computer: Option<&str>) -> Refusal {
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
 }
 
+/// A server that is replaced just then hangs up, and the next one answers.
+async fn greeted(socket: &Path) -> Result<Link, LinkError> {
+    match Link::connect(socket, "phux").await {
+        Err(LinkError::Over(_)) => Link::connect(socket, "phux").await,
+        link => link,
+    }
+}
+
+impl Two {
+    /// Connect once more, after the server was replaced, and watch what was
+    /// watched.
+    async fn again(&mut self) -> Result<(), Refusal> {
+        let watched = self.link.watched();
+        self.link = connect(&self.socket).await?;
+        if let Some(session) = watched {
+            self.link.watch(session).await?;
+        }
+        Ok(())
+    }
+}
+
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
-    let why = match tokio::time::timeout(WELCOME, Link::connect(socket, "phux")).await {
+    let why = match tokio::time::timeout(WELCOME, greeted(socket)).await {
         Ok(Ok(link)) => return Ok(link),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
             old(super::attach::far::asked().as_deref())
@@ -236,20 +277,21 @@ pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
     Err(why)
 }
 
-/// The table of verbs, except for [`in_a_block`].
+/// The table of verbs, except for [`with_files`] and those after it.
 async fn verb(two: Two, command: Command) -> Done {
     match command {
         Command::Attach(args) => attach::run(two, args).await,
         Command::Detach(args) => change::detach(two, args).await,
-        Command::Download(args) => download::run(two, args).await,
-        Command::Git(args) => git::run(two, args).await,
         Command::InsertPane(args) => place::insert(two, args).await,
         Command::Kill(args) => change::kill(two, args).await,
+        Command::Launch(args) => launch::run(two, args).await,
         Command::Lock(args) => change::lock(two, args).await,
         Command::Ls(args) => ls::run(two, args).await,
         Command::Mv(args) => place::mv(two, args).await,
         Command::New(args) => open::new(two, args).await,
+        Command::Relaunch(args) => again::run(two, args).await,
         Command::Rename(args) => change::rename(two, args).await,
+        Command::Reopen(_) => reopen::run(two).await,
         Command::Rm(args) => change::rm(two, args).await,
         Command::Slot(args) => place::slot(two, args).await,
         Command::Spawn(args) => open::spawn(two, args).await,
@@ -257,9 +299,18 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::SwapPane(args) => place::swap(two, args).await,
         Command::Tag(args) => tag::run(two, args).await,
         Command::Unlock(args) => change::unlock(two, args).await,
-        Command::Upload(args) => upload::run(two, args).await,
         Command::Version(args) => Ok(about::version(&two, &args)),
         Command::Whoami(args) => about::whoami(two, args).await,
+        other => with_files(two, other).await,
+    }
+}
+
+/// The verbs that read or write files where the server is.
+async fn with_files(two: Two, command: Command) -> Done {
+    match command {
+        Command::Download(args) => download::run(two, args).await,
+        Command::Git(args) => git::run(two, args).await,
+        Command::Upload(args) => upload::run(two, args).await,
         other => in_a_block(two, other).await,
     }
 }
@@ -294,6 +345,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::On(args) => watch::on(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
         Command::Watch(args) => watch::watch(two, args).await,
+        Command::Api(_) | Command::Terminal(_) => Err(replaced()),
         other => to_keep(two, other).await,
     }
 }
@@ -306,6 +358,15 @@ async fn to_keep(two: Two, command: Command) -> Done {
         Command::Restore(args) => restore::run(two, args).await,
         _ => Err(not_yet("this command")),
     }
+}
+
+/// The JSON requests of 1.x name arrangements and activations, which 2.0 does
+/// not have. These two do the same.
+fn replaced() -> Refusal {
+    let message = "a phux 2.0 server does not take these requests";
+    let remedy = "`phux spawn --json --idempotency-key KEY` opens a terminal, and the same key \
+                  again gives the same answer; `phux resource wait` says how its program ended";
+    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
 }
 
 /// `what` is not done on a 2.0 server yet.

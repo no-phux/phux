@@ -302,7 +302,7 @@ pub(super) async fn detach(mut two: Two, args: DetachArgs) -> Done {
         Some(name) => Some(two.known_session(name).await?.session.key),
         None => None,
     };
-    let host = two.link.host().await?;
+    let host = two.host().await?;
     let shows = |client: &&wire::Kept<wire::ClientLine>| {
         client.session.is_some() && (session.is_none() || client.session == session)
     };
