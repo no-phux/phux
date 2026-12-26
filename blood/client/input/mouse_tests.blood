@@ -128,3 +128,35 @@ test "with the mouse left to the terminal nothing turns it on" {
     assert Input.new([]).modes_on().contains("\x1b[?1002h")
     assert !Input.new(["[defaults]\nmouse = false"]).modes_on().contains("1002")
 }
+
+/// Its first pane has two rows more than its place: another client made it taller.
+priv fn Rig.taller() -> (Rig, bphux.state.Rect) {
+    let r = Rig.new("")
+    let at = r.at(1)
+    r.core.client.panes[0].replica.screen.resize(at.h + 2, at.w)
+    r.print(1, numbered(at.h + 2).trim_end())
+    (r, at)
+}
+
+test "in a pane that another client made taller, a click copies nothing and keeps the view" {
+    let (r, at) = Rig.taller()
+    let top = r.screen.hit(r.core.client, at.x, at.y)
+    assert top == .Pane { pane: pid(1), col: 0, row: 2 }
+    r.send(sgr(0, at.x, at.y + 1, true))
+    assert r.core.client.copy is .Some(_) && r.screen.hit(r.core.client, at.x, at.y) == top
+    r.send(sgr(0, at.x, at.y + 1, false))
+    assert r.core.client.copy is .None && r.clip() == ""
+}
+
+test "in such a pane a drag takes the rows under the mouse, and past the edge those out of view" {
+    let (r, at) = Rig.taller()
+    r.drag(0, (at.x + 5, at.y + 3), (at.x, at.y + 1))
+    std.test.assert_eq("up", r.clip(), "line 3\nline 4\nline 5")
+    r.drag(0, (at.x, at.y + 1), (at.x + 5, at.y + 3))
+    std.test.assert_eq("down", r.clip(), "line 3\nline 4\nline 5")
+    r.send(sgr(0, at.x + 5, at.y, true))
+    r.send(sgr(32, at.x, at.y - 1, true))
+    r.send(sgr(32, at.x, at.y - 1, true))
+    r.send(sgr(0, at.x, at.y, false))
+    std.test.assert_eq("past the edge", r.clip(), "line 0\nline 1\nline 2")
+}

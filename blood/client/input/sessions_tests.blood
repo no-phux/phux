@@ -51,8 +51,8 @@ test "managing a session asks first and never hits another" {
         ("\"session-actions\"", "", "says: session-actions without a name is not in this client yet"),
         ("{ action = \"session-actions\", name = \"two\" }", "", "menu: Session \"two\""),
         ("{ action = \"session-actions\", name = \"two\" }", "\r", "goes to two"),
-        ("{ action = \"session-actions\", name = \"two\", id = 2 }", "\x1b[B\r", "asks: Kill session two and every program in it?"),
-        ("{ action = \"session-actions\", name = \"empty\", id = 3 }", "\x1b[B\x1b[B\r", "asks: Delete empty session \"empty\". Nothing is ended."),
+        ("{ action = \"session-actions\", name = \"two\", id = 2 }", "\x1b[B\x1b[B\x1b[B\r", "asks: Kill session two and every program in it?"),
+        ("{ action = \"session-actions\", name = \"empty\", id = 3 }", "\x1b[B\x1b[B\x1b[B\r", "asks: Delete empty session \"empty\". Nothing is ended."),
         ("\"lock-size\"", "", "lock true"),
         ("\"unlock-size\"", "", "lock false"),
         ("\"restore-sessions\"", "", "phux restore; ; ; Then.SayLast"),
@@ -209,14 +209,14 @@ test "fork-agent is phux's to do, on this machine" {
     std.test.assert_eq("${bad}", bad.len(), 0)
 }
 
-test "the next session is the next by name, whatever order they are listed in" {
+test "the next session is the next in the sidebar, going round" {
     let r = Rig.new("")
     let c = r.core.client.clone()
-    c.sessions = [bphux.state.SessionRow { id: 1, name: "b", place: 0 }, bphux.state.SessionRow { id: 2, name: "a" }, bphux.state.SessionRow { id: 3, name: "c" }]
+    c.sessions = [bphux.state.SessionRow { id: 1, name: "a", place: 1 }, bphux.state.SessionRow { id: 2, name: "b", place: 0 }, bphux.state.SessionRow { id: 3, name: "c", place: 2 }]
     c.session = c.sessions[0].clone()
-    assert session_along(c, true) == .Some("c") && session_along(c, false) == .Some("a")
+    assert session_along(c, true) == .Some("c") && session_along(c, false) == .Some("b")
     c.session = c.sessions[2].clone()
-    assert session_along(c, true) == .Some("a")
+    assert session_along(c, true) == .Some("b")
     c.sessions.truncate(1)
     assert session_along(c, true) is .None
 }

@@ -83,7 +83,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ScrollToTop => c.scroll_to(.Top),
         .ScrollToBottom => c.scroll_to(.Bottom),
         .Show | .Dismiss | .SetCopy | .LeaveCopy | .SetMode | .SetPending | .ToggleSidebar | .ShowAgents | .ShowAgentsOn | .FoldProject | .ToggleSync => c.act_on_view(a),
-        .SwitchSession | .SwitchHost | .NewSession | .RenameSession | .KillSession | .Detach => c.act_on_session(a),
+        .SwitchSession | .SwitchHost | .NewSession | .RenameSession | .KillSession | .MoveSession | .Detach => c.act_on_session(a),
         .ClosePanes { .. } | .Reopen { .. } | .ShowPane { .. } | .PaneToTab { .. } | .EvenOut | .PutBack { .. } | .NamePane { .. } | .SendPane { .. } | .TakePane { .. } | .NewPaneIn { .. } | .NewPaneBeside { .. } | .Browse { .. } | .FindAgents | .StartStopped { .. } | .DismissStopped { .. } => c.act_on_place(a),
         .Split { .. } | .ClosePane { .. } | .FocusDirection { .. } | .FocusPane { .. } | .NextPane | .PreviousPane | .LastPane
         | .ResizePane { .. } | .SetRatio { .. } | .ToggleZoom | .NextSplitTab | .PreviousSplitTab | .RenamePane { .. } | .MovePane { .. } | .HidePane { .. } => c.act_on_pane(a),
@@ -121,6 +121,7 @@ priv fn Core.act_on_session(mut c: Core, a: Action) {
         .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
         .SwitchHost { host, name } => { c.leave_for = .Some((host.clone(), name.clone())) },
         .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
+        .MoveSession { id, onto } => c.move_session(c.order_key(id), c.order_key(onto)),
         .RenameSession { name } => {
             let n = c.ask(.Plain { what: "Could not rename the session" })
             let op = c.operation(n)

@@ -140,6 +140,7 @@ impl Model {
             name: crate::org::INTAKE_NAME.to_owned(),
             lifetime: SessionLifetime::Persistent,
             awaiting: false,
+            place: None,
             tabs: Vec::new(),
             view: 0,
             attrs: Attrs::default().into(),

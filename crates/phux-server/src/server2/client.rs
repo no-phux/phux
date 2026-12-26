@@ -37,6 +37,8 @@ pub(super) struct Client {
     pub(super) id: u32,
     pub(super) name: String,
     pub(super) platform: Option<String>,
+    /// What the person at it can do there.
+    pub(super) features: Vec<String>,
     /// What it may see and do.
     pub(super) rights: Rights,
     /// How many methods it waits for.

@@ -1,15 +1,6 @@
 //! The `phux-ask` title marker an in-pane agent sets.
 
-/// Title prefix an in-pane agent sets (OSC 0/2) to ask a human a question:
-///
-/// ```text
-/// ESC ] 2 ; phux-ask:<question>                         ST
-/// ESC ] 2 ; phux-ask[<id>]:<question>                   ST
-/// ESC ] 2 ; phux-ask[<id>]:<question>?s=opt1|opt2|opt3  ST
-/// ```
-///
-/// Retitling away from a `phux-ask` title clears the ask.
-pub(super) const ASK_TITLE_PREFIX: &str = "phux-ask";
+use phux_terminal_api::agent_detect::ASK_TITLE_PREFIX;
 
 /// A parsed `phux-ask` title marker. Equality is by content so the actor can
 /// edge-filter re-asserted markers.

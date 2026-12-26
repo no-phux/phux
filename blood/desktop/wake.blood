@@ -19,3 +19,42 @@ pub fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if a.widgets.wake() is .Some(t) { wake = sooner(wake, t) }
     wake
 }
+
+/// The files that end the wait when something comes.
+pub struct Files {
+    priv last: Vec<(i32, u64)> = [],
+    /// One was left out, so the next turn must not wait.
+    pub changed: bool = false,
+}
+
+/// Which of these to watch in this turn. `ui.app` takes a number for the file that it was in the turn before. When a
+/// connection ends and another gets its number, it has to be left out for one turn: else the app looks at the
+/// closed one for ever, without a rest, and hears nothing from the new one.
+pub fn Files.watch(mut f: Files, open: [i32]) -> Vec<i32> needs { std.os.Libc } {
+    let now: Vec<(i32, u64)> = []
+    for fd in open {
+        let file = std.os.from_raw(fd)
+        now.push((fd, if (try file.fstat()) is .Ok(st) { std.sys.stat_ino(st) } else { 0 }))
+        let _ = std.os.into_raw(move file)
+    }
+    f.turn(now)
+}
+
+/// The numbers to watch, of these with the file that each stands for.
+pub fn Files.turn(mut f: Files, now: [(i32, u64)]) -> Vec<i32> {
+    let same = [x for x in now if !f.last.any({ y => y.0 == x.0 && y.1 != x.1 })]
+    f.changed = same.len() < now.len()
+    f.last = move same
+    [x.0 for x in f.last]
+}
+
+pub fn open_files(a: desk.app.App, system: i32, calls: Option<i32>) -> Vec<i32> {
+    let out: Vec<i32> = []
+    for l in a.lines {
+        if l.server.watch() is .Some(fd) { out.push(fd) }
+        out.append_move(l.server.watch_far())
+    }
+    if system >= 0 { out.push(system) }
+    if calls is .Some(fd) { out.push(fd) }
+    out
+}

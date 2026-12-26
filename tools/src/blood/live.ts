@@ -402,7 +402,7 @@ export async function liveCheck(
     keys("echo st''ray", "Enter");
     await revive();
     await step("what was typed for a program that has ended is left out", () =>
-      text().includes("Left out: what you typed"),
+      text().includes("did not arrive. Pause"),
     );
     // So is the end of a line that a person is still typing then.
     await Bun.sleep(800);

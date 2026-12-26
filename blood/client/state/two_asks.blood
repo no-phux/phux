@@ -45,6 +45,7 @@ priv fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
         .Text => out.push(Choice { label: "Type an answer…", action: .TypeReply { to: to.clone(), custom: false, title: one_line(q.title) } }),
         .Other => {},
     }
+    for i in 0..out.len() { out[i].digit = if i < 9 { i + 1 } else { 0 } }
     let all: Vec<Choice> = [read_all(q, out)]
     all.append_move(out)
     all

@@ -162,6 +162,11 @@
         "byte": 5,
         "doc": "Someone else alone may type there. Nothing happened.",
         "name": "Held"
+      },
+      {
+        "byte": 6,
+        "doc": "The program it was for does not read there now. Nothing happened.",
+        "name": "NoReader"
       }
     ],
     "Verdict": [
@@ -2206,7 +2211,7 @@
     },
     {
       "answer": "DONE",
-      "doc": "Puts input into a block without watching it, and says what became of it.",
+      "doc": "Puts input into a block, and says what became of it.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -2256,6 +2261,13 @@
           "name": "quiet_ms",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Only while the program of this name reads there. Else `no_reader`.",
+          "id": 9,
+          "name": "for_reader",
+          "required": false,
+          "type": "text"
         },
         {
           "doc": "Who asked another host for it.",
@@ -2701,7 +2713,7 @@
     },
     {
       "answer": "AGENT_REGISTERED",
-      "doc": "Gives an agent a block and an identity. The same conversation gets the same block.",
+      "doc": "Gives an agent a block and an identity, one per conversation.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -2855,7 +2867,7 @@
           "type": "data"
         },
         {
-          "doc": "Only if this is its revision now; 0 is for one that is not there.",
+          "doc": "Only if this is its revision now; 0 is none.",
           "id": 7,
           "name": "expected",
           "required": false,
@@ -3089,7 +3101,7 @@
           "type": "Attribution"
         },
         {
-          "doc": "Names of optional things that are on.",
+          "doc": "Names of optional things that are on: `for_reader`, `open_link`.",
           "id": 15,
           "name": "features",
           "required": false,
@@ -3345,6 +3357,13 @@
           "name": "quiet_ms",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Only while the program of this name reads there.",
+          "id": 13,
+          "name": "for_reader",
+          "required": false,
+          "type": "text"
         }
       ],
       "from": "server, to a creator",
@@ -5417,7 +5436,7 @@
               "type": "null"
             }
           ],
-          "description": "Where to answer when that can't be done here."
+          "description": "Where to answer when that can't be done here. For\n[`AskForm::OpenLink`], the page to open."
         },
         "revision": {
           "description": "Rises if the question changes. An answer names the one it answers.",
@@ -5562,6 +5581,11 @@
             "fields"
           ],
           "type": "object"
+        },
+        {
+          "const": "open_link",
+          "description": "May the page in [`Ask::open_in`] be opened on the person's own machine?\nShow the whole address, since the title is the asker's. Open it only\nafter the server took a yes, and never offer to do so without asking.\n`localhost` in it is the machine of whoever asks.",
+          "type": "string"
         }
       ]
     },
@@ -7492,6 +7516,11 @@
           },
           "description": "What typing into it needs, and holding its keyboard. [`Verb::Input`]\nis always part of it."
         },
+        "knows_reader": {
+          "default": false,
+          "description": "Whether its creator sees which program reads the input, so that input\ncan be for that program alone.",
+          "type": "boolean"
+        },
         "methods": {
           "default": [],
           "description": "What can be asked of a block of this flavor. The same name may need\nmore on another flavor.",
@@ -8763,6 +8792,39 @@
           },
           "required": [
             "session_set_project"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Put a session in front of another of this host, or last.\n\nThe order is everyone's, so it takes the right to organize the host.",
+          "properties": {
+            "session_move": {
+              "properties": {
+                "before": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/SessionKey"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The one it goes in front of; last if left out."
+                },
+                "session": {
+                  "$ref": "#/$defs/SessionKey",
+                  "description": "The session."
+                }
+              },
+              "required": [
+                "session"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "session_move"
           ],
           "type": "object"
         },
@@ -10161,7 +10223,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "To [`AskForm::Confirm`].",
+          "description": "To [`AskForm::Confirm`] and [`AskForm::OpenLink`].",
           "properties": {
             "confirm": {
               "type": "boolean"
@@ -10558,6 +10620,15 @@
           },
           "type": "array",
           "uniqueItems": true
+        },
+        "place": {
+          "description": "Its rank among this host's sessions, set when people move it. Without\none it stands at [`Self::created`] times 4096, so a new one is last.\nEvery list sorts by rank and then by key.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "revision": {
           "$ref": "#/$defs/Revision",

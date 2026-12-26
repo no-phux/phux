@@ -20,6 +20,7 @@ priv fn draw_popup(mut f: Frame, t: Theme, c: bphux.state.Client, area: bphux.st
     f.fill(inner, vt.Style.default())
     let .Some(p) = shown else { return }
     if !p.replica.drawable() { return }
-    draw_cells(mut f, p, inner, Marks {})
-    f.cursor = cursor_in(p, inner)
+    let part = part_of(c, p, inner)
+    draw_cells(mut f, p, part, Marks {})
+    f.cursor = cursor_in(p, part)
 }

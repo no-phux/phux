@@ -89,7 +89,7 @@ pub use declaration::{
 pub use event::{Change, DataAt, Event, Looked, LookedAt, SessionOn, Subscription};
 pub use facts::{EndsWith, Facts};
 pub use fault::{Fault, Unreadable};
-pub use greeting::{LEGACY_CAPS, VERSION, offered_version, refuse_version};
+pub use greeting::{FOR_READER, LEGACY_CAPS, OPEN_LINK, VERSION, offered_version, refuse_version};
 pub use json::{MAX_NESTING, Record};
 pub use keys::{
     Alias, BlockKey, BlockRef, CreatorGeneration, HostKey, InstanceId, KeyError, LogId,

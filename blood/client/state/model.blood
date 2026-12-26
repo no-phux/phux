@@ -162,6 +162,8 @@ pub struct SessionRow {
     pub used: u64 = 0,
     /// Where the stored order has it.
     pub place: u64 = NO_PLACE,
+    /// It takes in what names no other session, and has no place of its own.
+    pub intake: bool = false,
 }
 
 /// A plugin's part of the sidebar: panes, each as its own text. At most `rows` are shown.
@@ -364,6 +366,8 @@ pub enum Action {
     KillSession,
     /// The same for the session with this live id, whatever it is called by now.
     KillSessionId { id: u32 },
+    /// Puts a session where `onto` stands, which makes room.
+    MoveSession { id: u32, onto: u32 },
     /// Takes away a session that holds nothing. The server refuses any other.
     DeleteSession { id: u32 },
     /// Keeps this view's pane sizes, whoever else attaches. It lasts as long as the process.

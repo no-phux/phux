@@ -1,0 +1,10 @@
+namespace desk
+
+test "a number that another connection got is left out for one turn" {
+    let files = Files {}
+    assert files.turn([(3, 70), (4, 80)]) == [3, 4] && !files.changed
+    assert files.turn([(3, 70), (4, 90)]) == [3] && files.changed
+    assert files.turn([(3, 70), (4, 90)]) == [3, 4] && !files.changed
+    // One that is not asked for in between is new again.
+    assert files.turn([(3, 70)]) == [3] && files.turn([(3, 70), (4, 95)]) == [3, 4] && !files.changed
+}

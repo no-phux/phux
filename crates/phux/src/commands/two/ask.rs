@@ -1,0 +1,232 @@
+//! `phux ask` on a 2.0 server: whoever asks reads the answer.
+//!
+//! It is never typed into the block, where a shell could run it. The dialog of
+//! an agent, which `--for-program` tells of, is answered there alone.
+
+use std::process::ExitCode;
+
+use phux_client::blocks::{LinkError, same};
+use phux_core::block::BlockKey;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::terminal::{
+    ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, UNASK,
+};
+use serde_json::{Value, json};
+use tokio::time::Instant;
+
+use super::asks::{at_of, call, written};
+use super::{Done, EXIT_FAILURE, Refusal, Two, agents, codes, without};
+use crate::commands::AskArgs;
+use crate::commands::update::handoff::command_at;
+use crate::exit_codes::EXIT_WAIT_TIMEOUT;
+
+/// `--elapsed-seconds` and `--surface` are not on this server.
+pub(super) async fn run(mut two: Two, args: AskArgs) -> Done {
+    without(&[
+        ("--elapsed-seconds", args.elapsed_seconds.is_some()),
+        ("--surface", args.surface.is_some()),
+    ])?;
+    let question = args.asks()?.map(str::to_owned);
+    let deadline = args.timeout.map(|time| Instant::now() + time.get());
+    let block = two.block(&args.target).await?;
+    if args.wait || args.result.is_some() {
+        keeps_answers(&mut two, &block).await?;
+    }
+    if args.wait {
+        // Before it is asked, so that its end is not missed.
+        agents::watched(&mut two, &block).await?;
+    }
+    let at = at_of(block.alias.0);
+    let is_new = question.is_some();
+    let mut is_kept = true;
+    let (of, mut doc) = if let Some(question) = question {
+        let id = args.id.filter(|id| !id.is_empty());
+        let asked = Asked {
+            id: id.unwrap_or_else(|| format!("ask-{}", std::process::id())),
+            question,
+            suggestions: args.suggestions,
+            for_program: args.for_program,
+            link: None,
+        };
+        let said = call(&mut two, &block, ASK, ASK_ARGS, &asked).await;
+        let said = said.map_err(|mut why| {
+            if args.for_program {
+                // A hook tells it from a phux that does not know the flag.
+                why.exit = EXIT_FAILURE;
+            }
+            why
+        })?;
+        let doc = json!({
+            "schema_version": 1,
+            "event": "asked",
+            "terminal": at,
+            "id": asked.id,
+            "question": asked.question,
+            "suggestions": asked.suggestions,
+        });
+        // A server that keeps no answers says only that it was asked.
+        let of = if said.bytes.is_empty() {
+            None
+        } else {
+            Some(read(&said)?)
+        };
+        is_kept = of.is_some() && !args.for_program;
+        let nameless = AskRef {
+            id: asked.id,
+            revision: None,
+        };
+        (of.unwrap_or(nameless), doc)
+    } else {
+        let id = args.result.unwrap_or_default();
+        let doc = json!({ "schema_version": 1, "terminal": at, "id": id });
+        (AskRef { id, revision: None }, doc)
+    };
+    let one = One { block, at, of };
+    if !args.wait && is_new {
+        if two.json {
+            return Ok(crate::output::json(&doc));
+        }
+        outln!("reported ask {} to {}", one.of.id, one.at);
+        if is_kept {
+            info!("{} reads the answer", one.command());
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let state = if args.wait {
+        one.wait(&mut two, deadline).await?
+    } else {
+        one.state(&mut two).await?
+    };
+    let why = match state {
+        AskState::Answered { answer } if two.json => {
+            doc["answer"] = Value::String(answer);
+            return Ok(crate::output::json(&doc));
+        }
+        AskState::Answered { answer } => {
+            outln!("{answer}");
+            return Ok(ExitCode::SUCCESS);
+        }
+        AskState::Open => "nobody has answered it yet",
+        AskState::Withdrawn => "it was taken back, and nobody has answered it",
+    };
+    Err(Refusal::new(codes::NOT_ANSWERED, why, "", EXIT_FAILURE))
+}
+
+/// Refuse a server that would type the answer, before anything is asked.
+async fn keeps_answers(two: &mut Two, block: &wire::Match) -> Result<(), Refusal> {
+    let flavor = two.declared(block).await?;
+    let has = |name| {
+        let mut flavors = flavor.iter();
+        flavors.any(|flavor| flavor.methods.iter().any(|one| one.name == name))
+    };
+    if !has(ASK) || has(ANSWER) {
+        return Ok(());
+    }
+    let message = format!(
+        "nothing was asked: the server runs an older phux ({}), which keeps no answers",
+        two.link.version()
+    );
+    let upgrade = command_at(&two.socket);
+    let remedy = format!("`{upgrade}` takes it along, and what runs in it goes on");
+    let code = codes::UNSUPPORTED_SERVER;
+    Err(Refusal::new(code, message, remedy, EXIT_FAILURE))
+}
+
+/// One question, and the block it is asked in.
+pub(super) struct One {
+    pub(super) block: wire::Match,
+    pub(super) at: String,
+    pub(super) of: AskRef,
+}
+
+impl One {
+    /// What prints its answer.
+    fn command(&self) -> String {
+        format!("phux ask --result {} {}", self.of.id, self.at)
+    }
+
+    async fn state(&self, two: &mut Two) -> Result<AskState, Refusal> {
+        read(&self.said(two).await??)
+    }
+
+    async fn said(&self, two: &mut Two) -> Result<Result<wire::Opaque, LinkError>, Refusal> {
+        let args = wire::Opaque::new(ANSWER_ARGS, written(&self.of)?);
+        Ok(two.link.read_block(self.block.block, ANSWER, args).await)
+    }
+
+    /// Ask no more. Gives what became of it, which may be an answer that was
+    /// just given.
+    pub(super) async fn take_back(&self, two: &mut Two) -> Result<AskState, Refusal> {
+        call(two, &self.block, UNASK, ANSWER_ARGS, &self.of).await?;
+        self.state(two).await
+    }
+
+    /// Whether the session's records say that it is open. The server says so
+    /// before it says that it is over.
+    fn is_open(&self, two: &Two, key: BlockKey) -> bool {
+        let live = two.view().ok().and_then(|view| view.live_of(key));
+        live.is_some_and(|live| {
+            live.asks.iter().any(|ask| {
+                ask.id == self.of.id && self.of.revision.is_none_or(|of| of == ask.revision)
+            })
+        })
+    }
+
+    /// Its answer, or that it was taken back, as an interrupt here does. The
+    /// block is [watched](agents::watched) since before it was asked.
+    pub(super) async fn wait(
+        &self,
+        two: &mut Two,
+        deadline: Option<Instant>,
+    ) -> Result<AskState, Refusal> {
+        let key = same(&self.block.block.block).map_err(LinkError::from)?;
+        loop {
+            if !self.is_open(two, key) {
+                match self.said(two).await? {
+                    Ok(said) => match read(&said)? {
+                        AskState::Open => {}
+                        state => return Ok(state),
+                    },
+                    Err(why) if why.is_lost() => {
+                        agents::watched(two, &self.block).await?;
+                        continue;
+                    }
+                    // What runs there now does not know of it, or nothing does.
+                    Err(LinkError::Refused(_)) => {
+                        let why = "what ran there went away, and nobody had answered it";
+                        return Err(Refusal::new(codes::NOT_ANSWERED, why, "", EXIT_FAILURE));
+                    }
+                    Err(why) => return Err(why.into()),
+                }
+            }
+            let slept = async {
+                match deadline {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {
+                    return self.take_back(two).await;
+                }
+                () = slept => return Err(Refusal::new(
+                    codes::TIMED_OUT,
+                    "nobody has answered it yet, and it stays open",
+                    format!("{} reads the answer", self.command()),
+                    EXIT_WAIT_TIMEOUT,
+                )),
+                next = two.link.next() => match next {
+                    Err(why) if why.is_lost() => drop(agents::watched(two, &self.block).await?),
+                    next => drop(next?),
+                },
+            }
+        }
+    }
+}
+
+pub(super) fn read<T: serde::de::DeserializeOwned>(said: &wire::Opaque) -> Result<T, Refusal> {
+    serde_json::from_slice(&said.bytes).map_err(|why| {
+        let why = format!("the server answered something else: {why}");
+        Refusal::new(codes::CLI_ERROR, why, "", EXIT_FAILURE)
+    })
+}

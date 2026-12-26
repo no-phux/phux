@@ -18,11 +18,9 @@ pub(super) async fn run(mut two: Two, args: SnapshotArgs) -> Done {
     if args.rendered {
         return rendered(two, &args).await;
     }
-    let found = two.block_or_shown(args.session.as_deref()).await?;
+    let found = two.block_to_read(args.session.as_deref()).await?;
     let read = ReadOpts::from(args);
-    let flavor = two.declared(&found).await?;
-    let has_screen = |flavor: &wire::Flavor| flavor.methods.iter().any(|m| m.name == GET_SCREEN);
-    if let Some(flavor) = flavor.filter(|flavor| !has_screen(flavor)) {
+    if let Some(flavor) = two.without_screen(&found).await? {
         return two.document(&found, &flavor, &read).await;
     }
     if read.out.is_some() {
@@ -84,6 +82,17 @@ fn no_agent(why: Refusal, since_agent: bool) -> Refusal {
 }
 
 impl Two {
+    /// The flavor of a block that has no screen of text.
+    pub(super) async fn without_screen(
+        &mut self,
+        of: &wire::Match,
+    ) -> Result<Option<wire::Kept<wire::Flavor>>, Refusal> {
+        let has_screen =
+            |flavor: &wire::Flavor| flavor.methods.iter().any(|m| m.name == GET_SCREEN);
+        let flavor = self.declared(of).await?;
+        Ok(flavor.filter(|flavor| !has_screen(flavor)))
+    }
+
     /// What a block shows as text, from any block that can say it.
     pub(super) async fn screen(
         &mut self,
@@ -93,7 +102,14 @@ impl Two {
         let nonsense = |why: serde_json::Error| LinkError::Nonsense(why.to_string());
         let args = serde_json::to_vec(ask).map_err(nonsense)?;
         let args = wire::Opaque::new(SCREEN_JSON, args);
-        let answer = self.link.read_block(of.block, GET_SCREEN, args).await?;
+        let read = self.link.read_block(of.block, GET_SCREEN, args.clone());
+        let answer = match read.await {
+            Err(why) if why.is_lost() => {
+                self.again().await?;
+                self.link.read_block(of.block, GET_SCREEN, args).await?
+            }
+            answer => answer?,
+        };
         let mut screen: ScreenState = serde_json::from_slice(&answer.bytes).map_err(nonsense)?;
         screen.pane = of.alias.0;
         Ok(screen)

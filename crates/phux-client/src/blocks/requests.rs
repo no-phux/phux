@@ -26,21 +26,6 @@ pub struct DataRow {
     pub revision: Option<u64>,
 }
 
-/// Input for a block that the sender does not watch.
-#[derive(Debug, Clone)]
-pub struct Sending {
-    /// Names it. Sent again with the same one, nothing goes in twice.
-    pub operation: wire::OperationId,
-    /// The block.
-    pub block: wire::BlockRef,
-    /// Who or what typed it.
-    pub act: ask::Act,
-    /// The input, in a format the block takes.
-    pub input: wire::Opaque,
-    /// Only if nobody typed there for this long.
-    pub quiet_ms: Option<u32>,
-}
-
 fn json(ask: &impl serde::Serialize) -> Result<wire::Opaque, LinkError> {
     let bytes = serde_json::to_vec(ask).map_err(|why| LinkError::Nonsense(why.to_string()))?;
     Ok(wire::Opaque::new(JSON, bytes))
@@ -121,6 +106,27 @@ impl Link {
         &mut self,
         session: wire::SessionKey,
     ) -> Result<Vec<wire::BlockView>, LinkError> {
+        let parts = self.parts_of(session).await?;
+        Ok(parts.into_iter().flat_map(|part| part.blocks).collect())
+    }
+
+    /// Where this person was last in a session, as far as that is still there.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn left_at(
+        &mut self,
+        session: wire::SessionKey,
+    ) -> Result<Option<wire::Shown>, LinkError> {
+        let parts = self.parts_of(session).await?;
+        Ok(parts.into_iter().find_map(|part| part.last_shown))
+    }
+
+    async fn parts_of(
+        &mut self,
+        session: wire::SessionKey,
+    ) -> Result<Vec<wire::SessionView>, LinkError> {
         let request_id = self.number();
         let read = ask::SessionRead {
             request_id,
@@ -131,7 +137,7 @@ impl Link {
             asked_by: None,
         };
         self.send(read).await?;
-        let mut blocks = Vec::new();
+        let mut parts = Vec::new();
         loop {
             let part = self.answer(request_id, |message| match message {
                 ToClient::SessionViewed(part) if part.request_id == request_id => Some(part),
@@ -140,9 +146,10 @@ impl Link {
             let part = part.await?;
             let view = part.view.read();
             let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
-            blocks.extend(view.blocks);
-            if part.more != Some(true) {
-                return Ok(blocks);
+            let is_last = part.more != Some(true);
+            parts.push(view);
+            if is_last {
+                return Ok(parts);
             }
         }
     }
@@ -403,27 +410,6 @@ impl Link {
         let args = json(&ApproveAsked { id, approve })?;
         self.call(wire::Target::Host, APPROVE, args, false).await?;
         Ok(())
-    }
-
-    /// Put input into a block, and wait until it is there.
-    ///
-    /// # Errors
-    ///
-    /// [`LinkError`].
-    pub async fn send_input(&mut self, sending: &Sending) -> Result<(), LinkError> {
-        let request_id = self.number();
-        let input = ask::SendInput {
-            request_id,
-            caller: None,
-            operation: sending.operation,
-            block: sending.block,
-            act: sending.act,
-            input: sending.input.clone(),
-            quiet_ms: sending.quiet_ms,
-            asked_by: None,
-        };
-        self.send(input).await?;
-        self.finished(request_id).await
     }
 
     /// What a flavor name means here. `name` is a flavor, or `plugin/name`.

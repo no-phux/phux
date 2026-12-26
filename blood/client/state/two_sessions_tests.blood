@@ -125,3 +125,29 @@ test "a server that read the config again has its clients read it, and a plugin'
     of_list(mut c, 7, "{\"data\":{\"at\":\"host\",\"key\":\"phux.config.reload/v1\",\"revision\":2}}")?
     assert c.reload
 }
+
+priv fn stands(mut c: Core, live: u64, k: bphux.two.Key, name: str, place: u64) fails { std.Malformed } {
+    of_list(mut c, live, "{\"line\":${line_json(k, name, 0).replace("\"tabs\"", "\"place\":${place},\"tabs\"")}}")?
+}
+
+test "sessions stand where the server says, and a move names the one it goes in front of" {
+    let c = listed_two()?
+    stands(mut c, 6, S, "work", 9)?
+    stands(mut c, 7, OTHER, "side", 4)?
+    // That one is the intake, which nobody orders.
+    assert names_of(c) == ["work", "side"]
+    let third = bphux.two.Key { hi: 1, lo: 78 }
+    stands(mut c, 8, third, "third", 5)?
+    assert names_of(c) == ["third", "work", "side"]
+    let _ = asked(mut c)
+    c.act(.MoveSession { id: id_of_two(S), onto: id_of_two(third) })
+    c.act(.MoveSession { id: id_of_two(third), onto: id_of_two(S) })
+    c.act(.MoveSession { id: id_of_two(S), onto: id_of_two(OTHER) })
+    let out = asked(mut c)
+    std.test.assert_eq("${out}", out.len(), 2)
+    assert out[0].contains("\"session\":\"${S.text()}\",\"before\":\"${third.text()}\"") && !out[1].contains("before")
+    // It moves when the server says so.
+    assert names_of(c) == ["third", "work", "side"]
+    stands(mut c, 9, S, "work", 2)?
+    assert names_of(c) == ["work", "third", "side"]
+}

@@ -56,6 +56,10 @@ fn every(op: &Op) -> Vec<Named> {
         | Op::SessionSetLifetime { session: key, .. }
         | Op::SessionSetProject { session: key, .. }
         | Op::SessionAccept { session: key, .. } => vec![session(*key)],
+        Op::SessionMove {
+            session: key,
+            before,
+        } => std::iter::once(*key).chain(*before).map(session).collect(),
         Op::TabOpen {
             session: key, tab, ..
         } => std::iter::once(session(*key)).chain(in_tab(tab)).collect(),

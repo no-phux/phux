@@ -164,6 +164,13 @@ pub struct TerminalProcessState {
     /// The program in front, if it is an agent for sure. Never on the wire.
     #[serde(skip)]
     pub agent: Option<AgentInFront>,
+    /// The program in front is a shell that someone types into. Never on the
+    /// wire.
+    #[serde(skip)]
+    pub shell_in_front: bool,
+    /// What [`Self::agent`] is called, such as `claude`. Never on the wire.
+    #[serde(skip)]
+    pub agent_name: Option<String>,
 }
 
 /// An agent that has a terminal.
@@ -248,6 +255,9 @@ impl ListeningPort {
 pub struct PortsRecord {
     /// The listening sockets; empty when the tree listens on none.
     pub ports: Vec<ListeningPort>,
+    /// There are more than fit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 impl PortsRecord {
@@ -257,8 +267,9 @@ impl PortsRecord {
     pub fn normalized(mut ports: Vec<ListeningPort>) -> Self {
         ports.sort_by_key(|entry| (entry.port, entry.family, entry.address, entry.pid));
         ports.dedup_by_key(|entry| (entry.port, entry.family, entry.address));
+        let more = ports.len() > MAX_LISTENING_PORTS;
         ports.truncate(MAX_LISTENING_PORTS);
-        Self { ports }
+        Self { ports, more }
     }
 }
 

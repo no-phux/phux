@@ -63,6 +63,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
     if (kind == bphux.two.DONE || kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR) && c.talked_two(kind, body) { return }
     // The older version was refused before; this server knows neither.
     if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = true; return }
+    if kind == bphux.ERROR && bphux.uint(body, 2) == NOT_REACHED && !c.placed { c.unreached = one_line(text_of(body, 3)); return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let news = l.hear(mut c.out, c.seed, kind, body)?
     c.two = .Some(move l)
@@ -93,6 +94,7 @@ pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
 
 /// The server's refusal of a version it does not speak.
 priv const VERSION_REFUSED: u64 = 1
+priv const NOT_REACHED: u64 = 107
 
 priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     let .Some(i) = c.pane_of(block) else { return }

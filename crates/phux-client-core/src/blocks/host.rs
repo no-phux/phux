@@ -167,7 +167,7 @@ impl HostView {
     #[must_use]
     pub fn sessions(&self) -> Vec<&SessionLine> {
         let mut lines: Vec<_> = self.sessions.values().collect();
-        lines.sort_by_key(|line| (line.host != self.host, line.host, line.session.created));
+        lines.sort_by_key(|line| (line.host != self.host, line.host, line.session.standing()));
         lines
     }
 

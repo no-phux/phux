@@ -356,7 +356,8 @@ priv fn draw_rail(mut f: Frame, t: Theme, look: Look, d: SideData, r: bphux.stat
     let body = if r.h >= 4 { r.h - 1 } else { r.h }
     let y = r.y
     if look.agents_share > 0 && body >= 3 {
-        let n = d.waiting + d.done
+        let n = d.done
+        for s in d.sessions { n += s.blocked + s.finished }
         let chip = if n == 0 { layered(bed, t.fg(DIM)) } else { t.chip(AGENT_BLOCKED) }
         if n > 0 { f.put(outer, y, ' ', chip) }
         let _ = f.write(glyph_x, y, glyph_x + 1, if n > 9 { "+" } else { "${n}" }, chip)

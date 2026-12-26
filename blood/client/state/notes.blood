@@ -67,8 +67,9 @@ pub fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
 pub fn Core.tell_note(mut c: Core, move n: PaneNote) {
     if c.gives_notes { c.notes.push(n); return }
     let from = selector(n.pane)
-    // A box, unless the person is in the middle of something.
-    if c.client.overlay is .None && c.client.copy is .None && c.client.popup is .None {
+    // A box, unless the person is in the middle of something. With 2.0 never: it comes unasked, and would
+    // take the next key from the program that it was for.
+    if c.two is .None && c.client.overlay is .None && c.client.copy is .None && c.client.popup is .None {
         let lines: Vec<str> = if n.body.is_empty() { [] } else { [n.body.clone()] }
         lines.push("from ${from}")
         c.client.overlay = .Some(.Toast { title: n.title.clone(), lines })

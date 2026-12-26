@@ -92,7 +92,7 @@ test "a session that is not reached gets nothing later, and says so" {
     tap(mut a, "a")
     a.lines[1].core.client.connection = .Lost { why: "no", tries: 1 }
     let _ = a.settle()
-    assert a.early.is_empty() && a.lines[1].note() == LEFT_OUT
+    assert a.early.is_empty() && a.lines[1].note() == bphux.state.LEFT_OUT
     attached(mut a, 1, [3])
     assert left(mut a, 1) == ""
 }
@@ -121,7 +121,11 @@ test "keys for a pane that is away wait for that pane and its program" {
     a.lines[0].core.members[0].activation = 2
     a.lines[0].core.client.connection = .Attached
     let _ = a.settle()
-    assert left(mut a, 0) == "" && a.lines[0].note() == LEFT_OUT
+    assert left(mut a, 0) == "" && a.lines[0].note() == bphux.state.LEFT_OUT
+    tap(mut a, "b")
+    a.typed(0, bphux.state.Key { code: bphux.input.K_U, mods: bphux.input.CTRL, ..desk.base.text_key("u") })
+    tap(mut a, "c")
+    std.test.assert_eq("only what follows Ctrl-U", left(mut a, 0), "1:c ")
 }
 
 test "keys for a session that is back before its panes are kept, or said to be left out" {
@@ -141,7 +145,7 @@ test "keys for a session that is back before its panes are kept, or said to be l
     tap(mut a, "b")
     a.now += BACK_NS
     let _ = a.settle()
-    assert a.early.is_empty() && a.lines[0].note() == LEFT_OUT
+    assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
 }
 
 test "what waits has a limit in number and in time" {
@@ -149,7 +153,7 @@ test "what waits has a limit in number and in time" {
     a.show(0, place_of(a, "b"), .Right)
     dialled(mut a)
     for _ in 0..MOST + 5 { tap(mut a, "a") }
-    assert a.early.len() == MOST && a.lines[1].note() == LEFT_OUT
+    assert a.early.len() == MOST && a.lines[1].note() == bphux.state.LEFT_OUT
     assert a.early_wake() == .Some(REACH_NS)
     a.now = REACH_NS
     let _ = a.settle()
@@ -171,7 +175,7 @@ test "a paste keeps its place among the keys" {
     a.pasted(to, .Loaded { what: "", text: .Some("word"), fault: "" })
     a.now = BACK_NS
     let _ = a.settle()
-    assert a.early.is_empty() && a.lines[0].note() == LEFT_OUT
+    assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
 }
 
 test "a paste that could run something is asked about before the keys after it go" {
@@ -263,4 +267,24 @@ test "after a new connection the pane that had the keyboard has it again, though
     assert a.lines[0].lasting_focus() == a.lines[0].core.lasting(pane_no(1))
     a.lines[0].back_to_last()
     assert a.lines[0].lasting_focus() == a.lines[0].core.lasting(pane_no(2))
+}
+
+test "keys wait without an end for a server that took the connection and is about to answer" {
+    let a = typing_app()
+    a.lines[0].last = a.lines[0].keyed()
+    a.lines[0].core.client.connection = .Connecting
+    a.lines[0].core.placed = false
+    a.lines[0].server.fd = 3
+    tap(mut a, "a")
+    a.now += 10 * BACK_NS
+    let _ = a.settle()
+    assert a.early.len() == 1 && a.early_wake() is .None
+    // It hung up. From now on it counts.
+    a.lines[0].server.fd = -1
+    a.lines[0].server.waited_ns = a.now
+    let _ = a.settle()
+    assert a.early.len() == 1 && a.early_wake() == .Some(a.now + BACK_NS)
+    a.now += BACK_NS
+    let _ = a.settle()
+    assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
 }

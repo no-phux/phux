@@ -1,20 +1,25 @@
 //! What the server asks of a program that runs in a terminal.
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use phux_core::block::Opaque;
 use phux_protocol::v2::host::TEXT;
-use phux_protocol::v2::terminal::{CONVERSATION, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{
+    CONVERSATION, GET_SCREEN, PORTS, REPORT, USUAL_HISTORY, read_older,
+};
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Gone, Input, InputVerdict, Local,
-    OpenView, Refused, Size, Stop, ViewFailed, ViewStart,
+    Activity, Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Gone, Input, InputVerdict,
+    Local, OpenView, Refused, Size, Stop, ViewFailed, ViewStart,
 };
 use phux_terminal_api::actor::ResizeRequest;
 
+use super::super::asks::There;
 use super::super::picture::draw;
+use super::super::reader::agent_in_front;
 use super::super::start::cells;
-use super::super::{VT, asks, carry, lock, named, ready, report, screen, text};
-use super::{Run, agent_in_front, went_on};
+use super::super::{VT, asks, carry, lock, named, ports, ready, report, screen, text};
+use super::Run;
 use crate::server2::before;
 
 impl BlockIo for Run {
@@ -55,21 +60,27 @@ impl BlockIo for Run {
         }
         if asks::is_one(&call) {
             let (calls, question) = (self.calls.clone(), self.question.clone());
-            let done = asks::answer(&calls, &question, &self.port, &call);
-            return ready(done);
+            let (port, terminal) = (self.port.clone(), self.terminal.clone());
+            let there = There {
+                waits: lock(&self.told).status.activity == Activity::NeedsYou,
+                session: self.session.load(Ordering::Relaxed),
+                agent: None,
+            };
+            return Box::pin(async move {
+                let there = there.seen_for(&call, &terminal).await;
+                asks::answer(&calls, &question, &port, &call, there)
+            });
         }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
         }
         if call.method.as_str() == REPORT {
-            let (question, port) = (self.question.clone(), self.port.clone());
-            let went_on = move || went_on(&question, &port);
-            return Box::pin(report::answer(
-                self.agent.clone(),
-                self.session.clone(),
-                went_on,
-                call,
-            ));
+            let went_on = asks::went_on(self.question.clone(), self.port.clone());
+            let (agent, session) = (self.agent.clone(), self.session.clone());
+            return Box::pin(report::answer(agent, session, went_on, call));
+        }
+        if call.method.as_str() == PORTS {
+            return ports::answer(self.proc);
         }
         if call.method.as_str() == CONVERSATION {
             return ready(self.talks(&call));

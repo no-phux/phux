@@ -22,11 +22,11 @@ fn seen(server: i32, child: Option<i32>, exit: Option<ProcessExit>) -> Seen {
     });
     Seen {
         server: Some(server),
-        pane: Pane::Known(Some(TerminalProcessState {
+        pane: Pane::Known(Some(Box::new(TerminalProcessState {
             child,
             exit,
             ..Default::default()
-        })),
+        }))),
         hidden: false,
         says: None,
     }

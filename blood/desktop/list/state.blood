@@ -117,7 +117,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Rename { row } => name_pane(s, f, all, row, mut out),
         .Sign { computer } => sign_in(computer, mut out),
         .Again { computer } => out.asks.push(.Connect { computer }),
-        .Drop { from, to } => drop_session(f, all, from, to, mut s, mut out),
+        .Drop { from, to } => drop_session(all, from, to, mut s, mut out),
     }
 }
 
@@ -165,6 +165,7 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in f.computers {
         out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(c) })
+        let from = out.len()
         let short = false
         for s in c.sessions {
             // Sessions of one row stand together, as the panes of one do.
@@ -179,6 +180,8 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
             // An empty session says why it is empty.
             if s.tabs.is_empty() && s.hidden.is_empty() && s.lost.is_empty() { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
         }
+        // Of a computer that is away nobody knows what still works or asks.
+        if !c.up { for i in from..out.len() { out[i].dim = true; out[i].lasts = ""; if !(out[i].mark is .Hidden | .Lost) { out[i].mark = .Quiet } } }
     }
     out
 }
@@ -371,23 +374,13 @@ priv fn name_pane(s: State, f: desk.base.Facts, all: [Row], row: u64, mut out: d
     out.asks.push(.Run { act, on: .Some(on) })
 }
 
-priv fn drop_session(f: desk.base.Facts, all: [Row], from: u64, to: u64, mut s: State, mut out: desk.base.Out) {
+priv fn drop_session(all: [Row], from: u64, to: u64, mut s: State, mut out: desk.base.Out) {
     if from >= all.len() || to >= all.len() || from == to { return }
     if !all[from].drag || all[from].computer != all[to].computer  { return }
-    let keys = keys_of(f, all[from].computer)
-    let a = keys.find_index({ k => all[from].key == .Some(k.clone()) }) ?? { s.fault = "This session cannot be moved yet. Wait until it is listed, then drag it again."; return }
-    let b = keys.find_index({ k => all[to].key == .Some(k.clone()) }) ?? { return }
-    out.asks.push(.Order { line: all[from].line, keys: moved(keys, a, b) })
+    let .Some(key) = all[from].key else { return }
+    let .Some(onto) = all[to].key else { return }
+    out.asks.push(.MoveSession { line: all[from].line, key: key.clone(), onto: onto.clone() })
     s.fault = ""
-}
-
-priv fn keys_of(f: desk.base.Facts, computer: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for c in f.computers {
-        if c.name != computer { continue }
-        for s in c.sessions { if s.key is .Some(key) { out.push(key.clone()) } }
-    }
-    out
 }
 
 /// The session row that is nearest to `want`, where `from` was dropped.
@@ -401,16 +394,6 @@ pub fn landed(all: [Row], from: u64, want: u64) -> u64 {
         if d < near { near = d; best = i }
     }
     best
-}
-
-/// `from` is taken out and put at `to`. The others keep their order.
-pub fn moved(keys: [str], from: u64, to: u64) -> Vec<str> {
-    let out: Vec<str> = []
-    if from >= keys.len() || to >= keys.len() { return keys.to_vec() }
-    let held = keys[from].clone()
-    for i in 0..keys.len() { if i != from { out.push(keys[i].clone()) } }
-    out.insert(std.num.min(to, out.len()), held) ?? {}
-    out
 }
 
 priv fn width(f: desk.base.Facts, by: f32, mut out: desk.base.Out) {

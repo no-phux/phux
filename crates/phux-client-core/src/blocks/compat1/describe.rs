@@ -119,6 +119,7 @@ pub(super) fn session(old: &SessionRecord, tabs: Vec<TabKey>) -> Session {
             _ => SessionLifetime::Persistent,
         },
         awaiting: old.awaiting_organization,
+        place: None,
         tabs,
         view: 0,
         attrs: attrs(&old.attrs).into(),
