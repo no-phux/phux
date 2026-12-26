@@ -1,0 +1,104 @@
+//! `phux agent start` on a 2.0 server.
+
+use std::fs;
+
+use crate::cli::{Said, claude, phux, shows, with};
+use crate::server::{Server, until};
+
+/// A template that starts what phux knows as `claude`, and says so.
+fn plugin(server: &Server) {
+    let home = server.home.path();
+    let root = home.join("plugin");
+    let config = home.join(".config/phux");
+    fs::create_dir_all(root.join("integrations")).unwrap();
+    fs::create_dir_all(&config).unwrap();
+    let about = "id = \"test\"\nname = \"Test\"\nversion = \"0.0.1\"\nmin_phux_version = \"0.0.1\"";
+    fs::write(root.join("phux-plugin.toml"), about).unwrap();
+    let template = format!(
+        "id = \"fake\"\ndisplay_name = \"Fake\"\n\n[agent_identity]\nname = \"claude\"\n\
+         kind = \"claude\"\n\n[launch]\ncommand = [{:?}, \"-c\", \"echo it-runs; read line\"]\n",
+        claude(server)
+    );
+    fs::write(root.join("integrations/fake.toml"), template).unwrap();
+    let plugins = format!(
+        "[[plugins]]\nmanifest = {:?}\nenabled = true\n",
+        root.join("phux-plugin.toml").display().to_string()
+    );
+    fs::write(config.join("config.toml"), plugins).unwrap();
+}
+
+fn start(server: &Server, name: &str, at: &str, more: &[&str]) -> Said {
+    let args = [
+        "agent", "start", name, "--json", "--kind", "claude", "--target", at,
+    ];
+    phux(server, &[&args, more].concat())
+}
+
+fn block(server: &Server, at: &str) -> serde_json::Value {
+    let shown = phux(server, &["resource", "show", "--json", at]).json();
+    shown["block"].clone()
+}
+
+#[test]
+fn an_agent_starts_in_a_shell_and_is_waited_for() {
+    let server = Server::new();
+    plugin(&server);
+    let at = with(&server, "work", &["/bin/sh"]);
+    let ready = start(&server, "helper", &at, &["--force"]).json();
+    assert_eq!(
+        (&ready["name"], &ready["ready"]),
+        (&"helper".into(), &true.into())
+    );
+    assert_eq!(
+        (&ready["kind"], &ready["terminal"]),
+        (&"claude".into(), &at.as_str().into())
+    );
+    shows(&server, &at, "it-runs");
+    let shown = phux(&server, &["agent", "show", "--json", "%helper"]).json();
+    assert_eq!(shown["agents"][0]["terminal"], at.as_str());
+
+    // It is there now, and its name is taken.
+    let other = with(&server, "other", &["/bin/sh"]);
+    let again = start(&server, "second", &at, &["--force"]).refusal();
+    assert_eq!(again.0, "agent_pane_busy");
+    let taken = start(&server, "helper", &other, &["--force"]).refusal();
+    assert_eq!(taken.0, "agent_name_taken");
+}
+
+/// What is refused has typed nothing and named nothing.
+#[test]
+fn nothing_is_typed_where_no_shell_waits() {
+    let server = Server::new();
+    plugin(&server);
+    let busy = with(&server, "busy", &["cat"]);
+    until("it is known what runs", || {
+        let why = start(&server, "helper", &busy, &[]).refusal();
+        (why.0 == "agent_pane_not_available").then_some(())
+    });
+    let elsewhere = with(&server, "elsewhere", &["/bin/sh", "-c", "cd /; exec cat"]);
+    until("it is known where it is", || {
+        (block(&server, &elsewhere)["directory"] == "/").then_some(())
+    });
+    let moved = start(&server, "helper", &elsewhere, &["--force"]).refusal();
+    assert_eq!(moved.0, "agent_cwd_mismatch");
+    let no_name = start(&server, "Not One", &busy, &["--force"]).refusal();
+    assert_eq!(no_name.0, "invalid_agent_name");
+    for at in [&busy, &elsewhere] {
+        let screen = phux(&server, &["snapshot", at]).out;
+        assert!(!screen.contains("it-runs"), "{screen}");
+        assert_ne!(block(&server, at)["name"], "helper");
+    }
+}
+
+/// What doesn't turn up in time is told as that, and keeps its name.
+#[test]
+fn an_agent_that_is_not_seen_is_said_to_be_missing() {
+    let server = Server::new();
+    plugin(&server);
+    let at = with(&server, "work", &["cat"]);
+    let late = start(&server, "helper", &at, &["--force", "--timeout", "1"]);
+    assert_eq!(late.code, Some(124), "{late:?}");
+    assert_eq!(late.refusal().0, "agent_start_timeout");
+    shows(&server, &at, "it-runs");
+    assert_eq!(block(&server, &at)["name"], "helper");
+}

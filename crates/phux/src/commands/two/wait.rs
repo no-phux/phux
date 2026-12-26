@@ -73,17 +73,7 @@ pub(super) async fn run(mut two: Two, args: RunArgs) -> Done {
     let json = two.json;
     let ready = async {
         let found = two.block(&args.target).await?;
-        if two.without_screen(&found).await?.is_some() {
-            let at = found.alias.0;
-            let message = format!("@{at} has no screen of text, so nothing can be run in it");
-            let remedy = "name a terminal; `phux ls SESSION` lists what is there";
-            return Err(Refusal::new(
-                codes::USAGE_ERROR,
-                message,
-                remedy,
-                EXIT_USAGE,
-            ));
-        }
+        two.runs_lines(&found).await?;
         let shell = if args.force {
             (None, ShellAvailability::Available)
         } else {
@@ -144,6 +134,22 @@ impl Screens for Watched {
 }
 
 impl Two {
+    /// Refuse to run a line in what has no screen of text.
+    pub(super) async fn runs_lines(&mut self, of: &wire::Match) -> Result<(), Refusal> {
+        if self.without_screen(of).await?.is_none() {
+            return Ok(());
+        }
+        let at = of.alias.0;
+        let message = format!("@{at} has no screen of text, so nothing can be run in it");
+        let remedy = "name a terminal; `phux ls SESSION` lists what is there";
+        Err(Refusal::new(
+            codes::USAGE_ERROR,
+            message,
+            remedy,
+            EXIT_USAGE,
+        ))
+    }
+
     async fn read(
         &mut self,
         of: &wire::Match,
@@ -160,7 +166,7 @@ impl Two {
 
     /// What runs in front in a terminal, and whether that is its own shell at
     /// a prompt. A block that says nothing of it is not known to be one.
-    async fn shell_in(
+    pub(super) async fn shell_in(
         &mut self,
         of: &wire::Match,
     ) -> Result<(Option<PaneOccupantRecord>, ShellAvailability), Refusal> {

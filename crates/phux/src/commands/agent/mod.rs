@@ -21,7 +21,7 @@ pub(crate) mod resource_session;
 mod send_keys;
 mod session;
 pub(crate) mod shim;
-mod start;
+pub(crate) mod start;
 pub(crate) mod tree;
 #[cfg(feature = "line2")]
 pub(crate) mod turn;
