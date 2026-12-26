@@ -5,21 +5,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use phux_core::block::{Caller, Model, YOUNG_MS, Young};
-use phux_core::{Actor, InstanceId, OperationId, Stamp};
+use phux_core::block::{Applied, Caller, Command, Model, Op, YOUNG_MS, Young};
+use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::Notify;
 
 use super::answers::Answers;
 use super::client::Client;
+use super::closing::Closing;
 use super::keep::Stored;
 use super::lease::Leases;
 use super::rest::Rest;
 use super::sizes::Sizes;
 use super::views::Views;
-use crate::creators::{ConnId, Registry, Said};
+use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge2::Live;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
-use crate::state::now_stamp;
+use crate::state::{OsKeys, now_stamp};
 
 /// The server's state. Clones are the same one.
 #[derive(Debug, Clone)]
@@ -43,6 +44,7 @@ pub(super) struct Server {
     pub(super) views: Views,
     pub(super) sizes: Sizes,
     pub(super) leases: Leases,
+    pub(super) closing: Closing,
     pub(super) young: Young,
     /// Requests that were carried out and whose answers are lost.
     pub(super) claimed: BTreeSet<OperationId>,
@@ -77,6 +79,7 @@ impl Host {
                 views: Views::default(),
                 sizes: Sizes::default(),
                 leases: Leases::default(),
+                closing: Closing::default(),
                 young,
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
                 answers: Answers::new(judges_within),
@@ -94,6 +97,7 @@ impl Host {
         let now = now_stamp();
         let done = step(&mut server, now);
         server.tell(now);
+        server.wait_to_close();
         if server.registry.wakes_at(now).is_some() {
             self.waits.notify_one();
         }
@@ -139,6 +143,22 @@ impl Server {
             server: self.me.upgrade()?,
             waits: self.waits.clone(),
         })
+    }
+
+    /// Change the records as the server itself.
+    pub(super) fn settle(&mut self, op: &Op, now: Stamp) -> Result<Applied, Failed> {
+        let command = Command {
+            operation: OperationId::from_bytes(OsKeys.fresh()),
+            op: op.clone(),
+        };
+        let asked = Asked {
+            may: &|_, _| true,
+            options: Vec::new(),
+            saved: None,
+            opening: Opening::default(),
+        };
+        self.registry
+            .request(&Caller::server(), &command, asked, now)
     }
 
     fn prune(&mut self, now: Stamp) {
