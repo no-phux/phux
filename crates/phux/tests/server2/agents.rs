@@ -1,6 +1,6 @@
 //! `phux agent`'s local work and what it publishes.
 
-use crate::cli::{Said, claude, phux, shows, with};
+use crate::cli::{Said, claude, phux, phux_command, shows, with};
 use crate::client::Client;
 use crate::data::read;
 use crate::server::{Server, until};
@@ -262,4 +262,64 @@ fn text_is_typed_and_only_an_agent_gets_it_as_a_paste() {
         phux(&server, &["send-keys", &at, "two\nlines", "Enter"]).ok();
         shows(&server, &at, "^[[200~two");
     }
+}
+
+/// Two of the same kind come and go, and one of another kind is there for a
+/// while. Each says what it is as its hooks do.
+#[test]
+fn a_name_that_somebody_chose_stays_until_somebody_takes_it_away() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let hook = |kind: &str, args: &[&str]| {
+        let mut hook = phux_command(server.home.path(), &server.socket());
+        hook.env("PHUX_AGENT_KIND", kind).args(args);
+        assert!(hook.status().unwrap().success(), "{kind} {args:?}");
+    };
+    let comes = |kind: &str| {
+        let set = ["agent", "set", &at, "--name", kind, "--kind", kind];
+        hook(kind, &[&set[..], &["--session", "one"]].concat());
+    };
+    let record = || {
+        let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+        let pane = &shown["agents"][0];
+        let said = pane["sources"][0]["observed"].as_str().unwrap_or("{}");
+        let said: serde_json::Value = serde_json::from_str(said).unwrap();
+        let word = |name: &str| said[name].as_str().unwrap_or_default().to_owned();
+        (word("name"), word("kind"), word("attention"))
+    };
+    let is = |name: &str, kind: &str, attention: &str| {
+        let wanted = (name.to_owned(), kind.to_owned(), attention.to_owned());
+        assert_eq!(record(), wanted);
+    };
+    // A name that is not a word of its kind, nor an address, counts as well.
+    for name in ["reviewer", "My Reviewer"] {
+        // Also from a shell that has the variable, which is a setting of the wrapper.
+        hook(
+            "claude",
+            &["agent", "set", &at, "--name", name, "--attention", "high"],
+        );
+        comes("claude");
+        is(name, "claude", "high");
+        comes("codex");
+        is(name, "codex", "high");
+        hook("codex", &["agent", "clear", &at]);
+        is(name, "", "high");
+        comes("claude");
+        hook("claude", &["agent", "clear", &at]);
+        is(name, "", "high");
+        phux(&server, &["agent", "clear", &at]).ok();
+        is("", "", "");
+    }
+    // Nobody chose this one.
+    comes("claude");
+    is("claude", "claude", "");
+    // Somebody names it while the agent is there.
+    phux(&server, &["agent", "set", &at, "--name", "critic"]).ok();
+    is("critic", "claude", "");
+    phux(&server, &["agent", "clear", &at]).ok();
+    comes("claude");
+    comes("codex");
+    is("codex", "codex", "");
+    hook("codex", &["agent", "clear", &at]);
+    is("", "", "");
 }

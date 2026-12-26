@@ -74,7 +74,8 @@ To override the screen rules, put your own in `~/.config/phux/agent-rules/`.
 
 Address an agent by `%name` or `@N`. Each agent pane is named after its kind,
 unique on the server: `%opencode`, then `%opencode-2`. Rename with
-`phux agent set @3 --name reviewer`.
+`phux agent set @3 --name reviewer`. On a 2.0 server that name stays when
+the agent leaves or another one comes, until `phux agent clear @3`.
 
 ```sh
 phux agent wait --until blocked --timeout 600 %reviewer
