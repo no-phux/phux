@@ -13,6 +13,11 @@ pub(crate) const SPECS: &[ToolSpec] = &[ToolSpec::in_process("phux_ask", schema,
 
 async fn call(args: &Value) -> Result<Value, ToolError> {
     let request: AskRequest = typed_args(args)?;
+    if request.wait == Some(true) || request.timeout_secs.is_some() {
+        return Err(ToolError::new(
+            "`wait` needs a phux 2.0 server: this one types the answer into the pane",
+        ));
+    }
     let socket = socket_field(request.socket.as_deref())?;
     let selector = parse_selector(&request.target)?;
     let target = resolve_kinded(&socket, &selector, false).await?;
@@ -38,7 +43,7 @@ async fn call(args: &Value) -> Result<Value, ToolError> {
 fn schema() -> Value {
     typed_schema::<AskRequest>(
         "phux_ask",
-        "Report that an agent in a pane is asking for human input, emitting the same asked event phux watch observes.",
+        "Report that an agent in a pane is asking for human input, emitting the same asked event phux watch observes. On a 2.0 server set `wait` to get the person's `answer`.",
     )
 }
 

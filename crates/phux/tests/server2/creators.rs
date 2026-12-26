@@ -7,6 +7,7 @@ use phux_core::block::{Block, BlockKey, RunState};
 use phux_resource::creator::MAX_LINE_BYTES;
 use serde_json::{Value, json};
 
+use crate::cli::phux;
 use crate::client::Client;
 use crate::door::Door;
 use crate::life::session;
@@ -106,8 +107,14 @@ fn a_program_registers_announces_and_comes_back() {
     door.send_line(&output.to_string());
     door.send_line(&list_done(&ready));
     client.until("the room", |client| named(client, "Release plan").is_some());
-    let key = named(&client, "Release plan").unwrap().key;
+    let room = named(&client, "Release plan").unwrap();
+    let (key, at) = (room.key, format!("@{}", room.alias.0));
     assert_eq!(key.to_string(), id);
+    let ran = phux(&server, &["run", &at, "ls"]).err;
+    assert!(
+        ran.contains(&format!("{at} has no screen of text")),
+        "{ran}"
+    );
 
     drop(door);
     let mut back = Door::open(&server.socket());
