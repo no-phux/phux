@@ -17,7 +17,9 @@ fn query(text: &str, panes: u32) -> SearchQuery {
 fn running(cols: u16, rows: u16, typed: &str) -> Option<TerminalHandle> {
     let bundle = seeded_terminal(cols, rows, typed.as_bytes());
     tokio::task::spawn_local(bundle.actor.run());
-    phux_terminal_api::actor::TerminalResource::terminal(&bundle.handle).cloned()
+    phux_terminal_api::actor::TerminalResource::terminal(&bundle.handle)
+        .ok()
+        .cloned()
 }
 
 /// Answers of three hits each, put together, are every line once, newest
