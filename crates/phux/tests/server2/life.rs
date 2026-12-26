@@ -381,3 +381,41 @@ fn a_close_ends_when_it_can_not_be_undone_any_more() {
     server.restart();
     until("the other ends too", || (!blocks(&server).1).then_some(()));
 }
+
+/// A system that is going down asks everything to end at once, and a program
+/// may be gone before the server hears of it.
+#[test]
+fn a_program_that_the_system_ends_with_the_server_is_not_closed() {
+    use rustix::process::{Pid, Signal, kill_process};
+
+    let mut server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let mut open = |ends: &str| {
+        let says = format!("{ends} echo pid-$$.; while :; do sleep 0.1; done");
+        let program = command(&["/bin/sh", "-c", &says]);
+        let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(program))));
+        let view = client.open_view(block, Some((80, 24)));
+        (block, number(&mut client, view, "pid-"))
+    };
+    let (dies, says_so) = (open(""), open("trap 'exit 143' TERM;"));
+    let alone = open("");
+    let end = |pid: u32| {
+        let pid = Pid::from_raw(pid.try_into().unwrap()).unwrap();
+        kill_process(pid, Signal::TERM).unwrap();
+    };
+    // By itself such an end is one like any other.
+    end(alone.1);
+    client.until("its block goes", |client| state(client, alone.0).is_none());
+
+    for (_, pid) in [dies, says_so] {
+        end(pid);
+        until("it is gone", || (!runs(pid)).then_some(()));
+    }
+    server.restart();
+    let mut client = Client::new(&server.socket());
+    client.watch(session);
+    for (block, _) in [dies, says_so] {
+        assert!(state(&client, block).is_some(), "its block is closed");
+    }
+}

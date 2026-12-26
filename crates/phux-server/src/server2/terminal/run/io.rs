@@ -6,7 +6,7 @@ use std::time::Duration;
 use phux_core::block::Opaque;
 use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{
-    CONVERSATION, GET_SCREEN, PORTS, REPORT, USUAL_HISTORY, read_older,
+    CONVERSATION, END, GET_SCREEN, PORTS, REPORT, USUAL_HISTORY, read_older,
 };
 use phux_resource::creator::{
     Activity, Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Gone, Input, InputVerdict,
@@ -85,6 +85,9 @@ impl BlockIo for Run {
         if call.method.as_str() == CONVERSATION {
             return ready(self.talks(&call));
         }
+        if call.method.as_str() == END {
+            self.asked.now();
+        }
         Box::pin(
             self.signals
                 .clone()
@@ -127,6 +130,7 @@ impl BlockIo for Run {
         if self.is_over() {
             return;
         }
+        self.asked.now();
         let Some(proc) = self.proc else {
             self.token.cancel();
             return;

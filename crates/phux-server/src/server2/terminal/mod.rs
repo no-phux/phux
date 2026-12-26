@@ -16,6 +16,7 @@ mod asks;
 mod branch;
 mod carry;
 mod clipboard;
+mod doubt;
 mod found;
 mod last;
 mod left;
