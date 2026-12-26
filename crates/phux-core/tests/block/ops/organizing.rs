@@ -116,7 +116,11 @@ fn a_block_moves_between_sessions_in_one_commit() {
 }
 
 fn listed(host: &Host) -> Vec<SessionKey> {
-    let mut all: Vec<_> = host.model.sessions().map(|s| s.standing()).collect();
+    let mut all: Vec<_> = host
+        .model
+        .sessions()
+        .map(phux_core::block::Session::standing)
+        .collect();
     all.sort_unstable();
     all.into_iter().map(|(_, key)| key).collect()
 }

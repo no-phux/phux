@@ -107,6 +107,11 @@ impl Question {
         self.asked += 1;
         self.said.clone_from(&asked);
         let ask = asked.and_then(|asked| ask_of(asked, self.asked));
+        // No client offers what `answer` would refuse.
+        let ask = ask.map(|ask| Ask {
+            answerable: agent.is_some(),
+            ..ask
+        });
         self.by = By::Program(agent);
         let had = std::mem::replace(&mut self.open, ask.clone());
         (had.map(|had| had.id), ask)
@@ -118,6 +123,10 @@ impl Question {
     pub(super) fn open_named(&mut self, id: &str, asked: AskedPayload) -> Result<Turn, String> {
         let id = AskId::new(id).map_err(|why| why.to_string())?;
         let fresh = named_ask(&id, asked).ok_or_else(|| "the question is empty".to_owned())?;
+        let fresh = Ask {
+            answerable: false,
+            ..fresh
+        };
         self.by = By::Command;
         let Some(open) = &self.open else {
             self.open = Some(fresh.clone());
@@ -387,6 +396,7 @@ mod tests {
             let mut question = Question::default();
             let ask = question.asks(Some(asked(&["yes"])), asker).1;
             let ask = ask.ok_or("it asks nothing")?;
+            assert_eq!(ask.answerable, asker.is_some());
             let verdict = question.answer(&yes_to(&ask), &typed, front);
             let is_taken = verdict == AnswerVerdict::Taken;
             assert_eq!(is_taken, is_typed, "{asker:?} {front:?} {verdict:?}");

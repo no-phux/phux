@@ -3,6 +3,25 @@
 pub use phux_agent_rules::DetectedState;
 pub type LiveSessionProbe = std::rc::Rc<dyn Fn() -> bool>;
 
+/// Title prefix an in-pane agent sets (OSC 0/2) to ask a human a question:
+///
+/// ```text
+/// ESC ] 2 ; phux-ask:<question>                         ST
+/// ESC ] 2 ; phux-ask[<id>]:<question>                   ST
+/// ESC ] 2 ; phux-ask[<id>]:<question>?s=opt1|opt2|opt3  ST
+/// ```
+///
+/// Retitling away from a `phux-ask` title clears the ask.
+pub const ASK_TITLE_PREFIX: &str = "phux-ask";
+
+/// Whether `title` is a question, and so names no work.
+#[must_use]
+pub fn is_ask_title(title: &str) -> bool {
+    title
+        .strip_prefix(ASK_TITLE_PREFIX)
+        .is_some_and(|rest| rest.starts_with([':', '[']))
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "a wire record of independent facts about the pane's tty"

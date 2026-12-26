@@ -32,7 +32,7 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
     );
 }
 
-fn asked(op: &Op) -> Vec<&NewBlock> {
+pub fn asked(op: &Op) -> Vec<&NewBlock> {
     let tabs = match op {
         Op::Open { block, .. } => return vec![block],
         Op::TabOpen { tab, .. } => std::slice::from_ref(tab),
