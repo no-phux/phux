@@ -3,11 +3,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use phux_agent_session::parent::AgentParent;
+use phux_agent_session::parent::{AgentParent, AgentParentRequest};
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY};
-use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
+use phux_protocol::wire::frame::{AgentEvent, ReportedAgentState, ResourceLifecycle};
 use phux_resource::creator::{
     Activity, AskId, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status,
     StreamWriter,
@@ -17,6 +17,7 @@ use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{TerminalHandle, TerminalResource as _};
 use phux_terminal_api::agent_detect::{AgentDetectEvent, is_ask_title};
+use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -44,14 +45,35 @@ pub(super) struct Told {
     /// What the program says itself that it does, which counts more than what
     /// was found out.
     pub(super) says: Option<Activity>,
-    /// A program typed there since that was found out.
-    pub(super) prompted: bool,
+    pub(super) prompted: Prompted,
+}
+
+/// Whether a program typed there since it was found out what its agent does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Prompted {
+    #[default]
+    No,
+    Yes,
+    /// And a hook spoke after that.
+    Answered,
 }
 
 impl Told {
     /// Whether it waits for a person.
     pub(super) fn waits(&self) -> bool {
         self.says.unwrap_or(self.status.activity) == Activity::NeedsYou
+    }
+
+    /// Its agent was found to do this.
+    fn found(&mut self, activity: Activity) {
+        let is_same = self.status.activity == activity;
+        if is_same && self.prompted == Prompted::Answered {
+            *self.detail.said_again.get_or_insert_default() += 1;
+        }
+        if !is_same || self.prompted == Prompted::Answered {
+            self.prompted = Prompted::No;
+        }
     }
 }
 
@@ -183,6 +205,24 @@ impl Run {
         lock(&self.told).last.talks(said);
         self.keep();
         Ok(sent())
+    }
+
+    /// Say again what an agent said to the server process before. It stands as
+    /// before, unless the screen says something else by now.
+    pub(super) fn still(&self) {
+        let state = match lock(&self.told).status.activity {
+            Activity::NeedsYou => ReportedAgentState::Blocked,
+            Activity::Done => ReportedAgentState::Done,
+            _ => return,
+        };
+        if let Some(agent) = &self.agent {
+            let (reply, _) = oneshot::channel();
+            let _ = agent.mailbox.try_send(AgentParentRequest::ReportState {
+                state,
+                holds: true,
+                reply,
+            });
+        }
     }
 
     pub(super) fn is_over(&self) -> bool {
@@ -379,10 +419,7 @@ impl Follow {
         // What it said counts no more once it is gone.
         told.says = self.own.activity(&told.detail);
         if let Some(activity) = activity {
-            let was_prompted = std::mem::take(&mut told.prompted);
-            if was_prompted && told.status.activity == activity {
-                *told.detail.said_again.get_or_insert_default() += 1;
-            }
+            told.found(activity);
             told.status.activity = activity;
             if told.says.is_none() {
                 let over = lock(&self.run.question).agent_is(activity);

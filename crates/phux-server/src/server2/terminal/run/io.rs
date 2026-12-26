@@ -20,7 +20,7 @@ use super::super::picture::draw;
 use super::super::reader::agent_in_front;
 use super::super::start::cells;
 use super::super::{VT, asks, carry, lock, named, ports, ready, report, screen, text};
-use super::Run;
+use super::{Prompted, Run};
 use crate::server2::before;
 
 impl BlockIo for Run {
@@ -32,7 +32,7 @@ impl BlockIo for Run {
         match input.act {
             _ if became.is_some() => {}
             InputAct::Typed | InputAct::Pasted => answered(self.agent.as_ref()),
-            InputAct::Program => lock(&self.told).prompted = true,
+            InputAct::Program => lock(&self.told).prompted = Prompted::Yes,
             InputAct::Pointer | InputAct::Focus => {}
         }
         became
@@ -90,6 +90,11 @@ impl BlockIo for Run {
             return ready(Err(Refused::new("its program is gone").into()));
         }
         if call.method.as_str() == REPORT {
+            let mut told = lock(&self.told);
+            if told.prompted == Prompted::Yes {
+                told.prompted = Prompted::Answered;
+            }
+            drop(told);
             let went_on = asks::went_on(self.question.clone(), self.port.clone());
             let (agent, session) = (self.agent.clone(), self.session.clone());
             return Box::pin(report::answer(agent, session, went_on, call));
