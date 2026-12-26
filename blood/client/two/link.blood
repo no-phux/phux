@@ -134,6 +134,8 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT || kind == SNAPSHOT { return .Picture { block } }
     if kind == VIEW_REFUSED { return .Say { text: "Not all that was typed arrived: ${std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")}" } }
     if kind == VIEW_END {
+        // The session says that it left. It may come back.
+        if bphux.uint(body, 4) == BLOCK_GONE { l.looks.retain { x => x.block != block }; return .Nothing }
         l.end(block)
         let why = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
         return .Over { block, why: if why.is_empty() { end_of(bphux.uint(body, 4)) } else { why } }
@@ -141,9 +143,10 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     .Nothing
 }
 
+priv const BLOCK_GONE: u64 = 3
+
 priv fn end_of(why: u64) -> str {
     if why == 2 { "it ended" }
-    else if why == 3 { "it is gone" }
     else if why == 4 { "what runs it is away" }
     else if why == 5 { "its host cannot be reached" }
     else if why == 6 { "you may no longer see it" }

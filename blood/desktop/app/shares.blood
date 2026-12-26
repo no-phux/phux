@@ -12,7 +12,7 @@ pub struct Sketch { pub of: Shown, pub version: u64, pub bytes: Vec<u8> }
 pub struct Painted { pub of: Shown, pub version: u64, pub size: Option<(u64, u64)>, pub pixels: Vec<u8> }
 
 /// What a window has of it.
-pub struct Hung { pub of: Shown, pub version: u64, pub image: ui.ImageId, pub w: u64, pub h: u64 }
+pub struct Hung { pub of: Shown, pub version: u64, pub image: ui.ImageId, pub w: u64, pub h: u64, pub at: u64 }
 
 priv fn is_picture(m: bphux.state.Content) -> bool { m.body() is .Picture }
 
@@ -84,21 +84,27 @@ priv fn App.tell_document(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
     true
 }
 
-/// The next picture to be drawn. Only the newest is ever here, so what comes too fast is left out.
-pub fn App.to_paint(mut a: App) -> Option<Sketch> {
+/// The next picture to be drawn: of those that changed the one that waited longest, so that a moving one leaves time
+/// for the others. Only the newest is ever here, so what comes too fast is left out.
+pub fn App.to_paint(a: App) -> Option<Sketch> {
+    let turns: Vec<(u64, u64, Shown, u64)> = []
     for w in 0..a.windows.len() {
         for of in a.windows[w].shown() {
-            let had: u64 = if a.windows[w].hung.find_index({ h => h.of == of }) is .Some(i) { a.windows[w].hung[i].version } else { 0 }
-            if of.file is .Some(_) {
-                let page: view desk.changes.Page = a.windows[w].areas.changes.page
-                if page.stamp != had { return .Some(Sketch { of: of.clone(), version: page.stamp, bytes: page.picture.clone() }) }
-                continue
-            }
-            let n = a.line(of.on.line) ?? { continue }
-            let i = a.lines[n].core.content_at(of.on.pane) ?? { continue }
-            let m: view bphux.state.Content = a.lines[n].core.contents[i]
-            if is_picture(m) && m.version != had && !m.bytes.is_empty() { return .Some(Sketch { of: of.clone(), version: m.version, bytes: m.bytes.clone() }) }
+            let (at, had): (u64, u64) = if a.windows[w].hung.find_index({ h => h.of == of }) is .Some(i) { (a.windows[w].hung[i].at, a.windows[w].hung[i].version) } else { (0, 0) }
+            turns.push((at, w, of.clone(), had))
         }
+    }
+    turns.sort_by_key { t => t.0 }
+    for (_, w, of, had) in turns {
+        if of.file is .Some(_) {
+            let page: view desk.changes.Page = a.windows[w].areas.changes.page
+            if page.stamp != had { return .Some(Sketch { of: of.clone(), version: page.stamp, bytes: page.picture.clone() }) }
+            continue
+        }
+        let n = a.line(of.on.line) ?? { continue }
+        let i = a.lines[n].core.content_at(of.on.pane) ?? { continue }
+        let m: view bphux.state.Content = a.lines[n].core.contents[i]
+        if is_picture(m) && m.version != had && !m.bytes.is_empty() { return .Some(Sketch { of: of.clone(), version: m.version, bytes: m.bytes.clone() }) }
     }
     .None
 }
@@ -111,7 +117,7 @@ pub fn App.hang(mut a: App, win: u32, p: Painted, mut to: ui.Window) -> bool nee
     let image = ui.ImageId.none()
     if a.windows[w].hung.find_index({ h => h.of == p.of }) is .Some(i) { let h = a.windows[w].hung.remove(i) ?? { return false }; image = h.image }
     if wide == 0 { to.release_image(image); image = ui.ImageId.none() } else { image = to.replace_image(image, p.pixels, wide, high) }
-    a.windows[w].hung.push(Hung { of: p.of.clone(), version: p.version, image, w: if image.is_none() { 0 } else { wide }, h: high })
+    a.windows[w].hung.push(Hung { of: p.of.clone(), version: p.version, image, w: if image.is_none() { 0 } else { wide }, h: high, at: a.now })
     a.windows[w].tell_pictures()
     true
 }

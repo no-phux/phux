@@ -1,6 +1,5 @@
 //! One program in a terminal.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -74,7 +73,7 @@ impl Run {
         engine: EngineBundle,
         port: BlockPort,
         last: Last,
-        directory: Option<PathBuf>,
+        directory: Option<String>,
         notes: bool,
         runs: Runs,
     ) -> Result<Arc<Self>, String> {
@@ -99,7 +98,6 @@ impl Run {
             exit: engine.exit_notify,
             events: engine.events,
             found: engine.agent_state,
-            // A short program is over before anyone looks where it is.
             status: Status {
                 directory,
                 ..Status::default()
@@ -301,6 +299,10 @@ async fn next<T>(from: &mut Option<mpsc::Receiver<T>>) -> Option<T> {
 
 impl Follow {
     async fn all(mut self) {
+        // A short program is over before anyone looks where it is.
+        if self.status.directory.is_some() {
+            self.run.port.status(self.status.clone());
+        }
         let mut exit = self.exit.take();
         let outcome = loop {
             let exited = async {

@@ -110,7 +110,7 @@ priv fn cells(cols: u64, rows: u64, cell: Option<(u64, u64)>) -> std.bytes.Bytes
 pub const FORMATS: [str; 9] = [VT, "image/png", "image/jpeg", "image/webp", "image/gif", "text/markdown", "text/plain", "text/html", "application/json"]
 
 /// Asks for whatever there is to see of a block, `cols` by `rows` if it counts in cells.
-pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, cols: u64, rows: u64, cell: Option<(u64, u64)>) {
+pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, size: (u64, u64), cell: Option<(u64, u64)>, up: [u8]) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     let at = host.bytes()
@@ -121,7 +121,8 @@ pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, 
     let formats = std.bytes.Bytes.new()
     for f in FORMATS { put_word(mut formats, f) }
     bphux.put_field(mut body, 6, formats)
-    bphux.put_field(mut body, 7, cells(cols, rows, cell))
+    bphux.put_field(mut body, 7, cells(size.0, size.1, cell))
+    if !up.is_empty() { bphux.put_field(mut body, 12, up) }
     bphux.put_frame(mut out, VIEW_OPEN, body)
 }
 

@@ -77,3 +77,66 @@ pub fn bench_crowd_switch(mut b: std.perf.Bencher) -> u64 {
     while b.step() { d.app.lines[0].core.act(.NextTab); let _ = d.app.catch_up(true); d.shows(); n += 1 }
     n
 }
+
+/// Pictures as tiles beside a terminal that has the keyboard, and what the server says of them.
+priv struct Moving { d: Desk, sent: u64 = 0 }
+
+priv fn picture_block(i: u64) -> bphux.two.Key { bphux.two.Key { hi: 1, lo: i } }
+
+priv fn moving(n: u64) -> Moving {
+    let a = app_with("")
+    a.restyle(.None, 13.0)
+    with_panes(mut a, 0, [(i + 1).to_u32() for i in 0..=n])
+    a.lines[0].core.client.connection = .Attached
+    for i in 1..=n {
+        a.lines[0].core.client.panes[i].key = raw(picture_block(i))
+        a.lines[0].core.shows(picture_block(i), "image/png", false)
+    }
+    Moving { d: Desk { app: move a, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) } }
+}
+
+priv fn Moving.comes(mut m: Moving, i: u64) {
+    m.sent += 1
+    m.d.app.now += 1000
+    m.d.app.lines[0].core.newest(picture_block(i), frame([(6, [137, 80, 78, 71]), (7, std.bytes.of_str("image/png"))]))
+    let _ = m.d.app.catch_up(true)
+}
+
+/// The next one is decoded and is in the window. Says which pane it is in.
+priv fn Moving.hangs(mut m: Moving) -> Option<bphux.state.PaneId> {
+    let s = m.d.app.to_paint()?
+    let on = s.of.on.pane.clone()
+    let at = m.d.app.now
+    m.d.app.windows[0].hung.retain { h => h.of != s.of }
+    m.d.app.windows[0].hung.push(Hung { of: s.of.clone(), version: s.version, image: ui.ImageId.none(), w: 1280, h: 720, at })
+    m.d.app.windows[0].tell_pictures()
+    m.d.shows()
+    .Some(on)
+}
+
+test "a picture that moves leaves a turn for the one beside it" {
+    let m = moving(2)
+    let seen: Vec<bphux.state.PaneId> = []
+    for _ in 0..4u64 {
+        m.comes(1)
+        m.comes(2)
+        if m.hangs() is .Some(id) { seen.push(id) }
+    }
+    assert seen == [bphux.state.PaneId.local(2), bphux.state.PaneId.local(3), bphux.state.PaneId.local(2), bphux.state.PaneId.local(3)]
+}
+
+/// The next picture of a tile, from the server's word to the window, without its pixels.
+pub fn bench_picture_next(mut b: std.perf.Bencher) -> u64 {
+    let m = moving(1)
+    while b.step() { m.comes(1); let _ = m.hangs() }
+    m.sent
+}
+
+/// A letter in the terminal beside it.
+pub fn bench_picture_key(mut b: std.perf.Bencher) -> u64 {
+    let m = moving(1)
+    m.comes(1)
+    let _ = m.hangs()
+    while b.step() { m.d.put(.Commit { text: "a" }); let _ = m.d.app.catch_up(true); m.sent += 1 }
+    m.sent
+}

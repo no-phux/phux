@@ -93,8 +93,9 @@ priv fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str) {
     if c.client.panes[i].replica.drawable() { c.say(.Warning, "${c.client.panes[i].title}: ${why}") } else { c.client.panes[i].replica.note(why) }
 }
 
-/// Makes tabs and panes of the session as it is now.
+/// Makes tabs and panes of the session as it is now. One that is gone stays gone, whatever else comes.
 pub fn Core.show_two(mut c: Core) {
+    if c.client.connection is .Ended { .. } { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     if l.mirror.view is .Some(v) {
         c.client.connection = .Attached
@@ -104,6 +105,8 @@ pub fn Core.show_two(mut c: Core) {
         c.show_box(l, v)
         c.show_elsewhere(l)
         c.show_panes(l, v)
+        // One that left may come back, and is then drawn from nothing.
+        l.trim(mut c.out)
     }
     c.two = .Some(move l)
     c.count_elsewhere()

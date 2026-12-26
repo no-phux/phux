@@ -101,12 +101,18 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
         },
     }
     if !ask { return }
+    l.looks[i].of = of
+    l.open_view(mut out, i, b"")
+    if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
+}
+
+/// Asks for a view, and with `up` for a picture that is not the usual one.
+pub fn Link.open_view(mut l: Link, mut out: std.bytes.Bytes, i: u64, up: [u8]) {
     let request = l.number()
-    open_view(mut out, request, l.host, block, cols, rows, l.cell)
+    let (cols, rows) = l.looks[i].size
+    open_view(mut out, request, l.host, l.looks[i].block, (cols, rows), l.cell, up)
     l.looks[i].view = .Asked { request }
     l.looks[i].told = (cols, rows, l.cell)
-    l.looks[i].of = of
-    if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
 }
 
 /// Tells the server the size that a view has here now. That of a client which only looks counts for nothing there.

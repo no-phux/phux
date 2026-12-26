@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
 use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
 use phux_resource::creator::{
-    BlockPort, Refused, Review, Size, SizeUnit, Start, StartFailed, StartSummary, Started,
+    BlockPort, MAX_DIRECTORY_BYTES, Refused, Review, Size, SizeUnit, Start, StartFailed,
+    StartSummary, Started,
 };
 use phux_terminal_api::launch::{
     DEFAULT_TERM, LaunchCommand, apply_server_socket, apply_term, default_shell_command,
@@ -130,7 +131,9 @@ impl Terminals {
             near,
             &self.socket,
         );
-        let directory = command.get_cwd().map(PathBuf::from);
+        let directory = command.get_cwd().and_then(|path| path.to_str());
+        let directory = directory.filter(|path| path.len() <= MAX_DIRECTORY_BYTES);
+        let directory = directory.map(str::to_owned);
         let engine = self.engine.build(EngineBuild {
             cols,
             rows,
