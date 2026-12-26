@@ -209,7 +209,7 @@ priv fn card(w: Window, o: desk.base.Over, mut v: ui.View<Msg>) {
 priv fn veil(f: desk.base.Facts, o: desk.base.Over) -> ui.Style {
     if o.at is .Some(_) || o.what == "find" || o.what == "rename-pane" { return ui.Style.plain() }
     let part: f32 = if f.look.kind is .Dark { 0.38 } else { 0.16 }
-    ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..desk.base.comes(0.0) }
+    ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..desk.base.fades() }
 }
 
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.

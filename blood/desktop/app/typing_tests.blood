@@ -48,7 +48,7 @@ priv fn Desk.edit(mut d: Desk, n: u64) {
 }
 
 /// An app with panes, where that field has the keyboard.
-priv fn opened(field: str) -> App fails { std.Malformed } {
+pub fn opened(field: str) -> App fails { std.Malformed } {
     let s = met()?
     s.app.restyle(.None, 13.0)
     if field == "waiting" { s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q\",\"revision\":1,\"title\":\"Go on?\",\"suggestions\":[\"да\",\"nein, später\"]}}}")? }
@@ -63,8 +63,10 @@ priv fn opened(field: str) -> App fails { std.Malformed } {
 }
 
 /// Its window, with the keyboard where the command that opened the field put it.
-pub fn desk_with(field: str) -> Desk fails { std.Malformed } {
-    let d = Desk { app: opened(field)?, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) }
+pub fn desk_with(field: str) -> Desk fails { std.Malformed } { desk_of(opened(field)?) }
+
+pub fn desk_of(move app: App) -> Desk {
+    let d = Desk { app, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) }
     d.shows()
     if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o) }) }
     d
@@ -105,6 +107,18 @@ test "no letter ends the app, in any field, however it is edited" {
     }
 }
 
+test "the row that waits for its key gets it, though the page has a field" {
+    let d = desk_with("keys")?
+    d.press(.Down, ui.Mods {})
+    d.press(.Enter, ui.Mods {})
+    assert desk.finder.armed(d.app.windows[0].areas.finder, desk.base.Over { area: "finder", what: "keys" })
+    d.press(.F { n: 5 }, ui.Mods {})
+    assert !desk.finder.armed(d.app.windows[0].areas.finder, desk.base.Over { area: "finder", what: "keys" })
+    // And then one can type again.
+    d.put(.Commit { text: "x" })
+    std.test.assert_eq("query", text_in(d.app, "keys"), "x")
+}
+
 test "in an open panel Tab does not take the keyboard to what nothing marks" {
     for field in FIELDS {
         let d = desk_with(field)?
@@ -116,7 +130,7 @@ test "in an open panel Tab does not take the keyboard to what nothing marks" {
 }
 
 test "the place in a text stays while it is typed, though the keyboard is given again each time" {
-    for field in ["rename-pane", "find-in-pane", "new-pane-in", "waiting"] {
+    for field in ["find", "computers", "rename-pane", "find-in-pane", "new-pane-in", "waiting"] {
         let d = desk_with(field)?
         d.press(.Home, ui.Mods {})
         let had = text_in(d.app, field)
