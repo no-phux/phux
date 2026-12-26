@@ -209,10 +209,26 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
 
 pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
     without(&[
-        ("--satellite", args.satellite.is_some()),
-        ("--app", args.app.is_some()),
-        ("--display", args.display),
-        ("--parent", args.parent.is_some()),
+        (
+            "--satellite",
+            args.satellite.is_some(),
+            "`--target` with a block on that computer, such as `box/@1`, opens one beside it",
+        ),
+        (
+            "--app",
+            args.app.is_some(),
+            "leave it out, and give the program after `--`: it opens its own window",
+        ),
+        (
+            "--display",
+            args.display,
+            "leave it out, and its windows open on your screen",
+        ),
+        (
+            "--parent",
+            args.parent.is_some(),
+            "leave it out; `--target` says beside which block it opens",
+        ),
     ])?;
     let operation = named(args.idempotency_key.as_deref())?;
     let at = where_to(

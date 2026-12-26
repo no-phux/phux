@@ -141,7 +141,7 @@ impl Two {
         }
         let at = of.alias.0;
         let message = format!("@{at} has no screen of text, so nothing can be run in it");
-        let remedy = "name a terminal; `phux ls SESSION` lists what is there";
+        let remedy = "name a terminal; `phux ls --json` says of what kind each block is";
         Err(Refusal::new(
             codes::USAGE_ERROR,
             message,

@@ -12,7 +12,10 @@ use crate::exit_codes::EXIT_FAILURE;
 pub(super) async fn run(mut two: Two, args: LaunchArgs) -> Done {
     match launch::prepare(args) {
         Ready::Done(code) => Ok(code),
-        Ready::Native { .. } => Err(not_yet("`--acp`")),
+        Ready::Native { .. } => Err(not_yet(
+            "`--acp`",
+            "leave it out: the agent gets a terminal",
+        )),
         Ready::Terminal(ready) => place(&mut two, *ready).await,
     }
 }

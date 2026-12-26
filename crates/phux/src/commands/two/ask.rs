@@ -20,11 +20,13 @@ use crate::commands::AskArgs;
 use crate::commands::update::handoff::command_at;
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
+const LEAVE: &str = "leave it out; the words of the question can say it";
+
 /// `--elapsed-seconds` and `--surface` are not on this server.
 pub(super) async fn run(mut two: Two, args: AskArgs) -> Done {
     without(&[
-        ("--elapsed-seconds", args.elapsed_seconds.is_some()),
-        ("--surface", args.surface.is_some()),
+        ("--elapsed-seconds", args.elapsed_seconds.is_some(), LEAVE),
+        ("--surface", args.surface.is_some(), LEAVE),
     ])?;
     let question = args.asks()?.map(str::to_owned);
     let deadline = args.timeout.map(|time| Instant::now() + time.get());
@@ -212,7 +214,7 @@ impl One {
                 () = slept => return Err(Refusal::new(
                     codes::TIMED_OUT,
                     "nobody has answered it yet, and it stays open",
-                    format!("{} reads the answer", self.command()),
+                    format!("`{}` reads the answer", self.command()),
                     EXIT_WAIT_TIMEOUT,
                 )),
                 next = two.link.next() => match next {
