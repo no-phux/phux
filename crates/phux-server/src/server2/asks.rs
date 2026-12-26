@@ -377,6 +377,7 @@ impl Server {
         if let Some(one) = self.clients.get_mut(&client) {
             one.streams = stream.get();
         }
+        self.looks(&view, true);
         self.views.all.insert(id, view);
         if let Some(size) = size {
             self.sized(key, id, size);

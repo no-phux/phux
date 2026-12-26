@@ -667,6 +667,7 @@ export class Lines {
 | `block_stop` | `block_ended`, once it has. It may come again after `run_answered` |
 | `block_closed` | One of [these](#someone-closes-it-in-phux) |
 | `block_resize`, `credit` | |
+| `block_watched` | Nothing. [Draw only what is watched](#rules) |
 | `refused` | Nothing. Log it: it says which of your messages was wrong, and why |
 
 By yourself you may also send `block_output`, `block_status`, `block_event`,
@@ -681,6 +682,10 @@ The exact JSON of each is in the
 - **A message you don't know:** answer `unsupported` with its type in `what`,
   and its `request` if it has one. Go on.
 - **A field you don't know:** ignore it.
+- **Nobody watches an output:** draw nothing for it, and go on with everything
+  else: a page loads, a job runs. Once `block_watched` says `true`, send what is
+  true then. A method that reads (`block_read`) is answered from what is true
+  then too, watched or not: a script needs no view.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
 - **One end per run**, and nothing about the run after it.

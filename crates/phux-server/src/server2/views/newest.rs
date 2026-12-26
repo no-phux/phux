@@ -1,12 +1,13 @@
 //! Views of an output that shows only its newest, and how a picture is sent.
 
 use bytes::Bytes;
+use phux_core::block::{BlockKey, RunId};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady};
-use phux_resource::creator::{Body, RunAt, Size, Tag};
+use phux_resource::creator::{Body, Delivery, RunAt, Size, Tag};
 
-use super::{Pace, State};
+use super::{Pace, State, View};
 use crate::server2::client::Client;
 use crate::server2::host::Server;
 use crate::server2::same;
@@ -66,6 +67,44 @@ impl Server {
         if let Some(pace) = pace.and_then(|view| view.pace.as_mut()) {
             pace.shown(cut);
             self.renew(id);
+        }
+    }
+
+    /// A view came or went. Its creator learns when that was the first or the
+    /// last look at the output. One of a run that is over looks at nothing
+    /// that is still drawn.
+    pub(in crate::server2) fn looks(&mut self, view: &View, came: bool) {
+        let block = self.views.of_block(view.block, Some(view.run));
+        let mut same = block.iter().filter_map(|id| self.views.all.get(id));
+        let others = same.any(|other| other.output == view.output);
+        if !others && view.ending.is_none() {
+            self.registry
+                .watched(view.block, view.run, &view.output, came);
+        }
+    }
+
+    /// A run was taken up, by a creator that may be another one.
+    pub(in crate::server2) fn tell_watched(&mut self, block: BlockKey, run: RunId) {
+        let Some(flavor) = self.registry.flavor_of(block) else {
+            return;
+        };
+        let drawn = flavor
+            .outputs
+            .iter()
+            .filter(|output| output.delivery != Delivery::Log);
+        let views = self.views.of_block(block, Some(run));
+        let views: Vec<_> = views
+            .iter()
+            .filter_map(|id| self.views.all.get(id))
+            .collect();
+        let watched: Vec<_> = drawn
+            .map(|output| {
+                let is_watched = views.iter().any(|view| view.output == output.name);
+                (output.name.clone(), is_watched)
+            })
+            .collect();
+        for (output, watched) in watched {
+            self.registry.watched(block, run, &output, watched);
         }
     }
 

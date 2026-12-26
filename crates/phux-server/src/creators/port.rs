@@ -24,8 +24,11 @@ use phux_resource::creator::{
 };
 use tokio::sync::oneshot;
 
+mod held;
+
 use super::said::{Queue, Said};
 use super::{NotReading, Peer};
+use held::Runs;
 
 /// The registry's end of a creator built into the server. It runs what the
 /// creator awaits on the current [`LocalSet`](tokio::task::LocalSet). Clones
@@ -38,20 +41,9 @@ struct Inner {
     creator: Arc<dyn Creator>,
     flavors: Arc<[Arc<Flavor>]>,
     core: Arc<Core>,
-    runs: RefCell<BTreeMap<(BlockKey, RunId), Held>>,
+    runs: Runs,
     /// What an earlier server process handed over.
     carried: RefCell<BTreeMap<(BlockKey, RunId), Resume>>,
-}
-
-/// One run the creator holds.
-#[derive(Debug)]
-struct Held {
-    /// The registration it was given to. What names another was overtaken on
-    /// its way.
-    generation: CreatorGeneration,
-    started: Started,
-    /// How it was started. Nothing it announced has that.
-    start: Option<Start>,
 }
 
 impl Linked {
@@ -79,7 +71,7 @@ impl Linked {
             creator,
             flavors: declaration.flavors.into_iter().map(Arc::new).collect(),
             core,
-            runs: RefCell::default(),
+            runs: Runs::default(),
             carried: RefCell::new(carried),
         };
         let inner = Rc::new(inner);
@@ -92,7 +84,7 @@ impl Linked {
     /// the next server process. What has nothing to carry is announced again,
     /// or it ends.
     pub async fn hand_over(&self) -> BTreeMap<(BlockKey, RunId), Resume> {
-        let runs = std::mem::take(&mut *self.0.runs.borrow_mut());
+        let runs = self.0.runs.take();
         let mut all = BTreeMap::new();
         for (key, held) in runs {
             let carried = held.started.io.carry().await;
@@ -111,7 +103,7 @@ impl Peer for Linked {
     }
 
     fn let_go(&self, block: BlockKey) {
-        self.0.runs.borrow_mut().retain(|(of, _), _| *of != block);
+        self.0.runs.let_go(block);
     }
 }
 
@@ -283,26 +275,6 @@ impl Inner {
         Some(BlockPort::new(at, flavor, self.core.clone()))
     }
 
-    fn io(&self, at: RunAt) -> Option<Arc<dyn BlockIo>> {
-        let runs = self.runs.borrow();
-        let held = runs.get(&(at.block, at.run));
-        let held = held.filter(|held| held.generation == at.generation);
-        held.map(|held| held.started.io.clone())
-    }
-
-    fn hold(&self, at: RunAt, started: Started, start: Option<Start>) {
-        let generation = at.generation;
-        let held = Held {
-            generation,
-            started,
-            start,
-        };
-        let mut runs = self.runs.borrow_mut();
-        // A block has a new run only once the one before is over.
-        runs.retain(|(block, run), _| *block != at.block || *run >= at.run);
-        runs.insert((at.block, at.run), held);
-    }
-
     /// Whom to ask for a new picture of a stream, and how.
     fn picture(&self, at: RunAt, output: &Tag) -> Option<(Arc<dyn BlockIo>, OpenView)> {
         let flavors = self.flavors.iter();
@@ -313,7 +285,7 @@ impl Inner {
             size: None,
             up: None,
         };
-        Some((self.io(at)?, view))
+        Some((self.runs.io(at)?, view))
     }
 
     /// Say something once `work` is done.
@@ -350,14 +322,19 @@ impl Inner {
             ToCreator::BlockInput { at, input } => self.input(at, input),
             ToCreator::BlockResize { at, size } => {
                 // Whoever set it sees in the picture what became of it.
-                drop(self.io(at).map(|io| io.resize(size)));
+                drop(self.runs.io(at).map(|io| io.resize(size)));
             }
+            ToCreator::BlockWatched {
+                at,
+                output,
+                watched,
+            } => self.runs.watched(at, output, watched),
             ToCreator::BlockRead(asked) | ToCreator::BlockCall(asked) => {
                 let request = asked.request;
                 let refused = || CallFailed::from(over());
                 let work = match asked.of {
                     None => self.creator.call(asked.call),
-                    Some(at) => match self.io(at) {
+                    Some(at) => match self.runs.io(at) {
                         Some(io) => io.call(asked.call),
                         None => ready(Err(refused())),
                     },
@@ -369,7 +346,7 @@ impl Inner {
             }
             ToCreator::BlockView { request, at, view } => {
                 let refused = || ViewFailed::Refused { why: over().why };
-                let io = self.io(at);
+                let io = self.runs.io(at);
                 let work = io.map_or_else(|| ready(Err(refused())), |io| io.view(view));
                 self.later(work, move |_, view| FromCreator::BlockCut {
                     request,
@@ -378,7 +355,7 @@ impl Inner {
             }
             ToCreator::BlockAnswer { at, answer } => {
                 let (ask, operation) = (answer.ask.clone(), answer.operation);
-                let io = self.io(at);
+                let io = self.runs.io(at);
                 let work =
                     io.map_or_else(|| ready(AnswerVerdict::TooLate), |io| io.answer(*answer));
                 self.later(work, move |_, verdict| FromCreator::AnswerTaken {
@@ -389,7 +366,7 @@ impl Inner {
                 });
             }
             ToCreator::BlockSave { request, at } => {
-                let io = self.io(at);
+                let io = self.runs.io(at);
                 let work = io.map_or_else(|| ready(Err(over())), |io| io.save());
                 self.later(work, move |_, saved| FromCreator::BlockSaved {
                     request,
@@ -397,7 +374,7 @@ impl Inner {
                 });
             }
             ToCreator::BlockStop { at, how } => {
-                if let Some(io) = self.io(at) {
+                if let Some(io) = self.runs.io(at) {
                     io.stop(how);
                 }
             }
@@ -453,7 +430,7 @@ impl Inner {
             return false;
         };
         let proc = started.proc;
-        self.hold(at, started, Some(start));
+        self.runs.hold(at, started, Some(start));
         if proc.is_some() {
             self.core.said(FromCreator::RunResumed { at, proc });
         }
@@ -468,7 +445,7 @@ impl Inner {
         if let Some(resume) = carried {
             self.resume(at, resume).await;
         }
-        let held = self.runs.borrow_mut().remove(&key);
+        let held = self.runs.remove(at.block, at.run);
         match held {
             Some(held) => held.started.io.closed(gone),
             None => self.core.report(at, Report::BlockLost),
@@ -493,7 +470,7 @@ impl Inner {
         self.later(work, move |this, result| match result {
             Ok(started) => {
                 let proc = started.proc;
-                this.hold(at, started, Some(start));
+                this.runs.hold(at, started, Some(start));
                 FromCreator::BlockStarted { at, proc }
             }
             Err(failed) => FromCreator::BlockFailed { at, failed },
@@ -516,7 +493,7 @@ impl Inner {
                 fast: None,
                 proc: None,
             };
-            self.hold(at, started, None);
+            self.runs.hold(at, started, None);
         }
         drop(waiting.answer.send(answer));
     }
@@ -524,6 +501,7 @@ impl Inner {
     fn input(&self, at: RunAt, input: Input) {
         let operation = input.operation;
         let verdict = self
+            .runs
             .io(at)
             .map_or(Some(InputVerdict::NotTaken), |io| io.input(input));
         // Without a verdict it says so itself, later.

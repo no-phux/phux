@@ -3924,6 +3924,49 @@
       "type_byte": "0xc8"
     },
     {
+      "doc": "Whether anyone looks at an output.",
+      "fields": [
+        {
+          "doc": "The creator's generation.",
+          "id": 4,
+          "name": "generation",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "The block.",
+          "id": 5,
+          "name": "block",
+          "required": true,
+          "type": "key"
+        },
+        {
+          "doc": "Its run.",
+          "id": 6,
+          "name": "run",
+          "required": true,
+          "type": "u64"
+        },
+        {
+          "doc": "The output's declared name.",
+          "id": 7,
+          "name": "output",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "doc": "Whether.",
+          "id": 8,
+          "name": "watched",
+          "required": true,
+          "type": "flag"
+        }
+      ],
+      "from": "server, to a creator",
+      "name": "BLOCK_WATCHED",
+      "type_byte": "0xc9"
+    },
+    {
       "doc": "It was done, and there is nothing else to say.",
       "fields": [
         {
