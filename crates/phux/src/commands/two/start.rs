@@ -1,0 +1,120 @@
+//! The server of this computer, for a verb that starts one when there is none.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use phux_client::blocks::{Link, LinkError};
+use phux_config::socket::{SocketState, probe_settled};
+use tokio::runtime::Runtime;
+use tokio::time::error::Elapsed;
+
+use super::{WELCOME, greeted, judged};
+use crate::commands::json_err::{Refusal, codes};
+use crate::commands::server::{EnsureDisposition, ensure_server_unseeded};
+use crate::exit_codes::EXIT_FAILURE;
+
+/// How long a server that is dying may hang up on whoever wants the next one.
+const DIES_WITHIN: Duration = Duration::from_secs(2);
+const LOOK_AGAIN: Duration = Duration::from_millis(20);
+
+type Met<T> = Result<Result<T, LinkError>, Elapsed>;
+
+pub(super) fn started(runtime: &Runtime, socket: &Path, json: bool) -> Result<Link, Refusal> {
+    let ensure = || {
+        ensure_server_unseeded(socket, json).map_err(|why| {
+            let message = format!("the server at {} did not start: {why}", socket.display());
+            Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE)
+        })
+    };
+    let greet = || runtime.block_on(async { tokio::time::timeout(WELCOME, greeted(socket)).await });
+    let is_there = || probe_settled(socket) == SocketState::Live;
+    judged(socket, outlive(ensure, greet, is_there)?)
+}
+
+/// Greet the server that `ensure` made sure of. One that is dying may still
+/// accept, so it looks alive and then hangs up: wait until it is gone, and make
+/// sure of the next. A refusal is an answer, and a server that was started just
+/// now and falls is not started again.
+fn outlive<T>(
+    mut ensure: impl FnMut() -> Result<EnsureDisposition, Refusal>,
+    mut greet: impl FnMut() -> Met<T>,
+    mut is_there: impl FnMut() -> bool,
+) -> Result<Met<T>, Refusal> {
+    let begun = Instant::now();
+    let mut how = ensure()?;
+    loop {
+        let met = greet();
+        let is_lost = matches!(&met, Ok(Err(why)) if why.is_lost());
+        let was_there = matches!(how, EnsureDisposition::Reused | EnsureDisposition::Joined);
+        if !is_lost || !was_there || begun.elapsed() >= DIES_WITHIN {
+            return Ok(met);
+        }
+        std::thread::sleep(LOOK_AGAIN);
+        if !is_there() {
+            how = ensure()?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    /// How often a server was made sure of and greeted, when the first is found
+    /// as `how` and answers as `why` says, and each later one is started.
+    fn rounds(how: EnsureDisposition, why: fn() -> LinkError) -> (u32, u32, bool) {
+        let (ensured, greeted) = (Cell::new(0), Cell::new(0));
+        let ensure = || {
+            ensured.set(ensured.get() + 1);
+            let is_first = ensured.get() == 1;
+            Ok(if is_first {
+                how
+            } else {
+                EnsureDisposition::DaemonStarted
+            })
+        };
+        let greet = || {
+            greeted.set(greeted.get() + 1);
+            Ok(if ensured.get() == 1 {
+                Err(why())
+            } else {
+                Ok(())
+            })
+        };
+        // It is there for one more look.
+        let is_there = || greeted.get() < 2;
+        let met = outlive(ensure, greet, is_there);
+        let is_met = matches!(met, Ok(Ok(Ok(()))));
+        (ensured.get(), greeted.get(), is_met)
+    }
+
+    fn hangs_up() -> LinkError {
+        LinkError::Io(std::io::ErrorKind::ConnectionReset.into())
+    }
+
+    #[test]
+    fn one_that_was_there_and_hangs_up_is_outlived() {
+        for how in [EnsureDisposition::Reused, EnsureDisposition::Joined] {
+            assert_eq!(rounds(how, hangs_up), (2, 3, true), "{how:?}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_is_not_asked_again() {
+        let refuses = || LinkError::Nonsense("no".to_owned());
+        assert_eq!(rounds(EnsureDisposition::Reused, refuses), (1, 1, false));
+    }
+
+    #[test]
+    fn one_that_was_just_started_and_falls_is_not_started_again() {
+        let new = [
+            EnsureDisposition::DaemonStarted,
+            EnsureDisposition::SupervisedStarted,
+        ];
+        for how in new {
+            assert_eq!(rounds(how, hangs_up), (1, 1, false), "{how:?}");
+        }
+    }
+}
