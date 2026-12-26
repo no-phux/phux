@@ -49,6 +49,7 @@ mod person;
 mod pictures;
 mod place;
 mod read;
+mod rec;
 mod resource;
 mod retry;
 mod run;

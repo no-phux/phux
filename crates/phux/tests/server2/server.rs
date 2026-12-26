@@ -147,11 +147,7 @@ impl Server {
     }
 
     fn send(&self, signal: i32) {
-        let pid = i32::try_from(self.child.id()).unwrap();
-        // SAFETY: a child of this process that nobody has waited for.
-        #[allow(unsafe_code, reason = "kill(2) on our own child")]
-        let sent = unsafe { libc::kill(pid, signal) };
-        assert_eq!(sent, 0);
+        tell(&self.child, signal);
     }
 
     fn signal(&mut self, signal: i32) -> ExitStatus {
@@ -228,4 +224,13 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
     };
     let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
     served.unwrap();
+}
+
+/// Send a signal to a program that a test started and has not waited for.
+pub fn tell(child: &Child, signal: i32) {
+    let pid = i32::try_from(child.id()).unwrap();
+    // SAFETY: a child of this process that nobody has waited for.
+    #[allow(unsafe_code, reason = "kill(2) on our own child")]
+    let sent = unsafe { libc::kill(pid, signal) };
+    assert_eq!(sent, 0);
 }

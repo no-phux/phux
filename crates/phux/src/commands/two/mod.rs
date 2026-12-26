@@ -26,6 +26,7 @@ mod old;
 mod open;
 mod paste;
 mod place;
+mod rec;
 mod resource;
 mod search;
 mod send_keys;
@@ -75,6 +76,7 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         || verb_remote(&command).is_some()
         || stays(&command)
         || is_far(&command, socket)
+        || recorded_already(&command)
     {
         return Err(Box::new(command));
     }
@@ -126,6 +128,15 @@ fn done<F: Future<Output = Done>>(
     // A read of the terminal may still wait for a key.
     runtime.shutdown_background();
     done.unwrap_or_else(|refusal| refusal.emit(crate::json_output_requested()))
+}
+
+/// A `phux rec` that asks no server: a mark, a cast to render again, or one that
+/// says no file.
+const fn recorded_already(command: &Command) -> bool {
+    let Command::Rec(args) = command else {
+        return false;
+    };
+    args.action.is_some() || args.from.is_some() || args.out.is_none()
 }
 
 /// An attach that names its server by more than the socket.
@@ -236,6 +247,7 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::Ls(args) => ls::run(two, args).await,
         Command::Mv(args) => place::mv(two, args).await,
         Command::New(args) => open::new(two, args).await,
+        Command::Rec(args) => rec::run(two, args).await,
         Command::Rename(args) => change::rename(two, args).await,
         Command::Rm(args) => change::rm(two, args).await,
         Command::Slot(args) => place::slot(two, args).await,

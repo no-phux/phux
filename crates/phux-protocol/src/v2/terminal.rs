@@ -307,6 +307,19 @@ pub fn read_older(bytes: &[u8]) -> Option<u32> {
     Some(u32::from_be_bytes(lines.try_into().ok()?))
 }
 
+/// What the screen starts with in a picture in [`VT`], after the lines above it:
+/// a reset, an empty screen, and the cursor at its first cell.
+const SCREEN_STARTS: &[u8] = b"\x1b[!p\x1b[2J\x1b[H";
+
+/// The part of a picture in [`VT`] that draws the screen, without the lines
+/// above it. All of it when it can't be told.
+#[must_use]
+pub fn screen_of(picture: &[u8]) -> &[u8] {
+    let mut places = picture.windows(SCREEN_STARTS.len());
+    let at = places.rposition(|place| place == SCREEN_STARTS);
+    &picture[at.unwrap_or(0)..]
+}
+
 /// What kind of input an event is to the server, which never reads it.
 #[must_use]
 pub const fn act_of(event: &InputEvent) -> Act {
