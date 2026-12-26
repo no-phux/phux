@@ -53,13 +53,16 @@ fn one_that_left_its_block_is_not_taken_for_it() -> Tested {
 fn an_agent_can_be_read_from_where_it_began() {
     let server = Server::new();
     let claude = claude(&server);
-    let line = format!("echo before; {claude} -c 'read go; echo later; read end'");
-    let at = with(&server, "work", &["sh", "-c", &line]);
+    let at = with(&server, "work", &["sh"]);
+    let typed = |line: &str| phux(&server, &["send-keys", &at, line, "Enter"]).ok();
+    typed("echo be''fore");
+    shows(&server, &at, "before");
+    typed(&claude);
     let since = || phux(&server, &["snapshot", "--since-agent", &at]);
     until("the agent is seen", || {
         (since().code == Some(0)).then_some(())
     });
-    phux(&server, &["send-keys", &at, "go", "Enter"]).ok();
+    typed("echo la''ter");
     shows(&server, &at, "later");
     let read = since();
     let is_its_own = read.out.contains("later") && !read.out.contains("before");
