@@ -44,6 +44,7 @@ fn note(title: &str, body: Option<&str>) -> Notify {
     Notify {
         title: title.to_owned(),
         body: body.map(str::to_owned),
+        level: None,
     }
 }
 

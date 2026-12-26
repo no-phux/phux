@@ -156,23 +156,19 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     let at = with(&server, "work", &["cat"]);
     let empty = phux(&server, &["notify", "--json", "--pane", &at, ""]).refusal();
     assert_eq!(empty.0, "cli_error");
-    let level = refusal(
-        &server,
-        &[
-            "notify", "--json", "--level", "error", "--pane", &at, "built",
-        ],
-    );
-    assert_eq!(level, "unsupported_server");
     let shared = refusal(&server, &["share", "--json", "ls", "notes"]);
     assert_eq!(shared, "unsupported_server");
     let noted = phux(
         &server,
-        &["notify", "--json", "--pane", &at, "built", "done"],
+        &[
+            "notify", "--json", "--level", "error", "--pane", &at, "built", "done",
+        ],
     );
     let noted = noted.json();
     assert_eq!(noted["terminal"], at);
     assert_eq!(noted["note"]["title"], "built");
     assert_eq!(noted["note"]["body"], "done");
+    assert_eq!(noted["note"]["level"], "error");
 }
 
 #[test]

@@ -4,6 +4,10 @@
 //! bytes, like any other's: they go in [`Opaque`](super::Opaque),
 //! [`ViewOpen`](super::client::ViewOpen) and [`Input`](super::client::Input).
 
+mod told;
+
+pub use told::{Asked, Ended, NoteLevel, Notify};
+
 use bytes::{BufMut as _, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
@@ -203,37 +207,6 @@ pub enum Signal {
     Terminate,
     /// End it, for [`END`].
     Kill,
-}
-
-/// How a command of a shell ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Ended {
-    /// What it returned, if the shell says that.
-    pub exit_code: Option<i32>,
-}
-
-/// What a program wants a person to be told: plain text, one line each.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Notify {
-    /// At most 120 characters, and never none.
-    pub title: String,
-    /// At most 480 characters.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
-}
-
-/// What [`ASK`] is asked. The text is cleaned as a title question is: one
-/// plain line, and at most 16 suggestions that can be typed as one line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Asked {
-    /// Names it within the run. 1 to 128 bytes, and no control character.
-    /// Asking again under this id while it is open replaces that question.
-    pub id: String,
-    /// The question.
-    pub question: String,
-    /// Suggested answers, in the order they are offered.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub suggestions: Vec<String>,
 }
 
 /// An event as [`EVENT`] has it. The body is the 1.x input event, with no
@@ -500,6 +473,7 @@ mod tests {
         let note = super::Notify {
             title: "built".to_owned(),
             body: Some("all of it".to_owned()),
+            level: None,
         };
         let text = serde_json::to_string(&note)?;
         assert_eq!(serde_json::from_str::<super::Notify>(&text)?, note);

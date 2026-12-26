@@ -51,7 +51,8 @@ test "a program's note goes to the person as plain text" {
     let event = "{\"change\":{\"custom\":{\"block\":\"${B.text()}\",\"name\":\"notify\"}}}"
     c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, S.bytes().view_of().to_vec()), (7, num(1, 8)), (8, std.bytes.of_str(event)), (9, body.view_of().to_vec())]))?
     assert c.notes.len() == 1 && c.notes[0].pane == PaneId.local(2)
-    assert c.notes[0].title == "done [2J" && c.notes[0].body == "work"
+    assert c.notes[0].title == "done [2J" && c.notes[0].body == "work" && c.notes[0].loud
+    assert c.client.overlay is .Some(.Toast { lines, .. }) && lines == ["work", "from @2"]
 }
 
 test "a popup runs a command in a box of this client's" {

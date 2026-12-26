@@ -11,7 +11,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::{
-    ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, Notify, REPORT, REPORT_ARGS, Report,
+    ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, NoteLevel, Notify, REPORT, REPORT_ARGS, Report,
 };
 use phux_protocol::v2::{Activity, AskForm, Open, Private, Reply, Verdict};
 use serde_json::{Value, json};
@@ -54,17 +54,15 @@ pub(super) async fn ask(mut two: Two, args: AskArgs) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `phux notify`. A level other than info, and an id, are not a [`Notify`].
+/// `phux notify`. An id is not on this server.
 pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
-    without(&[
-        ("--level", args.level != NoteLevelArg::Info),
-        ("--id", args.id.is_some()),
-    ])?;
+    without(&[("--id", args.id.is_some())])?;
     let target = args.pane.unwrap_or_else(|| ".".to_owned());
     let found = two.block(&target).await?;
     let note = Notify {
         title: args.title.clone(),
         body: args.body.clone(),
+        level: Some(level_of(args.level).into()),
     };
     call(&mut two, &found, NOTIFY, NOTIFY_BODY, &note).await?;
     if !two.json {
@@ -73,8 +71,16 @@ pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
     Ok(crate::output::json(&json!({
         "schema_version": 1,
         "terminal": at_of(found.alias.0),
-        "note": { "title": args.title, "body": args.body },
+        "note": note,
     })))
+}
+
+const fn level_of(level: NoteLevelArg) -> NoteLevel {
+    match level {
+        NoteLevelArg::Info => NoteLevel::Info,
+        NoteLevelArg::Warn => NoteLevel::Warn,
+        NoteLevelArg::Error => NoteLevel::Error,
+    }
 }
 
 /// `phux agent report-state`, which hooks run.

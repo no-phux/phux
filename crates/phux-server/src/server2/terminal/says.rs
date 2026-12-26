@@ -160,7 +160,12 @@ impl Says {
     fn note(&mut self) -> Option<Vec<u8>> {
         let note = self.notes.as_mut()?.borrow_and_update().clone()?;
         let (title, body) = note.plain()?;
-        serde_json::to_vec(&Notify { title, body }).ok()
+        serde_json::to_vec(&Notify {
+            title,
+            body,
+            level: None,
+        })
+        .ok()
     }
 }
 
