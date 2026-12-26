@@ -65,9 +65,10 @@ hook_reason=-
 hook_source=-
 payload=
 entry=
-# The payload copy and a transcript entry are removed however the hook
-# leaves, including Grok killing it at its timeout.
-trap 'rm -f ${payload:+"$payload"} ${entry:+"$entry"}' EXIT
+turn=
+# The payload copy, a transcript entry and its turn are given up however the
+# hook leaves, including Grok killing it at its timeout.
+trap 'rm -f ${payload:+"$payload"} ${entry:+"$entry"}; [ -z "$turn" ] || rmdir "$turn" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -89,6 +90,50 @@ if [ ! -t 0 ] && payload=$(mktemp 2>/dev/null); then
   set -- "$1"
 fi
 
+# Which conversation this Grok has on the screen, and the session in the pane
+# that is for it. Grok does not say when it leaves one for another, and another
+# agent can have a session in the pane too, as a `grok -p` that this one runs
+# does. So it is kept for each running Grok, which is what started this hook.
+kept=
+[ -z "${GROK_PLUGIN_DATA:-}" ] || kept="$GROK_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-$PPID"
+# Grok runs the hooks for a new conversation and for its first prompt at once:
+# they take turns, and the first opens the session. A turn that a killed hook
+# left is not waited for longer than 2 s.
+case $1:$kept in
+  start:?* | working:?*)
+    mkdir -p "$GROK_PLUGIN_DATA" 2>/dev/null
+    turn=$kept.turn
+    tries=0
+    until mkdir "$turn" 2>/dev/null || [ "$tries" -ge 20 ]; do
+      tries=$((tries + 1))
+      sleep 0.1 2>/dev/null || break
+    done
+    ;;
+esac
+on=
+stream=
+[ -z "$kept" ] || [ ! -s "$kept" ] || read -r on stream < "$kept"
+case $1:$on in
+  start:* | *:"$hook_session") ;;
+  # It went back to one that it had before, or this hook came first.
+  working:*) [ -z "$kept" ] || [ "$hook_session" = - ] || set -- back ;;
+  # Word of one that it left. A question there waits for the person all the same.
+  *:?*)
+    [ "$1" != blocked ] || run_phux ask "$target" "Grok needs attention"
+    exit 0
+    ;;
+esac
+stream=${stream:-$target}
+
+# Say which conversation it has now.
+begin() {
+  [ -z "$on" ] || run_phux agent session close "$stream"
+  stream=$("$phux" agent session open "$target" --provider grok --native-id="$hook_session" 2>/dev/null) || stream=
+  stream=${stream:-$target}
+  [ -z "$kept" ] || printf '%s %s\n' "$hook_session" "$stream" 2>/dev/null > "$kept"
+  emit session_start
+}
+
 # One `agent emit`, its stdin from file $1 (empty: none). A graceful upgrade
 # refuses appends from its cut of the stream until the re-exec ("the server
 # is upgrading"), with nothing appended, so that refusal alone is resent for
@@ -98,7 +143,7 @@ emit_once() {
   shift
   tries=0
   while :; do
-    err=$("$phux" agent emit "$target" "$@" < "$input" 2>&1 >/dev/null) && return 0
+    err=$("$phux" agent emit "$stream" "$@" < "$input" 2>&1 >/dev/null) && return 0
     case $err in *'server is upgrading'*) ;; *) return 0 ;; esac
     tries=$((tries + 1))
     [ "$tries" -lt 10 ] || return 0
@@ -152,13 +197,13 @@ emit_transcript() {
 case "$1" in
   start)
     run_phux agent set "$target" --name grok --kind grok
-    if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_source" != compact ]; then
-      run_phux agent session open "$target" --provider grok --native-id="$hook_session"
-      emit session_start
+    if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_session" != "$on" ] && [ "$hook_source" != compact ]; then
+      begin
     fi
     emit_raw
     ;;
-  working)
+  working | back)
+    [ "$1" = working ] || [ "$streams" = no ] || begin
     emit prompt "{\"chars\":$hook_chars}"
     emit_transcript
     emit_raw
@@ -192,6 +237,8 @@ case "$1" in
     run_phux ask "$target" "Grok needs attention"
     ;;
   done)
+    # Another agent that was here for a while took the pane's name with it.
+    run_phux agent set "$target" --name grok --kind grok
     emit_transcript
     emit stop
     emit_raw
@@ -203,7 +250,8 @@ case "$1" in
     else
       emit session_end
     fi
-    [ "$streams" = yes ] && run_phux agent session close "$target"
+    [ "$streams" = yes ] && run_phux agent session close "$stream"
+    [ -z "$kept" ] || rm -f "$kept"
     run_phux agent clear "$target"
     ;;
   *)

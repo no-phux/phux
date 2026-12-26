@@ -26,6 +26,9 @@ Go to a project and start Codex in a phux session:
 phux new api -- codex
 ```
 
+The first time, Codex says **Hooks need review**. They tell phux what Codex does.
+Choose **Trust all and continue**.
+
 If a Codex was already open, start a new one; plugins load when Codex starts.
 
 ## See that it worked
@@ -46,6 +49,9 @@ api      needs you (1 agent waiting)
 
 `phux attach api` takes you to the question.
 
+**Still says `1 running` while Codex is asking?** Type `/hooks` in Codex and
+press <kbd>t</kbd> to trust the ones from phux.
+
 **Codex doesn't know about phux?** Run `codex plugin list`. It should show
 `phux@phux` as installed and enabled. Then quit Codex and start it again.
 
@@ -60,8 +66,21 @@ api      needs you (1 agent waiting)
 
 ## Good to know
 
-- phux knows what Codex is doing by reading its screen, so it can miss a
-  question that looks unusual.
+- Without the hooks, phux reads Codex's screen. It can then miss a question that
+  looks unusual, and it can't bring your conversation back after a restart.
+- By default every Codex you open shares one background server, and its hooks
+  can't tell one Codex from another. phux then still shows what each one does,
+  but not which conversation it has. To give each Codex its own server, add this
+  to `~/.codex/config.toml` and start Codex anew:
+
+  ```toml
+  [features]
+  daemon_auto_start = false
+  ```
+
+  With the shared one, the phux tools of every Codex also speak for the pane of
+  the first, so do this if you run more than one.
+- After `/new`, phux learns of the new conversation at your first message in it.
 - To remove it: `codex plugin remove phux@phux`.
 
 ## Next

@@ -22,12 +22,12 @@ mode = "native-or-phux"
 native_env = "PHUX_CODEX_SESSION_ID"
 restore = "external-cli"
 # Codex has no documented caller-supplied fresh interactive thread id. Setting
-# PHUX_CODEX_SESSION_ID explicitly resumes and persists an existing UUID/name;
-# a plain fresh Codex launch therefore remains non-restorable.
+# PHUX_CODEX_SESSION_ID explicitly resumes and persists an existing UUID/name.
+# Of a fresh launch the plugin's hooks tell the id, once it has a first prompt,
+# unless it shares its background server with other windows (docs/codex.md).
 resume_args = ["resume", "${PHUX_AGENT_SESSION_ID}"]
 # `codex fork SESSION_ID` starts a new thread from a copy of that one. Codex
-# picks the new thread's id and nothing reports it, so a fork, like a fresh
-# launch, does not resume after a server restart.
+# picks the new thread's id, which the hooks tell too.
 fork_args = ["fork", "${PHUX_AGENT_SESSION_ID}"]
 
 # phux-r82.11: launch through the agent wrapper so the pane self-declares

@@ -27,6 +27,8 @@ const ARMS = {
 // permission and elicitation notifications stay attention asks.
 const NOTIFICATION_ARMS = { "permission_prompt|elicitation_dialog": "blocked", idle_prompt: "done" };
 const armFor = (event, group) => (event === "Notification" ? NOTIFICATION_ARMS[group.matcher] : ARMS[event]);
+// A turn ends with the name, which another agent in the pane may have taken along.
+const NAMED = "agent set @42 --name claude --kind claude";
 
 test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle hooks", async () => {
   const manifest = JSON.parse(await readFile(new URL("../.claude-plugin/plugin.json", import.meta.url)));
@@ -56,8 +58,8 @@ test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle 
   assert.deepEqual(hooks.hooks.Notification.map(group => group.matcher), Object.keys(NOTIFICATION_ARMS));
 });
 
-test("SDK-owned Claude and Grok workers never publish through legacy hooks", async () => {
-  for (const provider of ["claude", "grok"]) {
+test("SDK-owned Claude, Grok and Codex workers never publish through legacy hooks", async () => {
+  for (const provider of ["claude", "grok", "codex"]) {
     const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
     const env = {
       PHUX_AGENT_REPORTING: "0",
@@ -111,7 +113,7 @@ test("against a server without resource kinds the arms keep the identity, ask, r
   assert.deepEqual(toolEnd, ["status --json", "agent hook-payload"]);
   assert.deepEqual(blocked, ["status --json", "agent hook-payload", "ask @42 Claude needs attention"]);
   // A recap is plain pane metadata: it needs no session stream.
-  assert.deepEqual(done, ["status --json", "agent hook-payload", "agent hook-recap @42"]);
+  assert.deepEqual(done, ["status --json", "agent hook-payload", NAMED, "agent hook-recap @42"]);
   assert.deepEqual(clear, ["status --json", "agent hook-payload", "agent clear @42"]);
   assert.deepEqual(silent, [""], "no pane, no calls");
 });
@@ -121,7 +123,7 @@ test("a hook detached from its pane reports nothing about it", async () => {
     FAKE_FEATURES: '["resource_kinds"]', FAKE_FIELDS: "sess-1 Stop - - 0 - -",
     FAKE_STATUS: ', "pane_problem": "PHUX_TERMINAL_ID names pane @42, but it left"',
   };
-  for (const provider of ["claude", "grok"]) {
+  for (const provider of ["claude", "grok", "codex"]) {
     const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
     const runs = await driven(detached, ["start", "blocked", "clear"].map((arm) => [arm, "{}"]), hookScript);
     assert.deepEqual(runs, [["status --json"], ["status --json"], ["status --json"]]);
@@ -158,7 +160,7 @@ test("against a server with resource kinds the arms open, feed, and close the se
     [...probe, 'agent emit @42 --type notification --data {"kind":"permission"}', "ask @42 Claude needs attention"],
     [...probe, 'agent emit @42 --type notification --data {"kind":"elicitation"}', "ask @42 Claude needs attention"],
     [...probe, 'agent emit @42 --type notification --data {"kind":"idle"}', "ask @42 Claude needs attention"],
-    [...probe, "agent hook-recap @42", "agent hook-transcript", "agent emit @42 --type stop"],
+    [...probe, NAMED, "agent hook-recap @42", "agent hook-transcript", "agent emit @42 --type stop"],
     [...probe, 'agent emit @42 --type session_end --data {"reason":"prompt_input_exit"}',
       "agent session close @42", "agent clear @42"],
   ]);
@@ -272,7 +274,7 @@ test("transcript entries ride provider_raw on stdin by default and PHUX_AGENT_TR
   const transcript = ["agent hook-transcript", "agent emit @42 --type provider_raw --data -", `stdin:${entry}`];
   assert.deepEqual(working, ["status --json", "agent hook-payload", 'agent emit @42 --type prompt --data {"chars":13}', ...transcript]);
   assert.deepEqual(toolEnd, ["status --json", "agent hook-payload", "agent emit @42 --type tool_end", ...transcript]);
-  assert.deepEqual(done, ["status --json", "agent hook-payload", "agent hook-recap @42", ...transcript, "agent emit @42 --type stop"],
+  assert.deepEqual(done, ["status --json", "agent hook-payload", NAMED, "agent hook-recap @42", ...transcript, "agent emit @42 --type stop"],
     "the recap and the reply land before the turn's stop");
   assert.ok(toolStart.every((line) => !line.includes("transcript")), "PreToolUse carries no entry");
   for (const run of [working, toolEnd, done]) {
@@ -326,7 +328,8 @@ test("each pane's mail hook prints the one reply and nothing else; disabled or p
       [fileURLToPath(new URL(`../../${provider}/scripts/phux-mail.sh`, import.meta.url)), event],
       {
         env: { ...process.env, PHUX_AGENT_PHUX_BIN: fake, PHUX_TERMINAL_ID: "42", PHUX_TEST_LOG: log, FAKE_MAIL: reply, ...extra },
-        input: "{}",
+        // Those that stay silent do not read it, and writing to them would fail.
+        stdio: ["ignore", "pipe", "inherit"],
         encoding: "utf8",
       },
     );

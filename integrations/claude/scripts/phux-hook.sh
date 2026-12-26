@@ -104,6 +104,16 @@ if [ ! -t 0 ] && payload=$(mktemp 2>/dev/null); then
   set -- "$1"
 fi
 
+# The session that this Claude opened in the pane. Another agent can have one there
+# too, as a `claude -p` that this one runs does: `$target` would not say which.
+own=
+case $hook_session in
+  - | */*) ;;
+  *) [ -z "${CLAUDE_PLUGIN_DATA:-}" ] || own="$CLAUDE_PLUGIN_DATA/session-$PHUX_TERMINAL_ID-$hook_session" ;;
+esac
+stream=$target
+[ -z "$own" ] || [ ! -s "$own" ] || stream=$(cat "$own")
+
 # One `agent emit`, its stdin from file $1 (empty: none). A graceful upgrade
 # refuses appends from its cut of the stream until the re-exec ("the server
 # is upgrading"), with nothing appended, so that refusal alone is resent for
@@ -113,7 +123,7 @@ emit_once() {
   shift
   tries=0
   while :; do
-    err=$("$phux" agent emit "$target" "$@" < "$input" 2>&1 >/dev/null) && return 0
+    err=$("$phux" agent emit "$stream" "$@" < "$input" 2>&1 >/dev/null) && return 0
     case $err in *'server is upgrading'*) ;; *) return 0 ;; esac
     tries=$((tries + 1))
     [ "$tries" -lt 10 ] || return 0
@@ -177,7 +187,9 @@ case "$1" in
   start)
     run_phux agent set "$target" --name claude --kind claude
     if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_source" != compact ]; then
-      run_phux agent session open "$target" --provider claude --native-id="$hook_session"
+      stream=$("$phux" agent session open "$target" --provider claude --native-id="$hook_session" 2>/dev/null) || stream=
+      [ -z "$own" ] || { mkdir -p "${own%/*}" && printf %s "$stream" > "$own"; } 2>/dev/null
+      stream=${stream:-$target}
       emit session_start
     fi
     emit_raw
@@ -216,6 +228,8 @@ case "$1" in
     run_phux ask "$target" "Claude needs attention"
     ;;
   done)
+    # Another agent that was here for a while took the pane's name with it.
+    run_phux agent set "$target" --name claude --kind claude
     write_recap
     emit_transcript
     emit stop
@@ -228,7 +242,8 @@ case "$1" in
     else
       emit session_end
     fi
-    [ "$streams" = yes ] && run_phux agent session close "$target"
+    [ "$streams" = yes ] && run_phux agent session close "$stream"
+    [ -z "$own" ] || rm -f "$own"
     run_phux agent clear "$target"
     ;;
   *)

@@ -1,0 +1,92 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${PLUGIN_ROOT}/scripts/phux-hook.sh\" start",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${PLUGIN_ROOT}/scripts/phux-hook.sh\" working",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${PLUGIN_ROOT}/scripts/phux-hook.sh\" tool-start",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${PLUGIN_ROOT}/scripts/phux-hook.sh\" tool-end",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${PLUGIN_ROOT}/scripts/phux-hook.sh\" blocked",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${PLUGIN_ROOT}/scripts/phux-hook.sh\" done",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${PLUGIN_ROOT}/scripts/phux-hook.sh\" done",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${PLUGIN_ROOT}/scripts/phux-hook.sh\" clear",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}
