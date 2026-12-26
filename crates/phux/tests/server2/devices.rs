@@ -1,9 +1,10 @@
 //! Devices that are paired with a 2.0 server, over the network.
 
 use std::error::Error;
-use std::net::{TcpListener, UdpSocket};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::process::Child;
+use std::process::{Child, Stdio};
 
 use phux_protocol::v2::client::Hello;
 use phux_protocol::wire::frame::DetachReason;
@@ -11,6 +12,7 @@ use phux_protocol::wire::frame::DetachReason;
 use crate::client::Client;
 use crate::line::{Computer, named};
 use crate::paired;
+use crate::person::configure;
 use crate::server::until;
 
 /// Add to the config: how a paired device dials this very server.
@@ -109,6 +111,79 @@ fn serves(here: &Computer, args: &[&str]) -> std::io::Result<Child> {
         (said.code == Some(0)).then_some(())
     });
     Ok(child)
+}
+
+/// Paired devices that speak 1.x would reach the wrong server.
+#[test]
+fn a_1x_server_keeps_its_port_when_it_is_restarted() -> Result<(), Box<dyn Error>> {
+    let here = Computer::new()?;
+    configure(here.home.path(), "[policy]\nmode = \"paired\"\n")?;
+    let at = format!(
+        "127.0.0.1:{}",
+        TcpListener::bind("127.0.0.1:0")?.local_addr()?.port()
+    );
+    let old = |args: &[&str]| {
+        let mut command = here.command(args);
+        command.env("PHUX_SOCKET", here.old());
+        command
+    };
+    let starts = || -> std::io::Result<Child> {
+        let mut server = old(&["server", "--no-seed", "--listen", &at]);
+        let child = server.stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        until("a 1.x server", || UnixStream::connect(here.old()).ok());
+        child
+    };
+    let has_port = || {
+        let said = old(&["status", "--json"]).output().ok()?;
+        let said: serde_json::Value = serde_json::from_slice(&said.stdout).ok()?;
+        said["remote_listeners"][0]["bound"].as_bool()
+    };
+    std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
+    let mut first = starts()?;
+    until("its port", || has_port()?.then_some(()));
+    let mut new = here.starts(&["--no-seed", "--listen", &at])?;
+    for round in 0..10 {
+        if round % 2 == 0 {
+            assert!(old(&["upgrade"]).output()?.status.success());
+        } else {
+            assert!(old(&["server", "stop", "--yes"]).output()?.status.success());
+            first.wait()?;
+            first = starts()?;
+        }
+        until("its port again", || has_port()?.then_some(()));
+    }
+    assert!(old(&["server", "stop", "--yes"]).output()?.status.success());
+    first.wait()?;
+    here.stops()?;
+    new.wait()?;
+    Ok(())
+}
+
+/// The one of 1.x may stay for days, and began before any device was paired.
+#[test]
+fn a_port_that_the_1x_server_does_not_have_is_taken_at_once() -> Result<(), Box<dyn Error>> {
+    let here = Computer::new()?;
+    configure(here.home.path(), "[policy]\nmode = \"paired\"\n")?;
+    std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
+    let mut old = here.command(&["server", "--no-seed"]);
+    let mut old = old.env("PHUX_SOCKET", here.old()).spawn()?;
+    until("a 1.x server", || UnixStream::connect(here.old()).ok());
+    let at = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    let mut server = here.starts(&["--no-seed", "--listen", &at.to_string()])?;
+    until("its port", || TcpStream::connect(at).ok());
+    here.does(&["upgrade", "--json"])?;
+    until("its port again", || TcpStream::connect(at).ok());
+    here.stops()?;
+    server.wait()?;
+    let mut stop = here.command(&["server", "stop", "--yes"]);
+    assert!(
+        stop.env("PHUX_SOCKET", here.old())
+            .output()?
+            .status
+            .success()
+    );
+    old.wait()?;
+    Ok(())
 }
 
 /// Nobody can dial it, so it opens the link and keeps it open.

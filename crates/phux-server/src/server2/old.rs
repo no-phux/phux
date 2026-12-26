@@ -19,11 +19,16 @@ pub struct Old {
 }
 
 impl Old {
+    /// Whether one runs beside the server on `socket`.
+    pub(crate) fn is_beside(socket: &Path) -> bool {
+        probe(&socket.with_file_name(LINE_ONE_SOCKET)) == SocketState::Live
+    }
+
     /// The one beside the 2.0 server on `socket`, while it runs.
     #[must_use]
     pub fn beside(socket: &Path) -> Option<Self> {
         let socket = socket.with_file_name(LINE_ONE_SOCKET);
-        if probe(&socket) != SocketState::Live {
+        if !Self::is_beside(&socket) {
             return None;
         }
         let store = store_in(&phux_config::instance::state_dir(), &socket);

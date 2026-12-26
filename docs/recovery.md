@@ -111,6 +111,10 @@ at it with `phux --socket OLD attach` and end it with
 `phux --socket OLD server stop`; `phux` prints both with its path. Only the
 server on the usual socket takes anything over.
 
+Both can run at once, and then the old one keeps the ports on which other
+devices reach it, also while it restarts. The 2.0 server takes a port once it
+was free for three minutes.
+
 ## A pane marked lost
 
 Its program may still be running, but phux no longer controls it, and no command
