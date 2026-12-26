@@ -139,6 +139,10 @@ impl Runtime {
             let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
             lua.load("io.stdout = io.output(...); print = function() end")
                 .call::<()>(null)?;
+        } else if kind == Kind::Script {
+            // A script runs for long, and C holds back what is for a pipe or a
+            // file until it has 4 KB of it.
+            lua.load("io.stdout:setvbuf('line')").exec()?;
         }
         if let Some(dir) = &state.options.rex_bin {
             point_getenv(&lua, dir)?;

@@ -410,8 +410,12 @@ fn on_goes_on_after_an_upgrade() {
         let write = format!("cat >> '{}'", heard.display());
         let args = ["on", "asked", "--target", at, "--", "sh", "-c", &write];
         let child = starts(&server, &args);
+        let mut asked = 0;
         until("the handler ran", || {
-            phux(&server, &["ask", "--id", "on", at, "Are you there?"]);
+            // What was asked before it listened is no news to it.
+            asked += 1;
+            let question = format!("Are you there? {asked}");
+            phux(&server, &["ask", "--id", "on", at, &question]).ok();
             heard.exists().then_some(())
         });
         (child, heard)
