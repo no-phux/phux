@@ -17,7 +17,7 @@ if (process.env.PHUX_PI_REAL_SMOKE !== "1") {
 const phux = process.env.PHUX ?? "phux";
 const temp = await mkdtemp(join(tmpdir(), "phux-pi-real-smoke-"));
 // The name says which protocol a phux that has both serves: phux2.sock is 2.0.
-const socket = join(temp, "runtime", process.env.PHUX_SMOKE_SOCKET ?? "phux.sock");
+const socket = join(temp, "runtime", process.env.SMOKE_SOCKET ?? "phux.sock");
 const session = "pi-package-smoke";
 const env = { ...process.env };
 for (const name of [

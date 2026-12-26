@@ -22,7 +22,7 @@ if (process.argv[2] !== "--isolated") {
         XDG_CACHE_HOME: join(root, "cache"), XDG_STATE_HOME: join(root, "state"), XDG_RUNTIME_DIR: join(root, "runtime"),
         PI_CODING_AGENT_DIR: join(root, "agent"),
         // The name says which protocol a phux that has both serves: phux2.sock is 2.0.
-        PHUX_SOCKET: join(root, process.env.PHUX_SMOKE_SOCKET ?? "server.sock"),
+        PHUX_SOCKET: join(root, process.env.SMOKE_SOCKET ?? "server.sock"),
         PHUX_BIN: await paneStandIn(root, binary), NO_COLOR: "1",
       }, stdout: "inherit", stderr: "inherit",
     });
