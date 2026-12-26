@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex};
 
 use phux_core::block::{BlockKey, CreatorGeneration, ExternalId, FlavorName, RunId};
 use phux_resource::creator::{
-    Announced, Answered, BlockIo, BlockPort, CallFailed, CoreSide, Creator, CreatorPort, Cut,
-    Encoded, FastPort, Flavor, FromCreator, Gone, Inline, Input, InputEncoder, InputVerdict, Local,
-    NotQueued, OpaqueText, Ready, Receipt, Refused, Report, Resume, RunAt, Secret, Start,
+    Announced, Answered, Asked, BlockIo, BlockPort, CallFailed, CoreSide, Creator, CreatorPort,
+    Cut, Encoded, FastPort, Flavor, FromCreator, Gone, Inline, Input, InputEncoder, InputVerdict,
+    Local, NotQueued, OpaqueText, Ready, Receipt, Refused, Report, Resume, RunAt, Secret, Start,
     StartFailed, Started, ToCore, ToCreator, ViewFailed, ViewStart,
 };
 use tokio::sync::{Notify, mpsc};
@@ -182,6 +182,23 @@ impl Serve {
         });
     }
 
+    fn call(&self, asked: Asked) {
+        let request = asked.request;
+        let work = match asked.of {
+            None => self.linked.creator.call(asked.call),
+            Some(at) => match self.io(at) {
+                Some(io) => io.call(asked.call),
+                None => over(CallFailed::Refused {
+                    why: "that run is over".to_owned(),
+                }),
+            },
+        };
+        self.later(work, move |result| FromCreator::BlockResult {
+            request,
+            answer: result.map(OpaqueText).into(),
+        });
+    }
+
     fn take(self: &Rc<Self>, message: ToCreator) {
         match message {
             ToCreator::CreatorReady(ready) => {
@@ -207,22 +224,16 @@ impl Serve {
                     drop(refused);
                 }
             }
-            ToCreator::BlockRead(asked) | ToCreator::BlockCall(asked) => {
-                let request = asked.request;
-                let work = match asked.of {
-                    None => self.linked.creator.call(asked.call),
-                    Some(at) => match self.io(at) {
-                        Some(io) => io.call(asked.call),
-                        None => over(CallFailed::Refused {
-                            why: "that run is over".to_owned(),
-                        }),
-                    },
-                };
-                self.later(work, move |result| FromCreator::BlockResult {
-                    request,
-                    answer: result.map(OpaqueText).into(),
-                });
+            ToCreator::BlockWatched {
+                at,
+                output,
+                watched,
+            } => {
+                if let Some(io) = self.io(at) {
+                    io.watched(&output, watched);
+                }
             }
+            ToCreator::BlockRead(asked) | ToCreator::BlockCall(asked) => self.call(asked),
             ToCreator::BlockView { request, at, view } => {
                 let work = self.io(at).map_or_else(
                     || {

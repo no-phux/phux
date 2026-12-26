@@ -167,6 +167,19 @@ messages! {
             /// The size.
             size: Size = 7,
         }
+        /// Whether anyone looks at an output.
+        OutputWatched = 0xC9 "BLOCK_WATCHED" {
+            /// The creator's generation.
+            generation: CreatorGeneration = 4,
+            /// The block.
+            block: BlockKey = 5,
+            /// Its run.
+            run: RunId = 6,
+            /// The output's declared name.
+            output: String = 7,
+            /// Whether.
+            watched: bool = 8,
+        }
         /// Run a method that only reads.
         MethodRead = 0xB9 "BLOCK_READ" => "BLOCK_RESULT" {
             /// Echoed in the answer.

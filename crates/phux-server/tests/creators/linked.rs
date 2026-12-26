@@ -345,11 +345,11 @@ fn an_ended_run_is_let_go_with_its_block() {
     });
 }
 
-/// A start that has not finished still has to hear its size, and that the run
-/// is over.
+/// A start that has not finished still has to hear its size, who looks at it,
+/// and that the run is over.
 /// Otherwise the program keeps going after phux has given it up.
 #[test]
-fn a_slow_start_still_hears_its_size_and_its_end() {
+fn a_slow_start_still_hears_what_was_said_meanwhile() {
     run(async {
         for close in [false, true] {
             let server = Server::new();
@@ -373,6 +373,9 @@ fn a_slow_start_still_hears_its_size_and_its_end() {
             // The start is waiting. A size and a stop or a close now must not be lost.
             tokio::task::yield_now().await;
             Core::resize(&server, block, WIDE);
+            server.with(|registry, _| {
+                registry.watched(block, RunId(1), &tag("screen"), true);
+            });
             if close {
                 Core::close(&server, block).unwrap();
             } else {
@@ -382,7 +385,7 @@ fn a_slow_start_still_hears_its_size_and_its_end() {
             go.notify_one();
             settle().await;
             let end = if close { "close" } else { "stop" };
-            assert_eq!(*heard.lock().unwrap(), ["size", end]);
+            assert_eq!(*heard.lock().unwrap(), ["size", "watched", end]);
         }
     });
 }
@@ -445,6 +448,11 @@ impl Creator for Late {
 }
 
 impl BlockIo for LateIo {
+    fn watched(&self, output: &Tag, watched: bool) {
+        assert_eq!((output.as_str(), watched), ("screen", true));
+        self.heard.lock().unwrap().push("watched");
+    }
+
     fn input(&self, _: Input) -> Option<InputVerdict> {
         Some(InputVerdict::NotTaken)
     }
