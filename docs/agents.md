@@ -23,6 +23,10 @@ Setup is one plugin, and then you start your agent the way you always do.
 
 ## What changes
 
+**Tabs follow the work.** When an agent sets its terminal title to a task like
+`Fix login`, the pane and its unnamed tab show that task automatically.
+Names you give tabs or panes take priority. The pane ID stays the same.
+
 **You stop checking.** Ask phux instead of clicking through terminals:
 
 ```text

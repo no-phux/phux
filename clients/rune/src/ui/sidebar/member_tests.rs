@@ -5,7 +5,7 @@ use super::tests::listed;
 /// Two panes of a split with one name are told apart by their place in
 /// the tab, never by their ids (`@17 @18`).
 #[test]
-fn twin_split_members_are_numbered_not_ids() -> Result<(), String> {
+fn twin_split_members_number_the_task_instead_of_the_agent() -> Result<(), String> {
     let mut rt = listed(true);
     let topology = rt.state.connection.topology.as_ref().ok_or("a topology")?;
     let resources: Vec<_> = (topology.panes.iter().take(2))
@@ -16,10 +16,10 @@ fn twin_split_members_are_numbered_not_ids() -> Result<(), String> {
         .map(crate::ui::element_keys::sidebar_member)
         .collect();
     rt.update(move |d, _| {
-        d.activities = crate::activity::Activities::default();
         if let Some(topology) = d.connection.topology.as_mut() {
             for pane in topology.panes.iter_mut().take(2) {
-                pane.name = Some("zsh".to_owned());
+                pane.name = None;
+                pane.title = Some("✳ Fix login".to_owned());
             }
         }
         d.connection.tabs.by_session.insert(
@@ -43,7 +43,7 @@ fn twin_split_members_are_numbered_not_ids() -> Result<(), String> {
                 .ok_or_else(|| format!("no caption under {key}"))
         })
         .collect::<Result<_, _>>()?;
-    assert_eq!(captions, ["zsh 1", "zsh 2"]);
+    assert_eq!(captions, ["Fix login 1", "Fix login 2"]);
     Ok(())
 }
 

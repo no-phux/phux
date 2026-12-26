@@ -28,7 +28,7 @@ pub(in crate::attach) fn cwd_basename(cwd: &str) -> Option<String> {
 }
 
 /// A window's name in the chrome: a user-given name as is; an auto-numbered
-/// one prefers the focused pane's agent, then its shared pane label. The
+/// one follows the focused pane's task, falling back to its agent name. The
 /// focused pane's icon (`phux_config::pane_icon`) goes in front.
 pub(in crate::attach) fn display_window_name(
     name: &str,
@@ -59,12 +59,21 @@ fn window_label(
     if !auto_named(name) {
         return name.to_owned();
     }
-    slot.and_then(|slot| slot.user_title.clone())
-        .or_else(|| {
-            focus
-                .and_then(|fid| agent_meta.get(fid))
-                .map(|record| record.name.clone())
-        })
-        .or_else(|| slot.and_then(PaneSlot::display_label))
-        .unwrap_or_else(|| name.to_owned())
+    let Some(agent) = focus.and_then(|id| agent_meta.get(id)) else {
+        return slot
+            .and_then(PaneSlot::display_label)
+            .unwrap_or_else(|| name.to_owned());
+    };
+    let Some(slot) = slot else {
+        return agent.name.clone();
+    };
+    if let Some(title) = &slot.user_title {
+        return title.clone();
+    }
+    phux_client_core::pane_label::task_title(
+        &slot.last_title,
+        Some(&agent.name),
+        slot.cwd.as_deref(),
+    )
+    .unwrap_or_else(|| agent.name.clone())
 }
