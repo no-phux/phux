@@ -123,6 +123,26 @@ test "a view that is over is asked for again only with another run" {
     assert kinds(sent(mut out)) == [VIEW_OPEN]
 }
 
+test "a view that ended with the program behind it is asked for when that is back" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, _) = linked(mut out)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[asked.len() - 1].1, 1) ?? b"", 9))?
+    let end = on_stream(9)
+    bphux.put_field(mut end, 4, [4])
+    let away: Change = .Down { block: left, down: .Some(Down { why: "creator_away" }) }
+    let _ = l.heard(mut out, l.mirror.update(Update { server: h.now.server, at: .Live { n: h.now.live + 1 }, changes: [away] }))
+    assert l.hear(mut out, SEED, VIEW_END, end)? is .Over { why, .. } && why == "what runs it is away"
+    l.fit(mut out, left, 40, 23)
+    assert sent(mut out).is_empty()
+    // The same run goes on.
+    let back: Change = .Down { block: left, down: .None }
+    let _ = l.heard(mut out, l.mirror.update(Update { server: h.now.server, at: .Live { n: h.now.live + 2 }, changes: [back] }))
+    l.fit(mut out, left, 40, 23)
+    assert kinds(sent(mut out)) == [VIEW_OPEN]
+}
+
 test "on a new connection the client is where it was" {
     let out = std.bytes.Bytes.new()
     let (l, h, left, right) = linked(mut out)
