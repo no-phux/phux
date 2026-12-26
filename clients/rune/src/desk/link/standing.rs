@@ -383,6 +383,10 @@ impl Desk {
     /// link reads this, so its tone never disagrees with its word.
     pub fn link_state(&self) -> phux_design::State {
         use phux_design::State;
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.link_state();
+        }
         match self.connection.status {
             _ if self.link_is_up() => State::Done,
             Status::Failed | Status::Closed => State::Failed,

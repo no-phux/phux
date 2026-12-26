@@ -3,6 +3,7 @@
 
 use phux_client::blocks::State as Link;
 use phux_client_core::blocks::{Own, SessionView, card, rows, title};
+use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
 use phux_design::State;
 use rune::{El, col, el, row, text};
@@ -121,33 +122,58 @@ struct Chip {
     active: bool,
 }
 
-/// The tabs of the session, and over them what else is in this tab. They
-/// step aside while the person types.
+/// The tabs of the session. The one on screen has its blocks in its own chip
+/// when it holds several. They step aside while the person types.
 pub(in crate::ui::phone) fn tabs(desk: &Desk, p: &Look) -> Option<El> {
     let two = desk.two()?;
     if desk.phone_typing() && !desk.hardware_keys_only() {
         return None;
     }
+    let session = two.session()?;
     let (tabs, blocks) = two.look(|view, own| (tab_chips(view, own), block_chips(view, own)))?;
-    let tabs = (tabs.len() > 1).then(|| {
-        let chips = tabs.into_iter().map(|(tab, chip)| {
-            pill(chip, "phone-tabs", p, move |d: &mut Desk| {
+    if tabs.len() < 2 && blocks.len() < 2 {
+        return None;
+    }
+    let mut blocks = Some(blocks).filter(|blocks| blocks.len() > 1);
+    let chips = tabs
+        .into_iter()
+        .map(|(tab, chip)| match blocks.take_if(|_| chip.active) {
+            Some(blocks) => group(chip, session, blocks, p),
+            None => pill(chip, p, move |d: &mut Desk| {
                 let turn = d.two.as_mut().map(|on| on.two.show_tab(tab));
                 d.took_turn(turn.unwrap_or_default());
-            })
+            }),
         });
-        strip("phone-tabs", chips.collect(), p)
+    let chips: Vec<_> = chips.collect();
+    let s = &p.space;
+    let strip = row()
+        .key("phone-tabs")
+        .w_full()
+        .min_w(0.0)
+        .gap(s.s1)
+        .items_center()
+        .scroll_x()
+        .scroll_edge_fade(s.s5)
+        .scroll_margin(s.s5)
+        .children(chips);
+    Some(row().w_full().px(s.s3).child(strip))
+}
+
+/// The tab on screen with its blocks inside it: one frame around them.
+fn group(tab: Chip, session: SessionKey, blocks: Vec<(BlockKey, Chip)>, p: &Look) -> El {
+    let blocks = blocks.into_iter().map(|(block, chip)| {
+        pill(chip, p, move |d: &mut Desk| {
+            d.open_block_of_two(session, block)
+        })
     });
-    let session = two.session()?;
-    let blocks = (blocks.len() > 1).then(|| {
-        let chips = blocks.into_iter().map(|(block, chip)| {
-            pill(chip, "phone-panes", p, move |d: &mut Desk| {
-                d.open_block_of_two(session, block);
-            })
-        });
-        strip("phone-panes", chips.collect(), p)
-    });
-    (tabs.is_some() || blocks.is_some()).then(|| col().w_full().children(blocks).children(tabs))
+    row()
+        .key(tab.key)
+        .role("group")
+        .label(format!("Tab {}", tab.label))
+        .items_center()
+        .radius(p.radius.full)
+        .border(p.space.hairline, p.roles.border.control.paint())
+        .children(blocks)
 }
 
 fn marked(view: &SessionView, row: &phux_client_core::blocks::Row) -> Mark {
@@ -188,22 +214,7 @@ fn block_chips(view: &SessionView, own: &Own) -> Vec<(BlockKey, Chip)> {
     rows.map(|row| (row.block, chip(&row))).collect()
 }
 
-fn strip(key: &'static str, chips: Vec<El>, p: &Look) -> El {
-    let s = &p.space;
-    row().w_full().px(s.s3).child(
-        row()
-            .key(key)
-            .w_full()
-            .min_w(0.0)
-            .items_center()
-            .scroll_x()
-            .scroll_edge_fade(s.s5)
-            .scroll_margin(s.s5)
-            .children(chips),
-    )
-}
-
-fn pill(chip: Chip, strip: &'static str, p: &Look, press: impl Fn(&mut Desk) + 'static) -> El {
+fn pill(chip: Chip, p: &Look, press: impl Fn(&mut Desk) + 'static) -> El {
     let s = &p.space;
     let Chip {
         key,
@@ -239,7 +250,7 @@ fn pill(chip: Chip, strip: &'static str, p: &Look, press: impl Fn(&mut Desk) + '
                 .truncate(),
         );
     let face = if active { surface(face, p) } else { face };
-    let reveal = active.then(|| super::super::bars::reveal_selection(strip, key.clone()));
+    let reveal = active.then(|| super::super::bars::reveal_selection("phone-tabs", key.clone()));
     let pill = el()
         .key(key)
         .h(s.touch_min)

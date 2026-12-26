@@ -369,6 +369,15 @@ impl Two {
             .records(|records| Some(look(records.session(session)?, &self.own)))
     }
 
+    /// How the connection to it is, on the ladder of every mark.
+    pub(crate) fn link_state(&self) -> phux_design::State {
+        match self.computer.state() {
+            State::Here(_) => phux_design::State::Done,
+            State::Looking { .. } => phux_design::State::Working,
+            State::Old | State::Refused(_) => phux_design::State::Failed,
+        }
+    }
+
     /// How many blocks wait for a person, on the whole computer.
     pub(crate) fn needs_you(&self) -> u64 {
         self.computer
