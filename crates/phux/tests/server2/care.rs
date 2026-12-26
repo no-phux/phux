@@ -6,7 +6,8 @@ use std::path::Path;
 
 use phux_core::OperationId;
 use phux_protocol::v2::host::{JSON, RELOAD};
-use phux_protocol::v2::{Opaque, Target};
+use phux_protocol::v2::{Change, DataAt, Opaque, Target, ToClient};
+use phux_protocol::wire::frame::CONFIG_RELOAD_KEY;
 
 use crate::cli::{phux, shows};
 use crate::client::Client;
@@ -38,7 +39,7 @@ fn a_config_that_is_read_again_counts_for_what_starts_next() {
     shell(server.home.path(), "sh-two");
     let said = phux(&server, &["config", "reload"]).out;
     assert!(said.contains("applied it (changed: defaults)"), "{said}");
-    assert!(said.contains("clients take it up when they attach"));
+    assert!(said.contains("attached clients are reloading"));
     let next = opened(&server, &["spawn", "--json", "--session", "work"]);
     shows(&server, &next, "I am sh-two");
     let screen = phux(&server, &["snapshot", &first]).out;
@@ -49,6 +50,25 @@ fn a_config_that_is_read_again_counts_for_what_starts_next() {
 
     let again = phux(&server, &["config", "reload", "--json"]).json();
     assert_eq!(again["changed"].as_array().unwrap().len(), 0);
+}
+
+/// Its key is the server's own, so no plugin can make a client read again.
+#[test]
+fn who_is_attached_hears_that_the_config_was_read_again() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    crate::life::session(&mut client, "work");
+    assert_eq!(phux(&server, &["config", "reload"]).code, Some(0));
+    let end = std::time::Instant::now() + crate::server::SOON;
+    loop {
+        assert!(std::time::Instant::now() < end, "nothing says so");
+        if let ToClient::EventSent(sent) = client.hear()
+            && let Some(Change::Data { at, key, .. }) = sent.event.change.known()
+        {
+            assert_eq!((*at, key.as_str()), (DataAt::Host, CONFIG_RELOAD_KEY));
+            break;
+        }
+    }
 }
 
 #[test]
