@@ -87,6 +87,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     core.role = way.role
     core.locked = way.locked
     core.client.recorded = way.recorded
+    core.client.linked = way.linked.clone()
     ui.path = path.clone()
     let away = !far.name.is_empty()
     ui.typing.on = away

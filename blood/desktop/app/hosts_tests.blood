@@ -56,3 +56,17 @@ test "a pane that is asked for begins a session on a computer that has none" {
     a.open_pane(0, "box", "main", "", [], .Here)
     assert a.effects.any({ e => match e { .Dial { computer, target: .Create { name, .. }, .. } => computer == "box" && name == "main", _ => false } })
 }
+
+test "a computer that the server here has linked is listed when that is a 2.0 server" {
+    let a = app_with("")
+    registry(mut a, "{\"hosts\":[{\"name\":\"box\",\"role\":\"remote\"},{\"name\":\"box\",\"role\":\"satellite\",\"enabled\":true},{\"name\":\"far\",\"role\":\"satellite\",\"enabled\":true}]}")
+    let _ = a.settle()
+    std.test.assert_eq("dials", dials(a), "box ")
+    let link = bphux.two.Link.new("", .Joins)
+    link.host = bphux.two.Key { lo: 1 }
+    a.lines[0].core.two = .Some(move link)
+    connect(mut a)
+    let _ = a.settle()
+    std.test.assert_eq("dials", dials(a), "far ")
+    assert a.computers().any { c => c.name == "far" }
+}
