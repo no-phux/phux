@@ -68,3 +68,13 @@ test "a key that a terminal names without its text still types it" {
         std.test.assert_eq(bytes[1..], with_text(key).text, text)
     }
 }
+
+test "a repeat and a letter outside ASCII still type when the terminal only names the key" {
+    for (bytes, text) in [("\x1b[97;1:2u", "a"), ("\x1b[97;2:2u", "A"), ("\x1b[49;2u", "!"), ("\x1b[233u", "é"), ("\x1b[8364;1:2u", "€"), ("\x1b[97:233;2u", "é"), ("\x1b[97;1:3u", "")] {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(std.bytes.of_str(bytes), mut out)
+        let .Key { key } = out[0].clone() else { assert false; return }
+        std.test.assert_eq(bytes, with_text(key).text, text)
+    }
+}

@@ -140,7 +140,18 @@ priv fn legacy(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, options: CK
         out.push_byte(byte)
         return
     }
-    if text.bytes.len() == 0 { let _ = alt_prefix(mut out, ev, text, binding, options); return }
+    if text.bytes.len() == 0 {
+        // A terminal that speaks the kitty protocol names the key and leaves out what it types.
+        // A press or a repeat of that key still has to type, or holding a key and letters outside
+        // ASCII do nothing in a program that has not asked for the protocol.
+        if typed_scalar(ev) is .Some(cp) {
+            if (binding & ALT) != 0 && options.alt_esc && alt_is_meta(ev, options) { out.push_byte(0x1B) }
+            let _ = out.push_scalar(cp)
+            return
+        }
+        let _ = alt_prefix(mut out, ev, text, binding, options)
+        return
+    }
     if (ev.mods & CTRL) != 0 && text.scalars.len() == 1 { fixterms(mut out, ev, text.scalars[0]); return }
     if alt_prefix(mut out, ev, text, binding, options) { return }
     if on_apple() && (ev.mods & SUPER) != 0 { return }
@@ -168,10 +179,48 @@ priv fn other_key(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, options:
     true
 }
 
+/// Whether Alt should prefix ESC. On a Mac, Option types its own letter unless it is Alt.
+priv fn alt_is_meta(ev: CKeyEvent, options: CKeyOptions) -> bool {
+    !on_apple() || option_is_alt(ev.mods, options.option_as_alt)
+}
+
+/// The character a press or repeat types when the event carries no text, or 0.
+priv fn typed_scalar(ev: CKeyEvent) -> Option<u32> {
+    if ev.action == RELEASE || ev.composing || (ev.mods & (CTRL | SUPER)) != 0 { return .None }
+    let from_key = false
+    let cp: u32 = 0
+    if is_character(ev.unshifted) { cp = ev.unshifted } else {
+        cp = key_char(ev.key)
+        from_key = true
+    }
+    if cp == 0 || !is_character(cp) { return .None }
+    let shift = (ev.mods & SHIFT) != 0 && !(from_key && is_keypad(ev.key))
+    .Some(apply_shift(cp, shift))
+}
+
+/// A scalar a program can be given as text. Kitty's functional numbers and a Mac's function-key
+/// private use are keys, not letters.
+priv fn is_character(cp: u32) -> bool {
+    cp >= 32 && cp != 127 && (cp < 128 || cp > 159) && (cp < 0xD800 || cp >= 0xE000) && cp <= 0x10FFFF
+        && (cp < 0xE000 || cp >= 0xE0A0) && (cp < 0xF700 || cp > 0xF8FF)
+}
+
+priv fn is_keypad(key: i32) -> bool { key >= 80 && key <= 119 }
+
+/// US-layout shift. A character that is already the shifted form is left as it is.
+priv fn apply_shift(cp: u32, shift: bool) -> u32 {
+    if !shift { return cp }
+    if cp >= 'a' && cp <= 'z' { return cp - 32 }
+    let plain = b"`1234567890-=[]\\;',./"
+    let fancy = b"~!@#$%^&*()_+{}|:\"<>?"
+    for i in 0..plain.len() { if plain[i].to_u32() == cp { return fancy[i].to_u32() } }
+    cp
+}
+
 /// ESC before the text of an Alt chord. Returns whether it applied.
 priv fn alt_prefix(mut out: std.bytes.Bytes, ev: CKeyEvent, text: Typed, binding: u16, options: CKeyOptions) -> bool {
     if (binding & ALT) == 0 || !options.alt_esc { return false }
-    if on_apple() && !option_is_alt(ev.mods, options.option_as_alt) { return false }
+    if !alt_is_meta(ev, options) { return false }
     // Option already turned the text into another character on macOS; the key's own is wanted.
     let own = ev.unshifted > 0 && text.bytes.len() != 1 && (on_apple() || text.bytes.len() == 0)
     if !own && text.bytes.len() == 0 { return false }

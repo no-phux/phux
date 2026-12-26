@@ -134,17 +134,37 @@ pub fn ascii_unshifted(c: u32) -> u32 {
 }
 
 /// `key` with the text it types. A terminal with the kitty protocol may name a key and leave out what
-/// it types, as foot does for Shift+Space and the numbers of the keypad, and without its text such a
-/// key does nothing in a program that has not asked for that protocol.
+/// it types: a repeat (`CSI 97;1:2u`), a letter outside ASCII, Shift+1, and, as foot does, Shift+Space
+/// and the numbers of the keypad. Without that text the key does nothing in a program that has not
+/// asked for the protocol.
 priv fn with_text(key: bphux.state.Key) -> bphux.state.Key {
     let k = key.clone()
     if !k.text.is_empty() || k.press is .Release || k.mods & ~(SHIFT | CAPS_LOCK | NUM_LOCK) != 0 { return k }
     let .Some(c) = k.unshifted else { return k }
-    let typed: u32 = if c >= 57399 && c <= 57408 { '0' + c - 57399 }
+    let typed = if c >= 57399 && c <= 57408 { '0' + c - 57399 }
         else if c >= 57409 && c <= 57413 { b"./*-+"[(c - 57409).to_u64()].to_u32() }
         else if c == 57415 { '=' }
         else if c == ' ' { c }
-        else { return k }
+        else if is_character(c) { apply_shift(c, k.mods & SHIFT != 0) }
+        else { 0 }
+    if typed == 0 { return k }
     k.text = std.text.from_scalar(typed)
     k
+}
+
+/// A scalar a program can be given as text. Kitty's functional numbers and a Mac's function-key
+/// private use are keys, not letters.
+priv fn is_character(cp: u32) -> bool {
+    cp >= 32 && cp != 127 && (cp < 128 || cp > 159) && (cp < 0xD800 || cp >= 0xE000) && cp <= 0x10FFFF
+        && (cp < 0xE000 || cp >= 0xE0A0) && (cp < 0xF700 || cp > 0xF8FF)
+}
+
+/// US-layout shift. A character that is already the shifted form is left as it is.
+priv fn apply_shift(cp: u32, shift: bool) -> u32 {
+    if !shift { return cp }
+    if cp >= 'a' && cp <= 'z' { return cp - 32 }
+    let plain = b"`1234567890-=[]\\;',./"
+    let fancy = b"~!@#$%^&*()_+{}|:\"<>?"
+    for i in 0..plain.len() { if plain[i].to_u32() == cp { return fancy[i].to_u32() } }
+    cp
 }

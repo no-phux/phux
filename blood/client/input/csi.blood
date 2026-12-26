@@ -115,7 +115,14 @@ priv fn read_kitty(params: [u8], mut out: Vec<Event>) {
         }
     }
     let press: bphux.state.Press = match event { 2 => .Repeat, 3 => .Release, _ => .Down }
-    out.push(.Key { key: bphux.state.Key { press, code, mods: kitty_mods(mods), text: move text, unshifted: .Some(number) } })
+    let key_mods = kitty_mods(mods)
+    // A shifted form the US layout would not type (`CSI 97:233;2u` is é, not A). The US form is left
+    // out here, so this still decodes as phux's other client does, and `with_text` fills it in.
+    let shifted = if groups[0].len() > 1 { groups[0][1] } else { 0 }
+    if text.is_empty() && key_mods & SHIFT != 0 && is_character(shifted) && shifted != apply_shift(number, true) {
+        text = std.text.from_scalar(shifted)
+    }
+    out.push(.Key { key: bphux.state.Key { press, code, mods: key_mods, text: move text, unshifted: .Some(number) } })
 }
 
 priv fn is_scalar(c: u32) -> bool { c < 55296 || (c > 57343 && c < 1114112) }
