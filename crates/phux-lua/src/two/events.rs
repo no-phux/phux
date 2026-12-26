@@ -145,7 +145,8 @@ impl Follower {
                 ToClient::EventSent(event) => self.known.hear(&event),
                 _ => Vec::new(),
             };
-            if reading.is_over() {
+            if reading.is_over() && !reading.is_judged {
+                reading.is_judged = true;
                 news.extend(self.known.lost());
             }
             if self.has_begun && !self.tell(news) {
@@ -183,6 +184,8 @@ struct Reading {
     listed: Vec<SessionKey>,
     /// Each session that is being read, with what came of it.
     sessions: BTreeMap<SessionKey, Option<wire::SessionView>>,
+    /// What none of them has is told.
+    is_judged: bool,
 }
 
 impl Reading {
