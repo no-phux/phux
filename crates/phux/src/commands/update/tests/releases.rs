@@ -186,7 +186,7 @@ fn rollback_restores_the_previous_release_and_hands_off_again() {
     assert_eq!(fs::read(bin.join("phux-mcp")).unwrap(), b"old phux-mcp");
     assert_eq!(outcome.document()["action"], "rolled-back");
     // `--no-restart` leaves the server alone on the way back too.
-    assert_eq!(outcome.handoff, Some(Handoff::Skipped));
+    assert_eq!(outcome.handoff(), Some(&Handoff::Skipped));
     assert_eq!(outcome.document()["server_handoff"]["result"], "skipped");
 
     // Without it, the rollback hands the live server back.
@@ -201,7 +201,7 @@ fn rollback_restores_the_previous_release_and_hands_off_again() {
         },
     )
     .unwrap();
-    assert_eq!(outcome.handoff, Some(Handoff::Upgrading));
+    assert_eq!(outcome.handoff(), Some(&Handoff::Upgrading));
 
     // Nothing left to restore.
     let err = run(
@@ -355,7 +355,14 @@ fn handoff_tokens_are_stable() {
     assert_eq!(Handoff::Skipped.as_str(), "skipped");
     assert_eq!(Handoff::Refused(String::new()).as_str(), "refused");
     assert_eq!(Handoff::Failed(String::new()).as_str(), "failed");
-    assert_eq!(Handoff::Refused("why".to_owned()).detail(), Some("why"));
+    assert_eq!(Handoff::Current.as_str(), "current");
+    assert_eq!(Handoff::Behind(String::new()).as_str(), "behind");
+    assert_eq!(
+        Handoff::Elsewhere("/opt/phux".into()).as_str(),
+        "other_installation"
+    );
+    let why = Handoff::Refused("why".to_owned());
+    assert_eq!(why.detail().as_deref(), Some("why"));
     assert_eq!(Handoff::Upgrading.detail(), None);
 }
 

@@ -48,6 +48,59 @@ function sameLines(what: string, got: readonly string[], wanted: readonly string
   throw new Failure(`${what}, line ${String(n + 1)}: got ${near(got)}, not ${near(wanted)}`);
 }
 
+/**
+ * Upgrades the 1.x server and the 2.0 one that run side by side from one installation, as `phux update` does once
+ * the new program is in its place.
+ */
+export async function allCheck(
+  older: string,
+  newer: string,
+  say: (line: string) => void,
+): Promise<void> {
+  const home = new Home(mkdtempSync(join(tmpdir(), "ba.")));
+  const folder = join(home.folder, "run/phux");
+  const at = (socket: string) => ({ ...home.env, PHUX_SOCKET: join(folder, socket) });
+  const usual = { ...home.env };
+  delete usual["PHUX_SOCKET"];
+  const servers = Object.entries(SOCKETS);
+  try {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    mkdirSync(join(home.folder, "bin"));
+    copyFileSync(older, home.phux);
+    home.configure();
+    for (const [, socket] of servers) {
+      await run([home.phux, "new", "--json", "-s", "work", "--", "/bin/cat"], at(socket));
+    }
+    copyFileSync(newer, `${home.phux}.next`);
+    renameSync(`${home.phux}.next`, home.phux);
+    const named = (await run([home.phux, "--version"], usual)).trim().split(" ").at(-1) ?? "";
+    const said = table(JSON.parse(await run([home.phux, "upgrade", "--all", "--json"], usual)));
+    for (const [line, socket] of servers) {
+      let serves = "";
+      await until(
+        async () => {
+          const status = await run([home.phux, "status", "--json"], at(socket)).catch(() => "{}");
+          serves = String(table(JSON.parse(status))["server_version"]);
+          return serves.split(" ").at(-1) === named;
+        },
+        () => `${named} on ${line}, where ${serves} serves: ${JSON.stringify(said)}`,
+      );
+      await run([home.phux, "send-keys", "work", "goes on", "Enter"], at(socket));
+      await until(
+        async () =>
+          (await run([home.phux, "snapshot", "work"], at(socket))).includes("goes on\ngoes on"),
+        () => `the program of the ${line} server`,
+      );
+    }
+    say("ok  all: the 1.x server and the 2.0 one go on with the new program");
+  } finally {
+    for (const [, socket] of servers) {
+      await run([home.phux, "server", "stop", "--yes"], at(socket)).catch(() => "");
+    }
+    rmSync(home.folder, { recursive: true, force: true });
+  }
+}
+
 export async function upgradesCheck(
   line: string,
   older: string,

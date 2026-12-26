@@ -219,18 +219,55 @@ fn exe_is_under_cargo_target(exe: &Path) -> bool {
 #[must_use]
 #[cfg(not(windows))]
 pub fn runtime_dir() -> PathBuf {
-    let profile = profile();
+    let (base, stem) = runtime_base();
+    base.join(suffixed(&stem, &profile()))
+}
+
+/// The directory that holds [`runtime_dir`], and what that is called there for
+/// the default profile.
+#[cfg(not(windows))]
+fn runtime_base() -> (PathBuf, String) {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(login_runtime_dir);
-    if let Some(mut path) = base {
-        path.push(suffixed("phux", &profile));
-        return path;
-    }
-    let mut path = PathBuf::from("/tmp");
-    path.push(suffixed(&format!("phux-{}", user_segment()), &profile));
-    path
+    base.map_or_else(
+        || (PathBuf::from("/tmp"), format!("phux-{}", user_segment())),
+        |base| (base, "phux".to_owned()),
+    )
+}
+
+/// The runtime directory of every profile that has one, this one's too.
+#[must_use]
+#[cfg(unix)]
+pub fn runtime_dirs() -> Vec<PathBuf> {
+    let (base, stem) = runtime_base();
+    profile_dirs(&base, &stem, nix::unistd::getuid().as_raw())
+}
+
+/// The runtime directory of this profile: a native client has no server here.
+#[must_use]
+#[cfg(not(unix))]
+pub fn runtime_dirs() -> Vec<PathBuf> {
+    vec![runtime_dir()]
+}
+
+/// Those directories in `base` that are called `stem`, or `stem-PROFILE`, and
+/// belong to `uid`.
+#[cfg(unix)]
+fn profile_dirs(base: &Path, stem: &str, uid: u32) -> Vec<PathBuf> {
+    let found = std::fs::read_dir(base).into_iter().flatten().flatten();
+    let mut dirs: Vec<_> = found
+        .filter(|entry| {
+            let name = entry.file_name();
+            let rest = name.to_str().and_then(|name| name.strip_prefix(stem));
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        })
+        .map(|entry| entry.path())
+        .filter(|dir| owned_dir(dir, uid))
+        .collect();
+    dirs.sort();
+    dirs
 }
 
 /// Native Windows runtime state, separate from a WSL coordinator's socket.
@@ -455,6 +492,22 @@ mod tests {
         assert!(owned_dir(dir.path(), uid));
         assert!(!owned_dir(dir.path(), uid.wrapping_add(1)));
         assert!(!owned_dir(&dir.path().join("missing"), uid));
+    }
+
+    #[test]
+    fn every_profile_has_a_directory_and_nobody_elses_is_taken() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for name in ["phux", "phux-work", "phuxury", "other"] {
+            std::fs::create_dir(dir.path().join(name)).expect("directory");
+        }
+        std::fs::write(dir.path().join("phux-file"), "").expect("file");
+        let uid = nix::unistd::getuid().as_raw();
+        let found = profile_dirs(dir.path(), "phux", uid);
+        assert_eq!(
+            found,
+            ["phux", "phux-work"].map(|name| dir.path().join(name))
+        );
+        assert!(profile_dirs(dir.path(), "phux", uid.wrapping_add(1)).is_empty());
     }
 
     #[test]
