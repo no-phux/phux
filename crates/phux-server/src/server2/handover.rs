@@ -101,6 +101,16 @@ pub(super) async fn part(host: &Host) {
         host.with(|server, _| server.clients.is_empty())
     })
     .await;
+    part_links(host).await;
+}
+
+/// The last clients had their word over these links.
+async fn part_links(host: &Host) {
+    if let Some(links) = host.with(|server, _| server.links.clone()) {
+        links.part();
+        // Their connections still have to say it.
+        tokio::time::sleep(LOOK_AGAIN).await;
+    }
 }
 
 /// Someone asked for it, and the new program can run here.
@@ -178,6 +188,11 @@ impl Again {
             take_name(again.env.source_exe.as_deref());
         }
         Ok(again)
+    }
+
+    /// Whether it goes on from another.
+    pub(super) const fn goes_on(&self) -> bool {
+        self.resume.is_some()
     }
 
     /// Its arguments, without what says that it goes on from another.
@@ -318,6 +333,7 @@ impl Upgrade<'_> {
             });
             until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
         }
+        part_links(self.host).await;
         let memory = self.host.with(|server, _| {
             let typed = server.typed_meanwhile();
             server.memory(typed)
@@ -330,6 +346,9 @@ impl Upgrade<'_> {
         if let Some(beside) = self.beside {
             beside.resume();
         }
+        let links = self.host.with(|server, _| server.links.clone());
+        // It has said why, if the config can't be read.
+        drop(links.map(|links| links.follow()));
         why
     }
 

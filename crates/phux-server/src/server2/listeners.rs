@@ -116,7 +116,9 @@ impl Home for Outside {
         let replies = listener.replies();
         let host = &self.entry.host;
         host.with(|server, _| server.reached_at.watch_quic_replies(replies));
-        listener.with_tailnet_owner(self.listening.tailnet_owner)
+        listener
+            .with_tailnet_owner(self.listening.tailnet_owner)
+            .with_satellites(self.entry.ways.inbound())
     }
 
     fn stops(&self) -> &CancellationToken {
