@@ -16,7 +16,8 @@ if (process.env.PHUX_PI_REAL_SMOKE !== "1") {
 
 const phux = process.env.PHUX ?? "phux";
 const temp = await mkdtemp(join(tmpdir(), "phux-pi-real-smoke-"));
-const socket = join(temp, "runtime", "phux.sock");
+// The name says which protocol a phux that has both serves: phux2.sock is 2.0.
+const socket = join(temp, "runtime", process.env.PHUX_SMOKE_SOCKET ?? "phux.sock");
 const session = "pi-package-smoke";
 const env = { ...process.env };
 for (const name of [
@@ -85,7 +86,7 @@ try {
   assert.match([...snapshot.scrollback, ...snapshot.lines].join("\n"), new RegExp(marker));
 
   await verifyHostingLifecycle(target);
-  await verifyRpcSelection(temp, env, target);
+  await verifyRpcSelection(temp, env, phux, target);
 
   const attachArgv = ["phux", "attach", "--socket", socket, session];
   process.stdout.write(`created ${session} ${target}; run exit=${String(command.exit_code)}; snapshot=${String(snapshot.cols)}x${String(snapshot.rows)}\n`);

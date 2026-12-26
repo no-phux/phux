@@ -20,8 +20,10 @@ if (process.argv[2] !== "--isolated") {
         PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: join(root, "home"), SHELL: "/bin/sh",
         XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data"),
         XDG_CACHE_HOME: join(root, "cache"), XDG_STATE_HOME: join(root, "state"), XDG_RUNTIME_DIR: join(root, "runtime"),
-        PI_CODING_AGENT_DIR: join(root, "agent"), PHUX_SOCKET: join(root, "server.sock"),
-        PHUX_BIN: await paneStandIn(root, binary), NO_COLOR: "1", PHUX_WS_ADDR: "127.0.0.1:0", PHUX_QUIC_ADDR: "127.0.0.1:0",
+        PI_CODING_AGENT_DIR: join(root, "agent"),
+        // The name says which protocol a phux that has both serves: phux2.sock is 2.0.
+        PHUX_SOCKET: join(root, process.env.PHUX_SMOKE_SOCKET ?? "server.sock"),
+        PHUX_BIN: await paneStandIn(root, binary), NO_COLOR: "1",
       }, stdout: "inherit", stderr: "inherit",
     });
     assert.equal(await child.exited, 0);
@@ -54,8 +56,12 @@ if (process.argv[2] !== "--isolated") {
     await waitUntil(() => show().state === "blocked");
     const coldPane = show();
     const coldRecords = coldPane.sources.filter((source: { kind: string }) => source.kind === "agent_record");
-    assert.equal(coldRecords.length, 1);
-    assert.deepEqual(JSON.parse(coldRecords[0].observed), { name: "omp", kind: "omp", state: "blocked" });
+    assert.equal(coldPane.agent.kind, "omp");
+    // A 1.x server writes a record for what it finds; a 2.0 server says it without one.
+    if (!process.env.PHUX_SOCKET!.endsWith("phux2.sock")) {
+      assert.equal(coldRecords.length, 1);
+      assert.deepEqual(JSON.parse(coldRecords[0].observed), { name: "omp", kind: "omp", state: "blocked" });
+    } else assert.equal(coldRecords.length, 0);
     assert.equal(coldPane.agent_session, null);
     console.log("Cold unbound OMP identity before startup (publisher is not admission evidence):", JSON.stringify(coldPane));
     process.env.PHUX_TERMINAL_ID = target;

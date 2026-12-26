@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 /** Real Pi RPC UI protocol against the smoke's private phux server; no LLM. */
-export async function verifyRpcSelection(temp, env, target) {
+export async function verifyRpcSelection(temp, env, phux, target) {
   const childEnv = {
     ...env,
+    // The extension finds phux by its name: let it be the one under test.
+    PATH: `${dirname(phux)}${delimiter}${env.PATH}`,
     PI_CODING_AGENT_DIR: join(temp, "rpc-pi"),
     PI_CODING_AGENT_SESSION_DIR: join(temp, "rpc-sessions"),
   };
