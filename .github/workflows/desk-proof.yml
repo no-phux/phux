@@ -14,11 +14,6 @@ on:
         description: This run built phux too, as cli-TARGET. Else the app is tried with the one that is out.
         required: true
         type: boolean
-      built:
-        description: An earlier run on this ref built the Linux archives, and ran the app's scripts with these bytes.
-        required: false
-        type: boolean
-        default: false
       signed:
         description: The Mac app has Apple's certificate and notarization, and Gatekeeper must take it.
         required: false
@@ -196,10 +191,10 @@ jobs:
         if: ${{ !cancelled() }}
       # blood-desktop.yml runs them on ARM.
       - name: Run the scripts of the app
-        if: ${{ !cancelled() && runner.arch == 'X64' && !inputs.built }}
+        if: ${{ !cancelled() && runner.arch == 'X64' }}
         run: |
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
-          bun tools/main.ts desk run --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
       # It may be out before the phux of its own commit.
       - name: Use it with the phux that people have
         if: ${{ !cancelled() && runner.arch == 'X64' }}
@@ -209,7 +204,7 @@ jobs:
           HOME="$RUNNER_TEMP/people" sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "$RUNNER_TEMP/people/bin"
           export PHUX="$RUNNER_TEMP/people/bin/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
           "$PHUX" --version
-          bun tools/main.ts desk run --out "$RUNNER_TEMP/proof/people" blood/desktop/scripts/{typing,splits,find,opens}.desk
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/people" blood/desktop/scripts/{typing,splits,find,opens}.desk
       - name: Press every key in its window
         if: ${{ !cancelled() }}
         run: bash blood/desktop/patches/probe/keys.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/kit/phux" "$RUNNER_TEMP/proof/keys"
