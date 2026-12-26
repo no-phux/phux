@@ -55,7 +55,7 @@ mod watch;
 mod wheel;
 pub(crate) mod worktree;
 
-use refusals::{LIST, no_command, not_yet, replaced, without};
+use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
 pub(crate) use doctor::doctor;
 pub(crate) use named::{names, session_of};
