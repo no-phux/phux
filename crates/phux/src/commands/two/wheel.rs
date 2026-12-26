@@ -150,6 +150,7 @@ impl Two {
             after_run: None,
             after: None,
             only_looks: None,
+            answers: None,
             asked_by: None,
         };
         self.link.send(open).await?;

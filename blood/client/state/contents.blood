@@ -51,6 +51,8 @@ pub struct Content {
     priv sent: std.bytes.Bytes,
     /// The format of what is still coming.
     priv coming: str = "",
+    /// Pictures of a 2.0 server that it was not told are shown, by their version here.
+    priv unshown: Vec<(u64, bphux.Generation)> = [],
     /// When this client last took the right to type there.
     priv held_ns: Option<u64> = .None,
 }
@@ -199,6 +201,27 @@ pub fn Content.piece(mut m: Content, kind: u8, body: [u8]) {
         m.format = std.mem.take(mut m.coming)
         let sent = std.mem.take(mut m.sent)
         m.show(sent)
+        m.unshown.retain { u => u.1.stream == gen.stream }
+        m.unshown.push((m.version, gen))
+    }
+}
+
+/// Whoever draws says so once the person sees this version, or was told that it cannot be drawn. Those before it that were
+/// left out need no word. While nobody can see it nothing is said, and the server soon sends no more.
+pub fn Core.content_shown(mut c: Core, id: PaneId, version: u64) {
+    let .Some(k) = c.content_at(id) else { return }
+    let done: Option<bphux.Generation> = .None
+    for u in c.contents[k].unshown { if u.0 <= version { done = .Some(u.1) } }
+    let .Some(gen) = done else { return }
+    c.contents[k].unshown.retain { u => u.0 > version }
+    bphux.two.shown_view(mut c.out, gen.stream, gen.bootstrap)
+}
+
+/// The screen of this terminal shows the newest of everything that stands in it.
+pub fn Core.contents_shown(mut c: Core) {
+    for i in 0..c.contents.len() {
+        let id = c.contents[i].id.clone()
+        if c.in_view.contains(id) { c.content_shown(id, c.contents[i].version) }
     }
 }
 
