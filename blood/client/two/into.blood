@@ -31,7 +31,7 @@ pub fn Link.read_screen(mut l: Link, mut out: std.bytes.Bytes, block: Key) -> u3
     n
 }
 
-/// The word for why a request was refused, or empty.
-pub fn reason_of(body: [u8]) -> str {
-    try { std.json.Cursor.new(bphux.field(body, 4) ?? b"{}").opt_str("reason")? ?? "" } catch { std.json.Bad => "" }
+/// The word for why a request was refused, if the server gave one.
+pub fn reason_of(body: [u8]) -> Option<str> {
+    try { std.json.Cursor.new(bphux.field(body, 4) ?? b"{}").opt_str("reason")? } catch { std.json.Bad => .None }
 }
