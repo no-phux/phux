@@ -151,3 +151,28 @@ test "who only watches uses no page, and still turns those of a text" {
     c.act(.SendKey { key: Key { code: bphux.input.K_END } })
     assert seen(c).trim_end().ends_with("8")
 }
+
+test "who takes the panes does not take the keyboard of one that has none" {
+    for (format, claims) in [(bphux.two.VT, true), ("text/plain", false)] {
+        let c = met_as(bphux.TAKE)?
+        c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }])
+        let asked = gone_out(mut c)
+        let first = asked.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; 0 }
+        let opened: Vec<(u64, Vec<u8>)> = [(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, std.bytes.of_str(format))]
+        if claims {
+            let input = std.bytes.Bytes.new()
+            input.push_u16_be(16)
+            input.push_str("terminal.event/1")
+            opened.push((7, input.view_of().to_vec()))
+        }
+        c.apply(bphux.two.VIEW_OPENED, frame(opened))?
+        assert gone_out(mut c).any({ f => f.0 == bphux.two.LEASE_CLAIM }) == claims
+    }
+}
+
+test "Caps Lock does not keep a letter from a page" {
+    let letter = Key { code: 20, text: "A", mods: bphux.input.CAPS_LOCK | bphux.input.SHIFT }
+    assert page_input(letter) is .Some(.Type { text }) && text == "A"
+    letter.mods = bphux.input.CTRL
+    assert page_input(letter) is .None
+}

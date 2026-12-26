@@ -103,6 +103,12 @@ test "older lines of a program that ended are asked for with a new view" {
     let out = gone_out(mut c)
     let i = out.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; return }
     let up = bphux.field(out[i].1, 12) ?? b""
-    assert up.len == 5 && up[0] == 1 && bphux.uint(out[i].1, 1) > 0
-    assert ups(mut c) == 0
+    assert up.len == 5 && up[0] == 1
+    // It has no more than before, and is not asked again.
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, num(bphux.uint(out[i].1, 1), 4)), (2, num(9, 8)), (5, std.bytes.of_str(bphux.two.VT))]))?
+    drawn(mut c, 2, 7, counted(3000 - 1021 - 22, 3000), true)?
+    c.apply(bphux.two.VIEW_END, frame([(2, num(9, 8)), (4, num(2, 1))]))?
+    c.act(.Scroll { pane: PaneId.local(1), rows: 5000 })
+    c.settle()
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
 }
