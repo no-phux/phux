@@ -171,12 +171,12 @@ impl Host {
         }
     }
 
-    /// Take what a creator built into the server says, until it is over.
+    /// Take what a creator built into the server says.
     pub(super) async fn pump(self, creator: ConnId, said: Said) {
-        while said.more().await {
+        loop {
+            said.more().await;
             self.with(|server, now| server.registry.listen(creator, now));
         }
-        self.with(|server, _| server.registry.disconnected(creator));
     }
 
     /// Let the registry go on when it says so, and forget old answers.

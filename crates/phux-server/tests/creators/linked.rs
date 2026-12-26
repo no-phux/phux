@@ -6,13 +6,13 @@ use std::time::Duration;
 
 use phux_core::block::{BlockKey, CreatorName, FlavorName, OnEnd, Op, Opaque, RunId, RunState};
 use phux_creator_kit::toy::{Board, Echo};
-use phux_creator_kit::{Core, Restart, Use, owner};
+use phux_creator_kit::{Core, Restart};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Body, Call, CallFailed, Creator, Declaration, Gone,
     Hold, Input, InputAct, InputVerdict, Local, OpenView, Refused, Resume, Review, Size, SizeUnit,
-    Start, StartFailed, Started, Stop, Tag, ViewFailed, ViewStart,
+    Start, StartFailed, Started, Status, Stop, Tag, ViewFailed, ViewStart,
 };
-use phux_server::creators::{HandedOver, Linked, QUEUED_MESSAGES, STREAM_CHUNKS};
+use phux_server::creators::{HandedOver, Linked, STREAM_CHUNKS};
 use tokio::sync::Notify;
 
 use crate::core::{Server, new_block, nowhere, run};
@@ -43,10 +43,10 @@ fn hold(
         server.with(|registry, _| registry.connect_built_in(&name, linked.clone(), said.clone()));
     let server = server.clone();
     tokio::task::spawn_local(async move {
-        while said.more().await {
+        loop {
+            said.more().await;
             server.with(|registry, now| registry.listen(id, now));
         }
-        server.with(|registry, _| registry.disconnected(id));
     });
     linked
 }
@@ -181,46 +181,64 @@ fn a_carried_run_goes_on_in_the_next_server() {
     });
 }
 
-/// It has no credit, so its queue is what bounds it.
+/// Far more than waits for a program from outside before that is given up. A
+/// creator that is built in never is: every program would end with it.
 #[test]
-fn a_linked_creator_that_floods_is_given_up() {
+fn a_thousand_blocks_speak_and_end_at_once() {
     run(async {
         let server = Server::new();
         let echo = Arc::new(Echo::default());
-        let name = echo.declare().name;
-        let (linked, said) = Linked::new(echo, BTreeMap::new(), None);
-        let id = server.with(|registry, _| registry.connect_built_in(&name, linked, said.clone()));
-        assert!(said.more().await);
-        server.with(|registry, now| registry.listen(id, now));
+        let name: CreatorName = echo.declare().name;
+        drop(hold(&server, echo, BTreeMap::new()));
         settle().await;
-        let options = Echo::options("hi ");
-        let op = Op::Open {
-            block: Box::new(new_block(&name, &Echo::flavor(), &options)),
-            at: nowhere(),
-            on: None,
-        };
-        // The creator is done with its list, which nobody has taken yet.
-        let opened = server.ask_with(op, vec![options], None).unwrap();
-        let block = opened.reply.blocks[0].block;
-        settle().await;
-        for _ in 0..=QUEUED_MESSAGES {
-            let used = Use {
-                method: tag("text"),
-                args: Echo::options(""),
-                from: owner(),
-            };
-            drop(server.ask_of(&name, block, used));
+        let mut blocks = Vec::new();
+        for _ in 0..1000 {
+            let options = Echo::options("");
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            blocks.push(opened.await.unwrap());
         }
+        for (block, _) in &blocks {
+            let sent = server.with(|registry, _| registry.input(*block, text("last words")));
+            assert!(sent.is_ok());
+            Core::stop(&server, *block, Stop::Now);
+        }
+        // The server writes only so often. This ends when all of them came.
+        for (block, run) in blocks {
+            while Core::ended(&server, block, run).is_none() {
+                settle().await;
+            }
+        }
+        assert!(server.see(|registry| registry.is_ready(&name)));
+    });
+}
+
+/// Each says something before the server listens for the first time, as after
+/// an upgrade.
+#[test]
+fn hundreds_of_carried_blocks_speak_at_once() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        let linked = hold(&server, echo, BTreeMap::new());
         settle().await;
-        // It said something, and then too much.
-        assert!(said.more().await);
-        assert!(!said.more().await);
-        server.with(|registry, _| registry.disconnected(id));
-        assert!(!server.see(|registry| registry.is_connected(id)));
-        // Nobody knows whether what it was starting runs.
-        let model = Core::model(&server);
-        let run = model.block(block).unwrap().run.clone().unwrap();
-        assert_eq!(run.state, RunState::Starting);
+        for _ in 0..300 {
+            let options = Echo::options("");
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            opened.await.unwrap();
+        }
+        let carried = taken(linked.hand_over(SOON).await);
+        Core::restart(&server, Restart::Upgrade).await.unwrap();
+        let go = Arc::new(Notify::new());
+        let late = Arc::new(Late {
+            go: go.clone(),
+            heard: Heard::default(),
+        });
+        drop(hold(&server, late, carried));
+        settle().await;
+        go.notify_waiters();
+        settle().await;
+        assert!(server.see(|registry| registry.is_ready(&name)));
     });
 }
 
@@ -280,7 +298,7 @@ fn every_carried_run_comes_back_however_many_there_are() {
         let name: CreatorName = echo.declare().name;
         let linked = hold(&server, echo, BTreeMap::new());
         settle().await;
-        let count = 2 * QUEUED_MESSAGES + 10;
+        let count = 500;
         for _ in 0..count {
             let options = Echo::options("");
             let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
@@ -326,7 +344,7 @@ fn what_needs_no_storing_goes_on_while_the_store_fails() {
         server.works.set(Some(0));
         settle().await;
         assert!(server.see(phux_server::creators::Registry::is_stalled));
-        let count = 2 * QUEUED_MESSAGES;
+        let count = 500;
         for _ in 0..count {
             let verdict = Core::input(&server, goes_on, text("x")).await;
             assert_eq!(verdict, Some(InputVerdict::Taken));
@@ -438,7 +456,8 @@ const WIDE: Size = Size {
     cell: None,
 };
 
-/// Starts only when told, and records what it hears.
+/// Starts only when told, and records what it hears. A run it goes on with
+/// says something when told.
 #[derive(Debug)]
 struct Late {
     go: Arc<Notify>,
@@ -476,8 +495,19 @@ impl Creator for Late {
         Err(Refused::new("no"))
     }
 
-    fn resume(&self, _: Resume, _: BlockPort) -> Local<Result<Started, StartFailed>> {
-        Box::pin(async { Err(missed()) })
+    fn resume(&self, _: Resume, port: BlockPort) -> Local<Result<Started, StartFailed>> {
+        let (go, heard) = (self.go.clone(), self.heard.clone());
+        tokio::task::spawn_local(async move {
+            go.notified().await;
+            port.status(Status::default());
+        });
+        Box::pin(async {
+            Ok(Started {
+                io: Arc::new(LateIo { heard }),
+                fast: None,
+                proc: None,
+            })
+        })
     }
 
     fn call(&self, _: Call) -> Local<Result<Opaque, CallFailed>> {
@@ -523,13 +553,5 @@ impl BlockIo for LateIo {
 
     fn view(&self, _: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
         Box::pin(async { Err(ViewFailed::NoFormat) })
-    }
-}
-
-fn missed() -> StartFailed {
-    StartFailed {
-        stage: "late".to_owned(),
-        errno: None,
-        why: "not this one".to_owned(),
     }
 }
