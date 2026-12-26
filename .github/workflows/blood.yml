@@ -199,8 +199,7 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: test
-      - name: just test-archive
-        env:
+      - env:
           PHUX_UNIT_MODE: ${{ needs.plan.outputs.unit_mode }}
           PHUX_UNIT_TARGETS: ${{ needs.plan.outputs.unit_targets }}
           PHUX_E2E: "false"
@@ -228,7 +227,7 @@ jobs:
     name: phux's tests (arm64, ${{ matrix.shard }}/3)
     needs: [plan, test-build]
     if: needs.plan.outputs.pool == 'true'
-    strategy:
+    strategy: &shards
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
@@ -246,23 +245,22 @@ jobs:
         with:
           name: phux-tests-${{ runner.arch }}
           path: ${{ runner.temp }}
-      - name: just test
-        env:
+      - env: &pool
           NEXTEST_PROFILE: ci
           PHUX_UNIT_MODE: ${{ needs.plan.outputs.unit_mode }}
           PHUX_UNIT_TARGETS: ${{ needs.plan.outputs.unit_targets }}
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
           PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
         run: nix develop .#test-archive -c just test
+      - if: matrix.shard == 1
+        env: *pool
+        run: nix develop .#browser -c just page-tests
 
   tests-x86:
     name: phux's tests (x86_64, ${{ matrix.shard }}/3)
     needs: [plan, test-build-x86]
     if: needs.plan.outputs.pool_x86 == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
+    strategy: *shards
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps: *tests
@@ -327,7 +325,6 @@ jobs:
 
   # Real Chrome against a real server, both on this engine.
   browser:
-    name: browser
     needs: [plan, engine]
     if: needs.plan.outputs.browser == 'true'
     uses: ./.github/workflows/blood-browser.yml
@@ -336,7 +333,6 @@ jobs:
 
   # It takes longest, so it builds its own engine and starts with the others.
   rune:
-    name: rune
     needs: plan
     if: needs.plan.outputs.rune == 'true'
     runs-on: ubuntu-24.04

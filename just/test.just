@@ -128,6 +128,29 @@ test-archive: worktree-claim
     fi
 
 
+# Every other ignored test of 2.0, so that a new one is run too. The one about a
+# film needs ffmpeg. Without a browser, or without a test, this fails.
+[group('test')]
+[doc('Web pages on a 2.0 server, in the browser that CHROME names.')]
+page-tests: worktree-claim && (worktree-verify "page-tests")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "${PHUX_UNIT_MODE:-}" == narrow && ",$PHUX_UNIT_TARGETS" != *,phux:server2:* ]]; then
+      echo "page tests skipped: this narrow archive does not have them"
+      exit 0
+    fi
+    CHROME="${CHROME:-$(command -v chromium)}"
+    export CHROME
+    # A hosted runner lets no browser of Nix make its sandbox.
+    if [[ -n "${CI:-}" ]]; then export CHROME_ARGS=--no-sandbox; fi
+    source=(-p phux --features phux/line2 --test server2)
+    if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then
+      source=(--archive-file "$PHUX_TEST_ARCHIVE" --workspace-remap "{{justfile_directory()}}")
+    fi
+    {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
+      --test-threads=1 --no-fail-fast -E 'binary(=server2) - test(/^page::film::/)'
+
+
 # Fast e2e + perf gates (every PR). #[ignore]d out of `just test`; serial +
 # retries because these spin a real server+PTY. Keep --workspace so the
 # feature union matches `test` (a `-p` selection recompiles tokio). Filterset
