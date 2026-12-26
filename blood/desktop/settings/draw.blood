@@ -10,8 +10,9 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     if o.what == NEXT { guide(s, f, mut v); return }
     let page = page(s, o.what)
     let (title, n) = page.clone() ?? ("Settings", 0)
-    desk.base.dialog(f, title, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
-        desk.base.list_title(f, title, mut v)
+    let split = page is .None && wide(f)
+    desk.base.dialog(f, title, .High, if split { 780.0 } else { WIDE }, if split { 0.0 } else { desk.base.AROUND }, 0.0, mut v, |mut v: ui.View<Msg>| {
+        if !split { desk.base.list_title(f, title, mut v) }
         let fault = fault_of(s)
         if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 4.0), ..desk.base.lines(desk.base.SMALL, f.look.bad) })) }
         if page is .Some(_) { choices(s, f, o.what, n, mut v) }
@@ -41,27 +42,57 @@ priv fn navigation(key: ui.KeyIn, shift: bool) -> ui.Reply<Msg> {
 /// How many rows have room in the window.
 priv fn fit(f: desk.base.Facts, what: str) -> u64 {
     let room = f.window.h - desk.base.dialog_top(f, .High) - REST
-    if what == "sheet" { return std.num.max((room - 52.0) / SETTING_H, 1.0).to_u64() }
+    if what == "sheet" {
+        if wide(f) { return std.num.min(std.num.max((room - 54.0) / SETTING_H, 1.0).to_u64(), 6) }
+        return std.num.max((room - 78.0) / SETTING_H, 1.0).to_u64()
+    }
     let free = if what == "themes" { room - SAMPLE - 6.0 } else { room }
     std.num.min(std.num.max(free / desk.base.ROW, 1.0).to_u64(), 11)
 }
 
 priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let rows = rows_of(s, f.mac)
-    let at = std.num.min(at_of(s), rows.len() - 1)
-    let (start, stop) = bounds(rows, at)
+    let at = std.num.min(at_of(s), rows.len().saturating_sub(1))
+    let (start, stop) = if s.query.trim().is_empty() { bounds(rows, at) } else { (0u64, rows.len()) }
+    if !wide(f) {
+        // Keep the field's path and keyboard when the sidebar folds away.
+        v.col("settings", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.col("sidebar", ui.Box { w: .Fill, h: .Hug }) { mut v => search(s, f, mut v) }
+        }
+        tabs(f, sheet(f.mac), start, mut v)
+        show_rows(s, f, rows, start, stop, at, mut v)
+        return
+    }
+    let high = std.num.min(f.window.h - desk.base.dialog_top(f, .High) - 16.0, 454.0)
+    v.row("settings", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+        sidebar(s, f, start, mut v)
+        let body = ui.Style { pad: ui.Insets.all(desk.base.ASKS), bg: .Some(f.look.ground), radius: desk.base.ROUNDER }
+        v.col("content", ui.Box { w: .Fill, h: .Fill, gap: desk.base.AROUND, style: v.style(body) }) { mut v =>
+            let title = if start == 0 { "Search results" } else { side_title(rows[start - 1]) }
+            v.text_box("section", title, .Fill, .Fixed { pt: 34.0 }, v.style(ui.Style { font: ui.Font.sized(desk.base.TITLE, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.TITLE, f.look.text) }))
+            show_rows(s, f, rows, start, stop, at, mut v)
+        }
+    }
+}
+
+priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u64, at: u64, mut v: ui.View<Msg>) {
+    if rows.is_empty() {
+        v.text("empty", "No matching settings", v.style(desk.base.words(desk.base.BODY, f.look.quiet)))
+        return
+    }
     let count = fit(f, "sheet")
     let first = std.num.max(start, s.scroll.first(stop, count, at))
     let end = std.num.min(stop, first + count)
     let read = read_now(s)
-    tabs(f, rows, start, mut v)
-    v.col("preferences", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, desk.base.AROUND) }) }) { mut v =>
+    let card = ui.Style { bg: .Some(f.look.raised), radius: desk.base.ROUNDER, pad: ui.Insets.all(if wide(f) { 4.0 } else { 0.0 }) }
+    v.col("preferences", ui.Box { w: .Fill, h: .Hug, style: v.style(card) }) { mut v =>
         for i in first..end {
             let name = rows[i].clone()
             let value = if name == "login" { login_label(s) } else { value_of(name, read, f.mac) }
             setting(f, name, value, i, i == at, mut v)
         }
     }
+    if wide(f) { v.rect("space", ui.Box { h: .Fill }) }
     desk.base.hint(f, desk.base.more_below(stop - end), [row_key(f, rows[at])], mut v)
 }
 

@@ -1,0 +1,74 @@
+namespace desk.settings
+
+priv const SIDE: f32 = 196.0
+
+priv fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 }
+
+priv fn side_title(group: str) -> str {
+    match group {
+        "group-look" => "Appearance",
+        "group-alerts" => "Notifications",
+        _ => group_title(group),
+    }
+}
+
+priv fn sidebar(s: State, f: desk.base.Facts, start: u64, mut v: ui.View<Msg>) {
+    let style = ui.Style { bg: .Some(f.look.side), pad: ui.Insets.xy(desk.base.PAD, desk.base.ASKS), radius: desk.base.ROUNDER }
+    v.col("sidebar", ui.Box { w: .Fixed { pt: SIDE }, h: .Fill, gap: 4.0, style: v.style(style) }) { mut v =>
+        desk.base.list_title(f, "Settings", mut v)
+        search(s, f, mut v)
+        let rows = sheet(f.mac)
+        for first in sections(rows) {
+            let group = rows[first - 1].clone()
+            destination(f, group, side_title(group), first == start, .Section { first }, mut v)
+        }
+        v.rect("divide", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+        destination(f, "theme", "Color schemes", false, .Browse { name: "theme" }, mut v)
+        destination(f, "keys", "Shortcuts", false, .Browse { name: "keys" }, mut v)
+    }
+}
+
+priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let style = ui.Style { bg: .Some(f.look.under), radius: desk.base.ROUNDER, pad: ui.Insets.xy(desk.base.PAD, 0.0) }
+    v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 7.0, style: v.style(style) }) { mut v =>
+        v.canvas_static("glass", ui.Size { w: 14.0, h: 14.0 }) { mut p =>
+            let ink = ui.canvas.StrokeStyle { width: 1.5, ink: f.look.quiet }
+            p.arc(ui.canvas.Pt.new(5.5, 5.5), 4.5, 0.0, 6.284, ink)
+            p.line(ui.canvas.Pt.new(9.0, 9.0), ui.canvas.Pt.new(13.0, 13.0), ink)
+        }
+        let ink = if s.query.is_empty() { f.look.quiet } else { f.look.text }
+        let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(desk.base.BODY, ink) }
+        v.field("field", "Search settings", s.query, ui.FieldSpec { h: .Fixed { pt: desk.base.FIELD }, style: v.style(field) }) { move text => .Search { text } }
+        v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
+        v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
+        v.on_key(.Enter, ui.Mods {}, .Take)
+        if !s.query.is_empty() {
+            desk.base.small_button(f, "clear", "×", .Bare, mut v, .Search { text: "" })
+            v.describe(0, "Clear search")
+        }
+    }
+    v.rect("space", ui.Box { h: .Fixed { pt: 10.0 } })
+}
+
+priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move msg: Msg, mut v: ui.View<Msg>) {
+    let style = ui.Style { pad: ui.Insets.xy(desk.base.AROUND, 0.0), ..desk.base.row_ground(f, here) }
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 9.0, style: v.style(style) }) { mut v =>
+        v.on_click(move msg)
+        v.describe(if here { ui.SELECTED } else { 0 }, title)
+        let (mark, color) = match key {
+            "group-look" => ("Aa", f.look.accent),
+            "group-terminal" => (">_", f.look.good),
+            "group-alerts" => ("!", f.look.bad),
+            "group-app" => ("☷", f.look.quiet),
+            "theme" => ("◐", f.look.warn),
+            _ => ("⌘", f.look.accent),
+        }
+        let tile = ui.Style { bg: .Some(color.with_alpha(0.16)), radius: desk.base.ROUND }
+        v.row("tile", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(tile) }) { mut v =>
+            v.decorative()
+            v.text("mark", mark, v.style(ui.Style { font: ui.Font.sized(desk.base.SMALL, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.SMALL, color) }))
+        }
+        let face = if here { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }
+        v.text("title", title, v.style(ui.Style { font: ui.Font.sized(desk.base.BODY, face), ..desk.base.words(desk.base.BODY, f.look.text) }))
+    }
+}

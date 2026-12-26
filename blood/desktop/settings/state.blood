@@ -20,6 +20,7 @@ pub struct State {
     pub own: File = File {},
     pub fault: str = "",
     pub at: u64 = 0,
+    pub query: str = "",
     pub scroll: desk.base.Scroll = desk.base.Scroll {},
     /// The theme the picker is on. Moving it does not change the window.
     pub pick: u64 = 0,
@@ -84,6 +85,8 @@ pub enum Msg {
     Pick { row: u64 },
     /// Go to a section without changing its first setting.
     Section { first: u64 },
+    Browse { name: str },
+    Search { text: str },
     Adjust { row: u64, by: i64 },
     /// Left or right on a value.
     Nudge { by: i64 },
@@ -131,6 +134,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
             if top.area == "settings" { out.asks.push(.Close); return }
         }
         s.at = 1
+        s.query = ""
         s.scroll = desk.base.Scroll {}
         if f.mac { ask_login(.None, mut out) }
         out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
@@ -149,10 +153,25 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     if f.over.is_empty() { return }
     let o: view desk.base.Over = f.over[f.over.len() - 1]
     if o.area != "settings" { return }
+    if o.what == "sheet" && o.keys == SEARCH && msg is .Section { .. } | .Pick { .. } | .Adjust { .. } | .Browse { .. } {
+        out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet" } })
+    }
     match move msg {
         .Step { by } => move_by(mut s, f, o.what, by),
         .Turn { dy } => wheel(mut s, f, o.what, dy),
-        .Section { first } => { s.at = first; s.scroll = desk.base.Scroll {} },
+        .Section { first } => { s.query = ""; s.at = first; s.scroll = desk.base.Scroll {} },
+        .Browse { name } => {
+            s.query = ""
+            s.at = sheet(f.mac).find_index({ row => row == name }) ?? 1
+            s.scroll = desk.base.Scroll {}
+            take(mut s, f, o, mut out)
+        },
+        .Search { text } => {
+            s.query = text
+            s.at = if s.query.trim().is_empty() { 1 } else { 0 }
+            s.scroll = desk.base.Scroll {}
+            if o.keys != SEARCH { out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "sheet", keys: SEARCH.clone() } }) }
+        },
         .Adjust { row, by } => { s.at = row; nudge(mut s, f, by, mut out) },
         .Pick { row } => { if page(s, o.what) is .Some(_) { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },
         .Take => take(mut s, f, o, mut out),
@@ -164,6 +183,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     }
 }
 
+priv const SEARCH: str = "place/keys/box/settings/sidebar/search/field"
+
 priv fn move_by(mut s: State, f: desk.base.Facts, what: str, by: i64) {
     if page(s, what) is .Some((_, n)) {
         s.pick = step_of(s.pick, n, by)
@@ -171,6 +192,7 @@ priv fn move_by(mut s: State, f: desk.base.Facts, what: str, by: i64) {
         return
     }
     let rows = rows_of(s, f.mac)
+    if rows.is_empty() { return }
     s.at = step_of(s.at, rows.len(), by)
     if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), by) }
     s.scroll.follow(rows.len(), fit(f, what), s.at)
@@ -183,8 +205,9 @@ priv fn wheel(mut s: State, f: desk.base.Facts, what: str, dy: f32) {
     }
     // Follow the selection across sections, even when the entire section fits.
     let rows = rows_of(s, f.mac)
+    if rows.is_empty() { return }
     let next = s.scroll.turn(dy, SETTING_H, rows.len(), 1, s.at)
-    s.at = std.num.max(next, 1)
+    s.at = if is_group(rows[0]) { std.num.max(next, 1) } else { next }
     if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), if dy < 0.0 { -1 } else { 1 }) }
 }
 
@@ -350,7 +373,14 @@ pub fn wants_home(text: str) -> bool { read_of([], text).start is .Home }
 priv fn rows_of(s: State, mac: bool) -> Vec<str> {
     let rows = sheet(mac)
     if !came(s).is_empty() { rows.push("old") }
+    let query = s.query.trim().lower()
+    if !query.is_empty() { rows.retain { name => !is_group(name) && matches_setting(name, query) } }
     rows
+}
+
+priv fn matches_setting(name: str, query: str) -> bool {
+    let (title, help) = words_of(name)
+    "${name} ${title} ${help}".lower().contains(query)
 }
 
 pub fn value_of(name: str, read: Read, mac: bool) -> str {

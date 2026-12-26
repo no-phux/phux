@@ -5,7 +5,7 @@ namespace desk.settings
 pub fn is_group(row: str) -> bool { row.starts_with("group-") }
 
 pub fn group_title(row: str) -> str {
-    match row { "group-look" => "Look", "group-terminal" => "Terminal", "group-alerts" => "Alerts", _ => "App" }
+    match row { "group-look" => "Look", "group-terminal" => "Terminal", "group-alerts" => "Alerts", _ => "General" }
 }
 
 /// The rows of the settings, in groups. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.

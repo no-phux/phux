@@ -11,16 +11,26 @@ click button, Terminal
 wait Scrollback
 gone Text size
 shot terminal.png
-click button, Alerts
+click button, Notifications
 wait Notifications
 shot alerts.png
-click button, Look
+click Search settings
+type scrollback
+wait Search results
+wait Scrollback
+gone Copy on select
+shot search.png
+type zzz
+wait No matching settings
+click Clear search
+wait Text size
+click button, Appearance
 wait Text size
 click Increase Text size
 wait 14 pt
 click Decrease Text size
 wait 13 pt
-click button, Look
+click button, Appearance
 # Up from the first setting wraps to the last section.
 key up
 wait Look for new versions
@@ -44,7 +54,7 @@ wait Settings
 shot settings-light.png
 size 420 400
 gone Space around text
-click button, App
+click button, General
 wait Window start
 shot app-small.png
 key up

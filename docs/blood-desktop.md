@@ -76,8 +76,9 @@ them. The app writes them to `desktop.toml`, beside `config.toml`.
 
 ## Settings
 
-Press **Ctrl+Shift+,** on Linux or **Cmd+,** on Mac. Choose a section at the top
-to jump straight to its controls. Up and Down move through all four
+Press **Ctrl+Shift+,** on Linux or **Cmd+,** on Mac. Choose a section in the
+sidebar or click **Search settings** to find a control across sections. When
+space is tight, the sections appear as tabs. Up and Down move through all four
 sections. Type the first letter of a setting to jump to it.
 
 Use **−** and **+** or Left and Right to adjust text size, padding, and scrollback.
@@ -88,7 +89,7 @@ to preview colors, Enter to keep them, or Esc to go back.
 
 A small terminal drops down over whatever is in front, on one key, and goes away
 on the same key or when you go elsewhere. What runs in it goes on. Choose the
-key in **Settings › App › Quick terminal**: Ctrl+` at first, or write another one in
+key in **Settings › General › Quick terminal**: Ctrl+` at first, or write another one in
 `desktop.toml`:
 
 ```toml

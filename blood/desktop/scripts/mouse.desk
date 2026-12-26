@@ -10,6 +10,8 @@ wait This computer
 click Find
 wait Commands
 click Settings
+wait Text size
+click button, Terminal
 wait Scrollback
 # A press on its title does nothing, and one beside it closes it.
 click 500 113
