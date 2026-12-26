@@ -8,7 +8,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use phux_config::KeepAwake;
+use phux_config::{AuditReads, KeepAwake};
 use phux_resource::creator::Creator;
 use phux_server::hub::SatelliteSource;
 use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, Settings, Start, serve};
@@ -237,6 +237,7 @@ pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
         stop,
         again: None,
         start: Start::default(),
+        audit_reads: AuditReads::Summary,
     }
 }
 

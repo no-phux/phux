@@ -125,7 +125,7 @@ use thiserror::Error;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::audit::Recording;
+use crate::audit::{AuditReads, Recording, run_summary_flush_task};
 use crate::creators::{Linked as Connected, Registry};
 use crate::hub::SatelliteSource;
 use crate::keep_awake;
@@ -187,6 +187,8 @@ pub struct Config {
     pub again: Option<Again>,
     /// What it does that another does not.
     pub start: Start,
+    /// How the audit log keeps what the owner only reads.
+    pub audit_reads: AuditReads,
 }
 
 impl Config {
@@ -215,6 +217,7 @@ impl Config {
             stop: CancellationToken::new(),
             again: None,
             start: Start::default(),
+            audit_reads: theirs.audit.reads,
         }
     }
 }
@@ -257,7 +260,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let (door, mut asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
     // The store is locked, so nobody else writes in this directory.
-    let audit = Recording::start_in(&config.dir);
+    let audit = Recording::start_in(&config.dir, config.audit_reads);
 
     let settings = host.with(|server, _| server.settings.clone());
     let agents: Arc<dyn Creator> = Arc::new(Agents::new(settings.clone()));
@@ -296,6 +299,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
+    let sums = tokio::task::spawn_local(run_summary_flush_task());
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
     // What went on in this process did not end with the one before.
@@ -343,7 +347,10 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     };
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
-    for task in [accepts, wakes, pump, stops].into_iter().chain(others) {
+    for task in [accepts, wakes, pump, stops, sums]
+        .into_iter()
+        .chain(others)
+    {
         task.abort();
     }
     tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {
