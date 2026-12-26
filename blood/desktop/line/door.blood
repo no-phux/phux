@@ -100,6 +100,7 @@ pub fn Server.never_called(mut s: Server, mut core: bphux.state.Core, said: str)
 
 /// The person asks for another try, now.
 pub fn Server.try_now(mut s: Server) {
+    if s.stuck { s.renews = true; return }
     if s.fd >= 0 || s.door >= 0 || s.left { return }
     s.stands = .Trying
     s.tries = 0

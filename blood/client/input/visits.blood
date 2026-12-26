@@ -133,7 +133,10 @@ priv fn Input.miss(mut i: Input) { if i.leave_out(false, i.now_ns) { i.out.push(
 pub fn Input.turns_back(mut i: Input) -> bool {
     for n in i.done..i.queue.len() {
         let stops = if i.queue[n] is .Key { key } { !(key.press is .Release) && (key.code == K_ESCAPE || key.code == K_C && key.mods == CTRL) } else { false }
-        if stops { i.trip = .None; i.done = n; i.queue[n] = Event.SchemeChanged; return true }
+        if !stops { continue }
+        i.trip = .None
+        for m in i.done..n + 1 { if i.queue[m] is .Key { .. } | .Paste { .. } { i.queue[m] = Event.SchemeChanged } }
+        return true
     }
     false
 }

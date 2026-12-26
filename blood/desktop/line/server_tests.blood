@@ -63,11 +63,14 @@ test "a server that took the connection and does not answer is waited for, and t
         let _ = l.turn()
         assert l.notice() is .None && l.server.wake(l.core.now_ns) == .Some(l.server.asked_ns + GREETS_NS)
         // A minute later.
-        l.server.asked_ns -= 60 * GREETS_NS
+        l.server.asked_ns -= STUCK_NS
         assert l.turn() && l.server.is_open()
         std.test.assert_eq("said", l.notice() ?? "", "the server does not answer yet; what you type waits")
         assert l.server.wake(l.core.now_ns) is .None && !l.turn()
+        // Only the person cuts it off, and then it is tried anew.
+        assert l.server.stuck
+        l.server.try_now()
+        assert l.server.is_open() && l.turn() && !l.server.is_open() && !l.server.slow && l.server.absent
         std.os.close_quiet(move theirs)
-        assert l.turn() && !l.server.is_open() && !l.server.slow
     } }
 }

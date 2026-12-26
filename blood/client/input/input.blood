@@ -127,6 +127,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     }
     if std.mem.take(mut i.after) is .Some(a) {
         i.run(c, focus_of(c), a)
+        i.hold_part(c, s)
         return .Some(i.done_with(c))
     }
     i.settle_reports(c, s)
