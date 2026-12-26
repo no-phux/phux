@@ -39,6 +39,7 @@ mod restore;
 mod search;
 mod send_keys;
 mod snapshot;
+mod start;
 mod tag;
 mod turn;
 mod upload;
