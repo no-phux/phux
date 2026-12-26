@@ -125,6 +125,20 @@ pub(crate) trait FrameReader {
         FrameOrigin::Control
     }
 
+    /// Take nothing more that is not here yet: from now on the client fails to
+    /// send it, and knows. What is here is still read. A network can't say so:
+    /// there everything is read until the client goes.
+    #[cfg(feature = "line2")]
+    fn close(&self) {}
+
+    /// Throw away what comes, until the other side hangs up. A reader that can
+    /// puts no frame together for it.
+    #[cfg(feature = "line2")]
+    async fn drain(&mut self) {
+        let most = phux_protocol::wire::frame::MAX_FRAME_LEN;
+        while let Ok(Some(_)) = self.read_frame_capped(most).await {}
+    }
+
     /// Whether another whole frame is already waiting behind the one just
     /// returned. While it is, the connection corks its writer so the replies
     /// to a pipelined burst leave together, not one packet each.

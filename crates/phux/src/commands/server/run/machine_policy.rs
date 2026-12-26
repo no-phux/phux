@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use phux_config::machine_policy::{Feature, MachinePolicy};
 
 /// The `--listen` and `--quic` addresses.
-pub(super) type Listeners = [Option<SocketAddr>; 2];
+pub(in crate::commands::server) type Listeners = [Option<SocketAddr>; 2];
 
 fn refused(policy: &MachinePolicy, feature: Feature, what: &str) {
     if let Some(refusal) = policy.refusal(feature) {
@@ -19,7 +19,7 @@ fn refused(policy: &MachinePolicy, feature: Feature, what: &str) {
 /// policy locks, and return what is left of the flags. With remote access
 /// locked the server runs `[policy] mode = "local"`, which also keeps the
 /// overlay listener and `phux pair`'s on-demand listener shut.
-pub(super) fn apply(
+pub(in crate::commands::server) fn apply(
     policy: &MachinePolicy,
     config: &mut phux_config::Config,
     mut listeners: Listeners,
@@ -77,7 +77,10 @@ fn restrict_services(policy: &MachinePolicy, config: &mut phux_config::Config) {
 /// Pin the browser origins the policy names, and clear the listener
 /// addresses the server would read from `PHUX_*_ADDR` when remote access is
 /// locked.
-pub(super) fn apply_env(policy: &MachinePolicy, env: &mut phux_server::ServerEnv) {
+pub(in crate::commands::server) fn apply_env(
+    policy: &MachinePolicy,
+    env: &mut phux_server::ServerEnv,
+) {
     env.ws_origins_pinned = policy.websocket_origins();
     if env.ws_origins_pinned.is_some()
         && let Some(extra) = env.ws_allowed_origins.take()
@@ -100,9 +103,17 @@ pub(super) fn apply_env(policy: &MachinePolicy, env: &mut phux_server::ServerEnv
     }
 }
 
+/// Reads `[[uplink]]` anew each time, as far as the policy leaves it.
+pub(in super::super) fn uplink_source() -> phux_server::uplink::UplinkSource {
+    phux_server::uplink::UplinkSource::new(|| {
+        let config = phux_config::loader::load().map_err(|err| err.to_string())?;
+        Ok(uplinks(&MachinePolicy::read(), config.uplink))
+    })
+}
+
 /// The hub uplinks the policy leaves: none with remote access locked. Also
 /// applied to each config reload, which is how `phux host join` adds one.
-pub(super) fn uplinks(
+fn uplinks(
     policy: &MachinePolicy,
     uplinks: Vec<phux_config::UplinkConfigEntry>,
 ) -> Vec<phux_config::UplinkConfigEntry> {

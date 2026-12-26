@@ -23,6 +23,7 @@ mod ask;
 mod asks;
 mod attach;
 mod change;
+mod cp;
 mod declared;
 mod doctor;
 mod download;
@@ -244,6 +245,9 @@ const fn stays(command: &Command) -> bool {
             | Command::Launch(LaunchArgs { list: true, .. } | LaunchArgs { print: true, .. })
             | Command::Creator(_)
             | Command::Audit(_)
+            // Asks only where the server listens.
+            | Command::Pair(_)
+            | Command::Relay(_)
             // Tasks, mail and claims are in a store of their own.
             | Command::Mission(_)
             | Command::PreviewUpgrade(_)
@@ -398,6 +402,7 @@ async fn verb(two: Two, command: Command) -> Done {
 /// The verbs that read or write files where the server is.
 async fn with_files(two: Two, command: Command) -> Done {
     match command {
+        Command::Cp(args) => cp::run(two, args).await,
         Command::Download(args) => download::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,

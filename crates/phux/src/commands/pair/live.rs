@@ -29,7 +29,7 @@ impl LiveListeners {
 /// Why asking the server which listeners are bound did not yield one.
 #[derive(Debug)]
 pub(super) enum ListenerQueryError {
-    /// `GET_STATE` could not be asked. The string is the refusal to print.
+    /// The server could not be asked. The string is the refusal to print.
     Unavailable(String),
     /// The server answered, and nothing is bound. `disabled` names each
     /// unhealthy row (`transport at addr disabled (reason)`).
@@ -43,13 +43,13 @@ pub(super) fn query_live_listeners(socket: &Path) -> Result<LiveListeners, Liste
             "could not build a runtime to ask the server: {err}"
         ))
     })?;
-    let view = runtime
-        .block_on(phux_client::state::get_state(socket))
+    let heard = runtime
+        .block_on(crate::commands::listening::listening(socket))
         .map_err(|err| ListenerQueryError::Unavailable(no_live_server(socket, &err)))?;
-    live_listeners(view.snapshot().listeners())
+    live_listeners(heard.report.as_ref())
 }
 
-/// The refusal when `GET_STATE` could not be asked at all.
+/// The refusal when the server could not be asked at all.
 pub(super) fn no_live_server(socket: &Path, err: &phux_client::attach::AttachError) -> String {
     let reason = match err {
         err if err.is_no_server() => {

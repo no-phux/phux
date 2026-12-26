@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use phux_config::KeepAwake;
 use phux_resource::creator::Creator;
 use phux_server::hub::SatelliteSource;
-use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, Settings, Start, serve};
+use phux_server::server2::{Config, JUDGES_WITHIN, Listen, SOCKET, Settings, Start, serve};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
@@ -234,6 +234,8 @@ pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
         plugins: None,
         linked: SatelliteSource::new(|| Ok(Vec::new())),
         ssh: "ssh".into(),
+        listen: Listen::default(),
+        uplinks: None,
         stop,
         again: None,
         start: Start::default(),

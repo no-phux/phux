@@ -62,25 +62,37 @@ pub(in crate::runtime) fn record_refused_listeners(
 ) {
     state.with_mut(|s| {
         for &(transport, addr) in refused {
-            s.record_remote_listener(RemoteListenerSlot::disabled(
-                transport,
-                Some(addr.to_string()),
-                ListenerDisabledReason::PolicyModeRefused,
-            ));
+            s.record_remote_listener(refused_listener(transport, addr));
         }
     });
+}
+
+/// The listener on `addr`, which the policy mode has no place for.
+pub(in crate::runtime) fn refused_listener(
+    transport: RemoteListenerTransport,
+    addr: SocketAddr,
+) -> RemoteListenerSlot {
+    RemoteListenerSlot::disabled(
+        transport,
+        Some(addr.to_string()),
+        ListenerDisabledReason::PolicyModeRefused,
+    )
 }
 
 /// Record the iroh endpoint as refused by the policy mode. It has no
 /// address of its own to report.
 pub(in crate::runtime) fn record_refused_iroh(state: &SharedState) {
     state.with_mut(|s| {
-        s.record_remote_listener(RemoteListenerSlot::disabled(
-            RemoteListenerTransport::Iroh,
-            None,
-            ListenerDisabledReason::PolicyModeRefused,
-        ));
+        s.record_remote_listener(refused_iroh());
     });
+}
+
+pub(in crate::runtime) const fn refused_iroh() -> RemoteListenerSlot {
+    RemoteListenerSlot::disabled(
+        RemoteListenerTransport::Iroh,
+        None,
+        ListenerDisabledReason::PolicyModeRefused,
+    )
 }
 
 /// The engine the posture calls for, or `None` when the embedder injected
@@ -134,15 +146,13 @@ pub(in crate::runtime) const fn remote_listener_configured(
 /// since such a host served it with no configuration before ADR-0179.
 pub(in crate::runtime) fn auto_overlay_allowed(
     ports: AutoOverlayPorts,
-    state: &SharedState,
+    no_auto_listen: bool,
+    posture: crate::policy::PolicyPosture,
     mode_unset: bool,
 ) -> bool {
     let gate_open = ports.any()
-        && auto_overlay_gate_open(
-            state.with(|s| s.config().server_env.no_auto_listen),
-            phux_config::instance::is_default_profile(),
-        );
-    let local_only = state.with(|s| s.config().policy_posture.is_local());
+        && auto_overlay_gate_open(no_auto_listen, phux_config::instance::is_default_profile());
+    let local_only = posture.is_local();
     if gate_open && local_only && mode_unset {
         info!(
             "overlay listener not bound: no [policy] mode is set, so the server admits its \

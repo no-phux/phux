@@ -24,8 +24,8 @@ use phux_protocol::wire::frame::{ControlClass, ErrorCode};
 use phux_resource::creator::Need;
 
 use super::asks::{Answer, not_allowed};
-use super::client::Client;
 use super::host::Server;
+use super::within;
 use crate::edge2::{No, Viewer};
 use crate::policy::{Authority, ConnectionGrant};
 
@@ -61,6 +61,16 @@ impl Allowed {
 
     pub(super) const fn is_held(self, verb: Verb) -> bool {
         self.held.contains(verb) && !self.has(verb)
+    }
+
+    /// What both allow. The owner is asked where either says so.
+    const fn and(self, other: Self) -> Self {
+        let verbs = self.verbs.intersect(other.verbs);
+        let [one, two] = [self.verbs.union(self.held), other.verbs.union(other.held)];
+        Self {
+            verbs,
+            held: one.intersect(two).without(verbs),
+        }
     }
 
     /// Refuse who lacks one of these. `what` it is for, in words.
@@ -101,6 +111,8 @@ impl fmt::Debug for Rights {
 struct Scope {
     /// What was granted. `None`: everything.
     clauses: Option<Vec<EffectiveClause>>,
+    /// What a server that passes it on lets through of that. `None`: all.
+    within: Option<Vec<EffectiveClause>>,
     /// The client says that it only looks, whatever it may do.
     only_looks: bool,
     /// The owner has it in their hands, here or on a device of their own.
@@ -111,18 +123,6 @@ struct Scope {
 }
 
 impl Scope {
-    /// What `On` gives, of the clauses that this lets through.
-    fn sum(&self, applies: impl Fn(&Selector) -> bool) -> Allowed {
-        let mut sum = Allowed::NOTHING;
-        for clause in self.clauses.iter().flatten() {
-            if applies(&clause.requested) && applies(&clause.ceiling) {
-                sum.verbs = sum.verbs.union(clause.verbs.without(clause.held));
-                sum.held = sum.held.union(clause.held);
-            }
-        }
-        sum
-    }
-
     /// What it may do `on` that. With a class, what it may do to content of
     /// that class, which no grant gives that does not name it.
     fn on(&self, on: On<'_>, class: Option<ControlClass>) -> Allowed {
@@ -139,16 +139,18 @@ impl Scope {
     /// The same, if the client did not say that it only looks.
     fn granted(&self, on: On<'_>, class: Option<ControlClass>) -> Allowed {
         let hidden = matches!(on, On::Block(block) if block.reach != Reach::Granted);
-        match &self.clauses {
-            None => Allowed {
-                verbs: Verbs::ALL,
-                held: Verbs::EMPTY,
-            },
-            Some(_) if hidden && !self.is_owners => Allowed::NOTHING,
-            Some(_) => self.sum(|selector| {
-                class.map_or_else(|| covers(selector, on), |class| names(selector, class, on))
-            }),
+        if hidden && !self.is_owners {
+            return Allowed::NOTHING;
         }
+        let all = Allowed {
+            verbs: Verbs::ALL,
+            held: Verbs::EMPTY,
+        };
+        let clauses = self.clauses.as_ref();
+        let may = clauses.map_or(all, |clauses| sum(clauses, on, class));
+        self.within
+            .as_ref()
+            .map_or(may, |within| may.and(sum(within, on, class)))
     }
 
     /// What it may do with the block as it is `now` and could not as it `was`,
@@ -181,6 +183,20 @@ impl Scope {
         let seen = named.filter(|block| self.sees_block(block));
         seen.map(|block| block.session).collect()
     }
+}
+
+/// What these clauses give there, and with a class to content of that class.
+fn sum(clauses: &[EffectiveClause], on: On<'_>, class: Option<ControlClass>) -> Allowed {
+    let applies =
+        |selector| class.map_or_else(|| covers(selector, on), |class| names(selector, class, on));
+    let mut sum = Allowed::NOTHING;
+    for clause in clauses {
+        if applies(&clause.requested) && applies(&clause.ceiling) {
+            sum.verbs = sum.verbs.union(clause.verbs.without(clause.held));
+            sum.held = sum.held.union(clause.held);
+        }
+    }
+    sum
 }
 
 /// Whether what was granted on `selector` holds for that.
@@ -232,12 +248,22 @@ impl Rights {
             .is_none_or(|clauses| is_owners(grant, clauses));
         let mut scope = Scope {
             clauses,
+            within: None,
             only_looks,
             is_owners,
             through: BTreeSet::new(),
         };
         scope.through = scope.sessions_of_named(model);
         Self::of(scope)
+    }
+
+    /// Hold it to what a server that passes it on says of it.
+    pub(super) fn within(&self, words: &[String]) -> Self {
+        Self::of(Scope {
+            within: Some(within::read(words)),
+            is_owners: false,
+            ..(*self.scope).clone()
+        })
     }
 
     fn of(scope: Scope) -> Self {
@@ -266,7 +292,8 @@ impl Rights {
     /// The same, as if the owner had approved all that they want to.
     pub(super) fn approved(&self, model: &Model) -> Self {
         let mut scope = (*self.scope).clone();
-        for clause in scope.clauses.iter_mut().flatten() {
+        let clauses = [&mut scope.clauses, &mut scope.within];
+        for clause in clauses.into_iter().flatten().flatten() {
             clause.held = Verbs::EMPTY;
         }
         scope.through = scope.sessions_of_named(model);
@@ -275,7 +302,8 @@ impl Rights {
 
     /// Whether there is anything the owner approves each time.
     pub(super) fn holds(&self) -> bool {
-        let mut clauses = self.scope.clauses.iter().flatten();
+        let clauses = [&self.scope.clauses, &self.scope.within];
+        let mut clauses = clauses.into_iter().flatten().flatten();
         clauses.any(|clause| !clause.held.is_empty())
     }
 
@@ -331,20 +359,16 @@ impl Rights {
     }
 }
 
-/// Refuse who is not the owner to take a block where anybody but the owner
-/// may do more with it. Else whoever may arrange two sessions could give out
+/// Refuse to take a block where one of these may do more with it, which holds
+/// for all but the owner. Else whoever may arrange two sessions could give out
 /// more than the owner did, also to themselves.
 pub(super) fn may_go<'a>(
-    mover: &Rights,
-    mut guests: impl Iterator<Item = &'a Client>,
+    mut guests: impl Iterator<Item = &'a Rights>,
     was: &Block,
     now: &Block,
 ) -> Result<(), No> {
-    if mover.is_owners() {
-        return Ok(());
-    }
     let gained = guests.find_map(|one| {
-        let gained = one.rights.scope.gains(was, now);
+        let gained = one.scope.gains(was, now);
         Verb::ALL.into_iter().find(|verb| gained.contains(*verb))
     });
     let Some(verb) = gained else {

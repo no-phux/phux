@@ -44,6 +44,10 @@ closed and logs it; with remote access locked it runs as
 server reads the policy when it starts, so `phux upgrade` applies a change
 without closing panes.
 
+A 2.0 server leaves the same ways in closed. It does not start, and says why,
+when the policy turns `unix` off, can't be trusted, asks for a newer phux, or has
+`audit-reads = "full"`, which it can't do yet.
+
 On macOS an MDM tool (Jamf, Kandji, Intune and the like) can set the same
 keys with a configuration profile for the `sh.phux.policy` domain instead of
 dropping the file. Install it at device (computer) level: phux reads only

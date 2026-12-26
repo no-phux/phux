@@ -7,13 +7,19 @@ use std::time::Duration;
 
 use phux_client::blocks::{Link, terminal};
 use phux_client_core::blocks::{OpenTab, Request};
+use phux_config::AuditReads;
+use phux_config::machine_policy::{MachinePolicy, REMEDY};
 use phux_core::block::{Op, Opaque};
 use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
-use phux_server::server2::{Again, Config, Start, dir_of, until_signal};
+use phux_server::ServerEnv;
+use phux_server::server2::{Again, Config, Listen, Start, dir_of, until_signal};
+use phux_server::transport::iroh::{IrohListen, relay_urls};
 
-use super::run::{load_config, log_startup, prepare_process, report_shutdown};
+use super::run::{
+    load_config, log_startup, machine_policy, prepare_process, report_shutdown, select_connectors,
+};
 use super::{restore, startup};
 use crate::commands::ServerArgs;
 use crate::commands::service::SERVICE_MANAGED_ENV;
@@ -25,6 +31,15 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     let by_service = std::env::var_os(SERVICE_MANAGED_ENV).is_some();
     if let Err(code) = without(args, by_service || args.resume.is_some()) {
         return code;
+    }
+    if let Err(why) = allowed(&MachinePolicy::read()) {
+        // After an upgrade its programs would be lost with it.
+        if args.resume.is_none() {
+            error!("server: {why}");
+            hint!("{REMEDY}");
+            return ExitCode::FAILURE;
+        }
+        tracing::warn!("{why}");
     }
     match prepared(args, socket, by_service) {
         Ok(config) => {
@@ -40,23 +55,39 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     }
 }
 
-/// What a 2.0 server can't do yet. Whoever asks to be reached from elsewhere
-/// is not to believe that they are.
+/// What a 2.0 server can't do yet. `--hub` needs no word: it always reaches the
+/// computers that are linked.
 fn without(args: &ServerArgs, goes_on: bool) -> Result<(), ExitCode> {
-    let asked = [
-        ("--listen", args.listen.is_some()),
-        ("--quic", args.quic.is_some()),
-        ("--connect", args.connect.is_some()),
-        ("--hub", args.hub),
-        ("--autosave", args.autosave.is_some()),
-    ];
-    for (flag, _) in asked.into_iter().filter(|(_, asked)| *asked) {
-        if !goes_on {
-            error!("a 2.0 server can't do `{flag}` yet");
-            hint!("start it without `{flag}`");
-            return Err(ExitCode::from(crate::exit_codes::EXIT_USAGE));
-        }
-        tracing::warn!("a 2.0 server can't do `{flag}` yet; it goes on without it");
+    if args.autosave.is_none() {
+        return Ok(());
+    }
+    if goes_on {
+        tracing::warn!("a 2.0 server can't do `--autosave` yet; it goes on without it");
+        return Ok(());
+    }
+    error!("a 2.0 server can't do `--autosave` yet");
+    hint!("start it without `--autosave`");
+    Err(ExitCode::from(crate::exit_codes::EXIT_USAGE))
+}
+
+/// Whether the machine policy lets this server run. The ways in that a policy
+/// turns off are left closed: see [`listens`].
+fn allowed(policy: &MachinePolicy) -> Result<(), String> {
+    for warning in policy.warnings() {
+        tracing::warn!("{warning}");
+    }
+    // Nobody knows what one says that can not be trusted.
+    if policy.untrusted() {
+        return Err("the machine policy can not be trusted".to_owned());
+    }
+    let unix = policy.transport("unix", None);
+    unix.map_err(|why| why.to_string())?;
+    if policy.audit_reads() == Some(AuditReads::Full) {
+        return Err(
+            "the machine policy wants every read kept (`audit-reads`, or a \
+                    `min-version` above this phux), which a 2.0 server can't do yet"
+                .to_owned(),
+        );
     }
     Ok(())
 }
@@ -73,7 +104,11 @@ fn prepared(
     })?;
     let socket = prepare_process(socket, args.daemonize, args.resume)?;
     startup::private_state_dir();
-    let theirs = load_config()?;
+    let mut theirs = load_config()?;
+    let listen = listens(&mut theirs, args).map_err(|why| {
+        error!("server failed: {why}");
+        ExitCode::FAILURE
+    })?;
     startup::shell_integration(theirs.defaults.shell_integration);
     let no_screen = || startup::no_screen(|key| std::env::var_os(key));
     startup::browser_shim(theirs.defaults.browser_shim.unwrap_or_else(no_screen));
@@ -95,8 +130,39 @@ fn prepared(
     };
     Ok(Config {
         start,
+        listen,
+        uplinks: Some(machine_policy::uplink_source()),
         again: Some(again),
         ..config
+    })
+}
+
+/// Where others can come in, of what the administrator of this machine leaves.
+fn listens(theirs: &mut phux_config::Config, args: &ServerArgs) -> Result<Listen, String> {
+    let policy = MachinePolicy::read();
+    let asked = [args.listen, args.quic];
+    let ([ws, quic], relay) = machine_policy::apply(&policy, theirs, asked, args.connect.clone());
+    let mut env = ServerEnv::from_process();
+    machine_policy::apply_env(&policy, &mut env);
+    env.ws_addr = ws.or(env.ws_addr);
+    env.quic_addr = quic.or(env.quic_addr);
+    let relays = match relay_urls(&theirs.iroh.relays) {
+        Ok(relays) => theirs.iroh.enabled.then_some(relays),
+        // What runs in it is worth more than one way to it.
+        Err(why) if args.resume.is_some() => {
+            error!("nobody comes in over iroh until the config is mended: {why}");
+            None
+        }
+        Err(why) => return Err(why),
+    };
+    Ok(Listen {
+        policy: theirs.policy,
+        env,
+        connectors: select_connectors(std::mem::take(&mut theirs.connector), relay.as_deref()),
+        iroh: relays.map(|relays| IrohListen {
+            relays,
+            ..IrohListen::public()
+        }),
     })
 }
 
@@ -161,4 +227,47 @@ pub(super) fn runs(socket: &Path) -> Option<(usize, Vec<String>)> {
         .map(|line| (line.blocks as usize, line.session.name.clone()))
         .unzip();
     Some((blocks.into_iter().sum(), names))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+    use super::*;
+
+    /// What it says to the policy `text`, with this test's user as root.
+    fn says(text: &str) -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|why| why.to_string())?;
+        let path = dir.path().join("policy.toml");
+        let written = std::fs::write(&path, text).and_then(|()| {
+            let mode = |mode| std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path(), mode(0o755))?;
+            std::fs::set_permissions(&path, mode(0o644))?;
+            path.metadata()
+        });
+        let owner = written.map_err(|why| why.to_string())?.uid();
+        allowed(&MachinePolicy::read_from(&path, owner))
+    }
+
+    #[test]
+    fn it_does_not_start_against_the_machine_policy() {
+        assert_eq!(says("allow-remote = false\nallow-share = false\n"), Ok(()));
+        assert_eq!(says("audit-reads = \"summary\"\n"), Ok(()));
+        for (text, why) in [
+            (
+                "[network]\ndeny-transports = [\"unix\"]\n",
+                "deny-transports",
+            ),
+            (
+                "[network]\nallow-transports = [\"ws\"]\n",
+                "allow-transports",
+            ),
+            ("audit-reads = \"full\"\n", "audit-reads"),
+            ("this is no policy", "trusted"),
+            ("min-version = \"999\"\n", "min-version"),
+        ] {
+            let said = says(text).expect_err(text);
+            assert!(said.contains(why), "{text}: {said}");
+        }
+    }
 }

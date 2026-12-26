@@ -25,6 +25,7 @@ use tokio::task::AbortHandle;
 
 use super::host::Server;
 use super::same;
+use super::within;
 use crate::edge2::No;
 
 /// Every block that only one client may type into.
@@ -76,13 +77,20 @@ impl Leases {
         theirs.map(|(block, _)| *block).collect()
     }
 
+    /// Who left, and holds a block for a time.
+    pub(super) fn of_who_left(&self) -> impl Iterator<Item = (BlockKey, &PrincipalId)> + '_ {
+        let left = self.all.iter().filter(|(_, lease)| lease.is_left);
+        left.map(|(block, lease)| (*block, &lease.principal))
+    }
+
     pub(super) fn forget(&mut self, block: BlockKey) {
         self.all.remove(&block);
     }
 
     /// Those that go on when every client is gone, for the next server process.
     pub(super) fn for_a_while(&self) -> impl Iterator<Item = Held> + '_ {
-        let all = self.all.iter().filter(|(_, lease)| lease.until.is_some());
+        let stays = |lease: &Lease| lease.until.is_some() && lease.principal != within::principal();
+        let all = self.all.iter().filter(move |(_, lease)| stays(lease));
         all.map(|(block, lease)| (*block, lease.clone()))
     }
 
@@ -234,10 +242,11 @@ impl Server {
 
     /// A client is gone, and with it what it held for no certain time.
     pub(super) fn end_leases_of(&mut self, client: u32) {
+        let elsewhere = within::principal();
         let all = self.leases.all.iter_mut();
         let mut over = Vec::new();
         for (block, lease) in all.filter(|(_, lease)| lease.client.id == client) {
-            lease.is_left = lease.until.is_some();
+            lease.is_left = lease.until.is_some() && lease.principal != elsewhere;
             if !lease.is_left {
                 over.push(*block);
             }

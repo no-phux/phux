@@ -24,8 +24,10 @@ use super::client::{Out, Written};
 use super::handover::Door;
 use super::host::{Host, owner};
 use super::keep::Stored;
+use super::listeners::Who;
 use super::rest::Rest;
 use super::settings::{Current, Settings};
+use crate::audit::AuditActor;
 use crate::creators::Registry;
 use crate::policy::ConnectionGrant;
 use crate::policy::testing::{parse_scopes, scoped_grant};
@@ -35,7 +37,7 @@ type Failure = Box<dyn std::error::Error>;
 
 /// A server with nobody in it, whose store is in `dir`.
 pub(super) fn a_host(dir: &Path) -> Result<Host, Failure> {
-    let opened = super::open(&dir.join("store"), now_stamp())?;
+    let opened = super::open(&dir.join("store"), false, now_stamp())?;
     let stored = Stored::new(opened.store, opened.journal_seq);
     let server = InstanceId::from_bytes(OsKeys.fresh());
     let rest = Rest::new(InstanceId::from_bytes([7; 16]));
@@ -116,9 +118,13 @@ impl Room {
         caller.actor.principal = grant.principal().clone();
         let (out, written) = Out::new();
         let hello = Hello::new("measured");
-        let id = self
-            .host
-            .with(|server, _| server.join(&hello, &grant, caller, out));
+        let who = Who {
+            grant,
+            bearer: None,
+            caller,
+            actor: AuditActor::server(),
+        };
+        let id = self.host.with(|server, _| server.join(&hello, who, out));
         self.seats.push(Seat {
             id,
             written,

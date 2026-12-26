@@ -126,7 +126,8 @@ rustix = { version = "1.1", default-features = false, features = ["std", "proces
 nix = { version = "0.31", default-features = false, features = ["process", "signal", "user"] }
 
 [dev-dependencies]
-phux-frozen.workspace = true
+# The stores of published 1.x servers.
+phux-frozen = { workspace = true, features = ["sqlite"] }
 # Held workload grants, for the tools' tests.
 phux-server-testkit.workspace = true
 # `testing`: the scripted `FnPolicy` HELLO engine for the live-server tests.

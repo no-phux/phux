@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use phux_core::block::{Applied, BlockKey, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
@@ -15,6 +16,7 @@ use super::agents::Told;
 use super::answers::Answers;
 use super::approvals::Approvals;
 use super::awake::Awake;
+use super::came::Came;
 use super::client::Client;
 use super::closing::Closing;
 use super::handover::{Door, Waits};
@@ -22,17 +24,21 @@ use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
+use super::links::Links;
 use super::plugins::Plugins;
 use super::rest::Rest;
 use super::send::Sent;
 use super::settings::Current;
 use super::sizes::Sizes;
 use super::views::Views;
+use super::watch::Passing;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge2::Live;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
 use crate::ssh_agent::Broker;
+use crate::state::remote_listeners::ListenerReport;
 use crate::state::{OsKeys, now_stamp};
+use crate::workload::ReloadingWorkloadRegistry;
 
 /// The server's state. Clones are the same one.
 #[derive(Debug, Clone)]
@@ -60,6 +66,8 @@ pub(super) struct Server {
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
     pub(super) linked: Linked,
+    /// What came along from a 1.x server, if anything did.
+    pub(super) came: Option<Came>,
     pub(super) clients: BTreeMap<u32, Client>,
     /// How many of them there are, for who waits for that.
     pub(super) count: watch::Sender<usize>,
@@ -78,6 +86,16 @@ pub(super) struct Server {
     /// None before they are started, and when nobody wants any.
     pub(super) plugins: Option<Plugins>,
     pub(super) last_client: u32,
+    /// Someone came whose record is to be watched.
+    pub(super) comes: Rc<Notify>,
+    /// Those who went on to another computer on the word of a record.
+    pub(super) passing: BTreeMap<u32, Passing>,
+    /// Links with computers that one of the two has to open by itself.
+    pub(super) links: Option<Rc<Links>>,
+    /// Who is paired, when anybody can be.
+    pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
+    /// Where others come in, and what became of each listener.
+    pub(super) reached_at: ListenerReport,
     pub(super) door: Door,
     /// When somebody said that it is to be ended and started again.
     pub(super) returns: Option<Instant>,
@@ -119,6 +137,7 @@ impl Host {
                 awake: Awake::default(),
                 keys: Broker::default(),
                 linked: Linked::default(),
+                came: None,
                 clients: BTreeMap::new(),
                 count: watch::Sender::default(),
                 views: Views::default(),
@@ -133,6 +152,11 @@ impl Host {
                 approvals: Approvals::default(),
                 plugins: None,
                 last_client: 0,
+                comes: Rc::default(),
+                passing: BTreeMap::new(),
+                links: None,
+                records: None,
+                reached_at: ListenerReport::default(),
                 door,
                 returns: None,
                 waiting: None,

@@ -7,9 +7,10 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use phux_core::ProcIdentity;
 use phux_core::block::{BlockKey, Fate, Op, Outcome, RunId};
-use phux_resource::proc_query::{has_ended, proc_identity};
+use phux_resource::proc_query::is_there;
 use tokio_util::sync::CancellationToken;
 
+use super::again::Ended;
 use super::host::Host;
 
 /// How long a program that lost its terminal gets to be gone.
@@ -20,10 +21,7 @@ const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// Settle every run on record that this process did not start, but for those
 /// that `go_on` in it. Those that ended with it.
-pub(super) async fn settle(
-    host: &Host,
-    go_on: &BTreeSet<(BlockKey, RunId)>,
-) -> Vec<(BlockKey, RunId)> {
+pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> Vec<Ended> {
     let left = host.with(|server, _| {
         let left = server.known.after_restart(server.id);
         left.filter(|(block, run, _)| !go_on.contains(&(*block, *run)))
@@ -53,7 +51,7 @@ pub(super) async fn settle(
             }
         };
         if report(host, &op) && matches!(op, Op::RunEnded { .. }) {
-            over.push((block, run));
+            over.push((block, Some(run)));
         }
     }
     over
@@ -74,15 +72,6 @@ fn report(host: &Host, op: &Op) -> bool {
         tracing::warn!(%why, ?op, "a run of before can't be settled");
     }
     done.is_ok()
-}
-
-fn is_there(proc: &ProcIdentity) -> bool {
-    proc_identity(proc.pid).is_some_and(|now| is_same(&now, proc)) && !has_ended(proc.pid)
-}
-
-/// Whether it is the same process, and not another with its number.
-fn is_same(now: &ProcIdentity, then: &ProcIdentity) -> bool {
-    (now.pid, now.start_raw, now.boot_id) == (then.pid, then.start_raw, then.boot_id)
 }
 
 /// Stop a program that no creator holds, as a creator would: ask it first,

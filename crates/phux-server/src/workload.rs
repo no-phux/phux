@@ -264,6 +264,19 @@ impl WorkloadPaths {
         key: &rcgen::KeyPair,
         chain_out: &Path,
     ) -> RegisteredCredential {
+        self.enroll_test_scopes(key, chain_out, &["*@global"], None)
+    }
+
+    /// [`Self::enroll_test_key`] with those scopes.
+    #[cfg(test)]
+    pub(crate) fn enroll_test_scopes(
+        &self,
+        key: &rcgen::KeyPair,
+        chain_out: &Path,
+        scopes: &[&str],
+        enrolled_for: Option<EnrolledFor>,
+    ) -> RegisteredCredential {
+        let scopes = scopes.iter().map(ToString::to_string).collect();
         let csr = rcgen::CertificateParams::new(vec!["client".to_owned()])
             .unwrap()
             .serialize_request(key)
@@ -273,7 +286,7 @@ impl WorkloadPaths {
         let prepared = prepare_enrollment(self, &material, expires).unwrap();
         std::fs::write(chain_out, prepared.issued_chain_pem().unwrap()).unwrap();
         prepared
-            .commit(&self.registry, vec!["*@global".to_owned()], expires)
+            .commit_replacing(&self.registry, scopes, expires, None, enrolled_for)
             .unwrap()
     }
 

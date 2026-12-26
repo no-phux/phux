@@ -13,6 +13,7 @@ use crate::legacy1::{block_key, tab_key};
 use crate::org_store::v2::Store;
 use crate::org_store::{OrgStore as _, SqliteOrgStore};
 
+mod arriving;
 mod each;
 mod lifelike;
 mod org;

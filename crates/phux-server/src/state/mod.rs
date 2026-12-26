@@ -46,7 +46,7 @@ mod plugin_startup;
 mod policy;
 mod reap;
 mod registration;
-mod remote_listeners;
+pub(crate) mod remote_listeners;
 mod resolve;
 mod resource_table;
 mod retained;
@@ -226,10 +226,7 @@ pub struct ServerState {
     /// Retain-on-exit bookkeeping (ADR-0124); see [`retained`].
     retained: retained::RetainedTable,
     /// Remote listener bind outcomes for `GET_STATE` and `phux doctor`.
-    remote_listeners: phux_protocol::wire::RemoteListenersReport,
-    /// The configured QUIC listener's failed replies, read into
-    /// [`Self::remote_listeners`].
-    quic_replies: Option<std::sync::Arc<crate::transport::quic::ReplyFailures>>,
+    remote_listeners: remote_listeners::ListenerReport,
     /// The operation dedupe record (ADR-0053, ADR-0126), with its own lock
     /// so the input lane need not take this one.
     operation_dedupe: crate::runtime::operation_dedupe::OperationDedupe,
@@ -282,12 +279,13 @@ impl ServerState {
     }
 
     /// The uplinks this server keeps to hubs as a satellite (ADR-0182).
+    #[cfg(test)]
     #[must_use]
     pub(crate) const fn uplinks(&self) -> &crate::uplink::Uplinks {
         &self.uplinks
     }
 
-    /// Mutable [`Self::uplinks`], to arm, start, and stop them.
+    /// The uplinks this server keeps, to arm, start, and stop them.
     pub(crate) const fn uplinks_mut(&mut self) -> &mut crate::uplink::Uplinks {
         &mut self.uplinks
     }

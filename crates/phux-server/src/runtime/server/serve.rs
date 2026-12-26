@@ -3,6 +3,7 @@
 use super::{ListeningHook, ServerRuntime};
 use crate::runtime::config::ServerError;
 use crate::runtime::connections::socket::{socket_identity, unlink_socket_if_ours};
+use crate::runtime::listeners::one::One;
 use crate::runtime::listeners::{
     ConfiguredListeners, drive_accept_loops, serve_auto_overlay_listeners,
 };
@@ -196,24 +197,25 @@ impl ServerRuntime {
                 revocation::spawn_revocation_watcher(&state, &root_token);
                 // Before any pane exists, so each is told the broker socket.
                 crate::runtime::forward::agent::start(&state, &root_token);
+                let home = One {
+                    state: state.clone(),
+                    root_token: root_token.clone(),
+                    input_lane: Some(input_lane_handle.clone()),
+                };
                 spawn_connector_supervisors(
                     connector_specs,
                     connector_consumer_tokens.as_ref(),
-                    &state,
-                    Some(&input_lane_handle),
-                    &root_token,
+                    &home,
                 );
 
                 // Configured listeners bind before the session tree exists, and
                 // nothing slow may run between "a pane exists" and "the accept
                 // loop runs": a live pane must never race an unreachable server.
-                let configured = ConfiguredListeners::bind(ws_addr, quic_addr, &state).await;
+                let configured = ConfiguredListeners::bind(ws_addr, quic_addr, &home).await;
                 let iroh_task = crate::runtime::services::spawn_iroh_listener(
                     iroh,
                     iroh_consumer_tokens.as_ref(),
-                    &state,
-                    Some(&input_lane_handle),
-                    &root_token,
+                    &home,
                 )
                 .await;
                 if let ListeningHook(Some(hook)) = on_listening {
@@ -300,15 +302,14 @@ impl ServerRuntime {
                 // set (see `serve_auto_overlay_listeners`); only the cheap gate
                 // is evaluated here.
                 let auto_overlay_ports = configured.unclaimed_overlay_ports();
-                let auto_overlay_gate =
-                    auto_overlay_allowed(auto_overlay_ports, &state, mode_unset);
-
-                let mut accepts = configured.accept_loops(
-                    &listener,
-                    &state,
-                    &root_token,
-                    Some(&input_lane_handle),
+                let auto_overlay_gate = auto_overlay_allowed(
+                    auto_overlay_ports,
+                    state.with(|s| s.config().server_env.no_auto_listen),
+                    state.with(|s| s.config().policy_posture),
+                    mode_unset,
                 );
+
+                let mut accepts = configured.accept_loops(&listener, &home);
                 accepts.push(Box::pin(
                     crate::runtime::connections::SocketGuard {
                         socket_path: socket_path.clone(),
@@ -323,9 +324,7 @@ impl ServerRuntime {
                     auto_overlay_gate,
                     auto_overlay_ports,
                     overlay_detect,
-                    state.clone(),
-                    root_token.clone(),
-                    Some(input_lane_handle.clone()),
+                    &home,
                 )));
                 if let Some(source) = &mirror_source {
                     crate::runtime::apps::terminal::standing::install(&state, source, &root_token);

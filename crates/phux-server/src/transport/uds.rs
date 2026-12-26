@@ -140,6 +140,12 @@ pub(crate) struct UdsWriter {
     writer: OwnedWriteHalf,
 }
 
+impl From<OwnedWriteHalf> for UdsWriter {
+    fn from(writer: OwnedWriteHalf) -> Self {
+        Self { writer }
+    }
+}
+
 impl FrameWriter for UdsWriter {
     async fn write_frame(&mut self, frame: &[u8]) -> io::Result<()> {
         self.writer.write_all(frame).await
@@ -189,7 +195,7 @@ impl Incoming for UdsListener {
                 reader,
                 frames: FrameAssembler::default(),
             },
-            UdsWriter { writer },
+            writer.into(),
             peer_identity.into(),
         ))
     }
@@ -215,7 +221,7 @@ pub(super) fn peer_identity_from_credentials(
 
 /// Extract peer identity from a Unix domain socket.
 #[cfg(target_os = "linux")]
-pub(super) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+pub(crate) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
     peer_identity_from_credentials(stream.peer_cred().map(|cred| {
         (
             cred.uid(),
@@ -226,7 +232,7 @@ pub(super) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Res
 
 /// Extract peer identity from a Unix domain socket on Darwin.
 #[cfg(target_os = "macos")]
-pub(super) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+pub(crate) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
     use std::os::fd::AsRawFd as _;
 
     let mut uid: libc::uid_t = 0;
@@ -268,7 +274,7 @@ pub(super) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Res
 
 /// Reject UDS transports on targets without an authenticated peer credential API.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn peer_identity_from_uds(_stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+pub(crate) fn peer_identity_from_uds(_stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "authenticated Unix peer credentials are unavailable",

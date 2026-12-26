@@ -40,10 +40,10 @@
 //!
 //! # Who may connect
 //!
-//! Only the user who runs the server, checked by the kernel's word on the
-//! other end of the socket. That is the owner, who sees everything. There are
-//! no other viewers yet; when there are, each has a [`Viewer`] of its own and
-//! everything told already goes through that.
+//! The user who runs the server, on the kernel's word about the other end of
+//! the socket: the owner, who sees everything. And whom they paired, where
+//! [`Listen`] opens a listener. Those have a [`Viewer`] of their own that
+//! everything told goes through, and what they may do is asked each time.
 //!
 //! [`Around`]: crate::creators::Around
 //! [`Keep`]: crate::creators::Keep
@@ -65,6 +65,7 @@ mod audited;
 mod awake;
 mod before;
 mod calls;
+mod came;
 mod changes;
 mod client;
 mod closing;
@@ -82,6 +83,8 @@ mod keep;
 mod keys;
 mod lease;
 mod linked;
+mod links;
+mod listeners;
 mod machine;
 #[cfg(any(test, feature = "testing"))]
 pub mod measured;
@@ -104,8 +107,10 @@ mod tell;
 mod terminal;
 mod typing;
 mod views;
+mod watch;
 mod way;
 mod withdraw;
+mod within;
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -133,19 +138,25 @@ use crate::plugin_startup::{PluginStartupConfig, config_from};
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
+use crate::uplink::UplinkSource;
 use agents::Agents;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
+use links::Links;
+use listeners::{Guests, Outside};
 use place::Address;
 use plugins::Beside;
 use rest::Rest;
 use settings::Current;
+use socket::Entry;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
+pub use came::{Came, restore_old};
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
+pub use listeners::Listen;
 pub use old::Old;
 pub use place::{SOCKET, dir_of, dir_seen};
 pub use settings::Settings;
@@ -174,10 +185,14 @@ pub struct Config {
     pub judges_within: Duration,
     /// Reads which computers are linked, each time one is asked for.
     pub linked: SatelliteSource,
+    /// Reads which computers this one connects to for them to reach it.
+    pub uplinks: Option<UplinkSource>,
     /// The program that reaches those behind ssh.
     pub ssh: OsString,
     /// What runs beside it: scripts of plugins, and commands on an event.
     pub plugins: Option<PluginStartupConfig>,
+    /// Where others can come in.
+    pub listen: Listen,
     /// Ends the server.
     pub stop: CancellationToken,
     /// How the program that takes its place is started. Without it, nothing
@@ -208,8 +223,10 @@ impl Config {
                 let config = loader::load().map_err(|why| why.to_string())?;
                 Ok(config.satellites)
             }),
+            uplinks: None,
             ssh: ServerEnv::from_process().ssh_program(),
             plugins: Some(plugins),
+            listen: Listen::default(),
             stop: CancellationToken::new(),
             again: None,
             start: Start::default(),
@@ -237,6 +254,9 @@ pub enum Error {
     /// The records can't be used.
     #[error("the 2.0 records can't be used: {0}")]
     Records(String),
+    /// Others can't be let in as the person's config says.
+    #[error("{0}")]
+    Listen(String),
     /// The system refused.
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -244,6 +264,8 @@ pub enum Error {
 
 /// How long programs get to end when the server does.
 const LAST_WORDS: Duration = Duration::from_millis(1_500);
+/// How long the ways in get to say goodbye.
+const HANGS_UP_WITHIN: Duration = Duration::from_secs(5);
 
 /// Serve until [`Config::stop`], on the current
 /// [`LocalSet`](tokio::task::LocalSet).
@@ -252,8 +274,10 @@ const LAST_WORDS: Duration = Duration::from_millis(1_500);
 ///
 /// [`enum@Error`].
 pub async fn serve(config: Config) -> Result<(), Error> {
-    let (door, mut asks) = Door::new(config.again.as_ref());
+    let (door, asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
+    let goes_on = config.again.as_ref().is_some_and(Again::goes_on);
+    let (policy, listening) = listeners::asked(config.listen, goes_on)?;
     // The store is locked, so nobody else writes in this directory.
     let audit = Recording::start_in(&config.dir);
 
@@ -266,21 +290,16 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
-    let mut ended = before::settle(&host, &go_on).await;
-    host.with(|server, _| server.list_linked(linked::Linked::read(&config.dir)));
+    let ended = before::settle(&host, &go_on).await;
+    host.with(|server, _| {
+        server.list_linked(linked::Linked::read(&config.dir));
+        server.came = Came::read(&config.dir);
+    });
     let start = config.start;
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
-    if settings.now().agent {
-        ssh_agent::start(&host, address.path(), &config.stop);
-    }
-    let agent = host.broker(|broker| broker.socket.clone());
-    host.with(|server, _| server.registry.set_ssh_agent(agent));
-    let terminals = Terminals::new(
-        config.engine,
-        settings,
-        start.login,
-        address.path().to_owned(),
-    );
+    offer_agent(&host, address.path(), &config.stop);
+    let own = address.path().to_owned();
+    let terminals = Terminals::new(config.engine, settings, start.login, own);
     let terminals = Arc::new(terminals);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = others.into_iter();
@@ -294,9 +313,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
     // What went on in this process did not end with the one before.
-    if before.is_some() || !start.again {
-        ended.clear();
-    }
+    let ended = (before.is_none() && start.again).then_some(ended);
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
@@ -304,57 +321,67 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // What a person starts from here on is theirs, even if it ends at once.
     let over = again::over(&host);
     // Clients come in meanwhile: with many blocks it takes a while.
-    let stops = host.clone();
-    let stops = tokio::task::spawn_local(async move { again::stopped(&stops, over, &ended).await });
+    let stops = tokio::task::spawn_local(came::begin(host.clone(), over, ended));
     // Before anyone can do what a hook waits for.
     let beside = config.plugins;
     let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));
-    let ways = way::Ways::new(config.linked, config.ssh);
-    let accept = || {
-        let taken = socket::accept(host.clone(), ways.clone(), listener.clone());
-        tokio::task::spawn_local(taken)
+    let (open, is_open) = tokio::sync::watch::channel(true);
+    let entry = Entry {
+        host: host.clone(),
+        guests: Guests::new(policy.clone()),
+        ways: way::Ways::new(config.linked, config.ssh),
+        is_open,
     };
+    let links = Links::start(&entry.ways, config.uplinks, address.path());
+    host.with(|server, _| {
+        server.records = policy.workload_registry();
+        server.links = Some(links);
+    });
+    let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
     }
-    let mut accepts = accept();
-    let ended = loop {
-        let asked = tokio::select! {
-            () = config.stop.cancelled() => break Ok(()),
-            Some(asked) = asks.recv() => asked,
-        };
-        let Some(again) = &config.again else {
-            continue;
-        };
-        accepts.abort();
-        let upgrade = Upgrade {
-            host: &host,
-            creators: &creators,
-            listener: &listener,
-            beside: beside.as_ref(),
-            again,
-        };
-        tokio::select! {
-            () = config.stop.cancelled() => break Ok(()),
-            () = upgrade.run(asked) => accepts = accept(),
-        }
-    };
+    let hangs_up = CancellationToken::new();
+    let outside = listening.map(|listening| {
+        tokio::task::spawn_local(Outside::new(&entry, listening, &hangs_up).listen())
+    });
+    let accept = tokio::task::spawn_local(socket::accept(entry, listener.clone()));
+    let upgrade = config.again.as_ref().map(|again| Upgrade {
+        host: &host,
+        creators: &creators,
+        listener: &listener,
+        beside: beside.as_ref(),
+        again,
+    });
+    tokio::select! {
+        () = config.stop.cancelled() => {}
+        () = handover::stay(upgrade, asks, &open) => {}
+    }
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
-    for task in [accepts, wakes, pump, stops].into_iter().chain(others) {
+    for task in [accept, watch, wakes, pump, stops]
+        .into_iter()
+        .chain(others)
+    {
         task.abort();
     }
+    // Nobody else comes in, and the ways in stay until those here have heard.
+    open.send_replace(false);
     tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {
         if let Some(beside) = beside {
             beside.end().await;
         }
     });
+    hangs_up.cancel();
+    if let Some(outside) = outside {
+        drop(tokio::time::timeout(HANGS_UP_WITHIN, outside).await);
+    }
     keep_awake::release();
     // Whoever finds the address free starts here at once.
     drop(audit);
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
-    ended
+    Ok(())
 }
 
 /// Where it is reached. One that goes on for another has that address already.
@@ -368,11 +395,21 @@ fn address(dir: &Path, named: Option<&Path>, goes_on: bool) -> Result<Address, E
     }
 }
 
+/// Programs here may use the ssh-agent of whoever is attached, if the person
+/// wants that.
+fn offer_agent(host: &Host, socket: &Path, stop: &CancellationToken) {
+    if host.with(|server, _| server.settings.now().agent) {
+        ssh_agent::start(host, socket, stop);
+    }
+    let agent = host.broker(|broker| broker.socket.clone());
+    host.with(|server, _| server.registry.set_ssh_agent(agent));
+}
+
 /// The server with what is on record, before anything happens in it.
 fn host(config: &Config, door: Door) -> Result<Host, Error> {
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
-    let opened = open(&path, now)?;
+    let opened = open(&path, place::is_usual(&config.dir), now)?;
     for aside in &opened.unseen {
         tracing::warn!(?aside, "a part of the store was set aside");
     }
@@ -434,10 +471,13 @@ fn take_over(again: Option<&Again>) -> Option<Before> {
         .ok()
 }
 
-fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
+/// The store, made if there is none: with what the 1.x server has, if this one
+/// `follows` it.
+fn open(path: &std::path::Path, follows: bool, now: Stamp) -> Result<v2::Opened, v2::Error> {
     match Store::open(path, now) {
         Err(v2::Error::Missing(_) | v2::Error::Unfinished(_)) => {
-            drop(Store::create(path, &copies::first(now), now)?);
+            let came = follows.then(|| came::bring(path, now)).flatten();
+            drop(came.map_or_else(|| Store::create(path, &copies::first(now), now), Ok)?);
             Store::open(path, now)
         }
         opened => opened,

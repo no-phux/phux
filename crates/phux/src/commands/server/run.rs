@@ -12,8 +12,7 @@ use crate::print_banner;
 mod config;
 pub(super) use config::build_server_config;
 mod listeners;
-mod machine_policy;
-use listeners::with_network_listeners;
+pub(super) mod machine_policy;
 
 /// The fatal message for a config that exists but fails to load, shared by
 /// stderr and the log.
@@ -344,7 +343,7 @@ pub(crate) fn run_server(
         .iter()
         .map(|entry| entry.relay.clone())
         .collect();
-    let mut server = with_network_listeners(
+    let mut server = listeners::with_network_listeners(
         ServerRuntime::new(cfg, std::sync::Arc::new(phux_terminal::TerminalEngine)),
         listen,
         quic,
@@ -418,14 +417,7 @@ fn with_config_reload(
                 read_share_config(&cache, &path).map(|(_share, satellites)| (share, satellites))
             }
         })
-        .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
-            config_loader::load()
-                .map(|config| {
-                    let policy = phux_config::machine_policy::MachinePolicy::read();
-                    machine_policy::uplinks(&policy, config.uplink)
-                })
-                .map_err(|err| err.to_string())
-        }));
+        .uplink_reload(machine_policy::uplink_source());
     // Standing mirrors and producers: the config-reload doorbell re-reads
     // `[[mirrors]]` and `[[producers]]`.
     server.standing_mirrors(phux_server::runtime::MirrorSource::new(|| {

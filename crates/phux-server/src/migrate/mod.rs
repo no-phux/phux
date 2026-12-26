@@ -6,6 +6,9 @@
 //! a live server's records ─ Old::of ─┘
 //! ```
 //!
+//! A 2.0 server that never ran calls [`arrive`], which takes only what is of
+//! use without the programs: they stay where they run.
+//!
 //! Nothing here writes a file, asks for the time or rolls a die, so the store
 //! and a live handoff, converted apart, agree. What a 1.x record means is said
 //! once, by the reader the running server uses too (`legacy1`).
@@ -13,6 +16,7 @@
 //! who opened what, how to start it, and the ids agents know themselves by.
 //! Everything that could not stay as it was is in the [`Report`].
 
+mod arrive;
 mod convert;
 mod external;
 mod names;
@@ -22,6 +26,7 @@ mod report;
 #[cfg(test)]
 mod tests;
 
+pub use arrive::{Along, Arrived, Pane, arrive};
 pub use convert::{Converted, LAUNCH, ROW, Standing, convert};
 pub use external::conversation_id;
 pub use names::{BlockAt, SessionAt, TabAt, Text};
