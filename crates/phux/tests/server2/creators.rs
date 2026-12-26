@@ -1,5 +1,6 @@
 //! A program of its own, on the real 2.0 socket.
 
+use std::io::Read as _;
 use std::time::{Duration, Instant};
 
 use phux_core::block::{Block, BlockKey, RunState};
@@ -9,7 +10,7 @@ use serde_json::{Value, json};
 use crate::client::Client;
 use crate::door::Door;
 use crate::life::session;
-use crate::server::{SOON, Server, until};
+use crate::server::{SOON, Server};
 
 pub fn declaration(name: &str) -> Value {
     let facts = json!({
