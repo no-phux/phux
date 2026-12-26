@@ -2,10 +2,11 @@
 #
 # Inside phux these rules are the FALLBACK. A current Claude Code answers
 # phux's OSC 7501 feature query and reports its own state over OSC 7501
-# (captured on 2.1.332), which outranks the title and screen in the evidence
-# order of `docs/agents.md`; while a pane has a 7501 record phux ignores these
-# rules. They still decide the state for older builds and for panes where the
-# query goes unanswered. See `docs/program-protocol.md`.
+# (captured on 2.1.358 in `src/fixtures/claude/osc-7501-capture`), which
+# outranks the title and screen in the evidence order of `docs/agents.md`;
+# while a pane has a 7501 record phux ignores these rules. They still decide
+# the state for older builds and for panes where the query goes unanswered.
+# See `docs/program-protocol.md`.
 #
 # Every predicate here is derived from the shipped CLI's own observable
 # output. Provenance for each is recorded on the rule, because a rule whose

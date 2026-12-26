@@ -31,6 +31,11 @@ impl Own {
         self.0.borrow().first()?.app.as_deref().and_then(line)
     }
 
+    /// What it says that it does.
+    pub(super) fn activity(&self) -> Option<Activity> {
+        self.0.borrow().first().map(does)
+    }
+
     /// The status of its block: what was found out, and what it says over that.
     pub(super) fn over(&self, told: &Told) -> Status {
         let status = told.status.clone();
@@ -41,13 +46,17 @@ impl Own {
     }
 }
 
-fn with(mut status: Status, said: &ProgramStatusRecord, found: &Detail) -> Status {
-    status.activity = match said.state {
+fn does(said: &ProgramStatusRecord) -> Activity {
+    match said.state {
         "idle" => Activity::Idle,
         "working" => Activity::Working,
         "blocked" => Activity::NeedsYou,
         _ => Activity::Done,
-    };
+    }
+}
+
+fn with(mut status: Status, said: &ProgramStatusRecord, found: &Detail) -> Status {
+    status.activity = does(said);
     status.progress = said.progress.map(|percent| Progress {
         done: percent.into(),
         total: Some(100),

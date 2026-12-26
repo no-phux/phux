@@ -7,8 +7,8 @@ use phux_core::block::Opaque;
 use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{CONVERSATION, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
 use phux_resource::creator::{
-    Activity, Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Gone, Input, InputVerdict,
-    Local, OpenView, Refused, Size, Stop, ViewFailed, ViewStart,
+    Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Gone, Input, InputVerdict, Local,
+    OpenView, Refused, Size, Stop, ViewFailed, ViewStart,
 };
 use phux_terminal_api::actor::ResizeRequest;
 
@@ -60,7 +60,7 @@ impl BlockIo for Run {
             let (calls, question) = (self.calls.clone(), self.question.clone());
             let (port, terminal) = (self.port.clone(), self.terminal.clone());
             let there = There {
-                waits: lock(&self.told).status.activity == Activity::NeedsYou,
+                waits: lock(&self.told).waits(),
                 session: self.session.load(Ordering::Relaxed),
                 agent: None,
             };
