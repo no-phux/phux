@@ -23,6 +23,11 @@ pub const VERSION: Version = Version {
     patch: 0,
 };
 
+/// Of `HELLO_OK`'s `features`: input `for_reader` goes in only while that
+/// program reads there. A server that does not say so would pass over the field
+/// and type, so it is not to be sent there.
+pub const FOR_READER: &str = "for_reader";
+
 const HELLO: u8 = 0x01;
 
 /// The 1.x capability record in every 2.0 `HELLO`: what a 1.x client that

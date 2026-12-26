@@ -6,7 +6,7 @@ size 1100 700
 wait $
 type exec bash --norc
 key enter
-type phux ask --id crash-q . "Which way?" && read answer && echo heard:$answer
+type answer=$(~/ask --id crash-q . "Which way?") && echo heard:$answer
 key enter
 wait Waiting 1
 run split-right

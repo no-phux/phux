@@ -85,8 +85,9 @@ fn a_block_runs_again_when_it_has_ended() {
     let running = phux(&server, &["relaunch", "--json", &shell]).refusal();
     assert_eq!(running.1.as_deref(), Some("still_running"));
     let cat = with(&server, "other", &["cat"]);
-    let busy = phux(&server, &["relaunch", "--json", &cat]).refusal();
-    assert_eq!(busy.1.as_deref(), Some("still_running"));
+    let busy = phux(&server, &["relaunch", "--json", &cat]);
+    assert_eq!(busy.refusal().1.as_deref(), Some("still_running"));
+    assert!(busy.err.contains(&format!("{cat} may still")), "{busy:?}");
 
     let spawn = ["spawn", "--retain", "--session", "work", "--"];
     let plain = phux(&server, &[&spawn[..], &["/bin/sh"]].concat());

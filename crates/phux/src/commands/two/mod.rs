@@ -16,14 +16,17 @@ mod agent_log;
 mod agent_read;
 mod agents;
 mod aim;
+mod alive;
 mod approvals;
 mod archive;
+mod ask;
 mod asks;
 mod attach;
 mod change;
 mod declared;
 mod doctor;
 mod download;
+mod fork;
 mod git;
 mod launch;
 mod look;
@@ -179,7 +182,7 @@ fn there(socket: PathBuf, starts: bool) -> Option<(Runtime, Result<Two, Refusal>
     let runtime = super::build_cli_runtime().ok()?;
     let is_here = is_line_two(&socket) && super::attach::far::asked_at(&socket).is_none();
     let link = if starts && is_here {
-        let link = start::started(&runtime, &socket, json);
+        let link = alive::started(&runtime, &socket, json);
         if link.is_ok() && !json {
             old::say(&socket);
         }
@@ -425,7 +428,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Agent(args) => asks::agent(two, args).await,
         Command::Approvals(_) => approvals::list(two).await,
         Command::Approve(args) => approvals::approve(two, args).await,
-        Command::Ask(args) => asks::ask(two, args).await,
+        Command::Ask(args) => ask::run(two, args).await,
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
         Command::On(args) => watch::on(two, args).await,
@@ -484,12 +487,16 @@ impl From<LinkError> for Refusal {
                 } else {
                     EXIT_USAGE
                 };
-                // Said when a change named something on another computer.
-                let remedy = (failed.code == ErrorCode::NotFound)
-                    .then(super::attach::far::by_number)
-                    .flatten();
-                let error = CliError::new(code, message, remedy.unwrap_or_default());
                 let reason = failed.refusal.map(|refusal| refusal.reason);
+                let remedy = if reason.as_deref() == Some("nothing_to_show") {
+                    Some("if it has ended, `phux relaunch @N` starts it again")
+                } else {
+                    // Said when a change named something on another computer.
+                    (failed.code == ErrorCode::NotFound)
+                        .then(super::attach::far::by_number)
+                        .flatten()
+                };
+                let error = CliError::new(code, message, remedy.unwrap_or_default());
                 Self::from_error(
                     match reason {
                         Some(reason) => error.with_cause_code(reason),

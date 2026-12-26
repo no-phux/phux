@@ -1,120 +1,173 @@
-//! The server of this computer, for a verb that starts one when there is none.
+//! `phux agent start` on a 2.0 server: type the line that starts an agent into
+//! a shell that waits for one, and wait until the agent is seen there.
+//!
+//! What is typed, and what refuses it, is the same as on a 1.x one.
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::process::ExitCode;
 
-use phux_client::blocks::{Link, LinkError};
-use phux_config::socket::{SocketState, probe_settled};
-use tokio::runtime::Runtime;
-use tokio::time::error::Elapsed;
+use phux_client::agent::document::{AgentStartDocument, V1};
+use phux_client::agent_meta::AgentMetaState;
+use phux_client::send_keys::events_for;
+use phux_client_core::blocks::Request;
+use phux_core::block::BlockKey;
+use serde_json::json;
+use tokio::time::{Instant, timeout_at};
 
-use super::{WELCOME, greeted, judged};
-use crate::commands::json_err::{Refusal, codes};
-use crate::commands::server::{EnsureDisposition, ensure_server_unseeded};
-use crate::exit_codes::EXIT_FAILURE;
+use super::agents::{One, all, watched};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
+use crate::commands::agent::action_flags::StartFlags;
+use crate::commands::agent::start::{Plan, StartRequest, preflight, shell_available, submitted};
+use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
-/// How long a server that is dying may hang up on whoever wants the next one.
-const DIES_WITHIN: Duration = Duration::from_secs(2);
-const LOOK_AGAIN: Duration = Duration::from_millis(20);
-
-type Met<T> = Result<Result<T, LinkError>, Elapsed>;
-
-pub(super) fn started(runtime: &Runtime, socket: &Path, json: bool) -> Result<Link, Refusal> {
-    let ensure = || {
-        ensure_server_unseeded(socket, json).map_err(|why| {
-            let message = format!("the server at {} did not start: {why}", socket.display());
-            Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE)
-        })
+pub(super) async fn run(mut two: Two, name: &str, flags: &StartFlags, args: &[String]) -> Done {
+    let timeout = flags.timeout;
+    let request = StartRequest {
+        name,
+        kind: &flags.kind,
+        target: &flags.target,
+        integration: flags.integration.as_deref(),
+        timeout: timeout.map(crate::commands::duration::DurationArg::secs_ceil),
+        no_wait: flags.no_wait,
+        force: flags.force,
+        json: two.json,
+        args,
     };
-    let greet = || runtime.block_on(async { tokio::time::timeout(WELCOME, greeted(socket)).await });
-    let is_there = || probe_settled(socket) == SocketState::Live;
-    judged(socket, outlive(ensure, greet, is_there)?)
+    let plan = preflight(&request)?;
+    let line = plan.line()?;
+    let found = two.block(&flags.target).await?;
+    let at = format!("@{}", found.alias.0);
+    two.runs_lines(&found).await?;
+    let others = all(&mut two).await?;
+    let key = watched(&mut two, &found).await?;
+    is_free(&others, key, name)?;
+    two.is_in(key, &at, &plan)?;
+    if !flags.force {
+        let (_, availability) = two.shell_in(&found).await?;
+        shell_available(&at, availability)?;
+    }
+
+    let had = two.view()?.block(key).and_then(|block| block.name.clone());
+    let called = Request::rename_block(key, Some(name.to_owned()));
+    two.done(&called).await?;
+    let started = Instant::now();
+    let events = events_for(&[line, "Enter".to_owned()]);
+    if let Err(why) = two.type_in(&found, &events, None, None).await {
+        if why.err.code != codes::OUTCOME_UNKNOWN {
+            two.done(&Request::rename_block(key, had)).await?;
+        }
+        return Err(why);
+    }
+    if flags.no_wait {
+        return Ok(submitted(&request, &plan, at));
+    }
+    let state = two.seen_there(key, &at, &plan, started).await?;
+    let took = started.elapsed().as_millis();
+    if !two.json {
+        let (kind, state) = (&plan.kind, state.as_str());
+        created!(at, "{at}\t{name}\t{kind}\t{state}\tready in {took}ms");
+        return Ok(ExitCode::SUCCESS);
+    }
+    Ok(crate::output::json(&AgentStartDocument {
+        schema_version: V1,
+        terminal: at,
+        name: name.to_owned(),
+        kind: plan.kind,
+        integration: plan.integration_id,
+        started: true,
+        ready: true,
+        state: Some(state.as_str()),
+        shell_check: Some(if flags.force { "skipped" } else { "at-prompt" }),
+        readiness: Some(json!({ "latency_ms": u64::try_from(took).unwrap_or(u64::MAX) })),
+    }))
 }
 
-/// Greet the server that `ensure` made sure of. One that is dying may still
-/// accept, so it looks alive and then hangs up: wait until it is gone, and make
-/// sure of the next. A refusal is an answer, and a server that was started just
-/// now and falls is not started again.
-fn outlive<T>(
-    mut ensure: impl FnMut() -> Result<EnsureDisposition, Refusal>,
-    mut greet: impl FnMut() -> Met<T>,
-    mut is_there: impl FnMut() -> bool,
-) -> Result<Met<T>, Refusal> {
-    let begun = Instant::now();
-    let mut how = ensure()?;
-    loop {
-        let met = greet();
-        let is_lost = matches!(&met, Ok(Err(why)) if why.is_lost());
-        let was_there = matches!(how, EnsureDisposition::Reused | EnsureDisposition::Joined);
-        if !is_lost || !was_there || begun.elapsed() >= DIES_WITHIN {
-            return Ok(met);
-        }
-        std::thread::sleep(LOOK_AGAIN);
-        if !is_there() {
-            how = ensure()?;
+/// Nothing else has the name, and no agent is there already.
+fn is_free(others: &[One], key: BlockKey, name: &str) -> Result<(), Refusal> {
+    let refused = |code: &'static str, message: String, remedy: &str| {
+        Err(Refusal::new(code, message, remedy, EXIT_USAGE))
+    };
+    for one in others {
+        let at = &one.report.terminal;
+        if one.key == key {
+            if one.is_agent && one.record.state != AgentMetaState::Unknown {
+                let message = format!("{at} has an agent already, {}", one.record.name);
+                let remedy = "`agent start` starts one and takes over none; name another shell";
+                return refused(codes::AGENT_PANE_BUSY, message, remedy);
+            }
+        } else if one.record.name.eq_ignore_ascii_case(name) {
+            let message = format!("'{name}' is the name of {at} already");
+            let remedy = "choose another, so that `%NAME` means one block";
+            return refused(codes::AGENT_NAME_TAKEN, message, remedy);
         }
     }
+    Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use super::*;
-
-    /// How often a server was made sure of and greeted, when the first is found
-    /// as `how` and answers as `why` says, and each later one is started.
-    fn rounds(how: EnsureDisposition, why: fn() -> LinkError) -> (u32, u32, bool) {
-        let (ensured, greeted) = (Cell::new(0), Cell::new(0));
-        let ensure = || {
-            ensured.set(ensured.get() + 1);
-            let is_first = ensured.get() == 1;
-            Ok(if is_first {
-                how
-            } else {
-                EnsureDisposition::DaemonStarted
-            })
+impl Two {
+    /// The shell is where the agent wants to run. Nobody's shell is moved.
+    fn is_in(&self, key: BlockKey, at: &str, plan: &Plan) -> Result<(), Refusal> {
+        let live = self.view()?.live_of(key);
+        let directory = live.and_then(|live| live.status.as_ref()?.directory.clone());
+        let Some(directory) = directory.filter(|dir| Path::new(dir) != plan.resolved_cwd) else {
+            return Ok(());
         };
-        let greet = || {
-            greeted.set(greeted.get() + 1);
-            Ok(if ensured.get() == 1 {
-                Err(why())
-            } else {
-                Ok(())
-            })
-        };
-        // It is there for one more look.
-        let is_there = || greeted.get() < 2;
-        let met = outlive(ensure, greet, is_there);
-        let is_met = matches!(met, Ok(Ok(Ok(()))));
-        (ensured.get(), greeted.get(), is_met)
+        Err(Refusal::new(
+            codes::AGENT_CWD_MISMATCH,
+            format!(
+                "{} is to run in {}, and {at} is in {directory}",
+                plan.integration_id,
+                plan.resolved_cwd.display(),
+            ),
+            "run this from that directory, or use `phux launch`, which opens a block of its own",
+            EXIT_USAGE,
+        ))
     }
 
-    fn hangs_up() -> LinkError {
-        LinkError::Io(std::io::ErrorKind::ConnectionReset.into())
-    }
-
-    #[test]
-    fn one_that_was_there_and_hangs_up_is_outlived() {
-        for how in [EnsureDisposition::Reused, EnsureDisposition::Joined] {
-            assert_eq!(rounds(how, hangs_up), (2, 3, true), "{how:?}");
-        }
-    }
-
-    #[test]
-    fn a_refusal_is_not_asked_again() {
-        let refuses = || LinkError::Nonsense("no".to_owned());
-        assert_eq!(rounds(EnsureDisposition::Reused, refuses), (1, 1, false));
-    }
-
-    #[test]
-    fn one_that_was_just_started_and_falls_is_not_started_again() {
-        let new = [
-            EnsureDisposition::DaemonStarted,
-            EnsureDisposition::SupervisedStarted,
-        ];
-        for how in new {
-            assert_eq!(rounds(how, hangs_up), (1, 1, false), "{how:?}");
+    /// Wait until the agent of `plan` is seen in the block and does something.
+    async fn seen_there(
+        &mut self,
+        key: BlockKey,
+        at: &str,
+        plan: &Plan,
+        started: Instant,
+    ) -> Result<AgentMetaState, Refusal> {
+        loop {
+            let agent = self.agent(key, None)?;
+            let agent = agent.filter(|agent| agent.state != AgentMetaState::Unknown);
+            if let Some((kind, state)) = agent.and_then(|agent| Some((agent.kind?, agent.state))) {
+                if phux_plugin::kind_matches(&kind, &plan.kind) {
+                    return Ok(state);
+                }
+                let message = format!("{at} has {kind} now, and not {}", plan.kind);
+                let remedy = format!("the name stays; `phux agent clear {at}` takes it back");
+                return Err(Refusal::new(
+                    codes::AGENT_KIND_MISMATCH,
+                    message,
+                    remedy,
+                    EXIT_FAILURE,
+                ));
+            }
+            match timeout_at(started + plan.timeout, self.link.next()).await {
+                Ok(Err(why)) if why.is_lost() => self.again().await?,
+                Ok(told) => drop(told?),
+                Err(_) => {
+                    let message = format!(
+                        "no {} was seen in {at} after the line that starts it was typed",
+                        plan.kind
+                    );
+                    let remedy = format!(
+                        "`phux snapshot {at}` shows why; the name stays, and `phux agent clear \
+                         {at}` takes it back"
+                    );
+                    return Err(Refusal::new(
+                        codes::AGENT_START_TIMEOUT,
+                        message,
+                        remedy,
+                        EXIT_WAIT_TIMEOUT,
+                    ));
+                }
+            }
         }
     }
 }

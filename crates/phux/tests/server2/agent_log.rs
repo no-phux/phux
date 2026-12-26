@@ -138,7 +138,8 @@ fn a_record_says_what_the_agent_does() {
     for goes_on in ["tool_start", "stop"] {
         emit(&server, &at, "ask", &json!({}));
         does("blocked");
-        let asked = phux(&server, &["ask", &at, "Claude needs attention"]);
+        let asked = ["ask", "--for-program", &at, "Claude needs attention"];
+        let asked = phux(&server, &asked);
         assert_eq!(asked.code, Some(0), "{asked:?}");
         assert_eq!(asks().as_deref(), Some("Claude needs attention"));
         emit(&server, &at, goes_on, &json!({}));

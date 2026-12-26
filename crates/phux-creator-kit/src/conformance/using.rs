@@ -217,6 +217,7 @@ pub(super) async fn takes_input_in_order<S: Subject, C: Core>(bench: &Bench<S, C
             act: InputAct::Typed,
             operation: (n == last).then(|| bench.host.operation()),
             quiet_ms: None,
+            for_reader: None,
         };
         let verdict = bench.host.core.input(block, input).await;
         ensure(
