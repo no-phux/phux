@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runtime::commands::CommandContext;
 use crate::runtime::peer_pane::{PeerPane, pane_of_process};
-use crate::ssh_agent::{self, Asked, Brokers, Offers};
+use crate::ssh_agent::{self, Brokers, Offers};
 use crate::state::{ClientId, Outbound, SharedState};
 
 pub(crate) type Broker = ssh_agent::Broker<Offer>;
@@ -75,17 +75,8 @@ impl Brokers for SharedState {
         });
     }
 
-    fn record(&self, asked: Asked<ClientId>) {
-        let kind = crate::audit::Kind::ForwardAgentSign;
-        audit(
-            self,
-            kind,
-            asked.client,
-            "AGENT_SIGN",
-            Some(asked.key),
-            asked.result,
-            asked.request,
-        );
+    fn who(&self, client: ClientId) -> (crate::audit::AuditActor, u64) {
+        (self.with(|s| s.audit_actor(client)), client.0)
     }
 }
 
@@ -111,15 +102,7 @@ pub(super) fn admit(ctx: &CommandContext, op: phux_protocol::forward::ForwardOp)
                     out_tx: ctx.out_tx.clone(),
                 });
             });
-            audit(
-                &ctx.state,
-                crate::audit::Kind::ForwardAgentOffer,
-                Some(ctx.client_id),
-                "AGENT_OFFER",
-                None,
-                Ok(()),
-                None,
-            );
+            ssh_agent::offered(&ctx.state, ctx.client_id);
             CommandResult::Ok
         }
         ForwardOp::AgentReply { id, message } => {
@@ -149,41 +132,6 @@ pub(in crate::runtime) fn start(state: &SharedState, root: &CancellationToken) {
     if let Some(server_socket) = server_socket {
         ssh_agent::start(state, &server_socket, root);
     }
-}
-
-/// One audit record: `client` is the offering client (the server itself
-/// when there is none), `target` the key's fingerprint.
-fn audit(
-    state: &SharedState,
-    kind: crate::audit::Kind,
-    client: Option<ClientId>,
-    action: &str,
-    target: Option<String>,
-    result: Result<(), &'static str>,
-    request: Option<u64>,
-) {
-    if !crate::audit::enabled() {
-        return;
-    }
-    let actor = client.map_or_else(crate::audit::AuditActor::server, |client| {
-        state.with(|s| s.audit_actor(client))
-    });
-    let outcome = match result {
-        Ok(()) => crate::audit::Outcome::Allowed,
-        Err(_) => crate::audit::Outcome::Denied,
-    };
-    crate::audit::emit(
-        kind,
-        actor,
-        action,
-        target,
-        outcome,
-        serde_json::json!({
-            "client": client.map(|client| client.0),
-            "request": request,
-            "reason": result.err(),
-        }),
-    );
 }
 
 #[cfg(test)]

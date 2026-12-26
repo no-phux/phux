@@ -82,6 +82,10 @@ pub struct Flavor {
     /// What its size counts.
     #[serde(default)]
     pub size: SizeUnit,
+    /// Whether what is started may use the ssh keys that people lend this
+    /// server. It is told where in [`Start::ssh_keys`](super::Start).
+    #[serde(default)]
+    pub uses_ssh_keys: bool,
     /// What core's rules need to know.
     pub facts: Facts,
 }

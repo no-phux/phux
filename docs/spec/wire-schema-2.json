@@ -7514,6 +7514,11 @@
         "title": {
           "description": "What a person reads.",
           "type": "string"
+        },
+        "uses_ssh_keys": {
+          "default": false,
+          "description": "Whether what is started may use the ssh keys that people lend.",
+          "type": "boolean"
         }
       },
       "required": [

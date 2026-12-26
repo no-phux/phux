@@ -29,8 +29,8 @@ pub use reader::{Unreadable, VerifyFailure, VerifyReport, tail, verify_dir};
 #[cfg(test)]
 pub(crate) use reader::{log_files, read_records};
 pub use sink::{
-    Recording, default_dir, emit, enabled, flush_due, init, init_with_reads, record, refused,
-    run_summary_flush_task, shutdown,
+    Recording, default_dir, dir_of, emit, enabled, flush_due, init, init_with_reads, record,
+    refused, run_summary_flush_task, shutdown,
 };
 #[cfg(test)]
 pub(crate) use sink::{capture_for_test, capture_for_test_with_reads, release_test_capture};

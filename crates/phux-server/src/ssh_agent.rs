@@ -17,11 +17,14 @@ use phux_protocol::forward::{
     AGENT_REQUEST_SECS, MAX_AGENT_MESSAGE_BYTES, SSH_AGENT_FAILURE, agent_answer_type,
     sign_request_key,
 };
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{Semaphore, oneshot};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
+
+use crate::audit::{self, AuditActor, Kind, Outcome};
 
 /// Requests waiting on the offering client at once; one more is refused.
 pub(crate) const MAX_PENDING: usize = 64;
@@ -59,23 +62,12 @@ pub(crate) trait Brokers: Clone + 'static {
     /// Tell those who watch `pane`, if it is still there and
     /// [`Broker::note_due`], that a request from it went unanswered.
     fn note(&self, pane: &Pane<Self>, title: &str, body: String);
-    /// Keep a record of a signature that was asked for.
-    fn record(&self, asked: Asked<Client<Self>>);
+    /// Who that client is, and its number, for the audit log.
+    fn who(&self, client: Client<Self>) -> (AuditActor, u64);
 }
 
 type Client<S> = <<S as Brokers>::Offer as Offers>::Client;
 type Pane<S> = <<S as Brokers>::Offer as Offers>::Pane;
-
-/// A signature that was asked for, and what came of it.
-#[derive(Debug)]
-pub(crate) struct Asked<C> {
-    /// The client that offers its agent, if any does.
-    pub client: Option<C>,
-    /// The key's fingerprint, as `ssh-add -l` prints it.
-    pub key: String,
-    pub result: Result<(), &'static str>,
-    pub request: Option<u64>,
-}
 
 /// One pane request waiting on `client`'s reply.
 #[derive(Debug)]
@@ -292,6 +284,42 @@ fn note_unanswered<S: Brokers>(server: &S, pane: &Pane<S>, reason: &str) {
     server.note(pane, "ssh key request not answered", body);
 }
 
+/// Keep a record that `client` now serves its agent.
+pub(crate) fn offered<S: Brokers>(server: &S, client: Client<S>) {
+    if !audit::enabled() {
+        return;
+    }
+    let (actor, number) = server.who(client);
+    let detail = json!({"client": number, "request": null, "reason": null});
+    let kind = Kind::ForwardAgentOffer;
+    audit::emit(kind, actor, "AGENT_OFFER", None, Outcome::Allowed, detail);
+}
+
+/// Keep a record of a signature that was asked for, with the key's
+/// fingerprint: `client` was asked, if any was there, and the server says no
+/// when there was none.
+fn signed<S: Brokers>(
+    server: &S,
+    client: Option<Client<S>>,
+    key: String,
+    result: Result<(), &'static str>,
+    request: Option<u64>,
+) {
+    if !audit::enabled() {
+        return;
+    }
+    let who = client.map(|client| server.who(client));
+    let (actor, number) = who.unzip();
+    let detail = json!({"client": number, "request": request, "reason": result.err()});
+    let outcome = match result {
+        Ok(()) => Outcome::Allowed,
+        Err(_) => Outcome::Denied,
+    };
+    let actor = actor.unwrap_or_else(AuditActor::server);
+    let kind = Kind::ForwardAgentSign;
+    audit::emit(kind, actor, "AGENT_SIGN", Some(key), outcome, detail);
+}
+
 /// Forgets a request however its wait ends.
 struct Unwait<'a, S: Brokers>(&'a S, u64);
 
@@ -320,12 +348,7 @@ pub(crate) async fn ask<S: Brokers>(
     let key = sign_request_key(&message).map(fingerprint);
     let record = |client, result, request| {
         if let Some(key) = key {
-            server.record(Asked {
-                client,
-                key,
-                result,
-                request,
-            });
+            signed(server, client, key, result, request);
         }
     };
     let (answer, answered) = oneshot::channel();
