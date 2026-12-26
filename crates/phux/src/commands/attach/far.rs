@@ -213,7 +213,7 @@ pub(crate) fn split(text: &str, socket: &Path) -> Result<Option<(String, String)
 /// Whether this side opens the connection to `computer`: it was added, or it
 /// is linked and the server here passes connections on. A 1.x server has the
 /// panes of a linked one among its own.
-fn is_dialed(computer: &str) -> Result<bool, Refusal> {
+pub(crate) fn is_dialed(computer: &str) -> Result<bool, Refusal> {
     if remote::find(computer).is_none() {
         return Ok(linked(computer).is_some());
     }
