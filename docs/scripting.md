@@ -383,13 +383,18 @@ refused by name with `unsupported_server`, exit 2.
 | `ls --json`: `resources[]`, `terminals[]`, a session's `panes` | `blocks[]`, each with `id`, `at` (`@N`), `creator`, `flavor`, `state`, `program`, `directory`. `schema_version` is 5 |
 | `ls --process`, `ls --all` | `program` and `directory` are there without a flag. One server is listed |
 | `resource show --json` | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle` and `exit` are the same; the rest is under `block` |
+| `resource show --json`: `ports`, `controller`, `sized_by` | Not there yet |
+| `resource wait`: `cursor`, `--after` | Ask again: the answer stays for as long as the pane is kept |
 | `resource methods`: `facet` | `effect` |
+| `work:1`, `work:1.0`: a tab's number | `work:logs`, the tab's name, or a key |
+| `phux restore` | Starts shells again, and names `phux relaunch @N` for a command |
 | `watch` words `agent_state`, `idle`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#on-a-20-server) |
 | `notify --id` | Each note stands by itself |
 | `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |
 | `agent set --state`, `agent answer` for a question of `phux ask` | Refused. An integration says its state with `agent emit`; answer in the pane |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
+| `share`, `mission start`, `agent start`, `agent fork` | Not there yet |
 
 [Hooks](./hooks.md), startup sidecars, actions and
 [Lua scripts](./lua.md#plugin-event-scripts) get the same variables on both, and
