@@ -75,7 +75,7 @@ priv fn measured(walk: Addr, image: Addr) -> Option<(Placed, ImageInfo)> needs {
 
 priv fn cells_of(t: Addr) -> Option<CellPixels> needs { std.Unsafe } {
     let .Some(term) = take(t) else { return .None }
-    let cell = cell_pixels(term)
+    let cell = cell_pixels(term[0])
     give(t, move term)
     .Some(cell)
 }
@@ -120,7 +120,7 @@ pub fn placement_viewport_pos(walk: Option<Addr>, image: Option<Addr>, t: Option
         let .Some((p, i)) = measured(walk, image) else { return INVALID }
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
-        let .Some((x, y)) = visible_cell(term, p, i) else { return NO_VALUE }
+        let .Some((x, y)) = visible_cell(term[0], p, i) else { return NO_VALUE }
         let _ = store<i32>(col, x.to_i32())
         store<i32>(row, y.to_i32())
     }
@@ -139,16 +139,16 @@ pub fn placement_render_info(walk: Option<Addr>, image: Option<Addr>, t: Option<
         if load<u64>(out) < std.mem.size_of<u64>() + INFO_FIELDS * 4 { return INVALID }
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
-        let cell = cell_pixels(term)
+        let cell = cell_pixels(term[0])
         let (pixel_w, pixel_h) = pixel_size(p, i.width, i.height, cell)
         let (cols, rows) = grid_size(p, i.width, i.height, cell)
         let source = source_box(p, i.width, i.height)
-        let (col, row) = viewport_cell(term, p) ?? (0, 0)
+        let (col, row) = viewport_cell(term[0], p) ?? (0, 0)
         let _ = store_pair(fields.at(0), fields.at(4), (pixel_w, pixel_h))
         let _ = store_pair(fields.at(8), fields.at(12), (cols, rows))
         let _ = store<i32>(fields.at(16), col.to_i32())
         let _ = store<i32>(fields.at(20), row.to_i32())
-        let _ = store<bool>(fields.at(24), visible_cell(term, p, i) is .Some(_))
+        let _ = store<bool>(fields.at(24), visible_cell(term[0], p, i) is .Some(_))
         let _ = store_pair(fields.at(28), fields.at(32), (source.x, source.y))
         store_pair(fields.at(36), fields.at(40), (source.w, source.h))
     }
