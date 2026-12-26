@@ -12,6 +12,23 @@ func fail(_ said: String) -> Never {
 }
 func pause(_ ms: UInt32) { usleep(ms * 1000) }
 
+/// Keys and clicks go to whatever is in front, which can be a person's own terminal. Only the app under test gets
+/// them, unless PROBE_ANYWHERE says that the step is about other programs.
+let anywhere = ProcessInfo.processInfo.environment["PROBE_ANYWHERE"] == "1"
+func checkKeys() {
+  if anywhere { return }
+  let top = onScreen().first { $0.level == 0 }
+  let front = NSWorkspace.shared.frontmostApplication
+  if top?.pid != pid || front?.processIdentifier != pid { fail("no key sent: \(front?.localizedName ?? "nothing") is in front, with a window of \(top?.name ?? "nothing") on top") }
+}
+func checkClick(_ at: CGPoint) {
+  if anywhere { return }
+  // From the Dock's level up there are clear windows as large as the screen, which let clicks through.
+  let below = Int(CGWindowLevelForKey(.dockWindow))
+  let top = onScreen().first { $0.level >= 0 && $0.level < below && $0.frame.contains(at) }
+  guard let top, top.pid == pid || top.pid == getpid() else { fail("no click sent: \(top?.name ?? "nothing") is at \(at)") }
+}
+
 /// The window's frame, from the top left of the screen.
 func window() -> CGRect {
   let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
@@ -21,6 +38,7 @@ func window() -> CGRect {
   fail("no window")
 }
 func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEventFlags = [], clicks: Int = 1) {
+  if type != .mouseMoved && type != .leftMouseDragged && type != .leftMouseUp { checkClick(at) }
   let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: CGMouseButton(rawValue: UInt32(button))!)!
   event.flags = flags
   event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(button))
@@ -31,6 +49,7 @@ func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEven
 /// Letters as a person types them, whatever the keyboard's layout.
 func type(_ text: String) {
   for letter in text {
+    checkKeys()
     let units = Array(String(letter).utf16)
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)!
@@ -53,6 +72,7 @@ func chord(_ name: String) {
   let held: [String: CGEventFlags] = ["cmd": .maskCommand, "shift": .maskShift, "alt": .maskAlternate, "ctrl": .maskControl]
   var flags: CGEventFlags = []
   for word in words.dropLast() { flags.insert(held[word]!) }
+  checkKeys()
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[words.last!]!, keyDown: down)!
     event.flags = flags
