@@ -14,8 +14,10 @@ use phux_client::agent::document::{
 use phux_client::agent_session::{AgentEventRecord, AgentSessionError, EmitRecord};
 use phux_client::blocks::{LinkError, same};
 use phux_client::resource::{AGENT_SESSION, TERMINAL};
-use phux_client_core::blocks::{Activity, Opening, Request, SessionView};
-use phux_core::block::{Block, BlockKey, CloseTarget, FlavorRef, Opaque, PlaceAt, Why};
+use phux_client_core::blocks::{Activity, LeftWhy, Opening, Request, SessionView};
+use phux_core::block::{
+    Block, BlockKey, CloseTarget, FlavorRef, Opaque, Open as Known, Outcome, PlaceAt, RunState, Why,
+};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::Open;
@@ -128,6 +130,13 @@ async fn open(mut two: Two, target: &str, about: About) -> Done {
     let applied = two.link.done(&open).await?;
     let made = applied.blocks.first().ok_or_else(gone)?;
     let resource = address(&ResourceId::local(made.alias.0));
+    if let Some(stage) = two
+        .not_started(same(&made.block.block).map_err(LinkError::from)?)
+        .await?
+    {
+        let why = AgentSessionError::Refused(format!("the session did not start: {stage}"));
+        return Ok(no(&two, "agent session open", &why));
+    }
     if !two.json {
         outln!("{resource}");
         return Ok(ExitCode::SUCCESS);
@@ -340,6 +349,30 @@ fn the_session<'a>(
 }
 
 impl Two {
+    /// Wait until a session was started, and say how far it got when it was not.
+    async fn not_started(&mut self, session: BlockKey) -> Result<Option<String>, Refusal> {
+        loop {
+            let view = self.view()?;
+            if let Some(block) = view.block(session) {
+                let run = block.run.as_deref();
+                if run.is_some_and(|run| run.state == RunState::Running) {
+                    return Ok(None);
+                }
+            } else {
+                let left = view.left().iter().find(|left| left.block == session);
+                let outcome = left.and_then(|left| match &left.why {
+                    Known::Known(LeftWhy::Ended { outcome }) => outcome.known(),
+                    _ => None,
+                });
+                return Ok(Some(match outcome {
+                    Some(Outcome::NotStarted { stage, .. }) => stage.clone(),
+                    _ => "it has just gone".to_owned(),
+                }));
+            }
+            self.link.next().await?;
+        }
+    }
+
     /// The agent's session a target means: itself, or the only one in the block
     /// that it names.
     async fn agent_session(
