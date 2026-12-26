@@ -29,26 +29,42 @@ pub fn bench_redraw(mut b: std.perf.Bencher) -> u64 {
     screen.len()
 }
 
-priv fn written(t: vt.Terminal, emit: i32) -> u64 {
+/// A pane with `rows` lines above its screen.
+priv fn pane(rows: u64) -> Term {
+    let term = new_term(200, 60)
+    term.vt.primary = vt.Screen.new(60, 200, vt.default_scrollback_bytes(60, 200, rows), true, 1)
+    term.vt.feed(lines(rows).view_of())
+    term
+}
+
+priv fn written(mut term: Term, emit: i32) -> u64 {
     let pen = new_pen(emit)
-    put_contents(mut pen, t.primary, whole(t.primary), Look { emit, unwrap: true, trim: false })
+    let all = whole(term.vt.primary)
+    put_contents(mut pen, mut term, false, all, Look { emit, unwrap: true, trim: false })
     pen.out.len()
 }
 
 /// 5,000 lines as VT, which is what a client gets when it attaches.
 pub fn bench_attach(mut b: std.perf.Bencher) -> u64 {
-    let t = vt.Terminal.new(60, 200)
-    t.feed(lines(5000).view_of())
+    let term = pane(5000)
     let n: u64 = 0
-    while b.step() { n = written(t, EMIT_VT) }
+    while b.step() { n = written(mut term, EMIT_VT) }
+    n
+}
+
+/// The same from a history that is packed.
+pub fn bench_attach_packed(mut b: std.perf.Bencher) -> u64 {
+    let term = pane(5000)
+    let _ = term.vt.compress_cold_scrollback(UNLIMITED)
+    let n: u64 = 0
+    while b.step() { n = written(mut term, EMIT_VT) }
     n
 }
 
 /// 5,000 lines as text, which is what a search or a copy reads.
 pub fn bench_text(mut b: std.perf.Bencher) -> u64 {
-    let t = vt.Terminal.new(60, 200)
-    t.feed(lines(5000).view_of())
+    let term = pane(5000)
     let n: u64 = 0
-    while b.step() { n = written(t, EMIT_PLAIN) }
+    while b.step() { n = written(mut term, EMIT_PLAIN) }
     n
 }

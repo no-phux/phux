@@ -14,9 +14,6 @@ pub const ROW_PLACEHOLDER: u64 = 32
 pub const ROW_DIRTY: u64 = 64
 pub const ROW_PROMPT_SHIFT: u64 = 8
 
-/// The codepoint Kitty's virtual image placements are drawn with.
-priv const PLACEHOLDER: u32 = 0x10EEEE
-
 /// One cell with everything C can ask about it.
 pub struct CellInfo {
     pub raw: u64,
@@ -102,9 +99,10 @@ pub fn row_word(s: vt.Screen, row: u64) -> u64 {
     word | (row_prompt(s, row).to_u64() << ROW_PROMPT_SHIFT)
 }
 
+/// Whether the row has a character that Kitty's virtual placements are drawn with.
 priv fn has_placeholder(s: vt.Screen, row: u64) -> bool {
-    for col in 0..s.cols { if codepoint_of(s, row, col) == PLACEHOLDER { return true } }
-    false
+    let loc = s.pages.locate(row)
+    vt.kitty_row_has_placeholder(s.pages.pages[loc.page_id.to_u64()], loc.cell_off, s.cols)
 }
 
 /// 1 when a prompt starts on the row, 2 when the row continues the prompt or input above it.
@@ -244,8 +242,14 @@ pub fn row_get(word: u64, data: i32, out: Option<Addr>) -> i32 {
 priv fn at_ref(r: Addr, f: (vt.Screen, u64, u64) -> i32) -> i32 needs { std.Unsafe } {
     let at = load<CGridRef>(r)
     let .Some((t, row)) = ref_target(at) else { return INVALID }
+    let alternate = ref_alternate(at)
+    let above = row - std.num.min(row, 1)
+    let packed = look<bool>(t, false) { term => !alternate && row < term.vt.total_rows() && is_packed(term.vt.primary, above, row + 1) }
+    if packed {
+        if take_to_read(t) is .Some(term) { open_rows(mut term, false, above, row + 1); give(t, move term) }
+    }
     look<i32>(t, INVALID) { term =>
-        let s = screen_of(term.vt, ref_alternate(at))
+        let s = screen_of(term.vt, alternate)
         if row >= s.pages.total_rows || at.x.to_u64() >= s.cols { return INVALID }
         f(s, row, at.x.to_u64())
     }

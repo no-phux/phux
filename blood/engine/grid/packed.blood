@@ -1,0 +1,107 @@
+/// History that is packed while nobody reads it.
+///
+/// `ghostty_terminal_compress` packs it, a page at a time, when the host says so. Whatever reads
+/// packed rows opens their pages first, with `open_rows`. An opened page keeps its packed form
+/// beside it, so putting it back costs nothing. `take` does that, before anything can change.
+namespace engine
+
+/// A page of the primary screen that is open for reading, and its packed form.
+pub struct Opened { priv pid: u64, priv packed: vt.Page }
+
+/// How many pages stay open for the next reader: enough for it to go through the rows it has just
+/// got the text of.
+priv const KEPT_OPEN: u64 = 4
+
+/// Opens the pages of rows `from..=to` of a screen, those of them that are packed.
+pub fn open_rows(mut term: Term, alternate: bool, from: u64, to: u64) {
+    if alternate || term.vt.primary.pages.cold_count == 0 { return }
+    let list = term.vt.primary.pages
+    let cap = list.rows_cap
+    let first = (list.head_skip + from) / cap
+    let last = (list.head_skip + std.num.min(to, list.total_rows - 1)) / cap
+    for at in first..=last {
+        let pid = page_at(term.vt.primary.pages, at)
+        if !term.vt.primary.pages.pages[pid].is_cold() { continue }
+        if term.opened.len() >= KEPT_OPEN { close_all_but(mut term, first, last) }
+        if open_page(mut term.vt.primary.pages, pid) is .Some(page) { term.opened.push(move page) }
+    }
+}
+
+/// Whether a row of `from..=to` is packed and not open.
+pub fn is_packed(s: vt.Screen, from: u64, to: u64) -> bool {
+    if s.pages.cold_count == 0 { return false }
+    for row in [from, std.num.min(to, s.pages.total_rows - 1)] {
+        if s.pages.pages[s.pages.locate(row).page_id.to_u64()].is_cold() { return true }
+    }
+    false
+}
+
+/// The number of the page at place `at`, counted from the oldest.
+priv fn page_at(list: vt.PageList, at: u64) -> u64 { list.ring[(list.ring_head + at) & list.ring_mask].to_u64() }
+
+priv fn is_among(list: vt.PageList, pid: u64, first: u64, last: u64) -> bool {
+    for at in first..=last { if page_at(list, at) == pid { return true } }
+    false
+}
+
+priv fn open_page(mut list: vt.PageList, pid: u64) -> Option<Opened> {
+    let page = vt.Page.empty()
+    let .Cold(cold) = list.pages[pid].storage else { return .None }
+    let data = std.bytes.Bytes.with_capacity(cold.data.len())
+    data.push_bytes(cold.data.view_of())
+    page.storage = .Cold(vt.ColdPage { row_count: cold.row_count, cols: cold.cols, rows_cap: cold.rows_cap, live_bytes: cold.live_bytes, data: move data })
+    page.start_row = list.pages[pid].start_row
+    page.row_count = list.pages[pid].row_count
+    page.epoch = list.pages[pid].epoch
+    page.links.epoch = list.pages[pid].links.epoch
+    let packed = std.mem.replace(mut list.pages[pid], move page)
+    list.materialize_page(pid)
+    .Some(Opened { pid, packed: move packed })
+}
+
+priv fn put_back(mut list: vt.PageList, move page: Opened) {
+    let Opened { pid, packed } = move page
+    list.pages[pid] = move packed
+    list.cold_count += 1
+}
+
+/// Closes the pages opened for reading, but for those at places `first..=last`.
+priv fn close_all_but(mut term: Term, first: u64, last: u64) {
+    let kept: Vec<Opened> = []
+    while term.opened.len() > 0 {
+        let page = try { term.opened.pop()? } catch { std.NotFound { .. } => break }
+        if is_among(term.vt.primary.pages, page.pid, first, last) { kept.push(move page) } else { put_back(mut term.vt.primary.pages, move page) }
+    }
+    term.opened = move kept
+}
+
+/// Closes every page opened for reading.
+pub fn close_rows(mut term: Term) { close_all_but(mut term, 1, 0) }
+
+/// Opens the whole history for good, for what may read any of it.
+pub fn unpack(mut term: Term) {
+    if term.vt.primary.pages.cold_count > 0 { term.vt.decompress_all_scrollback() }
+}
+
+/// `GhosttyTerminalCompressionMode`: one page, or all there are.
+priv const MODE_STEP: i32 = 0
+priv const MODE_ALL: i32 = 1
+/// `GhosttyTerminalCompressionResult`
+priv const RESULT_PENDING: i32 = 1
+priv const RESULT_COMPLETE: i32 = 2
+
+@export("ghostty_terminal_compress")
+pub fn terminal_compress(t: Option<Addr>, mode: i32, out: Option<Addr>) -> i32 {
+    let (.Some(t), .Some(out)) = (t, out) else { return INVALID }
+    if mode != MODE_STEP && mode != MODE_ALL { return INVALID }
+    provide { std.Unsafe } {
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let done = term.vt.compress_cold_scrollback(if mode == MODE_STEP { 1 } else { UNLIMITED })
+        term.freed = term.freed || done.pages_compressed > 0
+        if done.has_more { return store<i32>(out, RESULT_PENDING) }
+        // The allocator keeps what packing freed until it is told.
+        if term.freed { term.freed = false; let _ = std.mem.trim_heap() }
+        store<i32>(out, RESULT_COMPLETE)
+    }
+}

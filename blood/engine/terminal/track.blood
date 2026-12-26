@@ -36,7 +36,8 @@ pub fn row_now(term: Term, t: Tracked) -> Option<u64> {
     let s = screen_of(term.vt, t.alternate)
     let total = s.pages.total_rows
     let guess: Option<u64> = if t.row >= s.evicted_rows && t.row - s.evicted_rows < total { .Some(t.row - s.evicted_rows) } else { .None }
-    if guess is .Some(row) { if s.row_meta(row).id == t.row_id { return .Some(row) } }
+    // Packed rows are slow to look at, and the active area has none.
+    if guess is .Some(row) { if !is_packed(s, row, row) && s.row_meta(row).id == t.row_id { return .Some(row) } }
     // Inserting or deleting lines moves rows within the active area.
     for row in total - std.num.min(s.rows, total)..total { if s.row_meta(row).id == t.row_id { return .Some(row) } }
     guess

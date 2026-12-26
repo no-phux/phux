@@ -43,7 +43,7 @@ priv struct Decoder {
     stage: Stage,
     continuation_max: u64,
     retain: bool,
-    /// Remembered for `get`. History stays as it is, because nothing here compresses it.
+    /// Remembered for `get`. The host packs history when it asks with `ghostty_terminal_compress`.
     compress: bool,
     kitty_limit: Option<u64>,
     /// The terminal READY returned. The caller owns it.

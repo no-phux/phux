@@ -26,6 +26,9 @@ Only what phux or the browser client calls is here. When a change in phux calls 
 link fails and names it. A static library links every wrapper of the Rust bindings that is not generic
 or `#[inline]`, called or not, which only the iOS library's build shows.
 
+phux asks for history to be packed a page at a time (`ghostty_terminal_compress`), and `vt` packs it.
+What C reads directly has to be open: `grid/packed.blood` opens those pages and puts them back.
+
 ## Where it runs
 
 Every shipped build has it, and an engine that cannot be built stops the build. The browser client loads
@@ -52,6 +55,6 @@ For a fault of Blood's `vt` the number is its issue.
 - Text whose background changes every few characters, in red or green alone, is three times slower than
   other text ([6252](https://github.com/anomalyco/blood/issues/6252)); mended at Blood, after our pin.
 - A VT text prints its way over every soft wrap. libghostty steps over blanks there, and a replay loses the
-  wrap when a line runs on into a row that begins empty or coloured.
+  wrap when a line runs on into a row that begins empty or coloured. `loses_wraps` in phux-terminal mends that.
 
 [The overview](../README.md) says which compiler builds it and how that moves.

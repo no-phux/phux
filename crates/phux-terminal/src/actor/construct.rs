@@ -280,6 +280,7 @@ impl TerminalActor {
             icon_owed: None,
             program_note_sink: None,
             keep: None,
+            packing: super::pack::Packing::default(),
             agent_detect: None,
             agent_state_sink: None,
             live_session_probe: None,

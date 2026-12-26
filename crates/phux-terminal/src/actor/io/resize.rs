@@ -56,6 +56,7 @@ impl TerminalActor {
         // A reflow rebuilds every consumer reference and may move detector
         // regions: force both ticks to rescan.
         self.synth.borrow_mut().note_full_redraw();
+        self.owe_packing();
         self.terminal_dirty_since_tick = true;
         self.agent_dirty_since_detect = true;
         true

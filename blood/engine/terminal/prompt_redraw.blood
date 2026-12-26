@@ -38,8 +38,8 @@ pub fn resize_prompt(mut term: Term, grid: vt.GridSize, pixels: Option<vt.PixelS
 priv fn clear_prompt(mut s: vt.Screen, how: u8, cols: Option<u64>) {
     if how == REDRAW_NONE || !((s.semantic is .Prompt) || (s.semantic is .Input)) { return }
     let row = s.live_abs_row(s.cursor.row)
-    let .Some((first, end)) = (if how == REDRAW_LAST { .Some(prompt_line(s, row, cols is .Some(_))) } else {
-        match prompt_start(s, row) { .Some(first) => .Some((first, s.pages.total_rows)), .None => .None }
+    let .Some((first, end)) = (if how == REDRAW_LAST { .Some(prompt_line(mut s, row, cols is .Some(_))) } else {
+        match prompt_start(mut s, row) { .Some(first) => .Some((first, s.pages.total_rows)), .None => .None }
     }) else { return }
     let .Some(width) = cols else { for r in first..end { blank_row(mut s, r) }; return }
     if first > 0 { end_line(mut s, first - 1) }
@@ -49,18 +49,18 @@ priv fn clear_prompt(mut s: vt.Screen, how: u8, cols: Option<u64>) {
 
 /// The rows of the line at `row`, or only that row unless `wrapped`. Output can have wrapped onto
 /// the prompt, and the shell does not draw that again.
-priv fn prompt_line(s: vt.Screen, row: u64, wrapped: bool) -> (u64, u64) {
+priv fn prompt_line(mut s: vt.Screen, row: u64, wrapped: bool) -> (u64, u64) {
     let (first, end) = (row, row + 1)
     if !wrapped { return (first, end) }
-    while first > 0 && s.row_meta(first - 1).is_wrapped() && row_prompt(s, first - 1) != 0 { first -= 1 }
-    while end < s.pages.total_rows && s.row_meta(end - 1).is_wrapped() && row_prompt(s, end) != 0 { end += 1 }
+    while first > 0 && s.row_meta(first - 1).is_wrapped() && kept_prompt(mut s, first - 1) != 0 { first -= 1 }
+    while end < s.pages.total_rows && s.row_meta(end - 1).is_wrapped() && kept_prompt(mut s, end) != 0 { end += 1 }
     (first, end)
 }
 
 /// Row `row` no longer wraps onto the one below it.
 pub fn end_line(mut s: vt.Screen, row: u64) {
     if !s.row_meta(row).is_wrapped() { return }
-    let loc = s.pages.locate(row)
+    let loc = unpacked(mut s, row)
     let (pid, at) = (loc.page_id.to_u64(), loc.row_in_page.to_u64())
     let last = loc.cell_off + s.cols - 1
     // The blank a wide character left when it wrapped is then an ordinary one.
@@ -71,21 +71,33 @@ pub fn end_line(mut s: vt.Screen, row: u64) {
     std.buf.set<vt.RowMeta>(mut s.pages.pages[pid].meta, at, vt.RowMeta { flags: meta.flags & ~vt.ROW_WRAP, gen: meta.gen.wrapping_add(1), ..meta })
 }
 
+/// Where `row` is, with its page opened for good, because it is about to change.
+priv fn unpacked(mut s: vt.Screen, row: u64) -> vt.RowLoc {
+    let loc = s.pages.locate(row)
+    s.pages.materialize_page(loc.page_id.to_u64())
+    loc
+}
+
+/// `row_prompt` of a row that may be packed: a prompt can go back into history.
+priv fn kept_prompt(mut s: vt.Screen, row: u64) -> u32 {
+    let _ = unpacked(mut s, row)
+    row_prompt(s, row)
+}
+
 /// The first row of the prompt at `row` or above it.
-priv fn prompt_start(s: vt.Screen, row: u64) -> Option<u64> {
+priv fn prompt_start(mut s: vt.Screen, row: u64) -> Option<u64> {
     let at = row
-    while row_prompt(s, at) == 0 { if at == 0 { return .None }; at -= 1 }
-    while row_prompt(s, at) == 2 {
-        if at == 0 || row_prompt(s, at - 1) == 0 { return .Some(at) }
+    while kept_prompt(mut s, at) == 0 { if at == 0 { return .None }; at -= 1 }
+    while kept_prompt(mut s, at) == 2 {
+        if at == 0 || kept_prompt(mut s, at - 1) == 0 { return .Some(at) }
         at -= 1
     }
     .Some(at)
 }
 
 priv fn blank_row(mut s: vt.Screen, row: u64) {
-    let loc = s.pages.locate(row)
+    let loc = unpacked(mut s, row)
     let pid = loc.page_id.to_u64()
-    if s.pages.pages[pid].is_cold() { s.pages.materialize_page(pid) }
     let page = std.mem.replace(mut s.pages.pages[pid], vt.Page.empty())
     let (from, to) = (loc.cell_off, loc.cell_off + s.cols)
     if page.links.has_bindings { page.links.unbind_range(from.to_u32(), to.to_u32()) }

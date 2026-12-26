@@ -311,6 +311,7 @@ pub fn selection_gesture_event(gesture: Option<Addr>, t: Option<Addr>, event: Op
         if !g.block.is_null() && g.block.raw() != t.raw() { release_anchor(gesture); g = idle(null()) }
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
+        unpack(mut term)
         let answer = handle_event(t, mut term, gesture, mut g, load<CGestureEvent>(event))
         let _ = store<CGesture>(gesture, g)
         match answer {

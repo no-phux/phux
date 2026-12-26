@@ -121,13 +121,14 @@ pub fn render_state_update(state: Option<Addr>, t: Option<Addr>) -> i32 {
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
         let f = load<Frame>(state)
-        update_frame(mut f, term)
+        update_frame(mut f, mut term)
         update_images(mut f, mut term)
         store<Frame>(state, f)
     }
 }
 
-priv fn update_frame(mut f: Frame, term: Term) needs { std.Unsafe, Heap } {
+priv fn update_frame(mut f: Frame, mut term: Term) needs { std.Unsafe, Heap } {
+    open_frame(f, mut term)
     let s = active_screen(term.vt)
     let top = s.viewport_abs_row(0)
     let above = std.num.min(f.want_above.to_u64(), top)
@@ -145,6 +146,14 @@ priv fn update_frame(mut f: Frame, term: Term) needs { std.Unsafe, Heap } {
     let any = false
     for y in 0..f.rows { any = update_line(f, term, s, y, top - above + y, redraw) || any }
     if redraw { f.dirty = 2 } else if any && f.dirty == 0 { f.dirty = 1 }
+}
+
+/// The rows around the viewport may be packed.
+priv fn open_frame(f: Frame, mut term: Term) {
+    let s = active_screen(term.vt)
+    let top = s.viewport_abs_row(0)
+    let from = top - std.num.min(top, f.want_above.to_u64() + 1)
+    open_rows(mut term, term.vt.is_alt_screen(), from, top + s.rows + f.want_below.to_u64())
 }
 
 priv fn resize_frame(mut f: Frame, cols: u64, rows: u64) -> bool needs { std.Unsafe, Heap } {

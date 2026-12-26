@@ -183,25 +183,34 @@ pub fn put_line(mut pen: Pen, s: vt.Screen, line: TextRow, look: Look) {
     pen.cells += line.blank
 }
 
-pub fn put_span(mut pen: Pen, s: vt.Screen, span: Span, look: Look) {
+/// The part of `span` that is in `row`.
+pub fn put_row_of(mut pen: Pen, s: vt.Screen, row: u64, span: Span, look: Look) {
+    let .Some(line) = line_of(s, row, span) else { return }
+    if look.emit == EMIT_VT && look.unwrap && row > span.from.abs_row && pen.rows == 0 { cross_wrap(mut pen, s, line) }
+    put_line(mut pen, s, line, look)
+}
+
+priv fn put_span(mut pen: Pen, mut term: Term, alternate: bool, span: Span, look: Look) {
     if look.emit == EMIT_HTML { pen.out.push_str("<div style=\"font-family: monospace; white-space: pre;\">") }
     for row in span.from.abs_row..=span.to.abs_row {
-        let .Some(line) = line_of(s, row, span) else { continue }
-        if look.emit == EMIT_VT && look.unwrap && row > span.from.abs_row && pen.rows == 0 { cross_wrap(mut pen, s, line) }
-        put_line(mut pen, s, line, look)
+        open_rows(mut term, alternate, row - std.num.min(row, 1), row)
+        let s = screen_of(term.vt, alternate)
+        put_row_of(mut pen, s, row, span, look)
     }
     close_style(mut pen)
     close_link(mut pen)
     if look.emit == EMIT_HTML { pen.out.push_str("</div>") }
 }
 
-pub fn put_contents(mut pen: Pen, s: vt.Screen, span: Span, look: Look) {
+pub fn put_contents(mut pen: Pen, mut term: Term, alternate: bool, span: Span, look: Look) {
     let to = span.to
+    open_rows(mut term, alternate, to.abs_row, to.abs_row)
+    let s = screen_of(term.vt, alternate)
     let padding = vt.Cell.from_raw(raw_cell(s, to.abs_row, to.col).raw()).width_bits() == vt.WIDE_HEAD
     if look.unwrap && !span.rectangle && padding && to.abs_row + 1 < s.pages.total_rows {
         to = vt.AbsPoint.new(to.abs_row + 1, 0)
     }
-    put_span(mut pen, s, Span { to, ..span }, look)
+    put_span(mut pen, mut term, alternate, Span { to, ..span }, look)
     if look.emit != EMIT_VT || look.trim { return }
     while pen.rows > 1 { pen.out.push_str("\r\n"); pen.rows -= 1 }
 }
