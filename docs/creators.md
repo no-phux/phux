@@ -5,7 +5,7 @@ publish: false
 # Write a creator
 
 Show things from your own program as blocks in phux: conversations, jobs,
-boards. This page is all you need; you don't have to read phux's source.
+boards. This page is all you need.
 
 On a phux 2.0 server, run your program with:
 
@@ -13,18 +13,16 @@ On a phux 2.0 server, run your program with:
 phux creator run -- ./your-program
 ```
 
-That joins its standard input and output to the server; its standard error
-stays with you. If the server goes away, your program's input ends, and it is
-started again when the server is back. Then it sends its proof, as
-[below](#come-back). When the server lets it go, or on Ctrl-C and TERM, both
-end.
+That joins its input and output to the server, and not its standard error. If
+the server goes away, your program's input ends, and it is started again when the
+server is back. Then it sends its [proof](#come-back). When the server lets it go,
+or on Ctrl-C and TERM, both end.
 
-Keep the proof. Without it a creator starts anew and does not get its blocks
-back, and while it is away another program of yours can take its name.
+Keep the proof. Without it a creator starts anew without its blocks, and
+while it is away another program of yours can take its name.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
-message. Every example below is played against phux's own test host, so it is
-exact.
+message. Every example below is played against phux itself, so it is exact.
 
 [What to remember](#what-to-remember) · [Every message](#every-message) ·
 [Rules](#rules) · [Mistakes](#mistakes-we-have-seen)
@@ -694,11 +692,11 @@ The exact JSON of each is in the
   and its `request` if it has one. Go on.
 - **A field you don't know:** ignore it.
 - **Nobody watches an output:** draw nothing for it, and go on with everything
-  else: a page loads, a job runs. Once `block_watched` says `true`, send what is
-  true then. `block_read` is always answered from what is true then.
+  else. Once `block_watched` says `true`, and for each `block_read`, send what is
+  true then.
 - **To open a web page on the person's machine**, ask with the form `open_link`
-  and the address in `open_in`. The answer `{"confirm": true}` means that they
-  agreed; their client opens it.
+  and the address in `open_in`. After the answer `{"confirm": true}` their client
+  opens it.
 - **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
   program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
