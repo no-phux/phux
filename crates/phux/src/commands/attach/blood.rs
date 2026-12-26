@@ -168,6 +168,7 @@ async fn attached(
     again: bool,
 ) -> Result<AttachEnd, NotOver> {
     if let (Dial::Uds(socket), AttachTarget::ByName(name)) = (dial, target)
+        && !super::far::is_way(socket)
         && let Ok(view) = phux_client::state::get_state(socket).await
         && super::local::session_is_missing(view.snapshot(), name)
     {
@@ -175,8 +176,7 @@ async fn attached(
     }
     // Refused before anything is dialed.
     let asked = arguments(target, again).map_err(NotOver::cannot)?;
-    // Dialed before anything else, so that a server that cannot be reached is
-    // said on an untouched terminal.
+    // First, so that a failure is said on an untouched terminal.
     let first = match dial {
         Dial::Uds(_) => None,
         _ => Some(Session::dial(dial).await.map_err(AttachError::from)?),
@@ -189,8 +189,14 @@ async fn attached(
         None => None,
     };
     let (socket, host) = match (&bridge, dial) {
-        (None, Dial::Uds(socket)) => (socket.as_path(), Vec::new()),
-        (Some(bridge), _) => (bridge.socket(), host_arguments(dial)),
+        (None, Dial::Uds(socket)) => (
+            socket.as_path(),
+            super::far::behind(socket).map_or_else(Vec::new, host_arguments),
+        ),
+        (Some(bridge), _) => {
+            let there = (dial.peer_label(), bridge.through());
+            (bridge.socket(), host_arguments(there))
+        }
         (None, _) => {
             let reason = "it only attaches over a Unix socket";
             return Err(NotOver::cannot(reason.to_owned()));
@@ -294,7 +300,7 @@ fn others(host: &[OsString]) -> Vec<OsString> {
 
 /// What the client is told of a server on another machine: its name, how it
 /// is reached, and whether this machine's ssh-agent is served to it.
-fn host_arguments(dial: &Dial) -> Vec<OsString> {
+fn host_arguments((label, through): (String, &str)) -> Vec<OsString> {
     let name = match hosts::recorded_origin() {
         Some(hosts::AttachOrigin::Remote(name)) => Some(name),
         _ => None,
@@ -306,9 +312,9 @@ fn host_arguments(dial: &Dial) -> Vec<OsString> {
     });
     let mut args: Vec<OsString> = vec![
         "--host".into(),
-        name.unwrap_or_else(|| dial.peer_label()).into(),
+        name.unwrap_or(label).into(),
         "--transport".into(),
-        dial.transport_name().into(),
+        through.into(),
     ];
     if forwards_agent {
         args.push("--agent".into());

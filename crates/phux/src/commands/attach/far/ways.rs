@@ -1,0 +1,69 @@
+//! The ways to other computers that this process has open.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+/// A way that is open: its socket, the computer, and what goes over it.
+pub(super) struct Way {
+    pub(super) socket: PathBuf,
+    pub(super) computer: String,
+    pub(super) takes: Takes,
+    /// How it is reached: `ssh`, `quic` and the like.
+    #[cfg_attr(
+        not(feature = "blood-tui"),
+        expect(dead_code, reason = "only the Blood UI shows it")
+    )]
+    pub(super) through: &'static str,
+}
+
+static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
+
+impl Way {
+    pub(super) fn keep(self) {
+        WAYS.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(self);
+    }
+}
+
+/// What a way is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Takes {
+    /// The command, with its targets.
+    Targets,
+    /// Only the file that `phux cp` reads. What it says of a pane is of another
+    /// computer.
+    File,
+}
+
+/// The computer that this process's target is on, when it is another one:
+/// for a miss to say where it looked.
+pub(crate) fn asked() -> Option<String> {
+    computer_of(|way| way.takes == Takes::Targets)
+}
+
+/// The computer behind `socket`.
+pub(crate) fn asked_at(socket: &Path) -> Option<String> {
+    computer_of(|way| way.socket == socket)
+}
+
+/// The computer behind `socket`, and how it is reached.
+#[cfg(feature = "blood-tui")]
+pub(in crate::commands::attach) fn behind(socket: &Path) -> Option<(String, &'static str)> {
+    let ways = WAYS.lock().unwrap_or_else(PoisonError::into_inner);
+    let way = ways.iter().find(|way| way.socket == socket)?;
+    Some((way.computer.clone(), way.through))
+}
+
+/// Whether what `socket` leads to is on another computer.
+pub(crate) fn is_way(socket: &Path) -> bool {
+    asked_at(socket).is_some()
+}
+
+pub(super) fn computer_of(is: impl Fn(&Way) -> bool) -> Option<String> {
+    WAYS.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|way| is(way))
+        .map(|way| way.computer.clone())
+}
