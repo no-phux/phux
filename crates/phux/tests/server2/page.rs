@@ -26,6 +26,7 @@ use crate::client::{Client, rand_bytes, same};
 use crate::life::{made, session, state};
 use crate::server::{Server, built, until};
 
+mod film;
 mod moves;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
