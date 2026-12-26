@@ -161,6 +161,7 @@ impl Terminals {
                 watch: Need::of(&[Verb::Observe]),
             }],
             input: [TYPED, EVENT, EVENTS, COLORS].map(named).into(),
+            input_need: Need::of(&[Verb::Input]),
             methods: [
                 signals::methods(),
                 asks::methods(),

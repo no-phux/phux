@@ -115,7 +115,7 @@ impl<'a> Viewer<'a> {
         self.person
     }
 
-    /// Whether they may know this session is here.
+    /// Whether they may know of this session.
     #[must_use]
     pub fn sees_session(&self, key: SessionKey) -> bool {
         self.everything || (self.sees_session)(key)

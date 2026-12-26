@@ -91,6 +91,11 @@ fn every_fault_is_named_where_it_is() {
             "flavors.0.open_need",
         ),
         (
+            "/flavors/0/input_need",
+            json!({"verbs": ["observe"]}),
+            "flavors.0.input_need",
+        ),
+        (
             "/flavors/0/options_schema",
             json!("{"),
             "flavors.0.options_schema",

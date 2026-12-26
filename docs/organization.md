@@ -22,7 +22,10 @@ object now has the same number.
   Ephemeral session deletes the session in the same transition; the Intake
   session cannot be deleted.
 - A move needs `ORGANIZE` on the resource, its session and the destination,
-  by `RESOURCE_MOVE` or the older `MOVE_RESOURCE`.
+  by `RESOURCE_MOVE` or the older `MOVE_RESOURCE`. A grant on a session holds
+  for all that is in it. So a 2.0 server refuses a move by anyone but the
+  owner when somebody could do more with the resource after it. A 1.x server
+  does not.
 - An arrangement is presentation, not membership. It names only members of
   its session, and moving a member prunes its old entries atomically.
 - Splits are binary, with finite ratios strictly between zero and one.

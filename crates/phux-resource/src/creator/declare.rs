@@ -71,6 +71,11 @@ pub struct Flavor {
     /// Input formats it accepts. Empty: nothing can be typed into it.
     #[serde(default)]
     pub input: Vec<Tag>,
+    /// What typing into one takes, and holding its keyboard. It names more
+    /// than the permission to type when that reaches more than its own block,
+    /// such as a page with the person's logins.
+    #[serde(default = "typing")]
+    pub input_need: Need,
     /// What can be asked of a block of this flavor. Another flavor may have a
     /// method of the same name that takes another permission: a click in a
     /// window is not a click on the whole display.
@@ -96,6 +101,10 @@ const fn yes() -> bool {
 
 const fn create() -> Need {
     Need::of(&[Verb::Create])
+}
+
+const fn typing() -> Need {
+    Need::of(&[Verb::Input])
 }
 
 /// A flavor a plugin adds to a creator that takes them.

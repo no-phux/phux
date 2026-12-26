@@ -1,0 +1,450 @@
+//! Who comes in with a grant, what they ask, and what they hear.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::BytesMut;
+use phux_client_core::blocks::{OpenTab, Opening, Request};
+use phux_core::block::FlavorRef;
+use phux_core::{FreshKeys as _, SessionLifetime};
+use phux_creator_kit::toy::Echo;
+use phux_protocol::ids::StreamId;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::{self as ask, FromClient, Hold};
+use phux_protocol::v2::server::{Failed, ToClient};
+use phux_protocol::wire::framing::split_frame;
+use phux_resource::creator::{
+    BlockPort, Call, CallFailed, Creator, CreatorPort, Declaration, Local, Refused, Resume, Review,
+    Start, StartFailed, Started,
+};
+
+use super::super::super::client::{Out, Written};
+use super::super::super::fixture::a_host;
+use super::super::super::hold;
+use super::super::super::host::{Host, owner};
+
+use super::super::*;
+use crate::policy::testing::{parse_scopes, scoped_grant};
+use crate::state::OsKeys;
+
+pub(super) type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+/// One line of text that shows what is typed into it, and the same as a whole
+/// screen of the machine would be: it takes the class for that.
+#[derive(Debug)]
+struct Line(Echo, &'static str, Option<ControlClass>);
+
+impl Creator for Line {
+    fn declare(&self) -> Declaration {
+        let mut said = self.0.declare();
+        said.name = self.1.parse().unwrap_or(said.name);
+        for flavor in &mut said.flavors {
+            flavor.open_need.class = self.2;
+            flavor.input_need.class = self.2;
+            for output in &mut flavor.outputs {
+                output.watch.class = self.2;
+            }
+        }
+        said
+    }
+
+    fn registered(&self, core: CreatorPort) {
+        self.0.registered(core);
+    }
+
+    fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>> {
+        self.0.start(start, core)
+    }
+
+    fn review(
+        &self,
+        flavor: &phux_core::block::FlavorName,
+        saved: &phux_core::block::Opaque,
+    ) -> Result<Review, Refused> {
+        self.0.review(flavor, saved)
+    }
+
+    fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {
+        self.0.resume(resume, core)
+    }
+
+    fn call(&self, call: Call) -> Local<Result<phux_core::block::Opaque, CallFailed>> {
+        self.0.call(call)
+    }
+}
+
+pub(super) const LINE: &str = "toy.echo";
+pub(super) const DISPLAY: &str = "toy.display";
+
+pub(super) struct Place {
+    pub(super) host: Host,
+    /// The session guests are let into, and another one.
+    pub(super) ours: SessionKey,
+    pub(super) theirs: SessionKey,
+    _dir: tempfile::TempDir,
+}
+
+/// One at the other end of a connection.
+pub(super) struct Guest {
+    pub(super) host: Host,
+    id: u32,
+    written: Written,
+    /// Bytes of it that were not read yet.
+    bytes: BytesMut,
+    /// What came and was not looked at yet.
+    came: VecDeque<ToClient>,
+    asked: u32,
+}
+
+pub(super) fn same<T: serde::de::DeserializeOwned>(of: &impl serde::Serialize) -> Tested<T> {
+    Ok(serde_json::from_value(serde_json::to_value(of)?)?)
+}
+
+pub(super) fn opening(creator: &str) -> Tested<Opening> {
+    let made_by = FlavorRef {
+        creator: creator.parse()?,
+        flavor: Echo::flavor(),
+        base: None,
+        from: None,
+    };
+    Ok(Opening::new(made_by, Echo::options("hello ")))
+}
+
+/// Longer than anything here takes on a busy machine.
+const SOON: Duration = Duration::from_secs(30);
+
+/// Whether it is what a request gets, and not what comes unasked.
+pub(super) const fn is_answer(one: &ToClient) -> bool {
+    !matches!(
+        one,
+        ToClient::HelloOk(_)
+            | ToClient::EventSent(_)
+            | ToClient::Output(_)
+            | ToClient::CutBegin(_)
+            | ToClient::CutChunk(_)
+            | ToClient::CutReady(_)
+            | ToClient::ViewEnd(_)
+            | ToClient::ViewRefused(_)
+    )
+}
+
+impl Place {
+    pub(super) async fn new() -> Tested<Self> {
+        let (dir, host) = a_host()?;
+        for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
+            drop(hold(
+                &host,
+                Arc::new(Line(Echo::default(), name, class)),
+                None,
+            ));
+            let name = name.parse()?;
+            while host.with(|server, _| server.registry.declared_by(&name).is_none()) {
+                tokio::task::yield_now().await;
+            }
+        }
+        let nothing = SessionKey::from_bytes([0; 16]);
+        let mut place = Self {
+            host,
+            ours: nothing,
+            theirs: nothing,
+            _dir: dir,
+        };
+        let mut owner = place.join(&ConnectionGrant::owner());
+        for (name, at) in [("ours", 0), ("theirs", 1)] {
+            let life = SessionLifetime::Persistent;
+            let made =
+                Request::create_session(name.into(), life, same(&serde_json::json!({}))?, &[]);
+            let made = owner.apply(&made).await?.map_err(|no| no.message)?;
+            let key = same(&made.session)?;
+            *[&mut place.ours, &mut place.theirs][at] = key;
+        }
+        Ok(place)
+    }
+
+    pub(super) fn join(&self, grant: &ConnectionGrant) -> Guest {
+        let (out, written) = Out::new();
+        let hello = ask::Hello::new("a guest");
+        let mut caller = owner();
+        caller.actor.principal = grant.principal().clone();
+        let id = self
+            .host
+            .with(|server, _| server.join(&hello, grant, caller, out));
+        let host = self.host.clone();
+        Guest {
+            host,
+            id,
+            written,
+            bytes: BytesMut::new(),
+            came: VecDeque::new(),
+            asked: 0,
+        }
+    }
+
+    pub(super) fn guest(&self, scopes: &[&str]) -> Tested<Guest> {
+        Ok(self.join(&scoped_grant(&parse_scopes(scopes), None)?))
+    }
+
+    /// A block that the owner opens, once it runs.
+    pub(super) async fn block(&self, creator: &str, session: SessionKey) -> Tested<BlockKey> {
+        let mut owner = self.join(&ConnectionGrant::owner());
+        let opens = Request::open_tab(session, None, &OpenTab::of(opening(creator)?));
+        let made = owner.apply(&opens).await?.map_err(|no| no.message)?;
+        let block = same(&made.blocks.first().ok_or("no block")?.block.block)?;
+        let started = self.host.with(|server, _| {
+            let run = server.known.block(block)?.run.as_ref()?.id;
+            Some(server.registry.when_started(block, run))
+        });
+        let started = started.ok_or("it was not started")?.await?;
+        started.map_err(|why| format!("{why:?}"))?;
+        Ok(block)
+    }
+}
+
+impl Guest {
+    pub(super) fn tell(&self, message: impl Into<FromClient>) {
+        let message = message.into();
+        self.host
+            .with(|server, now| server.hear(self.id, message, now));
+    }
+
+    pub(super) fn leave(self) {
+        self.host.with(|server, _| server.leave(self.id));
+    }
+
+    /// Read what was written to it.
+    fn sort(&mut self) -> Tested {
+        while let Some(frame) = split_frame(&mut self.bytes)? {
+            if let wire::FromServer::Client(message) = wire::FromServer::decode(&frame.freeze())? {
+                self.came.push_back(message);
+            }
+        }
+        Ok(())
+    }
+
+    /// Everything that is here now.
+    pub(super) fn heard(&mut self) -> Tested<Vec<ToClient>> {
+        while self.written.pull(&mut self.bytes) {}
+        self.sort()?;
+        Ok(self.came.drain(..).collect())
+    }
+
+    /// Wait for one like that, which is the last of what is given.
+    pub(super) async fn until(
+        &mut self,
+        is_it: impl Fn(&ToClient) -> bool,
+    ) -> Tested<Vec<ToClient>> {
+        let comes = async {
+            loop {
+                if let Some(at) = self.came.iter().position(&is_it) {
+                    return Ok(self.came.drain(..=at).collect());
+                }
+                if !self.written.fill(&mut self.bytes).await {
+                    return Err("it was let go".into());
+                }
+                self.sort()?;
+            }
+        };
+        tokio::time::timeout(SOON, comes).await?
+    }
+
+    /// The answer to one request, or its refusal. What a view showed before
+    /// that can still be seen.
+    pub(super) async fn ask(
+        &mut self,
+        message: impl FnOnce(u32) -> FromClient,
+    ) -> Tested<Result<ToClient, Failed>> {
+        self.asked += 1;
+        self.tell(message(self.asked));
+        let mut heard = self.until(is_answer).await?;
+        let answer = heard.pop().ok_or("no answer")?;
+        for one in heard.into_iter().rev() {
+            self.came.push_front(one);
+        }
+        Ok(match answer {
+            ToClient::Failed(no) => Err(no),
+            other => Ok(other),
+        })
+    }
+
+    /// Ask for a change, whatever becomes of it.
+    pub(super) fn tell_apply(&mut self, request: &Request) -> Tested {
+        self.asked += 1;
+        self.tell(change(request, self.asked)?);
+        Ok(())
+    }
+
+    pub(super) async fn apply(
+        &mut self,
+        request: &Request,
+    ) -> Tested<Result<wire::Applied, Failed>> {
+        let change = change(request, self.asked + 1)?;
+        Ok(match self.ask(|_| change).await? {
+            Ok(ToClient::AppliedOk(done)) => Ok(*done.applied),
+            Ok(other) => return Err(format!("no answer: {other:?}").into()),
+            Err(no) => Err(no),
+        })
+    }
+
+    pub(super) fn here(&self, block: BlockKey) -> wire::BlockRef {
+        self.host.with(|server, _| wire::BlockRef {
+            host: wire::HostKey::from_bytes(*server.known.host().as_bytes()),
+            block: wire::BlockKey::from_bytes(*block.as_bytes()),
+        })
+    }
+
+    pub(super) async fn view(&mut self, block: BlockKey) -> Tested<Result<StreamId, Failed>> {
+        let block = self.here(block);
+        let opened = self.ask(|request| view(block, request)).await?;
+        Ok(match opened {
+            Ok(ToClient::ViewOpened(opened)) => Ok(opened.stream),
+            Ok(other) => return Err(format!("no answer: {other:?}").into()),
+            Err(no) => Err(no),
+        })
+    }
+
+    pub(super) fn types(&self, stream: StreamId, text: &'static str) {
+        self.tell(ask::Input {
+            stream,
+            seq: 1,
+            format: 0,
+            act: wire::Act::Typed,
+            bytes: wire::Data(text.into()),
+        });
+    }
+
+    /// What it was put out, answered and refused, and how its views ended.
+    pub(super) fn seen(&mut self) -> Tested<Vec<String>> {
+        Ok(self.heard()?.iter().filter_map(line).collect())
+    }
+
+    /// The same, once it is so many.
+    pub(super) async fn sees(&mut self, count: usize) -> Tested<Vec<String>> {
+        let mut seen = Vec::new();
+        while seen.len() < count {
+            let heard = self.until(|one| line(one).is_some()).await?;
+            seen.extend(heard.last().and_then(line));
+        }
+        Ok(seen)
+    }
+}
+
+fn line(one: &ToClient) -> Option<String> {
+    match one {
+        ToClient::Output(out) => Some(String::from_utf8_lossy(&out.bytes.0).into_owned()),
+        ToClient::ViewEnd(end) => Some(format!("{:?}", end.why)),
+        ToClient::ViewRefused(no) => Some(no.message.clone()),
+        ToClient::BlockResult(_) => Some("a result".to_owned()),
+        ToClient::Failed(no) => Some(format!("refused: {}", why(no))),
+        _ => None,
+    }
+}
+
+fn change(request: &Request, request_id: u32) -> Tested<FromClient> {
+    let options = request.options().iter();
+    let options: Vec<_> = options
+        .map(|options| wire::Opaque::new(&options.format, options.bytes.clone()))
+        .collect();
+    let apply = ask::Apply {
+        request_id,
+        caller: None,
+        operation: wire::OperationId::from_bytes(OsKeys.fresh()),
+        op: Box::new(same(request.op())?),
+        options: (!options.is_empty()).then_some(options),
+        asked_by: None,
+    };
+    Ok(apply.into())
+}
+
+pub(super) fn view(block: wire::BlockRef, request_id: u32) -> FromClient {
+    let open = ask::ViewOpen {
+        request_id,
+        caller: None,
+        block,
+        output: "screen".to_owned(),
+        formats: vec!["text/plain".to_owned()],
+        size: None,
+        after_log: None,
+        after_run: None,
+        after: None,
+        only_looks: None,
+        up: None,
+        answers: None,
+        asked_by: None,
+    };
+    open.into()
+}
+
+pub(super) fn read(block: wire::BlockRef, request_id: u32) -> FromClient {
+    let read = ask::BlockRead {
+        request_id,
+        caller: None,
+        to: Box::new(ask::Target::Block(block)),
+        method: "text".to_owned(),
+        args: wire::Opaque::new("text/plain", Vec::new()),
+        asked_by: None,
+    };
+    read.into()
+}
+
+pub(super) fn send(block: wire::BlockRef, request_id: u32) -> FromClient {
+    let send = ask::SendInput {
+        request_id,
+        caller: None,
+        operation: wire::OperationId::from_bytes(OsKeys.fresh()),
+        block,
+        act: wire::Act::Program,
+        input: wire::Opaque::new("text/plain", &b"sent"[..]),
+        quiet_ms: None,
+        asked_by: None,
+    };
+    send.into()
+}
+
+/// Take the keyboard, for an hour at most.
+pub(super) fn lease_an_hour(block: wire::BlockRef, request_id: u32) -> FromClient {
+    match lease(block, request_id) {
+        FromClient::LeaseClaim(claim) => ask::LeaseClaim {
+            for_ms: Some(3_600_000),
+            ..claim
+        }
+        .into(),
+        other => other,
+    }
+}
+
+pub(super) fn lease(block: wire::BlockRef, request_id: u32) -> FromClient {
+    let lease = ask::LeaseClaim {
+        request_id,
+        caller: None,
+        block,
+        claim: Hold::Take,
+        for_ms: None,
+        asked_by: None,
+    };
+    lease.into()
+}
+
+pub(super) fn size(block: wire::BlockRef, request_id: u32) -> FromClient {
+    let size = ask::SizeClaim {
+        request_id,
+        caller: None,
+        block,
+        claim: Hold::Take,
+        asked_by: None,
+    };
+    size.into()
+}
+
+/// Everything that names a block, beside a change of the records.
+pub(super) const NAMES_A_BLOCK: [fn(wire::BlockRef, u32) -> FromClient; 5] =
+    [view, read, send, lease, size];
+
+pub(super) fn why(no: &Failed) -> String {
+    let refusal = no.refusal.as_ref();
+    refusal.map_or_else(String::new, |refusal| refusal.reason.clone())
+}
+
+pub(super) fn reason<T>(answer: Result<T, Failed>) -> String {
+    answer.map_or_else(|no| why(&no), |_| "done".to_owned())
+}
