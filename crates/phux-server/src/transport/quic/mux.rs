@@ -148,6 +148,14 @@ impl QuicMuxReader {
 }
 
 impl FrameReader for QuicMuxReader {
+    /// It has only the one stream: a 2.0 connection has no others.
+    #[cfg(feature = "line2")]
+    async fn drain(&mut self) {
+        if let Some(control) = self.control.as_mut() {
+            control.drain().await;
+        }
+    }
+
     async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
         let Some(rx) = self.frames_rx.as_mut() else {
             // Pre-upgrade: the upgrade takes `control` with it, so it is
