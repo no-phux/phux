@@ -1,7 +1,7 @@
 //! What happened, told to every client in the order it did.
 
 use phux_core::Stamp;
-use phux_core::block::{BlockKey, CreatorName, Effect, Event, Opaque, RunState};
+use phux_core::block::{Block, BlockKey, CreatorName, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
 
@@ -25,6 +25,7 @@ impl Server {
                 Heard::News(News::Committed(commit)) => self.committed(&commit),
                 Heard::News(News::Live(block)) => self.stirred(block, now),
                 Heard::News(News::Effect(effect)) => self.stop_unheld(&effect),
+                Heard::News(News::Up(creator)) => self.up(&creator),
                 Heard::News(News::Down { creator, why, .. }) => self.down(&creator, &why),
                 Heard::News(News::Forget(block)) => {
                     self.registry.around_mut().forget(block, None);
@@ -137,11 +138,32 @@ impl Server {
         });
     }
 
-    fn down(&mut self, creator: &CreatorName, why: &str) {
-        tracing::warn!(%creator, why, "a creator is gone");
+    /// A creator is there, maybe once more, and what it has can be used.
+    fn up(&mut self, creator: &CreatorName) {
+        let theirs = self.blocks_of(creator, true);
+        let news = self.live.down(&self.known, theirs, None);
+        self.announce(&news);
+    }
+
+    /// The blocks of a creator that can be used now, or those that can't. One
+    /// whose program may run needs whoever holds that; for another it is
+    /// enough that its creator is there.
+    fn blocks_of(&self, creator: &CreatorName, usable: bool) -> Vec<BlockKey> {
+        let is_up = self.registry.declared_by(creator).is_some();
+        let is_usable = |block: &Block| {
+            let runs = block.run.as_ref();
+            let runs = runs.is_some_and(|run| run.state.may_be_running());
+            self.registry.flavor_of(block.key).is_some() || (is_up && !runs)
+        };
         let blocks = self.known.blocks();
         let theirs = blocks.filter(|block| block.made_by.creator == *creator);
-        let theirs: Vec<_> = theirs.map(|block| block.key).collect();
+        let theirs = theirs.filter(|block| is_usable(block) == usable);
+        theirs.map(|block| block.key).collect()
+    }
+
+    fn down(&mut self, creator: &CreatorName, why: &str) {
+        tracing::warn!(%creator, why, "a creator is gone");
+        let theirs = self.blocks_of(creator, false);
         let down = wire::Down {
             why: wire::DownWhy::CreatorAway.into(),
             note: Some(why.to_owned()),
