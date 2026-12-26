@@ -111,11 +111,16 @@ pub fn Alone.watch(a: Alone) -> Option<i32> { if a.call >= 0 { .Some(a.call) } e
 /// When to look at a call that has not ended.
 pub fn Alone.wake(a: Alone) -> Option<u64> { if a.call >= 0 { .Some(a.since + CALL_NS) } else { .None } }
 
-/// Lets the next app have the file.
-pub fn Alone.leave(mut a: Alone) needs { std.os.Libc } {
+/// Answers no other start any more, and says to the next that this one quit.
+pub fn Alone.shut_door(mut a: Alone) needs { std.os.Libc } {
     if a.door >= 0 { std.os.unlink_quiet(a.path) }
     shut(mut a.call)
     shut(mut a.door)
+}
+
+/// Lets the next app have the file.
+pub fn Alone.leave(mut a: Alone) needs { std.os.Libc } {
+    a.shut_door()
     shut(mut a.lock)
 }
 

@@ -45,6 +45,7 @@ static void act(const char *what) {
     /* As Blood does for a trap. */
     if (strcmp(what, "trap") == 0) _exit(101);
     if (strcmp(what, "end") == 0) (void)raise(SIGTERM);
+    /* The next app has made a door of its own when this one is gone. */
     if (strcmp(what, "end late") == 0) {
         phux_native_quits();
         (void)raise(SIGTERM);
@@ -100,7 +101,7 @@ int main(int argc, char **argv) {
     close(fd);
     check("quit", 0, false);
     check("end", -SIGTERM, false);
-    check("end late", -SIGTERM, false);
+    check("end late", -SIGTERM, true);
     check("nohup", 0, false);
     check("leave", 3, true);
     check("child", 0, false);
