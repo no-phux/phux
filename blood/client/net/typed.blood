@@ -99,6 +99,9 @@ pub fn Typing.lost(mut t: Typing) {
 /// Whether something that was typed may be missing at the server.
 pub fn Typing.broke_off(t: Typing) -> bool { t.broken is .Some(_) || t.unsent > 0 || !t.said.is_empty() }
 
+/// What becomes of what is typed while a 2.0 server is away. `behind` waits for a pane that will not come.
+pub fn Typing.fate(t: Typing, behind: u64) -> str { if t.broke_off() || behind > 0 { "; what you type is left out" } else { "; what you type waits" } }
+
 /// Another connection, with nothing lost: this client closed the last one itself.
 pub fn Typing.anew(mut t: Typing) {
     t.token = []

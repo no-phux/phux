@@ -65,6 +65,17 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
     core
 }
 
+/// How long a server may take to greet before that is said.
+priv const GREETS_NS: u64 = 1000000000
+
+/// Says of what is still on screen that the server which took the connection does not answer yet: one that is
+/// upgraded with much in it can take a minute. It is waited for as long as the connection stands.
+pub fn overdue(mut core: bphux.state.Core, since_ns: u64, typing: Typing) -> bool {
+    if core.placed || core.client.tabs.is_empty() || !(core.client.connection is .Connecting) || core.now_ns < since_ns + GREETS_NS { return false }
+    core.client.connection = .Lost { why: "the server does not answer yet${typing.fate(core.left_behind())}", tries: 0 }
+    true
+}
+
 /// A link to the session of a 2.0 server that is meant, from `l` when that server is spoken to already.
 /// `there` says what to do when nothing is open.
 pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>, there: bphux.two.Start) -> bphux.two.Link {
