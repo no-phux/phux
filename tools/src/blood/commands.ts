@@ -17,7 +17,7 @@ import { olderCheck } from "./live-older.ts";
 import { harmCheck } from "./live-harm.ts";
 import { gapCheck } from "./live-gap.ts";
 import { idleCheck } from "./live-idle.ts";
-import { luaCheck } from "./live-lua.ts";
+import { luaCheck, luaTwoCheck } from "./live-lua.ts";
 import { talkCheck } from "./live-talk.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { escapeGaps } from "./outer-escape.ts";
@@ -103,7 +103,7 @@ export const commands: Record<string, Command> = {
         server: required(server, "PHUX2-SERVER"),
         rust: required(rust, "PHUX2-ATTACH"),
       };
-      for (const one of [twoCheck, twoFarCheck]) {
+      for (const one of [twoCheck, twoFarCheck, luaTwoCheck]) {
         await one(two, required(phux, "PHUX"), (line) => {
           console.log(line);
         });
