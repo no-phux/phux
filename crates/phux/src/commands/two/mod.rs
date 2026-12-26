@@ -33,7 +33,7 @@ use phux_protocol::v2::server::Failure;
 use phux_protocol::wire::frame::ErrorCode;
 
 use crate::commands::json_err::{CliError, Refusal, codes};
-use crate::commands::{Command, socketless_verb, verb_remote};
+use crate::commands::{Command, LuaAction, LuaArgs, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
@@ -106,6 +106,10 @@ const fn stays(command: &Command) -> bool {
             | Command::HostPipe(_)
             | Command::AgentPipe(_)
             | Command::Bootstrap(_)
+            // Its keys, questions and moves are the client's, whatever server this is.
+            | Command::Lua(LuaArgs {
+                action: LuaAction::Serve { .. },
+            })
     )
 }
 
