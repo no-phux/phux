@@ -47,9 +47,7 @@ impl Desk {
         let updated = updated | crate::features::before_poll(self) | self.demo_settle();
         // Before the client check: keys waiting on a link that lost its
         // client are refused out loud, not kept.
-        let updated = updated | self.tend_waiting(tx);
-        #[cfg(feature = "line2")]
-        let updated = updated | self.poll_two(tx);
+        let updated = updated | self.tend_waiting(tx) | self.poll_newer(tx);
         self.sync_menu();
         // The which-key panel's coming up moves as a notice's going does.
         let mut arrived = self.expire_notice(tx) | self.which_key_due(clock);
