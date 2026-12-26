@@ -105,6 +105,7 @@ fn prepared(
         ExitCode::FAILURE
     })?;
     let socket = prepare_process(socket, args.daemonize, args.resume)?;
+    let again = again.on(&socket);
     startup::private_state_dir();
     let theirs = load_config()?;
     startup::shell_integration(theirs.defaults.shell_integration);
