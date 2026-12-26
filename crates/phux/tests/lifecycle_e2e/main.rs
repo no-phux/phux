@@ -12,6 +12,8 @@
 mod common;
 #[path = "../common/listeners.rs"]
 mod listeners;
+#[path = "../automation_e2e/mcp.rs"]
+mod mcp;
 #[path = "../common/paired.rs"]
 mod paired;
 #[path = "../common/runner.rs"]

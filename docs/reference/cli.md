@@ -87,7 +87,7 @@ Machines:
   cp            Copy one file between hosts
   forward       Forward ports or your ssh-agent to or from the server
   policy        Show what this machine's administrator turned off
-  download      Download a file from a server or a machine linked to it
+  download      Download a file from a server or another computer
   share         Read and write a share, or mint and revoke a grant
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
@@ -3397,10 +3397,10 @@ Examples:
 ```text
 Copy one file between hosts
 
-The file goes from one host on the hub to another. SRC is an absolute path on
-the server you connect to, or `HOST:/absolute/path` on a linked machine. DEST is
-`HOST:` with no path: the file lands in that host's upload sandbox and the
-command prints the path. A live pane on the destination selects the host;
+The file goes from one computer in `phux host ls` to another. SRC is an absolute
+path on the server you connect to, or `HOST:/absolute/path` on another computer.
+DEST is `HOST:` with no path: the file lands in that host's upload sandbox and
+the command prints the path. A live pane on the destination selects the host;
 `--pane` names one.
 
 The copy resumes after a dropped connection and is published only when the
@@ -3409,8 +3409,8 @@ SHA-256 matches. A file over 67108864 bytes is refused. cp never pairs over ssh.
 Usage: phux cp [FLAGS] <SRC> <DST>
 
 Arguments:
-  <SRC>  Absolute path on the server, or `HOST:/absolute/path` on a linked
-         machine.
+  <SRC>  Absolute path on the server, or `HOST:/absolute/path` on another
+         computer in `phux host ls`.
   <DST>  Destination host, written `HOST:` with no path.
 
 Flags:
@@ -3607,11 +3607,11 @@ Examples:
 ## `phux download`
 
 ```text
-Download a file from a server or a machine linked to it
+Download a file from a server or another computer
 
-The file comes from the server you connect to, or from a machine linked to it,
-to this client's filesystem. SOURCE is an absolute path on that server or
-`HOST:/path` on a linked machine. LOCAL defaults to SOURCE's file name in the
+The file comes from the server you connect to, or from another computer in `phux
+host ls`, to this client's filesystem. SOURCE is an absolute path on that server
+or `HOST:/path` on another computer. LOCAL defaults to SOURCE's file name in the
 current directory; an existing LOCAL is refused unless --force replaces it. The
 file moves into place only after its SHA-256 verifies. Download never pairs over
 ssh. Refused exits nonzero.
@@ -3619,7 +3619,8 @@ ssh. Refused exits nonzero.
 Usage: phux download [FLAGS] <SOURCE> [LOCAL]
 
 Arguments:
-  <SOURCE>  Absolute path on the server, or `HOST:/path` on a linked machine.
+  <SOURCE>  Absolute path on the server, or `HOST:/path` on another computer in
+            `phux host ls`.
   [LOCAL]   Destination file or directory on this client's filesystem.
 
 Flags:
@@ -3847,6 +3848,7 @@ Commands:
 
 Arguments:
   [PANE]  A pane whose listening ports to forward: `@N`, or `@N:PORT` for one.
+          `HOST/@N` is one on a computer you added.
 
 Flags:
   -L <SPEC>            What to forward:

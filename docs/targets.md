@@ -30,8 +30,14 @@ A link is an address with a word before it: `phux://pane/` goes before
 count from 0 everywhere; only the older link `phux://tab/NAME/N`, still
 read, counts them from 1.
 
-`HOST/` works for commands that read or change one session, tab or pane, and for
-`phux attach`. `HOST/@N` always means the pane on that computer. `HOST/work` can
+`HOST/` works for the commands that take a target, and for the MCP tools. `phux cp` and `phux download` take `HOST:/path`. When a command names
+two panes, both must be on one computer: a program goes on where it runs.
+`phux launch`, `phux agent start`, `phux agent fork`, `phux play` and the
+mirrors use the programs, files and screens of the computer you run them on, and
+refuse a pane of a host you added. So do `phux detach`, `phux organize` and
+`phux restore`, which take the name of a session here.
+
+`HOST/@N` always means the pane on that computer. `HOST/work` can
 also be the name of a session, tab or pane label on this computer, and then it
 is that one, so:
 

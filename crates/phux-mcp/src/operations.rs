@@ -222,11 +222,7 @@ pub(crate) fn server_keyed(name: &str) -> bool {
 pub(crate) fn dispatcher() -> Dispatcher {
     let operations = Arc::new(Operations::default());
     let execute: Dispatcher = Arc::new(|name, args| -> DispatchFuture {
-        Box::pin(async move {
-            tools::dispatch(&name, &args)
-                .await
-                .map(crate::contracts::result_document)
-        })
+        Box::pin(async move { crate::far::dispatch(&name, args).await })
     });
     Arc::new(move |name, args| {
         let operations = Arc::clone(&operations);

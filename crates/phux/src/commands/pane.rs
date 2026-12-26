@@ -21,13 +21,12 @@ pub(crate) fn run(args: PaneArgs, socket: Option<PathBuf>) -> ExitCode {
             Ok(id) => id,
             Err(code) => return code,
         };
+        let id = super::attach::far::address(&id);
+        let link = format!("phux://pane/{id}");
         if json.json {
-            crate::output::json(&serde_json::json!({
-                "id": id.to_string(),
-                "link": id.pane_link(),
-            }))
+            crate::output::json(&serde_json::json!({ "id": id, "link": link }))
         } else {
-            outln!("{}", id.pane_link());
+            outln!("{link}");
             ExitCode::SUCCESS
         }
     })

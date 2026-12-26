@@ -17,7 +17,7 @@ mod seen;
 // AgentSession resource verbs; unrelated to `session.rs`, the
 // provider-native resume record in L3 metadata.
 mod native_control;
-mod resource_session;
+pub(crate) mod resource_session;
 mod send_keys;
 mod session;
 pub(crate) mod shim;

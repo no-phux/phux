@@ -40,7 +40,9 @@ fn rename_error(ctx: &mut Ctx, error: &phux_client::session::RenameError) -> Api
             ctx.forget_if_broken(errors::org_attach(org));
             errors::org(org)
         }
-        E::NoSuchSession | E::SessionGone => ApiError::new("session_not_found", error.to_string()),
+        E::NoSuchSession(_) | E::SessionGone => {
+            ApiError::new("session_not_found", error.to_string())
+        }
         E::AlreadyExists { .. } => ApiError::new("conflict", error.to_string()),
         E::Refused(refusal) => errors::refusal_error(refusal, error.to_string()),
         _ => ApiError::bad_request(error.to_string()),

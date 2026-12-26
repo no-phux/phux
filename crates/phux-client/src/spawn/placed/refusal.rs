@@ -34,7 +34,7 @@ impl PlacedSpawnError {
                 2,
             ),
             Self::Agent(err) => (err.code(), err.remedy(), err.exit_code()),
-            Self::Miss(view) if !view.is_complete() => (
+            Self::Miss(miss) if !miss.degradation.is_complete() => (
                 codes::PARTIAL_VIEW,
                 "check the server and its satellite connections",
                 3,
@@ -82,9 +82,9 @@ impl PlacedSpawnError {
             ),
         };
         let message = match self {
-            Self::Miss(view) if !view.is_complete() => format!(
+            Self::Miss(miss) if !miss.degradation.is_complete() => format!(
                 "could not resolve {target}: this server's view of the fleet is incomplete ({})",
-                view.notices().join("; ")
+                miss.degradation.notices().join("; ")
             ),
             Self::Miss(_) => format!("no such target: {target}"),
             Self::Organization(OrgError::Unsupported) => {
