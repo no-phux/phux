@@ -118,6 +118,7 @@ mod tests {
                 client: 1,
                 you: None,
                 features,
+                within: None,
                 program: "phux 0.1.0".to_owned(),
             };
             let mut out = BytesMut::new();
