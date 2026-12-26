@@ -51,6 +51,32 @@ test "the session that takes in what names none shows when it has something" {
     assert names_of(c) == ["work", "intake"]
 }
 
+/// A core that wants the session of that name and has read a list of two, the newer one first.
+priv fn finds(name: str) -> Core fails { std.Malformed } {
+    let c = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    c.meet(bphux.net.link_to(.Name { name: name.clone() }, .None))
+    let _ = gone_out(mut c)
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.HOST_READ
+    let old = line_json(S, "work", 0).replace("\"name\"", "\"created\":7,\"name\"")
+    let new = line_json(OTHER, "side", 0).replace("\"name\"", "\"created\":8,\"name\"")
+    c.apply(bphux.two.HOST_VIEW, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"live\":5,\"sessions\":[${new},${old}]}"))]))?
+    c
+}
+
+test "a session that is gone is not made again by going to it" {
+    let c = finds("old")?
+    assert c.no_session && c.client.connection is .Ended { .. } && gone_out(mut c).is_empty()
+}
+
+test "a session is found by its name, and the oldest is first in the list" {
+    let c = finds("side")?
+    assert gone_out(mut c)[0].0 == bphux.two.SUBSCRIBE
+    let .Some(l) = c.two else { assert false; return }
+    assert [s.name.clone() for s in l.sessions.lines] == ["work", "side"]
+}
+
 test "a list that misses a change is read again, and stands until then" {
     let c = listed_two()?
     let _ = gone_out(mut c)

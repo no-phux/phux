@@ -47,6 +47,7 @@ priv fn opened_as(request: [u8], stream: u64) -> std.bytes.Bytes {
     bphux.put_field(mut b, 2, bphux.be(stream, 8))
     let list = std.bytes.Bytes.new()
     put_word(mut list, TERMINAL_EVENT)
+    bphux.put_field(mut b, 5, std.bytes.of_str(VT))
     bphux.put_field(mut b, 7, list)
     b
 }

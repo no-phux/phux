@@ -46,6 +46,6 @@ priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
     let wide = std.num.min(desk.base.FIND_WIDE, t.at.w)
     let place = v.style(ui.Style { pad: ui.Insets { left: t.at.x + t.at.w - wide, top: t.head.y + t.head.h - desk.base.FIND_BAR, right: 0.0, bottom: 0.0 } })
     v.col("place", ui.Box.fill().with_style(place)) { mut v =>
-        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found, .Back, wide, mut v))
+        v.scope("find", |move m: desk.base.Finding| -> Msg { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, x.text, x.exact, t.found, if f.share(x.on) is .Some(_) { .On } else { .Back }, wide, mut v))
     }
 }

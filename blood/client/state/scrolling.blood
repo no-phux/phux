@@ -1,0 +1,36 @@
+/// How far back a pane is looked at.
+namespace bphux.state
+
+pub fn Core.scroll_to(mut c: Core, to: vt.ScrollTarget) {
+    let .Some(p) = c.focused() else { return }
+    if c.pane_at(p) is .Some(i) { c.scroll_pane(i, to) }
+}
+
+/// Before something is typed: to the end of a terminal. What is none stays where the person reads.
+pub fn Core.scroll_down(mut c: Core) {
+    let .Some(p) = c.focused() else { return }
+    if c.pane_at(p) is .Some(i) { if !c.client.panes[i].is_content { c.scroll_pane(i, .Bottom) } }
+}
+
+pub fn Core.scroll_pane(mut c: Core, i: u64, to: vt.ScrollTarget) {
+    // Also while another terminal is on its way: what is on screen until then moves, and it says where they were.
+    c.client.panes[i].goal = if to is .Bottom { .Newest } else if to is .Top { .Oldest } else { .Nowhere }
+    c.client.panes[i].replica.screen.scroll(to)
+    c.client.panes[i].scroll = c.client.panes[i].replica.screen.viewport_offset()
+}
+
+/// Another terminal is about to take the place of this one. Of several in a row, the person saw only the first.
+pub fn Pane.replaced(mut p: Pane) {
+    if p.scroll_before is .Some(_) { return }
+    let back = p.replica.screen.viewport_offset()
+    if p.goal is .Oldest && !p.at_oldest() { p.goal = .Nowhere }
+    p.scroll_before = .Some(back)
+    p.read_before = if back > 0 { .Some(LookingBack { place: p.replica.place(), had: p.replica.screen.scrollback_len() }) } else { .None }
+}
+
+/// Where the person went last by a key or a command: the live screen, or the oldest line, also of those that are
+/// still to come.
+@derive(Copy)
+pub enum Goal { Nowhere, Newest, Oldest }
+
+pub fn Pane.at_oldest(p: Pane) -> bool { p.goal is .Oldest && p.replica.screen.viewport_offset() >= p.replica.screen.scrollback_len() }

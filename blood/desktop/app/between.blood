@@ -21,8 +21,8 @@ pub struct Going { pub pane: bphux.state.PaneId, pub from: desk.base.LineId, pub
 /// What is drawn of the panes, the lines and the list.
 pub fn Window.drawn(w: Window) -> view desk.base.Facts { if w.between is .Still { was, .. } { was } else { w.facts } }
 
-/// Before the facts are worked out anew.
-pub fn App.stand_still(mut a: App, w: u64) {
+/// Before the facts are worked out anew. True when it was waited for too long, and what there is now is to be drawn.
+pub fn App.stand_still(mut a: App, w: u64) -> bool {
     let under_way = a.under_way(w)
     let has = a.windows[w].facts.focus is .Some(_)
     let next: Option<Between> = match a.windows[w].between {
@@ -30,7 +30,9 @@ pub fn App.stand_still(mut a: App, w: u64) {
         .Still { until, .. } => if a.now >= until { .Some(.Late) } else { .None },
         .Late => if under_way { .None } else { .Some(.No) },
     }
+    let late = next is .Some(.Late)
     if next is .Some(n) { a.windows[w].between = n.clone() }
+    late
 }
 
 priv fn App.under_way(mut a: App, w: u64) -> bool {
@@ -55,7 +57,8 @@ priv fn shows_pane(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { c.
 pub fn App.goes_on(mut a: App, w: u64) -> bool {
     if !(a.windows[w].between is .Still { .. }) || a.under_way(w) { return false }
     let .Some(on) = a.windows[w].facts.focus.clone() else { return false }
-    if a.panes.of(on) is .None { return false }
+    // What is no terminal has no screen of cells to wait for.
+    if a.panes.of(on) is .None && a.windows[w].facts.share(on) is .None { return false }
     a.windows[w].between = .No
     true
 }

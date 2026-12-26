@@ -22,7 +22,7 @@ priv fn put_claim(mut out: std.bytes.Bytes, kind: u8, request: u32, host: Key, b
 pub fn Link.lock_size(mut l: Link, mut out: std.bytes.Bytes, locked: bool) {
     if l.locked == locked { return }
     l.locked = locked
-    for look in l.looks { if look.view is .Open { .. } { l.claim(mut out, look.block) } }
+    for look in l.looks { if look.view is .Open { cells: true, .. } { l.claim(mut out, look.block) } }
 }
 
 pub fn Link.claim(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
