@@ -28,6 +28,9 @@ test("a script for one system runs there alone, and says why", () => {
   expect(elsewhere(text, "darwin")).toBe("only for linux: a Mac takes a real one");
   expect(elsewhere(text, "linux")).toBe("");
   expect(elsewhere("focus\n", "darwin")).toBe("");
+  const newer = "# only 2.0: a creator\nfocus\n";
+  expect(elsewhere(newer, "linux")).toBe("only for 2.0: a creator");
+  expect(elsewhere(newer, "linux", "2.0")).toBe("");
   const other = { name: "screenshot", status: "elsewhere", why: "only for linux: x" } as const;
   expect(isGood([passed, other], none, "ci")).toBe(true);
 });

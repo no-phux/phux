@@ -119,7 +119,7 @@ Tests are beside the code, in `*_tests.blood`: put facts and a message in, and l
 `desk page` uses a page of a real Chrome by a script (`scripts/page`). `desk-page.yml` runs it, by hand or when that code changes.
 
 `desk run` starts a phux server of its own for each script, with one session, `work`, and stops it afterwards.
-It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names, and
+It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names (and with `PHUX2_SERVER=.../phux2-server` a 2.0 server), and
 never the one on `PATH`. `--jobs 8` runs eight scripts at a time. Several scripts write into
 `blood/.work/desk/scripts/NAME`, or into `--out DIR`: a `log`, and their pictures.
 In a `sh` step `$REPO` is this repo. A script that needs a command says so, `# needs COMMAND`, and is skipped when that phux lacks it. The last lines name
