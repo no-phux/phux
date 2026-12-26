@@ -133,7 +133,7 @@ fn creator_line() -> Value {
 }
 
 fn session_line() -> Value {
-    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1, "unseen": 2})
+    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1, "unseen": 2, "shown_at": 8})
 }
 
 fn changes() -> Vec<Value> {

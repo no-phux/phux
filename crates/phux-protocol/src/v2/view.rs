@@ -64,6 +64,11 @@ pub struct SessionLine {
     /// client having looked. Plain output does not count.
     #[serde(default)]
     pub unseen: u32,
+    /// When this person was last shown it, on whichever client. The latest one
+    /// is where they come back to when they name none. Absent: never. Only the
+    /// answer to `HOST_READ` says it, not a change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_at: Option<Stamp>,
 }
 
 /// One linked host.

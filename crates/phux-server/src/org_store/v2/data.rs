@@ -22,6 +22,10 @@ pub(super) const MAX_HOST: usize = 16 * 1024 * 1024;
 /// Counted for each row, so an empty value is not free.
 pub(super) const ROW_COST: usize = 64;
 
+/// What the keys of the server's own values begin with. Nobody else reads or
+/// writes them.
+pub(super) const RESERVED: &str = "phux.";
+
 /// A value and the revision it has now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Kept {
@@ -72,8 +76,12 @@ pub(super) fn drop_at(tx: &Transaction<'_>, kind: &str, at: &[u8]) -> Result<(),
 }
 
 impl Store {
-    /// The value at `key`, or nothing if it is not there.
+    /// The value at `key`, or nothing if it is not there. One of the server's
+    /// own is not there for whoever asks this way.
     pub fn data_get(&self, kind: &str, at: &[u8], key: &str) -> Result<Option<Kept>, Error> {
+        if key.starts_with(RESERVED) {
+            return Ok(None);
+        }
         let mut statement = self.conn.prepare_cached(
             "SELECT value, revision FROM data
              WHERE at_kind = ?1 AND at_key = ?2 AND key = ?3",
@@ -90,7 +98,8 @@ impl Store {
     }
 
     /// Every value whose key starts with `prefix`, in key order. The match is
-    /// the bytes of the key, not a case-folded pattern.
+    /// the bytes of the key, not a case-folded pattern. The server's own values
+    /// are left out.
     pub fn data_prefix(
         &self,
         kind: &str,
@@ -117,6 +126,9 @@ impl Store {
             if !key.starts_with(prefix) {
                 break;
             }
+            if key.starts_with(RESERVED) {
+                continue;
+            }
             found.push((key, kept));
         }
         Ok(found)
@@ -134,7 +146,7 @@ impl Store {
         value: Option<&[u8]>,
         expected: Option<u64>,
     ) -> Result<u64, Refuse> {
-        if key.starts_with("phux.") {
+        if key.starts_with(RESERVED) {
             return Err(Refuse::Reserved);
         }
         if key.len() > MAX_KEY {
@@ -172,7 +184,12 @@ impl Store {
     }
 }
 
-fn one(tx: &Transaction<'_>, kind: &str, at: &[u8], key: &str) -> Result<Option<Kept>, Refuse> {
+pub(super) fn one(
+    tx: &Transaction<'_>,
+    kind: &str,
+    at: &[u8],
+    key: &str,
+) -> Result<Option<Kept>, Refuse> {
     let mut statement = tx.prepare_cached(
         "SELECT value, revision FROM data
          WHERE at_kind = ?1 AND at_key = ?2 AND key = ?3",
@@ -188,7 +205,7 @@ fn one(tx: &Transaction<'_>, kind: &str, at: &[u8], key: &str) -> Result<Option<
     Ok(row)
 }
 
-fn put(
+pub(super) fn put(
     shape: &Shape,
     tx: &Transaction<'_>,
     kind: &str,

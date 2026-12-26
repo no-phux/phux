@@ -154,9 +154,13 @@ fn stale(current: u64) -> No {
 
 #[cfg(test)]
 mod tests {
+    use bytes::BytesMut;
+    use phux_core::actor::PrincipalKind;
     use phux_protocol::v2 as wire;
     use phux_protocol::v2::client::{DataRead, DataWrite};
+    use phux_protocol::v2::server::ToClient;
     use phux_protocol::wire::frame::ErrorCode;
+    use phux_protocol::wire::framing::split_frame;
 
     use super::super::client::{Out, Written};
     use super::super::fixture::{a_client, a_host};
@@ -170,7 +174,7 @@ mod tests {
     struct Held {
         host: Host,
         _dir: tempfile::TempDir,
-        _written: Written,
+        written: Written,
     }
 
     fn host() -> Tested<Held> {
@@ -181,7 +185,7 @@ mod tests {
         Ok(Held {
             host,
             _dir: dir,
-            _written: written,
+            written,
         })
     }
 
@@ -255,5 +259,46 @@ mod tests {
             );
             Ok(())
         })
+    }
+
+    #[test]
+    fn what_a_person_was_shown_is_not_among_the_values() -> Tested {
+        let mut held = host()?;
+        let shown = held.host.with(|server, now| {
+            if let Some(client) = server.clients.get_mut(&1) {
+                client.kind = PrincipalKind::Human;
+            }
+            let intake = server.known.intake();
+            let session = Some(wire::SessionKey::from_bytes(*intake.as_bytes()));
+            server.shows(1, session, now);
+            let one = server.clients.get(&1).ok_or("no client")?;
+            let shown = server.registry.stored().store();
+            let shown = shown.shown(&one.caller.actor.principal)?;
+            for at in [wire::DataAt::Host, at_session(intake)] {
+                assert_eq!(refused(server.data_write(1, &write(at))), None);
+                let all = DataRead {
+                    key: String::new(),
+                    prefix: Some(true),
+                    ..read(at)
+                };
+                assert_eq!(refused(server.data_read(1, &all)), None);
+            }
+            Ok::<_, Box<dyn std::error::Error>>(shown)
+        })?;
+        assert_eq!(shown.len(), 1, "that is what must not be told");
+        let mut bytes = BytesMut::new();
+        while held.written.pull(&mut bytes) {}
+        let mut keys = Vec::new();
+        while let Some(frame) = split_frame(&mut bytes)? {
+            let message = wire::FromServer::decode(&frame.freeze())?;
+            if let wire::FromServer::Client(ToClient::DataValue(value)) = message
+                && value.request_id == 2
+            {
+                keys.push(value.key);
+            }
+        }
+        let note = Some("note".to_owned());
+        assert_eq!(keys, [note.clone(), note]);
+        Ok(())
     }
 }
