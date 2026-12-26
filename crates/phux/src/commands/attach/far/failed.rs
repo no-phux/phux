@@ -82,10 +82,21 @@ pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
     }
     Refusal::new(
         codes::TRANSPORT,
-        format!("the computer '{computer}' is not reached: {why}"),
+        format!("{}{why}", not_reached(computer)),
         repairs(computer),
         exit,
     )
+}
+
+fn not_reached(computer: &str) -> String {
+    format!("the computer '{computer}' is not reached: ")
+}
+
+/// Only the reason of what [`refused`] says, for a list that names the computer.
+#[cfg(feature = "line2")]
+pub(crate) fn why_alone(computer: &str, said: String) -> String {
+    let why = said.strip_prefix(&not_reached(computer)).map(str::to_owned);
+    why.unwrap_or(said)
 }
 
 /// What a person does about it. The name of a computer here may be nothing to

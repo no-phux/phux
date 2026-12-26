@@ -85,6 +85,20 @@ fn the_list_has_what_runs_on_linked_computers() {
     assert!(listed.contains("here"), "{listed}");
 }
 
+#[test]
+fn the_whole_list_has_the_computers_that_were_added() {
+    let (near, far) = (Any::start(2), Any::start(2));
+    near.adds(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    assert!(!near.does(&["ls"]).contains("box"));
+    let listed = near.does(&["ls", "--all"]);
+    assert!(listed.contains("box/work"), "{listed}");
+    drop(far);
+    let listed = near.does(&["ls", "--all", "--json"]);
+    let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    assert_eq!(listed["computers"][0]["reachable"], false, "{listed}");
+}
+
 /// What the computer of that server is called.
 fn name_of(server: &Any) -> String {
     let said = server.does(&["whoami", "--json"]);

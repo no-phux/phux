@@ -1,6 +1,7 @@
 //! `phux ls` on a 2.0 server.
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use phux_client::blocks::{BlockRow, row, same};
 use phux_core::activation::SessionLifetime;
@@ -11,10 +12,15 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::aim::SessionLine;
-use super::{Done, LinkError, Refusal, Two, not_yet, old, without};
+use super::{Done, EXIT_FAILURE, LinkError, Refusal, Two, codes, connect, old, without};
 use crate::commands::LsArgs;
+use crate::commands::attach::far::{Ends, Far, Takes, why_alone};
 use crate::commands::ls::home_relative;
+use crate::commands::remote::load_registry;
 use crate::human::{Table, name_cell, printable};
+
+/// How long `--all` waits for a computer that was added.
+const WITHIN: Duration = Duration::from_secs(3);
 
 /// Of `phux ls --json`. Up to 4 it is a 1.x server's
 /// ([`phux_core::session_list::SessionListJson`]).
@@ -30,7 +36,8 @@ struct Listing {
     computers: Vec<ComputerRow>,
 }
 
-/// A linked computer. The names are those of `phux ls --all`.
+/// A linked computer, or with `--all` one that was added. The names are those of
+/// `phux ls --all` on 1.x.
 #[derive(Debug, Serialize)]
 struct ComputerRow {
     name: String,
@@ -59,11 +66,6 @@ struct SessionRow {
 }
 
 pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
-    if args.all {
-        let instead = "`phux host ls` lists the computers, and `phux ls` with the name of one \
-                       what is there";
-        return Err(not_yet("`--all`", instead));
-    }
     let instead = "`phux ls --json` has the program of each block without it";
     without(&[("--process", args.process, instead)])?;
     let host = two.host().await?;
@@ -88,11 +90,13 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
             }));
         }
     }
-    let computers = if args.session.is_some() || args.quiet {
-        Vec::new()
-    } else {
-        elsewhere(&mut two).await?
-    };
+    let mut computers = Vec::new();
+    if args.session.is_none() && !args.quiet {
+        computers = elsewhere(&mut two).await?;
+        if args.all {
+            computers.extend(added(&computers).await?);
+        }
+    }
     if two.json {
         return Ok(crate::output::json(&Listing {
             schema_version: SCHEMA_VERSION,
@@ -161,23 +165,68 @@ async fn elsewhere(two: &mut Two) -> Result<Vec<ComputerRow>, Refusal> {
     };
     let list: Vec<Computer> =
         serde_json::from_value(list).map_err(|why| LinkError::Nonsense(why.to_string()))?;
-    let rows = list.into_iter().map(|one| {
-        let sessions = one.view.as_ref().map_or_else(
-            || Ok(Vec::new()),
-            |view| {
-                let mut rows = session_rows(view, &in_order(view)?)?;
-                leave_out_empty_intake(&mut rows, view);
-                Ok::<_, LinkError>(rows)
-            },
-        );
-        Ok(ComputerRow {
+    let rows = list.into_iter().map(ComputerRow::of);
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+impl ComputerRow {
+    fn of(one: Computer) -> Result<Self, LinkError> {
+        let mut sessions = Vec::new();
+        if let Some(view) = &one.view {
+            sessions = session_rows(view, &in_order(view)?)?;
+            leave_out_empty_intake(&mut sessions, view);
+        }
+        Ok(Self {
             name: one.name,
             reachable: one.view.is_some(),
             error: one.why,
-            sessions: sessions?,
+            sessions,
         })
-    });
-    rows.collect()
+    }
+}
+
+/// What runs on the computers that a person added. All are asked at once, and
+/// one that is away takes [`WITHIN`]. One that is linked too is listed already.
+async fn added(linked: &[ComputerRow]) -> Result<Vec<ComputerRow>, Refusal> {
+    let known = load_registry().map_err(|why| {
+        let message = format!("could not read which computers were added: {why}");
+        let remedy = "fix the config (`phux config check`), then retry";
+        Refusal::new(codes::REMOTE_UNRESOLVED, message, remedy, EXIT_FAILURE)
+    })?;
+    let known = known.into_iter().map(|one| one.name);
+    let known = known.filter(|name| linked.iter().all(|one| one.name != *name));
+    let asked: Vec<_> = known.map(|name| tokio::spawn(there(name))).collect();
+    let mut rows = Vec::new();
+    for one in asked {
+        let one = one
+            .await
+            .map_err(|why| LinkError::Nonsense(why.to_string()))?;
+        rows.push(ComputerRow::of(one)?);
+    }
+    Ok(rows)
+}
+
+async fn there(name: String) -> Computer {
+    let view = async {
+        let of = name.clone();
+        let way = move || Far::open(&of, Takes::Nothing, Ends::OnEvery);
+        let way = tokio::task::spawn_blocking(way).await;
+        let way = way.map_err(|why| LinkError::Nonsense(why.to_string()))??;
+        let mut link = connect(way.socket()).await?;
+        Ok::<_, Refusal>(link.host().await?)
+    };
+    let (view, why) = match tokio::time::timeout(WITHIN, view).await {
+        Ok(Ok(view)) => (Some(view), None),
+        Ok(Err(no)) if no.err.code == codes::UNSUPPORTED_SERVER => {
+            (None, Some(format!("{}: {}", no.err.message, no.err.remedy)))
+        }
+        Ok(Err(no)) => (None, Some(why_alone(&name, no.err.message))),
+        Err(_) => (
+            None,
+            Some(format!("it did not answer within {} s", WITHIN.as_secs())),
+        ),
+    };
+    Computer { name, view, why }
 }
 
 fn session_row(line: &SessionLine, clients: usize) -> Result<SessionRow, LinkError> {

@@ -54,9 +54,9 @@ pub(super) fn starts(asked: NoServer) -> NoServer {
 pub(crate) enum Takes {
     /// The command, with its targets.
     Targets,
-    /// Only the file that `phux cp` reads. What it says of a pane is of another
-    /// computer.
-    File,
+    /// None of its targets: the file that `phux cp` reads, or a look at each
+    /// computer. What the command says of a pane is of another one.
+    Nothing,
 }
 
 /// The computer that this process's target is on, when it is another one:

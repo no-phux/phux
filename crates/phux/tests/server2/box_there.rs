@@ -231,6 +231,11 @@ fn a_computer_that_runs_1x_is_to_be_updated() {
         let said = near.says(args);
         assert!(said.err.contains("'box' runs phux 1.x"), "{said:?}");
     }
+    let listed = near.does(&["ls", "--all"]);
+    assert!(
+        listed.contains("box can't be listed: 'box' runs phux 1.x"),
+        "{listed}"
+    );
     near.at_a_terminal(&["attach", "box"])
         .shows("'box' runs phux 1.x");
 }

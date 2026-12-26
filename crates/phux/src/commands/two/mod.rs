@@ -304,7 +304,8 @@ fn judged(
     let why = match met {
         Ok(Ok(link)) => return Ok(link),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
-            old::there(super::attach::far::asked().as_deref())
+            use super::attach::far::{asked, asked_at};
+            old::there(asked_at(socket).or_else(asked).as_deref())
         }
         Ok(Err(LinkError::Io(why)))
             if old::is_nobody(&why) && !super::attach::far::is_way(socket) =>
