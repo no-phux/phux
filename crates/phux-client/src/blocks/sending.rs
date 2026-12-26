@@ -91,10 +91,10 @@ fn too_old(server: &str) -> LinkError {
 #[cfg(test)]
 mod tests {
     use bytes::BytesMut;
-    use phux_protocol::v2::server::HelloOk;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::UnixListener;
 
+    use super::super::link::tests::welcome;
     use super::*;
 
     type Broke = Box<dyn std::error::Error + Send + Sync>;
@@ -111,24 +111,8 @@ mod tests {
         let server = tokio::spawn(async move {
             let (mut client, _) = listens.accept().await?;
             assert_ne!(client.read(&mut [0; 4096]).await?, 0);
-            let welcome = HelloOk {
-                major: 2,
-                minor: 0,
-                patch: 0,
-                server: wire::InstanceId::from_bytes([1; 16]),
-                max_chunk_bytes: 65536,
-                compression: None,
-                typed_stream: None,
-                typed_resumed: None,
-                host: wire::HostKey::from_bytes([2; 16]),
-                client: 1,
-                you: None,
-                features,
-                within: None,
-                program: "phux 0.1.0".to_owned(),
-            };
             let mut out = BytesMut::new();
-            let written = wire::ToClient::from(welcome).encode(&mut out);
+            let written = wire::ToClient::from(welcome(features)).encode(&mut out);
             written.map_err(|why| why.to_string())?;
             client.write_all(&out).await?;
             Ok::<_, Broke>(client.read(&mut [0; 4096]).await?)

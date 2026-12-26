@@ -9,7 +9,7 @@ use crate::commands::Command;
 use crate::commands::agent::AgentAction;
 use crate::commands::attach::far;
 use crate::commands::json_err::{CliError, Refusal, codes};
-use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// Where to find what there is.
 pub(super) const LIST: &str =
@@ -22,6 +22,16 @@ pub(super) fn replaced() -> Refusal {
     let remedy = "`phux spawn --help` says how `--idempotency-key` opens a terminal only once, \
                   and `phux resource wait --help` how to wait for the end of its program";
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
+}
+
+/// Whether what was asked may have been done all the same.
+pub(super) fn is_unknown(why: &Refusal) -> bool {
+    let codes = [
+        codes::OUTCOME_UNKNOWN,
+        codes::SERVER_DISCONNECTED,
+        codes::TIMEOUT,
+    ];
+    codes.contains(&why.err.code)
 }
 
 /// `what` is not done on a 2.0 server yet. `instead` does it until then, or is
@@ -137,6 +147,10 @@ impl From<LinkError> for Refusal {
             LinkError::Io(_) | LinkError::Over(_) | LinkError::Dismissed => {
                 let remedy = "`phux status` says whether the server still runs";
                 Self::new(codes::SERVER_DISCONNECTED, message, remedy, EXIT_FAILURE)
+            }
+            LinkError::Silent(_) => {
+                let remedy = "`phux doctor` looks for what is wrong";
+                Self::new(codes::TIMEOUT, message, remedy, EXIT_UNREACHABLE)
             }
             LinkError::Nonsense(_) => Self::new(codes::TRANSPORT, message, "", EXIT_FAILURE),
         }

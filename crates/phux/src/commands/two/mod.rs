@@ -281,7 +281,8 @@ impl Two {
     }
 }
 
-/// How long a server has for its welcome, as `PHUX_TIMEOUT` says.
+/// How long a server has for its welcome, and may say nothing while a request
+/// waits, as `PHUX_TIMEOUT` says.
 fn answers_within() -> Duration {
     installed_deadline().unwrap_or(Duration::MAX)
 }
@@ -305,7 +306,7 @@ fn judged(
     met: Result<Result<Link, LinkError>, Elapsed>,
 ) -> Result<Link, Refusal> {
     let why = match met {
-        Ok(Ok(link)) => return Ok(link),
+        Ok(Ok(link)) => return Ok(link.answers_within(within)),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
             use super::attach::far::{asked, asked_at};
             old::there(asked_at(socket).or_else(asked).as_deref())
@@ -376,7 +377,7 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::Unlock(args) => change::unlock(two, args).await,
         Command::Version(args) => Ok(about::version(&two, &args)),
         Command::Whoami(args) => about::whoami(two, args).await,
-        other => with_files(two, other).await,
+        other => Box::pin(with_files(two, other)).await,
     }
 }
 

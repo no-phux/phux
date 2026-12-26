@@ -15,6 +15,7 @@ use serde_json::json;
 use tokio::time::{Instant, timeout_at};
 
 use super::agents::{One, all, watched};
+use super::refusals::is_unknown;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::agent::action_flags::StartFlags;
 use crate::commands::agent::start::{Plan, StartRequest, preflight, shell_available, submitted};
@@ -53,7 +54,7 @@ pub(super) async fn run(mut two: Two, name: &str, flags: &StartFlags, args: &[St
     let started = Instant::now();
     let events = events_for(&[line, "Enter".to_owned()]);
     if let Err(why) = two.type_in(&found, &events, None, None).await {
-        if why.err.code != codes::OUTCOME_UNKNOWN {
+        if !is_unknown(&why) {
             two.done(&Request::rename_block(key, had)).await?;
         }
         return Err(why);

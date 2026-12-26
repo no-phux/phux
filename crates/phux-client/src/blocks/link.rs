@@ -3,6 +3,7 @@
 
 use std::io;
 use std::path::Path;
+use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use phux_client_core::blocks::{At, Change, Heard, Mirror, Request, SessionView, Update};
@@ -17,6 +18,7 @@ use phux_protocol::wire::framing::{FramingError, split_frame};
 use thiserror::Error;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
+use tokio::time::timeout;
 
 use super::asker::Asker;
 use super::only::NotOne;
@@ -37,6 +39,9 @@ pub enum LinkError {
     /// Someone made this client leave. It is not to come back by itself.
     #[error("another client asked this one to leave")]
     Dismissed,
+    /// It said nothing for this long, not even that it is there.
+    #[error("the server did not answer within {} s", .0.as_secs_f64())]
+    Silent(Duration),
     /// It refused a request.
     #[error("{}", .0.message)]
     Refused(Box<Failed>),
@@ -75,6 +80,8 @@ pub struct Link {
     bytes: BytesMut,
     /// What is still to be sent. It outlives a call that was dropped.
     out: BytesMut,
+    /// How long a server may say nothing while a request waits.
+    within: Duration,
     asked: u32,
     typed: u64,
     client: u32,
@@ -120,6 +127,15 @@ impl Link {
         }
     }
 
+    /// From now on a request fails with [`LinkError::Silent`] when the server
+    /// says nothing for this long. One that is at work on something long says
+    /// that it is there, and is waited for.
+    #[must_use]
+    pub const fn answers_within(mut self, within: Duration) -> Self {
+        self.within = within;
+        self
+    }
+
     async fn new(socket: &Path) -> Result<Self, LinkError> {
         phux_config::socket::refuse_dev_on_production(socket)
             .map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, why))?;
@@ -128,6 +144,7 @@ impl Link {
             stream: UnixStream::connect(socket).await?,
             bytes: BytesMut::new(),
             out: BytesMut::new(),
+            within: Duration::MAX,
             asked: 0,
             typed: 0,
             client: 0,
@@ -252,7 +269,9 @@ impl Link {
     async fn flush(&mut self) -> Result<(), LinkError> {
         while !self.out.is_empty() {
             // It takes from `out` only what was written.
-            if self.stream.write_buf(&mut self.out).await? == 0 {
+            let writes = self.stream.write_buf(&mut self.out);
+            let written = timeout(self.within, writes).await;
+            if written.map_err(|_| LinkError::Silent(self.within))?? == 0 {
                 return Err(LinkError::Over(None));
             }
         }
@@ -325,6 +344,28 @@ impl Link {
             _ => {}
         }
         Ok(message)
+    }
+
+    /// The next message, for a request that waits. See [`Self::answers_within`].
+    pub(super) async fn next_in_time(&mut self) -> Result<ToClient, LinkError> {
+        // How long the question is that waits to be sent, once it was asked.
+        let mut ping = 0;
+        loop {
+            let before = (self.out.len(), self.bytes.len());
+            if let Ok(message) = timeout(self.within / 2, self.next()).await {
+                return message;
+            }
+            // A long message that is still on its way is an answer too, but not
+            // that the question went out.
+            if self.bytes.len() != before.1 || self.out.len() + ping < before.0 {
+                continue;
+            }
+            if ping > 0 {
+                return Err(LinkError::Silent(self.within));
+            }
+            self.queue(ask::Ping { nonce: 0 })?;
+            ping = self.out.len() - before.0;
+        }
     }
 
     fn event(&mut self, event: &EventSent) -> Result<(), LinkError> {
@@ -408,7 +449,7 @@ impl Link {
         self.send(subscribe).await?;
         self.read_session()?;
         while self.mirror.view().is_none() {
-            if let ToClient::Failed(failed) = self.next().await? {
+            if let ToClient::Failed(failed) = self.next_in_time().await? {
                 return Err(LinkError::Refused(failed.into()));
             }
         }
@@ -484,3 +525,6 @@ impl Link {
         answer.await
     }
 }
+
+#[cfg(test)]
+pub(super) mod tests;

@@ -45,7 +45,7 @@ impl Link {
         take: impl Fn(ToClient) -> Option<T>,
     ) -> Result<T, LinkError> {
         loop {
-            match self.next().await? {
+            match self.next_in_time().await? {
                 ToClient::Failed(failed) if failed.request_id == Some(request) => {
                     return Err(LinkError::Refused(failed.into()));
                 }
