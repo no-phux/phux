@@ -35,7 +35,7 @@ messages! {
             minor: u16 = 3,
             /// Protocol patch version.
             patch: u16 = 4,
-            /// Fixed bytes a 1.x server needs to read on. Ignored in 2.0.
+            /// Fixed bytes that a 1.x server needs. Ignored in 2.0.
             legacy: Data = 5,
             /// Compressions it accepts, as in 1.x.
             compression: Option<CompressionSet> = 6,
@@ -74,8 +74,8 @@ messages! {
         /// Leaves. Same bytes as 1.x.
         Detach = 0x03 "DETACH" => "DETACHED" {}
 
-        /// Changes blocks, tabs or sessions. Asking again with the same
-        /// operation id gives the first answer.
+        /// Changes blocks, tabs or sessions. The same operation id again
+        /// gives the first answer.
         Apply = 0x57 "APPLY" => "APPLIED" {
             /// Echoed in the answer.
             request_id: u32 = 1,
@@ -122,11 +122,8 @@ messages! {
             session: SessionKey = 4,
             /// The linked host it is on. Absent: this one.
             host: Option<HostKey> = 5,
-            /// The name of the one to read when there is no such session, for
-            /// who has no list yet and sends a key of zeros. Empty: the one
-            /// that this person was shown last, else one that somebody shows,
-            /// or the first with anything in it. An older server refuses this
-            /// as it does any session it lacks.
+            /// Its name, for who has no key yet and sends zeros. Empty: what
+            /// this person was shown last, else what anybody shows.
             name: Option<String> = 6,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
@@ -270,7 +267,7 @@ messages! {
             request_id: u32 = 1,
             /// The attached caller.
             caller: Option<u32> = 3,
-            /// Names the request. Sending it again types nothing twice.
+            /// Names the request. Sent again, it types nothing.
             operation: OperationId = 4,
             /// The block.
             block: BlockRef = 5,
@@ -323,14 +320,12 @@ messages! {
             block: Option<BlockKey> = 6,
             /// Whether that block fills the screen.
             zoomed: Option<bool> = 7,
-            /// Every block drawn on the screen now. What is unseen in them
-            /// is seen, and stays so while they are here. Empty when nothing
-            /// is: the screen is off, or shows something else. Absent, it is
-            /// not known, and counts as nothing.
+            /// Every block drawn now. Nothing in them is unseen while they
+            /// are here. Empty: the screen is off, or shows something else.
+            /// Absent: it is not known, and counts as nothing.
             visible: Option<Vec<BlockKey>> = 8,
         }
-        /// Says what a person has looked at elsewhere, such as in a
-        /// notification.
+        /// Says what a person looked at elsewhere, as in a notification.
         Seen = 0x71 "SEEN" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
@@ -342,8 +337,7 @@ messages! {
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
         }
-        /// Makes other clients leave, and never the one that asks: those that
-        /// show the session, or any at all.
+        /// Makes other clients leave: those that show the session, or all.
         DetachClients = 0x72 "DETACH_CLIENTS" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
