@@ -1,6 +1,5 @@
 //! `phux server` when the server is a 2.0 one.
 
-use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -57,7 +56,6 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
 /// is not to believe that they are.
 fn without(args: &ServerArgs, goes_on: bool) -> Result<(), ExitCode> {
     let asked = [
-        ("--listen", args.listen.is_some()),
         ("--connect", args.connect.is_some()),
         ("--hub", args.hub),
         ("--autosave", args.autosave.is_some()),
@@ -108,7 +106,7 @@ fn prepared(
     let socket = prepare_process(socket, args.daemonize, args.resume)?;
     startup::private_state_dir();
     let mut theirs = load_config()?;
-    let listen = listens(&mut theirs, args.quic);
+    let listen = listens(&mut theirs, [args.listen, args.quic]);
     startup::shell_integration(theirs.defaults.shell_integration);
     let no_screen = || startup::no_screen(|key| std::env::var_os(key));
     startup::browser_shim(theirs.defaults.browser_shim.unwrap_or_else(no_screen));
@@ -137,11 +135,12 @@ fn prepared(
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.
-fn listens(theirs: &mut phux_config::Config, quic: Option<SocketAddr>) -> Listen {
+fn listens(theirs: &mut phux_config::Config, asked: machine_policy::Listeners) -> Listen {
     let policy = MachinePolicy::read();
-    let ([_, quic], _) = machine_policy::apply(&policy, theirs, [None, quic], None);
+    let ([ws, quic], _) = machine_policy::apply(&policy, theirs, asked, None);
     let mut env = ServerEnv::from_process();
     machine_policy::apply_env(&policy, &mut env);
+    env.ws_addr = ws.or(env.ws_addr);
     env.quic_addr = quic.or(env.quic_addr);
     Listen {
         policy: theirs.policy,

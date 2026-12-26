@@ -14,6 +14,7 @@ use phux_protocol::wire::framing::split_frame_bounded;
 use tokio::io::AsyncReadExt as _;
 use tokio::net::unix::OwnedReadHalf;
 use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -29,8 +30,8 @@ use super::way::{self, Ways};
 use crate::auth::ConnectionIdentity;
 use crate::creators::ask::is_a_person;
 use crate::policy::WatchedConnection;
+use crate::runtime::note_accept_error;
 use crate::state::ClientId;
-use crate::transport::quic::QuicMuxReader;
 use crate::transport::{FrameReader, FrameWriter, Incoming, UdsWriter, peer_identity_from_uds};
 
 /// Most bytes of a picture in one message.
@@ -58,30 +59,30 @@ pub(super) struct Entry {
     pub(super) host: Host,
     pub(super) guests: Rc<Guests>,
     pub(super) ways: Rc<Ways>,
+    /// `false` while the next server process is about to take over: who comes
+    /// then waits, and is let in by whichever of the two goes on.
+    pub(super) is_open: watch::Receiver<bool>,
 }
 
 impl Entry {
-    /// Take connections on each of these, until the tasks are stopped.
-    pub(super) fn open<L: Incoming + 'static>(
-        &self,
-        here: &Rc<UnixListener>,
-        outside: Option<&Rc<L>>,
-    ) -> Vec<JoinHandle<()>>
-    where
-        L::Reader: Ear,
-    {
-        let here = accept(self.clone(), here.clone());
-        let here = tokio::task::spawn_local(here);
-        let outside = outside.map(|at| accept_outside(self.clone(), at.clone()));
-        let outside = outside.map(tokio::task::spawn_local);
-        std::iter::once(here).chain(outside).collect()
+    /// What `accept` gives while the entry is open.
+    async fn taken<T>(&self, accept: impl AsyncFn() -> T) -> T {
+        let mut is_open = self.is_open.clone();
+        loop {
+            drop(is_open.wait_for(|is_open| *is_open).await);
+            tokio::select! {
+                biased;
+                Ok(_) = is_open.wait_for(|is_open| !*is_open) => {}
+                taken = accept() => return taken,
+            }
+        }
     }
 }
 
 /// Take connections of this user until the task is stopped.
-async fn accept(entry: Entry, listener: Rc<UnixListener>) {
+pub(super) async fn accept(entry: Entry, listener: Rc<UnixListener>) {
     loop {
-        match listener.accept().await {
+        match entry.taken(async || listener.accept().await).await {
             Ok((stream, _)) => match peer_identity_from_uds(&stream) {
                 Ok(peer) if peer.uid == nix::unistd::geteuid().as_raw() => {
                     tokio::task::spawn_local(serve(entry.clone(), peer.into(), stream));
@@ -98,38 +99,23 @@ async fn accept(entry: Entry, listener: Rc<UnixListener>) {
 }
 
 /// Take connections of others until the task is stopped.
-pub(super) async fn accept_outside<L: Incoming>(entry: Entry, listener: Rc<L>)
-where
-    L::Reader: Ear,
-{
+pub(super) async fn accept_outside<L: Incoming>(entry: &Entry, listener: &L) {
     loop {
-        match listener.accept().await {
+        match entry.taken(async || listener.accept().await).await {
             Ok((reader, writer, identity)) => {
                 let deadline = Instant::now() + HELLO_WITHIN;
                 let client = serve_client(entry.clone(), identity, reader, writer, deadline);
                 tokio::task::spawn_local(client);
             }
-            // The rules of this machine keep that address out.
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                tracing::debug!(at = listener.kind(), %error, "a connection was refused");
-            }
             Err(error) => {
-                tracing::warn!(at = listener.kind(), %error, "a connection was not taken");
-                tokio::time::sleep(TRIES_AGAIN).await;
+                if !note_accept_error(listener, &error) {
+                    // Out of descriptors, most likely. It passes.
+                    tokio::time::sleep(TRIES_AGAIN).await;
+                }
             }
         }
     }
 }
-
-/// The end of a connection that is read.
-pub(super) trait Ear: FrameReader {
-    /// Take nothing more that is not here yet: from now on the client fails to
-    /// send it, and knows. What is here is still read. A network can't say so:
-    /// there everything is read until the client goes.
-    fn close(&self) {}
-}
-
-impl Ear for QuicMuxReader {}
 
 /// Reads whole messages off the socket.
 pub(super) struct Reader {
@@ -153,7 +139,7 @@ impl Reader {
     }
 }
 
-impl Ear for Reader {
+impl FrameReader for Reader {
     fn close(&self) {
         // Elsewhere it would throw away what is here.
         #[cfg(target_os = "linux")]
@@ -161,9 +147,7 @@ impl Ear for Reader {
             tracing::debug!(%error, "a client is gone already");
         }
     }
-}
 
-impl FrameReader for Reader {
     async fn drain(&mut self) {
         loop {
             self.bytes.clear();
@@ -212,14 +196,16 @@ pub(super) async fn serve(entry: Entry, identity: ConnectionIdentity, stream: Un
     serve_client(entry, identity, reader, UdsWriter::from(to), deadline).await;
 }
 
-async fn serve_client<R: Ear, W: FrameWriter + 'static>(
+async fn serve_client<R: FrameReader, W: FrameWriter + 'static>(
     entry: Entry,
     identity: ConnectionIdentity,
     mut reader: R,
     to: W,
     deadline: Instant,
 ) {
-    let Entry { host, guests, ways } = entry;
+    let Entry {
+        host, guests, ways, ..
+    } = entry;
     let Some(_seat) = guests.seat(&identity, SEATS) else {
         listeners::refused(&identity, "connections");
         // A few more hear why, and the rest nothing.
@@ -283,7 +269,7 @@ fn over(reason: Option<DetachReason>, message: &str) -> BytesMut {
 }
 
 /// Write the last that a connection hears, which may be nothing.
-async fn say_last<R: Ear, W: FrameWriter>(mut to: W, reader: &mut R, last: BytesMut) {
+async fn say_last<R: FrameReader, W: FrameWriter>(mut to: W, reader: &mut R, last: BytesMut) {
     let say = async {
         if !last.is_empty() {
             to.write_frame(&last).await?;
@@ -298,7 +284,7 @@ async fn say_last<R: Ear, W: FrameWriter>(mut to: W, reader: &mut R, last: Bytes
 
 /// Wait for the other side to hang up. A network connection that ends before
 /// takes with it what was written last.
-pub(super) async fn linger<R: Ear>(reader: &mut R) {
+pub(super) async fn linger<R: FrameReader>(reader: &mut R) {
     drop(tokio::time::timeout(LAST_WITHIN, reader.drain()).await);
 }
 
@@ -310,7 +296,7 @@ enum First {
 }
 
 /// The first message. `Err` has what to say before the connection ends.
-async fn greet<R: Ear>(reader: &mut R) -> Result<Option<First>, BytesMut> {
+async fn greet<R: FrameReader>(reader: &mut R) -> Result<Option<First>, BytesMut> {
     let none = |_| BytesMut::new();
     let first = reader.read_frame_capped(MAX_PRE_HELLO_FRAME_LEN).await;
     let Some(frame) = first.map_err(none)? else {
@@ -335,7 +321,12 @@ async fn greet<R: Ear>(reader: &mut R) -> Result<Option<First>, BytesMut> {
 }
 
 /// Hear a client until it is done. What to say to it last, if anything.
-async fn listen<R: Ear>(host: &Host, id: u32, reader: &mut R, out: &Out) -> Option<Detached> {
+async fn listen<R: FrameReader>(
+    host: &Host,
+    id: u32,
+    reader: &mut R,
+    out: &Out,
+) -> Option<Detached> {
     let bye = |message: Option<String>| Detached {
         reason: None,
         message,

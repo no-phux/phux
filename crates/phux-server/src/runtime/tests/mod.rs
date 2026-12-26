@@ -12,6 +12,7 @@ use crate::runtime::config::{
     MAX_SOCKET_PATH_LEN, ServerConfig, ServerError, validate_socket_path_len,
 };
 use crate::runtime::connections::socket::{socket_identity, unlink_socket_if_ours};
+use crate::runtime::listeners::one::One;
 use crate::runtime::listeners::remote::remote_token_store;
 use crate::runtime::listeners::{
     AutoOverlayPorts, auto_overlay_gate_open, serve_auto_overlay_listeners,
