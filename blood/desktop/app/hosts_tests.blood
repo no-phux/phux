@@ -30,3 +30,14 @@ test "a registry that cannot be read changes nothing" {
     registry(mut a, "nonsense")
     assert a.hosts.len() == 1
 }
+
+test "a computer on which nothing is open is said to be empty, and left alone" {
+    let a = app_with("")
+    registry(mut a, "{\"hosts\":[{\"name\":\"box\"}]}")
+    let _ = a.settle()
+    connect(mut a)
+    a.lines[1].core.no_session = true
+    a.lines[1].server.left = true
+    let _ = a.settle()
+    assert dials(a).is_empty() && a.windows[0].facts.computers[1].stands == .Empty
+}

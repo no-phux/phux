@@ -78,7 +78,7 @@ test "a session of the list is gone to by its key, and another by its name" {
     let l = std.mem.take(mut c.two) ?? { return }
     for name in ["side", "new"] {
         let to = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-        to.meet(l.towards(name, bphux.Launch {}))
+        to.meet(l.towards(name, .Makes { what: bphux.Launch {} }))
         let _ = gone_out(mut to)
         to.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
         let first = gone_out(mut to)[0]

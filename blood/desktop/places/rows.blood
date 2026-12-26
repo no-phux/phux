@@ -36,6 +36,7 @@ pub fn state_of(c: desk.base.Computer) -> str {
         .Login => "wants you to sign in",
         .Refused => "does not let this computer in",
         .Old => c.why.clone() ?? "too old",
+        .Empty => "nothing is open there",
         .Paused => "paused",
     }
 }

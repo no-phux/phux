@@ -51,12 +51,13 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
 }
 
 /// A link to the session of a 2.0 server that is meant, from `l` when that server is spoken to already.
-/// One is made when there is none.
-pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>) -> bphux.two.Link {
-    let (name, first) = match t {
-        .Name { name } => (name.clone(), bphux.Launch {}),
-        .Create { name, argv, cwd } => (name.clone(), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }),
-        .Last | .Id { .. } => ("main", bphux.Launch {}),
+/// `computer` is where it runs, empty for this one. Nothing is started on another by going there.
+pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>, computer: str) -> bphux.two.Link {
+    let there: bphux.two.Start = if computer.is_empty() { .Begins } else { .Joins }
+    let (name, start) = match t {
+        .Name { name } => (name.clone(), there),
+        .Create { name, argv, cwd } => (name.clone(), bphux.two.Start.Makes { what: bphux.Launch { argv: argv.clone(), cwd: cwd.clone() } }),
+        .Last | .Id { .. } => ("", there),
     }
-    match l { .Some(had) => had.towards(name, first), .None => bphux.two.Link.new(name, first) }
+    match l { .Some(had) => had.towards(name, start), .None => bphux.two.Link.new(name, start) }
 }
