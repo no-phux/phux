@@ -203,8 +203,9 @@ pub struct Core {
     pub two: Option<bphux.two.Link> = .None,
     /// The other computers whose blocks have a tile in the session.
     pub far: Vec<Far> = [],
-    /// Questions of a 2.0 session that the person put away here, and the answer being typed.
+    /// Questions of a 2.0 session that the person put away here, those answered here, and the answer being typed.
     priv put_away: Vec<bphux.two.Asked> = [],
+    priv replied: Vec<bphux.two.Asked> = [],
     priv typing: Option<Typing> = .None,
     priv agreed: Vec<Agreed> = [],
     /// Whether a page opened by this client reaches the person.
