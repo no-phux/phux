@@ -26,7 +26,7 @@ pub const TITLES: [(u64, str, str, str); 77] = [
     (1, "new-tab", "", "New tab"), (1, "go-to-directory", "", "New tab in folder…"), (1, "close-tab", "", "Kill tab…"),
     (1, "lock-tab", "", "Lock tab"), (1, "unlock-tab", "", "Unlock tab"), (1, "next-tab", "", "Next tab"), (1, "last-tab", "", "Last tab"),
     (1, "previous-tab", "", "Previous tab"), (1, "tab-picker", "", "Go to tab…"), (1, "rename-tab", "", "Rename tab…"),
-    (1, "reopen-views", "", "Reopen hidden terminals"),
+    (1, "reopen-views", "", "Show hidden panes"),
     (2, "session-picker", "", "Go to session…"), (2, "kill-session", "", "Kill session…"), (2, "delete-empty-session", "", "Delete empty session…"),
     (2, "new-session", "", "New session…"),
     (2, "new-worktree", "", "New worktree…"), (2, "last-session", "", "Last session"), (2, "next-session", "", "Next session"),
