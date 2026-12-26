@@ -553,7 +553,7 @@ pub use identity::{boot_id, proc_identity};
 
 mod exe;
 
-pub use exe::runs_replaced_executable;
+pub use exe::{process_executable, runs_replaced_executable};
 
 mod tree;
 

@@ -30,7 +30,7 @@ import { exitCheck } from "./outer-exits.ts";
 import { packedTwoCheck } from "./packed-two.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
-import { upgradesCheck } from "./upgrades.ts";
+import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { realCheck } from "./outer-real.ts";
 import { check } from "./run.ts";
 
@@ -200,19 +200,19 @@ export const commands: Record<string, Command> = {
   },
   "blood-upgrades": {
     summary: "Upgrade a server from one phux to a later one, and that one nine times to itself",
-    usage: "1.x|2.0 OLDER NEWER",
-    help: "OLDER and NEWER are programs of the blood channel, as its archives have them.",
+    usage: "1.x|2.0|all OLDER NEWER",
+    help:
+      "OLDER and NEWER are programs of the blood channel, as its archives have them.\n" +
+      "`all` upgrades a server of each kind, side by side, by one command.",
     async run(args) {
       const [line, older, newer, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      await upgradesCheck(
-        required(line, "1.x or 2.0"),
-        required(older, "OLDER"),
-        required(newer, "NEWER"),
-        (said) => {
-          console.log(said);
-        },
-      );
+      const which = required(line, "1.x, 2.0 or all");
+      const programs = [required(older, "OLDER"), required(newer, "NEWER")] as const;
+      const say = (said: string) => {
+        console.log(said);
+      };
+      await (which === "all" ? allCheck(...programs, say) : upgradesCheck(which, ...programs, say));
       return 0;
     },
   },

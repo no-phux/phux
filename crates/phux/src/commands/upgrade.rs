@@ -405,6 +405,7 @@ pub(crate) fn resolve_socket(socket: Option<PathBuf>) -> (PathBuf, Option<PathBu
     (socket.clone().unwrap_or_else(default_socket_path), socket)
 }
 
+pub(crate) mod all;
 #[cfg(feature = "line2")]
 mod two;
 mod verb;

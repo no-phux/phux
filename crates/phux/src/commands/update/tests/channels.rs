@@ -62,7 +62,10 @@ fn same_release_switch_persists_only_for_a_real_selection() -> Tested {
             dry_run: true,
             ..opts()
         },
-        opts(),
+        UpdateOpts {
+            no_restart: false,
+            ..opts()
+        },
     ] {
         let expected = if options.check || options.dry_run {
             Channel::Lts
@@ -79,7 +82,9 @@ fn same_release_switch_persists_only_for_a_real_selection() -> Tested {
             },
         )?;
         assert_eq!(channel::resolve(None, &install), expected);
-        assert!(result.handoff.is_none());
+        let went = &result.servers[0].went;
+        let is_asked = !options.check && !options.dry_run;
+        assert_eq!(went == &Handoff::Upgrading, is_asked, "{went:?}");
     }
     assert!(fake.downloads.borrow().is_empty());
     Ok(())

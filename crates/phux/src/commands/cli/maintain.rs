@@ -85,6 +85,12 @@ pub(crate) struct ChannelArgs {
     after_help = "See also: `phux update` downloads a new release and upgrades the server for you."
 )]
 pub(crate) struct UpgradeArgs {
+    /// Upgrade every server of yours that runs from this installation: those
+    /// of phux 1.x and 2.0, and of each profile. One on a socket elsewhere is
+    /// found only when `--socket` names it.
+    #[usage(long)]
+    pub(crate) all: bool,
+
     /// When an older server refuses because agent sessions exist, close
     /// them and retry without asking. Panes and agent processes keep
     /// running.

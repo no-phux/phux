@@ -36,6 +36,7 @@
 //! just as a crash leaves it, so the commits in the part that is gone are
 //! missing without a word.
 
+mod copies;
 mod creators;
 mod data;
 mod error;
@@ -52,6 +53,7 @@ mod write;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use phux_core::Stamp;
 use phux_core::block::{BlockKey, Kept, Model, Payload, Rows, Run, Transition, read_row};
@@ -59,6 +61,7 @@ use phux_work::snapshot::{SnapshotError, snapshot, snapshot_dir};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
+pub use copies::{copy_each_day, is_kept_up, set_aside};
 pub use creators::{Creator, IDLE_LINES, LineHashes, Registration};
 pub use data::{Kept as DataKept, Refuse as DataRefuse};
 pub use error::Error;
@@ -168,19 +171,23 @@ fn data_version(conn: &Connection) -> Result<i64, Error> {
     Ok(conn.pragma_query_value(None, "data_version", |row| row.get(0))?)
 }
 
-/// Copies of the store at `path`, the newest first ([`Store::snapshot`]).
+/// Copies of the store at `path`, the newest first ([`Store::snapshot`],
+/// [`copy_each_day`]). One from a time that is not yet, by more than a day, was
+/// made while the clock was wrong, and comes after all others.
 #[must_use]
 pub fn backups(path: &Path) -> Vec<PathBuf> {
+    let latest = SystemTime::now() + Duration::from_hours(24);
     let entries = std::fs::read_dir(snapshot_dir(path)).into_iter().flatten();
     let mut found: Vec<_> = entries
         .filter_map(|entry| {
             let entry = entry.ok()?;
             let is_copy = entry.path().extension()? == "sqlite3";
-            is_copy.then_some((entry.metadata().ok()?.modified().ok()?, entry.path()))
+            let made = entry.metadata().ok()?.modified().ok()?;
+            is_copy.then_some((made <= latest, made, entry.path()))
         })
         .collect();
     found.sort();
-    found.into_iter().rev().map(|(_, path)| path).collect()
+    found.into_iter().rev().map(|(.., path)| path).collect()
 }
 
 impl Store {
@@ -367,7 +374,8 @@ impl Store {
     ///
     /// Nothing is ever taken out of a copy. The name of a conversation that
     /// is no longer shared goes from the store, and stays in every copy made
-    /// before: whoever wants it gone deletes those from `backups/`.
+    /// before: whoever wants it gone deletes those from `backups/`. The ones
+    /// a server makes by itself ([`copy_each_day`]) are gone after some days.
     ///
     /// # Errors
     ///

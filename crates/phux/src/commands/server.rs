@@ -7,6 +7,8 @@ use phux_config::socket::{default_socket_path, is_line_two};
 pub(super) mod ensure;
 pub(crate) mod permissions;
 mod restart;
+#[cfg(feature = "line2")]
+mod restore;
 mod run;
 mod spawn;
 mod startup;
@@ -233,6 +235,18 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         }
         Some(crate::commands::ServerAction::Restart { json }) => {
             return restart::run(socket, json.json);
+        }
+        #[cfg(feature = "line2")]
+        Some(crate::commands::ServerAction::Restore {
+            from,
+            empty,
+            yes,
+            json,
+        }) => return restore::run(socket, from, empty, yes, json.json),
+        #[cfg(not(feature = "line2"))]
+        Some(crate::commands::ServerAction::Restore { .. }) => {
+            error!("server restore: this phux has no 2.0 server");
+            return ExitCode::FAILURE;
         }
         Some(crate::commands::ServerAction::Stop { yes, json }) => {
             return stop::run(socket, yes, json.json);
