@@ -73,6 +73,7 @@ pub(crate) struct StubRx {
     pub(crate) default_colors: mpsc::Receiver<phux_terminal_api::actor::SetDefaultColorsRequest>,
     pub(crate) consumer_attach: mpsc::Receiver<ConsumerAttachRequest>,
     pub(crate) consumer_detach: mpsc::Receiver<ConsumerDetachRequest>,
+    pub(crate) process: mpsc::Receiver<phux_terminal_api::actor::ProcessFacetRequest>,
     pub(crate) native_bootstrap: mpsc::Receiver<NativeBootstrapRequest>,
     pub(crate) native_publication: mpsc::Receiver<NativePublicationRequest>,
     _keep: Vec<Box<dyn std::any::Any>>,
@@ -88,8 +89,7 @@ pub(crate) fn stub_terminal() -> (ResourceHandle, StubRx) {
     keep.push(Box::new(rx));
     let (pwd, rx) = channel(8);
     keep.push(Box::new(rx));
-    let (process, rx) = channel(8);
-    keep.push(Box::new(rx));
+    let (process, process_rx) = channel(8);
     let (consumer_ack, rx) = channel(8);
     keep.push(Box::new(rx));
     let (snapshot, snapshot_rx) = channel(8);
@@ -130,6 +130,7 @@ pub(crate) fn stub_terminal() -> (ResourceHandle, StubRx) {
         default_colors,
         consumer_attach: attach_rx,
         consumer_detach: detach_rx,
+        process: process_rx,
         native_bootstrap: native_bootstrap_rx,
         native_publication: native_publication_rx,
         _keep: keep,
