@@ -30,8 +30,3 @@ pub fn Link.read_screen(mut l: Link, mut out: std.bytes.Bytes, block: Key) -> u3
     bphux.put_frame(mut out, BLOCK_READ, method_body(n, std.bytes.of_str(whom), GET_SCREEN, SCREEN_JSON, "{\"scrollback\":null,\"cells\":false,\"format\":0}"))
     n
 }
-
-/// The word for why a request was refused, or empty.
-pub fn reason_of(body: [u8]) -> str {
-    try { std.json.Cursor.new(bphux.field(body, 4) ?? b"{}").opt_str("reason")? ?? "" } catch { std.json.Bad => "" }
-}
