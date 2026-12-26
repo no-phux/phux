@@ -9,8 +9,8 @@ priv fn snapshot_of(t: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
     bytes
 }
 
-@export("ghostty_snapshot_encode")
-pub fn snapshot_encode(t: Option<Addr>, move writer: CReader) -> i32 {
+@export("engine_encode_to")
+pub fn encode_to_inside(t: Option<Addr>, move writer: CReader) -> i32 {
     provide { std.Unsafe } { provide { Call } {
         let .Some(t) = t else { return INVALID }
         if writer.call.is_null() { return INVALID }
@@ -19,8 +19,8 @@ pub fn snapshot_encode(t: Option<Addr>, move writer: CReader) -> i32 {
     } }
 }
 
-@export("ghostty_snapshot_encode_alloc")
-pub fn snapshot_encode_alloc(t: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
+@export("engine_encode")
+pub fn encode_inside(t: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
     provide { std.Unsafe } { provide { Heap, Call } {
         let (.Some(t), .Some(out_ptr), .Some(out_len)) = (t, out_ptr, out_len) else { return INVALID }
         let _ = store<Slot>(out_ptr, null())

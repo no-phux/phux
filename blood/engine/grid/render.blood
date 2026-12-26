@@ -114,17 +114,25 @@ priv fn zeroed(bytes: u64) -> Slot needs { std.Unsafe, Heap } {
     p.slot()
 }
 
-@export("ghostty_render_state_update")
-pub fn render_state_update(state: Option<Addr>, t: Option<Addr>) -> i32 {
+@export("engine_render_update")
+pub fn render_update_inside(state: Option<Addr>, t: Option<Addr>) -> i32 {
     provide { std.Unsafe, Heap } {
         let (.Some(state), .Some(t)) = (state, t) else { return INVALID }
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
         let f = load<Frame>(state)
+        // While its memory is freed and made anew, the state owns none of it: a trap here must not leave
+        // it with pointers that the next update frees again.
+        let _ = store<Frame>(state, emptied(f))
         update_frame(mut f, mut term)
         update_images(mut f, mut term)
         store<Frame>(state, f)
     }
+}
+
+/// `f` with no rows and no images.
+priv fn emptied(f: Frame) -> Frame {
+    Frame { cols: 0, rows: 0, lines: null(), cells: null(), styles: null(), extras: null(), images: null(), image_count: 0, ..f }
 }
 
 priv fn update_frame(mut f: Frame, mut term: Term) needs { std.Unsafe, Heap } {
@@ -134,6 +142,7 @@ priv fn update_frame(mut f: Frame, mut term: Term) needs { std.Unsafe, Heap } {
     let above = std.num.min(f.want_above.to_u64(), top)
     let below = std.num.min(f.want_below.to_u64(), s.pages.total_rows - std.num.min(s.pages.total_rows, top + s.rows))
     let redraw = resize_frame(mut f, s.cols, s.rows + above + below)
+    fail_on_request(term, "render")
     let top_id = s.row_meta(top).id
     redraw = redraw || f.top_id != top_id || f.alternate != term.vt.is_alt_screen() || f.above.to_u64() != above || f.below.to_u64() != below
     f.view_rows = s.rows

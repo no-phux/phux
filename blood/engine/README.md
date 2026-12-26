@@ -7,6 +7,7 @@ with `GHOSTTY_DIR` in place of libghostty. `ghostty` in a name means that interf
 | | |
 |---|---|
 | `abi.blood` | Pointers, records, memory and callbacks shared with C |
+| `failure.blood` | What a trap in here does: the host's log and an error, not a silent success |
 | `terminal/` | A terminal's life: writing, settings, callbacks, tracked places |
 | `grid/` | Reading cells, and the captured frame that a client draws |
 | `select/` | Words, lines and mouse gestures |
@@ -28,6 +29,10 @@ or `#[inline]`, called or not, which only the iOS library's build shows.
 
 phux asks for history to be packed a page at a time (`ghostty_terminal_compress`), and `vt` packs it.
 What C reads directly has to be open: `grid/packed.blood` opens those pages and puts them back.
+
+A trap loses the terminal that was in use, history and all. The pane's actor notices, puts a fresh one in
+its place and has the program draw again (`actor/revive.rs` in phux-terminal). A client whose own engine
+traps drops its copy at the next output and asks the server for a new one; until then that pane stands still.
 
 ## Where it runs
 

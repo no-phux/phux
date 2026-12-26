@@ -11,6 +11,7 @@ pub const MAX_PAYLOAD: u64 = 400_000_000
 /// Which `GhosttySysOption` words the process keeps, and where.
 priv const SYS_USERDATA: u64 = 1
 priv const SYS_DECODE_PNG: u64 = 2
+priv const SYS_LOG: u64 = 3
 priv const AT_ALLOCATOR: u64 = 32
 priv const PROCESS_BYTES: u64 = 80
 
@@ -30,8 +31,8 @@ pub fn sys_set(option: i32, value: Option<Addr>) -> i32 {
     provide { std.Unsafe, Heap, OwnAllocator } {
         if option == 0 { return INVALID }
         if option < 0 || option > 4 { return UNSUPPORTED }
-        // Random numbers and log lines are never asked of the host.
-        if option > 2 { return OK }
+        // Random numbers are never asked of the host.
+        if option > 3 { return OK }
         let words = process_words()
         if !(std.os.target() is .Wasm) { write_allocator(words.at(AT_ALLOCATOR)) }
         std.sync.fence(.SeqCst)
@@ -374,4 +375,15 @@ pub fn text_of(bytes: [u8]) -> str {
     let b = std.bytes.Bytes.new()
     b.push_bytes(bytes)
     std.text.from_utf8_lossy(b)
+}
+
+/// `GHOSTTY_SYS_LOG_LEVEL_ERROR`
+priv const LEVEL_ERROR: i32 = 0
+
+/// A line for the host's log, if it keeps one.
+pub fn log_error(message: str) needs { std.Unsafe, Heap, Call } {
+    let words = process_words()
+    let to = load<u64>(words.at(SYS_LOG * 8))
+    if to == 0 { return }
+    Call.log(to, load<Slot>(words.at(SYS_USERDATA * 8)).get(), LEVEL_ERROR, std.bytes.of_str("engine"), std.bytes.of_str(message))
 }

@@ -239,15 +239,13 @@ pub fn row_get(word: u64, data: i32, out: Option<Addr>) -> i32 {
 }
 
 /// Runs `f` on the screen and row a reference names, when it still names one.
-priv fn at_ref(r: Addr, f: (vt.Screen, u64, u64) -> i32) -> i32 needs { std.Unsafe } {
+priv fn at_ref(r: Addr, f: (vt.Screen, u64, u64) -> i32) -> i32 needs { std.Unsafe, Guarded, Record, Heap, Call } {
     let at = load<CGridRef>(r)
     let .Some((t, row)) = ref_target(at) else { return INVALID }
     let alternate = ref_alternate(at)
     let above = row - std.num.min(row, 1)
     let packed = look<bool>(t, false) { term => !alternate && row < term.vt.total_rows() && is_packed(term.vt.primary, above, row + 1) }
-    if packed {
-        if take_to_read(t) is .Some(term) { open_rows(mut term, false, above, row + 1); give(t, move term) }
-    }
+    if packed { open_to_read(t, above, row + 1) }
     look<i32>(t, INVALID) { term =>
         let s = screen_of(term.vt, alternate)
         if row >= s.pages.total_rows || at.x.to_u64() >= s.cols { return INVALID }
@@ -258,25 +256,25 @@ priv fn at_ref(r: Addr, f: (vt.Screen, u64, u64) -> i32) -> i32 needs { std.Unsa
 @export("ghostty_grid_ref_cell")
 pub fn grid_ref_cell(r: Option<Addr>, out: Option<Addr>) -> i32 {
     let (.Some(r), .Some(out)) = (r, out) else { return INVALID }
-    provide { std.Unsafe } { at_ref(r) { s, row, col => store<u64>(out, cell_info(s, row, col).raw) } }
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { at_ref(r) { s, row, col => store<u64>(out, cell_info(s, row, col).raw) } } }
 }
 
 @export("ghostty_grid_ref_row")
 pub fn grid_ref_row(r: Option<Addr>, out: Option<Addr>) -> i32 {
     let (.Some(r), .Some(out)) = (r, out) else { return INVALID }
-    provide { std.Unsafe } { at_ref(r) { s, row, _ => store<u64>(out, row_word(s, row)) } }
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { at_ref(r) { s, row, _ => store<u64>(out, row_word(s, row)) } } }
 }
 
 @export("ghostty_grid_ref_style")
 pub fn grid_ref_style(r: Option<Addr>, out: Option<Addr>) -> i32 {
     let (.Some(r), .Some(out)) = (r, out) else { return INVALID }
-    provide { std.Unsafe } { at_ref(r) { s, row, col => store<CStyle>(out, c_style(cell_info(s, row, col).style)) } }
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { at_ref(r) { s, row, col => store<CStyle>(out, c_style(cell_info(s, row, col).style)) } } }
 }
 
 @export("ghostty_grid_ref_graphemes")
 pub fn grid_ref_graphemes(r: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
     let (.Some(r), .Some(written)) = (r, written) else { return INVALID }
-    provide { std.Unsafe } { at_ref(r) { s, row, col => {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { at_ref(r) { s, row, col => {
         let info = cell_info(s, row, col)
         if !has_text(info.raw) { return store<u64>(written, 0) }
         let n = info.extra.len() + 1
@@ -286,13 +284,13 @@ pub fn grid_ref_graphemes(r: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize
         let _ = store<u32>(buf, (info.raw & vt.CELL_SCALAR_MASK).to_u32())
         for i in 1..n { let _ = store<u32>(buf.at(i * 4), info.extra[i - 1]) }
         OK
-    } } }
+    } } } }
 }
 
 @export("ghostty_grid_ref_hyperlink_uri")
 pub fn grid_ref_hyperlink_uri(r: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
     let (.Some(r), .Some(written)) = (r, written) else { return INVALID }
-    provide { std.Unsafe } { at_ref(r) { s, given, at => {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { at_ref(r) { s, given, at => {
         let borrows = raw_cell(s, given, at).width_bits() == vt.WIDE_HEAD && wide_below(s, given)
         let (row, col): (u64, u64) = if borrows { (given + 1, 0) } else { (given, at) }
         let loc = s.pages.locate(row)
@@ -300,7 +298,7 @@ pub fn grid_ref_hyperlink_uri(r: Option<Addr>, buf: Option<Addr>, cap: std.ffi.C
         let link: Option<vt.Hyperlink> = if raw_cell(s, row, col).has_hyperlink() { page.links.get_for_cell((loc.cell_off + col).to_u32()) } else { .None }
         let .Some(l) = link else { return store<u64>(written, 0) }
         fill_buffer(buf, cap, written, std.bytes.of_str(l.uri).view_of())
-    } } }
+    } } } }
 }
 
 @export("ghostty_terminal_grid_ref")

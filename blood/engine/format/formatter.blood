@@ -94,6 +94,7 @@ priv fn format_terminal(f: CFormatter, mut term: Term) -> Option<std.bytes.Bytes
 priv fn output_of(formatter: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
     let f = load<CFormatter>(formatter)
     let .Some(term) = take_to_read(f.terminal.at(0)) else { return .None }
+    fail_on_request(term, "format")
     defer { give(f.terminal.at(0), move term) }
     // A whole history may just have been read.
     defer { close_rows(mut term) }
@@ -150,8 +151,8 @@ pub fn write_all(to: CReader, data: [u8]) -> i32 needs { std.Unsafe, Call } {
     OK
 }
 
-@export("ghostty_formatter_format_buf")
-pub fn formatter_format_buf(formatter: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
+@export("engine_format_buf")
+pub fn format_buf_inside(formatter: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
     provide { std.Unsafe } {
         let (.Some(formatter), .Some(written)) = (formatter, written) else { return INVALID }
         let .Some(bytes) = output_of(formatter) else { return INVALID }
@@ -159,8 +160,8 @@ pub fn formatter_format_buf(formatter: Option<Addr>, buf: Option<Addr>, cap: std
     }
 }
 
-@export("ghostty_formatter_format_alloc")
-pub fn formatter_format_alloc(formatter: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
+@export("engine_format")
+pub fn format_inside(formatter: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
     provide { std.Unsafe } { provide { Heap, Call } {
         let (.Some(formatter), .Some(out_ptr), .Some(out_len)) = (formatter, out_ptr, out_len) else { return INVALID }
         let .Some(bytes) = output_of(formatter) else { return INVALID }

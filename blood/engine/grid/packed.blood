@@ -90,8 +90,8 @@ priv const MODE_ALL: i32 = 1
 priv const RESULT_PENDING: i32 = 1
 priv const RESULT_COMPLETE: i32 = 2
 
-@export("ghostty_terminal_compress")
-pub fn terminal_compress(t: Option<Addr>, mode: i32, out: Option<Addr>) -> i32 {
+@export("engine_compress")
+pub fn compress_inside(t: Option<Addr>, mode: i32, out: Option<Addr>) -> i32 {
     let (.Some(t), .Some(out)) = (t, out) else { return INVALID }
     if mode != MODE_STEP && mode != MODE_ALL { return INVALID }
     provide { std.Unsafe } {
@@ -103,5 +103,16 @@ pub fn terminal_compress(t: Option<Addr>, mode: i32, out: Option<Addr>) -> i32 {
         // The allocator keeps what packing freed until it is told.
         if term.freed { term.freed = false; let _ = std.mem.trim_heap() }
         store<i32>(out, RESULT_COMPLETE)
+    }
+}
+
+@export("engine_open_rows")
+pub fn open_rows_inside(t: Option<Addr>, from: u64, to: u64) -> i32 {
+    let .Some(t) = t else { return INVALID }
+    provide { std.Unsafe } {
+        let .Some(term) = take_to_read(t) else { return INVALID }
+        open_rows(mut term, false, from, to)
+        give(t, move term)
+        OK
     }
 }

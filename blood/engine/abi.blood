@@ -59,6 +59,7 @@ pub extern service Call {
     @indirect fn read(fp: u64, user: Option<Addr>, data: Addr, cap: std.ffi.CSize, got: Addr) -> bool;
     @indirect fn decode(fp: u64, user: Option<Addr>, allocator: Option<Addr>, data: [u8], out: Addr) -> bool;
     @indirect fn alloc(fp: u64, ctx: Option<Addr>, len: std.ffi.CSize, align: u8, ret: std.ffi.CSize) -> Option<Addr>;
+    @indirect fn log(fp: u64, user: Option<Addr>, level: i32, scope: [u8], message: [u8]);
     @indirect fn release(fp: u64, ctx: Option<Addr>, memory: Addr, len: std.ffi.CSize, align: u8, ret: std.ffi.CSize);
 }
 
