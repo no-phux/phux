@@ -161,6 +161,35 @@ pub struct TerminalProcessState {
     /// Never on the wire.
     #[serde(skip)]
     pub at_prompt: bool,
+    /// Who reads what is typed, and how. Never on the wire.
+    #[serde(skip)]
+    pub reads: Option<Box<Reads>>,
+}
+
+/// The program that has a terminal, and how it reads what is typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reads {
+    /// Which program it is.
+    pub by: Reader,
+    /// The terminal was started with it.
+    pub is_first: bool,
+    /// It is a shell by its name, and was not started for one command.
+    pub is_shell: bool,
+    /// It reads keys, as a line editor at a prompt does, and not lines.
+    pub keys: bool,
+    /// The last shell that was seen to read keys. When that one reads lines, it
+    /// is for a command of its own. Others, as dash, read lines at their prompt.
+    pub edits: Option<Reader>,
+}
+
+/// A program that has a terminal. One that another takes the place of (`exec`)
+/// keeps its group and loses its name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reader {
+    /// Its process group.
+    pub pgid: i32,
+    /// Its name, or `None` when nobody could say.
+    pub name: Option<String>,
 }
 
 /// Most entries a [`PortsRecord`] carries: the lowest ports win, so a

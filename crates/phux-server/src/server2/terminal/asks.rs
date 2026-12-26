@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use phux_agent_session::asked::AskedPayload;
 use phux_core::OperationId;
 use phux_core::block::Opaque;
+use phux_core::process::Reads;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2::terminal::{ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, Notify, SENT};
 use phux_resource::creator::{
@@ -64,13 +65,13 @@ pub(super) fn is_one(call: &Call) -> bool {
 }
 
 /// Carry out [`ASK`] or [`NOTIFY`]. A repeat of the same operation answers
-/// what the first one did. `is_back` as for [`Question::answer`].
+/// what the first one did.
 pub(super) fn answer(
     calls: &Calls,
     question: &Mutex<Question>,
     port: &BlockPort,
     call: &Call,
-    is_back: bool,
+    front: Option<&Reads>,
 ) -> Result {
     let Some(operation) = call.operation else {
         return Err(Refused::new("it does more than read").into());
@@ -80,7 +81,7 @@ pub(super) fn answer(
         return result.clone().map(|()| sent());
     }
     let result = match call.method.as_str() {
-        ASK => ask(question, port, call, is_back),
+        ASK => ask(question, port, call, front),
         NOTIFY => note(port, call),
         _ => Err(no_such_method(call)),
     };
@@ -92,7 +93,12 @@ pub(super) fn answer(
     result.map(|()| sent())
 }
 
-fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, is_back: bool) -> Result<()> {
+fn ask(
+    question: &Mutex<Question>,
+    port: &BlockPort,
+    call: &Call,
+    front: Option<&Reads>,
+) -> Result<()> {
     let asked = read_ask(call)?;
     let payload = AskedPayload {
         id: asked.id.clone(),
@@ -102,7 +108,7 @@ fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, is_back: bool)
         resource: None,
     };
     let turn = lock(question)
-        .open_named(&asked.id, payload, is_back)
+        .open_named(&asked.id, payload, front)
         .map_err(Refused::new)?;
     tell(port, &turn);
     Ok(())
@@ -141,14 +147,14 @@ fn read_note(call: &Call) -> Result<Notify> {
     read(call, NOTIFY_BODY)
 }
 
-fn read<T: serde::de::DeserializeOwned>(call: &Call, format: &str) -> Result<T> {
+pub(super) fn read<T: serde::de::DeserializeOwned>(call: &Call, format: &str) -> Result<T> {
     if call.args.format.as_ref() != format {
         return Err(Refused::new(format!("its arguments are {format}")).into());
     }
     serde_json::from_slice(&call.args.bytes).map_err(|why| Refused::new(why.to_string()).into())
 }
 
-fn sent() -> Opaque {
+pub(super) fn sent() -> Opaque {
     Opaque {
         format: SENT.into(),
         bytes: Vec::new().into(),

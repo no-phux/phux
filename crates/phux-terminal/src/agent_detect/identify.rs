@@ -290,6 +290,32 @@ pub(crate) fn is_interactive_shell(argv: &[String]) -> bool {
         && argv.iter().skip(1).all(|arg| interactive_flag(arg))
 }
 
+/// Whether `argv` starts any shell that runs what is typed, also one that phux
+/// looks for no agent behind.
+pub(crate) fn waits_for_commands(argv: &[String]) -> bool {
+    const SHELLS: [&str; 12] = [
+        "ash", "busybox", "csh", "dash", "elvish", "ksh", "mksh", "nu", "pwsh", "tcsh", "xonsh",
+        "yash",
+    ];
+    let leader = argv.first().map_or("", String::as_str);
+    let leader = basename(leader).trim_start_matches('-');
+    let mut rest = argv.iter().skip(1);
+    if !PANE_SHELLS.contains(&leader) && !SHELLS.contains(&leader) {
+        return false;
+    }
+    if leader == "busybox" && !rest.next().is_some_and(|applet| applet.ends_with("sh")) {
+        return false;
+    }
+    while let Some(arg) = rest.next() {
+        if matches!(arg.as_str(), "-o" | "+o" | "-O" | "+O") {
+            rest.next();
+        } else if !interactive_flag(arg) {
+            return false;
+        }
+    }
+    true
+}
+
 /// The pure rule-matching core of [`foreground_occupancy`].
 pub(crate) fn kind_from_argv(argv: &[String], rules: &RuleSet) -> Option<String> {
     let first = argv.first()?;
