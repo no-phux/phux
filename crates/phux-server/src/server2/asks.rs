@@ -172,6 +172,8 @@ impl Server {
                 .clients
                 .get(&client)
                 .map_or(Ok(()), |one| self.resolve(one, &ask)),
+            FromClient::FlavorsRead(ask) => self.flavors_read(client, &ask),
+            FromClient::CreatorsRead(ask) => self.creators_read(client, &ask),
             FromClient::SendInput(ask) => self.send_input(client, ask),
             FromClient::BlockRead(ask) => self.use_method(client, ask.into()),
             FromClient::BlockCall(ask) => self.use_method(client, ask.into()),

@@ -43,6 +43,7 @@ mod person;
 mod pictures;
 mod place;
 mod read;
+mod resource;
 mod retry;
 mod run;
 mod says;

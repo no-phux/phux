@@ -63,6 +63,7 @@ mod before;
 mod calls;
 mod client;
 mod closing;
+mod declared;
 mod door;
 mod first;
 #[cfg(test)]

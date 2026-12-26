@@ -21,6 +21,7 @@ mod named;
 mod open;
 mod paste;
 mod place;
+mod resource;
 mod send_keys;
 mod snapshot;
 mod wait;
@@ -205,6 +206,7 @@ async fn in_a_block(two: Two, command: Command) -> Done {
     match command {
         Command::Give(args) => wheel::give(two, args).await,
         Command::Paste(args) => paste::run(two, args).await,
+        Command::Resource(args) => resource::run(two, args).await,
         Command::Resize(args) => wheel::resize(two, args).await,
         Command::Run(args) => wait::run(two, args).await,
         Command::SendKeys(args) => send_keys::run(two, args).await,

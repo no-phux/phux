@@ -85,4 +85,12 @@ impl Keep for Stored {
     fn saved_bytes(&self) -> Result<BTreeMap<BlockKey, u64>, Error> {
         self.store.saved_bytes()
     }
+
+    fn known_creators(&self) -> Result<Vec<(CreatorName, Option<String>)>, Error> {
+        let known = self.store.creators()?;
+        Ok(known
+            .into_iter()
+            .map(|(name, creator)| (name, creator.declaration))
+            .collect())
+    }
 }

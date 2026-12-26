@@ -349,6 +349,8 @@ impl Client {
                 ToClient::Done(ok) => ok.request_id,
                 ToClient::HostViewed(ok) => ok.request_id,
                 ToClient::SessionViewed(ok) => ok.request_id,
+                ToClient::Flavors(ok) => ok.request_id,
+                ToClient::Creators(ok) => ok.request_id,
                 ToClient::ViewOpened(ok) => ok.request_id,
                 ToClient::Answered(ok) => ok.request_id,
                 ToClient::BlockResult(ok) => ok.request_id,
