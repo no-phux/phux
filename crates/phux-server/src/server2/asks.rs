@@ -244,11 +244,17 @@ impl Server {
         if ask.host.is_some_and(|host| !self.is_here(host)) {
             return Err(not_found("that host"));
         }
-        let key = SessionKey::from_bytes(*ask.session.as_bytes());
-        let viewer = one.viewer();
-        let view = self.moment().session(key, &viewer);
-        let view = view.map_err(|why| broken(&why))?;
-        let mut view = view.ok_or_else(|| not_found("that session"))?;
+        let (moment, viewer) = (self.moment(), one.viewer());
+        let read = |key| {
+            let view = moment.session(key, &viewer).map_err(|why| broken(&why))?;
+            Ok::<_, No>(view.map(|view| (key, view)))
+        };
+        let mut found = read(SessionKey::from_bytes(*ask.session.as_bytes()))?;
+        if let (None, Some(name)) = (&found, &ask.name) {
+            let meant = moment.meant(name, &viewer);
+            found = meant.map(read).transpose()?.flatten();
+        }
+        let (key, mut view) = found.ok_or_else(|| not_found("that session"))?;
         view.last_shown = self.last_shown(one, key, &view);
         one.out.say(SessionViewed {
             request_id: ask.request_id,

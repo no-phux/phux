@@ -193,12 +193,19 @@ priv fn end_of(why: u64) -> str {
 
 pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) fails { std.Malformed } {
     let w = welcome(body)?
+    // With the hello.
+    let asked = l.arriving.reading != 0
     // Another server at the same socket has other sessions.
-    if l.host != w.host { l.session = .None; l.mirror = Mirror {}; l.replies.clear() }
+    if l.host != w.host {
+        l.session = .None
+        l.mirror = Mirror {}
+        l.replies.clear()
+        if asked { l.stage = .Choosing }
+    }
     l.host = w.host
     l.server = w.server
     l.own.us = .Some(w.client)
-    if l.session is .Some(s) { l.watch(mut out, s); l.reply_again(mut out); return }
+    if l.session is .Some(s) { if asked { l.stage = .Watching } else { l.watch(mut out, s) }; l.reply_again(mut out); return }
     if l.stage is .Greeting { l.settle_on(mut out, seed) }
 }
 
@@ -211,9 +218,10 @@ pub fn Link.watch(mut l: Link, mut out: std.bytes.Bytes, session: Key) {
     l.list(mut out)
 }
 
-priv fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
+pub fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
     l.arriving.part = .None
-    if l.session is .Some(s) { l.arriving.reading = l.number(); ask_session(mut out, l.arriving.reading, s) }
+    l.arriving.reading = l.number()
+    ask_session(mut out, l.arriving.reading, l.session, l.name)
 }
 
 pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News {
@@ -226,6 +234,8 @@ pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
             return .Over { block, why: why.clone(), how: if reason_in(body) == .Some("nothing_to_show") { .Nothing } else { .Cut } }
         }
     }
+    // The list is on its way, and says whether there is another.
+    if l.stage is .Choosing && request != 0 && request == l.arriving.reading { return .Nothing }
     if (l.mirror.view is .None && !(l.start is .Looks)) || l.stage is .Greeting | .Choosing { return .Refused { why: why.clone() } }
     // It was there before this connection, and is not now.
     if l.other_refused(request) { return .Nothing }
@@ -253,7 +263,9 @@ pub fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) 
 
 pub fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
     if l.read_other(mut out, body)? is .Some(news) { return news }
-    let news = l.heard(mut out, l.arriving.read(mut l.mirror, body)?)
+    let h = l.arriving.read(mut l.mirror, body)?
+    if l.stage is .Choosing { if l.mirror.view is .Some(v) { l.session = .Some(v.session.key); l.stage = .Watching } }
+    let news = l.heard(mut out, h)
     if l.filled || !(news is .Changed) { return news }
     l.filled = true
     let empty = if l.mirror.view is .Some(v) { v.tabs.is_empty() } else { false }
