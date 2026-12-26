@@ -34,15 +34,9 @@ fn open(dir: &tempfile::TempDir) -> Tested<SharedState> {
 }
 
 impl Real for Play {
-    fn start() -> Tested<Self> {
-        let dir = tempfile::tempdir()?;
-        let state = open(&dir)?;
-        state.with_mut(ServerState::persist_first_start)?;
-        Ok(Self {
-            dir,
-            state,
-            panes: Vec::new(),
-        })
+    fn start(&mut self) -> Tested {
+        *self = Self::new()?;
+        Ok(())
     }
 
     fn act(&mut self, step: &Step) -> impl Future<Output = Tested<bool>> {
@@ -64,6 +58,17 @@ impl Real for Play {
 }
 
 impl Play {
+    fn new() -> Tested<Self> {
+        let dir = tempfile::tempdir()?;
+        let state = open(&dir)?;
+        state.with_mut(ServerState::persist_first_start)?;
+        Ok(Self {
+            dir,
+            state,
+            panes: Vec::new(),
+        })
+    }
+
     fn does(&mut self, step: &Step) -> Tested {
         match step.act {
             'M' => self.make()?,
@@ -154,5 +159,5 @@ impl Play {
 
 #[test]
 fn the_server_numbers_its_panes_as_the_model_says() -> Tested {
-    run(async { walk_all::<Play>(include_str!("numbers.graph")).await })
+    run(async { walk_all(&mut Play::new()?, include_str!("numbers.graph")).await })
 }

@@ -3,8 +3,12 @@ namespace models
 pub fn main() fails { std.sys.IoError } {
     provide { std.sys.Host } {
         let args = std.os.args()
-        let is_numbers = args.len() > 0 && args[0] == "numbers"
-        let drawn = if is_numbers { graph(numbers.Numbers {}) } else { graph(pump.Pump {}) }
+        let drawn = match if args.len() > 0 { args[0] } else { "" } {
+            "pump" => graph(pump.Pump {}),
+            "numbers" => graph(numbers.Numbers {}),
+            "views" => graph(views.Views {}),
+            _ => "one of pump, numbers and views\n",
+        }
         std.sys.Stdio.write_out(drawn)?
     }
 }
