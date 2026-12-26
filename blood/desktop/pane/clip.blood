@@ -4,7 +4,7 @@ namespace desk.pane
 priv fn allow(f: desk.base.Facts, on: desk.base.PaneRef, yes: bool, mut out: desk.base.Out) {
     let .Some(t) = f.tile(on) else { return }
     let .Some(w) = t.wants else { return }
-    if w is .Open { .. } { out.input(on.line, if yes { .LinkAgree } else { .LinkDecline }); return }
+    if w is .Open { .. } { out.input(on.line, if yes { .LinkAgree } else { .LinkNo }); return }
     out.input(on.line, .Dismiss)
     if !yes { return }
     match w {
@@ -24,9 +24,10 @@ priv fn wanted(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants, n: u64
     desk.base.card(f, .Wants { on: t.pane.clone() }, n, f.look.warn, wants_words(f, t, w), mut v) { mut v =>
         let (yes, ready) = if w is .Open { ready, .. } { ("Open Link", ready) } else { ("Allow Once", true) }
         desk.base.card_row("answers", mut v) { mut v =>
-            desk.base.button(f, "no", "No", .Calm, mut v, .Allow { on: t.pane.clone(), yes: false })
-            if ready { desk.base.button(f, "yes", yes, .Calm, mut v, .Allow { on: t.pane.clone(), yes: true }) }
-            else { v.text("soon", yes, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), ..small(f.look.quiet) })) }
+            for (key, label, agrees) in [("no", "No", false), ("yes", yes.clone(), true)] {
+                if ready { desk.base.button(f, key, label, .Calm, mut v, .Allow { on: t.pane.clone(), yes: agrees }) }
+                else { v.text("${key}-soon", label, v.style(ui.Style { pad: ui.Insets.xy(8.0, 4.0), ..small(f.look.quiet) })) }
+            }
         }
     }
 }
@@ -36,13 +37,16 @@ pub fn wants_high(f: desk.base.Facts, t: desk.base.Tile, wide: f32) -> f32 { if 
 /// The whole link is there to be read, however long it is: its end may be what matters.
 priv fn wants_words(f: desk.base.Facts, t: desk.base.Tile, w: desk.base.Wants) -> Vec<desk.base.Words> {
     let who = if t.name.is_empty() { "a pane" } else { t.name.clone() }
+    if f.frames.len() > 1 { for x in f.frames { if x.line == t.pane.line { who = "${who}, in ${x.place()}," } } }
     let what = match w {
         .Read => "wants to read your clipboard.",
         .Write { .. } => "wants to put text on your clipboard.",
-        .Open { host, .. } => "wants to open a link to ${host} on this computer.",
+        .Open { .. } => "wants to open a link on this computer.",
     }
     let out = [desk.base.Words { key: "what", text: "The program in ${who} ${what}", ink: f.look.text }]
-    if w is .Open { url, note, .. } {
+    if w is .Open { url, host, note, .. } {
+        // Where it goes, apart from the rest: a long address can hide that.
+        out.push(desk.base.Words { key: "host", text: host.clone(), ink: f.look.text, size: desk.base.BODY, face: ui.FACE_SEMIBOLD })
         out.push(desk.base.Words { key: "url", text: url.clone(), ink: f.look.text, face: ui.FACE_MONO })
         if !note.is_empty() { out.push(desk.base.Words { key: "note", text: note.clone(), ink: f.look.warn }) }
     }
