@@ -86,11 +86,6 @@ impl ObservationWriter {
         self.publish();
     }
 
-    /// Verify bounds and state destinations *before* retiring a working owner.
-    pub(super) fn prepare(&self, catalog: &StartupCatalog) -> Result<(), String> {
-        prepare_catalog(catalog, &self.state_dir)
-    }
-
     pub(super) fn reconciled(&mut self, catalog: &StartupCatalog) {
         self.report.generation = self.report.generation.saturating_add(1);
         self.report.source = catalog.snapshot.clone().unwrap_or_else(empty_snapshot);

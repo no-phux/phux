@@ -12,12 +12,11 @@ use std::collections::{HashMap, VecDeque};
 use std::io::BufRead as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 
 use phux_lua::client::{ClientOp, Direction, Float};
 use phux_lua::worker::{Job, Loaded, Request, Worker};
-use phux_lua::{Answer, ApiError, Args, Host, Origin, PhuxHost, Prompt, PromptText, Scope};
+use phux_lua::{Answer, ApiError, Args, Origin, Prompt, PromptText, Scope};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -87,8 +86,14 @@ struct Serving {
 
 pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
     let (turns, turn) = mpsc::channel();
+    let Some(socket) = socket.or_else(phux_lua::default_socket) else {
+        error!("no phux server socket");
+        return ExitCode::FAILURE;
+    };
     #[cfg(unix)]
-    let door = match host.map(far::door).transpose() {
+    let door = |host| far::door(host, phux_config::socket::is_line_two(&socket));
+    #[cfg(unix)]
+    let door = match host.map(door).transpose() {
         Ok(door) => door,
         Err(why) => {
             error!("a socket for the other computer: {why}");
@@ -96,19 +101,15 @@ pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
         }
     };
     #[cfg(unix)]
-    let socket = door.as_ref().map(far::Door::socket).or(socket);
+    let socket = door.as_ref().map_or(socket, far::Door::socket);
     #[cfg(not(unix))]
     if host.is_some() {
         error!("--host needs Unix sockets");
         return ExitCode::FAILURE;
     }
-    let Some(socket) = socket.or_else(phux_lua::default_socket) else {
-        error!("no phux server socket");
-        return ExitCode::FAILURE;
-    };
     let look = turns.clone();
     let worker = Worker::spawn(
-        Box::new(move || Ok(Rc::new(PhuxHost::deferred(&socket)?) as Rc<dyn Host>)),
+        Box::new(move || super::server(&socket)),
         Box::new(move || {
             let _ = look.send(Turn::Look);
         }),

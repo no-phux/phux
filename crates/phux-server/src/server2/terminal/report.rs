@@ -2,8 +2,11 @@
 //! one more thing that the detector goes by, beside the program's own word and
 //! the screen, and the block's status says what comes of it.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use phux_agent_session::parent::{AgentParent, AgentParentRequest};
-use phux_core::block::Opaque;
+use phux_core::block::{Caller, Opaque};
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2::terminal::{REPORT, REPORT_ARGS, Report};
 use phux_protocol::v2::{Activity, Open};
@@ -28,19 +31,41 @@ pub(super) fn method() -> MethodSpec {
     }
 }
 
-/// `parent` hears what is said of the agent in a terminal.
-pub(super) async fn answer(parent: Option<AgentParent>, call: Call) -> Result<Opaque, CallFailed> {
+/// `parent` hears what is said of the agent in a terminal. One that needs
+/// nobody has `went_on`.
+pub(super) async fn answer(
+    parent: Option<AgentParent>,
+    session: Arc<AtomicBool>,
+    went_on: impl FnOnce(),
+    call: Call,
+) -> Result<Opaque, CallFailed> {
     let report: Report = read(&call, REPORT_ARGS)?;
     let state = match report.activity {
-        Open::Known(Activity::Working) => ReportedAgentState::Working,
-        Open::Known(Activity::NeedsYou) => ReportedAgentState::Blocked,
-        Open::Known(Activity::Done) => ReportedAgentState::Done,
-        _ => return Err(Refused::new("a hook says working, needs_you or done").into()),
+        Open::Known(Activity::Working) => Some(ReportedAgentState::Working),
+        Open::Known(Activity::NeedsYou) => Some(ReportedAgentState::Blocked),
+        Open::Known(Activity::Done) => Some(ReportedAgentState::Done),
+        _ => None,
     };
+    let is_moving = state.is_some_and(|state| state != ReportedAgentState::Blocked);
+    if is_moving || report.session == Some(false) {
+        went_on();
+    }
     let gone = || Refused::new("its program is gone");
     let parent = parent.ok_or_else(|| Refused::new("nothing looks for an agent there"))?;
     let (reply, heard) = oneshot::channel();
-    let request = AgentParentRequest::ReportState { state, reply };
+    let request = match (report.session, state) {
+        (Some(_), _) if call.from != Caller::server().attribution() => {
+            return Err(Refused::new("only the server says that it has a session").into());
+        }
+        (Some(is_open), state) => {
+            session.store(is_open, Ordering::Relaxed);
+            AgentParentRequest::ReportStreamState { state, reply }
+        }
+        (None, Some(state)) => AgentParentRequest::ReportState { state, reply },
+        (None, None) => {
+            return Err(Refused::new("a hook says working, needs_you or done").into());
+        }
+    };
     parent.mailbox.send(request).await.map_err(|_| gone())?;
     let heard = heard.await.map_err(|_| gone())?;
     heard

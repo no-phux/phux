@@ -1,6 +1,9 @@
 //! What a terminal is started with.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
 use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
@@ -131,7 +134,7 @@ impl Terminals {
         let saved = start.saved.as_ref();
         let near = start.hints.directory.clone();
         let shell = self.settings.now().shell;
-        let command = command(
+        let mut command = command(
             launch,
             (&shell, self.login),
             last::directory(saved),
@@ -139,42 +142,43 @@ impl Terminals {
             &self.socket,
             start.ssh_keys.as_deref(),
         );
+        if let Some(alias) = start.alias {
+            command.env("PHUX_TERMINAL_ID", alias.0.to_string());
+        }
         let directory = command.get_cwd().map(PathBuf::from);
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
         let source = EngineSource::Fresh {
             command: Some(command),
             seed: Vec::new(),
         };
-        let engine = self.engine(cols, rows, source)?;
-        let run = Run::begin(
-            self,
-            key,
-            engine,
-            port,
-            Before {
-                told: Told {
-                    last: Last::of(saved),
-                    status: Status {
-                        directory,
-                        ..Status::default()
-                    },
-                    ..Told::default()
+        let before = Before {
+            told: Told {
+                last: Last::of(saved),
+                status: Status {
+                    directory,
+                    ..Status::default()
                 },
-                ..Before::default()
+                ..Told::default()
             },
-        )
-        .map_err(|why| failed("engine", why))?;
+            ..Before::default()
+        };
+        let engine = self.engine(cols, rows, source, &before.session)?;
+        let run =
+            Run::begin(self, key, engine, port, before).map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
         Ok(Run::started(&run))
     }
 
-    /// What draws a terminal, with the program in it.
+    /// What draws a terminal, with the program in it. It goes by what it sees
+    /// of an agent only while that has no `session`.
     pub(super) fn engine(
         &self,
         cols: u16,
         rows: u16,
         source: EngineSource,
+        session: &Arc<AtomicBool>,
     ) -> Result<EngineBundle, StartFailed> {
+        let session = session.clone();
         let engine = self.engine.build(EngineBuild {
             cols,
             rows,
@@ -185,7 +189,7 @@ impl Terminals {
             reports: EngineReports {
                 event_capacity: EVENTS,
                 agent_capacity: EVENTS,
-                live_session: None,
+                live_session: Some(Rc::new(move || session.load(Ordering::Relaxed))),
                 keep_scrollback: None,
                 program_resume_token: None,
                 program_resume_clock: None,

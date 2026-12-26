@@ -55,6 +55,7 @@
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
+mod agents;
 mod answers;
 mod approvals;
 mod asker;
@@ -73,6 +74,7 @@ mod first;
 #[cfg(test)]
 mod fixture;
 pub(crate) mod handover;
+mod hooks;
 mod host;
 mod keep;
 mod keys;
@@ -84,6 +86,7 @@ pub mod measured;
 mod old;
 mod others;
 mod place;
+mod plugins;
 mod put;
 mod rest;
 mod rights;
@@ -123,13 +126,16 @@ use crate::creators::{Linked as Connected, Registry};
 use crate::hub::SatelliteSource;
 use crate::keep_awake;
 use crate::org_store::v2::{self, Seed, Store};
+use crate::plugin_startup::{PluginStartupConfig, config_from};
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
+use agents::Agents;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
 use place::Address;
+use plugins::Beside;
 use rest::Rest;
 use settings::Current;
 use terminal::Terminals;
@@ -137,7 +143,7 @@ use terminal::Terminals;
 pub use answers::JUDGES_WITHIN;
 pub use handover::Again;
 pub use old::Old;
-pub use place::{SOCKET, dir_of};
+pub use place::{SOCKET, dir_of, dir_seen};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
@@ -156,7 +162,8 @@ pub struct Config {
     pub engine: Arc<dyn TerminalEngineFactory>,
     /// What the person's config says.
     pub settings: Settings,
-    /// More creators that are built into it, beside the one of terminals.
+    /// More creators that are built into it, beside those of terminals and of
+    /// agents' sessions.
     pub creators: Vec<Arc<dyn Creator>>,
     /// How long a creator gets to judge an answer before its sender hears
     /// that nobody knows.
@@ -165,6 +172,8 @@ pub struct Config {
     pub linked: SatelliteSource,
     /// The program that reaches those behind ssh.
     pub ssh: OsString,
+    /// What runs beside it: scripts of plugins, and commands on an event.
+    pub plugins: Option<PluginStartupConfig>,
     /// Ends the server.
     pub stop: CancellationToken,
     /// How the program that takes its place is started. Without it, nothing
@@ -182,6 +191,8 @@ impl Config {
         dir: PathBuf,
         engine: Arc<dyn TerminalEngineFactory>,
     ) -> Self {
+        let mut plugins = config_from(&loader::config_path(), &theirs.plugins, &dir);
+        plugins.profile = phux_config::instance::state_dir();
         Self {
             dir,
             name: phux_config::instance::local_host_name(),
@@ -194,6 +205,7 @@ impl Config {
                 Ok(config.satellites)
             }),
             ssh: ServerEnv::from_process().ssh_program(),
+            plugins: Some(plugins),
             stop: CancellationToken::new(),
             again: None,
             start: Start::default(),
@@ -241,8 +253,12 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // The store is locked, so nobody else writes in this directory.
     let _audit = Recording::start_in(&config.dir);
 
+    let settings = host.with(|server, _| server.settings.clone());
+    let agents: Arc<dyn Creator> = Arc::new(Agents::new(settings.clone()));
+    let others: Vec<_> = config.creators.into_iter().chain([agents]).collect();
+
     let mut before = take_over(config.again.as_ref());
-    let names = config.creators.iter().map(|one| one.declare().name);
+    let names = others.iter().map(|one| one.declare().name);
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
@@ -255,7 +271,6 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         Some(_) => Address::keep(socket)?,
         None => Address::claim(socket)?,
     };
-    let settings = host.with(|server, _| server.settings.clone());
     if settings.now().agent {
         ssh_agent::start(&host, address.path(), &config.stop);
     }
@@ -269,7 +284,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     );
     let terminals = Arc::new(terminals);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
-    let others = config.creators.into_iter();
+    let others = others.into_iter();
     let others = others.map(|creator| hold(&host, creator, before.as_mut()));
     let (mut creators, others): (Vec<_>, Vec<_>) = others.unzip();
     creators.push(first);
@@ -284,6 +299,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     } else {
         start::cold(&host, start, ended, &address).await?
     });
+    // Before anyone can do what a hook waits for.
+    let beside = config.plugins;
+    let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));
     let ways = way::Ways::new(config.linked, config.ssh);
     let accept = || {
         let taken = socket::accept(host.clone(), ways.clone(), listener.clone());
@@ -306,6 +324,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
             host: &host,
             creators: &creators,
             listener: &listener,
+            beside: beside.as_ref(),
             again,
         };
         tokio::select! {
@@ -318,7 +337,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     for task in [accepts, wakes, pump].into_iter().chain(others) {
         task.abort();
     }
-    tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host));
+    tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {
+        if let Some(beside) = beside {
+            beside.end().await;
+        }
+    });
     keep_awake::release();
     address.leave();
     ended

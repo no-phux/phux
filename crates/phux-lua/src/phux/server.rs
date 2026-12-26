@@ -8,8 +8,8 @@ use phux_protocol::ids::hex16;
 use serde_json::{Map, Value, json};
 
 use crate::host::{ApiError, Args};
+use crate::rex::args;
 
-use super::args;
 use super::conn::Ctx;
 
 /// This program's client id: phux has no client registry a script can
@@ -60,29 +60,6 @@ fn hex(bytes: &[u8]) -> String {
         },
         hex16,
     )
-}
-
-/// `server.version`: this phux build, which speaks the server's protocol.
-pub(super) fn version() -> Value {
-    json!({
-        "rex_version": env!("CARGO_PKG_VERSION"),
-        "platform": platform(),
-        "dirty": false,
-    })
-}
-
-/// The build's platform in Rex's spelling, such as `darwin_arm64`.
-fn platform() -> String {
-    let os = match std::env::consts::OS {
-        "macos" => "darwin",
-        other => other,
-    };
-    let arch = match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86_64" => "amd64",
-        other => other,
-    };
-    format!("{os}_{arch}")
 }
 
 /// `client.list`: phux keeps no client list a script can read, so the

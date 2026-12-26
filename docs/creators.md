@@ -706,6 +706,9 @@ The exact JSON of each is in the
   then too, watched or not: a script needs no view.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
+- **Events are for what happens now and then.** You may send 400 `block_event` at
+  once and 400 a second. Beyond that phux reads your line more slowly, so your
+  writes wait, those of answers too. No event is lost.
 - **One end per run**, and nothing about the run after it.
 - **An outcome** is `{"exited":{"code":0}}`, `{"signaled":{"signal":9}}` or
   `{"finished":{"ok":true}}`.

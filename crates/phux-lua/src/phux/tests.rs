@@ -122,7 +122,7 @@ fn a_script_creates_splits_types_into_and_reads_a_phux_session() {
     let server = Server::start();
     let host = server.host();
     let (sender, events) = mpsc::channel();
-    host.listen(&Listen::All, EventSink(sender)).unwrap();
+    host.listen(&Listen::All, EventSink::new(sender)).unwrap();
 
     let created = call(
         &host,
@@ -389,7 +389,7 @@ fn lua_process_changed_follows_foreground_changes_on_a_live_pane() {
     let (sender, events) = mpsc::channel();
     host.listen(
         &Listen::Sessions(vec![session.to_owned()]),
-        EventSink(sender),
+        EventSink::new(sender),
     )
     .unwrap();
     call(

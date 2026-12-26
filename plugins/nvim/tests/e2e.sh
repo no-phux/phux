@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Drives the built plugin through a throwaway phux server on its own socket:
 # windows become panes, buffers are shared, and closing works both ways.
-# Usage: tests/e2e.sh [path to phux]. Needs nvim and a release build.
+# Usage: tests/e2e.sh [path to phux [phux2.sock]]. The socket's name asks for a
+# 2.0 server. Needs nvim and a release build.
 # shellcheck disable=SC2329 # helpers are invoked via check, other helpers or trap
 set -euo pipefail
 
@@ -13,7 +14,7 @@ bin=${PHUX_NVIM_BIN:-$here/bin/phux-nvim}
 for name in "${!PHUX_@}"; do unset "$name"; done
 export SHELL=/bin/sh ENV=/dev/null TMPDIR=/tmp
 dir=$(mktemp -d /tmp/pn.XXXXXX)
-sock=$dir/s
+sock=$dir/${2:-s}
 fails=0
 
 mkdir "$dir/shim"
@@ -21,6 +22,11 @@ ln -s "$phux_bin" "$dir/shim/phux"
 export PATH=$dir/shim:$PATH
 export XDG_RUNTIME_DIR=$dir PHUX_SOCKET=$sock
 export XDG_CONFIG_HOME=$dir/config XDG_DATA_HOME=$dir/data XDG_STATE_HOME=$dir/state
+# What a person's own shell shows at first is no concern of this.
+for name in phux phux-dev; do
+  mkdir -p "$dir/config/$name"
+  printf '[defaults]\nshell = "/bin/sh"\n' >"$dir/config/$name/config.toml"
+done
 phux server --socket "$sock" --session e2e >"$dir/server.log" 2>&1 &
 server=$!
 echo "recorded e2e server PID $server"
@@ -43,8 +49,11 @@ check() { # name, command...
 }
 live() { phux ls --json | "$python_bin" -c '
 import json, sys
-for r in json.load(sys.stdin)["resources"]:
-    if r["lifecycle"] == "running": print(r["id"])'; }
+said = json.load(sys.stdin)
+for r in said.get("resources", []):
+    if r["lifecycle"] == "running": print(r["id"])
+for b in said.get("blocks", []):
+    if b["state"] == "running": print(b["at"])'; }
 panes() { live | wc -l | tr -d ' '; }
 await() { # text, pane
   for _ in $(seq 100); do

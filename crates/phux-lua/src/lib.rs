@@ -30,9 +30,13 @@ pub mod json;
 pub mod keys;
 #[cfg(feature = "phux")]
 mod phux;
+#[cfg(feature = "phux")]
+mod rex;
 mod runtime;
 mod sandbox;
 pub mod shim;
+#[cfg(feature = "line2")]
+mod two;
 pub mod worker;
 
 pub use caps::{Capabilities, Denied, Grant};
@@ -41,9 +45,14 @@ pub use host::{
     PromptText, Scope,
 };
 #[cfg(feature = "phux")]
+pub use phux::PhuxHost;
+#[cfg(feature = "phux")]
 pub use phux::ids::{block_id, parse_block, session_id};
 #[cfg(feature = "phux")]
-pub use phux::{CLIENT_METHODS, PhuxHost, default_socket};
+pub use rex::{CLIENT_METHODS, default_socket};
+#[cfg(feature = "line2")]
+pub use two::BlocksHost;
+
 /// The revision of the `rex` API this crate implements.
 ///
 /// A plugin manifest's

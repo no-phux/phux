@@ -1,5 +1,6 @@
 //! A computer you added, from one 2.0 server to another. The way there is `phux stdio-bridge`, started by a stand-in for ssh.
 
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -189,4 +190,33 @@ fn what_is_opened_there_does_not_start_in_the_folder_here() {
         shown.contains('/').then_some(shown)
     });
     assert!(shown.contains(there), "{shown}");
+}
+
+#[test]
+fn the_lua_of_a_client_works_on_an_added_computer() -> Result<(), Box<dyn std::error::Error>> {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.adds(&far);
+    let script = r#"rex.action{ name = "make", title = "Make", run = function()
+        assert(rex.call("session.create", { label = "made" }))
+    end }"#;
+    std::fs::write(near.home().join(".config/phux/init.lua"), script)?;
+    let mut lua = command(near.home(), &near.socket())
+        .args(["lua", "serve", "--host", "box"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut to = lua.stdin.take().ok_or("its input")?;
+    to.write_all(b"{\"load\":{}}\n{\"run\":{\"name\":\"make\"}}\n")?;
+    let lines = BufReader::new(lua.stdout.take().ok_or("its output")?).lines();
+    let done = lines
+        .map_while(Result::ok)
+        .find(|line| line.starts_with("{\"done\""))
+        .ok_or("no answer")?;
+    assert!(done.contains("\"why\":null"), "{done}");
+    drop(to);
+    assert!(lua.wait()?.success());
+    assert!(far.does(&["ls"]).contains("made"));
+    assert!(!near.does(&["ls"]).contains("made"));
+    Ok(())
 }

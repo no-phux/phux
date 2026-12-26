@@ -118,6 +118,7 @@ fn tell(port: &BlockPort, turn: &Turn) {
 
 fn note(port: &BlockPort, call: &Call) -> Result<()> {
     let asked = read_note(call)?;
+    let level = asked.level;
     let plain = ProgramNote {
         title: asked.title,
         body: asked.body.unwrap_or_default(),
@@ -125,9 +126,10 @@ fn note(port: &BlockPort, call: &Call) -> Result<()> {
     let Some((title, body)) = plain.plain() else {
         return Err(Refused::new("the note needs a title").into());
     };
-    let body = serde_json::to_vec(&Notify { title, body }).map_err(|why| CallFailed::Failed {
-        why: why.to_string(),
-    })?;
+    let body =
+        serde_json::to_vec(&Notify { title, body, level }).map_err(|why| CallFailed::Failed {
+            why: why.to_string(),
+        })?;
     port.event(named(NOTIFY), opaque(NOTIFY_BODY, body));
     Ok(())
 }

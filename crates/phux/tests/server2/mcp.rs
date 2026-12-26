@@ -262,7 +262,6 @@ fn a_refusal_says_what_and_why() {
             "phux_share_read",
             json!({ "name": "notes", "path": "a", "line": 1 }),
         ),
-        ("phux_watch", json!({ "timeout_secs": 1 })),
     ] {
         let (code, words) = mcp.refuses(tool, &arguments);
         assert_eq!(code, "unsupported_server", "{tool}: {words}");

@@ -6,7 +6,7 @@ use std::time::Duration;
 use phux_client_core::blocks::{Happened, OpenTab, Opening, Request};
 use phux_core::block::{BlockKey, OnEnd, PlaceAt, RunState, Side};
 use phux_protocol::v2::client::Showing;
-use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, Notify};
+use phux_protocol::v2::terminal::{BELL, NOTIFY, NOTIFY_BODY, Notify};
 use rustix::process::Signal;
 
 use crate::client::{Client, same};
@@ -45,6 +45,7 @@ fn note(title: &str, body: Option<&str>) -> Notify {
     Notify {
         title: title.to_owned(),
         body: body.map(str::to_owned),
+        level: None,
     }
 }
 
@@ -59,7 +60,11 @@ fn a_bell_is_unseen_and_a_notification_is_told() {
     client.until("a bell", |client| {
         unseen(client, rings) == Some(Happened::Bell)
     });
-    assert_eq!(client.said, [], "a bell is no event of its own");
+    client.until("its event", |client| {
+        let said = client.said.iter();
+        said.map(|(block, name, _)| (*block, name.as_str()))
+            .eq([(rings, BELL)])
+    });
 
     // The last words of a program count too, and of many the newest does.
     let many = "printf '\\033]9;one\\007\\033]9;two\\007\\033]777;notify;built;all of it\\007'";
@@ -133,7 +138,7 @@ fn a_person_can_have_no_notifications_from_programs() -> Tested {
         state(client, block) == Some(RunState::Ended)
     });
     assert_eq!(unseen(&client, block), Some(Happened::Bell));
-    assert_eq!(client.said, []);
+    assert_eq!(notified(&client), []);
     Ok(())
 }
 

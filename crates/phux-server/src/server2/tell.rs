@@ -10,6 +10,7 @@ use phux_resource::creator::Item;
 
 use super::client::Client;
 use super::host::Server;
+use super::plugins::Plugins;
 use super::rest::Heard;
 use super::rights::On;
 use super::terminal::{BELL, Terminals};
@@ -67,6 +68,9 @@ impl Server {
                 Err(why) => tracing::error!(%why, "a commit can't be told"),
             }
         }
+        if let Some(plugins) = &mut self.plugins {
+            plugins.hear(told.events(&self.live, &followed, &Plugins::viewer()));
+        }
         // Also one that a program took after it had said what it has.
         let put = commit
             .transition
@@ -77,6 +81,7 @@ impl Server {
                 _ => None,
             });
         self.are_there(put.collect());
+        self.tell_hosts(&before, &commit.transition);
         self.withdraw_after(&before, &commit.transition);
         if let Some(receipt) = &commit.transition.receipt {
             self.young.note(receipt, commit.at);
@@ -110,11 +115,16 @@ impl Server {
     }
 
     /// Tell what changed beside the records.
-    pub(super) fn announce(&self, news: &edge2::News) {
+    pub(super) fn announce(&mut self, news: &edge2::News) {
         self.announce_to(news, |_| true);
+        if let Some(plugins) = &mut self.plugins {
+            let sent = news.events(&self.known, &self.live, &Plugins::viewer(), None);
+            plugins.hear(sent);
+        }
     }
 
-    fn announce_to(&self, news: &edge2::News, may: impl Fn(&Client) -> bool) {
+    /// Tell those who may hear it. No hook is on such a thing.
+    pub(super) fn announce_to(&self, news: &edge2::News, may: impl Fn(&Client) -> bool) {
         let clients = self.clients.values();
         for client in clients.filter(|client| client.listens() && may(client)) {
             match news.events(&self.known, &self.live, &client.viewer(), None) {
@@ -136,6 +146,7 @@ impl Server {
         let status = same::status(&status).into();
         let news = self.live.status(&self.known, block, status, now);
         self.announce(&news);
+        self.tell_host(block);
         let asks = self.registry.asks(block);
         let asks = asks.iter().filter_map(same::record).collect();
         let news = self.live.asks(&self.known, block, asks);
@@ -144,15 +155,15 @@ impl Server {
 
     /// A creator says something of its own, for those who may hear it.
     ///
-    /// That a terminal rang is something every list shows, so it is not told
-    /// as an event of its own.
+    /// That a terminal rang is something every list shows too, for as long as
+    /// nobody has looked.
     pub(super) fn reported(&mut self, block: BlockKey, name: &str, body: &Opaque, now: Stamp) {
         let of = self.known.block(block);
         let is_terminal = of.is_some_and(|block| block.made_by.creator == Terminals::name());
         if is_terminal && name == BELL {
             let what = wire::UnseenWhat::Bell;
             let news = self.live.happened(&self.known, block, what, now);
-            return self.announce(&news);
+            self.announce(&news);
         }
         let body = wire::Opaque::new(&body.format, body.bytes.clone());
         let news = self.live.custom(&self.known, block, name, body);

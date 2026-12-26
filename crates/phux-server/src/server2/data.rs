@@ -1,4 +1,5 @@
-//! `DATA_READ` and `DATA_WRITE`: values kept for plugins.
+//! `DATA_READ` and `DATA_WRITE`: values kept for plugins. Who listens is told
+//! which one changed, and reads it.
 //!
 //! Who may Observe the place reads it. Who may Organize it writes. The right
 //! is that place's, and a place this client can't see is not there.
@@ -18,13 +19,15 @@ use super::rights::{Allowed, On};
 use crate::edge2::No;
 use crate::org_store::v2::{DataKept, DataRefuse};
 
+const READS: Verbs = Verbs::of(&[Verb::Observe]);
+
 impl Server {
     pub(super) fn data_read(&self, client: u32, ask: &DataRead) -> Answer {
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
         let (kind, at, may) = self.place(one, &ask.at)?;
-        may.check(Verbs::of(&[Verb::Observe]), "read it")?;
+        may.check(READS, "read it")?;
         let rows = if ask.prefix == Some(true) {
             self.registry
                 .stored()
@@ -59,8 +62,12 @@ impl Server {
             ask.expected,
         );
         match wrote {
-            Ok(_) => {
+            Ok(revision) => {
                 self.done(client, ask.request_id);
+                let revision = ask.value.is_some().then_some(revision);
+                let key = ask.key.clone();
+                let news = self.live.data(&self.known, *ask.at, key, revision);
+                self.announce_to(&news, |client| self.may_read(client, &ask.at));
                 Ok(())
             }
             Err(DataRefuse::Reserved) => Err(refused(
@@ -71,6 +78,12 @@ impl Server {
             Err(DataRefuse::Stale { current }) => Err(stale(current)),
             Err(DataRefuse::Store(why)) => Err(broken(&why)),
         }
+    }
+
+    /// Whether a value kept there is any of its business.
+    fn may_read(&self, client: &Client, at: &wire::DataAt) -> bool {
+        let place = self.place(client, at);
+        place.is_ok_and(|(_, _, may)| may.check(READS, "read it").is_ok())
     }
 
     /// Where that is kept, and what the client may do there.

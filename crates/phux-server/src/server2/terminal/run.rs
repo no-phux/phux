@@ -12,9 +12,9 @@ use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy, Gone, Input,
-    InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, Started, Status, Stop,
-    StreamWriter, ViewFailed, ViewStart,
+    Activity, Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy, Gone,
+    Input, InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, Started, Status,
+    Stop, StreamWriter, ViewFailed, ViewStart,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
@@ -33,7 +33,7 @@ use super::left::Left;
 use super::own::Own;
 use super::picture::draw;
 use super::question::Question;
-use super::says::Says;
+use super::says::{Said, Says};
 use super::signals::Signals;
 use super::start::cells;
 use super::text;
@@ -57,6 +57,8 @@ pub(super) struct Before {
     pub(super) question: Question,
     pub(super) calls: Calls,
     pub(super) signals: Signals,
+    /// See [`Run::session`].
+    pub(super) session: Arc<AtomicBool>,
 }
 
 /// One program, and what draws it.
@@ -72,6 +74,8 @@ pub(super) struct Run {
     signals: Signals,
     /// Takes what is said of the agent in it.
     agent: Option<AgentParent>,
+    /// Its agent has a session that is open.
+    session: Arc<AtomicBool>,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -97,6 +101,7 @@ impl Run {
             question,
             calls,
             signals,
+            session,
         } = before;
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
@@ -112,6 +117,7 @@ impl Run {
             calls,
             signals,
             agent: engine.handle.companion::<AgentParent>().cloned(),
+            session,
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -160,6 +166,14 @@ async fn agent_in_front(terminal: &TerminalHandle) -> Option<AgentInFront> {
     let (reply, process) = oneshot::channel();
     let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
     asked.ok().and(process.await.ok())?.agent
+}
+
+/// Take back what a hook asked for an agent that went on by itself.
+fn went_on(question: &Mutex<Question>, port: &BlockPort) {
+    let over = lock(question).went_on();
+    if let Some(over) = over {
+        port.withdraw_ask(&over);
+    }
 }
 
 /// Passes on what one engine says.
@@ -316,7 +330,11 @@ impl Follow {
         }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
+            let is_new = told.status.activity != activity;
             told.status.activity = activity;
+            if is_new && !matches!(activity, Activity::NeedsYou | Activity::Idle) {
+                went_on(&self.run.question, &self.run.port);
+            }
         }
         self.tell_detail(told);
     }
@@ -354,6 +372,10 @@ impl Follow {
                 told.status.directory = fits.then(|| cwd.into());
             }
             AgentEvent::Bell => return self.says.ring(),
+            AgentEvent::CommandStarted => return self.says.command(Said::Started),
+            AgentEvent::CommandFinished { exit_code } => {
+                return self.says.command(Said::Finished { exit_code });
+            }
             AgentEvent::TerminalControl { lifecycle, .. } => {
                 let is_frozen = lifecycle == ResourceLifecycle::Frozen;
                 told.status.note = is_frozen.then(|| FROZEN.to_owned());
@@ -457,7 +479,14 @@ impl BlockIo for Run {
             return ready(Err(Refused::new("its program is gone").into()));
         }
         if call.method.as_str() == REPORT {
-            return Box::pin(super::report::answer(self.agent.clone(), call));
+            let (question, port) = (self.question.clone(), self.port.clone());
+            let went_on = move || went_on(&question, &port);
+            return Box::pin(super::report::answer(
+                self.agent.clone(),
+                self.session.clone(),
+                went_on,
+                call,
+            ));
         }
         Box::pin(
             self.signals

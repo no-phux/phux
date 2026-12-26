@@ -69,7 +69,13 @@ fn dispatch(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
             failed,
             json,
             startup,
-        } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
+        } => {
+            let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
+            match state_beside(&socket) {
+                Ok(state) => log::run_log(*limit, *failed, *json, startup.as_deref(), &state),
+                Err(why) => fail(*json, &why),
+            }
+        }
         PluginAction::Install {
             reference,
             rev,
@@ -113,6 +119,22 @@ fn dispatch(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
         PluginAction::Enable { id, json } => run_set_enabled(id, true, *json, socket),
         PluginAction::Disable { id, json } => run_set_enabled(id, false, *json, socket),
     }
+}
+
+/// Where the server on `socket` keeps the logs of what it runs.
+#[cfg_attr(
+    not(feature = "line2"),
+    expect(clippy::unnecessary_wraps, reason = "only a 2.0 server's can fail")
+)]
+fn state_beside(socket: &Path) -> Result<PathBuf, String> {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket) {
+        let dir = phux_server::server2::dir_seen(socket);
+        return dir.map_err(|why| format!("the server's directory: {why}"));
+    }
+    #[cfg(not(feature = "line2"))]
+    let _ = socket;
+    Ok(phux_config::instance::state_dir())
 }
 
 /// A server that runs takes up what changed, and tells its attached clients.
