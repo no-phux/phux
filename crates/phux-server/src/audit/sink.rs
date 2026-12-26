@@ -28,16 +28,23 @@ pub fn default_dir() -> PathBuf {
     crate::telemetry::state_dir().join(DIR)
 }
 
-/// Where the server at `socket` keeps its log: one of 2.0 beside its store and
-/// that socket, one of 1.x in this profile's state.
+/// Where the server at `socket` keeps its log: one of 2.0 with its store, one of
+/// 1.x in this profile's state.
 #[must_use]
 pub fn dir_of(socket: &Path) -> PathBuf {
-    let beside = socket.with_file_name(DIR);
-    if beside.join(super::LOG_FILE).exists() {
-        beside
-    } else {
-        default_dir()
-    }
+    with_store(socket).unwrap_or_else(default_dir)
+}
+
+#[cfg(feature = "line2")]
+fn with_store(socket: &Path) -> Option<PathBuf> {
+    let two = Some(socket).filter(|socket| phux_config::socket::is_line_two(socket))?;
+    let store = crate::server2::dir_seen(two).ok()?;
+    Some(store.join(DIR))
+}
+
+#[cfg(not(feature = "line2"))]
+const fn with_store(_: &Path) -> Option<PathBuf> {
+    None
 }
 
 /// Start recording for this process (the server, once at startup) using the
