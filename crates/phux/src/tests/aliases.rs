@@ -146,6 +146,8 @@ fn no_unregistered_hidden_cli_surface() {
         // Until 2.0 is released.
         #[cfg(feature = "line2")]
         "phux preview-upgrade",
+        #[cfg(feature = "line2")]
+        "phux creator",
         // Moved to integrations/minimal; it only says so, until 0.184.0.
         "phux host minimal",
     ];
