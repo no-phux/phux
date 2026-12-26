@@ -134,12 +134,22 @@ pub(super) async fn send_attach(
 }
 
 /// Read frames until `ATTACHED` on the cooked terminal. An `ERROR` is
-/// `Refused`, except `VERSION_INCOMPATIBLE` ([`AttachError::IncompatibleProtocol`]).
+/// `Refused`, except `VERSION_INCOMPATIBLE` ([`AttachError::IncompatibleProtocol`])
+/// and `SESSION_NOT_FOUND` ([`AttachError::NoSession`]).
 pub(super) async fn wait_for_attached(
     conn: &mut Connection,
     expected_attach_id: u32,
 ) -> Result<FrameKind, AttachError> {
-    wait_for_attached_serving(conn, expected_attach_id, None).await
+    let frame = conn.recv().await?;
+    if let FrameKind::Error {
+        code: ErrorCode::SessionNotFound,
+        message,
+        ..
+    } = frame
+    {
+        return Err(AttachError::NoSession(message));
+    }
+    attached(frame, expected_attach_id)
 }
 
 /// [`wait_for_attached`] on a connection that may be serving an agent, whose
@@ -153,6 +163,10 @@ pub(super) async fn wait_for_attached_serving(
     while agent.is_some_and(|agent| agent.take(&frame).is_some()) {
         frame = conn.recv().await?;
     }
+    attached(frame, expected_attach_id)
+}
+
+fn attached(frame: FrameKind, expected_attach_id: u32) -> Result<FrameKind, AttachError> {
     match frame {
         FrameKind::Attached { attach_id, .. } if attach_id == expected_attach_id => Ok(frame),
         FrameKind::Attached { attach_id, .. } => Err(AttachError::Protocol(format!(
