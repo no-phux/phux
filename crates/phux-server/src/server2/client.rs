@@ -79,7 +79,9 @@ pub(super) struct Written {
     soon: VecDeque<Queued>,
     /// Pictures, and what comes after one in its view. Everything else
     /// overtakes them: a large picture in one view holds up no key in another.
-    later: VecDeque<Queued>,
+    /// The views take turns, so nor does it hold up a small picture there and
+    /// the keys behind that.
+    later: VecDeque<VecDeque<Queued>>,
     waits: Rc<Cell<usize>>,
     pictures: Rc<Cell<usize>>,
     /// Bytes of pictures that were taken and not written yet.
@@ -193,11 +195,6 @@ const fn stream_of(message: &ToClient) -> Option<StreamId> {
     }
 }
 
-/// Whether something of the same view is before it.
-fn waits_for(before: &VecDeque<Queued>, queued: &Queued) -> bool {
-    queued.stream.is_some() && before.iter().any(|held| held.stream == queued.stream)
-}
-
 impl Written {
     /// Put what to write next into `batch`, once there is something. `false`
     /// when nothing more comes.
@@ -224,21 +221,34 @@ impl Written {
             batch.extend_from_slice(&next.frame);
         }
         // One at least each time, or a busy view would keep it back forever.
-        while let Some(next) = self.later.pop_front_if(|next| !waits_for(&self.soon, next)) {
-            batch.extend_from_slice(&next.frame);
-            if next.is_picture {
-                self.taken += next.frame.len();
-                break;
+        let is_next = |view: &VecDeque<Queued>| {
+            let stream = view.front().and_then(|next| next.stream);
+            !self.soon.iter().any(|held| held.stream == stream)
+        };
+        let next = self.later.iter().position(is_next);
+        if let Some(mut view) = next.and_then(|at| self.later.remove(at)) {
+            while let Some(next) = view.pop_front() {
+                batch.extend_from_slice(&next.frame);
+                if next.is_picture {
+                    self.taken += next.frame.len();
+                    break;
+                }
+            }
+            if !view.is_empty() {
+                self.later.push_back(view);
             }
         }
         batch.len() > had
     }
 
     fn sort(&mut self, queued: Queued) {
-        if queued.is_picture || waits_for(&self.later, &queued) {
-            self.later.push_back(queued);
-        } else {
-            self.soon.push_back(queued);
+        let is_its = |view: &&mut VecDeque<Queued>| {
+            queued.stream.is_some() && view.front().map(|held| held.stream) == Some(queued.stream)
+        };
+        match self.later.iter_mut().find(is_its) {
+            Some(view) => view.push_back(queued),
+            None if queued.is_picture => self.later.push_back(VecDeque::from([queued])),
+            None => self.soon.push_back(queued),
         }
     }
 
