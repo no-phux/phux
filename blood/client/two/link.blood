@@ -46,6 +46,8 @@ pub struct Link {
     /// Nobody else types into what it draws, until it lets go.
     pub takes: bool = false,
     priv typed: u64 = 0,
+    /// The block that had the keyboard when the last connection ended, and its run.
+    priv typed_at: Option<(Key, u64)> = .None,
     priv told: Option<Showing> = .None,
     /// A tab was asked for because the session had none.
     priv filled: bool = false,
@@ -101,7 +103,7 @@ pub fn Link.renew(mut l: Link) {
     l.arriving = Arriving {}
     for o in mut l.others { o.renew() }
     l.sessions.here = false
-    l.looks.clear()
+    l.close_looks()
     l.typed = 0
     l.told = .None
     l.opening = .None

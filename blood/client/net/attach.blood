@@ -178,9 +178,11 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
                 core.client.connection = .Lost { why: if core.restarts { "it is starting again" } else { why.clone() }, tries }
                 ui.typing.lost()
-                if two is .Some(l) { ui.typing.unsent += l.unopened() }
             },
         }
+        // What is typed until then waits in the link.
+        core.two = move two
+        core.line_over()
         // Until a server answers, keep the last screen up and listen for the person leaving.
         loop {
             if at_once {
@@ -209,13 +211,17 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    if two is .Some(_) { two = .Some(link_to(target, two, .Begins {})) }
+                    let had = std.mem.take(mut core.two)
+                    if had is .Some(_) { core.two = .Some(link_to(target, had, .Begins {})) }
                 },
                 .Lost { .. } | .Other => {},
             }
         }
         ui.typing.unsent += core.left_behind()
         let plain = core.plain
+        // Over a line that broke, too much time may have gone by.
+        if !ui.far.name.is_empty() { ui.typing.unsent += core.drop_typed() }
+        let two = std.mem.take(mut core.two)
         core = renewed(mut core, move two, role)
         if plain && !told_plain { told_plain = true; ui.tell_plain = true }
         ui.settle(mut core)

@@ -1,6 +1,7 @@
 // Drives the Blood client against a throwaway server of protocol 2.0. Its splits are made by the
 // Rust client of 2.0, and what both draw of a pane is compared.
 import {
+  existsSync,
   appendFileSync,
   mkdtempSync,
   mkdirSync,
@@ -13,7 +14,8 @@ import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
-import { PLUGIN, plugins, sizes, switches, WORK } from "./live-two-more.ts";
+import { installTalk, talksTwo, TALK_KEYS } from "./live-talk.ts";
+import { paths, PLUGIN, plugins, sizes, switches, WORK } from "./live-two-more.ts";
 import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
@@ -316,11 +318,14 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
         'P = { action = "popup", command = "read a; echo $a; exit 3" }\n' +
         `O = { action = "popup", command = "until test -e ${join(home, "box-end")}; do sleep .1; done" }\n` +
         'Q = { action = "kill-session", name = "side" }\n' +
-        '[[plugins]]\nmanifest = "plugin/phux-plugin.toml"\n',
+        TALK_KEYS +
+        '[[plugins]]\nmanifest = "plugin/phux-plugin.toml"\n' +
+        '[[plugins]]\nmanifest = "talk/phux-plugin.toml"\n',
     );
     const plugin = join(desk.dir, "CONFIG/phux/plugin");
     mkdirSync(plugin);
     writeFileSync(join(plugin, "phux-plugin.toml"), PLUGIN);
+    installTalk(join(desk.dir, "CONFIG/phux"));
     await desk.start();
     // Tabs are named after their folder, and the bar has no room for the name of any checkout.
     const work = join(dir, "work");
@@ -329,6 +334,8 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       desk.run("new", "--json", "-s", name, "-c", work, "--", "/bin/sh");
     keys("tty", "Enter");
     await step("a terminal to draw on", () => /\/dev\/[a-z0-9/]+/.test(text()));
+    // A program that was just built takes macOS a while to start.
+    await step("a server to draw from", () => existsSync(socket));
     const tty = /\/dev\/[a-z0-9/]+/.exec(text())?.[0] ?? "";
     const flag = process.platform === "darwin" ? "-f" : "-F";
     const size = (cols: number, rows: number): string =>
@@ -393,6 +400,13 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await tells();
     await boxes();
     await plugins({ keys, step }, text, divided);
+    await talksTwo(
+      { keys, step, text, divided },
+      join(desk.dir, "CONFIG/phux"),
+      dir,
+      desk.env["XDG_STATE_HOME"] ?? "",
+    );
+    await paths({ keys, right, step }, text, divided, dir);
     await switches({ keys, step }, text, divided);
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));
@@ -406,7 +420,11 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await step("attached again, all of it is there", () => divided() && text().includes("left"));
     await stop("SIGKILL");
     await step("a server that dies is said to be gone", () => text().includes("trying again"));
+    keys("Enter", "echo st''ray", "Enter");
     server = boot();
+    await step("what was typed for a program that has ended is left out", () =>
+      text().includes("Left out: what you typed"),
+    );
     await step(
       "and is attached to again when it returns",
       () => !text().includes("trying again") && text().includes("+ session") && divided(),

@@ -31,7 +31,7 @@ use crate::tools::{ToolError, ToolFuture, ToolSpec, socket_arg};
 pub(crate) const IMAGE_CONTENT_KEY: &str = "_mcp_image_content";
 
 const SCHEMA_VERSION: u8 = 1;
-const WAIT_DEFAULT_SECS: u64 = 60;
+pub(crate) const WAIT_DEFAULT_SECS: u64 = 60;
 
 /// The document tools, in catalog order: the reads, the input intents,
 /// then the element click.
@@ -168,7 +168,7 @@ async fn tree_wait(args: &Value) -> Result<Value, ToolError> {
 
 /// The surface facts, plus the frame (PNG or JPEG) as an MCP image block
 /// when there is one.
-fn surface_json(document: &Document) -> Value {
+pub(crate) fn surface_json(document: &Document) -> Value {
     let mut doc = json!(SurfaceSnapshotDocument::new(document, None));
     if let Ok((format, _, _)) = image_size(&document.bytes) {
         doc[IMAGE_CONTENT_KEY] = json!({

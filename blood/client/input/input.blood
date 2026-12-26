@@ -19,6 +19,8 @@ pub struct Input {
     /// Read and not yet handled, from `done` on.
     priv queue: Vec<Event> = [],
     priv done: u64 = 0,
+    /// Until when what is typed belongs to what was left out.
+    priv rest_ns: u64 = 0,
     priv out: Vec<bphux.state.Action> = [],
     /// When silence settles a lone Escape, and when the which-key list opens.
     priv escape_at: Option<u64> = .None,
@@ -99,6 +101,18 @@ pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
 /// Whether what is typed comes over a link, which can hold back the rest of a sequence.
 pub fn Input.over_link(mut i: Input, link: bool) { i.decoder.link = link }
 
+/// After typed text was thrown away, what follows it without a pause is as well. The end of a command must
+/// not run without its start.
+priv const PAUSE_NS: u64 = 700000000
+
+/// Leaves out what was typed and not handled. True when there was any, or some was `lost` before.
+pub fn Input.leave_out(mut i: Input, lost: bool, now_ns: u64) -> bool {
+    let any = lost
+    for n in i.done..i.queue.len() { if i.queue[n] is .Key { .. } | .Paste { .. } { i.queue[n] = Event.SchemeChanged; any = true } }
+    if any { i.rest_ns = now_ns + PAUSE_NS }
+    any
+}
+
 /// The actions of the next thing typed, or `.None` when all of it is handled. Call it after `tick`
 /// too.
 pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, now_ns: u64) -> Option<Vec<bphux.state.Action>> {
@@ -116,6 +130,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     let e = std.mem.replace(mut i.queue[i.done], Event.SchemeChanged)
     i.done += 1
     i.observe(c, now_ns)
+    if now_ns < i.rest_ns && e is .Key { .. } | .Paste { .. } { i.rest_ns = now_ns + PAUSE_NS; return .Some([]) }
     match e {
         .Key { key } => i.key(c, s, with_text(key), now_ns),
         .Mouse { mouse } => i.mouse(c, s, mouse, now_ns),

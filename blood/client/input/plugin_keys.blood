@@ -42,7 +42,6 @@ pub fn Input.plugin_keys(mut i: Input, plugins: [bphux.state.Plugin]) {
 priv fn plugin_choices(plugins: [bphux.state.Plugin], map: Keymap) -> Vec<bphux.state.Choice> {
     let out: Vec<bphux.state.Choice> = []
     for p in plugins { for a in p.actions {
-        if !map.offers_this(plugin_action(p.id, a.id)) { continue }
         let keys = map.keys_for("plugin-action", plugin_action(p.id, a.id).args_text())
         out.push(bphux.state.Choice { label: "plugin: ${p.name}: ${a.title}", detail: keys, action: .RunPlugin { plugin: p.id.clone(), action: a.id.clone(), from: .Palette } })
     } }

@@ -15,7 +15,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::conn::CREDIT;
 use super::registry::{ConnId, Failed, Registration, Registry, base_of, is_open, store};
-use super::{Around, Keep, ProofHash};
+use super::{Around, Keep, News, ProofHash};
 
 pub(super) fn hash(proof: &Secret) -> ProofHash {
     Sha256::digest(proof.as_bytes()).into()
@@ -265,7 +265,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         at.listed = true;
         let generation = at.generation;
         let expected = at.expected.clone();
-        self.ready.entry(name).or_default().insert(generation);
+        self.ready
+            .entry(name.clone())
+            .or_default()
+            .insert(generation);
         let left = expected
             .into_iter()
             .filter_map(|(block, run)| self.not_taken_back(generation, block, run));
@@ -274,6 +277,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         if let Some(at) = self.registration_mut(id) {
             at.expected.clear();
         }
+        self.around.news(News::Up(name));
         self.tell_released();
         Ok(())
     }

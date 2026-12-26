@@ -231,7 +231,7 @@ test "what is typed before there is a way is refused in words" {
     let c = with_guest()?
     let i = c.pane_of(GUEST) ?? 9
     types_into(mut c, c.client.panes[i].id.clone())
-    assert c.far[0].link.unopened() == 0 && c.client.notices.any { n => n.text == "Reaching box… Nothing was typed." }
+    assert c.far[0].link.drop_typed() == 0 && c.client.notices.any { n => n.text == "Reaching box… Nothing was typed." }
 }
 
 test "a computer that is linked no more leaves no number that a pane here has" {
@@ -255,7 +255,7 @@ test "a key typed before that computer has said what runs is not for the next pr
     c.call_far(0)
     let _ = sent_there(mut c)
     c.act(.SendKey { key: Key { code: 20, text: "a" } })
-    assert c.far[0].link.unopened() == 0
+    assert c.far[0].link.drop_typed() == 0
     c.hear_far(0, bphux.HELLO_OK, frame([(5, YONDER.bytes().view_of().to_vec()), (12, YONDER.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     c.act(.SendKey { key: Key { code: 20, text: "b" } })
     answers_rest(mut c, ",\"run\":{\"id\":2,\"state\":\"running\"}")?
@@ -263,4 +263,17 @@ test "a key typed before that computer has said what runs is not for the next pr
     assert sent_there(mut c).all { f => f.0 != bphux.two.INPUT }
     c.act(.SendKey { key: Key { code: 20, text: "c" } })
     assert sent_there(mut c).any { f => f.0 == bphux.two.INPUT }
+}
+
+test "a plugin is told that it cannot use a tile of another computer" {
+    let c = with_guest()?
+    answers(mut c, YONDER, RUNS)?
+    shows_there(mut c, "$ ")?
+    let id = c.client.panes[c.pane_of(GUEST) ?? 9].id.clone()
+    let _ = (sent_there(mut c), gone_out(mut c))
+    for asks in [true, false] {
+        if asks { c.ask_screen_two(id) } else { c.paste_two(id, b"x") }
+        assert (c.talking.reply ?? "").contains("on another computer")
+        assert sent_there(mut c).is_empty() && gone_out(mut c).is_empty()
+    }
 }

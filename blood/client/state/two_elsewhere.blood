@@ -30,6 +30,8 @@ pub fn Core.keep_shown(mut c: Core, mut old: Core) {
         c.client.tabs = std.mem.take(mut old.client.tabs)
         c.client.active = old.client.active
         c.client.last_tab = old.client.last_tab
+        c.client.popup = std.mem.take(mut old.client.popup)
+        c.client.sync_panes = old.client.sync_panes
     }
     c.elsewhere = std.mem.take(mut old.elsewhere)
     c.peers = std.mem.take(mut old.peers)

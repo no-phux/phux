@@ -24,6 +24,9 @@ struct Way {
 
 /// Run the tool `name`, on the computer that its targets name.
 pub(crate) async fn dispatch(name: &str, mut args: Value) -> Result<Value, ToolError> {
+    if crate::line_two::serves(&args) {
+        return by_verb(name, &args).await;
+    }
     let named = targets(name, &args);
     let far = if named.is_empty() || args.get("socket").is_some() {
         None
@@ -65,6 +68,35 @@ pub(crate) async fn dispatch(name: &str, mut args: Value) -> Result<Value, ToolE
         )),
         Err(why) => Err(failed(&why, &way.computer)),
     }
+}
+
+/// Run `name` on a 2.0 server: the verb goes to the other computer itself.
+///
+/// Of `box/@2` it is certain where it is. `box/work` may also be a session
+/// here, so no `resource_id` is made of the number in the answer: `@2` there
+/// is another pane than `@2` here.
+async fn by_verb(name: &str, args: &Value) -> Result<Value, ToolError> {
+    let answer = tools::dispatch(name, args).await?;
+    let Some(far) = answers_for(name, args) else {
+        return Ok(crate::contracts::result_document(answer));
+    };
+    match selector::parse(far) {
+        Ok(Selector::SatelliteResourceId { host, .. }) => {
+            Ok(there(crate::contracts::result_document(answer), &host))
+        }
+        _ => Ok(answer),
+    }
+}
+
+/// The target that says which computer the answer is from. Of a pane put in
+/// from there, both numbers in the answer are of here.
+fn answers_for<'a>(name: &str, args: &'a Value) -> Option<&'a str> {
+    let keys = match name {
+        "phux_insert_pane" => &["target"],
+        _ => target_keys(name),
+    };
+    let mut targets = keys.iter().filter_map(|key| args[*key].as_str());
+    targets.find(|target| target.contains('/'))
 }
 
 /// Whether `name` only shows what is there. Those named here attach to do it,
@@ -126,9 +158,9 @@ fn by_number(named: &[(&str, String)], why: ToolError) -> ToolError {
     ToolError::with_document(document.to_string(), document)
 }
 
-/// The arguments of `name` that are targets on a computer you added.
-fn targets(name: &str, args: &Value) -> Vec<(&'static str, String)> {
-    let keys: &[&str] = match name {
+/// The arguments of `name` that are targets.
+fn target_keys(name: &str) -> &'static [&'static str] {
+    match name {
         "phux_rename" => &["session"],
         "phux_swap_pane" => &["first", "second"],
         "phux_move_pane" => &["source", "target"],
@@ -136,8 +168,12 @@ fn targets(name: &str, args: &Value) -> Vec<(&'static str, String)> {
         "phux_app_close" => &["pane"],
         "phux_ask" => &["target", "surface"],
         _ => &["target"],
-    };
-    let named: Vec<_> = keys
+    }
+}
+
+/// The arguments of `name` that are targets on a computer you added.
+fn targets(name: &str, args: &Value) -> Vec<(&'static str, String)> {
+    let named: Vec<_> = target_keys(name)
         .iter()
         .filter_map(|key| Some((*key, args.get(*key)?.as_str()?.to_owned())))
         .collect();
@@ -232,6 +268,15 @@ mod tests {
             json!({ "terminal_id": 9, "resource_id": "box/@9", "computer": "box" })
         );
         assert_eq!(there(json!({}), "box"), json!({ "computer": "box" }));
+    }
+
+    #[test]
+    fn a_pane_put_in_from_there_is_answered_from_here() {
+        let from = |name, args| answers_for(name, &args).map(str::to_owned);
+        let put = json!({ "target": "@1", "new_pane": "box/@3" });
+        assert_eq!(from("phux_insert_pane", put), None);
+        let there = Some("box/@3".to_owned());
+        assert_eq!(from("phux_kill", json!({ "target": "box/@3" })), there);
     }
 
     #[test]

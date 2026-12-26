@@ -81,7 +81,6 @@ test "a view is opened once, follows its size, and is closed when it is not draw
     assert kinds(asked) == [VIEW_OPEN]
     // Typed and resized before it opens.
     l.put(mut out, left, TYPED, b"a")
-    assert l.unopened() == 1
     l.fit(mut out, left, 30, 20)
     assert sent(mut out).is_empty()
     let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 9))?
@@ -119,6 +118,26 @@ test "a view that is over is asked for again only with another run" {
     for b in mut h.now.blocks { b.block.run = .Some(Run { id: 2, state: "running" }) }
     h.tell(was)
     let _ = l.heard(mut out, l.mirror.update(h.sent[h.sent.len() - 1].clone()))
+    l.fit(mut out, left, 40, 23)
+    assert kinds(sent(mut out)) == [VIEW_OPEN]
+}
+
+test "a view that ended with the program behind it is asked for when that is back" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, _) = linked(mut out)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[asked.len() - 1].1, 1) ?? b"", 9))?
+    let end = on_stream(9)
+    bphux.put_field(mut end, 4, [4])
+    let away: Change = .Down { block: left, down: .Some(Down { why: "creator_away" }) }
+    let _ = l.heard(mut out, l.mirror.update(Update { server: h.now.server, at: .Live { n: h.now.live + 1 }, changes: [away] }))
+    assert l.hear(mut out, SEED, VIEW_END, end)? is .Over { why, .. } && why == "what runs it is away"
+    l.fit(mut out, left, 40, 23)
+    assert sent(mut out).is_empty()
+    // The same run goes on.
+    let back: Change = .Down { block: left, down: .None }
+    let _ = l.heard(mut out, l.mirror.update(Update { server: h.now.server, at: .Live { n: h.now.live + 2 }, changes: [back] }))
     l.fit(mut out, left, 40, 23)
     assert kinds(sent(mut out)) == [VIEW_OPEN]
 }
@@ -184,6 +203,37 @@ test "a locked size is claimed for every view, those that open later too, until 
     l.lock_size(mut out, false)
     let last = sent(mut out)
     assert kinds(last) == [SIZE_CLAIM, SIZE_CLAIM] && bphux.uint(last[1].1, 5) == 4
+}
+
+test "what is typed while the server starts again goes to the same program, and to no other" {
+    for now in [Run { id: 1, state: "running" }, Run { id: 1, state: "ended" }, Run { id: 2, state: "running" }] {
+        let again = now.id == 1 && now.state == "running"
+        let out = std.bytes.Bytes.new()
+        let (l, h, left, right) = linked(mut out)
+        for b in mut h.now.blocks { b.block.run = .Some(Run { id: 1, state: "running" }) }
+        let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+        l.fit(mut out, left, 40, 23)
+        l.put(mut out, left, TYPED, b"a")
+        l.put(mut out, left, FOCUS, b"f")
+        l.renew()
+        l.put(mut out, left, TYPED, b"b")
+        // Each try begins anew.
+        l.renew()
+        let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
+        l.put(mut out, left, PASTED, b"c")
+        for b in mut h.now.blocks { b.block.run = .Some(now.clone()) }
+        h.now.server = TWOS
+        let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+        assert l.came_back() == (!again, !again) && l.came_back() == (false, false)
+        let _ = sent(mut out)
+        l.fit(mut out, left, 40, 23)
+        let asked = sent(mut out)
+        assert kinds(asked) == [VIEW_OPEN]
+        let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 10))?
+        let typed = [(bphux.field(f.1, 7) ?? b"").to_vec() for f in sent(mut out) if f.0 == INPUT]
+        assert typed == (if again { [b"a".to_vec(), b"b".to_vec(), b"c".to_vec()] } else { [] })
+        let _ = right
+    }
 }
 
 test "a divider whose answer was lost with the connection is let go" {

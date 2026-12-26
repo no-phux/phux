@@ -1,5 +1,5 @@
-//! Input schemas and argv for the CLI residue tools, read from the CLI's
-//! grammar.
+//! Input schemas for the CLI residue tools, and argv for every tool that runs
+//! the CLI, read from its grammar.
 //!
 //! `cli_inputs.json` is the `phux` usage spec rendered per residue verb
 //! (`just docs-gen` writes it and a `phux` test pins it): every flag and
@@ -29,21 +29,41 @@ use crate::tools::{ToolError, strict_object};
 /// them when a flag is renamed.
 const RENAMES: &[(&str, &str, &str)] = &[
     ("", "timeout_secs", "timeout"),
+    ("", "confirm", "yes"),
     // `phux new --json` takes the name as `--session`, not as NAME.
     ("phux_new", "name", "session"),
     // The handler passes whether `lifetime` is `ephemeral`.
     ("phux_new", "lifetime", "ephemeral"),
+    ("phux_wait", "idle_ms", "idle"),
+    ("phux_ask", "suggestions", "suggest"),
+    ("phux_agent_list", "states", "state"),
+    ("phux_spawn", "retain_secs", "retain"),
+    ("phux_upload", "path", "file"),
+    ("phux_rename", "session", "target"),
+    ("phux_insert_pane", "direction", "split"),
+    ("phux_move_pane", "direction", "split"),
+    ("phux_move_pane", "target", "dest"),
+    ("phux_share_grep", "path", "prefix"),
+    ("phux_share_changes", "since_seq", "after"),
+    ("phux_app_open", "name", "app"),
+    ("phux_app_close", "pane", "target"),
 ];
 
-/// Tools that run their verb without `--json`: `archive export` prints the
-/// archive itself and has no `--json`.
-const PLAIN: &[&str] = &["phux_archive"];
+/// Tools that run their verb without `--json`, which it does not have: it
+/// prints a document always.
+const PLAIN: &[&str] = &[
+    "phux_archive",
+    "phux_agent_questions",
+    "phux_execution_result",
+    "phux_terminal_create",
+    "phux_terminal_operation",
+];
 
 static CLI: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("cli_inputs.json")).unwrap_or_default());
 
-/// `tool`'s CLI verb (`agent wait`).
-fn verb(tool: &str) -> &'static str {
+/// `tool`'s CLI verb (`agent wait`), and "" when it has none.
+pub(crate) fn verb(tool: &str) -> &'static str {
     match row(tool).map(|row| row.surface) {
         Some(Surface::Cli(verb)) => verb,
         _ => "",
@@ -132,10 +152,7 @@ pub(crate) fn schema(tool: &str, description: &str, args: &[&str], overlay: &Val
 /// flag. A boolean flag is passed when `true`, a list flag once per item,
 /// and an object as its JSON text.
 pub(crate) fn argv(tool: &str, args: &Value) -> Vec<String> {
-    let verb = args["action"].as_str().map_or_else(
-        || self::verb(tool).to_owned(),
-        |action| format!("{} {action}", self::verb(tool)),
-    );
+    let verb = verb_of(tool, args);
     let cli = &CLI[verb.as_str()];
     let given: HashMap<String, &Value> = args
         .as_object()
@@ -169,7 +186,7 @@ pub(crate) fn argv(tool: &str, args: &Value) -> Vec<String> {
             }
             _ => {
                 for word in words(value) {
-                    command.extend([format!("--{name}"), word]);
+                    command.extend(flag(name, word));
                 }
             }
         }
@@ -178,7 +195,7 @@ pub(crate) fn argv(tool: &str, args: &Value) -> Vec<String> {
         command.push("--json".to_owned());
     }
     if let Some(socket) = args["socket"].as_str() {
-        command.extend(["--socket".to_owned(), socket.to_owned()]);
+        command.extend(flag("socket", socket.to_owned()));
     }
     let positionals: Vec<String> = positionals
         .iter()
@@ -190,6 +207,34 @@ pub(crate) fn argv(tool: &str, args: &Value) -> Vec<String> {
         command.extend(positionals);
     }
     command
+}
+
+/// `--name WORD`, or `--name=WORD` where a word of its own would be read as a
+/// flag, or `phux snapshot --scrollback` would leave it to the target.
+fn flag(name: &str, word: String) -> Vec<String> {
+    if word.starts_with('-') || name == "scrollback" {
+        return vec![format!("--{name}={word}")];
+    }
+    vec![format!("--{name}"), word]
+}
+
+/// The verb `args` ask of `tool`: `action` is its subcommand.
+fn verb_of(tool: &str, args: &Value) -> String {
+    args["action"].as_str().map_or_else(
+        || verb(tool).to_owned(),
+        |action| format!("{} {action}", verb(tool)),
+    )
+}
+
+/// The first of `args` that the verb of `tool` has no argument for: [`argv`]
+/// would leave it out.
+pub(crate) fn without_flag<'a>(tool: &str, args: &'a Value) -> Option<&'a str> {
+    let properties = &CLI[verb_of(tool, args).as_str()]["properties"];
+    let args = args.as_object()?;
+    let mut names = args.keys().map(String::as_str);
+    names.find(|arg| {
+        !matches!(*arg, "action" | "socket") && properties.get(cli_name(tool, arg)).is_none()
+    })
 }
 
 /// One argv word per string, number, or object; one per item of a list.
@@ -383,143 +428,4 @@ fn admits(property: &Value, value: &Value) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    use super::{argv, strict};
-
-    /// The shapes the converted tools rely on: a positional behind `--`
-    /// even when it starts with `-`, a string `command` as one word, a
-    /// renamed flag, a boolean flag only when set, a subcommand from
-    /// `action`, and no `--json` for a plain tool.
-    #[test]
-    fn argv_is_built_from_the_cli_spec() {
-        let cases = [
-            (
-                "phux_run",
-                json!({ "target": "-x", "command": "cargo test", "timeout_secs": 600, "force": true, "socket": "/s" }),
-                vec![
-                    "run",
-                    "--force",
-                    "--timeout",
-                    "600",
-                    "--json",
-                    "--socket",
-                    "/s",
-                    "--",
-                    "-x",
-                    "cargo test",
-                ],
-            ),
-            (
-                "phux_new",
-                json!({ "name": "w", "lifetime": true, "command": ["htop", "-d"], "cwd": "/w", "idempotency_key": "k" }),
-                vec![
-                    "new",
-                    "--cwd",
-                    "/w",
-                    "--ephemeral",
-                    "--idempotency-key",
-                    "k",
-                    "--session",
-                    "w",
-                    "--json",
-                    "--",
-                    "htop",
-                    "-d",
-                ],
-            ),
-            (
-                "phux_new",
-                json!({ "name": "w", "lifetime": false }),
-                vec!["new", "--session", "w", "--json"],
-            ),
-            (
-                "phux_archive",
-                json!({ "action": "export" }),
-                vec!["archive", "export"],
-            ),
-            (
-                "phux_perf_trace",
-                json!({ "seconds": 5.0 }),
-                vec!["perf", "trace", "--seconds", "5", "--json"],
-            ),
-            ("phux_status", json!({}), vec!["status", "--json"]),
-        ];
-        for (tool, args, expected) in cases {
-            assert_eq!(argv(tool, &args), expected, "{tool} {args}");
-        }
-    }
-
-    /// A value its property does not admit is refused before anything runs.
-    #[test]
-    fn strict_checks_values_against_the_schema() {
-        let run = crate::tools::run_schema();
-        assert!(strict(&json!({ "target": "@1", "command": "true" }), &run).is_ok());
-        for args in [
-            json!({ "target": "@1", "command": "" }),
-            json!({ "target": "@1", "command": ["true"] }),
-            json!({ "target": "@1", "command": "true", "timeout_secs": 0 }),
-            json!({ "target": "@1", "command": "true", "timeout_secs": 1.5 }),
-            json!({ "target": "@1", "command": "true", "force": "yes" }),
-        ] {
-            assert!(strict(&args, &run).is_err(), "{args}");
-        }
-        let new = crate::tools::new_schema();
-        assert!(strict(&json!({ "name": "w", "lifetime": "forever" }), &new).is_err());
-        assert!(strict(&json!({ "name": "w", "idempotency_key": "k" }), &new).is_err());
-    }
-
-    /// A refusal words the common rules, and shows any other as its schema.
-    #[test]
-    fn a_refusal_words_the_rule() {
-        let property = |rule: Value| json!({ "inputSchema": { "properties": { "a": rule } } });
-        for (rule, value, message) in [
-            (
-                json!({ "type": "integer", "minimum": 0, "maximum": 86400, "description": "d" }),
-                json!(86401),
-                "`a` must be an integer from 0 to 86400",
-            ),
-            (
-                json!({ "type": "integer", "minimum": 1 }),
-                json!(0),
-                "`a` must be an integer at least 1",
-            ),
-            (
-                json!({ "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 }),
-                json!(1.0),
-                "`a` must be a number greater than 0 and less than 1",
-            ),
-            (
-                json!({ "type": "string", "enum": ["ls", "add"] }),
-                json!("rm"),
-                "`a` must be one of: ls, add",
-            ),
-            (
-                json!({ "type": "string", "minLength": 1, "maxLength": 4096 }),
-                Value::Null,
-                "`a` must be a string of 1 to 4096 bytes",
-            ),
-            (
-                json!({ "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 8 } }),
-                json!(vec!["x"; 65]),
-                "`a` must be a list of at most 64 items, each a string of at most 8 bytes",
-            ),
-            (
-                json!({ "type": "boolean" }),
-                json!(1),
-                "`a` must be a boolean",
-            ),
-            (
-                // Sorted keys, so the text holds with or without
-                // `preserve_order`.
-                json!({ "pattern": "^x$", "type": "string" }),
-                json!(1),
-                r#"`a` must match {"pattern":"^x$","type":"string"}"#,
-            ),
-        ] {
-            let err = strict(&json!({ "a": value }), &property(rule)).unwrap_err();
-            assert_eq!(err.0, message);
-        }
-    }
-}
+mod tests;

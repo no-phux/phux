@@ -6,22 +6,5 @@ pub fn Core.open_plugin_pane_two(mut c: Core, plugin: str, pane: str) {
     let .Some(i) = p.panes.find_index({ x => x.id == pane }) else { c.say(.Warning, "${plugin} has no pane ${pane}"); return }
     let entry = p.panes[i].clone()
     let launch = plugin_launch(c.state_dir, p, entry)
-    let .Some(s) = c.session_two() else { return }
-    match entry.place {
-        .Overlay => {
-            let us = match c.two { .Some(l) => l.own.us ?? 0, .None => return }
-            c.open_two(bphux.two.run_in_box(s, us, launch, entry.title, false))
-        },
-        .Tab => {
-            c.expect_tabs(1)
-            c.open_two(bphux.two.open_tab(s, .None, launch, entry.title))
-        },
-        .Split | .Zoomed => {
-            let .Some(from) = c.focused() else { return }
-            let .Some(spot) = c.room_two(from, .Horizontal) else { return }
-            c.open_two(bphux.two.open_beside(spot, bphux.two.RIGHT, launch, entry.title))
-            // As if it were pressed as soon as the pane is there.
-            if entry.place is .Zoomed { let _ = c.type_ahead(.ToggleZoom) }
-        },
-    }
+    let _ = c.launch_two(launch, entry.title, entry.place, c.focused()) ?? { return }
 }
