@@ -5,9 +5,9 @@ use phux_protocol::caps::CompressionSet;
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::{
     AgentRegister, Apply, AskAnswer, BlockCall, BlockRead, CallerAttach, CallerDetach,
-    CreatorsRead, DataRead, DataWrite, Detach, FlavorsRead, HostRead, Input, LeaseClaim, Ping,
-    ReceiptRead, Resize, Resolve, Seen, SendInput, SessionRead, Show, Showing, SizeClaim,
-    Subscribe, ViewClose, ViewOpen, ViewUp,
+    CreatorsRead, DataRead, DataWrite, Detach, DetachClients, FlavorsRead, HostRead, Input,
+    LeaseClaim, Ping, ReceiptRead, Resize, Resolve, Seen, SendInput, SessionRead, Show, Showing,
+    SizeClaim, Subscribe, ViewClose, ViewOpen, ViewUp,
 };
 use phux_protocol::v2::{
     Act, Attribution, Data, FromClient, Hello, Hold, Kept, LogId, Opaque, Open, RunId, Secret,
@@ -206,6 +206,13 @@ fn views() -> Vec<FromClient> {
             request_id: 22,
             caller: Some(2),
             looked: sample("Looked", 0),
+            asked_by: Some(asked_by().into()),
+        }
+        .into(),
+        DetachClients {
+            request_id: 23,
+            caller: Some(2),
+            session: Some(session(1)),
             asked_by: Some(asked_by().into()),
         }
         .into(),

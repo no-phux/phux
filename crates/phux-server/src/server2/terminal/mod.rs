@@ -7,8 +7,9 @@
 //! Its one output, [`SCREEN`], is what the program wrote, as it wrote it. A
 //! picture is the bytes that draw the screen and the history above it. Its
 //! input is bytes for the program ([`TYPED`]), or keys, pastes and the pointer
-//! as events ([`EVENT`]), which the engine encodes for the modes the program
-//! is in. Both go in as they came, one after the other.
+//! as events ([`EVENT`], or several at once as [`EVENTS`]), which the engine
+//! encodes for the modes the program is in. All go in as they came, one after
+//! the other.
 
 mod about;
 mod found;
@@ -36,7 +37,8 @@ use phux_terminal_api::TerminalEngineFactory;
 use run::Run;
 
 pub use phux_protocol::v2::terminal::{
-    BELL, COMMAND, CREATOR, EVENT, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
+    BELL, COMMAND, CREATOR, EVENT, EVENTS, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL,
+    TYPED, VT,
 };
 
 /// See the [module](self).
@@ -127,7 +129,7 @@ impl Terminals {
                 formats: vec![named(VT)],
                 watch: Need::of(&[Verb::Observe]),
             }],
-            input: vec![named(TYPED), named(EVENT)],
+            input: vec![named(TYPED), named(EVENT), named(EVENTS)],
             methods: [signals::methods(), about::methods()].concat(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,

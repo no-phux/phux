@@ -56,6 +56,7 @@
 //! [`edge2`]: crate::edge2
 
 mod answers;
+mod asker;
 mod asks;
 mod before;
 mod calls;
@@ -64,9 +65,11 @@ mod closing;
 mod host;
 mod keep;
 mod lease;
+mod others;
 mod place;
 mod rest;
 mod same;
+mod send;
 mod sizes;
 mod socket;
 mod tell;

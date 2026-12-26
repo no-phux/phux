@@ -15,7 +15,7 @@ use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
 use crate::creators::Registry;
 use crate::edge2::Viewer;
 use crate::server2::client::{Client, Out, Written};
-use crate::server2::host::Host;
+use crate::server2::host::{Host, owner};
 use crate::server2::keep::Stored;
 use crate::server2::rest::Rest;
 use crate::state::{OsKeys, now_stamp};
@@ -114,6 +114,7 @@ impl Waiting {
             may: Verbs::ALL,
             calls: 0,
             kind: PrincipalKind::Human,
+            caller: owner(),
             chunk: 1024,
             wants: wire::Subscription::default(),
             streams: 1,

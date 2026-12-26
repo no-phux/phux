@@ -1,18 +1,19 @@
 //! What goes into a terminal, in the order it came.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use phux_core::OperationId;
 use phux_protocol::input::InputEvent;
-use phux_protocol::v2::terminal::read_event;
-use phux_resource::creator::{BlockPort, Input, InputVerdict};
+use phux_protocol::v2::terminal::{read_event, read_events};
+use phux_resource::creator::{BlockPort, Input, InputAct, InputVerdict};
 use phux_terminal_api::TerminalInput;
 use phux_terminal_api::actor::{EncodedInputRequest, Turn, WriteCompletion, WriteCompletionSink};
-use phux_terminal_api::input::{InputError, InputPort, LaneEncoder};
+use phux_terminal_api::input::{InputError, InputPort, LaneEncoder, PreparedInput};
 use tokio::sync::mpsc;
 
-use super::{EVENT, TYPED};
+use super::{EVENT, EVENTS, TYPED, lock};
 
 /// Most bytes that wait for a program to read them.
 const ROOM: usize = 4 * 1024 * 1024;
@@ -61,13 +62,21 @@ impl Drop for Room {
 pub(super) struct Queue {
     typed: mpsc::UnboundedSender<Typed>,
     left: Arc<AtomicUsize>,
+    /// When a person typed last.
+    person: Mutex<Option<Instant>>,
 }
 
 impl Queue {
     pub(super) fn new() -> (Self, Waiting) {
         let (typed, waiting) = mpsc::unbounded_channel();
         let left = Arc::new(AtomicUsize::new(ROOM));
-        (Self { typed, left }, Waiting(waiting))
+        let person = Mutex::new(None);
+        let queue = Self {
+            typed,
+            left,
+            person,
+        };
+        (queue, Waiting(waiting))
     }
 
     /// Queue input, if there is room. `None`: what became of it is said
@@ -77,6 +86,9 @@ impl Queue {
             Ok(what) => what,
             Err(why) => return Some(why),
         };
+        if !self.is_quiet(input) {
+            return Some(InputVerdict::NotTaken);
+        }
         let bytes = input.body.len().clamp(LEAST, ROOM);
         let Some(room) = Room::take(&self.left, bytes) else {
             return Some(InputVerdict::NotTaken);
@@ -90,6 +102,18 @@ impl Queue {
         let is_gone = self.typed.send(typed).is_err();
         is_gone.then_some(InputVerdict::NotTaken)
     }
+
+    /// Whether nobody typed for as long as this input asks for. What a person
+    /// types is noted.
+    fn is_quiet(&self, input: &Input) -> bool {
+        let mut person = lock(&self.person);
+        if matches!(input.act, InputAct::Typed | InputAct::Pasted) {
+            *person = Some(Instant::now());
+            return true;
+        }
+        let quiet = Duration::from_millis(input.quiet_ms.unwrap_or(0).into());
+        person.is_none_or(|at| at.elapsed() >= quiet)
+    }
 }
 
 /// The other end of a [`Queue`].
@@ -100,6 +124,7 @@ pub(super) struct Waiting(mpsc::UnboundedReceiver<Typed>);
 enum What {
     Bytes(Vec<u8>),
     Event(TerminalInput),
+    Events(Vec<TerminalInput>),
 }
 
 fn refused(why: impl Into<String>) -> InputVerdict {
@@ -110,17 +135,28 @@ fn read(input: &Input) -> Result<What, InputVerdict> {
     if input.format == *TYPED {
         return Ok(What::Bytes(input.body.to_vec()));
     }
+    if input.format == *EVENTS {
+        let events = read_events(&input.body).ok_or_else(|| refused("those are no events"))?;
+        let events = events.into_iter().map(known).collect::<Result<_, _>>()?;
+        return Ok(What::Events(events));
+    }
     if input.format != *EVENT {
-        return Err(refused(format!("a terminal takes {TYPED} and {EVENT}")));
+        return Err(refused(format!(
+            "a terminal takes {TYPED}, {EVENT} and {EVENTS}"
+        )));
     }
     let event = read_event(&input.body).ok_or_else(|| refused("that is no event"))?;
-    Ok(What::Event(match event {
+    known(event).map(What::Event)
+}
+
+fn known(event: InputEvent) -> Result<TerminalInput, InputVerdict> {
+    Ok(match event {
         InputEvent::Key(key) => TerminalInput::Key(key),
         InputEvent::Mouse(mouse) => TerminalInput::Mouse(mouse),
         InputEvent::Focus(focus) => TerminalInput::Focus(focus),
         InputEvent::Paste(paste) => TerminalInput::Paste(paste),
         _ => return Err(refused("this build does not know that event")),
-    }))
+    })
 }
 
 /// Write what is queued until the terminal is gone. The engine's encoder
@@ -131,7 +167,12 @@ pub(super) async fn write(input: InputPort, port: BlockPort, mut queue: Waiting)
         let credit = input.credits().take().await.since(typed.turn);
         let request = match typed.what {
             What::Bytes(bytes) => Ok(Some(EncodedInputRequest::legacy(bytes))),
-            What::Event(event) => encode(&input, &mut encoder, &event),
+            What::Event(event) => encoder_of(&input, &mut encoder)
+                .and_then(|encoder| encoder.prepare(&event))
+                .map(|event| event.map(PreparedInput::into_request)),
+            What::Events(events) => encoder_of(&input, &mut encoder)
+                .and_then(|encoder| encoder.prepare_batch(&events, ROOM))
+                .map(|events| Some(events.into_request())),
         };
         let say = |verdict| {
             if let Some(operation) = typed.operation {
@@ -157,17 +198,14 @@ pub(super) async fn write(input: InputPort, port: BlockPort, mut queue: Waiting)
     }
 }
 
-fn encode(
+fn encoder_of<'a>(
     input: &InputPort,
-    encoder: &mut Option<Box<dyn LaneEncoder>>,
-    event: &TerminalInput,
-) -> Result<Option<EncodedInputRequest>, InputError> {
-    let encoder = match encoder {
+    encoder: &'a mut Option<Box<dyn LaneEncoder>>,
+) -> Result<&'a mut Box<dyn LaneEncoder>, InputError> {
+    Ok(match encoder {
         Some(encoder) => encoder,
         None => encoder.insert(input.encoder()?),
-    };
-    let prepared = encoder.prepare(event)?;
-    Ok(prepared.map(phux_terminal_api::input::PreparedInput::into_request))
+    })
 }
 
 fn verdict(became: WriteCompletion) -> InputVerdict {
@@ -183,7 +221,7 @@ fn verdict(became: WriteCompletion) -> InputVerdict {
 
 #[cfg(test)]
 mod tests {
-    use phux_resource::creator::{Input, InputAct};
+    use phux_resource::creator::{Input, InputAct, InputVerdict};
     use phux_terminal_api::actor::Turn;
 
     use super::super::{TYPED, named};
@@ -203,5 +241,25 @@ mod tests {
         let later = Turn::now();
         let typed = waiting.0.try_recv();
         assert!(typed.is_ok_and(|typed| typed.turn < later));
+    }
+
+    /// A program can ask to wait for the person, who never waits.
+    #[test]
+    fn a_program_can_keep_out_of_what_is_being_typed() {
+        let (queue, _waiting) = Queue::new();
+        let input = |act, quiet_ms| Input {
+            operation: None,
+            act,
+            format: named(TYPED),
+            body: "a".into(),
+            quiet_ms,
+        };
+        let hour = Some(3_600_000);
+        assert_eq!(queue.take(&input(InputAct::Program, hour)), None);
+        assert_eq!(queue.take(&input(InputAct::Typed, None)), None);
+        let late = queue.take(&input(InputAct::Program, hour));
+        assert_eq!(late, Some(InputVerdict::NotTaken));
+        assert_eq!(queue.take(&input(InputAct::Program, None)), None);
+        assert_eq!(queue.take(&input(InputAct::Typed, None)), None);
     }
 }

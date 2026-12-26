@@ -19,7 +19,7 @@ use phux_resource::creator;
 use phux_resource::creator::{Delivery, InputVerdict, Tag};
 
 use super::client::Client;
-use super::host::{Server, owner};
+use super::host::Server;
 use super::same;
 use super::sizes::ViewId;
 use super::views::{State, View};
@@ -50,6 +50,7 @@ impl Server {
         let operation = match &message {
             FromClient::Apply(ask) => Some(ask.operation),
             FromClient::BlockCall(ask) => Some(ask.operation),
+            FromClient::SendInput(ask) => Some(ask.operation),
             _ => None,
         };
         let name = message.spec().name;
@@ -89,6 +90,11 @@ impl Server {
             }
             FromClient::SizeClaim(ask) => self.size_claim(client, &ask),
             FromClient::LeaseClaim(ask) => self.lease_claim(client, &ask, now),
+            FromClient::Resolve(ask) => self
+                .clients
+                .get(&client)
+                .map_or(Ok(()), |one| self.resolve(one, &ask)),
+            FromClient::SendInput(ask) => self.send_input(client, ask),
             FromClient::BlockRead(ask) => self.use_method(client, ask.into()),
             FromClient::BlockCall(ask) => self.use_method(client, ask.into()),
             FromClient::Seen(ask) => {
@@ -99,6 +105,8 @@ impl Server {
                 self.done(client, ask.request_id);
                 Ok(())
             }
+            FromClient::ReceiptRead(ask) => self.receipt_read(client, &ask),
+            FromClient::DetachClients(ask) => self.dismiss(client, &ask),
             FromClient::AskAnswer(ask) => self.answer(client, &ask, now),
             _ => Err(not_yet(name)),
         };
@@ -131,7 +139,10 @@ impl Server {
         if self.claimed.contains(&operation) {
             return Err(No::used());
         }
-        let caller = owner();
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        let caller = one.caller.clone();
         // One that core can't read is refused below, in better words.
         let op: Option<Op> = serde_json::to_value(&*ask.op)
             .and_then(serde_json::from_value)
@@ -169,7 +180,7 @@ impl Server {
         Ok(())
     }
 
-    const fn moment(&self) -> Moment<'_> {
+    pub(super) const fn moment(&self) -> Moment<'_> {
         Moment {
             model: &self.known,
             live: &self.live,
@@ -472,7 +483,7 @@ const fn heading(message: &FromClient) -> (Option<u32>, bool) {
         };
     }
     read!(Apply ReceiptRead HostRead SessionRead Resolve FlavorsRead CreatorsRead Subscribe
-        ViewOpen SendInput SizeClaim LeaseClaim Seen Show BlockRead BlockCall AskAnswer DataRead
+        ViewOpen SendInput SizeClaim LeaseClaim Seen DetachClients Show BlockRead BlockCall AskAnswer DataRead
         DataWrite)
 }
 

@@ -17,7 +17,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec};
 
 use super::asks::not_yet;
-use super::host::{Server, owner};
+use super::host::Server;
 use crate::creators::Method;
 use crate::edge2::No;
 
@@ -140,7 +140,7 @@ impl Server {
                 format: ask.args.format.as_str().into(),
                 bytes: ask.args.bytes,
             },
-            from: owner().attribution(),
+            from: one.caller.attribution(),
             operation: ask
                 .operation
                 .map(|id| OperationId::from_bytes(*id.as_bytes())),

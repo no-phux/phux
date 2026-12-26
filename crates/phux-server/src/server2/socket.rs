@@ -15,7 +15,7 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 
 use super::client::{Client, Out, Written};
-use super::host::{Host, owner};
+use super::host::Host;
 use super::same;
 use crate::edge2::Viewer;
 
@@ -76,6 +76,7 @@ impl Reader {
 }
 
 async fn serve(host: Host, stream: UnixStream) {
+    let pid = stream.peer_cred().ok().and_then(|peer| peer.pid());
     let (from, to) = stream.into_split();
     let mut reader = Reader {
         from,
@@ -89,7 +90,7 @@ async fn serve(host: Host, stream: UnixStream) {
         }
         return;
     };
-    let id = host.with(|server, _| server.join(&hello, out.clone()));
+    let id = host.with(|server, _| server.join(&hello, pid, out.clone()));
     let writer = tokio::task::spawn_local(write(host.clone(), id, to, written));
     let last = tokio::select! {
         last = listen(&host, id, &mut reader, &out) => last,
@@ -192,7 +193,8 @@ async fn write(host: Host, id: u32, mut to: OwnedWriteHalf, mut from: Written) {
 
 impl super::host::Server {
     /// A client said hello.
-    fn join(&mut self, hello: &Hello, out: Out) -> u32 {
+    fn join(&mut self, hello: &Hello, pid: Option<i32>, out: Out) -> u32 {
+        let caller = self.caller(pid);
         self.last_client += 1;
         let id = self.last_client;
         let chunk = hello.max_chunk_bytes.unwrap_or(CHUNK_BYTES);
@@ -208,7 +210,7 @@ impl super::host::Server {
             typed_resumed: None,
             host: wire::HostKey::from_bytes(*self.known.host().as_bytes()),
             client: id,
-            you: same::attribution(&owner()).map(Box::new),
+            you: same::attribution(&caller).map(Box::new),
             features: None,
             program: concat!("phux2-server ", env!("CARGO_PKG_VERSION")).to_owned(),
         });
@@ -218,6 +220,7 @@ impl super::host::Server {
             platform: hello.platform.clone(),
             // Everyone here is the owner, until there are others.
             sees: Viewer::owner(),
+            caller,
             may: Verbs::ALL,
             calls: 0,
             kind: PrincipalKind::Human,

@@ -6,12 +6,12 @@ use phux_core::block::Opaque;
 use phux_protocol::checkout::CheckoutRequest;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2::terminal::{
-    CHECKOUT, COMMAND_JSON, FILE, FileAsked, FolderAsked, GET_FILE, LIST_DIRECTORY, PATH_QUERY,
-    PathsAsked, REPLY, file_bytes, reply_bytes,
+    CHECKOUT, COMMAND_JSON, FILE, FileAsked, FolderAsked, GET_FILE, GET_SCREEN, LIST_DIRECTORY,
+    PATH_QUERY, PathsAsked, REPLY, ScreenAsked, file_bytes, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{Call, CallFailed, Effect, Local, MethodSpec, Need, Repeat};
-use phux_terminal_api::actor::TerminalHandle;
+use phux_terminal_api::actor::{ScreenRequest, TerminalHandle};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -27,9 +27,11 @@ type Answered = Result<Opaque, CallFailed>;
 pub(super) fn methods() -> Vec<MethodSpec> {
     // Whoever may type there could run the same in it, and nobody else may.
     let need = Need::of(&[Verb::Input]);
-    [CHECKOUT, GET_FILE]
-        .map(|name| method(name, need.clone()))
-        .into()
+    vec![
+        method(CHECKOUT, need.clone()),
+        method(GET_FILE, need),
+        method(GET_SCREEN, Need::of(&[Verb::Observe])),
+    ]
 }
 
 /// Those that are about no terminal, but the host all of them run on. They
@@ -56,7 +58,7 @@ fn method(name: &str, need: Need) -> MethodSpec {
 
 /// Whether this is one of [`methods`].
 pub(super) fn is_one(call: &Call) -> bool {
-    [CHECKOUT, GET_FILE].contains(&call.method.as_str())
+    [CHECKOUT, GET_FILE, GET_SCREEN].contains(&call.method.as_str())
 }
 
 pub(super) fn answer(terminal: TerminalHandle, call: Call) -> Local<Answered> {
@@ -64,6 +66,7 @@ pub(super) fn answer(terminal: TerminalHandle, call: Call) -> Local<Answered> {
         match call.method.as_str() {
             CHECKOUT => checkout(&terminal, asked(&call)?).await,
             GET_FILE => file(asked(&call)?).await,
+            GET_SCREEN => screen(&terminal, asked(&call)?).await,
             _ => Err(no_such_method(&call)),
         }
     })
@@ -139,12 +142,26 @@ async fn file(ask: FileAsked) -> Answered {
     Ok(opaque(FILE, file_bytes(&chunk)))
 }
 
+async fn screen(terminal: &TerminalHandle, ask: ScreenAsked) -> Answered {
+    let refuse = |(_, why)| refused(why);
+    about::screen::check_format(ask.format).map_err(refuse)?;
+    let reply = about::screen::ask(terminal, GET_SCREEN, |reply| ScreenRequest {
+        pane: 0,
+        scrollback: ask.scrollback,
+        cells: ask.cells,
+        format: ask.format,
+        reply,
+    });
+    let json = about::screen::json(reply.await.map_err(refuse)?).map_err(refuse)?;
+    Ok(opaque(COMMAND_JSON, json.into()))
+}
+
 #[cfg(test)]
 mod tests {
     use phux_protocol::kinds::{Verb, Verbs};
     use phux_protocol::wire::frame::ErrorCode;
 
-    use super::{host_methods, methods};
+    use super::{GET_SCREEN, host_methods, methods};
     use crate::server2::calls::may_use;
 
     /// Whoever only looks gets no file and no Git, which reach further than
@@ -154,6 +171,10 @@ mod tests {
         let looks = Verbs::of(&[Verb::Inventory, Verb::Observe]);
         let types = looks.union(Verbs::of(&[Verb::Input]));
         for spec in methods() {
+            if spec.name.as_str() == GET_SCREEN {
+                assert!(may_use(&spec, looks).is_ok());
+                continue;
+            }
             let no = may_use(&spec, looks).map_err(|no| no.code);
             assert_eq!(no, Err(ErrorCode::PermissionDenied), "{}", spec.name);
             assert!(may_use(&spec, types).is_ok(), "{}", spec.name);

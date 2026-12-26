@@ -313,6 +313,18 @@ messages! {
             /// Who asked another host for it.
             asked_by: Option<Box<Kept<Attribution>>> = 15,
         }
+        /// Makes other clients leave, and never the one that asks: those that
+        /// show the session, or any at all.
+        DetachClients = 0x72 "DETACH_CLIENTS" => "DONE" {
+            /// Echoed in the answer.
+            request_id: u32 = 1,
+            /// Which attached caller asks.
+            caller: Option<u32> = 3,
+            /// The session. Absent: every one of the host.
+            session: Option<SessionKey> = 4,
+            /// Who asked another host for it.
+            asked_by: Option<Box<Kept<Attribution>>> = 15,
+        }
         /// Asks a client to show a block.
         Show = 0x68 "SHOW" => "DONE" {
             /// Echoed in the answer.

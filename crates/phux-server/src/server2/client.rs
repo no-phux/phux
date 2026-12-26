@@ -5,9 +5,11 @@ use std::rc::Rc;
 
 use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
+use phux_core::block::Caller;
 use phux_protocol::kinds::Verbs;
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::server::{EventSent, ToClient};
+use phux_protocol::v2::server::{Detached, EventSent, ToClient};
+use phux_protocol::wire::frame::DetachReason;
 use tokio::sync::{Notify, mpsc};
 
 use crate::edge2::Viewer;
@@ -31,6 +33,8 @@ pub(super) struct Client {
     pub(super) may: Verbs,
     /// How many methods it waits for.
     pub(super) calls: usize,
+    /// Who it is, for what it does.
+    pub(super) caller: Caller,
     /// Whether a person is at it, which decides who takes a lease from whom.
     pub(super) kind: PrincipalKind,
     /// Most bytes in one piece of a picture.
@@ -118,6 +122,15 @@ impl Out {
         // One that is gone needs nothing.
         let frame = frame.freeze();
         drop(self.send.send(Queued { frame, is_picture }));
+    }
+
+    /// Someone wants the client to leave. It is told so, and then given up.
+    pub(super) fn dismiss(&self) {
+        self.say(Detached {
+            reason: Some(DetachReason::Requested as u8),
+            message: Some("another client asked this one to leave".to_owned()),
+        });
+        self.over.notify_one();
     }
 
     /// Whether so much waits that another picture has to wait too. So at most

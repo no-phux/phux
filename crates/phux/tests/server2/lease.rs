@@ -112,10 +112,10 @@ fn a_person_takes_it_back() {
 }
 
 #[test]
-fn it_ends_with_the_connection() {
+fn without_a_time_it_ends_with_the_connection() {
     let mut on = both();
     let block = on.block;
-    on.one.lease(block, Hold::Take, Some(3_600_000)).unwrap();
+    on.one.lease(block, Hold::Take, None).unwrap();
     on.two
         .until("theirs", |two| typed_by(two, block) == Some(false));
     drop(on.one);
@@ -123,6 +123,23 @@ fn it_ends_with_the_connection() {
         .until("anyone's", |two| typed_by(two, block).is_none());
     on.two.type_in(on.second, "<free>");
     on.two.shows(on.second, "<free>");
+}
+
+/// As that of a command that takes it and is gone.
+#[test]
+fn with_a_time_it_outlives_the_connection() {
+    let mut on = both();
+    let block = on.block;
+    on.one.lease(block, Hold::Take, Some(1_500)).unwrap();
+    drop(on.one);
+    let mut late = Client::new(&on.server.socket());
+    late.watch(on.two.session.unwrap());
+    assert_eq!(typed_by(&late, block), Some(false));
+    // Whoever took it is the person here too.
+    on.two.type_in(on.second, "<mine>");
+    on.two.shows(on.second, "<mine>");
+    on.two
+        .until("anyone's", |two| typed_by(two, block).is_none());
 }
 
 #[test]

@@ -15,6 +15,7 @@ use super::closing::Closing;
 use super::keep::Stored;
 use super::lease::Leases;
 use super::rest::Rest;
+use super::send::Sent;
 use super::sizes::Sizes;
 use super::views::Views;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
@@ -49,6 +50,7 @@ pub(super) struct Server {
     /// Requests that were carried out and whose answers are lost.
     pub(super) claimed: BTreeSet<OperationId>,
     pub(super) answers: Answers,
+    pub(super) sent: Sent,
     pub(super) last_client: u32,
     me: Weak<RefCell<Self>>,
     waits: Rc<Notify>,
@@ -83,6 +85,7 @@ impl Host {
                 young,
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
                 answers: Answers::new(judges_within),
+                sent: Sent::default(),
                 last_client: 0,
                 me: me.clone(),
                 waits: waits.clone(),
