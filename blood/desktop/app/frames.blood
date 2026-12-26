@@ -184,7 +184,7 @@ pub fn App.dial(mut a: App, computer: str, move target: bphux.Target) -> u32 {
     let n = a.next
     a.next += 1
     if a.quick && computer.is_empty() && target is .Last { a.any_line.push(n) }
-    a.effects.push(.Dial { n, computer: computer.clone(), target })
+    a.effects.push(.Dial { n, computer: computer.clone(), target, starts: false })
     n
 }
 

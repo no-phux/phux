@@ -73,11 +73,13 @@ priv fn App.unreached(a: App, name: str) -> bool {
     more
 }
 
-/// Tries again, now. One whose session has ended goes to another session.
+/// The person goes there: tries again, now. One whose session has ended goes to another session.
 pub fn App.connect(mut a: App, computer: str) {
     let live = false
-    for l in mut a.lines { if l.computer == computer && !l.server.left { l.server.try_now(); live = true } }
-    if !live { let _ = a.dial(computer, .Last) }
+    for l in mut a.lines { if l.computer == computer && !l.server.left { l.server.starts = true; l.server.try_now(); live = true } }
+    if live { return }
+    a.effects.push(.Dial { n: a.next, computer: computer.clone(), target: .Last, starts: true })
+    a.next += 1
 }
 
 /// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.

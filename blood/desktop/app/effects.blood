@@ -4,7 +4,7 @@ namespace desk.app
 /// What `main` has to do for the app.
 pub enum Effect {
     /// Connect to a session of a computer, as line `n`.
-    Dial { n: u32, computer: str, target: bphux.Target },
+    Dial { n: u32, computer: str, target: bphux.Target, starts: bool },
     Copy { text: str },
     Paste { to: Asker },
     /// Lets a middle click in any program paste this.

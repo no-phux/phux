@@ -3,7 +3,7 @@ namespace desk.app
 /// Connects what the app wants to be connected, without a server.
 priv fn connect(mut a: App) {
     for e in std.mem.take(mut a.effects) {
-        let .Dial { n, computer, target } = e else { continue }
+        let .Dial { n, computer, target, .. } = e else { continue }
         let name = if target is .Name { name } { name.clone() } else { "last" }
         let l = desk.line.Line.with(n, computer, "", target.clone(), bphux.state.Core.new(80, 24, [1, 2]))
         l.core.client.session.name = name
