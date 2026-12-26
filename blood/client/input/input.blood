@@ -133,7 +133,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
     if i.done >= i.queue.len() { return .None }
     // What is typed on the way to a question is for that question.
-    if i.trip is .Some(t) { if t.errand is .Question { return .None } }
+    if i.trip is .Some(t) { if t.errand is .Question { if !i.turns_back() { return .None } } }
     let e = std.mem.replace(mut i.queue[i.done], Event.SchemeChanged)
     i.done += 1
     i.observe(c, now_ns)
@@ -149,7 +149,19 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
         },
         _ => {},
     }
+    i.hold_part(c, s)
     .Some(i.done_with(c))
+}
+
+/// Copy mode keeps the part of a tall screen that is in view when it begins, and at each step.
+priv fn Input.hold_part(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen) {
+    for n in 0..i.out.len() {
+        if i.out[n] is .SetCopy { copy } {
+            let next = copy.clone()
+            next.first = part_on(c, s, next.pane).map({ move p => p.first })
+            i.out[n] = .SetCopy { copy: next }
+        }
+    }
 }
 
 /// What one thing typed came to, with the key mode and the keys so far as they are now.

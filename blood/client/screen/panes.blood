@@ -50,15 +50,19 @@ pub struct Part { pub at: bphux.state.Rect, pub first: u64 }
 
 /// Of a screen that another client made taller, the rows down to the line that is worked on. Scrolling back
 /// brings those above into view with the history. A program that fills the screen and hides its cursor begins at the top.
+/// While text is copied the part stays, and follows its cursor no further than it must.
 pub fn part_of(c: bphux.state.Client, p: bphux.state.Pane, r: bphux.state.Rect) -> Part {
     let t: view vt.Terminal = p.replica.screen
     let at = letterbox(r, t.cols(), t.rows())
+    let most = t.rows() - at.h
+    if c.copy is .Some(k) && k.pane == p.id {
+        let row = k.cursor.row - std.num.min(k.cursor.row, top_row(p))
+        let least = row + 1 - std.num.min(row + 1, at.h)
+        return Part { at, first: std.num.min(std.num.max(std.num.min(k.first ?? least, row), least), most) }
+    }
     let on = t.cursor()
-    let (row, back): (u64, u64) = if c.copy is .Some(k) && k.pane == p.id { (k.cursor.row - std.num.min(k.cursor.row, top_row(p)), 0) }
-        else if t.is_alt_screen() && !on.visible { (0, 0) }
-        else { (on.row, p.scroll) }
-    let over = row + 1 - std.num.min(row + 1, at.h + back)
-    Part { at, first: std.num.min(over, t.rows() - at.h) }
+    if t.is_alt_screen() && !on.visible { return Part { at, first: 0 } }
+    Part { at, first: std.num.min(on.row + 1 - std.num.min(on.row + 1, at.h + p.scroll), most) }
 }
 
 priv fn draw_cells(mut f: Frame, p: bphux.state.Pane, part: Part, marks: Marks) {

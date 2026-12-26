@@ -43,15 +43,25 @@ priv fn ratio_at(area: bphux.state.Rect, upright: bool, col: u64, row: u64) -> f
 
 /// The pane's own cell nearest to a cell of the terminal.
 priv fn cell_in(c: bphux.state.Client, s: bphux.screen.Screen, pane: bphux.state.PaneId, col: u64, row: u64) -> Option<(u64, u64)> {
-    let .Some(p) = c.pane(pane) else { return .None }
-    for t in s.placed(c) {
-        if t.pane != pane { continue }
-        let part = bphux.screen.part_of(c, p, t.rect)
-        let r = part.at
-        if r.w == 0 || r.h == 0 { return .None }
-        return .Some((std.num.min(col - std.num.min(col, r.x), r.w - 1), part.first + std.num.min(row - std.num.min(row, r.y), r.h - 1)))
-    }
+    let part = part_on(c, s, pane) ?? { return .None }
+    let r = part.at
+    if r.w == 0 || r.h == 0 { return .None }
+    .Some((std.num.min(col - std.num.min(col, r.x), r.w - 1), part.first + std.num.min(row - std.num.min(row, r.y), r.h - 1)))
+}
+
+/// The part of a pane that is on screen, when it is.
+pub fn part_on(c: bphux.state.Client, s: bphux.screen.Screen, pane: bphux.state.PaneId) -> Option<bphux.screen.Part> {
+    let p = c.pane(pane) ?? { return .None }
+    for t in s.placed(c) { if t.pane == pane { return .Some(bphux.screen.part_of(c, p, t.rect)) } }
     .None
+}
+
+/// `row`, or the next one out of view when the mouse is past the edge of the part.
+priv fn beyond(c: bphux.state.Client, s: bphux.screen.Screen, p: bphux.state.Pane, at: u64, mouse: u64) -> u64 {
+    let part = part_on(c, s, p.id) ?? { return at }
+    if mouse < part.at.y && at > 0 { return at - 1 }
+    if mouse >= part.at.y + part.at.h && at + 1 < p.replica.screen.rows() { return at + 1 }
+    at
 }
 
 /// Ends copy mode where the person is reading. `LeaveCopy` alone goes back to the live screen.
@@ -106,7 +116,9 @@ priv fn Input.over_popup(mut i: Input, c: bphux.state.Client, pane: bphux.state.
         return
     }
     let .Some(p) = c.pane(pane) else { return }
-    let at = bphux.state.Mouse { col: m.col - box.1.x, row: m.row - box.1.y, ..m }
+    let part = bphux.screen.part_of(c, p, box.1)
+    if !bphux.screen.holds(part.at, m.col, m.row) { return }
+    let at = bphux.state.Mouse { col: m.col - part.at.x, row: part.first + m.row - part.at.y, ..m }
     if wheel { if m.kind is .Down { i.wheel(c, p, at) }; return }
     if !wants_mouse(p) { return }
     if m.kind is .Move && m.button == B_NONE && p.replica.screen.modes().mouse_tracking != .Any { return }
@@ -201,7 +213,7 @@ pub fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
             if wheel { i.wheel(c, p, m); i.drag = .Copy { pane: pane.clone(), moved: true }; return }
             let .Some(at) = cell_in(c, s, pane, m.col, m.row) else { return }
             let copy = was.clone()
-            copy.cursor = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + at.1, col: at.0 }
+            copy.cursor = bphux.state.Pos { row: Eye.of(p, p.scroll).top() + (if ends { at.1 } else { beyond(c, s, p, at.1, m.row) }), col: at.0 }
             let left = moved || copy.anchor != .Some(copy.cursor)
             if !ends {
                 i.drag = .Copy { pane: pane.clone(), moved: left }

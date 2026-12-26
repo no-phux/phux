@@ -87,6 +87,7 @@ pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
         if late {
             i.trip = .None
             i.out.push(.Say { text: "${t.pane.address()} is gone" })
+            if t.errand is .Question { i.miss() }
         } else { i.look_again() }
         return
     }
@@ -122,7 +123,19 @@ priv fn Input.arrive_at_question(mut i: Input, c: bphux.state.Client, t: Trip, l
         return
     }
     i.trip = .None
-    if asked { if question_of(c, t.pane) is .Some(ask) { i.start(c, ask) } }
+    if question_of(c, t.pane) is .Some(ask) && asked { i.start(c, ask) } else { i.miss() }
+}
+
+/// There is no question. What was typed for it must not reach a program.
+priv fn Input.miss(mut i: Input) { if i.leave_out(false, i.now_ns) { i.out.push(.Say { text: bphux.state.LEFT_OUT }) } }
+
+/// Escape and Ctrl-C end the way to a question, with what was typed for it.
+pub fn Input.turns_back(mut i: Input) -> bool {
+    for n in i.done..i.queue.len() {
+        let stops = if i.queue[n] is .Key { key } { !(key.press is .Release) && (key.code == K_ESCAPE || key.code == K_C && key.mods == CTRL) } else { false }
+        if stops { i.trip = .None; i.done = n; i.queue[n] = Event.SchemeChanged; return true }
+    }
+    false
 }
 
 pub fn Input.look_again(mut i: Input) { if i.trip is .Some(t) { let u = t.clone(); u.look_ns = i.now_ns + LOOK_NS; i.trip = .Some(u) } }

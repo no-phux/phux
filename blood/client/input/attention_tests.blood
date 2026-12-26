@@ -137,16 +137,28 @@ test "a question in another session is asked on arrival, and what was typed on t
     assert r.typed().is_empty()
 }
 
-test "a pane of another session that asks nothing after all gives the keys back" {
+test "what was typed for a question that is not there reaches no program, and Escape turns back at once" {
     let r = Rig.new("")
     r.core.client.waiting.push((pid(20), "two"))
     r.send("\x01q")
     r.comes()
     r.wait(50)
     r.send("x")
-    assert r.typed().is_empty()
     r.wait(600)
-    std.test.assert_eq("typed ${r.typed()}", r.typed(), "x")
+    assert r.typed().is_empty() && r.did.any({ a => if a is .Say { text } { text == bphux.state.LEFT_OUT } else { false } })
+    r.wait(800)
+    r.send("y")
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "y")
+    // Its pane never comes.
+    let r = Rig.new("")
+    r.core.client.waiting.push((pid(20), "two"))
+    r.send("\x01q1\r")
+    r.wait(11000)
+    assert r.typed().is_empty()
+    r.core.client.waiting = [(pid(21), "two")]
+    r.wait(800)
+    r.send("\x01q1\x03z")
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "z")
 }
 
 test "a pane whose agent says it is urgent is waiting too" {
