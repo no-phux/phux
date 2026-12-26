@@ -100,28 +100,28 @@ pub struct Term {
 /// The key saves hashing the type on every call.
 priv const ROOM: std.hot.BoxKey<Vec<Term>> = std.hot.box_key<Vec<Term>>()
 
-/// The terminal, to do anything with it.
-pub fn take(t: Addr) -> Option<Term> needs { std.Unsafe } {
+/// The terminal, to do anything with it, in the list it is kept in: the first and only one there.
+/// Moving it by itself would copy all of it, a few thousand instructions for a call that reads a flag.
+pub fn take(t: Addr) -> Option<Vec<Term>> needs { std.Unsafe } {
     let .Some(term) = take_to_read(t) else { return .None }
-    if term.opened.len() > 0 { close_rows(mut term) }
+    if term[0].opened.len() > 0 { close_rows(mut term[0]) }
     .Some(move term)
 }
 
-/// The terminal, to read it and to leave open what that opens.
-pub fn take_to_read(t: Addr) -> Option<Term> needs { std.Unsafe } {
+/// The terminal, to read it and to leave open what that opens. Until `give` nobody else gets it.
+pub fn take_to_read(t: Addr) -> Option<Vec<Term>> needs { std.Unsafe } {
     let handle = load<u64>(t)
     let .Claimed(held) = std.hot.try_box_lease<Vec<Term>>(handle, ROOM) else { return .None }
     let (lease, room) = move held
-    let term: Option<Term> = try { .Some(room.pop()?) } catch { std.NotFound { .. } => .None }
+    let term = std.mem.take(mut room)
     std.hot.box_restore<Vec<Term>>(move lease, move room)
-    move term
+    if term.len() == 0 { .None } else { .Some(move term) }
 }
 
-pub fn give(t: Addr, move term: Term) needs { std.Unsafe } {
+pub fn give(t: Addr, move term: Vec<Term>) needs { std.Unsafe } {
     let .Claimed(held) = std.hot.try_box_lease<Vec<Term>>(load<u64>(t), ROOM) else { return }
-    let (lease, room) = move held
-    room.push(move term)
-    std.hot.box_restore<Vec<Term>>(move lease, move room)
+    let (lease, _) = move held
+    std.hot.box_restore<Vec<Term>>(move lease, move term)
 }
 
 /// Runs `f` on the terminal where it is, or answers `missing`. Calls that read one cell use this,
@@ -307,7 +307,7 @@ pub fn terminal_new(allocator: Option<Addr>, out: Option<Addr>, cols: u16, rows:
 pub fn terminal_free(t: Option<Addr>) { provide { std.Unsafe, Heap } { if t is .Some(t) { free_terminal(t) } } }
 
 pub fn free_terminal(t: Addr) needs { std.Unsafe, Heap } {
-    if take(t) is .Some(term) { abandon(term); free_image_handles(mut term); give(t, move term) }
+    if take(t) is .Some(term) { abandon(term[0]); free_image_handles(mut term[0]); give(t, move term) }
     let _ = std.hot.try_box_drop<Vec<Term>>(load<u64>(t))
     for slot in 0..2 { c_release(load<Slot>(t.at(AT_STRINGS + slot * 16))) }
     c_release(t.slot())
@@ -325,20 +325,20 @@ pub fn terminal_resize(t: Option<Addr>, cols: u16, rows: u16, cell_w: u32, cell_
         let .Some(t) = t else { return INVALID }
         if cols == 0 || rows == 0 { return INVALID }
         let .Some(term) = take(t) else { return INVALID }
-        term.cell_w = cell_w
-        term.cell_h = cell_h
+        term[0].cell_w = cell_w
+        term[0].cell_h = cell_h
         let grid = vt.GridSize.new(rows.to_u64(), cols.to_u64())
         let pixels: Option<vt.PixelSize> = if cell_w == 0 || cell_h == 0 { .None } else {
             .Some(vt.PixelSize.new(cols.to_u32() * cell_w, rows.to_u32() * cell_h))
         }
-        gather_placements(mut term)
-        resize_prompt(mut term, grid, pixels)
-        part_placements(mut term)
-        let held = term.vt.modes.sync_output
-        term.vt.modes.sync_output = false
-        cap_rows(mut term)
+        gather_placements(mut term[0])
+        resize_prompt(mut term[0], grid, pixels)
+        part_placements(mut term[0])
+        let held = term[0].vt.modes.sync_output
+        term[0].vt.modes.sync_output = false
+        cap_rows(mut term[0])
         let events: Vec<vt.Event> = []
-        term.vt.drain_events(mut events)
+        term[0].vt.drain_events(mut events)
         give(t, move term)
         if held { render_hold(t, false) }
         deliver(t, move events)
@@ -372,14 +372,14 @@ pub fn terminal_scroll_viewport(t: Option<Addr>, move how: CScroll) -> i32 {
 priv fn scroll_viewport(t: Addr, how: CScroll) -> i32 needs { std.Unsafe } {
     let .Some(term) = take(t) else { return INVALID }
     defer { give(t, move term) }
-    let history = term.vt.scrollback_len()
+    let history = term[0].vt.scrollback_len()
     match how.tag {
-        0 => term.vt.scroll(.Top),
-        1 => term.vt.scroll(.Bottom),
+        0 => term[0].vt.scroll(.Top),
+        1 => term[0].vt.scroll(.Bottom),
         // libghostty counts down as positive; Blood counts into history as positive.
-        2 => term.vt.scroll(.Delta(0 - how.value)),
-        3 => scroll_to_row(mut term.vt, how.value.cast_unsigned(), history),
-        4 => scroll_to_prompt(mut term.vt, how.value, history),
+        2 => term[0].vt.scroll(.Delta(0 - how.value)),
+        3 => scroll_to_row(mut term[0].vt, how.value.cast_unsigned(), history),
+        4 => scroll_to_prompt(mut term[0].vt, how.value, history),
         _ => return INVALID,
     }
     OK

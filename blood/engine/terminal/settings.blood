@@ -152,7 +152,7 @@ pub fn terminal_set(t: Option<Addr>, option: i32, value: Option<Addr>) -> i32 {
         if option == 1 || is_callback(option) { return set_hook(t, option.to_u64(), to_slot(value)) }
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
-        set_option(mut term, option, value)
+        set_option(mut term[0], option, value)
     }
 }
 

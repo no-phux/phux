@@ -4,7 +4,7 @@ namespace engine
 /// The terminal's snapshot, with the terminal back in place.
 priv fn snapshot_of(t: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
     let .Some(term) = take(t) else { return .None }
-    let bytes = encode_snapshot(mut term)
+    let bytes = encode_snapshot(mut term[0])
     give(t, move term)
     bytes
 }
