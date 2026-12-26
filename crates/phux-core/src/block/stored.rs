@@ -1,10 +1,11 @@
 //! How a row becomes text and comes back.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::de::{DeserializeOwned, DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
-use serde::{Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Error;
 
 /// Most levels of JSON nesting in a stored row.
@@ -58,6 +59,10 @@ fn unbounded(text: &str) -> serde_json::Deserializer<serde_json::de::StrRead<'_>
     reader.disable_recursion_limit();
     reader
 }
+
+/// A key, copied only when it is written with escapes.
+#[derive(Deserialize)]
+struct Name<'a>(#[serde(borrow)] Cow<'a, str>);
 
 /// Reads one value and keeps nothing. Holds how many levels may still open.
 #[derive(Clone, Copy)]
@@ -119,10 +124,11 @@ impl<'de> Visitor<'de> for Scan {
     fn visit_map<A: MapAccess<'de>>(self, mut fields: A) -> Result<(), A::Error> {
         let inside = self.inside()?;
         let mut seen = BTreeSet::new();
-        while let Some(name) = fields.next_key::<String>()? {
-            if !seen.insert(name.clone()) {
+        while let Some(Name(name)) = fields.next_key()? {
+            if seen.contains(&name) {
                 return Err(A::Error::custom(format_args!("repeats {name:?}")));
             }
+            seen.insert(name);
             fields.next_value_seed(inside)?;
         }
         Ok(())

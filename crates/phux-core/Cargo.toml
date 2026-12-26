@@ -17,6 +17,7 @@ bytes.workspace = true
 thiserror.workspace = true
 slotmap.workspace = true
 serde.workspace = true
+serde_ignored.workspace = true
 serde_json.workspace = true
 schemars = "1.2.3"
 sha2 = "0.11"

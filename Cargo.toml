@@ -138,6 +138,7 @@ jiff = { version = "0.2.38", features = ["serde"] }
 # Agent restoration needs a provider-native session ID before spawn.
 uuid = { version = "1", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }
+serde_ignored = "0.1.14"
 # Upgrade snapshots can exceed serde's default depth; see state/upgrade_blob.rs.
 # float_roundtrip: a stored fraction this build does not know must come back
 # exactly (crates/phux-core/src/block/open.rs).

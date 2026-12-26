@@ -16,6 +16,7 @@ mod host;
 mod places;
 mod play;
 mod present;
+mod price;
 mod reading;
 mod resolving;
 mod strangers;
