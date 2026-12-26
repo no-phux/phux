@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { paneStandIn } from "./pane-stand-in.js";
+import { isolatedEnv } from "./isolated-env.js";
 
 if (process.argv[2] !== "--isolated") {
   const binary = process.argv[2];
@@ -16,15 +16,7 @@ if (process.argv[2] !== "--isolated") {
     assert.equal(Bun.spawnSync(["tar", "-xzf", archive, "-C", root]).exitCode, 0);
     const child = Bun.spawn([process.execPath, import.meta.path, "--isolated", binary, join(root, "package")], {
       cwd: root,
-      env: {
-        PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: join(root, "home"), SHELL: "/bin/sh",
-        XDG_CONFIG_HOME: join(root, "config"), XDG_DATA_HOME: join(root, "data"),
-        XDG_CACHE_HOME: join(root, "cache"), XDG_STATE_HOME: join(root, "state"), XDG_RUNTIME_DIR: join(root, "runtime"),
-        PI_CODING_AGENT_DIR: join(root, "agent"),
-        // The name says which protocol a phux that has both serves: phux2.sock is 2.0.
-        PHUX_SOCKET: join(root, process.env.SMOKE_SOCKET ?? "server.sock"),
-        PHUX_BIN: await paneStandIn(root, binary), NO_COLOR: "1",
-      }, stdout: "inherit", stderr: "inherit",
+      env: await isolatedEnv(root, binary), stdout: "inherit", stderr: "inherit",
     });
     assert.equal(await child.exited, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
