@@ -97,9 +97,9 @@ mod tests {
                 "requested_at_ms": 1,
                 "expires_at_ms": 120_001
             });
-            assert!(Approval::parse(&serde_json::to_vec(&record).unwrap()).is_err());
+            assert!(Approval::parse(record.to_string().as_bytes()).is_err());
             record["credential"] = serde_json::Value::Null;
-            assert!(Approval::parse(&serde_json::to_vec(&record).unwrap()).is_err());
+            assert!(Approval::parse(record.to_string().as_bytes()).is_err());
             record["credential"] = json!({
                 "request": {
                     "provider": "desktop",
@@ -108,10 +108,10 @@ mod tests {
                 },
                 "provider": {"client": 2}
             });
-            assert!(Approval::parse(&serde_json::to_vec(&record).unwrap()).is_ok());
+            assert!(Approval::parse(record.to_string().as_bytes()).is_ok());
             for references in [json!([]), json!(["op://vault/item/field?attribute=otp"])] {
                 record["credential"]["request"]["references"] = references;
-                assert!(Approval::parse(&serde_json::to_vec(&record).unwrap()).is_err());
+                assert!(Approval::parse(record.to_string().as_bytes()).is_err());
             }
         }
     }
