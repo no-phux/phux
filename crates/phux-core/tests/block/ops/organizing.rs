@@ -164,6 +164,11 @@ fn sessions_stand_where_people_put_them() {
         session: one,
         name: "other".to_owned(),
     });
+    // To undo a move is one as well.
+    host.forbidden = vec![(Verb::Organize, Record::Host)];
+    let guest = host.refused(Op::Undo { original });
+    assert!(matches!(guest, Refusal::Unauthorized { .. }), "{guest:?}");
+    host.forbidden.clear();
     host.ok(Op::Undo { original });
     assert_eq!(listed(&host), [two, one, three, INTAKE]);
 }

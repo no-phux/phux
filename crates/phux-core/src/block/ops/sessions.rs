@@ -123,7 +123,7 @@ impl Work<'_> {
             if *rank > last {
                 break;
             }
-            last += RANK_STEP;
+            last = last.saturating_add(RANK_STEP);
             self.may_edit(Record::Session(*other))?;
             self.session_mut(*other)?.place = Some(last);
         }

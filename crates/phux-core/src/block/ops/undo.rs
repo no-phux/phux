@@ -291,6 +291,9 @@ impl Work<'_> {
     fn undo_session(&mut self, mut change: SessionChange) -> Result<(), Refusal> {
         let (key, record) = (change.key, Record::Session(change.key));
         self.may_edit(record.clone())?;
+        if change.place.is_some() {
+            self.may(Verb::Organize, Record::Host)?;
+        }
         self.not_closing(CloseTarget::Session(key))?;
         let session = self.session(key)?;
         if let Some(tabs) = change.tabs.take() {

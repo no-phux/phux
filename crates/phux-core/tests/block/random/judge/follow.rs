@@ -3,7 +3,7 @@
 //! understand is left alone.
 
 use phux_core::block::{
-    ActsFor, Alias, Block, BlockKey, Chosen, Event, Home, NewBlock, Op, Open, Party, PlaceAt,
+    ActsFor, Alias, Block, BlockKey, Chosen, Event, Home, NewBlock, NewTab, Op, Open, Party, PlaceAt,
     Reach, Record, Role, RunState, StartNow, Withdrawn,
 };
 use phux_core::{SessionKey, Verb};
@@ -32,15 +32,24 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
     );
 }
 
-pub fn asked(op: &Op) -> Vec<&NewBlock> {
-    let tabs = match op {
-        Op::Open { block, .. } => return vec![block],
+fn asked(op: &Op) -> Vec<&NewBlock> {
+    if let Op::Open { block, .. } = op {
+        return vec![block];
+    }
+    new_tabs(op).iter().flat_map(blocks_of).collect()
+}
+
+pub fn new_tabs(op: &Op) -> &[NewTab] {
+    match op {
         Op::TabOpen { tab, .. } => std::slice::from_ref(tab),
         Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => tabs,
-        _ => return Vec::new(),
-    };
-    let stacks = tabs.iter().flat_map(|tab| tab.layout.leaves());
-    stacks.flat_map(|stack| &stack.blocks).collect()
+        _ => &[],
+    }
+}
+
+pub fn blocks_of(tab: &NewTab) -> impl Iterator<Item = &NewBlock> {
+    let stacks = tab.layout.leaves().into_iter();
+    stacks.flat_map(|stack| &stack.blocks)
 }
 
 /// New blocks are what was asked for, and each has a number of its own.

@@ -11,7 +11,7 @@ use phux_core::block::{
 use phux_core::SessionKey;
 
 use super::super::upheaval::MOST_BOUND;
-use super::follow::asked;
+use super::follow::{blocks_of, new_tabs};
 use super::view::{View, drawn_with, is_live};
 use super::{Case, Faults, hold};
 
@@ -268,15 +268,16 @@ fn may_say(case: &Case<'_>) -> bool {
     own && !older && !(reports && held != by.map(|by| by.generation))
 }
 
-/// Nothing stays in the tab. All that a new one was to hold may be bound to
-/// what is leaving.
+/// Nothing stays in the tab. Of a new one that is so when all it was to hold
+/// is bound to what is leaving.
 fn nothing_stays(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {
     let view = case.before;
     if view.tabs.contains_key(&tab) {
         return view.staying(tab).is_empty();
     }
-    let mut new = asked(case.op).into_iter();
-    new.any(|new| new.bound_to.is_some_and(|to| view.goes(to)))
+    let leaves = |new: &NewBlock| new.bound_to.is_some_and(|to| view.goes(to));
+    let mut locked = new_tabs(case.op).iter().filter(|tab| tab.locked);
+    locked.any(|tab| blocks_of(tab).all(leaves))
 }
 
 fn would_empty(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {
