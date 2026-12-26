@@ -100,7 +100,8 @@ pub fn Core.wake(c: Core) -> Option<u64> {
     // One already asked for wakes this when it comes.
     if c.missed && !c.waiting.any({ w => w.why is .Missed }) { at = .Some(std.num.min(at ?? c.missed_ns, c.missed_ns)) }
     for p in c.client.panes {
-        if p.replica.older is .Some(o) { if !o.asked { at = .Some(std.num.min(at ?? o.due_ns, o.due_ns)) } }
+        // One that is due already waits for a page of another.
+        if p.replica.older is .Some(o) { if !o.asked && o.due_ns > c.now_ns { at = .Some(std.num.min(at ?? o.due_ns, o.due_ns)) } }
         if p.typed_by.is_empty() { continue }
         let next = p.typed_ns + (if p.typed_faded { TYPED_NS } else { TYPED_NS / 2 })
         at = .Some(std.num.min(at ?? next, next))
