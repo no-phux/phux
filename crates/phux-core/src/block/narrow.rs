@@ -253,7 +253,7 @@ impl Model {
     /// to those it touched. That costs as much as there are records, so of many
     /// changes to a large model only some are.
     #[cfg(debug_assertions)]
-    pub(super) fn is_held_to_whole(&self) -> bool {
+    pub(super) const fn is_held_to_whole(&self) -> bool {
         let records = self.blocks.len() + self.receipts.len();
         records <= 128 || records.is_multiple_of(64)
     }
