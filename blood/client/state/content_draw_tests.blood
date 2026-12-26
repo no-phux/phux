@@ -125,6 +125,13 @@ test "a document in a tab of 1.x is attached to look, and is no terminal" {
     assert c.ends(c.client.panes[0]).is_empty()
     c.act(.SendKey { key: Key { code: 20, text: "a" } })
     assert c.out.is_empty() && c.client.notices.len() == 1
+    // The person looks elsewhere and comes back. It is asked for again, and stays until that comes.
+    let tabs = std.mem.take(mut c.client.tabs)
+    c.settle()
+    assert !c.contents[0].watched && c.client.panes[0].replica.text().starts_with("hello")
+    c.client.tabs = move tabs
+    c.settle()
+    assert c.contents[0].watched && c.client.panes[0].replica.text().starts_with("hello")
 }
 
 test "who only watches uses no page, and still turns those of a text" {
@@ -175,4 +182,15 @@ test "Caps Lock does not keep a letter from a page" {
     assert page_input(letter) is .Some(.Type { text }) && text == "A"
     letter.mods = bphux.input.CTRL
     assert page_input(letter) is .None
+}
+
+test "a picture stays while its server is away" {
+    provide { std.sys.Host } {
+        let c = shows_content("text/plain")?
+        newest(mut c, "text/plain", 1, b"first")?
+        let two = std.mem.take(mut c.two)
+        let again = bphux.net.renewed(mut c, move two, 0)
+        again.settle()
+        assert seen(again).starts_with("first")
+    }
 }
