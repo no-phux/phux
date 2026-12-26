@@ -5,7 +5,7 @@ publish: false
 # Write a creator
 
 Show things from your own program as blocks in phux: conversations, jobs,
-boards. This page is all you need; you don't have to read phux's source.
+boards. This page is all you need.
 
 On a phux 2.0 server, run your program with:
 
@@ -694,11 +694,11 @@ The exact JSON of each is in the
   and its `request` if it has one. Go on.
 - **A field you don't know:** ignore it.
 - **Nobody watches an output:** draw nothing for it, and go on with everything
-  else: a page loads, a job runs. Once `block_watched` says `true`, send what is
-  true then. `block_read` is always answered from what is true then.
+  else. Once `block_watched` says `true`, and for each `block_read`, send what is
+  true then.
 - **To open a web page on the person's machine**, ask with the form `open_link`
-  and the address in `open_in`. The answer `{"confirm": true}` means that they
-  agreed; their client opens it.
+  and the address in `open_in`. After the answer `{"confirm": true}` their client
+  opens it.
 - **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
   program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
