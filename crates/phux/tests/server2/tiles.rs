@@ -9,9 +9,9 @@ use phux_core::block::{BlockKey, CloseTarget, FlavorRef, PlaceAt, Side, TabKey};
 use phux_core::{OperationId, SessionKey};
 use phux_creator_kit::toy::Board;
 use phux_protocol::ids::StreamId;
-use phux_protocol::v2::client::{AskAnswer, BlockCall, Target, ViewOpen};
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::{BlockCall, Target, ViewOpen};
 use phux_protocol::v2::server::{DeliveryKind, EndWhy, Failed, Failure, ToClient};
-use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 use phux_server::server2::{JUDGES_WITHIN, SOCKET};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
@@ -132,35 +132,6 @@ impl Here {
     }
 }
 
-/// Say yes to what the board asks.
-fn agree(here: &Here, client: &mut Client) {
-    let asked = |client: &Client| {
-        let live = client.mirror.view().unwrap().live_of(here.board);
-        live.and_then(|live| live.asks.first().cloned())
-    };
-    client.until("it asks", |client| asked(client).is_some());
-    let ask = asked(client).unwrap();
-    let block = here.at(client);
-    let answered = client.ask(|request_id| {
-        let answer = AskAnswer {
-            request_id,
-            caller: None,
-            block,
-            ask: same(&ask.id),
-            revision: ask.revision,
-            operation: same(&OperationId::from_bytes(rand_bytes())),
-            reply: Box::new(Private(Open::Known(Reply::Confirm(true)))),
-            asked_by: None,
-        };
-        answer.into()
-    });
-    let Ok(ToClient::Answered(answered)) = answered else {
-        panic!("that is no answer: {answered:?}");
-    };
-    assert_eq!(answered.verdict, Verdict::Taken);
-    client.until("it asks no more", |client| asked(client).is_none());
-}
-
 /// The next picture of a view.
 fn shown(client: &mut Client, view: StreamId) -> Newest {
     client.until("a picture", |client| !client.newest.is_empty());
@@ -260,7 +231,7 @@ fn a_kind_nobody_heard_of_is_a_tile_like_any_other() {
     client.done(&Request::rename_block(board, Some("Plan".to_owned())));
     client.until("its name", |client| name(client, board) == Some("Plan"));
     here.draw(&mut client, " or not?");
-    agree(&here, &mut client);
+    client.confirms(here.board, true);
 
     let before = spot(&client, board);
     client.done(&Request::close(CloseTarget::Block(board), 60_000));

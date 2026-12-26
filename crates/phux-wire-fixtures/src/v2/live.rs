@@ -66,6 +66,7 @@ pub(super) fn asks() -> Vec<Value> {
         ask(&json!({"text": {"multiline": true}}), "person"),
         ask(&json!({"several": {"items": items}}), "person"),
         ask(&json!({"fields": {"schema": "{}"}}), "person"),
+        ask(&json!("open_link"), "person"),
     ]
 }
 
@@ -121,7 +122,7 @@ fn host_line(link: &str) -> Value {
 fn client_line() -> Value {
     json!({
         "client": client(1), "platform": "macos", "session": session(1), "tab": tab(1),
-        "block": here(1), "zoomed": true,
+        "block": here(1), "zoomed": true, "features": ["open_link"],
     })
 }
 

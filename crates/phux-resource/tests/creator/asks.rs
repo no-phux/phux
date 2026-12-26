@@ -110,9 +110,15 @@ fn a_question_nobody_could_answer_is_refused() {
         json!({"several": {"items": []}}),
         json!({"several": {"items": [item(json!({"several": {"items": []}}))]}}),
         json!({"fields": {"schema": "{"}}),
+        json!({"several": {"items": [item(json!("open_link"))]}}),
     ] {
         ask(&form).check().expect_err(&form.to_string());
     }
+    let mut link = ask(&json!("open_link"));
+    link.open_in = None;
+    link.check().unwrap_err();
+    link.open_in = Some(WebLink::new("https://acme.example/").unwrap());
+    link.check().unwrap();
     let mut long = ask(&json!("confirm"));
     long.body = Some("x".repeat(65 * 1024));
     long.check().unwrap_err();

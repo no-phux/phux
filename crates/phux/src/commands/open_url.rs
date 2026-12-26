@@ -71,24 +71,28 @@ fn refused(code: &'static str, message: &str) -> Refusal {
 /// runs where there is no browser): hand the person the link, and for a link
 /// back to a port on `host`, the forward that reaches it from their machine.
 fn no_opener(url: &str, host: &str) -> Refusal {
+    Refusal::new(
+        codes::TRANSPORT,
+        format!("this terminal can't open links on {host}"),
+        by_hand(url, host),
+        EXIT_FAILURE,
+    )
+}
+
+/// How a person opens it themselves.
+pub(super) fn by_hand(url: &str, host: &str) -> String {
     use phux_client::local_forward::LoopbackLink;
     let port = LoopbackLink::parse(url)
         .or_else(|| LoopbackLink::callback_in(url))
         .map(|link| link.port());
     let open = format!("open it yourself: {url}");
-    let remedy = match port {
+    match port {
         Some(port) => format!(
             "{open}\nto reach port {port} on {host} from your machine, run \
              `phux forward -L {port} --remote {host}` there first"
         ),
         None => open,
-    };
-    Refusal::new(
-        codes::TRANSPORT,
-        format!("this terminal can't open links on {host}"),
-        remedy,
-        EXIT_FAILURE,
-    )
+    }
 }
 
 #[cfg(test)]
