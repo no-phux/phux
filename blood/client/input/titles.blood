@@ -88,6 +88,7 @@ priv fn label_of(a: Named) -> str {
     if a.name == "resize-pane" && a.str_arg("direction") is .Some(d) { return "Resize ${d}" }
     if a.name == "signal-terminal" && a.str_arg("signal") is .Some(s) { return upper_first("${s} pane") }
     if a.name == "enter-mode" && a.str_arg("name") is .Some(m) { return upper_first("${m} mode") }
+    if a.name == "plugin-action" && a.str_arg("plugin") == .Some(bphux.state.LUA.clone()) && a.str_arg("id") is .Some(id) { return "Lua: ${id.replace(bphux.state.LUA_KEY, "")}" }
     let words = a.name.replace("-", " ")
     for e in a.args {
         match e.value { .Str(s) => words.push(" ${s}"), .Int(n) => words.push(" ${n}"), .Bool(b) => words.push(" ${b}"), _ => {} }
@@ -112,7 +113,7 @@ pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
     let first = if k.pressed.is_empty() { [k.prefix].to_vec() } else { k.pressed.clone() }
     let found: Vec<(str, Named)> = []
     for b in k.root {
-        if b.keys.len() <= first.len() || !starts_with(b.keys, first) || !k.offers(b.act.name) { continue }
+        if b.keys.len() <= first.len() || !starts_with(b.keys, first) || !k.offers_this(b.act) { continue }
         let names = [c.name() for c in b.keys[first.len()..]]
         found.push((std.text.join(names, " "), b.act.clone()))
     }

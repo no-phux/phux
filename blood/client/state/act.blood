@@ -47,6 +47,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane(plugin, pane),
         .TellPlugin { text } => c.tell_plugin(text),
+        .TellLua { picked, text } => { c.answered = .Some(Answered { picked: picked.clone(), text: text.clone() }) },
         .KillSessionId { id } => c.end_session(id, false),
         .DeleteSession { id } => c.end_session(id, true),
         .LockSize { locked } => c.lock_size(locked),
