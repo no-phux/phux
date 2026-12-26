@@ -285,21 +285,24 @@ fn what_another_run_says_first_is_told() {
     let config = format!("[defaults]\nshell = {:?}\n", shell.to_str().unwrap());
     configure(home.path(), &config).unwrap();
     let mut server = Server::at(home);
-    let ear = with(&server, "ear", &["cat"]);
-    let made = phux(&server, &["new", "--json", "-s", "work"]).json();
-    let at = format!("@{}", made["terminal_id"]);
+    let [ear, at] = ["ear", "work"].map(|session| {
+        let made = phux(&server, &["new", "--json", "-s", session]).json();
+        format!("@{}", made["terminal_id"])
+    });
     let asks = |server: &Server| {
-        until("it asks", || {
-            let listed = phux(server, &["agent", "questions", &at]).json();
-            (listed["questions"][0]["id"].is_string()).then_some(())
-        });
+        for at in [&ear, &at] {
+            until("it asks", || {
+                let listed = phux(server, &["agent", "questions", at]).json();
+                (listed["questions"][0]["id"].is_string()).then_some(())
+            });
+        }
     };
     asks(&server);
     let watch = Watch::begins(&server, &["watch", "--json", "--all"], &ear);
     tell(&watch.child, libc::SIGSTOP);
     server.restart();
     // Only a shell starts again without a person.
-    phux(&server, &["restore", "work"]).ok();
+    phux(&server, &["restore"]).ok();
     asks(&server);
     tell(&watch.child, libc::SIGCONT);
     let told = watch.rest(&server, &ear);
