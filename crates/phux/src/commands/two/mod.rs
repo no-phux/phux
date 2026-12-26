@@ -15,6 +15,7 @@ mod aim;
 mod attach;
 mod change;
 mod ls;
+mod named;
 mod open;
 mod paste;
 mod place;
@@ -22,6 +23,8 @@ mod send_keys;
 mod snapshot;
 mod wait;
 mod wheel;
+
+pub(crate) use named::{names, session_of};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -55,21 +58,19 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
     if socketless_verb(&command).is_some()
         || verb_remote(&command).is_some()
         || stays(&command)
-        || is_far(&command)
+        || is_far(&command, socket)
     {
         return Err(Box::new(command));
     }
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    if !is_line_two(&socket) {
-        return Err(Box::new(command));
-    }
     let json = crate::json_output_requested();
     let Ok(runtime) = super::build_cli_runtime() else {
         // The verb says so itself.
         return Err(Box::new(command));
     };
-    let done = match runtime.block_on(connect(&socket)) {
-        Ok(link) => {
+    let done = match runtime.block_on(reach(&socket)) {
+        Ok(None) => return Err(Box::new(command)),
+        Ok(Some(link)) => {
             let two = Two { link, json, socket };
             runtime.block_on(verb(two, command))
         }
@@ -81,9 +82,13 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
 }
 
 /// An attach that names its server by more than the socket.
-const fn is_far(command: &Command) -> bool {
+fn is_far(command: &Command, socket: Option<&Path>) -> bool {
     matches!(command, Command::Attach(args)
-        if args.quic.is_some() || args.ws.is_some() || args.code.is_some())
+        if args.quic.is_some()
+            || args.ws.is_some()
+            || args.code.is_some()
+            || socket.is_none()
+                && args.session.as_deref().is_some_and(super::attach::far::is_elsewhere))
 }
 
 /// Those that say themselves what kind of server there is, need none, or only
@@ -109,9 +114,41 @@ const fn stays(command: &Command) -> bool {
     )
 }
 
+/// The 2.0 server on `socket`. `None` when it is none.
+async fn reach(socket: &Path) -> Result<Option<Link>, Refusal> {
+    // What a way to another computer is called says nothing of the server there.
+    let is_way = super::attach::far::is_way(socket);
+    if !is_way && !is_line_two(socket) {
+        return Ok(None);
+    }
+    match connect(socket).await {
+        Ok(link) => Ok(Some(link)),
+        // The verb says what is wrong with the way. A 1.x server here has the
+        // verbs for one there.
+        Err(why)
+            if is_way
+                && (why.err.code != codes::UNSUPPORTED_SERVER
+                    || !is_line_two(&default_socket_path())) =>
+        {
+            Ok(None)
+        }
+        Err(why) => Err(why),
+    }
+}
+
+/// The server speaks 1.x.
+fn old() -> Refusal {
+    let whose = super::attach::far::asked()
+        .map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
+    let message = format!("{whose} runs phux 1.x, and this computer 2.0");
+    let remedy = "run `phux update` there";
+    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
+}
+
 async fn connect(socket: &Path) -> Result<Link, Refusal> {
     let why = match tokio::time::timeout(WELCOME, Link::connect(socket, "phux")).await {
         Ok(Ok(link)) => return Ok(link),
+        Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => old(),
         // A 1.x phux is never started in its place.
         Ok(Err(why)) => Refusal::new(
             codes::NO_SERVER,
@@ -198,7 +235,11 @@ impl From<LinkError> for Refusal {
                 } else {
                     EXIT_USAGE
                 };
-                let error = CliError::new(code, message, "");
+                // Said when a change named something on another computer.
+                let remedy = (failed.code == ErrorCode::NotFound)
+                    .then(super::attach::far::by_number)
+                    .flatten();
+                let error = CliError::new(code, message, remedy.unwrap_or_default());
                 let reason = failed.refusal.map(|refusal| refusal.reason);
                 Self::from_error(
                     match reason {

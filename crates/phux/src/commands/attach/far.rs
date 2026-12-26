@@ -12,9 +12,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{Condvar, Mutex, OnceLock, PoisonError, mpsc};
+use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
 use phux_client::attach::Dial;
 use phux_client::selector::{self, Selector};
@@ -28,10 +27,13 @@ use crate::commands::json_err::{Refusal, codes};
 use crate::commands::{Command, remote, satellite};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
+mod ends;
 mod failed;
 mod here;
 mod targets;
 
+use ends::Carried;
+pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
 use failed::{LOST, refused};
 
@@ -63,6 +65,11 @@ pub(crate) fn asked() -> Option<String> {
 /// The computer behind `socket`.
 pub(crate) fn asked_at(socket: &Path) -> Option<String> {
     computer_of(|way| way.socket == socket)
+}
+
+/// Whether what `socket` leads to is on another computer.
+pub(crate) fn is_way(socket: &Path) -> bool {
+    asked_at(socket).is_some()
 }
 
 fn computer_of(is: impl Fn(&Way) -> bool) -> Option<String> {
@@ -122,67 +129,6 @@ impl Far {
 
     pub(crate) fn socket(&self) -> &Path {
         &self.socket
-    }
-}
-
-/// Which signals end the process where the way is carried.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Ends {
-    OnEvery,
-    /// The verb itself sees to Ctrl-C.
-    NotOnInterrupt,
-    /// The verb sees to every signal.
-    Never,
-}
-
-impl Ends {
-    /// Wait for one, and give the exit code that says which.
-    async fn come(self) -> i32 {
-        use tokio::signal::unix::{SignalKind, signal};
-        let one = async |kind: SignalKind, ends: bool| match signal(kind) {
-            Ok(mut signals) if ends => signals.recv().await.map(|()| 128 + kind.as_raw_value()),
-            _ => std::future::pending().await,
-        };
-        let code = tokio::select! {
-            code = one(SignalKind::interrupt(), self == Self::OnEvery) => code,
-            code = one(SignalKind::terminate(), self != Self::Never) => code,
-            code = one(SignalKind::hangup(), self != Self::Never) => code,
-        };
-        match code {
-            Some(code) => code,
-            None => std::future::pending().await,
-        }
-    }
-}
-
-/// One of the ways that are carried. A signal ends them all, and the process
-/// only after the last has taken its socket away.
-struct Carried;
-
-static CARRIED: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
-
-impl Carried {
-    /// How long the others are waited for.
-    const LONGEST: Duration = Duration::from_secs(1);
-
-    fn begins() -> Self {
-        *CARRIED.0.lock().unwrap_or_else(PoisonError::into_inner) += 1;
-        Self
-    }
-
-    fn end_all(self) {
-        drop(self);
-        let left = CARRIED.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let _left = CARRIED
-            .1
-            .wait_timeout_while(left, Self::LONGEST, |left| *left > 0);
-    }
-}
-
-impl Drop for Carried {
-    fn drop(&mut self) {
-        *CARRIED.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
-        CARRIED.1.notify_all();
     }
 }
 
@@ -358,7 +304,13 @@ pub(crate) fn split_path(text: &str) -> Result<Option<(&str, &str)>, Refusal> {
 /// the command the targets there. `None` when they are on this computer, or
 /// `--socket` or `--remote` says where they are.
 pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Option<Far>, ExitCode> {
-    if socket.is_some() || crate::commands::verb_remote(command).is_some() {
+    if socket.is_some() {
+        return Ok(None);
+    }
+    if let Some(far) = by_remote(command)? {
+        return Ok(Some(far));
+    }
+    if crate::commands::verb_remote(command).is_some() {
         return Ok(None);
     }
     let ends = match command {
@@ -375,6 +327,7 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
         // Two that take something else than a target: `HOST:/path`, `@N:PORT`.
         Command::Download(args) => (by_path(&mut args.source, ends), args.json),
         Command::Forward(args) => (by_port(args.pane.as_mut(), ends), false),
+        Command::Ls(args) => (by_list(&mut args.session, &here), args.json.json),
         _ => {
             if let Some((target, why, json)) = targets::only_here(command) {
                 return stays_here(target, why, &here)
@@ -387,6 +340,52 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
         }
     };
     far.map_err(|refusal| refusal.emit(json))
+}
+
+/// `--remote BOX`, when ssh is the way to that computer.
+fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
+    // A UI that is shown over the way ends by itself.
+    let ends = match command {
+        Command::New(args) if !args.json => Ends::Never,
+        _ => Ends::OnEvery,
+    };
+    let Some((remote, json)) = targets::remote(command) else {
+        return Ok(None);
+    };
+    let over_ssh = |name: &String| {
+        remote::find(name).is_some_and(|entry| entry.endpoint.starts_with("ssh://"))
+    };
+    let Some(computer) = remote.take_if(|name| over_ssh(name)) else {
+        return Ok(None);
+    };
+    Far::open(&computer, Takes::Targets, ends)
+        .map(Some)
+        .map_err(|refusal| refusal.emit(json))
+}
+
+/// `phux ls BOX` and `phux ls BOX/SESSION`. A session here goes first.
+fn by_list(session: &mut Option<String>, socket: &Path) -> Result<Option<Far>, Refusal> {
+    let Some(text) = session.as_deref() else {
+        return Ok(None);
+    };
+    let (computer, there) = if !text.contains('/') && is_added(text)? {
+        if here::fits_here(text, text, socket)? {
+            return Ok(None);
+        }
+        (text.to_owned(), None)
+    } else if let Some((computer, there)) = split(text, socket)? {
+        (computer, Some(there))
+    } else {
+        return Ok(None);
+    };
+    *session = there;
+    Far::open(&computer, Takes::Targets, Ends::OnEvery).map(Some)
+}
+
+/// Whether what `phux attach` is given names an added computer, or may.
+#[cfg(feature = "line2")]
+pub(crate) fn is_elsewhere(text: &str) -> bool {
+    remote::find(text).is_some() || !matches!(split(text, &default_socket_path()), Ok(None))
 }
 
 fn by_path(source: &mut String, ends: Ends) -> Result<Option<Far>, Refusal> {

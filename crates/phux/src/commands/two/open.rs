@@ -16,6 +16,7 @@ use phux_protocol::wire::frame::SessionLifetime as Asked;
 use serde::Serialize;
 
 use super::{Done, Refusal, Two, codes, without};
+use crate::commands::attach::far;
 use crate::commands::new::{new_session_name, requested_session_name, session_lifetime};
 use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
 
@@ -35,7 +36,8 @@ struct Made {
     block: Option<BlockRow>,
 }
 
-/// A terminal as the arguments ask for it.
+/// A terminal as the arguments ask for it. It starts in the folder of the
+/// caller, unless that is on another computer.
 fn opening(
     argv: Vec<String>,
     cwd: Option<PathBuf>,
@@ -43,7 +45,12 @@ fn opening(
 ) -> Result<Opening, LinkError> {
     terminal(TerminalLaunch {
         argv,
-        cwd: cwd.or_else(|| std::env::current_dir().ok()),
+        cwd: cwd.or_else(|| {
+            if far::asked().is_some() {
+                return None;
+            }
+            std::env::current_dir().ok()
+        }),
         env,
         ..TerminalLaunch::default()
     })
@@ -193,7 +200,10 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
     if two.json {
         return Ok(crate::output::json(&made));
     }
-    let at = made.terminal_id.map_or_default(|id| format!("@{id}"));
+    let at = made
+        .terminal_id
+        .and_then(|id| u32::try_from(id).ok())
+        .map_or_default(|id| far::address(&phux_protocol::ids::ResourceId::local(id)));
     match made.session {
         Some(session) => created!(at, "made {at} in {session}"),
         None => created!(at, "made {at}, which has ended"),

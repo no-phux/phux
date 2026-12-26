@@ -400,9 +400,9 @@ impl ServerTarget {
         }
     }
 
-    /// Whether the server lives on another machine.
-    pub(crate) const fn is_remote(&self) -> bool {
-        matches!(self, Self::Remote(_))
+    /// Whether it runs elsewhere.
+    pub(crate) fn is_remote(&self) -> bool {
+        self.socket_path().is_none_or(super::attach::far::is_way)
     }
 
     /// The dial for an attach against this server.
