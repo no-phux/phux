@@ -51,9 +51,9 @@ pub(super) struct View {
     /// How many pictures it had.
     pub(super) cuts: u32,
     pub(super) state: State,
-    /// What its client sent up, until a picture was drawn for it.
     /// When it was last sent the newest, by [`Views::turns`].
     pub(super) turn: u64,
+    /// What its client sent up, until a picture was drawn for it.
     pub(super) up: Option<Body>,
     /// It is over once it has its picture.
     pub(super) ending: Option<EndWhy>,

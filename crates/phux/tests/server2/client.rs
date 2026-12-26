@@ -18,7 +18,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::server::{EndWhy, Snapshot, ToClient};
+use phux_protocol::v2::server::{Snapshot, ToClient};
 use phux_protocol::v2::terminal::{
     Detail, Occupant, SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes,
 };
@@ -26,37 +26,13 @@ use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::screen::Screen;
 use crate::server::{SOON, until};
 
 /// A record of one side as the other's: they are the same JSON.
 #[track_caller]
 pub fn same<T: DeserializeOwned>(record: &impl Serialize) -> T {
     serde_json::from_value(serde_json::to_value(record).unwrap()).unwrap()
-}
-
-/// What a view got.
-#[derive(Debug, Default)]
-pub struct Screen {
-    /// Everything since the newest picture, that one included.
-    pub bytes: Vec<u8>,
-    pub size: Option<wire::Size>,
-    pub cuts: u32,
-    ready: bool,
-    last: u64,
-    pub end: Option<EndWhy>,
-}
-
-impl Screen {
-    /// How far it is, and the end of it.
-    fn brief(&self) -> String {
-        let tail = String::from_utf8_lossy(&self.bytes[self.bytes.len().saturating_sub(300)..]);
-        let (cuts, last, ready, end) = (self.cuts, self.last, self.ready, self.end);
-        format!("cuts {cuts}, last {last}, ready {ready}, end {end:?}, ... {tail:?}")
-    }
-
-    pub fn text(&self) -> String {
-        String::from_utf8_lossy(&self.bytes).into_owned()
-    }
 }
 
 pub struct Client {
