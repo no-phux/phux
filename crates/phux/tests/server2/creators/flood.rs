@@ -1,6 +1,7 @@
 //! A program that tells more events than anybody wants to hear.
 
 use std::io::Write as _;
+use std::time::Duration;
 
 use super::*;
 use phux_protocol::v2::client::SendInput;

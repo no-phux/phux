@@ -80,6 +80,14 @@ refused.
   changed by the time of the yes, nothing is done.
 - An upgrade of the server refuses all that waits. Ask again after it.
 
+## A page reaches the network
+
+Whoever may type in a page, or open one, reaches from it what the computer that
+runs it reaches: its own `localhost`, the router, and other devices of that
+network. So no grant on a session, a computer or everything includes pages. They
+are in a grant only when `page` is named in it, and `phux workload grant` says
+what that gives.
+
 ## Handing off
 
 A person can take over an app from an agent, say to finish a sign-in from
