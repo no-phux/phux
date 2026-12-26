@@ -15,7 +15,7 @@ use phux_protocol::wire::frame::AttachTarget;
 use phux_protocol::wire::info::SessionInfo;
 
 use super::open::{attrs_at, is_taken, opening};
-use super::{Done, Refusal, Two, done, there};
+use super::{Done, Refusal, Two, codes, done, there};
 use crate::commands::attach::interactive_tty_preflight;
 use crate::commands::worktree::emit_binding;
 
@@ -84,10 +84,28 @@ async fn make(two: &mut Two, want: &Wanted<'_>) -> Result<Option<u64>, Refusal> 
     let lifetime = SessionLifetime::Persistent;
     let create = Request::create_session(want.name.to_owned(), lifetime, attrs, &[tab]);
     match two.make(None, &create).await {
-        Ok(applied) => Ok(two.made(&applied).await?.terminal_id),
+        // Whoever looks at it sees what became of its program.
+        Ok(_) if want.attach => Ok(None),
+        Ok(applied) => match two.made(&applied).await {
+            Ok(made) => Ok(made.terminal_id),
+            Err(why) => Err(kept(why, want, &path)),
+        },
         Err(why) if want.open && is_taken(&why) => Ok(None),
         Err(why) => Err(why.into()),
     }
+}
+
+/// Name what a program that did not start leaves behind, if this made it.
+fn kept(mut why: Refusal, want: &Wanted<'_>, path: &Path) -> Refusal {
+    if !want.open && why.err.code == codes::SPAWN_FAILED {
+        let path = phux_core::escape_command(&[path.display().to_string()]);
+        why.err.remedy = format!(
+            "the worktree and its session {} are kept: `phux worktree remove {path}` takes both \
+             away",
+            want.name
+        );
+    }
+    why
 }
 
 /// The sessions there, with what they recorded of where they were made.

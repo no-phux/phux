@@ -203,6 +203,9 @@ fn a_worktree_gets_a_session() {
     let new = ["worktree", "new", "--json", "--repo", "repo"];
     let none = phux(&server, &[&new[..], &["none", "--", "/no/such"]].concat());
     assert_eq!(none.refusal().0, "spawn_failed");
+    assert!(none.err.contains("phux worktree remove"), "{none:?}");
+    let remove = ["worktree", "remove", "--repo", "repo", "none"];
+    phux(&server, &remove).ok();
 
     let empty = server.home.path().join("empty");
     fs::create_dir(&empty).unwrap();
