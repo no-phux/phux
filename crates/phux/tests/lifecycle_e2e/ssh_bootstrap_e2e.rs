@@ -169,6 +169,13 @@ fn bootstrap_prints_one_line_that_is_enough_to_dial() {
         stderr.contains("the attaching client is 0.0.0-test"),
         "a version difference is named on stderr: {stderr}"
     );
+    // An older client asks for the last session and begins none itself.
+    let ls = common::phux_cmd(crate::runner::phux_bin())
+        .envs(home.env())
+        .args(["ls", "--quiet"])
+        .output()
+        .expect("run phux ls");
+    assert!(!ls.stdout.is_empty(), "{ls:?}");
 
     let stdout = String::from_utf8(out.stdout).expect("utf-8");
     assert_eq!(stdout.lines().count(), 1, "stdout is one line: {stdout:?}");

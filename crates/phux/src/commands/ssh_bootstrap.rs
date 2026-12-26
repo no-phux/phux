@@ -353,9 +353,12 @@ fn bootstrap_once(
 
 /// The command line ssh hands the remote shell. ssh joins its arguments into
 /// one string for the far end's shell, so each piece is quoted for it.
+/// This client begins a session itself when its person wants one. An older one
+/// does not, and says nothing, so its server still starts with a session.
 fn remote_command(remote_phux: &str, udp_ports: Option<&str>) -> String {
     let mut command = format!(
-        "{} bootstrap --client-version {}",
+        "env {}=1 {} bootstrap --client-version {}",
+        crate::commands::bootstrap::UNSEEDED_ENV,
         shell_quote(remote_phux),
         shell_quote(env!("CARGO_PKG_VERSION"))
     );
@@ -502,7 +505,7 @@ mod tests {
 
         let command = remote_command("phux", Some("60000-61000"));
         assert!(
-            command.starts_with("phux bootstrap --client-version "),
+            command.starts_with("env PHUX_UNSEEDED=1 phux bootstrap --client-version "),
             "{command}"
         );
         assert!(command.ends_with(" --port-range 60000-61000"), "{command}");

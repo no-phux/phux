@@ -137,7 +137,7 @@ impl AttachAttempt<'_> {
         let first = self
             .start(connection, AttachTarget::Last, initial_notice.clone())
             .await;
-        let Err(AttachError::Refused(message)) = first else {
+        let Err(AttachError::Refused(message) | AttachError::NoSession(message)) = first else {
             return first;
         };
         warn!("server could not resolve the last session ({message}); trying existing `{name}`");

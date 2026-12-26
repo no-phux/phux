@@ -152,7 +152,7 @@ fn report_local_result(
         Err(AttachError::Disconnected) => ExitCode::FAILURE,
         // Attach never creates: a name the live server does not hold names
         // the verb that does, instead of only relaying the refusal.
-        Err(AttachError::Refused(_))
+        Err(AttachError::Refused(_) | AttachError::NoSession(_))
             if explicit
                 && let Ok(view) = rt.block_on(phux_client::state::get_state(socket_path))
                 && session_is_missing(view.snapshot(), name) =>
