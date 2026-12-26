@@ -18,11 +18,16 @@ pub struct LinkAsk {
     pub top: u64 = 0,
     /// Since when it has been up with no key pressed.
     pub quiet_ns: u64,
-    pub until_ns: u64,
+    /// The server waits no longer than that. None when it does.
+    pub until_ns: Option<u64> = .None,
+    /// The question of a 2.0 server that this answers.
+    pub to: Option<bphux.two.Asked> = .None,
 }
 
 /// From when an answer is taken. One before that was meant for what stood there before.
 pub fn LinkAsk.ready_ns(l: LinkAsk) -> u64 { l.quiet_ns + QUIET_NS }
+
+pub fn LinkAsk.is_over(l: LinkAsk, now_ns: u64) -> bool { if l.until_ns is .Some(t) { now_ns >= t } else { false } }
 
 /// A link the person agreed to, for the event loop to open once `port` is forwarded, if any.
 pub struct Opening { pub pane: PaneId, pub id: u64, pub url: str, pub port: Option<u16> = .None }
@@ -92,18 +97,25 @@ pub fn Core.asks_link(mut c: Core, pane: PaneId, id: u64, raw: str) {
     let link = web_link(raw)
     let .Some(l) = link else { c.answer_link(pane, id, false); return }
     if busy || cooling { c.answer_link(pane, id, false); return }
-    let on = if c.machine.is_empty() { "this server" } else { plain_name(c.machine) }
-    let from = if pane.host.is_empty() { "${pane.id}" } else { "${plain_name(pane.host)}/${pane.id}" }
-    let who = "pane ${from} in ${plain_name(c.client.session.name)} on ${on} asks to open this link here:"
+    let who = c.who_asks(pane)
     // The pane of a linked machine is beyond the server, out of a forward's reach.
     let back: Option<WayBack> = if c.client.away.is_empty() || !pane.host.is_empty() { .None } else { way_back(l.0) }
     let note = if back is .Some(w) { w.note(c.client.away) } else { "" }
     c.link = .Some((pane.clone(), id))
-    c.client.overlay = .Some(.Link { link: LinkAsk { pane: pane.clone(), id, url: l.0.clone(), host: l.1.clone(), who, back, note, quiet_ns: c.now_ns, until_ns: c.now_ns + LINK_NS } })
+    c.client.overlay = .Some(.Link { link: LinkAsk { pane: pane.clone(), id, url: l.0.clone(), host: l.1.clone(), who, back, note, quiet_ns: c.now_ns, until_ns: .Some(c.now_ns + LINK_NS) } })
 }
 
-/// Tells the server how a request ended.
+pub fn Core.who_asks(c: Core, pane: PaneId) -> str {
+    let on = if c.machine.is_empty() { "this server" } else { plain_name(c.machine) }
+    let from = if pane.host.is_empty() { "${pane.id}" } else { "${plain_name(pane.host)}/${pane.id}" }
+    // Of 2.0, also a pane of another session asks.
+    let within = if c.two is .None || c.pane_at(pane) is .Some(_) { " in ${plain_name(c.client.session.name)}" } else { "" }
+    "pane ${from}${within} on ${on} asks to open this link here:"
+}
+
+/// Tells the server how a request ended. One of 2.0 has its answer already.
 pub fn Core.answer_link(mut c: Core, pane: PaneId, id: u64, opened: bool) {
+    if c.two is .Some(_) { return }
     let n = c.ask(.Plain { what: "Could not answer about the link" })
     bphux.answer_link(mut c.out, n, pane, id, opened)
 }
@@ -123,7 +135,7 @@ pub fn Core.act_on_link(mut c: Core, a: Action) {
     match a {
         .LinkOpen => { if armed && l.top == 0 && legible(c.client, l) && c.agree(l) { return } },
         .LinkAgree => { if armed && c.agree(l) { return } },
-        .LinkNo => { if armed { c.client.overlay = .None; return } },
+        .LinkNo => { if armed { c.client.overlay = .None; if l.to is .Some(to) { c.reply_two(to, bphux.two.reply_yes(false)) }; return } },
         .LinkDecline => { c.client.overlay = .None; return },
         .LinkScroll { rows } => {
             let last = l.url.len() / 20 + 8
@@ -136,11 +148,12 @@ pub fn Core.act_on_link(mut c: Core, a: Action) {
 
 /// The person said yes, in time.
 priv fn Core.agree(mut c: Core, l: LinkAsk) -> bool {
-    if c.now_ns >= l.until_ns { return false }
+    if l.is_over(c.now_ns) { return false }
     c.link = .None
     c.client.overlay = .None
     let (url, port): (str, Option<u16>) = if l.back is .Some(w) { (w.url.clone(), .Some(w.port)) } else { (l.url.clone(), .None) }
-    c.opening = .Some(Opening { pane: l.pane.clone(), id: l.id, url, port })
+    let opening = Opening { pane: l.pane.clone(), id: l.id, url, port }
+    if l.to is .Some(to) { c.agree_two(to, move opening) } else { c.opening = .Some(move opening) }
     true
 }
 
@@ -148,7 +161,7 @@ priv fn Core.agree(mut c: Core, l: LinkAsk) -> bool {
 pub fn Core.settle_link(mut c: Core) {
     let l = match c.link { .Some(l) => l.clone(), .None => return }
     if c.client.overlay is .Some(.Link { link }) {
-        if link.id == l.1 && link.pane == l.0 && c.now_ns < link.until_ns { return }
+        if link.id == l.1 && link.pane == l.0 && !link.is_over(c.now_ns) { return }
         if link.id == l.1 && link.pane == l.0 { c.client.overlay = .None }
     }
     c.link = .None

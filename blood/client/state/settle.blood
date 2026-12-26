@@ -99,7 +99,7 @@ pub fn Core.wake(c: Core) -> Option<u64> {
         let next = if c.now_ns < ask.armed_ns() { ask.armed_ns() } else { ask.until_ns }
         at = .Some(std.num.min(at ?? next, next))
     }
-    if c.client.overlay is .Some(.Link { link }) { at = .Some(std.num.min(at ?? link.until_ns, link.until_ns)) }
+    if c.client.overlay is .Some(.Link { link }) && link.until_ns is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     // One already asked for wakes this when it comes.
     if c.missed && !c.waiting.any({ w => w.why is .Missed }) { at = .Some(std.num.min(at ?? c.missed_ns, c.missed_ns)) }
     for p in c.client.panes {

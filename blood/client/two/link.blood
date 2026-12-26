@@ -89,6 +89,8 @@ pub enum News {
     Over { block: Key, why: str, how: ViewEnd = .Cut },
     /// The server read the config again, and so are its clients to.
     ReadConfig,
+    /// An answer counts.
+    Taken { to: Asked },
     /// Something for the person to read.
     Say { text: str },
     /// A program wants the person told of something, wherever they are. The session changed too.

@@ -38,7 +38,7 @@ priv fn draw_link(mut f: Frame, look: Look, area: bphux.state.Rect, l: bphux.sta
     let total = b.1.len()
     let top = std.num.min(l.top, total - std.num.min(total, room))
     let status = if total > room { "${top + 1}-${std.num.min(top + room, total)} of ${total}" } else { "" }
-    draw_box(mut f, look.theme, r, "Open a link?", status, "\u{2191}\u{2193} scroll \u{b7} o open \u{b7} esc decline")
+    draw_box(mut f, look.theme, r, "Open a link?", status, "\u{2191}\u{2193} scroll \u{b7} o open \u{b7} ${if l.to is .Some(_) { "n no \u{b7} esc later" } else { "esc decline" }}")
     for i in 0..room {
         if top + i >= total { break }
         let line = b.1[top + i]

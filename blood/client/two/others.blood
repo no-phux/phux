@@ -103,6 +103,18 @@ priv fn Link.heard_other(mut l: Link, mut out: std.bytes.Bytes, i: u64, h: Heard
     }
 }
 
+/// Whether that computer itself runs a block, and not one that is linked to it.
+pub fn Link.runs_here(l: Link, block: Key) -> bool {
+    if l.mirror.view is .Some(v) { if v.runs(block) { return true } }
+    for o in l.others { if o.mirror.view is .Some(v) { if v.runs(block) { return true } } }
+    false
+}
+
+priv fn View.runs(v: View, block: Key) -> bool { if v.row(block) is .Some(r) { r.block.home is .Here } else { false } }
+
+/// The question that a reply is for, if it is still asked.
+pub fn Link.asked(l: Link, a: Asked) -> Option<Ask> { l.ask_of(a.block, "${a.revision}:${a.ask}") }
+
 /// The question of that name of a block of any session, if it is still asked.
 pub fn Link.ask_of(l: Link, block: Key, name: str) -> Option<Ask> {
     if l.mirror.view is .Some(v) { if v.ask_of(block, name) is .Some(q) { return .Some(q) } }

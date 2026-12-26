@@ -14,12 +14,18 @@ pub fn Ui.open_for(mut ui: Ui, o: bphux.state.Opening, mut core: bphux.state.Cor
             .No { why } => { core.refuse_forward(port, why, [o.clone()]); return },
         }
     }
-    core.answer_link(o.pane, o.id, open_link(o.url))
+    core.open_page(o)
+}
+
+priv fn bphux.state.Core.open_page(mut core: bphux.state.Core, o: bphux.state.Opening) needs { std.sys.Process } {
+    let opened = open_link(o.url)
+    if !opened { core.say(.Failure, "this computer has no program for links") }
+    core.answer_link(o.pane, o.id, opened)
 }
 
 /// Opens the links whose port is here now.
 pub fn Ui.tend_forwards(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
-    for o in ui.ports.arrived(mut ui.jobs) { core.answer_link(o.pane, o.id, open_link(o.url)) }
+    for o in ui.ports.arrived(mut ui.jobs) { core.open_page(o) }
 }
 
 /// A forward that ended is not there for the next link, and what waited for it is not opened.

@@ -43,7 +43,7 @@ priv fn listing(count: u64, chosen: u64) -> bphux.state.Overlay {
 
 priv fn asked(url: str, top: u64) -> bphux.state.Overlay {
     let who = "pane 2 in work on devbox asks to open this link here:"
-    .Link { link: bphux.state.LinkAsk { pane: bphux.state.PaneId.local(2), id: 1, url: url.clone(), host: "example.com", who, top, quiet_ns: 0, until_ns: 1 } }
+    .Link { link: bphux.state.LinkAsk { pane: bphux.state.PaneId.local(2), id: 1, url: url.clone(), host: "example.com", who, top, quiet_ns: 0, until_ns: .Some(1) } }
 }
 
 test "overlays are drawn as recorded" {
