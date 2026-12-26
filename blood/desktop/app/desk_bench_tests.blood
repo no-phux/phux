@@ -88,6 +88,7 @@ priv fn moving(n: u64) -> Moving {
     a.restyle(.None, 13.0)
     with_panes(mut a, 0, [(i + 1).to_u32() for i in 0..=n])
     a.lines[0].core.client.connection = .Attached
+    a.lines[0].core.two = .Some(bphux.two.Link.looking())
     for i in 1..=n {
         a.lines[0].core.client.panes[i].key = raw(picture_block(i))
         a.lines[0].core.shows(picture_block(i), "image/png", false)
