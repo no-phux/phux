@@ -1,5 +1,4 @@
-/// When the next frame may be drawn. Output is drawn at most once in `GAP_NS`, and at once after a
-/// lull. What a key changes on the screen, and what the pane it went to first says in answer, never waits.
+/// When the next frame may be drawn. Output is drawn at most once in a gap, and at once after a lull. What a key changes on the screen, and what the pane it went to first says in answer, never waits.
 namespace bphux.screen
 
 /// One frame at 60 Hz.
@@ -14,6 +13,8 @@ priv const MOST_TRIP_NS: u64 = 500000000
 
 @derive(Copy)
 pub struct Pace {
+    priv gap_ns: u64 = GAP_NS,
+    priv answer_gap_ns: u64 = ANSWER_GAP_NS,
     priv drawn_ns: u64 = 0,
     /// The end of the gap after the last frame.
     priv next_ns: u64 = 0,
@@ -28,6 +29,9 @@ pub struct Pace {
 }
 
 pub fn Pace.new() -> Pace { Pace {} }
+
+/// For a screen that shows one frame in `gap_ns` and queues up any more, so that the rest of an answer waits as long.
+pub fn Pace.from_screen(gap_ns: u64) -> Pace { Pace { gap_ns, answer_gap_ns: gap_ns } }
 
 /// Something was typed. That alone changes nothing on the screen.
 pub fn Pace.typed(mut p: Pace, now: u64) {
@@ -53,7 +57,7 @@ pub fn Pace.answered(mut p: Pace, now: u64) {
     } else if first {
         p.hurry = true
     } else {
-        p.next_ns = std.num.min(p.next_ns, p.drawn_ns + ANSWER_GAP_NS)
+        p.next_ns = std.num.min(p.next_ns, p.drawn_ns + p.answer_gap_ns)
     }
 }
 
@@ -63,6 +67,6 @@ pub fn Pace.at(p: Pace) -> u64 { if p.hurry { 0 } else { p.next_ns } }
 /// A frame was drawn.
 pub fn Pace.drew(mut p: Pace, now: u64) {
     p.drawn_ns = now
-    p.next_ns = now + GAP_NS
+    p.next_ns = now + p.gap_ns
     p.hurry = false
 }

@@ -488,3 +488,9 @@ pub fn Client.focus(c: Client) -> Option<view PaneId> {
     let .Some(t) = c.tabs.get_view(c.active) else { return .None }
     .Some(t.focus)
 }
+
+/// How far the output of the pane that has the keyboard has come.
+pub fn Client.heard(c: Client) -> Option<(PaneId, u64)> {
+    let p = c.pane(c.focus()?)?
+    .Some((p.id.clone(), p.replica.seq))
+}

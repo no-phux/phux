@@ -81,3 +81,15 @@ test "the grace grows to what the link takes" {
     p.answered(3110 * MS)
     assert p.at() == 0
 }
+
+test "a screen that queues frames gets no more of them for an answer, and its first at once" {
+    let p = Pace.from_screen(17 * MS)
+    p.drew(1000 * MS)
+    assert p.at() == 1017 * MS
+    p.typed(1002 * MS)
+    p.answered(1003 * MS)
+    assert p.at() == 0
+    p.drew(1003 * MS)
+    p.answered(1004 * MS)
+    assert p.at() == 1020 * MS
+}

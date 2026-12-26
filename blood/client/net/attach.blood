@@ -212,13 +212,6 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
     }
 }
 
-/// How far the output of the pane that has the keyboard has come.
-priv fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
-    let id = c.focus()?
-    let p = c.pane(id)?
-    .Some((p.id.clone(), p.replica.seq))
-}
-
 /// Sends what is waiting for the server. One on its way out may take no more and still have said
 /// why: the next read tells.
 priv fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing) needs { std.os.Libc } {
@@ -351,7 +344,7 @@ priv fn Ui.fit_window(mut ui: Ui, s: std.sys.Winsize, mut core: bphux.state.Core
 
 /// Takes in the whole frames the server sent.
 priv fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core) fails { std.Malformed } {
-    let before = heard(core.client)
+    let before = core.client.heard()
     let at: u64 = 0
     while bphux.frame_len(rx, at)? is .Some(n) {
         let kind = rx.view_of()[at + 4]
@@ -361,7 +354,7 @@ priv fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core)
         at += 4 + n
     }
     rx.consume(at)
-    if heard(core.client) != before { ui.pace.answered(core.now_ns) }
+    if core.client.heard() != before { ui.pace.answered(core.now_ns) }
     if core.touched || core.printed { ui.dirty = true }
     core.touched = false
     core.printed = false
