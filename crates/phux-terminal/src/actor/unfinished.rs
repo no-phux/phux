@@ -115,7 +115,7 @@ mod tests {
     fn a_long_one_does_not_keep_its_room() {
         let mut open = Unfinished::default();
         open.wrote(b"\x1b_G");
-        open.wrote(&[b'A'; 1024 * 1024]);
+        open.wrote(&b"A".repeat(1024 * 1024));
         open.wrote(b"\x1b\\");
         assert!(open.bytes().is_empty());
         assert!(open.0.capacity() < 1024 * 1024);

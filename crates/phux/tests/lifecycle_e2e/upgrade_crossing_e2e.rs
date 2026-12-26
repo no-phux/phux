@@ -20,16 +20,16 @@ fn programs_lose_nothing_over_ten_upgrades() {
         .seed_command(counts(dir.path()))
         .env("XDG_CONFIG_HOME", dir.path())
         .start();
-    let typed = format!(
+    let pane = format!(
         "@{}",
         server.spawn_pane(&program("listens", listens(dir.path())))
     );
     server.spawn_pane(&program("asks", asks(dir.path())));
     let types = |text: &str| {
         let args = if text.contains('\n') {
-            vec!["paste", "--submit", &typed, text]
+            vec!["paste", "--submit", &pane, text]
         } else {
-            vec!["send-keys", &typed, text, "Space", "Enter"]
+            vec!["send-keys", &pane, text, "Space", "Enter"]
         };
         server.run(&args).0 == 0
     };
