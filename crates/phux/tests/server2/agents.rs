@@ -1,6 +1,6 @@
 //! `phux agent`'s local work and what it publishes.
 
-use crate::cli::{Said, phux, shows, with};
+use crate::cli::{Said, claude, phux, shows, with};
 use crate::client::Client;
 use crate::data::read;
 use crate::server::{Server, until};
@@ -220,15 +220,7 @@ fn work_for_another_agent_or_for_none_is_not_typed() {
 #[test]
 fn a_hook_says_what_the_agent_does() {
     let server = Server::new();
-    let dir = tempfile::tempdir().unwrap();
-    // The detector knows it by the name of its program.
-    let claude = dir.path().join("claude");
-    std::fs::copy("/bin/sh", &claude).unwrap();
-    let at = with(
-        &server,
-        "work",
-        &[claude.to_str().unwrap(), "-c", "read line"],
-    );
+    let at = with(&server, "work", &[&claude(&server), "-c", "read line"]);
     until("it is seen", || {
         let shown = phux(&server, &["agent", "show", "--json", &at]).json();
         (shown["agents"][0]["agent"]["id"] == "claude").then_some(())
@@ -243,4 +235,33 @@ fn a_hook_says_what_the_agent_does() {
         let shown = phux(&server, &["agent", "show", "--json", &at]).json();
         (shown["agents"][0]["state"] == "blocked").then_some(())
     });
+}
+
+/// `:q` is a command to an editor, which takes a paste for text. An agent has
+/// to get one, as it takes an Enter that comes at once with text for a line.
+#[test]
+fn text_is_typed_and_only_an_agent_gets_it_as_a_paste() {
+    let server = Server::new();
+    let claude = claude(&server);
+    let script = "stty raw -echo; printf '\\033[?2004hready'; cat -v; true";
+    for (session, program, is_agent) in [
+        ("editor", "/bin/sh", false),
+        ("agent", claude.as_str(), true),
+    ] {
+        let at = with(&server, session, &[program, "-c", script]);
+        shows(&server, &at, "ready");
+        until("it is known what runs", || {
+            let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+            (is_agent == (shown["agents"][0]["agent"]["id"] == "claude")).then_some(())
+        });
+        phux(&server, &["send-keys", &at, ":q", "Enter"]).ok();
+        let typed = if is_agent {
+            "^[[200~:q^[[201~^M"
+        } else {
+            "ready:q^M"
+        };
+        shows(&server, &at, typed);
+        phux(&server, &["send-keys", &at, "two\nlines", "Enter"]).ok();
+        shows(&server, &at, "^[[200~two");
+    }
 }
