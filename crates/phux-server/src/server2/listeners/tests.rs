@@ -3,17 +3,20 @@
 use std::time::Duration;
 
 use bytes::BytesMut;
+use futures_util::{SinkExt as _, StreamExt as _};
 use phux_client_core::blocks::Request;
 use phux_core::block::{CloseTarget, PlaceAt, Why};
-use phux_dial::TlsClientIdentity;
+use phux_dial::ws::{self, WsDial};
+use phux_dial::{CertTrust, TlsClientIdentity};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{self as ask, FromClient, Hello};
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind};
 use phux_protocol::wire::framing::split_frame;
 use tokio::io::AsyncReadExt as _;
+use tokio_tungstenite::tungstenite::Message;
 
-use site::{Far, SOON, Site, enroll, local};
+use site::{Far, SOON, Site, TOKEN, enroll, local};
 
 use super::SEATS;
 use crate::audit::{
@@ -321,6 +324,80 @@ async fn who_is_not_let_in_hears_why() -> Tested {
         assert!(heard.is_empty(), "{heard:?}");
         assert_eq!(reason, Some(DetachReason::AuthenticationFailed));
         assert_eq!(site.devices(), 0);
+        Ok(())
+    })
+    .await
+}
+
+/// A WebSocket leads to the same place, with the same record.
+#[tokio::test(start_paused = true)]
+async fn a_web_socket_is_let_in_like_quic() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let looks = format!("inventory,observe@session:{}", site.place.ours);
+        let (way, _) = site.pair("browser", &[&looks])?;
+        let way = WsDial {
+            url: format!("wss://{}", site.web),
+            token: Some(hex::encode(TOKEN)),
+            trust: CertTrust::SkipVerify,
+            tls_server_name: None,
+            identity: way.identity,
+        };
+        // Without its certificate it is nobody.
+        let stranger = WsDial {
+            identity: None,
+            ..way.clone()
+        };
+        assert!(ws::dial(&stranger).await.is_err());
+        let mut far = ws::dial(&way).await?;
+        let mut hello = BytesMut::new();
+        FromClient::from(Hello::new("far")).encode(&mut hello)?;
+        far.send(Message::Binary(hello.freeze())).await?;
+        let heard = tokio::time::timeout(SOON, far.next()).await?;
+        let heard = heard.ok_or("it hung up")??.into_data();
+        let heard = wire::FromServer::decode(&heard)?;
+        let wire::FromServer::Client(ToClient::HelloOk(_)) = heard else {
+            return Err(format!("not let in: {heard:?}").into());
+        };
+        assert_eq!(site.devices(), 1);
+        Ok(())
+    })
+    .await
+}
+
+/// As after a restart, before the network of the computer is there.
+#[tokio::test(start_paused = true)]
+async fn an_address_that_comes_late_is_listened_at() -> Tested {
+    local(async {
+        let mut site = Site::new().await?;
+        let taken = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        let addr = taken.local_addr()?;
+        site.waits_for(addr).await?;
+        drop(taken);
+        assert_eq!(site.has_bound().await?, addr);
+        site.addr = addr;
+        let (way, _) = site.pair("late", &["*@global"])?;
+        Far::dial(&way).await?.greet().await?;
+        Ok(())
+    })
+    .await
+}
+
+/// Who comes while the next server process takes over waits for whoever goes
+/// on, and loses nothing.
+#[tokio::test(start_paused = true)]
+async fn nobody_is_let_in_while_another_takes_over() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (way, _) = site.pair("early", &["*@global"])?;
+        site.open.send_replace(false);
+        let mut far = std::pin::pin!(Far::dial(&way));
+        let early = tokio::time::timeout(Duration::from_millis(100), &mut far);
+        assert!(early.await.is_err());
+        site.open.send_replace(true);
+        let mut far = far.await?;
+        far.send(Hello::new("far")).await?;
+        assert!(matches!(far.hear().await?, ToClient::HelloOk(_)));
         Ok(())
     })
     .await

@@ -1,8 +1,9 @@
 //! A server that others reach, and a device at the other end of a real QUIC
 //! connection, with a record in a real registry.
 
+use std::net::SocketAddr;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::BytesMut;
@@ -16,22 +17,29 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{self as ask, FromClient, Hello};
 use phux_protocol::v2::server::{Failed, HelloOk, ToClient};
 use phux_protocol::wire::frame::{DetachReason, MAX_FRAME_LEN};
+use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport};
+use tokio::sync::watch;
 use tokio::task::{JoinHandle, LocalSet};
+use tokio_util::sync::CancellationToken;
 
-use super::super::{Guests, Listen, Listeners};
+use super::super::{Guests, Listen, Outside, asked};
 use crate::auth::TOKEN_LEN;
 use crate::hub::SatelliteSource;
 use crate::runtime::ServerEnv;
+use crate::server2::handover::until;
 use crate::server2::host::Server;
 use crate::server2::rights::tests::guest::{Guest, LINE, Place, Tested, change, is_answer, why};
-use crate::server2::socket::{Entry, accept_outside};
-use crate::server2::{watch, way};
+use crate::server2::socket::Entry;
+use crate::server2::{watch as judge, way};
 use crate::transport::FrameReader as _;
 use crate::transport::quic::QuicReader;
 use crate::workload::{WorkloadPaths, init_authority};
 
 /// Longer than anything here takes on a busy machine.
 pub(super) const SOON: Duration = Duration::from_secs(30);
+
+/// Longer than an address that was not there is left alone.
+const LATE: Duration = Duration::from_hours(1);
 
 pub(super) const TOKEN: [u8; TOKEN_LEN] = [0x11; TOKEN_LEN];
 
@@ -42,7 +50,12 @@ pub(super) struct Site {
     pub(super) block: BlockKey,
     pub(super) hidden: BlockKey,
     pub(super) paths: WorkloadPaths,
-    addr: std::net::SocketAddr,
+    pub(super) addr: SocketAddr,
+    /// The same over WebSocket.
+    pub(super) web: SocketAddr,
+    /// Whether whoever comes is let in now.
+    pub(super) open: watch::Sender<bool>,
+    outside: Outside,
     dir: tempfile::TempDir,
     pub(super) entry: Entry,
     tasks: Vec<JoinHandle<()>>,
@@ -71,6 +84,7 @@ impl Site {
         crate::transport::tls::ensure_self_signed(&cert, &key)?;
         crate::auth::write_test_credential(&at("tokens"), &TOKEN);
         let env = ServerEnv {
+            ws_addr: Some(([127, 0, 0, 1], 0).into()),
             quic_addr: Some(([127, 0, 0, 1], 0).into()),
             // As on an address that others can reach.
             ws_secure: true,
@@ -80,33 +94,42 @@ impl Site {
             workload_ca: Some(paths.ca_cert.clone()),
             workload_ca_key: Some(paths.ca_key.clone()),
             workload_keys: Some(paths.registry.clone()),
+            // The tailnet of this machine is not a test's.
+            no_auto_listen: true,
             ..ServerEnv::default()
         };
         let policy = PolicyCfg {
             mode: Some(PolicyMode::Paired),
             tailnet_owner: false,
         };
-        let listeners = Listeners::open(Listen { policy, env }, false)?;
-        let quic = Rc::new(listeners.quic.ok_or("no listener")?);
-        let addr = quic.local_addr()?;
-        let records = listeners.policy.workload_registry();
+        let (policy, listening) = asked(Listen { policy, env }, false)?;
+        let records = policy.workload_registry();
         place.host.with(|server, _| server.records = records);
+        let (open, is_open) = watch::channel(true);
         let entry = Entry {
             host: place.host.clone(),
-            guests: Guests::new(listeners.policy),
+            guests: Guests::new(policy),
             ways: way::Ways::new(SatelliteSource::new(|| Ok(Vec::new())), "false".into()),
+            is_open,
         };
-        let watch = watch::watch(place.host.clone(), entry.guests.clone());
+        let watch = judge::watch(place.host.clone(), entry.guests.clone());
+        let listening = listening.ok_or("no way in")?;
+        let outside = Outside::new(&entry, listening, &CancellationToken::new());
         let tasks = vec![
-            tokio::task::spawn_local(accept_outside(entry.clone(), quic)),
+            tokio::task::spawn_local(outside.clone().listen()),
             tokio::task::spawn_local(watch),
         ];
+        let addr = bound(&place, RemoteListenerTransport::Quic).await?;
+        let web = bound(&place, RemoteListenerTransport::Wss).await?;
         Ok(Self {
             place,
             block,
             hidden,
             paths,
             addr,
+            web,
+            open,
+            outside,
             dir,
             entry,
             tasks,
@@ -136,6 +159,25 @@ impl Site {
         let mut far = Far::dial(&dial).await?;
         far.greet().await?;
         Ok((far, id))
+    }
+
+    /// Listen at another address too, which nothing can be bound to yet.
+    pub(super) async fn waits_for(&mut self, addr: SocketAddr) -> Tested {
+        let mut late = self.outside.clone();
+        let env = Arc::make_mut(&mut late.listening.env);
+        (env.ws_addr, env.quic_addr) = (None, Some(addr));
+        self.tasks.push(tokio::task::spawn_local(late.listen()));
+        let waits = |slot: &RemoteListenerSlot| !slot.bound && slot.addr == Some(addr.to_string());
+        listens(&self.place, RemoteListenerTransport::Quic, waits).await?;
+        Ok(())
+    }
+
+    /// Until it listens there. The clock of a test does not wait.
+    pub(super) async fn has_bound(&self) -> Tested<SocketAddr> {
+        tokio::time::pause();
+        tokio::time::advance(LATE).await;
+        tokio::time::resume();
+        bound(&self.place, RemoteListenerTransport::Quic).await
     }
 
     /// Take back the one token that all devices here have.
@@ -170,6 +212,29 @@ impl Site {
     pub(super) fn owner(&self) -> Guest {
         self.place.join(&crate::policy::ConnectionGrant::owner())
     }
+}
+
+/// The address of a listener, once it is open.
+async fn bound(place: &Place, transport: RemoteListenerTransport) -> Tested<SocketAddr> {
+    let slot = listens(place, transport, |slot| slot.bound).await?;
+    Ok(slot.addr.ok_or("no address")?.parse()?)
+}
+
+/// What became of a listener, once `is` is true of it.
+async fn listens(
+    place: &Place,
+    transport: RemoteListenerTransport,
+    is: impl Fn(&RemoteListenerSlot) -> bool,
+) -> Tested<RemoteListenerSlot> {
+    let mut found = None;
+    let look = || {
+        let slots = place.host.with(|server, _| server.reached_at.read());
+        let mut slots = slots.listeners.into_iter();
+        found = slots.find(|slot| slot.transport == transport && is(slot));
+        found.is_some()
+    };
+    until(SOON, look).await;
+    found.ok_or_else(|| "it does not listen as it should".into())
 }
 
 /// Pair a device: the certificate it gets, and its record.

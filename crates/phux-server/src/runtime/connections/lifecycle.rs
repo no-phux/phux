@@ -217,6 +217,48 @@ fn log_accept_error(transport: &'static str, err: &std::io::Error) {
     }
 }
 
+/// Write down that a connection was not taken. Whether that was its peer's
+/// fault, and not this computer's.
+pub(crate) fn note_accept_error<L: Incoming>(listener: &L, err: &std::io::Error) -> bool {
+    match listener.accept_error_disposition(err) {
+        AcceptErrorDisposition::Default => {
+            log_accept_error(listener.kind(), err);
+            false
+        }
+        AcceptErrorDisposition::PeerRejected {
+            stage,
+            source_ip,
+            warn_suppressed,
+        } => {
+            if stage == "pairing_authentication" {
+                crate::audit::refused(
+                    crate::audit::Transport::of(listener.transport_type()),
+                    source_ip,
+                    stage,
+                );
+            }
+            // WARN is rate-limited so a peer cannot flood logs.
+            debug!(
+                transport = listener.kind(),
+                stage,
+                %source_ip,
+                "peer connection rejected"
+            );
+            if let Some(suppressed_count) = warn_suppressed {
+                warn!(
+                    transport = listener.kind(),
+                    stage,
+                    %source_ip,
+                    suppressed_count,
+                    interval_seconds = WS_REJECTION_WARN_INTERVAL.as_secs(),
+                    "peer connection rejections observed"
+                );
+            }
+            true
+        }
+    }
+}
+
 /// Accept connections and spawn a local client task for each (ADR-0014).
 /// Root cancellation stops admission, then waits (bounded) for every client
 /// task to flush its shutdown `DETACHED`.
@@ -291,39 +333,7 @@ pub(crate) async fn accept_loop<L: Incoming>(
                         if listener.accept_errors_are_fatal() {
                             return Err(err.into());
                         }
-                        match listener.accept_error_disposition(&err) {
-                            AcceptErrorDisposition::Default => log_accept_error(listener.kind(), &err),
-                            AcceptErrorDisposition::PeerRejected {
-                                stage,
-                                source_ip,
-                                warn_suppressed,
-                            } => {
-                                if stage == "pairing_authentication" {
-                                    crate::audit::refused(
-                                        crate::audit::Transport::of(listener.transport_type()),
-                                        source_ip,
-                                        stage,
-                                    );
-                                }
-                                // WARN is rate-limited so a peer cannot flood logs.
-                                debug!(
-                                    transport = listener.kind(),
-                                    stage,
-                                    %source_ip,
-                                    "peer connection rejected"
-                                );
-                                if let Some(suppressed_count) = warn_suppressed {
-                                    warn!(
-                                        transport = listener.kind(),
-                                        stage,
-                                        %source_ip,
-                                        suppressed_count,
-                                        interval_seconds = WS_REJECTION_WARN_INTERVAL.as_secs(),
-                                        "peer connection rejections observed"
-                                    );
-                                }
-                            }
-                        }
+                        note_accept_error(listener, &err);
                     }
                 }
             }

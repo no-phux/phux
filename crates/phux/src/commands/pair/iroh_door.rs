@@ -14,6 +14,7 @@ use super::{
     finish_human_mint, format_rfc3339, link_name, mint_pairing_bundle, no_live_server,
     pair_document, push_link_credentials, rebind_server, resolve_certificate_paths,
 };
+use crate::commands::listening::listening;
 
 /// How long a restarted server gets to report its iroh endpoint.
 const IROH_WAIT: Duration = Duration::from_secs(15);
@@ -152,15 +153,14 @@ fn iroh_slot(
     runtime: &tokio::runtime::Runtime,
     socket: &Path,
 ) -> Result<Option<RemoteListenerSlot>, String> {
-    let view = runtime
-        .block_on(phux_client::state::get_state(socket))
+    let heard = runtime
+        .block_on(listening(socket))
         .map_err(|err| no_live_server(socket, &err))?;
-    Ok(view.snapshot().listeners().and_then(|report| {
+    Ok(heard.report.and_then(|report| {
         report
             .listeners
-            .iter()
+            .into_iter()
             .find(|slot| slot.transport == RemoteListenerTransport::Iroh)
-            .cloned()
     }))
 }
 
@@ -173,10 +173,10 @@ pub(super) fn only_iroh_bound(socket: &Path) -> bool {
         return false;
     };
     runtime
-        .block_on(phux_client::state::get_state(socket))
+        .block_on(listening(socket))
         .ok()
-        .and_then(|view| view.snapshot().listeners().map(iroh_is_the_only_door))
-        .unwrap_or(false)
+        .and_then(|heard| heard.report)
+        .is_some_and(|report| iroh_is_the_only_door(&report))
 }
 
 /// [`only_iroh_bound`] for one listener report. A relay connector is not a

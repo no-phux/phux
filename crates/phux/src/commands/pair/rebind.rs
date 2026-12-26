@@ -3,9 +3,8 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use phux_client::attach::connection::Connection;
-
 use super::{ListenerQueryError, live_listeners, no_live_server};
+use crate::commands::listening::{Listening, listening};
 
 /// How long to wait for the restarted server to answer, and then for an
 /// overlay listener to show up, after `phux upgrade` re-binds it.
@@ -15,7 +14,7 @@ const REBIND_WAIT: Duration = Duration::from_secs(15);
 const LISTENER_SETTLE: Duration = Duration::from_secs(3);
 /// Cadence of the post-restart listener poll.
 const REBIND_POLL: Duration = Duration::from_millis(100);
-/// One `GET_STATE` during that poll. A wedged accept must not hold the wait.
+/// One question during that poll. A wedged accept must not hold the wait.
 const REBIND_QUERY_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Re-exec the server so the config just written takes effect, then wait
@@ -105,11 +104,9 @@ struct Answer {
 
 fn ask(runtime: &tokio::runtime::Runtime, socket: &Path) -> Result<Answer, String> {
     let pending = async {
-        let mut conn = Connection::connect(socket).await?;
-        let server = conn.server_id().map(<[u8]>::to_vec);
-        let view = phux_client::state::get_state_on(&mut conn).await?;
+        let Listening { server, report } = listening(socket).await?;
         let bound = !matches!(
-            live_listeners(view.snapshot().listeners()),
+            live_listeners(report.as_ref()),
             Err(ListenerQueryError::Unbound { .. })
         );
         Ok(Answer { server, bound })

@@ -134,9 +134,8 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
         check_server(&socket_path),
     ];
     checks.extend(check_supervision(&socket_path));
-    let is_one = !is_line_two(&socket_path);
     checks.extend(check_behind(named.as_deref(), &socket_path));
-    if is_one {
+    if !is_line_two(&socket_path) {
         checks.extend(check_server_health(&socket_path));
         checks.extend(check_permissions(&socket_path));
         checks.push(plugins::check(&socket_path));
@@ -150,12 +149,10 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
         check_client_certs(),
         check_logs(),
         check_audit(&socket_path),
+        check_remote_listeners(&socket_path),
+        check_remote_reachable(&socket_path),
     ]);
-    if is_one {
-        checks.push(check_remote_listeners(&socket_path));
-        checks.push(check_remote_reachable(&socket_path));
-        checks.extend(check_remote_replies(&socket_path));
-    }
+    checks.extend(check_remote_replies(&socket_path));
     checks.extend(check_remote_cert_chain());
     let policy = phux_config::machine_policy::MachinePolicy::read();
     checks.extend(check_machine_policy(&policy));

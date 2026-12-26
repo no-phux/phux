@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use super::{Check, cli_runtime};
+use crate::commands::listening::listening;
 
 /// How long the reachability probe waits for the listener to answer.
 pub(super) const REMOTE_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
@@ -41,8 +42,8 @@ pub(super) fn check_remote_listeners(socket_path: &std::path::Path) -> Check {
             "retry; if this persists it is a bug worth filing",
         );
     };
-    let report = match rt.block_on(phux_client::state::get_state(socket_path)) {
-        Ok(view) => view.snapshot().listeners().cloned(),
+    let report = match rt.block_on(listening(socket_path)) {
+        Ok(heard) => heard.report,
         Err(err) => {
             let pid = crate::commands::diagnostics::recovery_pid(&err, socket_path);
             return remote_probe_failure(socket_path, &err, pid);
@@ -142,10 +143,8 @@ pub(super) fn check_remote_replies(socket_path: &std::path::Path) -> Option<Chec
         return None;
     }
     let rt = cli_runtime().ok()?;
-    let view = rt
-        .block_on(phux_client::state::get_state(socket_path))
-        .ok()?;
-    remote_replies_check(view.snapshot().listeners()?)
+    let heard = rt.block_on(listening(socket_path)).ok()?;
+    remote_replies_check(&heard.report?)
 }
 
 /// The pure half of [`check_remote_replies`].
@@ -345,10 +344,10 @@ pub(super) fn server_wss_offer(socket_path: &std::path::Path) -> WssOffer {
     let Ok(rt) = cli_runtime() else {
         return WssOffer::Absent;
     };
-    let Ok(view) = rt.block_on(phux_client::state::get_state(socket_path)) else {
+    let Ok(heard) = rt.block_on(listening(socket_path)) else {
         return WssOffer::Absent;
     };
-    let Some(report) = view.snapshot().listeners() else {
+    let Some(report) = heard.report else {
         return WssOffer::Absent;
     };
     let Some(slot) = report

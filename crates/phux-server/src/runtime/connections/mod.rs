@@ -32,6 +32,8 @@ mod socket_heal;
 pub(super) use commands::{Route, route};
 #[cfg(test)]
 pub(super) use dispatch::handle_client;
+#[cfg(feature = "line2")]
+pub(crate) use lifecycle::note_accept_error;
 pub(crate) use lifecycle::{
     accept_loop, announce_lease_release, detach_and_release_consumer_state, detach_consumer_state,
     fire_client_detached, release_revoked_consumer_state,

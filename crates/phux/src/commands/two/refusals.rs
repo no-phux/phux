@@ -58,10 +58,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
             "organize",
             "`phux mv --help` says how to move one block to another session",
         ),
-        Command::Pair(_) => (
-            "pair",
-            "a computer that you reach by ssh needs no pairing: `phux host add --help`",
-        ),
         Command::Pane(_) => ("pane", "`phux ls --json` has the id of each block"),
         Command::Perf(_) => ("perf", "`phux status` says how the server is"),
         Command::Process(_) => (

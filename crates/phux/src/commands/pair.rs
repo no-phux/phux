@@ -614,13 +614,13 @@ fn mint_relay_link(
     finish_human_mint(&secret, tokens)
 }
 
-/// Ask the server on `socket` for its state, only to learn that it answers:
+/// Ask the server on `socket` something, only to learn that it answers:
 /// a relay link minted for a server that is not running reaches nothing.
 fn server_answers(socket: &Path) -> Result<(), String> {
     let runtime = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime to ask the server: {err}"))?;
     runtime
-        .block_on(phux_client::state::get_state(socket))
+        .block_on(super::listening::listening(socket))
         .map(|_| ())
         .map_err(|err| no_live_server(socket, &err))
 }

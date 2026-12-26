@@ -29,12 +29,12 @@ use phux_protocol::wire::ssh_origin::restamp_hello;
 
 use super::host::Host;
 use super::listeners::{Who, pid_of};
-use super::socket::{Ear, HELLO_WITHIN, LAST_WITHIN, linger};
+use super::socket::{HELLO_WITHIN, LAST_WITHIN, linger};
 use crate::auth::ConnectionIdentity;
 use crate::hub::adopt::SatelliteAdopter;
 use crate::hub::link::{NetLinkTransport, RawReader, RawWriter, dial_raw};
 use crate::hub::{HubTable, SatelliteSource, SatelliteTarget};
-use crate::transport::FrameWriter;
+use crate::transport::{FrameReader, FrameWriter};
 
 /// How long a computer may take to be reached: less than a client waits, so
 /// that it hears why.
@@ -116,7 +116,7 @@ impl Ways {
 ///
 /// That is for the owner alone: the computer there would hear anybody as this
 /// server's owner.
-pub(super) async fn carry<R: Ear, W: FrameWriter>(
+pub(super) async fn carry<R: FrameReader, W: FrameWriter>(
     host: &Host,
     ways: Rc<Ways>,
     identity: &ConnectionIdentity,
@@ -179,7 +179,7 @@ pub(super) async fn carry<R: Ear, W: FrameWriter>(
 }
 
 /// Pass on what the client says. The way there closes behind the last of it.
-async fn there<R: Ear>(mut reader: R, mut to_there: RawWriter) -> Result<(), String> {
+async fn there<R: FrameReader>(mut reader: R, mut to_there: RawWriter) -> Result<(), String> {
     loop {
         let frame = tokio::select! {
             frame = reader.read_frame_capped(MAX_FRAME_LEN) => frame,

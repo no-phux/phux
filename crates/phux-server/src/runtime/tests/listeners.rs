@@ -69,6 +69,14 @@ fn detect_records_the_call() -> Vec<std::net::IpAddr> {
     vec![std::net::IpAddr::from([100, 79, 155, 27])]
 }
 
+fn home(state: &SharedState, token: &CancellationToken) -> One {
+    One {
+        state: state.clone(),
+        root_token: token.clone(),
+        input_lane: None,
+    }
+}
+
 /// A closed gate must skip the `tailscale` shell-out, not just discard
 /// its answer.
 #[tokio::test]
@@ -80,16 +88,9 @@ async fn closed_gate_never_calls_detect() {
         quic: true,
     };
     let state = SharedState::new();
-    serve_auto_overlay_listeners(
-        false,
-        ports,
-        detect_records_the_call,
-        state.clone(),
-        token,
-        None,
-    )
-    .await
-    .expect("parks until shutdown");
+    serve_auto_overlay_listeners(false, ports, detect_records_the_call, &home(&state, &token))
+        .await
+        .expect("parks until shutdown");
     assert!(
         !DETECT_CALLED.load(std::sync::atomic::Ordering::SeqCst),
         "detect() must not run when the gate is closed"
@@ -107,8 +108,8 @@ async fn a_missing_overlay_address_is_reported_as_waiting_for_it() {
         ws: true,
         quic: false,
     };
-    let serve =
-        serve_auto_overlay_listeners(true, ports, Vec::new, state.clone(), token.clone(), None);
+    let home = home(&state, &token);
+    let serve = serve_auto_overlay_listeners(true, ports, Vec::new, &home);
     let read = async {
         tokio::time::sleep(Duration::from_secs(5)).await;
         let report = state.with(crate::state::ServerState::remote_listeners);
