@@ -251,7 +251,7 @@ fn remote_row(slot: &RemoteListenerSlot) -> String {
 
 /// `on (2 agents working)` / `idle` / `unavailable`, from the server's
 /// keep-awake record.
-fn keep_awake_value(record: &serde_json::Value) -> String {
+pub(super) fn keep_awake_value(record: &serde_json::Value) -> String {
     let state = record["state"].as_str().unwrap_or("unknown");
     match record["working"].as_u64() {
         Some(n) if n > 0 && state != "idle" => {

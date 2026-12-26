@@ -12,6 +12,13 @@ priv fn Core.asks_two(mut c: Core, r: bphux.two.Request) -> Option<u32> {
     .Some(n)
 }
 
+/// Has the machine of the server do something.
+pub fn Core.call_host_two(mut c: Core, method: str, form: str, args: [u8]) {
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.call_host(mut c.out, c.seed, method, form, args)
+    c.two = .Some(move l)
+}
+
 /// Asks for what takes `panes` out of this session's tabs.
 pub fn Core.send_away_two(mut c: Core, panes: [PaneId], r: bphux.two.Request) { if c.asks_two(r) is .Some(n) { c.sends_away(panes, n) } }
 
@@ -161,7 +168,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         },
         .ClosePanes { panes, undo } => { for p in panes { if c.block_of(p) is .Some(key) { c.send_away_two([p.clone()], bphux.two.close_for(.Block { key }, if undo { KEPT_MS.to_u64() } else { 0 })) } } },
         .Reopen { panes } => c.reopen_two(panes),
-        .KeepAwake { .. } => c.say(.Warning, "A 2.0 server does not keep the computer awake yet"),
+        .KeepAwake { mode } => c.call_host_two("host.keep_awake", bphux.two.HOST_JSON, std.bytes.of_str("{\"mode\":${std.json.encode(mode)}}")),
         .NamePane { pane, name } => { if c.block_of(pane) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
         .PaneToTab { pane } | .ShowPane { pane } => {
             if a is .ShowPane { .. } && c.focus_pane(pane) { return true }

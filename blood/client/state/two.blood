@@ -361,6 +361,7 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ReloadConfig | .TellTerminal { .. } | .WindowFocus { .. } | .Redraw | .Bound { .. }
         | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
+        .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch => return false,
         .Welcome | .ReportBug { .. } | .ReadClipboard { .. } | .ListFolder { .. } | .FindPaths { .. } | .Browse { .. } | .Find { .. } | .FindAgents => return false,
         // It runs beside this client, and `phux lua serve` knows which server this is.
         .TellLua { .. } => return false,

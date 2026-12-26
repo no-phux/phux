@@ -5,9 +5,11 @@ use std::process::ExitCode;
 use phux_client::blocks::{Asker, LinkError};
 use phux_protocol::Version;
 use phux_protocol::v2::VERSION;
+use phux_protocol::v2::host::AWAKE;
 use serde_json::{Value, json};
 
 use super::{Done, Two};
+use crate::commands::status::keep_awake_value;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
 use crate::human::{Table, key_values, name_cell};
 
@@ -46,6 +48,7 @@ pub(super) fn version(two: &Two, _: &VersionArgs) -> ExitCode {
 
 pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     let host = two.link.host().await?;
+    let awake = two.link.read_host(AWAKE, &json!({})).await?;
     let here: Vec<_> = host
         .sessions
         .iter()
@@ -87,10 +90,11 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "client_version": env!("PHUX_VERSION_LABEL"),
             "clients": clients.len(),
             "sessions": sessions,
+            "keep_awake": awake,
         })));
     }
     let pid = two.link.server_pid();
-    let lines = key_values(&[
+    let mut fields = vec![
         (
             "Server",
             pid.map_or_else(
@@ -104,8 +108,11 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
         ("Version", two.link.program().to_owned()),
         ("Clients", format!("{} attached", clients.len())),
         ("Sessions", here.len().to_string()),
-    ]);
-    for line in lines {
+    ];
+    if !awake.is_null() {
+        fields.push(("Keep awake", keep_awake_value(&awake)));
+    }
+    for line in key_values(&fields) {
         outln!("{line}");
     }
     outln!("");

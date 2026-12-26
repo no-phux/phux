@@ -9,16 +9,19 @@ use phux_core::block::{OnEnd, RunState};
 use phux_protocol::checkout::CheckoutAnswer;
 use phux_protocol::search::{SearchHit, SearchPage, SearchSkip, SearchSkipReason};
 use phux_protocol::v2::client::{AskAnswer, BlockRead};
-use phux_protocol::v2::host::{AGENTS, CHECKOUT, FILE, FOLDER, JSON, PIECE, REPLY, SEARCH};
+use phux_protocol::v2::host::{
+    AGENTS, AWAKE, CHECKOUT, FILE, FOLDER, JSON, KEEP_AWAKE, PIECE, REPLY, SEARCH,
+};
 use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::v2::{self as wire, Open, Private};
 use phux_protocol::wire::frame::{ErrorCode, FrameKind, TYPE_DIRECTORY_LISTING};
 use serde_json::json;
 
 use crate::asks::Here;
+use crate::cli::phux;
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session};
-use crate::server::Server;
+use crate::server::{Server, until};
 
 pub fn read(
     client: &mut Client,
@@ -280,4 +283,34 @@ fn text_is_found_in_all_that_blocks_hold() {
     let page = search(&mut client, &[block], "hello");
     let why = SearchSkipReason::NoText;
     assert_eq!(page.skipped, [SearchSkip { pane: 0, why }]);
+}
+
+/// The whole server is kept awake or not, so whoever only looks may see that and
+/// not change it.
+#[test]
+fn a_client_says_when_the_computer_stays_awake() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let mut looker = Client::that_looks(&server.socket());
+    let mut awake = move || -> serde_json::Value {
+        let answer = read(&mut looker, AWAKE, &json!({})).unwrap();
+        serde_json::from_slice(&answer.bytes).unwrap()
+    };
+    assert_eq!(awake(), json!(null));
+    let keep = |client: &mut Client, mode: &str| {
+        let args = wire::Opaque::new(JSON, json!({ "mode": mode }).to_string());
+        let operation = OperationId::from_bytes(rand_bytes());
+        client.call(wire::Target::Host, KEEP_AWAKE, args, operation, false)
+    };
+    keep(&mut client, "while-agents-work").unwrap();
+    let idle = json!({"state": "idle", "working": 0, "mode": "while-agents-work"});
+    until("it is heard", || (awake() == idle).then_some(()));
+    let status = phux(&server, &["status", "--json"]).json();
+    assert_eq!(status["keep_awake"], idle);
+    assert!(keep(&mut client, "sometimes").is_err());
+    let mut looker = Client::that_looks(&server.socket());
+    let no = keep(&mut looker, "off").unwrap_err();
+    assert_eq!(no.code, ErrorCode::PermissionDenied);
+    keep(&mut client, "off").unwrap();
+    until("it is off", || awake().is_null().then_some(()));
 }

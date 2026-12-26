@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use phux_config::KeepAwake;
 use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, Scope};
+use serde::Serialize;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -136,31 +137,26 @@ fn hold(want: bool, failed: &mut bool) -> bool {
     slot.is_some()
 }
 
-/// Start the ticker on the current `LocalSet`; on a platform with no
-/// inhibitor only clear a state an upgrade carried.
-pub(crate) fn spawn(state: &SharedState, root_token: &CancellationToken) {
-    if command(0).is_none() {
-        state.with_mut(|s| drop(s.metadata_delete(&Scope::Global, STATUS_KEY)));
-        return;
-    }
-    tokio::task::spawn_local(ticker(state.clone(), root_token.clone()));
+/// The server that keeps the machine awake: what it wants now, and where it
+/// tells the outcome.
+pub(crate) trait Wants {
+    /// The mode in force, and how many agents work.
+    fn wants(&self) -> (KeepAwake, usize);
+    /// What came of it; `None` while the mode is off.
+    fn tell(&self, state: Option<Held>);
 }
 
-// ponytail: polled, so the inhibitor lags an agent's state by up to one
-// TICK. The agent record has many writers and deleters; hook them
-// (`ServerState::metadata_set_by` / `metadata_delete_by`) if that lag ever
-// matters.
-async fn ticker(state: SharedState, token: CancellationToken) {
-    let mut tick = tokio::time::interval(TICK);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut failed = false;
-    loop {
-        tokio::select! {
-            () = token.cancelled() => break,
-            _ = tick.tick() => {}
-            () = NUDGE.notified() => {}
-        }
-        let (mode, working) = state.with(|s| {
+/// What came of a mode, as [`STATUS_KEY`] has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct Held {
+    state: &'static str,
+    working: usize,
+    mode: KeepAwake,
+}
+
+impl Wants for SharedState {
+    fn wants(&self) -> (KeepAwake, usize) {
+        self.with(|s| {
             let stored = s.metadata().get(&Scope::Global, KeepAwake::MODE_KEY);
             let working = s
                 .metadata()
@@ -171,20 +167,57 @@ async fn ticker(state: SharedState, token: CancellationToken) {
                 })
                 .count();
             (mode(s.config().keep_awake, stored.as_deref()), working)
+        })
+    }
+
+    fn tell(&self, state: Option<Held>) {
+        let record = state.and_then(|held| serde_json::to_vec(&held).ok());
+        self.with_mut(|s| {
+            drop(match record {
+                Some(record) => s.metadata_set(&Scope::Global, STATUS_KEY, record),
+                None => s.metadata_delete(&Scope::Global, STATUS_KEY),
+            });
         });
+    }
+}
+
+/// Start the ticker on the current `LocalSet`; on a platform with no
+/// inhibitor only clear a state an upgrade carried.
+pub(crate) fn spawn(server: impl Wants + 'static, root_token: &CancellationToken) {
+    if command(0).is_none() {
+        server.tell(None);
+        return;
+    }
+    tokio::task::spawn_local(ticker(server, root_token.clone()));
+}
+
+// ponytail: polled, so the inhibitor lags an agent's state by up to one
+// TICK. The agent record has many writers and deleters; hook them
+// (`ServerState::metadata_set_by` / `metadata_delete_by`) if that lag ever
+// matters.
+async fn ticker(server: impl Wants, token: CancellationToken) {
+    let mut tick = tokio::time::interval(TICK);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut failed = false;
+    loop {
+        tokio::select! {
+            () = token.cancelled() => break,
+            _ = tick.tick() => {}
+            () = NUDGE.notified() => {}
+        }
+        let (mode, working) = server.wants();
         let want = wanted(mode, working);
-        let label = match (hold(want, &mut failed), want) {
+        let state = match (hold(want, &mut failed), want) {
             (true, _) => "on",
             (false, true) => "unavailable",
             (false, false) => "idle",
         };
-        if mode == KeepAwake::Off {
-            state.with_mut(|s| drop(s.metadata_delete(&Scope::Global, STATUS_KEY)));
-            continue;
-        }
-        let record = serde_json::json!({ "state": label, "working": working, "mode": mode });
-        let record = record.to_string().into_bytes();
-        state.with_mut(|s| drop(s.metadata_set(&Scope::Global, STATUS_KEY, record)));
+        let is_on = mode != KeepAwake::Off;
+        server.tell(is_on.then_some(Held {
+            state,
+            working,
+            mode,
+        }));
     }
     release();
 }

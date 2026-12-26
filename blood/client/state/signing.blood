@@ -37,13 +37,25 @@ priv const SIGN_NS: u64 = 59000000000
 
 /// Why the server's panes cannot use this machine's agent, or empty.
 pub fn Core.no_agent(c: Core) -> str {
-    if c.two is .Some(_) { return "a phux 2.0 server does not forward ssh-agents yet" }
+    // It says so itself when it does not.
+    if c.two is .Some(_) { return if c.role == bphux.VIEWER { "you only watch here" } else { "" } }
     if c.can.agent { "" } else { "${c.client.away} does not forward ssh-agents: set `[forward] agent = true` there" }
 }
 
 pub fn Core.offer_agent(mut c: Core) {
+    if c.two is .Some(_) { bphux.two.ask_host(mut c.out, c.ask(.Lent), "host.ssh_next", "{}"); return }
     let n = c.ask(.Plain { what: "${c.client.away} refused your ssh-agent" })
     bphux.offer_agent(mut c.out, n)
+}
+
+/// The next request, or that there was none for a while: a 2.0 server is asked for one at a time.
+pub fn Core.lent_two(mut c: Core, asked: [u8]) fails { std.Malformed } {
+    c.offer_agent()
+    if asked.is_empty() { return }
+    let at: u64 = 0
+    let id = bphux.read_uint(asked, mut at, 8)?
+    let from = bphux.two.Key.of(bphux.read_raw(asked, mut at, 16)?)?
+    c.agent_asked(c.shown_as(from), id, asked[at..])
 }
 
 /// Whether phux beside the loop still has something to do.
@@ -80,16 +92,24 @@ pub fn Core.agent_replied(mut c: Core, id: u64, message: [u8]) {
         c.signing.shown = .None
         if c.client.overlay is .Some(.Sign { .. }) { c.client.overlay = .None }
     }
+    c.answer_agent(id, message)
+}
+
+priv fn Core.answer_agent(mut c: Core, id: u64, message: [u8]) {
+    if c.two is .Some(_) {
+        let all = std.bytes.Bytes.new()
+        all.push_u64_be(id)
+        all.push_bytes(message)
+        c.call_host_two("host.ssh_reply", bphux.two.SSH_AGENT, all)
+        return
+    }
     let n = c.ask(.Plain { what: "Could not answer for the ssh-agent" })
     bphux.agent_reply(mut c.out, n, id, message)
 }
 
 /// phux beside the loop is gone: what was asked of it has failed, so that no pane waits for it.
 pub fn Core.agent_gone(mut c: Core) {
-    for x in std.mem.take(mut c.signing.open) {
-        let n = c.ask(.Plain { what: "Could not answer for the ssh-agent" })
-        bphux.agent_reply(mut c.out, n, x.0, [AGENT_FAILURE])
-    }
+    for x in std.mem.take(mut c.signing.open) { c.answer_agent(x.0, [AGENT_FAILURE]) }
     c.signing.lines.clear()
     c.signing.held = .None
     if c.signing.shown is .Some(_) && c.client.overlay is .Some(.Sign { .. }) { c.client.overlay = .None }

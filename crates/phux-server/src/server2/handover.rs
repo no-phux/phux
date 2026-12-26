@@ -276,6 +276,7 @@ impl Upgrade<'_> {
         until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
         let typed = self.host.with(|server, _| server.typed_meanwhile());
         let Err(why) = self.become_it(&mut ready, &typed);
+        crate::keep_awake::nudge();
         // Its creator has a run again before anything is typed into it.
         drop(ready);
         self.host.with(|server, _| server.type_again(typed));
@@ -287,6 +288,8 @@ impl Upgrade<'_> {
         ready.file.write_all(&file::write_typed(typed)?)?;
         ready.file.rewind()?;
         let program = &ready.program;
+        // What keeps the computer awake watches this process, which stays.
+        crate::keep_awake::release();
         Err(Command::new(program.exec_path()?)
             .args(&self.again.args)
             .arg(RESUME)

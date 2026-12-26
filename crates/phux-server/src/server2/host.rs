@@ -10,11 +10,13 @@ use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::Notify;
 
 use super::answers::Answers;
+use super::awake::Awake;
 use super::client::Client;
 use super::closing::Closing;
 use super::first::First;
 use super::handover::{Door, Waits};
 use super::keep::Stored;
+use super::keys::Offer;
 use super::lease::Leases;
 use super::rest::Rest;
 use super::send::Sent;
@@ -23,6 +25,7 @@ use super::views::Views;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge2::Live;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
+use crate::ssh_agent::Broker;
 use crate::state::{OsKeys, now_stamp};
 
 /// The server's state. Clones are the same one.
@@ -44,6 +47,8 @@ pub(super) struct Server {
     pub(super) id: InstanceId,
     pub(super) name: String,
     pub(super) first: First,
+    pub(super) awake: Awake,
+    pub(super) keys: Broker<Offer>,
     pub(super) clients: BTreeMap<u32, Client>,
     pub(super) views: Views,
     pub(super) sizes: Sizes,
@@ -86,6 +91,8 @@ impl Host {
                 id,
                 name,
                 first,
+                awake: Awake::default(),
+                keys: Broker::default(),
                 clients: BTreeMap::new(),
                 views: Views::default(),
                 sizes: Sizes::default(),
