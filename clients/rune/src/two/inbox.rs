@@ -164,9 +164,18 @@ pub(crate) fn can_answer(ask: &Ask) -> bool {
     form && ask.takes_answer(true)
 }
 
-/// Whether one tap is the whole answer.
+/// Whether a tap on a choice is the whole answer.
 pub(crate) const fn is_one_tap(form: &AskForm) -> bool {
     matches!(
+        form,
+        AskForm::Confirm | AskForm::OpenLink | AskForm::Choice { many: false, .. }
+    )
+}
+
+/// Whether there is an answer that is written or put together, and so sent
+/// with a button.
+pub(crate) const fn is_sent(form: &AskForm) -> bool {
+    !matches!(
         form,
         AskForm::Confirm
             | AskForm::OpenLink

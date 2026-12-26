@@ -2,7 +2,7 @@
 //! app's own window.
 
 use phux_client::blocks::{Became, Once, State};
-use phux_client_core::blocks::{Activity, AskForm};
+use phux_client_core::blocks::{Activity, AskForm, AskOption};
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::host::AWAY;
 use rune::{Runtime, TouchPhase};
@@ -249,6 +249,27 @@ fn one_tap_answers_a_question_once() {
         .iter()
         .filter(|(_, once)| matches!(once, Once::Answer { .. }));
     assert_eq!(answers.count(), 1);
+}
+
+#[test]
+fn a_tap_on_a_choice_answers_also_where_one_can_write() {
+    let mut phone = Phone::showing(BUILD);
+    phone.scene.asks(AskForm::Choice {
+        options: vec![AskOption {
+            id: "run".to_owned(),
+            label: "Run it".to_owned(),
+            note: None,
+        }],
+        many: false,
+        custom: true,
+    });
+    phone.turn();
+    let _ = phone.scene.asked();
+    phone.tap("phone-inbox");
+    let key = format!("inbox-two-{}-publish--run", phone.scene.agent);
+    phone.tap(&key);
+    let (once, _) = phone.scene.asked();
+    assert!(matches!(once[..], [(_, Once::Answer { .. })]), "{once:?}");
 }
 
 #[test]

@@ -456,11 +456,11 @@ fn refusal(how: &Became) -> Option<String> {
     }
 }
 
-pub(crate) fn block_key(block: BlockKey) -> wire::BlockKey {
+pub(crate) const fn block_key(block: BlockKey) -> wire::BlockKey {
     wire::BlockKey::from_bytes(*block.as_bytes())
 }
 
-pub(crate) fn block_ref(host: wire::HostKey, block: BlockKey) -> wire::BlockRef {
+pub(crate) const fn block_ref(host: wire::HostKey, block: BlockKey) -> wire::BlockRef {
     let block = block_key(block);
     wire::BlockRef { host, block }
 }

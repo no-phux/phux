@@ -165,7 +165,7 @@ pub(in crate::ui::phone) fn tabs(desk: &Desk, p: &Look) -> Option<El> {
 fn group(tab: Chip, session: SessionKey, blocks: Vec<(BlockKey, Chip)>, p: &Look) -> El {
     let blocks = blocks.into_iter().map(|(block, chip)| {
         pill(chip, p, move |d: &mut Desk| {
-            d.open_block_of_two(session, block)
+            d.open_block_of_two(session, block);
         })
     });
     row()

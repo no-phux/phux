@@ -255,6 +255,8 @@ fn facts(card: &Card, pane: &Pane, alone: bool, p: &Look) -> El {
         };
         text(words).font(p.phone.label).color(ink.paint()).wrap()
     };
+    let is_known = alone && card.started_by != "unknown";
+    let by = is_known.then(|| format!("Started by {}", card.started_by));
     let body = col()
         .key("phone-two-card")
         .w_full()
@@ -271,9 +273,9 @@ fn facts(card: &Card, pane: &Pane, alone: bool, p: &Look) -> El {
                 .wrap(),
         )
         .child(say(card.state.words(), false))
-        .children(pane.shown.why().map(|why| say(why.to_owned(), false)))
+        .children(pane.why().map(|why| say(why.to_owned(), false)))
         .children(card.note.clone().map(|note| say(note, false)))
-        .children(alone.then(|| say(format!("Started by {}", card.started_by), true)))
+        .children(by.map(|by| say(by, true)))
         .child(actions(card, p));
     let face = super::surface(body, p).radius(p.radius.lg);
     el().w_full().px(s.s3).py(s.s2).child(face)
