@@ -406,7 +406,7 @@ impl Server {
             .collect();
         let news = self.live.client(line);
         self.announce(&news);
-        self.shows(client, showing.session, now_stamp());
+        self.shows(client, (showing.session, showing.block), now_stamp());
         // A person's looking takes marks away for all of their clients.
         let marks = self.clients.get(&client);
         let marks = marks.filter(|one| one.rights.on(On::Host).has(Verb::Bind));

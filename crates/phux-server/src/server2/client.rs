@@ -47,8 +47,9 @@ pub(super) struct Client {
     /// Most bytes in one piece of a picture.
     pub(super) chunk: usize,
     pub(super) wants: wire::Subscription,
-    /// The session it said last that it draws.
-    pub(super) shown: Option<wire::SessionKey>,
+    /// The session it said last that it draws, and the block in there that has
+    /// the keyboard.
+    pub(super) shown: (Option<wire::SessionKey>, Option<wire::BlockKey>),
     /// How many views it has opened.
     pub(super) streams: u64,
     pub(super) out: Out,
