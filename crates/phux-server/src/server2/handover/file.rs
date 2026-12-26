@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::memory::Memory;
 use crate::creators::HandedOver;
-use crate::server2::terminal::{How, can_go_on};
+use crate::server2::terminal::{Copies, How, can_go_on};
 use crate::upgrade::{TWO, TWO_WITH_COPIES};
 
 /// The line at the start.

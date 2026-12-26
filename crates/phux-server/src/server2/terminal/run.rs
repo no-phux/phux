@@ -17,7 +17,7 @@ use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{TerminalHandle, TerminalResource as _};
 use phux_terminal_api::agent_detect::{AgentDetectEvent, is_ask_title};
-use phux_terminal_api::handoff::{ProcessHandoff, UpgradeHandleRequest, Wants};
+use phux_terminal_api::handoff::{self, ProcessHandoff, UpgradeHandleRequest};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -101,7 +101,7 @@ impl Run {
     /// What it is now, while its program goes on here.
     pub(super) async fn copy(&self, copied: bool) -> Option<ProcessHandoff> {
         let (reply, copy) = oneshot::channel();
-        let wants = Wants::Copy { copied };
+        let wants = handoff::Wants::Copy { copied };
         let asked = (self.terminal.upgrade).send(UpgradeHandleRequest { wants, reply });
         asked.await.ok()?;
         copy.await.ok()
