@@ -302,6 +302,16 @@ async fn greeted(socket: &Path) -> Result<Link, LinkError> {
     }
 }
 
+/// Whether the server on `socket` answers a greeting, or takes its time: whoever
+/// asks it something next is told so. Not while it hangs up.
+pub(crate) fn is_met(socket: &Path) -> bool {
+    let meet = async {
+        let met = tokio::time::timeout(WELCOME, Link::connect(socket, "phux")).await;
+        !matches!(met, Ok(Err(why)) if why.is_lost())
+    };
+    super::build_cli_runtime().map_or(true, |runtime| runtime.block_on(meet))
+}
+
 impl Two {
     /// Connect once more, after the server was replaced, and watch what was
     /// watched.

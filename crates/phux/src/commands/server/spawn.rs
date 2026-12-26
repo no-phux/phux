@@ -119,7 +119,7 @@ pub(crate) fn maybe_auto_spawn_server(
     // It is dropped (not killed) once accepting: it owns its own lifecycle.
     let child = ensure::spawn_daemon(&mut cmd, log)?;
 
-    wait_until_accepting(socket_path, "auto-spawned server", &log_path, || {
+    wait_until(is_up, socket_path, "auto-spawned server", &log_path, || {
         // `try_wait` is a non-blocking `waitpid`: watching the daemon this way
         // cannot change its lifetime, unlike another connect.
         let status = child.try_wait().ok().flatten()?;
@@ -200,7 +200,8 @@ fn startup_output(log_path: &Path, offset: u64) -> Option<String> {
 
 /// A service manager or re-exec owns the server; there is no child to watch.
 pub(super) fn wait_for_service(socket_path: &Path) -> std::io::Result<()> {
-    wait_until_accepting(
+    wait_until(
+        socket::accepts,
         socket_path,
         "the supervised server",
         &phux_config::instance::server_log_path(),
@@ -208,11 +209,25 @@ pub(super) fn wait_for_service(socket_path: &Path) -> std::io::Result<()> {
     )
 }
 
-/// Block until `socket_path` accepts (not merely exists), or the auto-spawn
-/// deadline passes. `what` names what is being waited on. `exited` reports a
-/// server that died before accepting, which fails the wait at once instead of
-/// at the deadline.
-fn wait_until_accepting(
+/// Whether the server that was started on `socket_path` is there for whoever
+/// comes. One of 2.0 takes its address first and reads its store then, which it
+/// may not survive.
+pub(super) fn is_up(socket_path: &Path) -> bool {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket_path) {
+        // The caller may be in a runtime already.
+        let met = || crate::commands::two::is_met(socket_path);
+        return std::thread::scope(|scope| scope.spawn(met).join().unwrap_or(true));
+    }
+    socket::accepts(socket_path)
+}
+
+/// Block until the server is there (`is_up`: its socket accepts, and not merely
+/// exists), or the auto-spawn deadline passes. `what` names what is being
+/// waited on. `exited` reports a server that died before that, which fails the
+/// wait at once instead of at the deadline.
+fn wait_until(
+    is_up: impl Fn(&Path) -> bool,
     socket_path: &Path,
     what: &str,
     log_path: &Path,
@@ -222,12 +237,12 @@ fn wait_until_accepting(
     loop {
         // Accepting, not merely live: a server holding the lock before its
         // bind reads as live, and the caller's connect would then fail.
-        if socket::accepts(socket_path) {
+        if is_up(socket_path) {
             return Ok(());
         }
         if let Some(err) = exited() {
             // A loser of a bind race exits because another server is live.
-            if socket::accepts(socket_path) {
+            if is_up(socket_path) {
                 return Ok(());
             }
             return Err(err);

@@ -1,5 +1,5 @@
 use super::run::{broken_config_message, build_server_config, open_server_log, select_connectors};
-use super::spawn::{SpawnLock, parse_auto_spawn_idle, server_is_older};
+use super::spawn::{SpawnLock, is_up, parse_auto_spawn_idle, server_is_older};
 use super::*;
 
 #[test]
@@ -13,6 +13,20 @@ fn socket_transitions_detect_fast_binds_without_busy_polling_a_stalled_server() 
         elapsed += delay;
     }
     assert!(elapsed >= AUTO_SPAWN_SOCKET_TIMEOUT);
+}
+
+/// It takes its address before it reads its store.
+#[cfg(feature = "line2")]
+#[test]
+fn a_server_that_ends_before_it_greets_is_not_up() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let socket = dir.path().join("phux2.sock");
+    let door = std::os::unix::net::UnixListener::bind(&socket)?;
+    // The greeting stays unread.
+    let ends = std::thread::spawn(move || door.accept().map(drop));
+    assert!(!is_up(&socket));
+    assert!(ends.join().is_ok_and(|ended| ended.is_ok()));
+    Ok(())
 }
 
 #[test]
