@@ -6,7 +6,8 @@ size 1100 700
 wait $
 type phux open-url "https://example.com/sign-in?code="abc && echo opened$((1+1))
 key enter
-wait wants to open a link to example.com
+wait wants to open a link on this computer
+wait example.com, text
 wait https://example.com/sign-in?code=abc
 shot opens.png
 wait Open Link, button
@@ -29,7 +30,8 @@ key enter
 wait far2
 type phux open-url http://localhost:$((48712+1))/cb && echo here$((1+1))
 key enter
-wait wants to open a link to localhost
+wait wants to open a link on this computer
+wait localhost, text
 wait 48713
 shot opens-far.png
 wait Open Link, button
