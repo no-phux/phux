@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use phux_core::block::{Attribution, BlockKey, CreatorName, FlavorName, Opaque, RunId};
+use phux_core::block::{Attribution, BlockKey, CreatorName, Evidence, FlavorName, Opaque, RunId};
 use phux_core::{OperationId, Stamp};
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Cut, Effect, FromCreator, Input,
@@ -324,7 +324,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let ask = live.and_then(|live| live.asks.get(&answer.ask));
         let ask = ask.ok_or(AnswerVerdict::TooLate)?;
         if ask.answer_by == AnswerBy::Person && !is_a_person(&answer.by) {
-            return Err(refused("only a person may answer".to_owned()));
+            let unseen = answer.by.evidence.known() == Some(&Evidence::Unconfirmed);
+            let why = if unseen {
+                "only a person may answer, and phux can't tell which program this is from"
+            } else {
+                "only a person may answer"
+            };
+            return Err(refused(why.to_owned()));
         }
         ask.accepts(&answer, now)
             .map_err(|error| refused(error.why))?;
@@ -422,7 +428,7 @@ fn away() -> Refused {
 /// word for it is not evidence.
 fn is_a_person(who: &Attribution) -> bool {
     use phux_core::PrincipalId;
-    use phux_core::block::{Evidence, Party};
+    use phux_core::block::Party;
     let owner = Party::Principal(PrincipalId::Owner.into());
     who.party.known() == Some(&owner) && who.evidence.known() == Some(&Evidence::Issued)
 }

@@ -60,7 +60,7 @@ impl Brokers for Host {
     }
 
     fn pane_of(&self, pid: i32) -> Option<BlockKey> {
-        let caller = self.with(|server, _| server.caller(Some(pid)));
+        let caller = self.with(|server, _| server.caller(pid));
         caller.block.map(|of| of.block)
     }
 
