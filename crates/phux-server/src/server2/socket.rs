@@ -161,7 +161,7 @@ async fn serve_client(
     let (out, written) = Out::new();
     reader.let_in();
     let id = host.with(|server, _| {
-        let caller = server.caller(pid);
+        let caller = server.caller(pid.unwrap_or(0));
         server.join(&hello, &ConnectionGrant::owner(), caller, out.clone())
     });
     let mut writer = tokio::task::spawn_local(write(host.clone(), id, to, written));

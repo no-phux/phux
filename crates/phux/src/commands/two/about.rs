@@ -172,6 +172,8 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
         Asker::NoBlock { name } => name.clone(),
         Asker::Block { .. } | Asker::Unconfirmed => None,
     };
+    let doubt = matches!(two.link.asker(), Asker::Unconfirmed)
+        .then_some("the server can't tell which program asks");
     let row = match &own {
         Some(own) => Some(two.row(own).await?),
         None => None,
@@ -184,6 +186,7 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
             "host": host.name,
             "server_version": two.link.version(),
             "pane": own.as_ref().map(|own| format!("@{}", own.alias.0)),
+            "pane_doubt": doubt,
             "block": row,
             "signs": signs,
         })));
@@ -193,7 +196,10 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
         ("Principal", name.unwrap_or_else(|| NONE.to_owned())),
         ("Host", host.name.clone()),
         ("Server version", two.link.version().to_owned()),
-        ("Block", pane.unwrap_or_else(|| NONE.to_owned())),
+        (
+            "Block",
+            pane.unwrap_or_else(|| doubt.unwrap_or(NONE).to_owned()),
+        ),
     ]);
     for line in lines {
         outln!("{line}");

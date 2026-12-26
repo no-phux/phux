@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use phux_core::actor::PrincipalKind;
-use phux_core::block::{Block, BlockKey, CreatorName, Op, Opaque, RunId};
+use phux_core::block::{Block, BlockKey, CreatorName, Evidence, Op, Opaque, RunId};
 use phux_core::{Revision, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Apply;
@@ -148,9 +148,11 @@ pub(super) async fn read(
     Ok(answer)
 }
 
-/// Whether this is the owner, and not a program that runs in a block of theirs.
+/// Whether this is the owner, and not a program that runs in a block of theirs
+/// or may do so.
 fn is_the_owner(one: &Client) -> bool {
-    one.rights.is_owners() && one.caller.block.is_none() && one.kind == PrincipalKind::Human
+    let is_outside = one.caller.block.is_none() && one.caller.evidence == Evidence::Issued;
+    one.rights.is_owners() && is_outside && one.kind == PrincipalKind::Human
 }
 
 fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
@@ -158,9 +160,14 @@ fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
         return Ok(());
     }
     let at = block.alias.0;
+    let not_you = if one.caller.evidence == Evidence::Unconfirmed {
+        "phux can't tell which program asks"
+    } else {
+        "not from inside of another block"
+    };
     let why = format!(
         "@{at} would run a command again, and only a person may say so: press Enter in it, and \
-         not from inside of another block"
+         {not_you}"
     );
     Err(No::new(ErrorCode::PreconditionFailed, "needs_owner", why))
 }
