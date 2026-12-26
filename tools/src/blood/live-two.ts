@@ -1,6 +1,7 @@
 // Drives the Blood client against a throwaway server of protocol 2.0. Its splits are made by the
 // Rust client of 2.0, and what both draw of a pane is compared.
 import {
+  existsSync,
   appendFileSync,
   mkdtempSync,
   mkdirSync,
@@ -36,6 +37,9 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const dir = mkdtempSync(join(tmpdir(), "bphux2-"));
   const home = join(dir, "server");
   mkdirSync(home, { mode: 0o700 });
+  // A first shell opens where its client is, and is called after that folder: a short name on any machine.
+  const folder = join(dir, "home");
+  mkdirSync(folder);
   const boot = (): Bun.Subprocess =>
     Bun.spawn([resolve(two.server), "--dir", home, "--name", "here"], {
       env: desk.env,
@@ -71,7 +75,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const pidFile = join(dir, "client.pid");
   const start = (...way: string[]): void =>
     keys(
-      `clear; sh -c 'echo $$ >${pidFile}; exec env PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} ${way.join(" ")}'; echo rc=$?`,
+      `clear; cd ${folder}; sh -c 'echo $$ >${pidFile}; exec env PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} ${way.join(" ")}'; echo rc=$?`,
       "Enter",
     );
   const left = (status: number): boolean =>
@@ -333,6 +337,8 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       desk.run("new", "--json", "-s", name, "-c", work, "--", "/bin/sh");
     keys("tty", "Enter");
     await step("a terminal to draw on", () => /\/dev\/[a-z0-9/]+/.test(text()));
+    // A program that was just built takes macOS a while to start.
+    await step("a server to draw from", () => existsSync(socket));
     const tty = /\/dev\/[a-z0-9/]+/.exec(text())?.[0] ?? "";
     const flag = process.platform === "darwin" ? "-f" : "-F";
     const size = (cols: number, rows: number): string =>
