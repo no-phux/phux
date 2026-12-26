@@ -82,7 +82,8 @@ fn audit_frame(
     );
 }
 
-/// Audit a guarded command. Input, input-lease (audited as `input.lease`),
+/// Audit a guarded command. Input, input-lease (audited as `input.lease`), waits
+/// for a written file, which a client repeats for as long as it shows it,
 /// and producer output commands are not recorded when admitted; file
 /// transfers are recorded per chunk without their bytes.
 fn audit_command(
@@ -104,6 +105,10 @@ fn audit_command(
             // Audited as `forward.open` and `forward.close`, never per chunk;
             // ssh-agent forwarding as `forward.agent.offer` and `.sign`.
             | Command::Forward { .. }
+            | Command::Checkout {
+                request: phux_protocol::checkout::CheckoutRequest::Wait { .. },
+                ..
+            }
             // Audited as `open_url`, with the link's host.
             | Command::OpenUrl { .. }
     );

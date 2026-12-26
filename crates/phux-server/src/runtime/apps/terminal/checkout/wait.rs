@@ -6,7 +6,7 @@ use std::time::Duration;
 use phux_protocol::checkout::CheckoutAnswer;
 
 use tokio::sync::Semaphore;
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout_at};
 
 use crate::resource::ResourceHandle;
 
@@ -16,6 +16,9 @@ const WAIT: Duration = Duration::from_secs(20);
 const PAUSE: Duration = Duration::from_secs(1);
 /// A look that takes long is taken less often: a twentieth of the time.
 const REST: u32 = 20;
+/// So much longer a look may take that began in time. One at a folder whose
+/// computer is gone never ends.
+const LATE: Duration = Duration::from_secs(5);
 /// Looks at once, for all waits on this server.
 static LOOKS: Semaphore = Semaphore::const_new(2);
 
@@ -26,10 +29,17 @@ pub(super) async fn wait(
     seen: &str,
     path: Option<PathBuf>,
 ) -> CheckoutAnswer {
+    until_new(seen, async || look(handle, path.clone()).await).await
+}
+
+async fn until_new(seen: &str, look: impl AsyncFn() -> String) -> CheckoutAnswer {
     let until = Instant::now() + WAIT;
     loop {
         let begun = Instant::now();
-        let stamp = look(handle, path.clone()).await;
+        let Ok(stamp) = timeout_at(until + LATE, look()).await else {
+            let stamp = seen.to_owned();
+            return CheckoutAnswer::Stamp { stamp };
+        };
         let now = Instant::now();
         if stamp != seen || now >= until {
             return CheckoutAnswer::Stamp { stamp };
@@ -50,4 +60,18 @@ async fn look(handle: &ResourceHandle, path: Option<PathBuf>) -> String {
     })
     .await
     .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_look_that_never_ends_is_answered_with_what_was_seen() {
+        let begun = Instant::now();
+        let answer = until_new("x", std::future::pending::<String>).await;
+        let stamp = "x".to_owned();
+        assert_eq!(answer, CheckoutAnswer::Stamp { stamp });
+        assert_eq!(begun.elapsed(), WAIT + LATE);
+    }
 }

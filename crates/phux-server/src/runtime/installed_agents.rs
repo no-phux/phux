@@ -86,12 +86,13 @@ async fn ask(shell: &str, login: bool, names: &[String]) -> Option<Vec<String>> 
     while let Some(line) = lines.next_line().await.ok()? {
         match line.trim().strip_prefix(MARK) {
             // The end. What a startup file left running may keep the pipe open.
-            Some("") => break,
+            Some("") => return Some(found),
             Some(name) if names.iter().any(|known| known == name) => found.push(name.to_owned()),
             _ => {}
         }
     }
-    Some(found)
+    // It did not come to the end, so what is missing is not known.
+    None
 }
 
 /// One line that every shell reads alike.
@@ -122,5 +123,6 @@ mod tests {
         let found = ask("/bin/sh", false, &names).await;
         assert_eq!(found, Some(["cat", "sh"].map(str::to_owned).to_vec()));
         assert_eq!(ask("/no/such/shell", false, &names).await, None);
+        assert_eq!(ask("/bin/true", false, &names).await, None);
     }
 }

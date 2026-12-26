@@ -72,10 +72,16 @@ test "it reads the pane that has the keyboard, and again when that changes or so
     let _ = asked(mut out)
     for now in ["x", "x", "y"] { heard(mut s, f, .Checkout { turn: s.waits ?? 0, answer: .Stamp(now.clone()) }, mut out) }
     assert asked(mut out) == "wait x#7 wait x#8 wait y#9 status#10 "
-    // A server that cannot say is not asked again and again.
+    // A server that cannot say is not asked again and again, but when its agent stops.
     heard(mut s, f, .Checkout { turn: 9, answer: .Refused { why: "old" } }, mut out)
     look(mut s, f, mut out)
     assert asked(mut out).is_empty() && s.why.is_empty()
+    heard(mut s, f, .Checkout { turn: 10, answer: status(["a"]) }, mut out)
+    s.mark = .Working
+    let _ = asked(mut out)
+    look(mut s, f, mut out)
+    look(mut s, f, mut out)
+    assert asked(mut out).starts_with("status#") && s.reads is .Some(_)
 }
 
 test "running through the files asks for one diff at a time, and shows the one that is picked" {

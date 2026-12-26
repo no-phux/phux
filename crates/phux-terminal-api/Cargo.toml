@@ -31,4 +31,7 @@ tokio.workspace = true
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
 tracing.workspace = true
 getrandom = "0.4"
-rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
+
+[dev-dependencies]
+tempfile.workspace = true

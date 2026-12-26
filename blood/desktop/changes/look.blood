@@ -37,15 +37,24 @@ pub fn look(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if !s.open { return }
     if s.fit(f) { s.page.top = std.num.min(s.page.top, last_top(s, f)) }
     if s.lost(f) { return }
-    if s.doc is .Some(_) { look_at_file(mut s, f, mut out); return }
+    let stopped = s.stopped(f)
+    if s.doc is .Some(_) { look_at_file(mut s, f, stopped, mut out); return }
     let .Some(p) = f.focus else { return }
     s.away = false
-    if s.on == .Some(p.clone()) { return }
+    if s.on == .Some(p.clone()) { if stopped { read(mut s, mut out) }; return }
     s.on = .Some(p.clone())
     s.reads = .None
     s.diffs = .None
     s.waits = .None
     read(mut s, mut out)
+}
+
+/// Whether the agent of the pane that is read has stopped, and the server does not say what it wrote.
+priv fn State.stopped(mut s: State, f: desk.base.Facts) -> bool {
+    let on: Option<desk.base.PaneRef> = if s.doc is .Some(d) { .Some(f.today(d.on)) } else { f.focus.clone() }
+    let on = on ?? { return false }
+    let mark: desk.base.Mark = if f.row(on) is .Some(r) { r.mark } else { .Quiet }
+    std.mem.replace(mut s.mark, mark) is .Working && !(mark is .Working) && s.waits is .None
 }
 
 /// Whether what is read is out of reach. No answer comes then, so none is waited for.
@@ -62,10 +71,10 @@ priv fn State.lost(mut s: State, f: desk.base.Facts) -> bool {
 }
 
 /// A file stays while the keyboard goes from pane to pane. It is read again when its computer is back.
-priv fn look_at_file(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+priv fn look_at_file(mut s: State, f: desk.base.Facts, stopped: bool, mut out: desk.base.Out) {
     let .Some(d) = s.doc.clone() else { return }
     let on = f.today(d.on)
-    if !std.mem.replace(mut s.away, false) { return }
+    if !std.mem.replace(mut s.away, false) && !stopped { return }
     s.doc = .Some(Doc { on: move on, path: d.path.clone(), line: d.line, after: d.after })
     read_file(mut s, mut out)
 }

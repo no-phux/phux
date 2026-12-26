@@ -4260,6 +4260,7 @@ dependencies = [
  "phux-resource",
  "rustix",
  "serde",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
