@@ -290,7 +290,7 @@ fn named(case: &Case<'_>, want: &mut Block, is: &Block) {
             want.home = is.home.clone();
             want.detached.clone_from(&is.detached);
         }
-        Op::BlockRename { block, name } if *block == key => {
+        Op::BlockRename { block, name, .. } if *block == key => {
             // Its creator only suggests; what someone chose stays.
             if !(speaks && want.chosen.name) {
                 want.name.clone_from(name);

@@ -442,7 +442,7 @@ impl Core for Server {
         flavor: &FlavorName,
         saved: Opaque,
     ) -> Local<Result<Review, Refused>> {
-        let waiting = self.with(|registry, _| registry.review(creator, flavor, saved));
+        let waiting = self.with(|registry, _| registry.review(creator, flavor, saved, None));
         Box::pin(async move {
             let review = answer(waiting?).await;
             review.unwrap_or_else(|| Err(Refused::new("nobody can say")))

@@ -34,6 +34,7 @@ fn apply(server: &Server, id: u8, op: &wire::Op) -> Result<Asked, No> {
         operation: wire::OperationId::from_bytes([id; 16]),
         op,
         options: vec![wire::Opaque::new("acme.app/1", OPTIONS)],
+        runs: None,
         caller: &caller,
         viewer: &viewer,
         may: &|_, _| true,

@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use phux_core::ProcIdentity;
-use phux_core::block::{BlockRef, FlavorName, Opaque, RunId};
+use phux_core::block::{Alias, BlockRef, FlavorName, Opaque, RunId};
 use serde::{Deserialize, Serialize};
 
 use super::access::Access;
@@ -48,12 +48,20 @@ pub trait Creator: Send + Sync + Debug {
     /// before the answer is given.
     fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>>;
 
-    /// Say what saved options would run, without starting anything.
+    /// Say what a block with these options would run, without starting
+    /// anything. `kept` is what an earlier run of it kept
+    /// ([`BlockPort::keep`](super::BlockPort::keep)). The options in the answer
+    /// are what is then started, so they may say how to go on.
     ///
     /// # Errors
     ///
     /// [`Refused`] for options that can't run any more.
-    fn review(&self, flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused>;
+    fn review(
+        &self,
+        flavor: &FlavorName,
+        options: &Opaque,
+        kept: Option<&Opaque>,
+    ) -> Result<Review, Refused>;
 
     /// Take back a run the server carried through an upgrade. The run is
     /// already this registration's, so `core` may be used at once. An error
@@ -70,6 +78,9 @@ pub trait Creator: Send + Sync + Debug {
 pub struct Start {
     /// The block.
     pub block: BlockRef,
+    /// Its short name (`@7`), for a program that has to say where it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<Alias>,
     /// The run.
     pub run: RunId,
     /// What to make: always a flavor the creator declared.

@@ -126,6 +126,7 @@ impl Host {
             request,
             flavor: flavor.clone(),
             saved,
+            kept: None,
         };
         let id = self.see(|state| state.conn_of(creator));
         match self.ask_creator(id, Wait::Request(request), message).await {
@@ -486,6 +487,7 @@ impl State {
         self.begins(block, run, generation);
         let start = Start {
             block: self.records.here(block),
+            alias: None,
             run,
             flavor: flavor.name.clone(),
             contributed,

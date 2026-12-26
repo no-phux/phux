@@ -8,11 +8,8 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 use serde_json::{Map, Value, json};
 
 use super::ids;
+use crate::rex::terminal::{CREATOR, FLAVOR};
 
-/// The creator every phux Terminal reports as.
-pub(super) const CREATOR: &str = "com.superlogical.terminal";
-/// The flavor every phux Terminal reports as.
-pub(super) const FLAVOR: &str = "com.superlogical.terminal.shell";
 /// The label of a block nobody named, as Rex labels a shell.
 const DEFAULT_LABEL: &str = "shell";
 

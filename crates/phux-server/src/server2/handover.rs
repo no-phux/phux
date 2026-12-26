@@ -39,6 +39,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use super::host::{Host, Server};
+use super::plugins::Beside;
 use super::terminal::only_picture;
 use crate::creators::{HandedOver, Linked};
 use crate::runtime::upgrade::{
@@ -230,6 +231,7 @@ pub(super) struct Upgrade<'a> {
     pub(super) host: &'a Host,
     pub(super) creators: &'a [(CreatorName, Linked)],
     pub(super) listener: &'a UnixListener,
+    pub(super) beside: Option<&'a Beside>,
     pub(super) again: &'a Again,
 }
 
@@ -320,6 +322,9 @@ impl Upgrade<'_> {
     /// Say goodbye and become the new program. Comes back with why not.
     async fn leave(&self, mut ready: Ready) -> io::Error {
         self.host.with(|server, _| server.refuse_held());
+        if let Some(beside) = self.beside {
+            beside.pause().await;
+        }
         let is_answered = |server: &mut Server, _| server.owes_nothing();
         until(ANSWERS_WITHIN, || self.host.with(is_answered)).await;
         self.host.with(|server, _| {
@@ -346,6 +351,9 @@ impl Upgrade<'_> {
         // Its creator has a run again before anything is typed into it.
         drop(ready);
         self.host.with(|server, _| server.type_again(memory.typed));
+        if let Some(beside) = self.beside {
+            beside.resume();
+        }
         why
     }
 

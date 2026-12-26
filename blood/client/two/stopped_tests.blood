@@ -19,6 +19,11 @@ test "a block that does not run says why, and Enter starts it where it can" {
         now.put_row(row)
         assert (match move now.stopped(shell) { .Some(s) => s.text.clone(), .None => "" }) == c.1
     }
+    row.block.run = .Some(Run { id: 2, state: "ended", how: "unobserved", server: TWOS })
+    row.live.status = .Some(Status { note: "It would begin anew." })
+    now.put_row(row)
+    assert now.stopped(shell) is .Some(noted) && noted.text == "This ended when the server was restarted. It would begin anew."
+    row.block.run = .Some(Run { id: 2, state: "failed", how: "not_started", server: ONES })
     row.block.can_run_again = true
     now.put_row(row)
     let .Some(s) = now.stopped(shell) else { assert false; return }

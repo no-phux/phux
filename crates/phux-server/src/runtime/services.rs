@@ -122,7 +122,7 @@ pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<ReloadedC
     let reread = reread.and_then(Result::ok);
     let satellites = crate::hub::reload_satellites(state);
     let uplinks = crate::uplink::reload_uplinks(state);
-    crate::plugin_startup::request_reload(state);
+    state.reload_sidecars();
     let mut not_applied = state.reload_standing();
     satellites.and(uplinks)?;
     let changed = reread.map(|reread| {
@@ -267,6 +267,26 @@ pub(in crate::runtime) fn install_hook_dispatcher(
         Some(state_dir.join(phux_plugin::run_log::RUN_LOG_FILE)),
     );
     state.with_mut(|s| s.set_hook_dispatcher(dispatcher));
+}
+
+/// Start supervising the `[[startup]]` sidecars. The caller awaits the task
+/// before the `LocalSet` drops.
+pub(in crate::runtime) fn install_sidecars(
+    state: &SharedState,
+    cfg: crate::plugin_startup::PluginStartupConfig,
+    socket: PathBuf,
+    root: CancellationToken,
+) -> tokio::task::JoinHandle<()> {
+    let (incarnation, hooks) = state.with(|server| {
+        let incarnation = server.lifecycle().server_incarnation();
+        (
+            incarnation.as_bytes().to_vec(),
+            server.hook_dispatcher().cloned(),
+        )
+    });
+    let (sidecars, task) = crate::plugin_startup::install(cfg, socket, incarnation, hooks, root);
+    state.with_mut(|server| server.set_plugin_startup(sidecars));
+    task
 }
 
 /// Spawn one link supervisor per validated satellite (ADR-0038) and mirror

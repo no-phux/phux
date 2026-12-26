@@ -216,7 +216,8 @@ priv fn Edge.tell_lua(mut e: Edge, computer: str, text: str, now_ns: u64) needs 
     }
     if at is .None {
         let tag = e.asked.len()
-        let argv: Vec<str> = if computer.is_empty() { [e.phux.clone(), "--socket", e.socket.clone(), "lua", "serve"] } else { [e.phux.clone(), "lua", "serve", "--host", computer.clone()] }
+        let argv: Vec<str> = [e.phux.clone(), "--socket", e.socket.clone(), "lua", "serve"]
+        if !computer.is_empty() { argv.push("--host"); argv.push(computer.clone()) }
         let host = bphux.net.Engine.start(tag, argv, mut e.jobs, now_ns) ?? { return }
         e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
         e.engines.push(Engine { computer: computer.clone(), host })

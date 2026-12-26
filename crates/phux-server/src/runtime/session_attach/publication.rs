@@ -64,10 +64,11 @@ impl AttachPublication<'_> {
         {
             return false;
         }
-        crate::hooks::fire_hook(
-            self.state,
-            crate::hooks::HookEvent::client_attached(self.client_id, session_name),
-        );
+        self.state
+            .fire_hook(crate::hooks::HookEvent::client_attached(
+                self.client_id.0,
+                session_name,
+            ));
         for frame in frames {
             if !self.queue(frame).await {
                 return false;

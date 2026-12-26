@@ -18,11 +18,12 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use super::asks::{Calls, Done};
-use super::last::Last;
+use super::last::{Last, Saved};
 use super::left::{self, Left};
 use super::question::Question;
 use super::run::{Before, Run, Told};
 use super::signals::{Sent, Signals};
+use super::start::Reports;
 use super::{Terminals, lock, typing};
 use crate::runtime::upgrade::kinds::terminal::osc_title_sequence;
 
@@ -33,8 +34,8 @@ const FORMAT: &str = "terminal.carried/1";
 /// How long a program may take to read what was typed before.
 const READS_WITHIN: Duration = Duration::from_secs(3);
 
-/// What is carried beside the picture.
-#[derive(Debug, Serialize, Deserialize)]
+/// What is carried beside the picture. It can't be printed, for the token.
+#[derive(Serialize, Deserialize)]
 struct Head {
     cols: u16,
     rows: u16,
@@ -52,8 +53,11 @@ struct Head {
     detail: Detail,
     #[serde(default)]
     question: Question,
-    #[serde(default)]
-    directory: Option<String>,
+    #[serde(flatten)]
+    last: Saved,
+    /// What the program signs its reports with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    secret: Option<String>,
     #[serde(default)]
     calls: Vec<Done>,
     #[serde(default)]
@@ -135,6 +139,7 @@ pub(super) async fn carry(
         Ok::<_, Refused>((handed.await.map_err(|_| gone())?, signals))
     });
     let (mut handoff, signals) = handed.await.map_err(unread)??;
+    let token = handoff.program_resume_token.take();
     let (Some(master), Some(child)) = (handoff.master_fd.take(), handoff.child_pid) else {
         return Err(gone());
     };
@@ -149,7 +154,8 @@ pub(super) async fn carry(
         status: told.status,
         detail: told.detail,
         question: lock(&question).clone(),
-        directory: told.last.directory(),
+        last: told.last.now().clone(),
+        secret: token.map(|token| token.as_str().to_owned()),
         calls: calls.all(),
         signals,
     };
@@ -187,11 +193,16 @@ impl Terminals {
             child_pid: head.child,
             state,
         };
-        let engine = self.engine(head.cols, head.rows, source)?;
+        let session = Arc::default();
+        let reports = Reports {
+            token: head.secret,
+            clock: head.last.program.as_ref().map(|it| (it.pid, it.time)),
+        };
+        let engine = self.engine((head.cols, head.rows), source, reports, &session)?;
         let told = Told {
             status: head.status,
             detail: head.detail,
-            last: Last::goes_on(resume.start.saved.as_ref(), head.directory),
+            last: Last::goes_on(Saved::of(resume.start.saved.as_ref()), head.last),
         };
         let question = head.question.goes_on();
         let run = Run::begin(
@@ -204,6 +215,7 @@ impl Terminals {
                 question,
                 calls: Calls::of(head.calls),
                 signals: Signals::of(head.signals),
+                session,
             },
         );
         let run = run.map_err(failed)?;

@@ -26,7 +26,7 @@ fn spawn_on_local(
     crate::test_support::block_on_local(async {
         let notify = Arc::new(Notify::new());
         let socket = std::path::Path::new("/tmp/phux-test.sock");
-        then(spawn_child(spec, socket, dir.path(), &notify)).await;
+        then(spawn_child(spec, socket, dir.path(), dir.path(), &notify)).await;
     });
 }
 

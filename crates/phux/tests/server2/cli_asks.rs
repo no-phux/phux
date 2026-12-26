@@ -1,6 +1,5 @@
-//! `ask`, `notify`, `seen`, `watch` and answering, on a real 2.0 server.
+//! `ask`, `notify`, `seen` and answering, on a real 2.0 server.
 
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -157,23 +156,21 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     let at = with(&server, "work", &["cat"]);
     let empty = phux(&server, &["notify", "--json", "--pane", &at, ""]).refusal();
     assert_eq!(empty.0, "cli_error");
-    let level = refusal(
-        &server,
-        &[
-            "notify", "--json", "--level", "error", "--pane", &at, "built",
-        ],
-    );
-    assert_eq!(level, "unsupported_server");
     let shared = refusal(&server, &["share", "--json", "ls", "notes"]);
     assert_eq!(shared, "unsupported_server");
     let noted = phux(
         &server,
-        &["notify", "--json", "--pane", &at, "built", "done"],
+        &[
+            "notify", "--json", "--level", "error", "--pane", &at, "built", "done",
+        ],
     );
     let noted = noted.json();
     assert_eq!(noted["terminal"], at);
     assert_eq!(noted["note"]["title"], "built");
     assert_eq!(noted["note"]["body"], "done");
+    assert_eq!(noted["note"]["level"], "error");
+    let from_outside = phux(&server, &["notify", "--json", "built"]).json();
+    assert_eq!(from_outside["terminal"], at, "the only one there is");
 }
 
 #[test]
@@ -214,99 +211,6 @@ fn a_pane_is_marked_seen_and_a_missing_one_is_not() {
     );
 }
 
-#[test]
-fn watch_prints_asked_and_refuses_an_unknown_word() {
-    let server = Server::new();
-    let unknown = phux(&server, &["watch", "--until", "nosuch", "@1"]);
-    assert_ne!(unknown.code, Some(0), "{unknown:?}");
-    assert!(unknown.err.contains("asked"), "{unknown:?}");
-    assert!(unknown.err.contains("pane_closed"), "{unknown:?}");
-    let all = refusal(&server, &["watch", "--json", "--all"]);
-    assert_eq!(all, "unsupported_server");
-
-    let at = with(&server, "work", &["cat"]);
-    let home = server.home.path();
-    let mut child = Command::new(built("phux"))
-        .env_clear()
-        .env("HOME", home)
-        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
-        .env("SHELL", "/bin/sh")
-        .env("PHUX_SOCKET", server.socket())
-        .current_dir(home)
-        .args(["watch", "--until", "asked", "--timeout", "20s", &at])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    // A question asked before the watch subscribes does not count. Ask again,
-    // with new words, until the watch has seen one.
-    let mut n = 0u32;
-    until("the watch sees the question", || {
-        n += 1;
-        let question = format!("Go {n}?");
-        let _ = phux(&server, &["ask", "--id", "q", &at, &question]);
-        child.try_wait().ok().flatten()
-    });
-    let finished = child.wait_with_output().unwrap();
-    let out = String::from_utf8(finished.stdout).unwrap();
-    assert!(
-        finished.status.success(),
-        "{out} {}",
-        String::from_utf8_lossy(&finished.stderr)
-    );
-    assert!(out.contains("asked"), "{out}");
-    assert!(out.contains("Go "), "{out}");
-}
-
-#[test]
-fn on_refuses_an_unknown_event() {
-    let server = Server::new();
-    let said = phux(&server, &["on", "nosuch", "--target", "@1", "--", "true"]);
-    assert_ne!(said.code, Some(0), "{said:?}");
-    assert!(said.err.contains("asked"), "{said:?}");
-}
-
-#[test]
-fn on_runs_the_command_when_asked() {
-    let server = Server::new();
-    let at = with(&server, "work", &["cat"]);
-    let home = server.home.path();
-    let mark = home.join("heard");
-    let mut child = Command::new(built("phux"))
-        .env_clear()
-        .env("HOME", home)
-        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
-        .env("SHELL", "/bin/sh")
-        .env("PHUX_SOCKET", server.socket())
-        .current_dir(home)
-        .args([
-            "on",
-            "asked",
-            "--target",
-            &at,
-            "--",
-            "touch",
-            mark.to_str().unwrap(),
-        ])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut n = 0u32;
-    until("the handler ran", || {
-        n += 1;
-        let question = format!("On {n}?");
-        let _ = phux(&server, &["ask", "--id", "on", &at, &question]);
-        mark.exists().then_some(())
-    });
-    let pid = i32::try_from(child.id()).unwrap();
-    let _ = nix::sys::signal::kill(
-        nix::unistd::Pid::from_raw(pid),
-        nix::sys::signal::Signal::SIGTERM,
-    );
-    let _ = child.wait();
-}
-
 /// An agent is a block whose creator says so, found by the block's own name.
 #[test]
 fn agents_are_listed_and_named() {
@@ -314,7 +218,10 @@ fn agents_are_listed_and_named() {
     let at = with(&server, "work", &["cat"]);
     let other = with(&server, "play", &["cat"]);
     let none = phux(&server, &["agent", "list", "--json"]).json();
-    assert_eq!(none["agents"], serde_json::json!([]), "no shell is one");
+    let kinds: Vec<_> = (none["agents"].as_array().unwrap().iter())
+        .map(|one| &one["agent"]["kind"])
+        .collect();
+    assert_eq!(kinds, ["unknown", "unknown"], "no shell is one");
 
     let named = phux(&server, &["agent", "set", &at, "--name", "critic"]);
     assert_eq!(named.code, Some(0), "{named:?}");

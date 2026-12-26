@@ -59,19 +59,25 @@ pub fn Core.noted(mut c: Core, id: PaneId, json: [u8]) {
     if title.is_empty() { return }
     let body = one_line(word(v, "body"))
     let level = word(v, "level")
-    let loud = level == "warn" || level == "error"
-    let from = selector(id)
-    if c.gives_notes { c.notes.push(PaneNote { pane: id.clone(), from, title, body, loud: loud || yes(v, "notify") }); return }
-    // A box, unless the person is in the middle of something.
-    if c.client.overlay is .None && c.client.copy is .None && c.client.popup is .None {
-        let lines: Vec<str> = if body.is_empty() { [] } else { [body.clone()] }
+    let loud = level == "warn" || level == "error" || yes(v, "notify")
+    c.tell_note(move PaneNote { pane: id.clone(), from: selector(id), title, body, loud })
+}
+
+/// Shows it here, and hands a loud one on for whoever does not see the pane.
+pub fn Core.tell_note(mut c: Core, move n: PaneNote) {
+    if c.gives_notes { c.notes.push(n); return }
+    let from = selector(n.pane)
+    // A box, unless the person is in the middle of something. With 2.0 never: it comes unasked, and would
+    // take the next key from the program that it was for.
+    if c.two is .None && c.client.overlay is .None && c.client.copy is .None && c.client.popup is .None {
+        let lines: Vec<str> = if n.body.is_empty() { [] } else { [n.body.clone()] }
         lines.push("from ${from}")
-        c.client.overlay = .Some(.Toast { title: title.clone(), lines })
+        c.client.overlay = .Some(.Toast { title: n.title.clone(), lines })
     } else {
-        let text = if body.is_empty() { "${title} · from ${from}" } else { "${title} · ${body} · from ${from}" }
-        c.say(if loud { .Warning } else { .Info }, text)
+        let text = if n.body.is_empty() { "${n.title} · from ${from}" } else { "${n.title} · ${n.body} · from ${from}" }
+        c.say(if n.loud { .Warning } else { .Info }, text)
     }
-    if loud || yes(v, "notify") { c.notes.push(PaneNote { pane: id.clone(), from, title, body }) }
+    if n.loud { c.notes.push(n) }
 }
 
 /// A pane's own setting; one that is no word phux knows is as none.

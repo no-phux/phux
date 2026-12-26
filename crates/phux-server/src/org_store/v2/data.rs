@@ -22,6 +22,8 @@ pub(super) const MAX_HOST: usize = 16 * 1024 * 1024;
 /// Counted for each row, so an empty value is not free.
 pub(super) const ROW_COST: usize = 64;
 
+/// What the store calls the last revision that it gave.
+const REVISION: &str = "data_revision";
 /// What the keys of the server's own values begin with. Nobody else reads or
 /// writes them.
 pub(super) const RESERVED: &str = "phux.";
@@ -31,7 +33,8 @@ pub(super) const RESERVED: &str = "phux.";
 pub struct Kept {
     /// The bytes.
     pub value: Vec<u8>,
-    /// Its revision. The next write is one more.
+    /// Its revision. A later one is greater, and none ever comes back, not
+    /// even for a key that was removed.
     pub revision: u64,
 }
 
@@ -174,7 +177,7 @@ impl Store {
                 0
             }
             Some(value) => {
-                let revision = now.saturating_add(1).max(1);
+                let revision = next_revision(shape, &tx)?;
                 put(shape, &tx, kind, at, key, value, revision)?;
                 revision
             }
@@ -182,6 +185,15 @@ impl Store {
         tx.commit()?;
         Ok(revision)
     }
+}
+
+/// One counter for all of the store.
+fn next_revision(shape: &Shape, tx: &Transaction<'_>) -> Result<u64, Error> {
+    let next = shape.number(tx, REVISION)?.unwrap_or(0).saturating_add(1);
+    let value = rusqlite::types::Value::Blob(next.to_be_bytes().to_vec());
+    let key = rusqlite::types::Value::Text(REVISION.to_owned());
+    shape.put(tx, table::META, vec![key, value])?;
+    Ok(next)
 }
 
 pub(super) fn one(

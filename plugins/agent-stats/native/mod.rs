@@ -7,12 +7,11 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_client::attach::AttachError;
-use phux_client::global_metadata::{self, WriteError};
 use phux_config::socket::default_socket_path;
 use serde::{Deserialize, Serialize};
 
 use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::published::{self, NotKept};
 use crate::commands::server_target::ServerTarget;
 
 /// The Global key the document is published under.
@@ -300,9 +299,9 @@ pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
         Err(code) => return code,
     };
     let target = ServerTarget::local(&socket);
-    match rt.block_on(read_published(&target)) {
-        Ok(true) => {}
-        Ok(false) => state = State::default(),
+    match rt.block_on(published::read(&target, &[STATS_KEY])) {
+        Ok(values) if values.iter().any(Option::is_some) => {}
+        Ok(_) => state = State::default(),
         Err(err) => return target.report_unreachable(false, &err, "agent stats"),
     }
     state.apply(event, now_ms);
@@ -313,9 +312,9 @@ pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
             store.path.display()
         );
     }
-    match rt.block_on(write(&target, bytes)) {
+    match rt.block_on(published::write(&target, STATS_KEY, bytes)) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(WriteError::Refused(refusal)) => {
+        Err(NotKept::Refused(refusal)) => {
             let err = CliError::new(
                 codes::TRANSPORT,
                 format!("the server refused {STATS_KEY}: {refusal}"),
@@ -323,20 +322,8 @@ pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
             );
             json_err::emit(false, &err, 1)
         }
-        Err(WriteError::Attach(err)) => target.report_unreachable(false, &err, "agent stats"),
+        Err(NotKept::Unreachable(err)) => target.report_unreachable(false, &err, "agent stats"),
     }
-}
-
-/// Whether the server already holds the key.
-async fn read_published(target: &ServerTarget) -> Result<bool, AttachError> {
-    let mut conn = target.connect().await?;
-    let values = global_metadata::read(&mut conn, &[STATS_KEY]).await?;
-    Ok(values.into_iter().next().flatten().is_some())
-}
-
-async fn write(target: &ServerTarget, value: Vec<u8>) -> Result<(), WriteError> {
-    let mut conn = target.connect().await?;
-    global_metadata::write(&mut conn, STATS_KEY, value).await
 }
 
 #[cfg(test)]

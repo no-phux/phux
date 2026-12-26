@@ -1,7 +1,7 @@
 //! Which block some words mean.
 
 use phux_core::SessionKey;
-use phux_core::block::{Block, BlockKey, BlockRef, HostKey, Op, PlaceAt, Reach, Side, Why};
+use phux_core::block::{Apart, Block, BlockKey, BlockRef, HostKey, Op, PlaceAt, Reach, Side, Why};
 use phux_server::edge2::{Asker, Meant, No, Viewer, resolve};
 
 use crate::host::{Host, is_shared, new_block, session};
@@ -145,7 +145,13 @@ fn several_matches_name_no_hidden_block() {
     let guest = Viewer::only(&|_| true, &is_shared);
     for block in [above, below] {
         let name = Some("work".to_owned());
-        desk.host.ask(Op::BlockRename { block, name }).unwrap();
+        desk.host
+            .ask(Op::BlockRename {
+                block,
+                name,
+                apart: None,
+            })
+            .unwrap();
     }
     assert_eq!(keys(desk.ask("%work", None, &guest)), Ok(vec![above]));
     let both = desk.ask("work", None, &guest).unwrap_err();
@@ -153,6 +159,31 @@ fn several_matches_name_no_hidden_block() {
     assert_eq!(both.refusal.blocks.len(), 1);
     let told = format!("{both:?}");
     assert!(told.contains(&above.to_string()) && !told.contains(&below.to_string()));
+}
+
+/// A number behind a name would tell a guest that a hidden block has it.
+#[test]
+fn a_name_apart_counts_no_hidden_block() {
+    let mut desk = desk();
+    let (above, below) = (desk.above, desk.below);
+    let guest = Viewer::only(&|_| true, &is_shared);
+    let apart = |had: &str| {
+        let had = Some(had.to_owned());
+        Some(Apart { had })
+    };
+    let mut called = |block, viewer: &Viewer<'_>, apart| {
+        let name = Some("claude".to_owned());
+        let op = Op::BlockRename { block, name, apart };
+        let op = serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap();
+        let operation = desk.host.operation();
+        let done = desk.host.send(operation, &op, viewer, &|_, _| true);
+        done.unwrap();
+        desk.host.model.block(block).unwrap().name.clone().unwrap()
+    };
+    assert_eq!(called(below, &Viewer::owner(), None), "claude");
+    assert_eq!(called(above, &guest, apart("tests")), "claude");
+    // The owner sees both.
+    assert_eq!(called(above, &Viewer::owner(), apart("claude")), "claude-2");
 }
 
 /// A session is never turned into one of its blocks.
@@ -170,13 +201,25 @@ fn what_is_no_block_is_said_and_not_guessed() {
     assert_eq!(desk.find(&format!("^{tab}")), no("not_one_block"));
     let name = Some("work".to_owned());
     let block = desk.below;
-    desk.host.ask(Op::BlockRename { block, name }).unwrap();
+    desk.host
+        .ask(Op::BlockRename {
+            block,
+            name,
+            apart: None,
+        })
+        .unwrap();
     let both = desk.ask("work", None, &Viewer::owner()).unwrap_err();
     assert_eq!(both.refusal.reason, "several_match");
     assert_eq!(both.refusal.blocks.len(), 1);
     assert_eq!(desk.find("%work"), Ok(vec![desk.below]));
     let name = Some("tests".to_owned());
-    desk.host.ask(Op::BlockRename { block, name }).unwrap();
+    desk.host
+        .ask(Op::BlockRename {
+            block,
+            name,
+            apart: None,
+        })
+        .unwrap();
     assert_eq!(desk.find("tests"), Ok(vec![desk.above, desk.below]));
 }
 

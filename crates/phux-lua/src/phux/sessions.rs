@@ -3,9 +3,10 @@
 use serde_json::{Value, json};
 
 use crate::host::{ApiError, Args};
+use crate::rex::args;
 
 use super::conn::{Ctx, find_block};
-use super::{args, server, view};
+use super::{server, view};
 
 /// `session.list`.
 pub(super) async fn list(ctx: &mut Ctx) -> Result<Value, ApiError> {

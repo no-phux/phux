@@ -5,11 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use phux_core::block::{Applied, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
+use phux_core::block::{Applied, BlockKey, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
 use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use super::again::Read;
+use super::agents::Told;
 use super::answers::Answers;
 use super::approvals::Approvals;
 use super::awake::Awake;
@@ -20,6 +22,7 @@ use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
+use super::plugins::Plugins;
 use super::rest::Rest;
 use super::send::Sent;
 use super::settings::Current;
@@ -52,6 +55,8 @@ pub(super) struct Server {
     pub(super) id: InstanceId,
     pub(super) name: String,
     pub(super) settings: Current,
+    /// What the blocks that agents run in were told of them.
+    pub(super) agents: Told,
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
     pub(super) linked: Linked,
@@ -63,11 +68,15 @@ pub(super) struct Server {
     pub(super) leases: Leases,
     pub(super) closing: Closing,
     pub(super) young: Young,
+    /// What people read of blocks that they may start again.
+    pub(super) read: BTreeMap<BlockKey, Read>,
     /// Requests that were carried out and whose answers are lost.
     pub(super) claimed: BTreeSet<OperationId>,
     pub(super) answers: Answers,
     pub(super) sent: Sent,
     pub(super) approvals: Approvals,
+    /// None before they are started, and when nobody wants any.
+    pub(super) plugins: Option<Plugins>,
     pub(super) last_client: u32,
     pub(super) door: Door,
     /// When somebody said that it is to be ended and started again.
@@ -106,6 +115,7 @@ impl Host {
                 id,
                 name,
                 settings,
+                agents: Told::default(),
                 awake: Awake::default(),
                 keys: Broker::default(),
                 linked: Linked::default(),
@@ -116,10 +126,12 @@ impl Host {
                 leases: Leases::default(),
                 closing: Closing::default(),
                 young,
+                read: BTreeMap::new(),
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
                 answers: Answers::new(judges_within),
                 sent: Sent::default(),
                 approvals: Approvals::default(),
+                plugins: None,
                 last_client: 0,
                 door,
                 returns: None,

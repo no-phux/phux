@@ -44,8 +44,8 @@ pub use action_context::{ActionContext, ActionSource, ActionTarget};
 pub use launch::{
     KindClaim, KindLaunchError, LaunchError, LaunchMode, LaunchableIntegration, NativeExecution,
     ResolvedLaunch, auth_command, builtin_integrations, builtin_program_path, executable_on_path,
-    executable_path, integration_for_kind, kind_matches, list_launchable, resolve_launch,
-    resolve_launch_for_kind,
+    executable_path, integration_for_kind, is_launched, kind_matches, list_launchable,
+    resolve_launch, resolve_launch_for_kind,
 };
 pub use links::{
     ConfiguredLink, LinkCommand, LinkContext, configured_links, handler_for, links_from_catalog,

@@ -49,8 +49,13 @@ impl Creator for Pages {
         Box::pin(async { Ok(started) })
     }
 
-    fn review(&self, flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
-        self.0.review(flavor, saved)
+    fn review(
+        &self,
+        flavor: &FlavorName,
+        saved: &Opaque,
+        kept: Option<&Opaque>,
+    ) -> Result<Review, Refused> {
+        self.0.review(flavor, saved, kept)
     }
 
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {

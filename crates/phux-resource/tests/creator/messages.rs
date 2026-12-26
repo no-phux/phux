@@ -65,7 +65,7 @@ fn to_creator() -> Vec<Value> {
         ),
         typed(
             "review_start",
-            &json!({"request": 1, "flavor": "wide", "saved": opaque()}),
+            &json!({"request": 1, "flavor": "wide", "saved": opaque(), "kept": opaque()}),
         ),
         typed(
             "block_announced",

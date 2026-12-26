@@ -214,7 +214,7 @@ fn spec_table_roundtrips_through_the_constructors() {
     }
 
     let terminal = phux_protocol::ids::ResourceId::local(7);
-    let client = crate::state::ClientId(3);
+    let client = 3;
     let events = [
         HookEvent::after_new_pane(&terminal, Some("work")),
         HookEvent::pane_exit(&terminal, Some(0)),

@@ -324,6 +324,7 @@ pub fn busy_and(check: bool) -> Server {
     s.ok(Op::BlockRename {
         block: talk,
         name: Some("private".to_owned()),
+        apart: None,
     });
     s.try_as(
         &creator(OUTSIDE, 3),

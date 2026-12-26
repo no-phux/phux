@@ -11,13 +11,15 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::{
-    ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, Notify, REPORT, REPORT_ARGS, Report,
+    ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, NoteLevel, Notify, REPORT, REPORT_ARGS, Report,
 };
 use phux_protocol::v2::{Activity, AskForm, Open, Private, Reply, Verdict};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agents, codes, not_yet, turn, without};
+use super::{
+    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agent_log, agents, codes, not_yet, turn, without,
+};
 use crate::commands::agent::AgentAction;
 use crate::commands::{AgentArgs, AskArgs, NoteLevelArg, NotifyArgs};
 use crate::output::quoted;
@@ -54,17 +56,20 @@ pub(super) async fn ask(mut two: Two, args: AskArgs) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `phux notify`. A level other than info, and an id, are not a [`Notify`].
+/// `phux notify`. An id is not on this server.
 pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
-    without(&[
-        ("--level", args.level != NoteLevelArg::Info),
-        ("--id", args.id.is_some()),
-    ])?;
-    let target = args.pane.unwrap_or_else(|| ".".to_owned());
-    let found = two.block(&target).await?;
+    without(&[("--id", args.id.is_some())])?;
+    // It is about the block that it was typed in, else about the one in front:
+    // a plugin's sidecar is in none.
+    let own = two.own_block().await?.filter(|_| args.pane.is_none());
+    let found = match own {
+        Some(own) => own,
+        None => two.block_or_shown(args.pane.as_deref()).await?,
+    };
     let note = Notify {
         title: args.title.clone(),
         body: args.body.clone(),
+        level: Some(level_of(args.level).into()),
     };
     call(&mut two, &found, NOTIFY, NOTIFY_BODY, &note).await?;
     if !two.json {
@@ -73,8 +78,16 @@ pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
     Ok(crate::output::json(&json!({
         "schema_version": 1,
         "terminal": at_of(found.alias.0),
-        "note": { "title": args.title, "body": args.body },
+        "note": note,
     })))
+}
+
+const fn level_of(level: NoteLevelArg) -> NoteLevel {
+    match level {
+        NoteLevelArg::Info => NoteLevel::Info,
+        NoteLevelArg::Warn => NoteLevel::Warn,
+        NoteLevelArg::Error => NoteLevel::Error,
+    }
 }
 
 /// `phux agent report-state`, which hooks run.
@@ -87,7 +100,11 @@ async fn report(mut two: Two, target: &str, state: &str) -> Done {
     };
     let activity = Open::Known(activity);
     let found = two.block(target).await?;
-    call(&mut two, &found, REPORT, REPORT_ARGS, &Report { activity }).await?;
+    let report = Report {
+        activity,
+        session: None,
+    };
+    call(&mut two, &found, REPORT, REPORT_ARGS, &report).await?;
     Ok(if two.json {
         crate::output::json(&json!({
             "schema_version": 1,
@@ -151,6 +168,15 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
         } => {
             two.json |= flags.json;
             turn::send_keys(two, &target, &keys, &flags).await
+        }
+        AgentAction::Session { action } => agent_log::session(two, action).await,
+        AgentAction::Emit { target, flags } => {
+            two.json |= flags.json;
+            agent_log::emit(two, &target, &flags).await
+        }
+        AgentAction::Log { target, flags } => {
+            two.json |= flags.json;
+            agent_log::log(two, &target, &flags).await
         }
         AgentAction::Questions { target } => questions(two, &target).await,
         AgentAction::Answer { target, flags } => {

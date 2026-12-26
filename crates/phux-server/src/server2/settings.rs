@@ -4,7 +4,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use phux_config::shell::resolve_shell;
-use phux_config::{Config, FirstSession, FromPrograms, KeepAwake, ScrollbackLimits, loader};
+use phux_config::{
+    Config, FirstSession, FromPrograms, KeepAwake, RestoreCfg, ScrollbackLimits, loader,
+};
 use phux_protocol::v2::host::Reloaded;
 
 use super::host::Host;
@@ -30,6 +32,10 @@ pub struct Settings {
     pub(super) approvals: ApprovalLimits,
     /// How much a terminal keeps of what it showed.
     pub(super) history: ScrollbackLimits,
+    /// Most bytes of records in one agent's session.
+    pub(super) agent_log: usize,
+    /// Which programs are started again after the server ended, and how.
+    pub(super) restore: RestoreCfg,
     sections: ConfigSections,
 }
 
@@ -45,6 +51,8 @@ impl Settings {
             notes: config.notifications.from_programs == FromPrograms::Notes,
             approvals: ApprovalLimits::of(&config.defaults),
             history: config.defaults.scrollback_limits(),
+            agent_log: usize::try_from(config.defaults.agent_log_bytes).unwrap_or(usize::MAX),
+            restore: config.restore.clone(),
             sections: ConfigSections::default(),
         }
     }
@@ -97,6 +105,11 @@ pub(super) async fn reload(host: &Host) -> Result<Reloaded, String> {
     let next = Settings::fixed(&read.config);
     sections.commit(read);
     settings.take(Settings { sections, ..next });
+    host.with(|server, _| {
+        if let Some(plugins) = &server.plugins {
+            plugins.scripts.request_reload();
+        }
+    });
     keep_awake::nudge();
     Ok(answer)
 }

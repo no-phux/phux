@@ -372,6 +372,29 @@ Inside a pane, `PHUX_TERMINAL_ID` is your own pane and `PHUX_SOCKET` its
 server. Don't send keys to your own pane. Attaching back to the same server
 from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
 
+## On a 2.0 server
+
+The socket of a 2.0 server ends in `phux2.sock`. A script written for 1.x runs
+there as it is, but for these. A flag that a command does not take there is
+refused by name with `unsupported_server`, exit 2.
+
+| On 1.x | On 2.0 |
+| --- | --- |
+| `ls --json`: `resources[]`, `terminals[]`, a session's `panes` | `blocks[]`, each with `id`, `at` (`@N`), `creator`, `flavor`, `state`, `program`, `directory`. `schema_version` is 5 |
+| `ls --process`, `ls --all` | `program` and `directory` are there without a flag. One server is listed |
+| `resource show --json` | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle` and `exit` are the same; the rest is under `block` |
+| `resource methods`: `facet` | `effect` |
+| `watch` words `agent_state`, `idle`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#on-a-20-server) |
+| `notify --id` | Each note stands by itself |
+| `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |
+| `agent set --state`, `agent answer` for a question of `phux ask` | Refused. An integration says its state with `agent emit`; answer in the pane |
+| Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
+| `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
+
+[Hooks](./hooks.md), startup sidecars, actions and
+[Lua scripts](./lua.md#plugin-event-scripts) get the same variables on both, and
+a plugin keeps its state directory.
+
 ## Durable terminal creation
 
 <a id="lost-replies-and-retry-scope"></a>

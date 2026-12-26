@@ -127,7 +127,6 @@ impl Asked {
     ) -> Result<Self, NotDone> {
         let op: Op = same(op).map_err(Unfit::from)?;
         let new = new_blocks(&op);
-        check_options(&op, &new, &options)?;
         let operation = OperationId::from_bytes(*operation.as_bytes());
         let model = ground.model;
         let viewer = ground.viewer.asking_as(ground.caller.block, model);
@@ -138,6 +137,7 @@ impl Asked {
         // One sent before gets its first answer, whatever became of what it
         // names.
         if model.receipt(operation).is_none() {
+            check_options(&op, &new, &options)?;
             ground.check(&op, &new, &seen)?;
         }
         let elsewhere = matches!(&op, Op::Open { on: Some(host), .. } if *host != model.host());

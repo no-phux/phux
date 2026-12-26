@@ -286,7 +286,7 @@ impl Server {
     }
 
     /// Do a step in which this client has what it only gets with an approval.
-    fn as_approved<R>(&mut self, client: u32, step: impl FnOnce(&mut Self) -> R) -> R {
+    pub(super) fn as_approved<R>(&mut self, client: u32, step: impl FnOnce(&mut Self) -> R) -> R {
         let own = self.clients.get_mut(&client).map(|one| {
             let approved = one.rights.approved(&self.known);
             std::mem::replace(&mut one.rights, approved)
@@ -304,7 +304,7 @@ impl Server {
     /// What it would do now, if it were approved. Changes nothing.
     fn would(&mut self, client: u32, message: &FromClient, now: Stamp) -> Result<Would, No> {
         if let FromClient::Apply(ask) = message {
-            let asked = self.change(client, ask.clone(), now, Registry::would)?;
+            let asked = self.change(client, (ask.clone(), None), now, Registry::would)?;
             let reach = Reach::of_change(&self.known, &asked.applied.transition);
             return Ok(Would {
                 says: self.says_change(&asked.command.op, &reach),

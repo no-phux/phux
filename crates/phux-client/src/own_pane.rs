@@ -143,6 +143,26 @@ pub fn resolve(socket: &Path) -> OwnPane {
     check::run(socket, id)
 }
 
+/// What is wrong with the pane that the environment names, when the server at
+/// `socket` itself says that this process is in `own`, or in none.
+#[must_use]
+pub fn disproved(socket: &Path, own: Option<u32>) -> Option<Doubt> {
+    let raw = std::env::var(TERMINAL_ID_ENV).ok();
+    let env_socket = std::env::var_os("PHUX_SOCKET");
+    let claimed = claim(raw.as_deref(), env_socket.as_deref().map(Path::new), socket)?;
+    let id = parse_terminal_id(claimed);
+    if id.is_some() && id == own {
+        return None;
+    }
+    Some(Doubt {
+        claimed: id.map_or_else(|| claimed.to_owned(), |id| format!("@{id}")),
+        id,
+        certainty: Certainty::Disproved,
+        reason: check::NOT_HERE.to_owned(),
+        hook: false,
+    })
+}
+
 /// The pane the environment names, unless `PHUX_SOCKET` puts it on another
 /// server than the one at `socket`.
 fn claim<'a>(raw: Option<&'a str>, env_socket: Option<&Path>, socket: &Path) -> Option<&'a str> {

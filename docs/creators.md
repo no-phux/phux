@@ -577,6 +577,20 @@ one gets a `run_answered`:
 If phux offers a run in `runs` that you know has ended, send `run_resumed` and
 then `block_ended` again. phux had not written the end down.
 
+What ended with the server or a reboot is started again by the next server, if
+you agree to it: its flavor has `"can_run_again": true`, and you answer the
+`review_start` that comes first. It has the `saved` options, and in `kept` what
+the run before left with `block_keep`. Answer `start_review` with:
+
+- `options`: what to start. phux starts exactly these, so put in how to go on;
+- `summary`: `argv`, `directory` and `env_names`, for a person to read, and in
+  `note` one line that they should know first;
+- `needs_owner`: `true` when the owner has to say yes first. Say so for
+  anything they would not want to run a second time without being asked.
+
+You may be asked at any time, and nobody may start it after all. While you are
+away it stays ended.
+
 `access` in `block_start` is that run's own way into phux. Hand it to the
 program you start, and put it nowhere else.
 
@@ -598,29 +612,7 @@ find that socket: this is how to ask for it, not a wall around it.
 
 Write it down before you say it. Then you can be killed at any moment.
 
-## Many short-lived things
-
-phux keeps every `external` you ever used, so that something a person closed
-never comes back by itself. A creator can use **16,384** of them. That is about
-45 new ones a day for a year. After that a new one is refused, and everything
-you announced before still works:
-
-```text
-"answer": {"failed": {"why": "it has used 16384 ids of its own; …"}}
-```
-
-If you make many things that end quickly:
-
-- **Announce what a person would look for**, such as a conversation. Its steps,
-  tool runs and messages are records in its log.
-- **Use one `external` for one place that is used again**, such as `worker-3` or
-  `nightly-build`. When the job in it ends, send `block_ended`. Announce the
-  same `external` for the next job: it gets the same block and a new `run`. If
-  a person closed it, it stays closed until a person asks for it.
-- **Let phux start it** when a person or an agent in phux asks for it
-  (`"opens": true`). Such a block has no `external` and uses none up.
-
-Don't announce something again only to show that it is still there.
+You get 16,384 `external` ids: [use few](./creator-jobs.md).
 
 ## Credit
 
@@ -706,6 +698,9 @@ The exact JSON of each is in the
   then too, watched or not: a script needs no view.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
+- **Events are for what happens now and then.** You may send 400 `block_event` at
+  once and 400 a second. Beyond that phux reads your line more slowly, so your
+  writes wait, those of answers too. No event is lost.
 - **One end per run**, and nothing about the run after it.
 - **An outcome** is `{"exited":{"code":0}}`, `{"signaled":{"signal":9}}` or
   `{"finished":{"ok":true}}`.

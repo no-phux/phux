@@ -253,9 +253,11 @@ impl Pane {
         self.back.as_ref().or(self.shown.as_ref())
     }
 
-    /// Whether there is something to show of it, if only why there is no more.
+    /// Whether there is all to show of it that comes by itself, if only why
+    /// there is no more. What ended has a note before its last picture is here.
     pub(super) const fn is_drawn(&self) -> bool {
-        self.shown.is_some() || self.note.is_some()
+        let is_all = matches!(self.view, View::None | View::Over);
+        self.shown.is_some() || (is_all && self.note.is_some())
     }
 
     /// What is to be drawn, and what draws it.

@@ -59,6 +59,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let uses_keys = flavor.is_some_and(|flavor| flavor.uses_ssh_keys);
         Ok(Start {
             block: self.here(at.block),
+            alias: Some(block.alias),
             run: at.run,
             flavor: base_of(block).clone(),
             contributed: made_by.from.clone().map(|from| Contributed {

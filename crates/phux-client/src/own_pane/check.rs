@@ -114,7 +114,7 @@ fn in_hook() -> bool {
     std::env::var_os("PHUX_EVENT").is_some_and(|event| !event.is_empty())
 }
 
-const NOT_HERE: &str = "this process is not running in it: it left the pane, inherited the \
+pub(super) const NOT_HERE: &str = "this process is not running in it: it left the pane, inherited the \
                         variable elsewhere, or is a hook told which pane its event is about";
 
 /// The finding for a process the pane's own is no ancestor of. `shown`: a

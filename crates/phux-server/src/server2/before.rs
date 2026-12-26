@@ -8,6 +8,7 @@ use nix::unistd::Pid;
 use phux_core::ProcIdentity;
 use phux_core::block::{BlockKey, Fate, Op, Outcome, RunId};
 use phux_resource::proc_query::{has_ended, proc_identity};
+use tokio_util::sync::CancellationToken;
 
 use super::host::Host;
 
@@ -18,8 +19,11 @@ const STOPS_WITHIN: Duration = Duration::from_millis(1_000);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// Settle every run on record that this process did not start, but for those
-/// that `go_on` in it. The blocks of those that ended with it.
-pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> Vec<BlockKey> {
+/// that `go_on` in it. Those that ended with it.
+pub(super) async fn settle(
+    host: &Host,
+    go_on: &BTreeSet<(BlockKey, RunId)>,
+) -> Vec<(BlockKey, RunId)> {
     let left = host.with(|server, _| {
         let left = server.known.after_restart(server.id);
         left.filter(|(block, run, _)| !go_on.contains(&(*block, *run)))
@@ -49,7 +53,7 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
             }
         };
         if report(host, &op) && matches!(op, Op::RunEnded { .. }) {
-            over.push(block);
+            over.push((block, run));
         }
     }
     over
@@ -100,6 +104,19 @@ pub(super) async fn stop(host: Host, block: BlockKey, run: RunId, proc: ProcIden
         }
     }
     tracing::warn!(pid = proc.pid, "a program does not stop");
+}
+
+/// Ask a program to end, and end it when `over` does not come in time.
+pub(super) fn end_within(proc: ProcIdentity, within: Duration, over: CancellationToken) {
+    end(&proc, false);
+    tokio::task::spawn_local(async move {
+        if tokio::time::timeout(within, over.cancelled())
+            .await
+            .is_err()
+        {
+            end(&proc, true);
+        }
+    });
 }
 
 /// Ask a program and what it started to end, or end them. Nothing is sent

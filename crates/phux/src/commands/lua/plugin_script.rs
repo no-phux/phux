@@ -18,11 +18,9 @@ use phux_lua::{
 };
 use serde_json::Value;
 
-/// Lua 5.1's `print` writes to a buffered stdout, which is a log file here:
-/// lines would wait until the script exits. This one stamps each line with
-/// the UTC time, as rexd's log does, and writes it out at once.
+/// Stamps each line with the UTC time, as rexd's log does.
 const PRINT: &str = r##"
-local date, flush, select, tostring, write = os.date, io.flush, select, tostring, io.write
+local date, select, tostring, write = os.date, select, tostring, io.write
 function print(...)
   write(date("!%Y-%m-%dT%H:%M:%SZ "))
   for i = 1, select("#", ...) do
@@ -30,7 +28,6 @@ function print(...)
     write(tostring((select(i, ...))))
   end
   write("\n")
-  flush()
 end
 "##;
 
@@ -55,8 +52,11 @@ fn run_inner(
     let socket = socket
         .or_else(phux_lua::default_socket)
         .ok_or_else(|| "no phux server socket".to_owned())?;
-    let server = phux_lua::PhuxHost::connect(&socket)
-        .map_err(|e| format!("connecting to {}: {e}", socket.display()))?;
+    let server =
+        connected(&socket).map_err(|e| format!("connecting to {}: {e}", socket.display()))?;
+    let own = std::env::var("PHUX_PLUGIN_ID").unwrap_or_default();
+    let own = (!capabilities.is_all()).then(|| format!("{own}/"));
+    let host = PluginHost { server, own };
     let options = Options {
         listen_all: true,
         rex_bin: phux_lua::shim::install(),
@@ -64,8 +64,7 @@ fn run_inner(
         budget: Budget::PLUGIN,
         ..Options::default()
     };
-    let runtime = Runtime::new(Kind::Script, Rc::new(PluginHost(server)), options)
-        .map_err(|e| e.to_string())?;
+    let runtime = Runtime::new(Kind::Script, Rc::new(host), options).map_err(|e| e.to_string())?;
     let prelude = runtime.run_script_str("print", PRINT);
     if let Some(error) = prelude.error {
         return Err(error);
@@ -77,6 +76,14 @@ fn run_inner(
         None => log(Level::Info, &format!("stopped with code {}", end.code)),
     }
     Ok(end.code)
+}
+
+/// The server, once it has answered: a script without one has nothing to do,
+/// and is started again.
+fn connected(socket: &Path) -> Result<Rc<dyn Host>, ApiError> {
+    let server = super::server(socket)?;
+    server.call("server.status", Args::new())?;
+    Ok(server)
 }
 
 /// The manifest's grant, plus reading the plugin's own folder, which the
@@ -93,22 +100,48 @@ fn granted(json: Option<&str>, plugin_root: &Path) -> Result<Capabilities, Strin
     Ok(capabilities)
 }
 
-/// The server, through [`phux_lua::PhuxHost`]. No client and no
-/// configuration actions: an event script reacts, it is not pressed.
-struct PluginHost(phux_lua::PhuxHost);
+/// The server. No client and no configuration actions: an event script reacts, it is not pressed.
+struct PluginHost {
+    server: Rc<dyn Host>,
+    /// How the keys of its values begin. None when it may use everyone's.
+    own: Option<String>,
+}
 
 impl Host for PluginHost {
     fn call(&self, method: &str, args: Args) -> Result<Value, ApiError> {
-        self.0.call(method, args)
+        if let (Some(own), true) = (&self.own, method.starts_with("phux.data.")) {
+            only_own(own, method, &args)?;
+        }
+        self.server.call(method, args)
     }
 
     fn listen(&self, listen: &Listen, events: EventSink) -> Result<(), ApiError> {
-        self.0.listen(listen, events)
+        let events = match &self.own {
+            Some(own) => events.with_values(own),
+            None => events,
+        };
+        self.server.listen(listen, events)
     }
 
     fn log(&self, level: Level, message: &str) {
         log(level, message);
     }
+}
+
+/// A script without every grant neither reads nor changes the values of others.
+fn only_own(own: &str, method: &str, args: &Args) -> Result<(), ApiError> {
+    // The one that the method reads: another beside it says nothing.
+    let field = if method == "phux.data.list" {
+        "prefix"
+    } else {
+        "key"
+    };
+    let named = args.get(field).and_then(Value::as_str);
+    if named.is_some_and(|key| key.starts_with(own)) {
+        return Ok(());
+    }
+    let why = format!("without every grant, its {field} has to begin with {own:?}");
+    Err(ApiError::new("permission_denied", why))
 }
 
 /// One stamped line on stderr, which the server sends to the script's log.

@@ -139,7 +139,10 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
         ),
         (
             "StartSummary",
-            vec![json!({"argv": ["cat"], "directory": "/work", "env_names": ["PATH"]})],
+            vec![
+                json!({"argv": ["cat"], "directory": "/work", "env_names": ["PATH"]}),
+                json!({"argv": ["cat"], "directory": null, "env_names": [], "note": "Anew."}),
+            ],
         ),
     ]
 }
@@ -434,6 +437,7 @@ fn asked() -> Vec<ToCreator> {
             generation: GENERATION,
             flavor: read("wide".into()),
             options: opaque(),
+            saved: Some(opaque().into()),
         }
         .into(),
     ]

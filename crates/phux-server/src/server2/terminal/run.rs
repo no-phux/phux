@@ -2,44 +2,37 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
 
 use phux_agent_session::parent::AgentParent;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::process::AgentInFront;
 use phux_core::{ExitOutcome, ProcIdentity};
-use phux_protocol::v2::host::TEXT;
-use phux_protocol::v2::terminal::{Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy, Gone, Input,
-    InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, Started, Status, Stop,
-    StreamWriter, ViewFailed, ViewStart,
+    Activity, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status,
+    StreamWriter,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
-use phux_terminal_api::actor::{
-    ProcessFacetRequest, ResizeRequest, TerminalHandle, TerminalResource as _,
-};
+use phux_terminal_api::actor::{ProcessFacetRequest, TerminalHandle, TerminalResource as _};
 use phux_terminal_api::agent_detect::{AgentDetectEvent, is_ask_title};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use super::asks::Calls;
+use super::asks::{Calls, conversation, sent};
 use super::branch::Branch;
 use super::last::Last;
 use super::left::Left;
 use super::own::Own;
 use super::picture::draw;
 use super::question::Question;
-use super::says::Says;
+use super::says::{Said, Says};
 use super::signals::Signals;
-use super::start::cells;
-use super::text;
 use super::typing;
-use super::{FROZEN, Runs, SCREEN, Terminals, VT, carry, found, lock, named, ready, screen};
-use crate::server2::before;
+use super::wants::Wants;
+use super::{FROZEN, Runs, SCREEN, Terminals, found, lock};
 
 /// What was last said of a program.
 #[derive(Debug, Clone, Default)]
@@ -57,21 +50,25 @@ pub(super) struct Before {
     pub(super) question: Question,
     pub(super) calls: Calls,
     pub(super) signals: Signals,
+    /// See [`Run::session`].
+    pub(super) session: Arc<AtomicBool>,
 }
 
 /// One program, and what draws it.
 #[derive(Debug)]
 pub(super) struct Run {
     key: (BlockKey, RunId),
-    port: BlockPort,
+    pub(super) port: BlockPort,
     terminal: TerminalHandle,
     typed: typing::Queue,
     question: Arc<Mutex<Question>>,
-    told: Arc<Mutex<Told>>,
+    pub(super) told: Arc<Mutex<Told>>,
     calls: Calls,
     signals: Signals,
     /// Takes what is said of the agent in it.
     agent: Option<AgentParent>,
+    /// Its agent has a session that is open.
+    session: Arc<AtomicBool>,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -97,10 +94,12 @@ impl Run {
             question,
             calls,
             signals,
+            session,
         } = before;
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
         let (typed, queue) = typing::Queue::new();
+        let settings = of.settings.now();
         let typing = typing::write(terminal.clone(), of.colors.clone(), port.clone(), queue);
         let run = Arc::new(Self {
             key,
@@ -112,6 +111,7 @@ impl Run {
             calls,
             signals,
             agent: engine.handle.companion::<AgentParent>().cloned(),
+            session,
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -124,7 +124,8 @@ impl Run {
             found: engine.agent_state,
             branch: Branch::default(),
             own: Own::new(engine.program_status),
-            says: Says::new(of.settings.now().notes.then_some(engine.program_note)),
+            says: Says::new(settings.notes.then_some(engine.program_note)),
+            wants: Wants::new(engine.resume, engine.program_resume, &settings.restore),
             screen: Some(screen),
             run: run.clone(),
             runs: of.runs.clone(),
@@ -142,6 +143,23 @@ impl Run {
             fast: None,
             proc: run.proc,
         }
+    }
+
+    /// Write what its next run needs.
+    fn keep(&self) {
+        let saved = lock(&self.told).last.write();
+        if let Some(saved) = saved {
+            self.port.keep(saved);
+        }
+    }
+
+    /// An agent says which conversation it has. It is written at once: nobody
+    /// says it a second time.
+    fn talks(&self, call: &Call) -> Result<Opaque, CallFailed> {
+        let said = conversation(call)?;
+        lock(&self.told).last.talks(said);
+        self.keep();
+        Ok(sent())
     }
 
     pub(super) fn is_over(&self) -> bool {
@@ -162,6 +180,14 @@ async fn agent_in_front(terminal: &TerminalHandle) -> Option<AgentInFront> {
     asked.ok().and(process.await.ok())?.agent
 }
 
+/// Take back what a hook asked for an agent that went on by itself.
+fn went_on(question: &Mutex<Question>, port: &BlockPort) {
+    let over = lock(question).went_on();
+    if let Some(over) = over {
+        port.withdraw_ask(&over);
+    }
+}
+
 /// Passes on what one engine says.
 struct Follow {
     output: broadcast::Receiver<ResourceOutput>,
@@ -172,6 +198,7 @@ struct Follow {
     branch: Branch,
     own: Own,
     says: Says,
+    wants: Wants,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
     run: Arc<Run>,
@@ -260,8 +287,11 @@ impl Follow {
                 found = next(&mut self.found) => self.found(found).await,
                 name = self.branch.next() => self.is_on(name),
                 () = self.own.next() => self.tell(lock(&self.run.told)),
-                () = owed => self.keep(),
-                due = self.says.due() => self.says.tell(due, &self.run.port),
+                () = owed => self.run.keep(),
+                due = self.says.due() => if self.says.tell(due, &self.run) {
+                    self.tell_detail(lock(&self.run.told));
+                },
+                want = self.wants.next(&self.run.told) => want.note(&mut lock(&self.run.told).last),
             }
         };
         self.end(outcome).await;
@@ -316,7 +346,11 @@ impl Follow {
         }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
+            let is_new = told.status.activity != activity;
             told.status.activity = activity;
+            if is_new && !matches!(activity, Activity::NeedsYou | Activity::Idle) {
+                went_on(&self.run.question, &self.run.port);
+            }
         }
         self.tell_detail(told);
     }
@@ -356,6 +390,10 @@ impl Follow {
                 told.status.directory = fits.then(|| cwd.into());
             }
             AgentEvent::Bell => return self.says.ring(),
+            AgentEvent::CommandStarted => return self.says.command(Said::Started),
+            AgentEvent::CommandFinished { exit_code } => {
+                return self.says.command(Said::Finished { exit_code });
+            }
             AgentEvent::TerminalControl { lifecycle, .. } => {
                 let is_frozen = lifecycle == ResourceLifecycle::Frozen;
                 told.status.note = is_frozen.then(|| FROZEN.to_owned());
@@ -373,14 +411,6 @@ impl Follow {
         }
     }
 
-    /// Write where it is, for its next run.
-    fn keep(&self) {
-        let saved = lock(&self.run.told).last.write();
-        if let Some(saved) = saved {
-            self.run.port.keep(saved);
-        }
-    }
-
     /// The program is gone. Its last picture stays as long as its block does,
     /// and everything else goes.
     async fn end(mut self, outcome: Option<ExitOutcome>) {
@@ -392,8 +422,10 @@ impl Follow {
         if let Some(ask) = asked {
             self.run.port.withdraw_ask(&ask);
         }
-        self.says.rest(&self.run.port);
-        self.keep();
+        if self.says.rest(&self.run) {
+            self.tell_detail(lock(&self.run.told));
+        }
+        self.run.keep();
         self.redraw(CutWhy::Final).await;
         let last = Left::of(&self.run.terminal).await;
         *lock(&self.run.last) = last;
@@ -414,141 +446,6 @@ impl Follow {
     }
 }
 
-impl BlockIo for Run {
-    fn input(&self, input: Input) -> Option<InputVerdict> {
-        if self.is_over() {
-            return Some(InputVerdict::NotTaken);
-        }
-        self.typed.take(&input)
-    }
-
-    fn resize(&self, size: Size) -> Result<(), Refused> {
-        let (cols, rows) = cells(size)?;
-        let asked = ResizeRequest {
-            cols,
-            rows,
-            cell_px: size.cell,
-            resync_clients: true,
-            resync_only: false,
-            resync_for: None,
-        };
-        let told = self.terminal.resize.try_send(asked);
-        told.map_err(|_| Refused::new("its program is gone"))
-    }
-
-    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        if call.method.as_str() == GET_SCREEN {
-            if let Some(left) = &*lock(&self.last) {
-                return left.call(call);
-            }
-            return Box::pin(screen::answer(self.terminal.clone(), call));
-        }
-        if call.method.as_str() == TEXT {
-            let left = lock(&self.last).clone();
-            return left.map_or_else(
-                || text::read(self.terminal.clone(), call.clone()),
-                |left| left.call(call.clone()),
-            );
-        }
-        if super::asks::is_one(&call) {
-            let (calls, question) = (self.calls.clone(), self.question.clone());
-            let done = super::asks::answer(&calls, &question, &self.port, &call);
-            return ready(done);
-        }
-        if self.is_over() {
-            return ready(Err(Refused::new("its program is gone").into()));
-        }
-        if call.method.as_str() == REPORT {
-            return Box::pin(super::report::answer(self.agent.clone(), call));
-        }
-        Box::pin(
-            self.signals
-                .clone()
-                .call(self.terminal.clone(), self.typed.clone(), call),
-        )
-    }
-
-    fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {
-        if self.is_over() {
-            return ready(AnswerVerdict::TooLate);
-        }
-        let (question, typed) = (self.question.clone(), self.typed.clone());
-        let terminal = self.terminal.clone();
-        Box::pin(async move {
-            let front = agent_in_front(&terminal).await;
-            lock(&question).answer(&answer, &typed, front)
-        })
-    }
-
-    fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
-        if self.is_over() {
-            let left = lock(&self.last).clone();
-            return left.map_or_else(|| ready(Ok(None)), |left| left.carry());
-        }
-        let (typed, terminal) = (self.typed.clone(), self.terminal.clone());
-        let (question, told) = (self.question.clone(), self.told.clone());
-        let (calls, signals) = (self.calls.clone(), self.signals.clone());
-        Box::pin(carry::carry(
-            typed, terminal, question, told, calls, signals,
-        ))
-    }
-
-    fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {
-        ready(Ok(None))
-    }
-
-    /// The program is told as if its terminal were closed, and what it says
-    /// and shows until it is gone is still seen.
-    fn stop(&self, how: Stop) {
-        if self.is_over() {
-            return;
-        }
-        let Some(proc) = self.proc else {
-            self.token.cancel();
-            return;
-        };
-        match how {
-            Stop::Now => before::end(&proc, true),
-            Stop::Ask { within_ms } => {
-                before::end(&proc, false);
-                let token = self.token.clone();
-                tokio::task::spawn_local(async move {
-                    let within = Duration::from_millis(within_ms.into());
-                    if tokio::time::timeout(within, token.cancelled())
-                        .await
-                        .is_err()
-                    {
-                        before::end(&proc, true);
-                    }
-                });
-            }
-        }
-    }
-
-    fn closed(&self, gone: Gone) {
-        self.stop(gone.how);
-    }
-
-    fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
-        let left = lock(&self.last).clone();
-        if let Some(left) = left {
-            return left.view(open);
-        }
-        if !open.formats.contains(&named(VT)) {
-            return ready(Err(ViewFailed::NoFormat));
-        }
-        let older = open.up.and_then(|up| read_older(&up));
-        let lines = older.unwrap_or(USUAL_HISTORY);
-        let terminal = self.terminal.clone();
-        Box::pin(async move {
-            let drawn = draw(&terminal, lines).await;
-            let cut = drawn.ok_or_else(|| ViewFailed::Refused {
-                why: "it can't be drawn".to_owned(),
-            })?;
-            Ok(ViewStart::Shared { cut, adapt: None })
-        })
-    }
-}
-
+mod io;
 #[cfg(test)]
 mod tests;

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Block, BlockKey, CloseTarget, FlavorRef, HostKey, LayoutNode, NewBlock, NewStack, NewTab,
-    OnEnd, Op, Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, TagName, Why,
+    Apart, Block, BlockKey, CloseTarget, FlavorRef, HostKey, LayoutNode, NewBlock, NewStack,
+    NewTab, OnEnd, Op, Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, TagName, Why,
 };
 use phux_core::{Attrs, OperationId, Revision, SessionKey, SessionLifetime};
 use sha2::{Digest as _, Sha256};
@@ -258,6 +258,17 @@ impl Request {
         Self { op, options }
     }
 
+    /// Start a block again with what `host.review` said it would run, which has
+    /// this digest, and with nothing else.
+    #[must_use]
+    pub const fn run_reviewed(block: BlockKey, seen: Revision, digest: [u8; 32]) -> Self {
+        Self::plain(Op::RunAgain {
+            block,
+            expected: seen,
+            options_digest: Some(digest),
+        })
+    }
+
     /// Stop a run and keep its block. `force` kills it without asking first.
     #[must_use]
     pub const fn stop(block: BlockKey, run: RunId, force: bool) -> Self {
@@ -301,7 +312,23 @@ impl Request {
     /// Name a block, or clear its name.
     #[must_use]
     pub const fn rename_block(block: BlockKey, name: Option<String>) -> Self {
-        Self::plain(Op::BlockRename { block, name })
+        Self::plain(Op::BlockRename {
+            block,
+            name,
+            apart: None,
+        })
+    }
+
+    /// Name a block so that no other one has the name: with a number behind it
+    /// if need be. One that has a name keeps it, unless that is the one it `had`
+    /// from here. What it is called then, its records say.
+    #[must_use]
+    pub const fn name_apart(block: BlockKey, name: String, had: Option<String>) -> Self {
+        Self::plain(Op::BlockRename {
+            block,
+            name: Some(name),
+            apart: Some(Apart { had }),
+        })
     }
 
     /// Add tags to a block, and take tags off it.

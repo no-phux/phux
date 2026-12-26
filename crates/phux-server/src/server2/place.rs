@@ -30,6 +30,17 @@ pub fn dir_of(socket: &Path) -> io::Result<PathBuf> {
     dir_in(&instance::state_dir(), socket)
 }
 
+/// The same for a client, which may have the socket of a `phux2-server`: that
+/// one keeps everything beside its socket.
+///
+/// # Errors
+///
+/// As [`dir_of`].
+pub fn dir_seen(socket: &Path) -> io::Result<PathBuf> {
+    let beside = socket.parent().filter(|dir| dir.join(STORE).exists());
+    beside.map_or_else(|| dir_of(socket), |dir| Ok(dir.to_owned()))
+}
+
 fn dir_in(state: &Path, socket: &Path) -> io::Result<PathBuf> {
     let (socket, usual) = (one(socket)?, one(&instance::runtime_dir().join(SOCKET))?);
     // Not inside: a 2.0 store is never put where 1.x keeps its state.

@@ -46,6 +46,7 @@
 //! `docs/spec/wire-schema-2.json` lists every message, field and record. It
 //! is generated from the declarations here.
 
+pub mod agent;
 mod ask;
 pub mod client;
 pub mod creator;
@@ -109,7 +110,7 @@ pub use record::{
     Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
     OnEnd, Why,
 };
-pub use request::{NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
+pub use request::{Apart, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use run::{
     CloseTarget, Outcome, Owed, PendingClose, PendingStop, ProcIdentity, Run, RunState, StopBy,
 };

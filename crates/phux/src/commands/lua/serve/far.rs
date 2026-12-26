@@ -5,32 +5,42 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use phux_config::socket::{LINE_ONE_SOCKET, LINE_TWO_SOCKET};
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 const NAME: &str = "phux-lua-";
 
 /// A folder only this user can look into. It goes with this.
-pub(super) struct Door(PathBuf);
+pub(super) struct Door {
+    dir: PathBuf,
+    /// By it whoever connects knows what to speak.
+    name: &'static str,
+}
 
 impl Door {
-    fn new() -> std::io::Result<Self> {
+    fn new(is_two: bool) -> std::io::Result<Self> {
         let all = std::env::temp_dir();
         sweep(&all);
         let dir = all.join(format!("{NAME}{}", uuid::Uuid::new_v4().simple()));
         // Fails on one that exists, so nobody can have prepared it.
         std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-        Ok(Self(dir))
+        let name = if is_two {
+            LINE_TWO_SOCKET
+        } else {
+            LINE_ONE_SOCKET
+        };
+        Ok(Self { dir, name })
     }
 
     pub(super) fn socket(&self) -> PathBuf {
-        self.0.join("s")
+        self.dir.join(self.name)
     }
 }
 
 impl Drop for Door {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -43,19 +53,27 @@ fn sweep(all: &Path) {
         if !entry.file_name().to_string_lossy().starts_with(NAME) {
             continue;
         }
-        let dead = std::os::unix::net::UnixStream::connect(entry.path().join("s"))
-            .is_err_and(|why| why.kind() == std::io::ErrorKind::ConnectionRefused);
+        let dead = [LINE_ONE_SOCKET, LINE_TWO_SOCKET]
+            .iter()
+            .any(|name| refuses(&entry.path().join(name)));
         if dead {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }
 }
 
-pub(super) fn door(host: &str) -> std::io::Result<Door> {
-    let door = Door::new()?;
+fn refuses(socket: &Path) -> bool {
+    std::os::unix::net::UnixStream::connect(socket)
+        .is_err_and(|why| why.kind() == std::io::ErrorKind::ConnectionRefused)
+}
+
+/// A way to the server of `host`, which is taken for one of 2.0 when `is_two`:
+/// as everywhere, a linked computer speaks what the one here does.
+pub(super) fn door(host: &str, is_two: bool) -> std::io::Result<Door> {
+    let door = Door::new(is_two)?;
     let near = std::os::unix::net::UnixListener::bind(door.socket())?;
     near.set_nonblocking(true)?;
-    let (host, inside) = (host.to_owned(), door.0.clone());
+    let (host, inside) = (host.to_owned(), door.dir.clone());
     std::thread::Builder::new()
         .name("phux-lua-far".to_owned())
         .spawn(move || {
