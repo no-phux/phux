@@ -69,7 +69,8 @@ pub fn same_socket(a: &Path, b: &Path) -> bool {
 
 #[cfg(not(windows))]
 fn inherited_socket(env: Option<OsString>, dev: bool) -> Option<PathBuf> {
-    let path = PathBuf::from(env?);
+    // Empty is as good as not set, as for every other variable.
+    let path = PathBuf::from(env.filter(|path| !path.is_empty())?);
     let production = production_socket_candidates()
         .iter()
         .any(|candidate| guard::same_path(&path, candidate));
@@ -400,6 +401,7 @@ mod tests {
             Some(custom)
         );
         assert_eq!(inherited_socket(None, true), None);
+        assert_eq!(inherited_socket(Some(OsString::new()), false), None);
     }
 
     #[test]

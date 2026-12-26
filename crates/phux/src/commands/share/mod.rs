@@ -418,6 +418,22 @@ fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode 
     }
 }
 
+impl ShareArgs {
+    /// Files of a share and links are the server's. The rest is kept here or goes to
+    /// another computer.
+    pub(crate) const fn socketless_verb(&self) -> Option<&'static str> {
+        match self.action {
+            ShareAction::Create { .. }
+            | ShareAction::Pull { .. }
+            | ShareAction::Push { .. }
+            | ShareAction::Grant { .. }
+            | ShareAction::Grants
+            | ShareAction::Revoke { .. } => Some("share"),
+            _ => None,
+        }
+    }
+}
+
 /// Run `phux share`.
 pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
     if !matches!(
