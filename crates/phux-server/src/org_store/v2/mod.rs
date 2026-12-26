@@ -53,6 +53,7 @@ mod write;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use phux_core::Stamp;
 use phux_core::block::{BlockKey, Kept, Model, Payload, Rows, Run, Transition, read_row};
@@ -60,7 +61,7 @@ use phux_work::snapshot::{SnapshotError, snapshot, snapshot_dir};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
-pub use copies::copy_each_day;
+pub use copies::{copy_each_day, is_kept_up, set_aside};
 pub use creators::{Creator, IDLE_LINES, LineHashes, Registration};
 pub use data::{Kept as DataKept, Refuse as DataRefuse};
 pub use error::Error;
@@ -171,19 +172,22 @@ fn data_version(conn: &Connection) -> Result<i64, Error> {
 }
 
 /// Copies of the store at `path`, the newest first ([`Store::snapshot`],
-/// [`copy_each_day`]).
+/// [`copy_each_day`]). One from a time that is not yet, by more than a day, was
+/// made while the clock was wrong, and comes after all others.
 #[must_use]
 pub fn backups(path: &Path) -> Vec<PathBuf> {
+    let latest = SystemTime::now() + Duration::from_hours(24);
     let entries = std::fs::read_dir(snapshot_dir(path)).into_iter().flatten();
     let mut found: Vec<_> = entries
         .filter_map(|entry| {
             let entry = entry.ok()?;
             let is_copy = entry.path().extension()? == "sqlite3";
-            is_copy.then_some((entry.metadata().ok()?.modified().ok()?, entry.path()))
+            let made = entry.metadata().ok()?.modified().ok()?;
+            is_copy.then_some((made <= latest, made, entry.path()))
         })
         .collect();
     found.sort();
-    found.into_iter().rev().map(|(_, path)| path).collect()
+    found.into_iter().rev().map(|(.., path)| path).collect()
 }
 
 impl Store {

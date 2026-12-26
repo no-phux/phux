@@ -96,8 +96,10 @@ fn put(socket: &Path, with: &With) -> Result<Vec<String>, Error> {
     let dir = dir_of(socket)?;
     let (kept, said) = match with {
         With::Backup { copy, is_named } => {
+            // It may have another name after that.
+            let of = made(copy);
             let done = restore(&dir, copy, *is_named)?;
-            let mut said = vec![format!("the sessions are back as of {}", made(copy))];
+            let mut said = vec![format!("the sessions are back as of {of}")];
             if !done.is_certain {
                 said.push(
                     "old notes and links may name other blocks: nobody can say which numbers \

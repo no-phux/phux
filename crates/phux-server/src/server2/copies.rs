@@ -12,7 +12,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::Error;
 use super::place::STORE;
-use crate::org_store::v2::{Restored, Seed, Store, Whose, backups, copy_each_day};
+use crate::org_store::v2::{
+    Restored, Seed, Store, Whose, backups, copy_each_day, is_kept_up, set_aside,
+};
 use crate::state::{OsKeys, now_stamp};
 
 /// How often it is looked whether a copy is due.
@@ -33,8 +35,9 @@ pub(super) fn keep(path: PathBuf, is_new: bool, stop: CancellationToken) {
             let made = tokio::task::spawn_blocking(move || copy_each_day(&at, SystemTime::now()));
             match made.await {
                 Ok(Ok(Some(copy))) => tracing::info!(copy = %copy.display(), "copied the store"),
-                // Within the hour it is quieter.
-                Ok(Ok(None) | Err(SnapshotError::Changing)) => {}
+                // Within the hour it is quieter, but not for ever.
+                Ok(Err(SnapshotError::Changing)) if is_kept_up(&path, SystemTime::now()) => {}
+                Ok(Ok(None)) => {}
                 Ok(Err(why)) => tracing::warn!(%why, "the store has no copy of today"),
                 Err(why) => tracing::warn!(%why, "the store has no copy of today"),
             }
@@ -69,7 +72,10 @@ pub fn restore(dir: &Path, copy: &Path, is_named: bool) -> Result<Restored, Erro
     } else {
         Whose::ThisHost
     };
-    Ok(Store::restore(&dir.join(STORE), copy, whose, now_stamp())?)
+    let path = dir.join(STORE);
+    let done = Store::restore(&path, copy, whose, now_stamp())?;
+    set_aside(&path);
+    Ok(done)
 }
 
 /// Have the server in `dir`, which must not run, begin as on its first day.
@@ -79,8 +85,10 @@ pub fn restore(dir: &Path, copy: &Path, is_named: bool) -> Result<Restored, Erro
 ///
 /// As [`restore`].
 pub fn begin_anew(dir: &Path) -> Result<Vec<PathBuf>, Error> {
-    let now = now_stamp();
-    Ok(Store::begin_anew(&dir.join(STORE), &first(now), now)?)
+    let (path, now) = (dir.join(STORE), now_stamp());
+    let kept = Store::begin_anew(&path, &first(now), now)?;
+    set_aside(&path);
+    Ok(kept)
 }
 
 /// What a server that never ran has on record.

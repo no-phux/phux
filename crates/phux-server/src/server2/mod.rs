@@ -346,13 +346,10 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
         );
     }
     if opened.mended {
-        // What was lost may still be in the copies there are, which new ones
-        // would push out.
-        tracing::warn!("a damaged store was mended; it is not copied until the next start");
-    } else {
-        let is_new = opened.journal_seq == 0;
-        copies::keep(path, is_new, config.stop.clone());
+        // What was lost may still be in there.
+        v2::set_aside(&path);
     }
+    copies::keep(path, opened.journal_seq == 0, config.stop.clone());
     let mut keys = OsKeys;
     let id = InstanceId::from_bytes(keys.fresh());
     let stored = Stored::new(opened.store, opened.journal_seq);
