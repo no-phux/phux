@@ -38,6 +38,12 @@ impl Desk {
         let two = Two::new(computer, self.machines.label().to_owned());
         let mut on = OnPhone::new(two);
         on.target = Some(target.clone());
+        if let Some(native) = &mut self.native {
+            native.presence = None;
+            if let Some(live) = &mut native.live {
+                live.forget();
+            }
+        }
         self.two = Some(Box::new(on));
         true
     }

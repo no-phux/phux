@@ -15,6 +15,7 @@ use phux_core::block::{BlockKey, TabKey};
 use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hold, Showing, SizeClaim, ViewClose};
+use phux_protocol::v2::host::{AWAY, AwayAsked, JSON};
 use phux_protocol::v2::server::ToClient;
 
 pub(crate) mod inbox;
@@ -44,8 +45,13 @@ pub(crate) struct Two {
     panes: u32,
     /// Whether a person can see the app.
     seen: bool,
-    /// Whether it answered since it was opened.
-    was_here: bool,
+    /// How often it answered since it was opened.
+    came: u64,
+    /// How often its records were news.
+    read: u64,
+    /// The request to say elsewhere what waits. Nobody asked for it by hand,
+    /// so a refusal of it is not for the screen.
+    away: Option<u32>,
 }
 
 /// What a turn brought.
@@ -72,7 +78,9 @@ impl Two {
             said: None,
             panes: 0,
             seen: true,
-            was_here: false,
+            came: 0,
+            read: 0,
+            away: None,
         }
     }
 
@@ -99,12 +107,12 @@ impl Two {
                 if let State::Here(welcome) = self.computer.state() {
                     self.own.set_client(Some(welcome.client));
                 }
-                self.was_here = true;
+                self.came += 1;
                 self.said = None;
                 self.leave_view();
             }
             News::Away => self.leave_view(),
-            News::Records => {}
+            News::Records => self.read += 1,
             News::Became { operation, how } => {
                 let refused = refusal(&how);
                 if !self.answers.became(operation, refused.as_deref()) {
@@ -133,6 +141,8 @@ impl Two {
                 let stream = opened.stream;
                 self.computer.say(ViewClose { stream });
             }
+            ToClient::Failed(failed)
+                if failed.request_id.is_some() && failed.request_id == self.away => {}
             ToClient::Failed(failed) => turn.refused.push(failed.message.clone()),
             _ => {}
         }
@@ -378,11 +388,41 @@ impl Two {
 
     /// What is being done while it does not answer.
     pub(crate) const fn looking(&self) -> &'static str {
-        if self.was_here {
+        if self.came > 0 {
             "Reconnecting to"
         } else {
             "Connecting to"
         }
+    }
+
+    /// Whether it answers now.
+    pub(crate) fn is_here(&self) -> bool {
+        matches!(self.computer.state(), State::Here(_))
+    }
+
+    /// How often it answered, to tell one connection from the next.
+    pub(crate) const fn came(&self) -> u64 {
+        self.came
+    }
+
+    /// How often its records were news, to tell when they may have changed.
+    pub(crate) const fn read(&self) -> u64 {
+        self.read
+    }
+
+    /// Ask it to say what waits at `to` once this connection is gone. False:
+    /// it does not answer.
+    pub(crate) fn goes_away(&mut self, device: &str, to: serde_json::Value) -> bool {
+        let ask = AwayAsked {
+            device: device.to_owned(),
+            to: Some(to),
+        };
+        let Ok(args) = serde_json::to_vec(&ask) else {
+            return false;
+        };
+        let args = wire::Opaque::new(JSON, args);
+        self.away = self.computer.call(wire::Target::Host, AWAY, args);
+        self.away.is_some()
     }
 
     /// How the connection to it is, on the ladder of every mark.

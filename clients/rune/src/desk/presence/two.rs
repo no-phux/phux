@@ -1,0 +1,77 @@
+//! The same for a computer over protocol 2. The server counts for itself once
+//! the app is gone; this is what the phone knows as it leaves.
+
+use phux_client_core::blocks::{Activity, State, card, rows};
+use phux_core::block::Open;
+
+use super::{INBOX, Inputs, Presence, ROWS, Row, headline};
+use crate::desk::Desk;
+use crate::two::Two;
+use crate::two::inbox::waiting;
+
+impl Desk {
+    /// Tell the server where to say what waits once this app is closed. It
+    /// is forgotten with the connection, so each new one hears it.
+    fn write_live_to_two(&mut self) {
+        let host = self.machines.current.clone();
+        let host = host.unwrap_or_else(|| "phux".to_owned());
+        let Some(live) = self.native.as_mut().and_then(|n| n.live.as_mut()) else {
+            return;
+        };
+        let Some(two) = self.two.as_mut().map(|on| &mut on.two) else {
+            return;
+        };
+        let connection = (0, two.came());
+        if live.written != Some(connection) && two.goes_away(&live.device, live.to(&host)) {
+            live.written = Some(connection);
+        }
+    }
+
+    /// The presence, when it may have moved since the host last took it.
+    pub(super) fn take_presence_of_two(&mut self) -> Option<Presence> {
+        if !self.two().is_some_and(Two::is_here) {
+            return None;
+        }
+        self.write_live_to_two();
+        let two = self.two()?;
+        let inputs = Inputs {
+            marks: two.read(),
+            listed: 0,
+        };
+        let last = self.native.as_ref()?.presence;
+        if last == Some(inputs) {
+            return None;
+        }
+        let host = self.machines.current.clone().unwrap_or_default();
+        let presence = presence(two, host);
+        self.native.as_mut()?.presence = Some(inputs);
+        Some(presence)
+    }
+}
+
+/// What works is known only of the sessions that this phone reads.
+fn presence(two: &Two, host: String) -> Presence {
+    let works = State::Running(Open::Known(Activity::Working));
+    let working = two.computer.records(|records| {
+        let blocks = records.followed().flat_map(|view| {
+            let rows = rows(view).into_iter();
+            rows.map(move |row| card(view, row.block))
+        });
+        blocks.filter(|card| card.state == works).count()
+    });
+    let waits = usize::try_from(two.needs_you()).unwrap_or(usize::MAX);
+    let rows = waiting(&two.computer).into_iter().take(ROWS);
+    let rows = rows.map(|item| Row {
+        title: item.who,
+        detail: item.place,
+        state: "needs_you",
+        link: INBOX.to_owned(),
+    });
+    Presence {
+        waiting: waits,
+        working,
+        headline: headline(waits, working),
+        host,
+        rows: rows.collect(),
+    }
+}
