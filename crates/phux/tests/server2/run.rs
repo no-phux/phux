@@ -228,7 +228,7 @@ fn creator_run_stops_when_the_server_lets_the_program_go() {
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let said = String::from_utf8_lossy(&output.stderr);
-    assert!(said.contains("let this program go"), "{said}");
+    assert!(said.contains("let this program go: "), "{said}");
 }
 
 /// Saves its proof, then stays up without reading, so a closed connection is
