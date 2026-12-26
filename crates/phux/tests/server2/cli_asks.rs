@@ -174,7 +174,10 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     assert_eq!(noted["note"]["level"], "error");
     let nowhere = refusal(&server, &["notify", "--json", "built"]);
     assert_eq!(nowhere, "ambiguous_target");
+    phux(&server, &["send-keys", &at, "drawn", "Enter"]).ok();
     let mut desk = Desk::new(&server, "work");
+    // Before that, the terminal itself shows what is typed.
+    desk.until("the pane", |screen| screen.iter().any(|on| on == "drawn"));
     desk.runs("in front", "in front");
     let from_outside = phux(&server, &["notify", "--json", "built"]).json();
     assert_eq!(from_outside["terminal"], at, "the one in front");
