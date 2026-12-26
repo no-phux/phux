@@ -1,0 +1,80 @@
+namespace desk.settings
+
+/// The first setting of each section. The keyboard still walks the whole sheet.
+priv fn sections(rows: [str]) -> Vec<u64> {
+    [i + 1 for i in 0..rows.len() if is_group(rows[i])]
+}
+
+priv fn bounds(rows: [str], at: u64) -> (u64, u64) {
+    let start: u64 = 1
+    for first in sections(rows) {
+        if first > at { return (start, first - 1) }
+        start = first
+    }
+    (start, rows.len())
+}
+
+priv fn tabs(f: desk.base.Facts, rows: [str], start: u64, mut v: ui.View<Msg>) {
+    let track = ui.Style { bg: .Some(f.look.side), radius: desk.base.ROUND, pad: ui.Insets.all(3.0) }
+    v.row("sections", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 2.0, style: v.style(track) }) { mut v =>
+        for first in sections(rows) {
+            let group = rows[first - 1].clone()
+            let here = first == start
+            let style = desk.base.row_ground(f, here)
+            v.row(group, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(style) }) { mut v =>
+                v.on_click(.Section { first })
+                v.describe(if here { ui.SELECTED } else { 0 }, group_title(group))
+                let ink = if here { f.look.text } else { f.look.quiet }
+                v.text("name", group_title(group), v.style(ui.Style { font: ui.Font.sized(desk.base.BODY, ui.FACE_MEDIUM), ..desk.base.words(desk.base.BODY, ink) }))
+            }
+        }
+    }
+}
+
+priv fn size_keys(f: desk.base.Facts, usual: str) -> str {
+    let less = f.keys_of("smaller-text")
+    let more = f.keys_of("bigger-text")
+    if less.is_empty() || more.is_empty() { usual.clone() } else { "${less}   /   ${more}" }
+}
+
+priv fn setting(f: desk.base.Facts, name: str, value: str, i: u64, here: bool, mut v: ui.View<Msg>) {
+    let (title, help) = words_of(name)
+    let ground = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, here) }
+    v.row("setting${i}", ui.Box { w: .Fill, h: .Fixed { pt: SETTING_H }, align: .Center, gap: desk.base.PAD, style: v.style(ground) }) { mut v =>
+        v.on_click(.Pick { row: i })
+        v.describe(0, "${title}, ${value}")
+        v.col("label", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+            desk.base.one_line("name", title, .Fill, ui.Style { font: ui.Font.sized(desk.base.BODY, ui.FACE_MEDIUM), ..desk.base.words(desk.base.BODY, f.look.text) }, mut v)
+            desk.base.one_line("help", if name == "size" { size_keys(f, help) } else { help }, .Fill, desk.base.words(desk.base.SMALL, f.look.quiet), mut v)
+        }
+        control(f, name, value, i, mut v)
+    }
+}
+
+priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.View<Msg>) {
+    let ink = desk.base.words(desk.base.SMALL, f.look.text)
+    if name == "size" || name == "padding" || name == "scrollback" {
+        desk.base.button(f, "less", "−", .Calm, mut v, .Adjust { row: i, by: -1 })
+        v.describe(0, "Decrease ${label(name)}")
+        v.text("value", value, v.style(ink))
+        desk.base.button(f, "more", "+", .Calm, mut v, .Adjust { row: i, by: 1 })
+        v.describe(0, "Increase ${label(name)}")
+        return
+    }
+    if name == "copy" || name == "bell" || name == "notes" || name == "icon" {
+        toggle(f, value == "On", mut v)
+        return
+    }
+    let box = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), radius: desk.base.ROUND, bg: .Some(f.look.side) }
+    v.row("choice", ui.Box { w: .Hug, max_w: std.num.min(f.window.w * 0.44, 240.0), h: .Fixed { pt: desk.base.BUTTON }, align: .Center, gap: desk.base.PAD, style: v.style(box) }) { mut v =>
+        desk.base.one_line("value", value, .Hug, ink, mut v)
+        v.text("arrow", "›", v.style(desk.base.words(desk.base.TITLE, f.look.quiet)))
+    }
+}
+
+priv fn toggle(f: desk.base.Facts, on: bool, mut v: ui.View<Msg>) {
+    let track = ui.Style { bg: .Some(if on { f.look.accent } else { f.look.edge }), radius: desk.base.ROUNDER, pad: ui.Insets.all(3.0) }
+    v.row("switch", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 20.0 }, justify: if on { .End } else { .Start }, style: v.style(track) }) { mut v =>
+        v.rect("knob", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(if on { f.look.ground } else { f.look.text }), radius: desk.base.ROUNDER }) })
+    }
+}

@@ -7,6 +7,7 @@ shot finder.png
 type spl
 linux wait Ctrl+Shift+D
 mac wait Cmd+D
+shot finder-split.png
 key enter
 gone Split
 # Letters outside ASCII go one at a time, and Tab moves the marked row. What is typed stays in the field.

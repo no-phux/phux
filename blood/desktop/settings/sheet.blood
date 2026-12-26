@@ -20,24 +20,31 @@ pub fn sheet(mac: bool) -> Vec<str> {
     rows
 }
 
-pub fn label(name: str) -> str {
-    if name == "theme" { "Theme" }
-    else if name == "font" { "Font" }
-    else if name == "size" { "Text size" }
-    else if name == "cursor" { "Cursor" }
-    else if name == "padding" { "Space around text" }
-    else if name == "scrollback" { "Scrollback" }
-    else if name == "copy" { "Copy on select" }
-    else if name == "bell" { "Sound at a bell" }
-    else if name == "meta" { "Option key types Alt" }
-    else if name == "notes" { "Notifications" }
-    else if name == "updates" { "Look for new versions" }
-    else if name == "ended" { "When an agent finishes" }
-    else if name == "icon" { "Icon in the menu bar" }
-    else if name == "quick" { "Quick terminal" }
-    else if name == "login" { "Open at login" }
-    else if name == "awake" { "Keep the computer awake" }
-    else if name == "start" { "Window start" }
-    else if name == "old" { "From the old app" }
-    else { "Keys" }
+priv const LABELS: [(str, str, str); 19] = [
+    ("theme", "Theme", "Colors for the window and terminal"),
+    ("font", "Font", "Typeface for terminal text"),
+    ("size", "Text size", "Terminal text in points"),
+    ("cursor", "Cursor", "Shape of the terminal cursor"),
+    ("padding", "Space around text", "Inset from each edge of a pane"),
+    ("scrollback", "Scrollback", "Applies when the server starts"),
+    ("copy", "Copy on select", "Send selected text to the clipboard"),
+    ("meta", "Option key types Alt", "Choose which Option key sends Alt"),
+    ("keys", "Keys", "View and change keyboard shortcuts"),
+    ("notes", "Notifications", "Allow system notifications"),
+    ("ended", "When an agent finishes", "How to signal a completed task"),
+    ("bell", "Sound at a bell", "Play a sound for terminal bells"),
+    ("start", "Window start", "What opens in a new window"),
+    ("quick", "Quick terminal", "Show or hide the quick terminal"),
+    ("icon", "Icon in the menu bar", "Show Phux in the menu bar"),
+    ("login", "Open at login", "Start Phux when you sign in"),
+    ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
+    ("updates", "Look for new versions", "Check for app updates"),
+    ("old", "From the old app", "Review imported preferences"),
+]
+
+priv fn words_of(name: str) -> (str, str) {
+    for row in LABELS { if row.0 == name { return (row.1.clone(), row.2.clone()) } }
+    ("Keys", "")
 }
+
+pub fn label(name: str) -> str { words_of(name).0 }

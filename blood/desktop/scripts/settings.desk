@@ -6,7 +6,22 @@ wait Settings
 wait Theme
 gone Could not find the settings file
 shot settings-dark.png
-# The last rows are out of view in a window this low. The first one goes back to them.
+# A section opens without changing its first setting.
+click button, Terminal
+wait Scrollback
+gone Text size
+shot terminal.png
+click button, Alerts
+wait Notifications
+shot alerts.png
+click button, Look
+wait Text size
+click Increase Text size
+wait 14 pt
+click Decrease Text size
+wait 13 pt
+click button, Look
+# Up from the first setting wraps to the last section.
 key up
 wait Look for new versions
 click Keep the computer awake
@@ -27,3 +42,14 @@ shot theme-dark.png
 click Light
 wait Settings
 shot settings-light.png
+size 420 400
+gone Space around text
+click button, App
+wait Window start
+shot app-small.png
+key up
+wait Sound at a bell
+key escape
+run find
+wait Commands
+shot finder-light.png

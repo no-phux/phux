@@ -1,5 +1,27 @@
 namespace desk.settings
 
+test "every setting belongs to one section and choosing a section keeps the values" {
+    for mac in [true, false] {
+        let f = facts()
+        f.mac = mac
+        let s = loaded("", "")
+        let rows = sheet(mac)
+        let out = desk.base.Out {}
+        let seen: u64 = 0
+        for first in sections(rows) {
+            update(mut s, f, .Section { first }, mut out)
+            assert s.at == first && out.asks.is_empty()
+            let (start, end) = bounds(rows, s.at)
+            assert start == first && end > start
+            for i in start..end {
+                assert !is_group(rows[i]) && bounds(rows, i) == (start, end)
+                seen += 1
+            }
+        }
+        assert seen + 4 == rows.len()
+    }
+}
+
 test "the names of the groups are never picked, and a press moves no row" {
     let s = loaded("", "")
     let f = facts()

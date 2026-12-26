@@ -73,6 +73,8 @@ pub enum Early {
     Again { act: bphux.input.Named },
 }
 
+priv const SETTING_H: f32 = 52.0
+
 pub enum Msg {
     Step { by: i64 },
     /// The wheel, in points.
@@ -80,6 +82,9 @@ pub enum Msg {
     Take,
     /// A click on that row.
     Pick { row: u64 },
+    /// Go to a section without changing its first setting.
+    Section { first: u64 },
+    Adjust { row: u64, by: i64 },
     /// Left or right on a value.
     Nudge { by: i64 },
     /// A letter goes to the next row that begins with it.
@@ -145,21 +150,10 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     let o: view desk.base.Over = f.over[f.over.len() - 1]
     if o.area != "settings" { return }
     match move msg {
-        .Step { by } => {
-            if page(s, o.what) is .Some((_, n)) { s.pick = step_of(s.pick, n, by); s.scroll.follow(n, fit(f, o.what), s.pick); return }
-            let rows = rows_of(s, f.mac)
-            s.at = step_of(s.at, rows.len(), by)
-            // Two groups never stand one after the other.
-            if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), by) }
-            if s.at > 0 && is_group(rows[s.at - 1]) { s.scroll.follow(rows.len(), fit(f, o.what), s.at - 1) }
-            s.scroll.follow(rows.len(), fit(f, o.what), s.at)
-        },
-        .Turn { dy } => {
-            if page(s, o.what) is .Some((_, n)) { s.pick = s.scroll.turn(dy, desk.base.ROW, n, fit(f, o.what), s.pick); return }
-            let rows = rows_of(s, f.mac)
-            s.at = s.scroll.turn(dy, desk.base.ROW, rows.len(), fit(f, o.what), s.at)
-            if is_group(rows[s.at]) { s.at += 1 }
-        },
+        .Step { by } => move_by(mut s, f, o.what, by),
+        .Turn { dy } => wheel(mut s, f, o.what, dy),
+        .Section { first } => { s.at = first; s.scroll = desk.base.Scroll {} },
+        .Adjust { row, by } => { s.at = row; nudge(mut s, f, by, mut out) },
         .Pick { row } => { if page(s, o.what) is .Some(_) { s.pick = row } else { s.at = row }; take(mut s, f, o, mut out) },
         .Take => take(mut s, f, o, mut out),
         .Nudge { by } => nudge(mut s, f, by, mut out),
@@ -168,6 +162,30 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Chosen { chord } => step(mut s, f, chord, mut out),
         .First { .. } => {},
     }
+}
+
+priv fn move_by(mut s: State, f: desk.base.Facts, what: str, by: i64) {
+    if page(s, what) is .Some((_, n)) {
+        s.pick = step_of(s.pick, n, by)
+        s.scroll.follow(n, fit(f, what), s.pick)
+        return
+    }
+    let rows = rows_of(s, f.mac)
+    s.at = step_of(s.at, rows.len(), by)
+    if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), by) }
+    s.scroll.follow(rows.len(), fit(f, what), s.at)
+}
+
+priv fn wheel(mut s: State, f: desk.base.Facts, what: str, dy: f32) {
+    if page(s, what) is .Some((_, n)) {
+        s.pick = s.scroll.turn(dy, desk.base.ROW, n, fit(f, what), s.pick)
+        return
+    }
+    // Follow the selection across sections, even when the entire section fits.
+    let rows = rows_of(s, f.mac)
+    let next = s.scroll.turn(dy, SETTING_H, rows.len(), 1, s.at)
+    s.at = std.num.max(next, 1)
+    if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), if dy < 0.0 { -1 } else { 1 }) }
 }
 
 priv fn step_of(from: u64, n: u64, by: i64) -> u64 {

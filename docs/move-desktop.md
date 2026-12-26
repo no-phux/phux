@@ -9,7 +9,7 @@ nav: Coming from the old desktop app
 Start the new desktop app and work on. It finds what you had, and changes
 none of the old files, so you can go back to the old app at any time.
 
-The first start says how much came along. **Settings › From the old app**
+The first start says how much came along. **Settings › App › From the old app**
 lists each thing, and what did not come along.
 
 ## Found where it was
