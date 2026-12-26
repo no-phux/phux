@@ -245,8 +245,8 @@ mod tests {
                     (client.may, client.sees) = (may, sees);
                 }
                 [&intake, &wire::DataAt::Host].map(|at| {
-                    let wrote = refused(server.data_write(1, &write(at.clone())));
-                    (wrote, refused(server.data_read(1, &read(at.clone()))))
+                    let wrote = refused(server.data_write(1, &write(*at)));
+                    (wrote, refused(server.data_read(1, &read(*at))))
                 })
             };
             let no = |code, reason: &str| Some((code, reason.to_owned()));

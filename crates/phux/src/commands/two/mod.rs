@@ -11,6 +11,7 @@
 //! block's creator declares, never from its name.
 
 mod about;
+mod agents;
 mod aim;
 mod asks;
 mod attach;

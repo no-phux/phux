@@ -237,3 +237,37 @@ fn on_runs_the_command_when_asked() {
     );
     let _ = child.wait();
 }
+
+/// An agent is a block whose creator says so, found by the block's own name.
+#[test]
+fn agents_are_listed_and_named() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let other = with(&server, "play", &["cat"]);
+    let none = phux(&server, &["agent", "list", "--json"]).json();
+    assert_eq!(none["agents"], serde_json::json!([]), "no shell is one");
+
+    let named = phux(&server, &["agent", "set", &at, "--name", "critic"]);
+    assert_eq!(named.code, Some(0), "{named:?}");
+    let shown = phux(&server, &["agent", "show", "--json", "%critic"]).json();
+    assert_eq!(shown["agents"][0]["terminal"], at);
+    assert_eq!(shown["agents"][0]["address"], "%critic");
+
+    // Two of one name are no address, whichever session they are in.
+    let twice = phux(&server, &["agent", "set", &other, "--name", "critic"]);
+    assert_eq!(twice.code, Some(0), "{twice:?}");
+    let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+    assert_eq!(shown["agents"][0]["address"], serde_json::Value::Null);
+
+    let state = refusal(
+        &server,
+        &[
+            "agent", "set", &at, "--name", "x", "--state", "idle", "--json",
+        ],
+    );
+    assert_eq!(state, "unsupported_server");
+    let cleared = phux(&server, &["agent", "clear", &other]);
+    assert_eq!(cleared.code, Some(0), "{cleared:?}");
+    let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+    assert_eq!(shown["agents"][0]["address"], "%critic");
+}

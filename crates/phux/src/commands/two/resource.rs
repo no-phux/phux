@@ -12,7 +12,8 @@ use phux_client::blocks::{BlockRow, LinkError, same};
 use phux_client::deadline::Deadline;
 use phux_core::block::BlockKey;
 use phux_protocol::kinds::{Verb, Verbs};
-use phux_protocol::v2 as wire;
+use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::{self as wire, Change, LeftWhy, Outcome};
 use phux_protocol::wire::frame::ErrorCode;
 use serde::Serialize;
 
@@ -61,7 +62,7 @@ async fn list(two: &mut Two, session: &str) -> Done {
     let rows = rows_of(view);
     let listed: Vec<_> = rows
         .into_iter()
-        .map(|block| listed(&name, key, block))
+        .map(|block| listed(&name, key, &block))
         .collect();
     Ok(crate::output::json(&listed))
 }
@@ -76,7 +77,7 @@ fn rows_of(view: &phux_client_core::blocks::SessionView) -> Vec<BlockRow> {
         .collect()
 }
 
-fn listed(session_name: &str, key: wire::SessionKey, block: BlockRow) -> serde_json::Value {
+fn listed(session_name: &str, key: wire::SessionKey, block: &BlockRow) -> serde_json::Value {
     serde_json::json!({
         "schema_version": SCHEMA,
         "resource": block.id,
@@ -213,7 +214,7 @@ async fn methods(two: &mut Two, target: &str) -> Done {
         return Ok(crate::output::json(&doc));
     }
     for method in &methods {
-        let state = method.reason.as_deref().map_or_else(
+        let state = method.reason.map_or_else(
             || "available".to_owned(),
             |why| format!("unavailable ({why})"),
         );
@@ -265,7 +266,7 @@ fn method_doc(method: &wire::MethodSpec) -> MethodDoc {
     }
 }
 
-fn effect_name(effect: &wire::Open<wire::Effect>) -> &'static str {
+const fn effect_name(effect: &wire::Open<wire::Effect>) -> &'static str {
     match effect.known() {
         Some(wire::Effect::Read) => "read",
         Some(wire::Effect::Write) => "write",
@@ -297,7 +298,7 @@ fn verb_label(method: &wire::MethodSpec) -> String {
     set.iter().map(Verb::name).collect::<Vec<_>>().join("+")
 }
 
-fn kinds_verb(verb: wire::Verb) -> Verb {
+const fn kinds_verb(verb: wire::Verb) -> Verb {
     match verb {
         wire::Verb::Inventory => Verb::Inventory,
         wire::Verb::Observe => Verb::Observe,
@@ -320,7 +321,7 @@ async fn wait(
     let found = match two.block(target).await {
         Ok(found) => found,
         Err(refusal) if refusal.err.code == codes::NO_SUCH_TARGET => {
-            return Ok(finish(two.json, target, Waited::gone(target, started)));
+            return Ok(finish(two.json, target, &Waited::gone(target, started)));
         }
         Err(refusal) => return Err(refusal),
     };
@@ -329,14 +330,14 @@ async fn wait(
     // Listen first, then read: an end between the two is in the read.
     if let Err(why) = two.link.watch(session).await {
         if is_missing(&why) {
-            return Ok(finish(two.json, target, Waited::gone(target, started)));
+            return Ok(finish(two.json, target, &Waited::gone(target, started)));
         }
         return Err(why.into());
     }
     let ended = await_end(two, key, deadline).await?;
     let block = two.row(&found).await.ok();
     let waited = Waited::of(&found, ended, block, started);
-    Ok(finish(two.json, target, waited))
+    Ok(finish(two.json, target, &waited))
 }
 
 fn is_missing(why: &LinkError) -> bool {
@@ -356,12 +357,38 @@ async fn await_end(two: &mut Two, key: BlockKey, deadline: Deadline) -> Result<E
             None => return Ok(End::TimedOut),
             Some(Err(why)) if is_missing(&why) => return Ok(End::Gone),
             Some(Err(why)) => return Err(why.into()),
-            Some(Ok(_)) => {}
+            Some(Ok(message)) => {
+                if let Some(exit) = end_of(&message, key) {
+                    return Ok(End::Left(exit));
+                }
+            }
         }
         if let Some(end) = look(two, key) {
             return Ok(end);
         }
     }
+}
+
+/// How its run ended, when that also took the block away.
+fn end_of(message: &ToClient, key: BlockKey) -> Option<ExitDoc> {
+    let ToClient::EventSent(event) = message else {
+        return None;
+    };
+    let Change::BlockGone { block, left, .. } = event.event.change.known()? else {
+        return None;
+    };
+    if block.as_bytes() != key.as_bytes() {
+        return None;
+    }
+    let LeftWhy::Ended { outcome } = left.as_deref()?.why.known()? else {
+        return None;
+    };
+    let (status, signal) = match outcome.known() {
+        Some(Outcome::Exited { code }) => (Some(*code), None),
+        Some(Outcome::Signaled { signal }) => (None, Some(*signal)),
+        _ => (None, None),
+    };
+    Some(ExitDoc { status, signal })
 }
 
 fn look(two: &Two, key: BlockKey) -> Option<End> {
@@ -382,6 +409,8 @@ fn look(two: &Two, key: BlockKey) -> Option<End> {
 
 enum End {
     Exited,
+    /// So did its block, and this is all there is of it.
+    Left(ExitDoc),
     Gone,
     TimedOut,
 }
@@ -390,7 +419,7 @@ struct Waited {
     resource: String,
     outcome: &'static str,
     exit: Option<ExitDoc>,
-    waited_ms: u64,
+    took_ms: u64,
     block: Option<BlockRow>,
     code: u8,
 }
@@ -401,7 +430,7 @@ impl Waited {
             resource: target.to_owned(),
             outcome: "gone",
             exit: None,
-            waited_ms: waited_ms(started),
+            took_ms: waited_ms(started),
             block: None,
             code: EXIT_FAILURE,
         }
@@ -411,6 +440,7 @@ impl Waited {
         let resource = format!("@{}", found.alias.0);
         let (outcome, code, exit) = match end {
             End::Exited => ("exited", 0, block.as_ref().and_then(exit_of)),
+            End::Left(exit) => ("exited", 0, Some(exit)),
             End::Gone => ("gone", EXIT_FAILURE, None),
             End::TimedOut => ("timed_out", EXIT_WAIT_TIMEOUT, None),
         };
@@ -418,7 +448,7 @@ impl Waited {
             resource,
             outcome,
             exit,
-            waited_ms: waited_ms(started),
+            took_ms: waited_ms(started),
             block,
             code,
         }
@@ -429,14 +459,14 @@ fn waited_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-fn finish(json: bool, target: &str, waited: Waited) -> ExitCode {
+fn finish(json: bool, target: &str, waited: &Waited) -> ExitCode {
     if json {
         let doc = serde_json::json!({
             "schema_version": SCHEMA,
             "resource": waited.resource,
             "outcome": waited.outcome,
             "exit": waited.exit,
-            "waited_ms": waited.waited_ms,
+            "waited_ms": waited.took_ms,
             "block": waited.block,
         });
         let code = crate::output::json(&doc);
@@ -454,7 +484,7 @@ fn finish(json: bool, target: &str, waited: Waited) -> ExitCode {
             outln!("{} exited: {how}", waited.resource);
         }
         "gone" => error!("{target} is gone"),
-        _ => error!("resource wait timed out after {}ms", waited.waited_ms),
+        _ => error!("resource wait timed out after {}ms", waited.took_ms),
     }
     ExitCode::from(waited.code)
 }

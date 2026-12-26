@@ -15,7 +15,7 @@ use phux_protocol::v2::{AskForm, Private, Reply, Verdict};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, not_yet, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agents, codes, not_yet, without};
 use crate::commands::agent::AgentAction;
 use crate::commands::{AgentArgs, AskArgs, NoteLevelArg, NotifyArgs};
 use crate::output::quoted;
@@ -75,10 +75,25 @@ pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
     })))
 }
 
-/// `phux agent questions` and `phux agent answer`. Other agent verbs are not
-/// here yet.
-pub(super) async fn agent(two: Two, args: AgentArgs) -> Done {
+/// `phux agent`: what an agent is, and what it asks. Others are not here yet.
+pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
     match args.action {
+        AgentAction::List { flags } => {
+            two.json |= flags.json;
+            agents::list(two, &flags).await
+        }
+        AgentAction::Show { target, json } => {
+            two.json |= json;
+            agents::show(two, target.as_deref()).await
+        }
+        AgentAction::Set { target, flags } => {
+            two.json |= flags.json;
+            agents::set(two, target.as_deref(), &flags).await
+        }
+        AgentAction::Clear { target, json } => {
+            two.json |= json;
+            agents::clear(two, target.as_deref()).await
+        }
         AgentAction::Questions { target } => questions(two, &target).await,
         AgentAction::Answer { target, flags } => {
             answer(

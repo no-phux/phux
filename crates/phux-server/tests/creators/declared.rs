@@ -1,6 +1,7 @@
 //! What the registry knows can make blocks, including one that is not a
 //! terminal and one that has gone.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use phux_core::block::CreatorName;
@@ -17,7 +18,7 @@ fn a_creator_that_is_not_a_terminal_is_listed_and_down_when_it_goes() {
         let server = Server::new();
         let echo = Arc::new(Echo::default());
         let name: CreatorName = echo.declare().name.clone();
-        let (linked, said) = Linked::new(echo, Default::default(), None);
+        let (linked, said) = Linked::new(echo, BTreeMap::default(), None);
         let id = server.with(|registry, _| registry.connect_built_in(&name, linked, said.clone()));
         let pumping = server.clone();
         tokio::task::spawn_local(async move {

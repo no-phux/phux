@@ -1,5 +1,5 @@
 mod action;
-mod action_flags;
+pub(crate) mod action_flags;
 mod answer;
 mod fork;
 mod hook_payload;
