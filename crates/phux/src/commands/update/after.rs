@@ -7,6 +7,10 @@ use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use phux_config::socket::{default_socket_path, is_line_two};
+
+use crate::commands::doctor::too_old::too_old;
+
 /// No update waits longer for a sentence.
 const SAYS_WITHIN: Duration = Duration::from_secs(3);
 
@@ -44,6 +48,11 @@ fn said_by(installed: &Path, within: Duration) -> Option<String> {
 pub(super) fn say() -> ExitCode {
     if let Some(said) = words() {
         outln!("{said}");
+    }
+    if is_line_two(&default_socket_path()) {
+        for one in too_old() {
+            outln!("{}", one.line());
+        }
     }
     ExitCode::SUCCESS
 }
