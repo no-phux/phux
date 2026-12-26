@@ -26,7 +26,8 @@ pub fn App.start_server(mut a: App) {
 
 /// What became of the start.
 pub fn App.heard_start(mut a: App, news: desk.base.News) {
-    let .Ran { status, err, .. } = news else { return }
+    let .Ran { what, status, out, err } = news else { return }
+    if what == OLD { a.tell_old(out); return }
     if status is .None { a.local = .NoProgram; return }
     if status != .Some(0) { a.local = .Failed { why: reason(err) }; return }
     a.local = .Met
@@ -36,6 +37,24 @@ pub fn App.heard_start(mut a: App, news: desk.base.News) {
         l.core.client.connection = .Connecting
         l.server.try_now()
     }
+}
+
+/// Asked once, when the app has met a 2.0 server.
+priv const OLD: str = "old"
+
+/// A 1.x server goes on beside a 2.0 one, and its programs are not in this app. Without a word they would seem lost.
+/// It is said once of each.
+priv fn App.tell_old(mut a: App, said: str) {
+    let v = std.json.decode<std.json.Value>(said) ?? { return }
+    let old = v.get_view("old_server") ?? { return }
+    let at = (old.get_view("socket") ?? { return }).as_str() ?? { return }
+    let pid: Option<i64> = if old.get_view("pid") is .Some(x) { x.as_i64() } else { .None }
+    let key = "phux 1.x ${pid ?? 0}"
+    if a.told.contains(key) { return }
+    a.told.push(key)
+    let many: Option<i64> = if old.get_view("panes") is .Some(x) { x.as_i64() } else { .None }
+    let n = if many is .Some(n) { " with ${n} ${if n == 1 { "pane" } else { "panes" }}" } else { "" }
+    a.say("The phux from before 2.0 still runs${n}. They stay there until they end: phux --socket ${at} ls")
 }
 
 /// The first line of what phux said, without its own name.
@@ -48,7 +67,13 @@ priv fn reason(said: str) -> str {
 /// Starts the server when the app finds none on opening. True when what is said about it changed.
 pub fn App.look_after_server(mut a: App) -> bool {
     let was = a.local.clone()
-    if a.lines.any({ l => l.computer.is_empty() && l.is_up() }) { a.local = .Met }
+    if a.lines.any({ l => l.computer.is_empty() && l.is_up() }) {
+        if !a.asked_old && a.lines.any({ l => l.computer.is_empty() && l.core.two is .Some(_) }) {
+            a.asked_old = true
+            a.effects.push(.Exec { to: Asker { win: 0, area: START, what: OLD }, args: ["phux", "status", "--json"], cwd: "~" })
+        }
+        a.local = .Met
+    }
     else if a.local is .New && a.lines.any({ l => l.computer.is_empty() && l.server.absent }) { a.start_server() }
     was != a.local
 }

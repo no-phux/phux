@@ -46,6 +46,9 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, mut v: u
     v.row("strip", ui.Box { w: .Fixed { pt: t.head.w }, h: .Fixed { pt: t.head.h }, gap: 10.0, align: .Center }) { mut v =>
         name(f, t, here, mut v)
         let free = t.head.w - t.name.len().to_f32() * desk.base.LETTER
+        // The name leaves the folder out where most panes of the session are.
+        let folder = if t.folder.is_empty() { "" } else { bphux.screen.folder(t.folder) }
+        if !folder.is_empty() && !t.name.contains(folder) && folder != x.session && free > ENDS { v.text("folder", folder, v.style(small(f.look.quiet))) }
         // The name comes first, and the end of the row has the session.
         if !t.branch.is_empty() && free > ENDS + t.branch.len().to_f32() * desk.base.LETTER { v.text("branch", t.branch, v.style(small(f.look.quiet))) }
         v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }

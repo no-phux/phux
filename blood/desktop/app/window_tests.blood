@@ -32,3 +32,27 @@ test "a press on the empty part at the top is taken once" {
     assert a.windows[0].take_press() == .Some(2)
     assert a.windows[0].take_press() is .None
 }
+
+test "the card of a question keeps off the pane that asks" {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
+    let _ = a.settle()
+    a.command("waiting")
+    let _ = a.settle()
+    let asks = read_now(a.windows[0]) ?? { assert false; return }
+    let (left, wide) = card_at(a.windows[0])
+    assert left >= asks.x + asks.w || left + wide <= asks.x || left + wide >= asks.x + asks.w - EDGE - 0.5
+}
+
+test "two windows of one session each go to a question by their own connection" {
+    let a = typing_app()
+    let first = a.lines[0].id
+    let _ = a.dial("", .Last)
+    connect(mut a)
+    attached(mut a, 1, [1, 2])
+    let _ = a.open_with([Held { line: a.lines[1].id.n }], 0, true, 220.0f32)
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
+    let _ = a.settle()
+    assert a.windows[0].facts.waiting[0].place.line == first
+    assert a.windows[1].facts.waiting[0].place.line == a.lines[1].id
+}
