@@ -16,6 +16,7 @@ mod carry;
 mod found;
 mod last;
 mod left;
+mod picture;
 mod question;
 mod run;
 mod says;

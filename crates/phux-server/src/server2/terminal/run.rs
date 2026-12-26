@@ -6,20 +6,19 @@ use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
-use phux_protocol::caps::ImageProtocolSet;
 use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, Cut, CutWhy, Gone, Input,
-    InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, SizeUnit, Started, Status,
-    Stop, StreamWriter, ViewFailed, ViewStart,
+    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy, Gone, Input,
+    InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, Started, Status, Stop,
+    StreamWriter, ViewFailed, ViewStart,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{
-    ProcessFacetRequest, ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
+    ProcessFacetRequest, ResizeRequest, TerminalHandle, TerminalResource as _,
 };
 use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -28,6 +27,7 @@ use tokio_util::sync::CancellationToken;
 use super::branch::Branch;
 use super::last::Last;
 use super::left::Left;
+use super::picture::draw;
 use super::question::Question;
 use super::says::Says;
 use super::signals::Signals;
@@ -36,19 +36,6 @@ use super::text;
 use super::typing;
 use super::{FROZEN, Runs, SCREEN, Terminals, VT, carry, found, lock, named, ready, screen};
 use crate::server2::before;
-
-/// A picture has a multiple of this many lines of history, so that few are
-/// tried until one fits.
-const HISTORY_STEP: u32 = 1000;
-
-/// Most lines of history in any picture.
-const MOST_HISTORY: u32 = 128 * HISTORY_STEP;
-
-/// How often the most that fits is looked for once something does.
-const CLOSER: u32 = 3;
-
-/// Most bytes in a picture.
-const PICTURE_BYTES: usize = 8 * 1024 * 1024;
 
 /// What was last said of a program.
 #[derive(Debug, Clone, Default)]
@@ -84,17 +71,6 @@ pub(super) struct Run {
     over: AtomicBool,
     /// What it last looked like, once it is over.
     last: Mutex<Option<Left>>,
-}
-
-/// What the program leaves to look at.
-async fn left(terminal: &TerminalHandle) -> Option<Left> {
-    let usual = draw(terminal, USUAL_HISTORY).await?;
-    let whole = if usual.leaves_out {
-        draw(terminal, 0).await
-    } else {
-        None
-    };
-    Some(Left { usual, whole })
 }
 
 impl Run {
@@ -177,97 +153,6 @@ impl Run {
     pub(super) fn let_go(&self) {
         self.token.cancel();
     }
-}
-
-/// What a terminal looks like now with so many lines of history, 0
-/// for all, or with as many as fit. Images go only when no history is left to
-/// leave out.
-async fn draw(terminal: &TerminalHandle, lines: u32) -> Option<Cut> {
-    let steps = match lines {
-        0 => MOST_HISTORY,
-        lines => lines.clamp(USUAL_HISTORY, MOST_HISTORY),
-    }
-    .div_ceil(HISTORY_STEP);
-    if let Some(drawn) = draw_most(terminal, steps, ImageProtocolSet::all()).await {
-        return Some(drawn);
-    }
-    let drawn = draw_most(terminal, steps, ImageProtocolSet::new()).await;
-    if drawn.is_some() {
-        tracing::warn!(
-            "the images of a terminal are too large for a picture of it and are left out"
-        );
-    }
-    drawn
-}
-
-/// What it looks like with these images and at most so many steps of history.
-async fn draw_most(terminal: &TerminalHandle, steps: u32, images: ImageProtocolSet) -> Option<Cut> {
-    let (mut fits, mut not) = (steps, steps + 1);
-    let mut bare = None;
-    let mut best = loop {
-        if fits == 0 {
-            return bare;
-        }
-        if let Some(drawn) = draw_with(terminal, Some(fits * HISTORY_STEP), images).await {
-            break drawn;
-        }
-        if bare.is_none() {
-            // Less history is no help where the screen alone does not fit.
-            bare = Some(draw_with(terminal, None, images).await?);
-        }
-        not = fits;
-        fits /= 2;
-    };
-    for _ in 0..CLOSER {
-        let middle = fits.midpoint(not);
-        if middle == fits {
-            break;
-        }
-        match draw_with(terminal, Some(middle * HISTORY_STEP), images).await {
-            Some(drawn) => (best, fits) = (drawn, middle),
-            None => not = middle,
-        }
-    }
-    Some(best)
-}
-
-/// What it looks like with exactly so many lines of history, if that fits.
-async fn draw_with(
-    terminal: &TerminalHandle,
-    lines: Option<u32>,
-    images: ImageProtocolSet,
-) -> Option<Cut> {
-    let (reply, answer) = oneshot::channel();
-    let asked = SnapshotRequest {
-        scrollback: lines,
-        image_protocols: images,
-        max_bytes: PICTURE_BYTES,
-        max_frames: usize::MAX,
-        chunk_bytes: PICTURE_BYTES,
-        reply,
-    };
-    terminal.snapshot.send(asked).await.ok()?;
-    let (drawn, after) = match answer.await.ok()? {
-        Ok(drawn) => drawn,
-        Err(why) => {
-            tracing::debug!(%why, ?lines, "a terminal can't be drawn so");
-            return None;
-        }
-    };
-    let mut body = drawn.scrollback;
-    body.extend_from_slice(&drawn.bytes);
-    Some(Cut {
-        format: named(VT),
-        size: Some(Size {
-            width: drawn.cols.into(),
-            height: drawn.rows.into(),
-            unit: SizeUnit::Cells,
-            cell: None,
-        }),
-        after,
-        leaves_out: drawn.leaves_out,
-        body: body.into(),
-    })
 }
 
 /// Whether the program the terminal was started with is the one that reads what
@@ -494,7 +379,7 @@ impl Follow {
         self.says.rest(&self.run.port);
         self.keep();
         self.redraw(CutWhy::Final).await;
-        let last = left(&self.run.terminal).await;
+        let last = Left::of(&self.run.terminal).await;
         *lock(&self.run.last) = last;
         self.run.over.store(true, Ordering::Relaxed);
         self.run.token.cancel();
