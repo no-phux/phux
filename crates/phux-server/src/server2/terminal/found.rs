@@ -51,6 +51,11 @@ pub(super) fn tell(detail: &mut Detail, found: AgentDetectEvent) -> Option<Activ
     None
 }
 
+/// Whether an agent started, where there was none or one of another kind.
+pub(super) fn is_another_agent(had: &Detail, now: &Detail) -> bool {
+    now.agent.is_some() && (had.agent.is_none() || had.agent_kind != now.agent_kind)
+}
+
 fn occupant(found: &PaneOccupant) -> Occupant {
     Occupant {
         foreground: line(&found.foreground).unwrap_or_default(),
