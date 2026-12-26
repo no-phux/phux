@@ -78,8 +78,8 @@ local script = rex --[[@as Rex.Script]]
 script.sleep(0.5)
 ```
 
-The file also describes the JSON documents for `phux api call` as
-`PhuxApi.<operation>.Input` and `PhuxApi.<operation>.Output`. For example,
+It also describes the JSON documents for `phux api call` as
+`PhuxApi.<operation>.Input` and `PhuxApi.<operation>.Output`. So
 `PhuxApi.execution.result.Input` describes the request to
 `phux api call execution.result`. `rex.call` takes the Rex methods provided
 by its host, such as `session.list`.
@@ -192,7 +192,7 @@ phux lua do -e 'return rex.args.id' --args '{"id":3}' id=7  # prints 7 offline
 
 `KEY=VALUE` pairs override the JSON object in `--args`; the last pair wins.
 The script sees `id=7` as a number in `rex.args`. With `--action`, the action
-reads the same input using its declared types. For example,
+reads the same input using its declared types. So
 `args = { id = "string", count = "number?" }` makes `id` required, passes `"7"`
 to the action, and lets you omit `count`. Use `--args -` to read JSON from
 stdin; if the script comes from stdin (`phux lua do -`), pass JSON inline or
