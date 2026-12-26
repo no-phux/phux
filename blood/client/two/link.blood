@@ -57,6 +57,17 @@ pub struct Link {
     priv unsure: Vec<Asked> = [],
 }
 
+/// How a view came to its end.
+@derive(Copy, Eq)
+pub enum ViewEnd {
+    /// It broke off or was refused, and may be asked for again.
+    Cut,
+    /// Its program ended.
+    Ended,
+    /// What published it is not there, and left nothing.
+    Nothing,
+}
+
 /// What a frame came to.
 pub enum News {
     Nothing,
@@ -73,7 +84,7 @@ pub enum News {
     /// A view is open. `lost`: something was typed for it that it does not take.
     Shows { block: Key, format: str, lost: bool },
     /// Nothing more comes of a block, or it never came.
-    Over { block: Key, why: str, ended: bool = false },
+    Over { block: Key, why: str, how: ViewEnd = .Cut },
     /// Something for the person to read.
     Say { text: str },
     /// A program wants the person told of something, wherever they are. The session changed too.
@@ -132,7 +143,7 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == bphux.HELLO_OK { l.greeted(mut out, seed, body)?; return .Nothing }
     if kind == bphux.ERROR { if l.take_reply(bphux.uint(body, 1).to_u32()) is .Some(_) { return .Say { text: not_answered(body) } } }
     if kind == ANSWERED { return l.answered(body) }
-    if kind == bphux.ERROR { return l.refused(mut out, seed, bphux.uint(body, 1).to_u32(), std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")) }
+    if kind == bphux.ERROR { return l.refused(mut out, seed, body) }
     if kind == APPLIED { return l.done(mut out, seed, body)? }
     if kind == HOST_VIEW { return l.listed(mut out, seed, body)? }
     if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
@@ -150,7 +161,7 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
         l.end(block)
         let why = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
         let end = bphux.uint(body, 4)
-        return .Over { block, why: if why.is_empty() { end_of(end) } else { why }, ended: end == RUN_ENDED }
+        return .Over { block, why: if why.is_empty() { end_of(end) } else { why }, how: if end == RUN_ENDED { .Ended } else { .Cut } }
     }
     .Nothing
 }
@@ -191,12 +202,14 @@ priv fn Link.read_again(mut l: Link, mut out: std.bytes.Bytes) {
     if l.session is .Some(s) { l.arriving.reading = l.number(); ask_session(mut out, l.arriving.reading, s) }
 }
 
-pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, why: str) -> News {
+pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News {
+    let request = bphux.uint(body, 1).to_u32()
+    let why = std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")
     for look in l.looks {
         if look.view == (Way.Asked { request }) {
             let block = look.block
             l.end(block)
-            return .Over { block, why: why.clone() }
+            return .Over { block, why: why.clone(), how: if reason_in(body) == .Some("nothing_to_show") { .Nothing } else { .Cut } }
         }
     }
     if (l.mirror.view is .None && !(l.start is .Looks)) || l.stage is .Greeting | .Choosing { return .Refused { why: why.clone() } }
