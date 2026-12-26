@@ -117,3 +117,11 @@ test "the panes that a 2.0 session draws are the last to lose their pictures" {
     c.fit([Spot { pane: first.clone(), rect: Rect { x: 0, y: 0, w: 40, h: 20 } }])
     assert c.in_view == [first]
 }
+
+test "a server that read the config again has its clients read it, and a plugin's value does not" {
+    let c = listed_two()?
+    of_list(mut c, 6, "{\"data\":{\"at\":\"host\",\"key\":\"com.a/phux.config.reload/v1\",\"revision\":1}}")?
+    assert !c.reload
+    of_list(mut c, 7, "{\"data\":{\"at\":\"host\",\"key\":\"phux.config.reload/v1\",\"revision\":2}}")?
+    assert c.reload
+}
