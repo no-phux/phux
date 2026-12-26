@@ -120,8 +120,8 @@ secrets.
 All workflows share five Mac runners, and a publish must always find one. So
 a Rune run holds at most two of them, and `nix-package` holds one, every six
 hours and when the Nix files change. One job builds both iOS apps, and one
-runs the four journeys, two at a time, each with a simulator, server and
-evidence of its own.
+runs the four journeys one after the other, each with a simulator, server and
+evidence of its own. Two simulators at once are too much for these Macs.
 
 ```text
 macos (tests, package, launch) → macos-motion (every lint, frame times; nightly or by hand)

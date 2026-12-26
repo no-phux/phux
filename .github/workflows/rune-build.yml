@@ -339,7 +339,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Two journeys at a time, each with its own simulator, server and evidence.
+  # One journey at a time, each with its own simulator, server and evidence: two
+  # simulators at once are too much for this Mac. In one job, so that they wait
+  # for a runner once.
   ios-qualify:
     name: ios-qualify
     needs: ios-native
@@ -369,34 +371,21 @@ jobs:
           tar -xOf opencode.tgz package/bin/opencode > opencode
           chmod +x opencode
           ./opencode --version | grep -Fx 'opencode v2.5.1'
-      - name: Qualify all four native journeys in two pairs
+      # All of them always run. Any failure fails the job.
+      - name: Qualify the four native journeys
         shell: bash
         run: |
           bundle="$RUNNER_TEMP/ios-qualify-bundle"
           app="$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)"
-          qualify() {
-            local lane="$1" transport="$2"
-            local extra=()
+          status=0
+          for lane in quic wss opencode-quic opencode-wss; do
+            extra=()
             [[ "$lane" != opencode-* ]] ||
               extra=(--opencode "$RUNNER_TEMP/rune-opencode/opencode")
             "$bundle/xtask" ios qualify \
-              --app "$app" --phux "$bundle/phux" --transport "$transport" \
-              "${extra[@]}" --out "$RUNNER_TEMP/ios-qualification/$lane"
-          }
-          pair() {
-            local first="$1" second="$2"
-            qualify "$first" "${first#opencode-}" &
-            local left=$!
-            qualify "$second" "${second#opencode-}" &
-            local right=$!
-            # Both lanes and both pairs always finish. Any failure fails the job.
-            wait "$left" || status=1
-            wait "$right" || status=1
-          }
-          status=0
-          # Only one OpenCode service chooses a port at a time.
-          pair quic opencode-quic
-          pair wss opencode-wss
+              --app "$app" --phux "$bundle/phux" --transport "${lane#opencode-}" \
+              ${extra[@]+"${extra[@]}"} --out "$RUNNER_TEMP/ios-qualification/$lane" || status=1
+          done
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

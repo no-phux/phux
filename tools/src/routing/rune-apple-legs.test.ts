@@ -80,8 +80,7 @@ test("the native jobs preserve real bridge, transport and signed-byte qualificat
     "swift test",
     "--force-resolved-versions",
     "cargo build --locked -p phux",
-    "pair quic opencode-quic",
-    "pair wss opencode-wss",
+    "for lane in quic wss opencode-quic opencode-wss; do",
   ])
     expect(ios).toContain(command);
   expect(needs(qualifyJob)).toEqual(["ios-native"]);
@@ -89,8 +88,6 @@ test("the native jobs preserve real bridge, transport and signed-byte qualificat
   expect(qualify).toContain('"$bundle/xtask" ios qualify');
   expect(qualify).toContain('[[ "$lane" != opencode-* ]]');
   expect(qualify).toContain('extra=(--opencode "$RUNNER_TEMP/rune-opencode/opencode")');
-  expect(qualify).toContain('wait "$left" || status=1');
-  expect(qualify).toContain('wait "$right" || status=1');
   expect(qualify).toContain('exit "$status"');
   expect(qualify).not.toContain("${{ matrix.");
   const desktop = steps(action("rune-host")).map(run).join("\n");

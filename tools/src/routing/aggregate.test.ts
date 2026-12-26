@@ -92,9 +92,9 @@ test("absent or malformed RESULTS fails the gate", () => {
   expect(parseResults('{"plan":{}}')).toEqual({ plan: {} });
 });
 
-test("paired iOS qualification finishes every lane and aggregates failure", () => {
+test("iOS qualification finishes every journey, and one that fails fails the job", () => {
   const qualify = steps(job(workflow("rune-build.yml"), "ios-qualify")).find((step) =>
-    run(step).includes("pair quic opencode-quic"),
+    run(step).includes("ios qualify"),
   );
   const script = run(qualify ?? {});
   const invoke = (failWss: boolean) => {
@@ -108,13 +108,17 @@ test("paired iOS qualification finishes every lane and aggregates failure", () =
       writeFileSync(
         driver,
         `#!/bin/bash
-out=
+out= transport= opencode=
 while (($#)); do
-  [[ "$1" != --out ]] || { out="$2"; shift; }
+  case "$1" in
+    --out) out="$2"; shift ;;
+    --transport) transport="$2"; shift ;;
+    --opencode) opencode="$2"; shift ;;
+  esac
   shift
 done
 mkdir -p "$out"
-printf '%s\\n' "\${out##*/}" >> "$RUNNER_TEMP/calls"
+printf '%s\\n' "\${out##*/} $transport \${opencode##*/}" >> "$RUNNER_TEMP/calls"
 [[ -z "$FAIL_WSS" || "$out" != */wss ]]
 `,
       );
@@ -125,13 +129,18 @@ printf '%s\\n' "\${out##*/}" >> "$RUNNER_TEMP/calls"
         stdout: "pipe",
         stderr: "pipe",
       });
-      const calls = readFileSync(join(dir, "calls"), "utf8").trim().split("\n").toSorted();
+      const calls = readFileSync(join(dir, "calls"), "utf8").trimEnd().split("\n");
       return { code: proc.exitCode, calls, stderr: proc.stderr.toString() };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  const lanes = ["opencode-quic", "opencode-wss", "quic", "wss"];
+  const lanes = [
+    "quic quic ",
+    "wss wss ",
+    "opencode-quic quic opencode",
+    "opencode-wss wss opencode",
+  ];
   expect(invoke(false)).toMatchObject({ code: 0, calls: lanes });
   expect(invoke(true)).toMatchObject({ code: 1, calls: lanes });
 });
