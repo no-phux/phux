@@ -61,10 +61,11 @@ pub const NOTIFY: &str = "notify";
 pub const NOTIFY_BODY: &str = "terminal.notify/1";
 /// The event of a shell that starts a command (OSC 133 C). Its body is empty.
 pub const COMMAND_STARTED: &str = "command_started";
-/// The event of a shell whose command is over (OSC 133 D). Its body is an
-/// [`Ended`], as [`COMMAND_BODY`].
+/// The event of a shell whose command is over (OSC 133 D). Its body is
+/// [`Commands`], as [`COMMAND_BODY`]. A status can come before the event it
+/// counts, so the number tells which are known already.
 pub const COMMAND_FINISHED: &str = "command_finished";
-/// How an [`Ended`] is written: JSON.
+/// How [`Commands`] are written: JSON.
 pub const COMMAND_BODY: &str = "terminal.command/1";
 /// The method by which an integration's hook says what the agent in a terminal
 /// does. It is asked a [`Report`] as [`REPORT_ARGS`].

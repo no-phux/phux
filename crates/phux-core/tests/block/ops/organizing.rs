@@ -1,8 +1,8 @@
 //! Sessions, tabs and places.
 
 use phux_core::block::{
-    CloseTarget, Event, LayoutNode, Model, NewBlock, NewTab, Op, Place, PlaceAt, Reach, Record,
-    Refusal, Rule, Share, Side, Why,
+    Apart, CloseTarget, Event, LayoutNode, Model, NewBlock, NewTab, Op, Place, PlaceAt, Reach,
+    Record, Refusal, Rule, Share, Side, Why,
 };
 use phux_core::{Attrs, SessionLifetime, Verb};
 
@@ -354,6 +354,7 @@ fn a_record_from_a_newer_build_is_closed_but_not_changed() {
         Op::BlockRename {
             block: one,
             name: None,
+            apart: None,
         },
         Op::SetReach {
             block: one,
@@ -457,4 +458,39 @@ fn a_tab_goes_where_it_is_told() {
     let tab = opened.reply.tabs[0];
     assert_eq!(host.model.session(session).unwrap().tabs[0], tab);
     assert_eq!(host.model.tab(tab).unwrap().name.as_deref(), Some("first"));
+}
+
+/// Two blocks of one name can't be told apart by it.
+#[test]
+fn a_block_is_named_apart_from_all_others() {
+    let mut host = Host::new();
+    let session = host.work();
+    let mut block = || host.block(new_tab(session));
+    let [a, b, c] = [block(), block(), block()];
+    let mut named = |block, name: &str, apart| {
+        let name = Some(name.to_owned());
+        host.ok(Op::BlockRename { block, name, apart });
+        host.model.block(block).unwrap().name.clone().unwrap()
+    };
+    let had = |had: &str| {
+        let had = Some(had.to_owned()).filter(|had| !had.is_empty());
+        Some(Apart { had })
+    };
+    assert_eq!(named(a, "claude", had("")), "claude");
+    assert_eq!(named(b, "claude", had("")), "claude-2");
+    assert_eq!(named(c, "Claude", had("")), "Claude-3");
+    // Each keeps its own, also when a lower one is free again.
+    assert_eq!(named(a, "codex", had("claude")), "codex");
+    assert_eq!(named(c, "claude", had("Claude-3")), "Claude-3");
+    assert_eq!(named(a, "claude", had("codex")), "claude");
+    // A person may call two alike. The next one to be named apart leaves.
+    assert_eq!(named(a, "claude-2", None), "claude-2");
+    assert_eq!(named(b, "claude", had("claude-2")), "claude");
+    // This is no number.
+    assert_eq!(named(a, "claude-x", None), "claude-x");
+    assert_eq!(named(a, "claude", had("claude-x")), "claude-2");
+    // What somebody else chose stays, however late it came.
+    assert_eq!(named(a, "mine", None), "mine");
+    assert_eq!(named(a, "claude", had("claude-2")), "mine");
+    assert_eq!(named(a, "claude", had("")), "mine");
 }

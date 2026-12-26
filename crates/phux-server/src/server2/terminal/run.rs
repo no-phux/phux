@@ -425,7 +425,9 @@ impl Follow {
         if let Some(ask) = asked {
             self.run.port.withdraw_ask(&ask);
         }
-        self.says.rest(&self.run);
+        if self.says.rest(&self.run) {
+            self.tell_detail(lock(&self.run.told));
+        }
         self.run.keep();
         self.redraw(CutWhy::Final).await;
         let last = Left::of(&self.run.terminal).await;

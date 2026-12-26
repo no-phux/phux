@@ -22,6 +22,8 @@ pub(super) fn any_data() -> HostEvent {
 pub(super) struct Known {
     sessions: BTreeMap<SessionKey, Session>,
     blocks: BTreeMap<BlockKey, Block>,
+    /// Counts the readings.
+    reading: u32,
 }
 
 #[derive(Debug, Default)]
@@ -35,6 +37,10 @@ struct Session {
 struct Block {
     id: String,
     session: SessionKey,
+    /// The last reading that had it.
+    reading: u32,
+    /// Why it left, when a reading says so.
+    left: Option<Open<LeftWhy>>,
     creator: String,
     is_running: bool,
     title: Option<String>,
@@ -44,10 +50,12 @@ struct Block {
 }
 
 impl Block {
-    fn new(block: &wire::Block) -> Self {
+    fn new(block: &wire::Block, reading: u32) -> Self {
         Self {
             id: format!("block:{}", block.alias.0),
             session: block.session,
+            reading,
+            left: None,
             creator: block.made_by.creator.as_str().to_owned(),
             is_running: is_running(block),
             title: None,
@@ -79,6 +87,17 @@ impl Block {
             return None;
         };
         was_running.then(|| self.event("child_exited", exited(*code)))
+    }
+
+    /// It is in no session any more.
+    fn gone(mut self) -> Vec<HostEvent> {
+        let left = self.left.take();
+        let outcome = match &left {
+            Some(Open::Known(LeftWhy::Ended { outcome })) => Some(outcome),
+            _ => None,
+        };
+        let ended = self.ended(outcome);
+        ended.into_iter().chain([closed(&self)]).collect()
     }
 
     fn status(&mut self, status: &wire::Status) -> Vec<HostEvent> {
@@ -140,6 +159,19 @@ fn window_id(session: SessionKey, tab: TabKey) -> String {
 }
 
 impl Known {
+    /// Everything is read again.
+    pub(super) const fn begin(&mut self) {
+        self.reading += 1;
+    }
+
+    /// The blocks that this reading lacks. Only once all of it is there: one
+    /// that moved is in another session.
+    pub(super) fn lost(&mut self) -> Vec<HostEvent> {
+        let now = self.reading;
+        let lost = self.blocks.extract_if(.., |_, block| block.reading != now);
+        lost.flat_map(|(_, block)| block.gone()).collect()
+    }
+
     /// What a message of the server means to a script.
     pub(super) fn hear(&mut self, sent: &EventSent) -> Vec<HostEvent> {
         if let Some(Change::Data { at, key, revision }) = sent.event.change.known() {
@@ -219,25 +251,16 @@ impl Known {
                 out.extend(known.status(status));
             }
         }
-        for block in self.blocks_not_in(view) {
-            let left = view.left.iter().rev().find(|left| left.block == block);
-            out.extend(self.block_gone(block, left.map(|left| &left.why)));
+        for left in &view.left {
+            if let Some(block) = self.blocks.get_mut(&left.block) {
+                block.left = Some(left.why.clone());
+            }
         }
         for tab in self.tabs_not_in(view) {
             out.extend(self.tab_gone(key, tab));
         }
         out.extend(self.viewed(key, view.view));
         out
-    }
-
-    fn blocks_not_in(&self, view: &wire::SessionView) -> Vec<BlockKey> {
-        let is_there = |key: &BlockKey| view.blocks.iter().any(|block| block.block.key == *key);
-        let theirs = self.blocks.iter();
-        let theirs = theirs.filter(|(_, block)| block.session == view.session.key);
-        theirs
-            .map(|(key, _)| *key)
-            .filter(|key| !is_there(key))
-            .collect()
     }
 
     fn tabs_not_in(&self, view: &wire::SessionView) -> Vec<TabKey> {
@@ -253,7 +276,7 @@ impl Known {
     pub(super) fn only(&mut self, sessions: &[SessionKey]) -> Vec<HostEvent> {
         let mut out = Vec::new();
         while let Some(gone) = self.gone(sessions) {
-            out.extend(self.session_gone(gone));
+            out.extend(self.unlisted(gone));
         }
         out
     }
@@ -284,12 +307,15 @@ impl Known {
         let theirs = self.blocks.extract_if(.., |_, block| block.session == key);
         let closed = theirs.map(|(_, block)| closed(&block));
         let mut out: Vec<_> = closed.collect();
-        if self.sessions.remove(&key).is_some() {
-            let id = session_id(key);
-            let fields = json!({ "session_id": id });
-            out.push(event("session_destroyed", Some(id), None, fields));
-        }
+        out.extend(self.unlisted(key));
         out
+    }
+
+    fn unlisted(&mut self, key: SessionKey) -> Option<HostEvent> {
+        self.sessions.remove(&key)?;
+        let id = session_id(key);
+        let fields = json!({ "session_id": id });
+        Some(event("session_destroyed", Some(id), None, fields))
     }
 
     fn tab(&mut self, tab: &wire::Tab) -> Option<HostEvent> {
@@ -321,12 +347,14 @@ impl Known {
 
     fn block(&mut self, block: &wire::Block) -> Vec<HostEvent> {
         let Some(known) = self.blocks.get_mut(&block.key) else {
-            let new = Block::new(block);
+            let new = Block::new(block, self.reading);
             let told = new.told("block_created", json!({ "block_id": new.id }));
             self.blocks.insert(block.key, new);
             return vec![told];
         };
         known.session = block.session;
+        known.reading = self.reading;
+        known.left = None;
         if is_running(block) {
             known.is_running = true;
             return Vec::new();
@@ -336,22 +364,18 @@ impl Known {
     }
 
     fn block_gone(&mut self, key: BlockKey, why: Option<&Open<LeftWhy>>) -> Vec<HostEvent> {
-        // It comes to another session as it was, and may have come already.
-        if matches!(why, Some(Open::Known(LeftWhy::Moved { .. }))) {
+        if let Some(Open::Known(LeftWhy::Moved { to: Some(to) })) = why {
+            // It comes there as it was, and may have come already.
+            if let Some(block) = self.blocks.get_mut(&key) {
+                block.session = *to;
+            }
             return Vec::new();
         }
         let Some(mut block) = self.blocks.remove(&key) else {
             return Vec::new();
         };
-        let outcome = match why {
-            Some(Open::Known(LeftWhy::Ended { outcome })) => Some(outcome),
-            _ => None,
-        };
-        block
-            .ended(outcome)
-            .into_iter()
-            .chain([closed(&block)])
-            .collect()
+        block.left = why.cloned();
+        block.gone()
     }
 
     /// What is where in a session changed.

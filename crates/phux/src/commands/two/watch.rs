@@ -97,7 +97,7 @@ async fn declared(two: &mut Two, of: Option<&Match>) -> Result<BTreeSet<String>,
         two.declared(found).await?.into_iter().collect()
     } else {
         let creators = two.link.creators().await?;
-        let declared = creators.into_iter().filter_map(|one| one.declared.clone());
+        let declared = creators.into_iter().filter_map(|one| one.known.declared);
         declared.flat_map(|one| one.flavors).collect()
     };
     let events = flavors.iter().flat_map(|flavor| &flavor.events);

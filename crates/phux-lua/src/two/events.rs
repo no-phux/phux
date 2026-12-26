@@ -121,9 +121,10 @@ impl Follower {
         };
         link.send(subscribe).await?;
         let mut reading = Reading::default();
+        self.known.begin();
         reading.host(&mut link).await?;
         loop {
-            let news = match link.next().await? {
+            let mut news = match link.next().await? {
                 ToClient::Failed(failed) => return Err(LinkError::Refused(failed.into())),
                 ToClient::HostViewed(part) if part.request_id == reading.host => {
                     let more = part.more == Some(true);
@@ -137,12 +138,17 @@ impl Follower {
                 ToClient::EventSent(event) if is_data(&event) => self.known.hear(&event),
                 ToClient::EventSent(event) if reading.is_ahead_of(&event) => Vec::new(),
                 ToClient::EventSent(event) if is_missed(&event) => {
+                    self.known.begin();
                     reading.host(&mut link).await?;
                     Vec::new()
                 }
                 ToClient::EventSent(event) => self.known.hear(&event),
                 _ => Vec::new(),
             };
+            if reading.is_over() && !reading.is_judged {
+                reading.is_judged = true;
+                news.extend(self.known.lost());
+            }
             if self.has_begun && !self.tell(news) {
                 return Ok(Unheard);
             }
@@ -178,6 +184,8 @@ struct Reading {
     listed: Vec<SessionKey>,
     /// Each session that is being read, with what came of it.
     sessions: BTreeMap<SessionKey, Option<wire::SessionView>>,
+    /// What none of them has is told.
+    is_judged: bool,
 }
 
 impl Reading {

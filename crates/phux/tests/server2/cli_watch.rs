@@ -1,12 +1,15 @@
 //! `phux watch` and `phux on`: what a script hears of a 2.0 server.
 
+use std::fs::Permissions;
 use std::io::{BufRead as _, BufReader};
+use std::os::unix::fs::PermissionsExt as _;
 use std::process::{Child, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 
 use serde_json::{Value, json};
 
 use crate::cli::{phux, phux_command, with};
+use crate::person::configure;
 use crate::server::{SOON, Server, tell, until};
 
 fn starts(server: &Server, args: &[&str]) -> Child {
@@ -60,6 +63,25 @@ impl Watch {
         }
         found
     }
+
+    /// All that it tells before a last question at `at`.
+    fn rest(&self, server: &Server, at: &str) -> Vec<Value> {
+        let question = "Is that all?";
+        phux(server, &["ask", "--id", "last", at, question]).ok();
+        let mut found = Vec::new();
+        loop {
+            let line = self.lines.recv_timeout(SOON).expect(question);
+            if line["question"] == question {
+                return found;
+            }
+            found.push(line);
+        }
+    }
+}
+
+/// How often one of these events is told.
+fn count(told: &[Value], event: &str) -> usize {
+    told.iter().filter(|line| line["event"] == event).count()
 }
 
 impl Drop for Watch {
@@ -202,6 +224,93 @@ fn what_ends_during_an_upgrade_is_told_once() {
     assert_eq!(next["exit_code"], 3, "{next}");
 }
 
+/// Nobody has it any more, and that is no error.
+#[test]
+fn a_block_that_closes_during_an_upgrade_ends_its_watch() {
+    let server = Server::new();
+    let at = with(&server, "work", &["sh", "-c", "read go; exit 4"]);
+    let mut watch = Watch::begins(&server, &["watch", "--json", &at], &at);
+    tell(&watch.child, libc::SIGSTOP);
+    phux(&server, &["upgrade"]).ok();
+    until("it has closed", || {
+        let typed = phux(&server, &["send-keys", &at, "Enter"]).code;
+        (typed != Some(0)).then_some(())
+    });
+    tell(&watch.child, libc::SIGCONT);
+    let told = watch.all(&["exited", "pane_closed"], usize::MAX);
+    assert_eq!(count(&told, "exited"), 1, "{told:?}");
+    assert_eq!(count(&told, "pane_closed"), 1, "{told:?}");
+    assert!(watch.child.wait().unwrap().success());
+}
+
+/// The next server does not know that it moved, only where it is.
+#[test]
+fn a_move_during_an_upgrade_is_no_end() {
+    let server = Server::new();
+    let here = with(&server, "other", &["cat"]);
+    let stays = with(&server, "stays", &["cat"]);
+    phux(&server, &["spawn", "--session", "stays", "--", "cat"]).ok();
+    let last = with(&server, "last", &["cat"]);
+    let of_all = Watch::begins(&server, &["watch", "--json", "--all"], &last);
+    let of = |at: &str| Watch::begins(&server, &["watch", "--json", at], at);
+    let watches = [
+        (of_all, &last),
+        (of(&stays), &stays),
+        (of(&last), &last),
+        (of(&here), &here),
+    ];
+    for (watch, _) in &watches {
+        tell(&watch.child, libc::SIGSTOP);
+    }
+    for at in [&stays, &last] {
+        phux(&server, &["mv", at, "other"]).ok();
+    }
+    phux(&server, &["upgrade"]).ok();
+    for (watch, at) in &watches {
+        tell(&watch.child, libc::SIGCONT);
+        let told = watch.rest(&server, at);
+        assert_eq!(count(&told, "pane_closed"), 0, "{told:?}");
+        assert_eq!(count(&told, "pane_spawned"), 0, "{told:?}");
+    }
+}
+
+/// Each run counts its questions and its commands from the start.
+#[test]
+fn what_another_run_says_first_is_told() {
+    let home = tempfile::tempdir().unwrap();
+    let shell = home.path().join("asks");
+    let says = r"printf '\033]133;D;7\007\033]2;phux-ask[go]:Deploy?\007'; read go";
+    std::fs::write(&shell, format!("#!/bin/sh\n{says}\n")).unwrap();
+    std::fs::set_permissions(&shell, Permissions::from_mode(0o755)).unwrap();
+    let config = format!("[defaults]\nshell = {:?}\n", shell.to_str().unwrap());
+    configure(home.path(), &config).unwrap();
+    let mut server = Server::at(home);
+    let ear = with(&server, "ear", &["cat"]);
+    let made = phux(&server, &["new", "--json", "-s", "work"]).json();
+    let at = format!("@{}", made["terminal_id"]);
+    let asks = |server: &Server| {
+        until("it asks", || {
+            let listed = phux(server, &["agent", "questions", &at]).json();
+            (listed["questions"][0]["id"].is_string()).then_some(())
+        });
+    };
+    asks(&server);
+    let watch = Watch::begins(&server, &["watch", "--json", "--all"], &ear);
+    tell(&watch.child, libc::SIGSTOP);
+    server.restart();
+    // Only a shell starts again without a person.
+    phux(&server, &["restore", "work"]).ok();
+    asks(&server);
+    tell(&watch.child, libc::SIGCONT);
+    let told = watch.rest(&server, &ear);
+    let of_it: Vec<_> = told
+        .into_iter()
+        .filter(|line| line["terminal"] == at)
+        .collect();
+    assert_eq!(count(&of_it, "asked"), 1, "{of_it:?}");
+    assert_eq!(count(&of_it, "command_finished"), 1, "{of_it:?}");
+}
+
 #[test]
 fn watch_goes_on_with_a_server_that_is_started_again() {
     let mut server = Server::new();
@@ -284,6 +393,50 @@ fn on_runs_the_command_when_asked() {
     });
     child.kill().unwrap();
     child.wait().unwrap();
+}
+
+/// It ends with its block, and goes on with one that moved or stayed.
+#[test]
+fn on_goes_on_after_an_upgrade() {
+    let server = Server::new();
+    let ends = with(&server, "ends", &["sh", "-c", "read go; exit 4"]);
+    let moves = with(&server, "moves", &["cat"]);
+    let stays = with(&server, "stays", &["cat"]);
+    let mut all = [&ends, &moves, &stays].map(|at| {
+        let heard = server.home.path().join(at);
+        let write = format!("cat >> '{}'", heard.display());
+        let args = ["on", "asked", "--target", at, "--", "sh", "-c", &write];
+        let child = starts(&server, &args);
+        until("the handler ran", || {
+            phux(&server, &["ask", "--id", "on", at, "Are you there?"]);
+            heard.exists().then_some(())
+        });
+        (child, heard)
+    });
+    for (child, _) in &all {
+        tell(child, libc::SIGSTOP);
+    }
+    phux(&server, &["mv", &moves, "stays"]).ok();
+    phux(&server, &["upgrade"]).ok();
+    until("it has closed", || {
+        let typed = phux(&server, &["send-keys", &ends, "Enter"]).code;
+        (typed != Some(0)).then_some(())
+    });
+    for (child, _) in &all {
+        tell(child, libc::SIGCONT);
+    }
+    let [(ends, _), (moved, of_moved), (stayed, of_stayed)] = &mut all;
+    assert!(ends.wait().unwrap().success());
+    for (child, heard, at) in [(moved, of_moved, &moves), (stayed, of_stayed, &stays)] {
+        phux(&server, &["ask", "--id", "last", at, "Is that all?"]).ok();
+        until("the handler ran again", || {
+            let heard = std::fs::read_to_string(&*heard).unwrap();
+            heard.contains("Is that all?").then_some(())
+        });
+        assert_eq!(child.try_wait().unwrap(), None);
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
 }
 
 /// Once for each time, and not once more because it was unseen.

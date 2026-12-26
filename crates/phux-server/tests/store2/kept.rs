@@ -406,6 +406,7 @@ fn any_order_of_requests_comes_back() {
             6 => Op::BlockRename {
                 block,
                 name: Some(format!("name {n}")),
+                apart: None,
             },
             7 => Op::Swap { a: block, b: other },
             _ => Op::Place {

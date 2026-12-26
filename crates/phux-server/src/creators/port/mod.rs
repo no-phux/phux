@@ -10,23 +10,23 @@
 
 mod draw;
 mod due;
+mod ports;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use phux_core::block::{BlockKey, BlockRef, CreatorGeneration, ExternalId, FlavorName, RunId};
+use phux_core::block::{BlockKey, CreatorGeneration, ExternalId, FlavorName, RunId};
 use phux_resource::creator::{
-    Announce, Announced, AnswerVerdict, BlockIo, BlockPort, Body, CallFailed, CoreSide, Creator,
-    CreatorPort, Cut, CutWhy, Flavor, FromCreator, Gone, Hold, Input, InputVerdict, Local,
-    OpaqueText, OpenView, Ready, Refused, Report, Reported, Resume, RunAt, Start, StartFailed,
-    Started, StreamSide, Tag, ToCore, ToCreator, ViewFailed, ViewStart, Withdrawn,
+    Announced, AnswerVerdict, BlockIo, BlockPort, CallFailed, Creator, CreatorPort, Cut, Flavor,
+    FromCreator, Gone, Hold, Input, InputVerdict, Local, OpaqueText, OpenView, Ready, Refused,
+    Report, Resume, RunAt, Start, StartFailed, Started, Tag, ToCreator, ViewFailed, ViewStart,
 };
-use tokio::sync::oneshot;
 
+use self::ports::{Announcing, Core};
 use super::said::{Queue, Said};
 use super::{NotReading, Peer};
 
@@ -147,114 +147,6 @@ impl Peer for Linked {
     }
 }
 
-#[derive(Debug)]
-struct Announcing {
-    generation: CreatorGeneration,
-    io: Arc<dyn BlockIo>,
-    answer: oneshot::Sender<Result<Announced, Refused>>,
-}
-
-/// Core, as the creator's ports reach it: everything is queued.
-#[derive(Debug)]
-struct Core {
-    queue: Arc<Queue>,
-    announcing: Mutex<BTreeMap<ExternalId, Announcing>>,
-}
-
-impl Core {
-    fn said(&self, message: FromCreator) {
-        self.queue.add(ToCore::Said(message));
-    }
-
-    fn waiting(&self) -> MutexGuard<'_, BTreeMap<ExternalId, Announcing>> {
-        let waiting = self.announcing.lock();
-        waiting.unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl CoreSide for Core {
-    fn report(&self, at: RunAt, report: Report) {
-        self.queue.add(ToCore::Reported(Reported { at, report }));
-    }
-
-    fn stream(&self, at: RunAt, output: &Tag) -> Arc<dyn StreamSide> {
-        Arc::new(Stream {
-            at,
-            output: output.clone(),
-            queue: self.queue.clone(),
-        })
-    }
-
-    fn announce(
-        &self,
-        generation: CreatorGeneration,
-        announce: Announce,
-        io: Arc<dyn BlockIo>,
-    ) -> Local<Result<Announced, Refused>> {
-        let (answer, recv) = oneshot::channel();
-        let waiting = Announcing {
-            generation,
-            io,
-            answer,
-        };
-        self.waiting().insert(announce.external.clone(), waiting);
-        self.said(FromCreator::BlockAnnounce {
-            generation,
-            announce: Box::new(announce),
-        });
-        Box::pin(async move {
-            let answer = recv.await;
-            answer.unwrap_or_else(|_| Err(Refused::new("it was announced again meanwhile")))
-        })
-    }
-
-    fn withdraw(&self, at: RunAt, why: Withdrawn) {
-        self.said(FromCreator::BlockWithdraw { at, why });
-    }
-
-    fn withdraw_external(
-        &self,
-        generation: CreatorGeneration,
-        external: ExternalId,
-        why: Withdrawn,
-    ) {
-        self.said(FromCreator::BlockWithdrawExternal {
-            generation,
-            external,
-            why,
-        });
-    }
-
-    fn rebind(&self, at: RunAt, bound_to: Option<BlockKey>, runs_in: Option<BlockRef>) {
-        self.said(FromCreator::BlockRebind {
-            at,
-            bound_to,
-            runs_in,
-        });
-    }
-
-    fn list_done(&self, generation: CreatorGeneration) {
-        self.said(FromCreator::ListDone { generation });
-    }
-}
-
-#[derive(Debug)]
-struct Stream {
-    at: RunAt,
-    output: Tag,
-    queue: Arc<Queue>,
-}
-
-impl StreamSide for Stream {
-    fn chunk(&self, seq: u64, body: Body) {
-        self.queue.add_chunk(self.at, &self.output, seq, body);
-    }
-
-    fn cut(&self, why: CutWhy, cut: Cut) {
-        self.queue.add_cut(self.at, &self.output, why, cut);
-    }
-}
-
 impl Drop for Inner {
     fn drop(&mut self) {
         self.core.queue.wake_painter();
@@ -327,8 +219,17 @@ impl Inner {
                 saved,
                 kept,
             } => {
-                let answer = self.creator.review(&flavor, &saved, kept.as_ref()).into();
-                self.core.said(FromCreator::StartReview { request, answer });
+                // It may read files, and there may be many to look at.
+                let creator = self.creator.clone();
+                let review = tokio::task::spawn_blocking(move || {
+                    creator.review(&flavor, &saved, kept.as_ref())
+                });
+                let failed = |_| Err(Refused::new("its creator failed to say it"));
+                let work = Box::pin(async move { review.await.unwrap_or_else(failed) });
+                self.later(work, move |_, review| FromCreator::StartReview {
+                    request,
+                    answer: review.into(),
+                });
             }
             ToCreator::BlockAnnounced { external, answer } => {
                 self.announced(&external, answer.into());

@@ -70,6 +70,7 @@ fn an_earlier_registration_is_not_heard() {
         Op::BlockRename {
             block: talk,
             name: None,
+            apart: None,
         },
     ] {
         assert_eq!(

@@ -40,6 +40,7 @@ fn a_private_name_is_found_nowhere_afterwards() {
             let rename = Op::BlockRename {
                 block: key(&at),
                 name: Some(name.to_owned()),
+                apart: None,
             };
             server.ask_with(rename, Vec::new(), None).unwrap();
             assert!(server.written().contains(name));
@@ -133,6 +134,7 @@ fn announcing_again_changes_only_what_it_says() {
         let rename = Op::BlockRename {
             block: key(&at),
             name: Some("Mine".to_owned()),
+            apart: None,
         };
         server.ask_with(rename, Vec::new(), None).unwrap();
         puppet.announce("t", &json!({"name": "Three"})).await;

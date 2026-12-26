@@ -442,16 +442,15 @@ fn an_integration_finds_what_it_said() {
 /// `%claude` would reach neither of two. Many start at once when a fleet does.
 #[test]
 fn agents_of_one_kind_have_names_of_their_own() {
+    const AGENTS: usize = 20;
     let server = Server::new();
-    let panes: Vec<_> = (0..4)
+    let panes: Vec<_> = (0..AGENTS)
         .map(|n| with(&server, &format!("work-{n}"), &["cat"]))
         .collect();
-    let names = || {
+    let names = |kind: &str| {
         std::thread::scope(|scope| {
             let set = |at| {
-                let args = [
-                    "agent", "set", at, "--name", "claude", "--kind", "claude", "--json",
-                ];
+                let args = ["agent", "set", at, "--name", kind, "--kind", kind, "--json"];
                 phux(&server, &args).json()["record"]["name"].clone()
             };
             #[expect(
@@ -462,27 +461,30 @@ fn agents_of_one_kind_have_names_of_their_own() {
                 .iter()
                 .map(|at| scope.spawn(move || set(at)))
                 .collect();
-            all.into_iter()
-                .map(|one| one.join().unwrap())
-                .collect::<Vec<_>>()
+            let all = all.into_iter().map(|one| one.join().unwrap());
+            all.collect::<Vec<_>>()
         })
     };
-    let first = names();
-    let own: BTreeSet<_> = first.iter().map(|name| name.as_str().unwrap()).collect();
-    assert_eq!(own.len(), 4, "{own:?}");
-    assert!(own.iter().all(|name| name.starts_with("claude")), "{own:?}");
-    assert_eq!(names(), first, "each keeps its own");
-
-    // Another one has the name by now, and does not look again.
-    let [one, .., last] = &panes[..] else {
-        return;
-    };
-    let name = first[0].as_str().unwrap();
-    phux(&server, &["rename", last, name]).ok();
-    let set = ["agent", "set", one, "--name", "claude", "--kind", "claude"];
-    phux(&server, &set).ok();
-    let is_found = phux(&server, &["agent", "show", "--json", &format!("%{name}")]);
-    assert_eq!(is_found.json()["agents"][0]["pane"], **last);
+    // Three find most races. Fifty are for by hand.
+    let rounds = std::env::var("PHUX_TEST_ROUNDS").map_or(3, |rounds| rounds.parse().unwrap());
+    let mut last = Vec::new();
+    for round in 0..rounds {
+        let kind = format!("claude{round}");
+        last = names(&kind);
+        let own: BTreeSet<_> = last.iter().map(|name| name.as_str().unwrap()).collect();
+        let numbered = (2..=AGENTS).map(|n| format!("{kind}-{n}"));
+        let all: BTreeSet<_> = numbered.chain([kind.clone()]).collect();
+        assert!(own.iter().copied().eq(&all), "{own:?}");
+    }
+    assert_eq!(
+        names(&format!("claude{}", rounds - 1)),
+        last,
+        "each keeps its own"
+    );
+    let listed = phux(&server, &["agent", "list", "--json"]).json();
+    let listed = listed["agents"].as_array().unwrap().iter();
+    let listed: BTreeSet<_> = listed.map(|agent| agent["address"].to_string()).collect();
+    assert_eq!(listed.len(), AGENTS, "{listed:?}");
 }
 
 /// What a person called a pane is his. The agent in it is still told.

@@ -91,6 +91,7 @@ impl Machine {
             Act::Rename(block, to) => Op::BlockRename {
                 block: self.a_block(*block)?,
                 name: to.map(name),
+                apart: None,
             },
             Act::Reach(block, private) => Op::SetReach {
                 block: self.a_block(*block)?,

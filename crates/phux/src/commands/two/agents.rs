@@ -4,9 +4,7 @@
 //! report. Its name is the block's own, so `%NAME` finds it.
 
 use std::process::ExitCode;
-use std::time::Duration;
 
-use phux_agent_session::names::{free_name, is_its_kind};
 use phux_client::agent::detect::{
     AgentIdentity, AgentKind, AgentSource, AgentStateReport, agents_document,
 };
@@ -25,10 +23,6 @@ use super::agent_log::{is_session, session_in};
 use super::declared::Declared;
 use super::{Done, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::agent::action_flags::{ListFlags, SetFlags};
-
-/// How often another one that took the same name is given time to leave it.
-const LOOKS: u32 = 10;
-const BETWEEN: Duration = Duration::from_millis(20);
 
 /// Every pane with the agent in it, or with none: whoever looks for a pane to
 /// drive starts here.
@@ -86,8 +80,10 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
         let hint = "see `phux agent set --help`";
         return Err(Refusal::new(codes::USAGE_ERROR, message, hint, EXIT_USAGE));
     }
-    if is_its_kind(&record.name, record.kind.as_deref()) {
-        record.name = name_apart(&mut two, key, &record.name, had.name.as_deref()).await?;
+    // Nobody chose this name: an integration says the kind twice.
+    let kind = record.kind.as_ref();
+    if kind.is_some_and(|kind| kind.eq_ignore_ascii_case(&record.name)) {
+        record.name = name_apart(&mut two, key, record.name, had.name).await?;
         declared.name = Some(record.name.clone());
     } else {
         name_block(&mut two, key, Some(&record.name)).await?;
@@ -106,47 +102,33 @@ async fn name_block(two: &mut Two, key: BlockKey, name: Option<&str>) -> Result<
     Ok(())
 }
 
-/// Name the block after the `kind` of agent in it, with a number when another
-/// has that name: `%claude` would reach neither of two. A name that somebody
-/// else gave it stays, and only what is in it is then called so. `had` is what
-/// was said before.
+/// Name the block after the `kind` of agent in it. The server adds a number
+/// when another has that name: `%claude` would reach neither of two. A name that
+/// somebody else gave it stays, and only what is in it is then called so.
+/// `had` is what was said before.
 async fn name_apart(
     two: &mut Two,
     key: BlockKey,
-    kind: &str,
-    had: Option<&str>,
+    kind: String,
+    had: Option<String>,
 ) -> Result<String, Refusal> {
-    let mut given = had.map(str::to_owned);
-    let mut looks = 0;
-    loop {
-        let all = all(two).await?;
-        let own = all.iter().find(|one| one.key == key);
-        let held = own.and_then(|own| Some((own.alias, own.name.as_deref()?)));
-        if held.is_some_and(|(_, name)| given.as_deref() != Some(name)) {
-            return Ok(kind.to_owned());
-        }
-        // Of two that took one name at once, the later pane gives it up, but
-        // not if it got the name before this one did and saw nobody else.
-        let is_same = |other: &&One| {
-            other.key != key && held.is_some_and(|(_, name)| other.name.as_deref() == Some(name))
-        };
-        let is_later = |other: &One| held.is_some_and(|(at, _)| other.alias > at);
-        let mut same = all.iter().filter(is_same).peekable();
-        if same.peek().is_some() && looks < LOOKS && same.all(is_later) {
-            looks += 1;
-            tokio::time::sleep(BETWEEN).await;
-            continue;
-        }
-        let others = all.iter().filter(|one| one.key != key);
-        let held = held.map(|(_, name)| name);
-        let name = free_name(kind, held, others.filter_map(|one| one.name.clone()));
-        if held == Some(name.as_str()) {
-            return Ok(name);
-        }
-        name_block(two, key, Some(&name)).await?;
-        given = Some(name);
-        looks = 0;
+    let session = two.view()?.session().key;
+    let held = |two: &Two| {
+        let mut blocks = two.view()?.blocks();
+        let block = blocks.find(|block| block.key == key);
+        Ok::<_, Refusal>(block.and_then(|block| block.name.clone()))
+    };
+    if held(two)?.is_some_and(|held| Some(held) != had) {
+        return Ok(kind);
     }
+    let request = Request::name_apart(key, kind.clone(), had);
+    two.link.done(&request).await?;
+    two.keep(session).await?;
+    let is_its = |name: &String| {
+        let head = name.get(..kind.len());
+        head.is_some_and(|head| head.eq_ignore_ascii_case(&kind))
+    };
+    Ok(held(two)?.filter(is_its).unwrap_or(kind))
 }
 
 pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {

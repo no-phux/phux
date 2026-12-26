@@ -145,19 +145,22 @@ impl Says {
         false
     }
 
-    /// Its program is gone. What it said last is not lost.
-    pub(super) fn rest(&mut self, run: &Run) {
+    /// Its program is gone. What it said last is not lost. Whether that
+    /// changed what is known of it.
+    pub(super) fn rest(&mut self, run: &Run) -> bool {
+        let mut is_other = false;
         if self.rings {
             self.tell(Due::Bell, run);
         }
         while !self.commands.is_empty() {
-            self.tell(Due::Command, run);
+            is_other |= self.tell(Due::Command, run);
         }
         // Of the value and not of the channel, which may be closed by now.
         let news = self.notes.as_ref();
         if news.is_some_and(|news| news.borrow().has_changed()) {
             self.tell(Due::Note, run);
         }
+        is_other
     }
 
     fn note(&mut self) -> Option<Vec<u8>> {
@@ -179,10 +182,9 @@ impl Said {
             port.event(named(COMMAND_STARTED), opaque(COMMAND_BODY, Vec::new()));
             return false;
         };
-        let ended = Ended { exit_code };
-        let body = serde_json::to_vec(&ended).unwrap_or_default();
+        let commands = found::ended(&mut lock(&run.told).detail, Ended { exit_code });
+        let body = serde_json::to_vec(&commands).unwrap_or_default();
         port.event(named(COMMAND_FINISHED), opaque(COMMAND_BODY, body));
-        found::ended(&mut lock(&run.told).detail, ended);
         true
     }
 }
