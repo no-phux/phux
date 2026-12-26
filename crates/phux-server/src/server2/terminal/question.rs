@@ -272,7 +272,7 @@ const fn pasted(text: String) -> InputEvent {
     })
 }
 
-const fn entered() -> InputEvent {
+pub(super) const fn entered() -> InputEvent {
     InputEvent::Key(KeyEvent {
         action: KeyAction::Press,
         key: PhysicalKey::Enter,
@@ -308,6 +308,7 @@ mod tests {
     use phux_core::OperationId;
     use phux_core::block::Open;
     use phux_resource::creator::{Answer, AnswerVerdict, Ask, Reply};
+    use phux_terminal_api::input::{DetachedInput, InputPort};
 
     use super::{AgentInFront, Question, text_of, typing};
     use crate::server2::host::owner;
@@ -362,7 +363,7 @@ mod tests {
     /// answer as a command.
     #[test]
     fn an_answer_is_typed_for_the_agent_that_asked_and_nobody_else() -> Result<(), String> {
-        let (typed, _waiting) = typing::Queue::new();
+        let (typed, _waiting) = typing::Queue::new(InputPort::new(DetachedInput::default()));
         let reads_lines = AgentInFront {
             reads_keys: false,
             ..AGENT
