@@ -96,8 +96,17 @@ pub fn Own.set_tab(mut o: Own, t: InTab) {
     match o.tabs.find_index({ x => x.tab == t.tab }) { .Some(i) => { o.tabs[i] = t }, .None => o.tabs.push(t) }
 }
 
+/// A client that showed nothing yet begins where the person was last, in whichever client that was.
+priv fn Own.come_back(mut o: Own, v: View) {
+    if o.tab is .Some(_) || o.alone is .Some(_) || !o.used.is_empty() { return }
+    let .Some((tab, focus)) = v.last else { return }
+    o.tab = .Some(tab)
+    if focus is .Some(focus) { o.set_tab(InTab { tab, focus }) }
+}
+
 /// Follows the session after it changed.
 pub fn Own.settle(mut o: Own, v: View) {
+    o.come_back(v)
     o.shut.retain { s => v.row(s.1) is .Some(_) }
     o.follow_popup(v)
     o.follow(v)
