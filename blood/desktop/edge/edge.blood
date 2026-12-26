@@ -120,7 +120,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .EndSignIn => e.end_sign_in(),
             .Reach { to } => e.reach(mut a, to, now_ns),
             .Exec { to, args, cwd, tell, within_ns } => e.start_for(within_ns ?? LIMIT_NS, to, args, cwd, tell, now_ns, mut out),
-            .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave() } } },
+            .Leave { n } => { for l in mut a.lines { if l.id.n == n { l.server.leave(); l.core.touched = true } } },
             .Load { to, path } => out.push(.Heard { to: to.clone(), news: read_file(path, to.what) }),
             .Save { to, path, edits } => {
                 let (text, fault) = commit(path, edits)

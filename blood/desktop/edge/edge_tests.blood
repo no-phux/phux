@@ -47,3 +47,19 @@ test "a config is told of again when a file it extends changes" {
         assert first == 2 && same == 0 && there == 1 && still == 0
     } } }
 }
+
+test "a connection that is left is drawn as gone, though nothing else happens" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let a = desk.app.App.new(false)
+        let _ = std.mem.take(mut a.effects)
+        a.lines.push(desk.line.Line.with(7, "gone", "", .Last, bphux.state.Core.new(80, 24, [1, 2])))
+        let _ = a.settle()
+        let _ = a.settle()
+        assert !a.catch_up(true)
+        a.effects.push(.Leave { n: 7 })
+        let e = Edge.new("", true)
+        let _ = e.turn(mut a, 0)
+        Edge.close(move e)
+        assert a.lines[0].server.left && a.catch_up(true)
+    } } }
+}
