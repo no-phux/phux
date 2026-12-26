@@ -3,8 +3,8 @@
 //! The creator of the block decides on an answer. This gives each one to it
 //! once, however often its sender asks what became of it, and one at a time
 //! for each question. What is remembered of an answer is which question it was
-//! for and the verdict, only here and only while the server runs. What it says
-//! goes to the creator and nowhere else.
+//! for and the verdict, here and in the server process that takes over. What it
+//! says goes to the creator and nowhere else.
 //!
 //! A creator may take too long, or never say. Whoever waits then hears that
 //! nobody knows. The answer stays with the creator, which may still take it,
@@ -47,8 +47,11 @@ pub(super) struct Answers {
     /// Those that a creator has and did not judge yet.
     sent: BTreeMap<OperationId, Sent>,
     /// What became of the others, the newest last.
-    judged: VecDeque<(OperationId, Question, AnswerVerdict)>,
+    judged: VecDeque<Judged>,
 }
+
+/// What became of an answer.
+pub(super) type Judged = (OperationId, Question, AnswerVerdict);
 
 #[derive(Debug)]
 struct Sent {
@@ -97,6 +100,24 @@ impl Answers {
             Some((_, of, verdict)) if of == question => Known::Judged(verdict.clone()),
             Some(_) => Known::Other,
         }
+    }
+
+    /// Whether someone waits for a verdict.
+    pub(super) fn is_waited_for(&self) -> bool {
+        self.sent.values().any(|sent| !sent.waiting.is_empty())
+    }
+
+    /// All of them, for the next server process. It can't tell the verdict of
+    /// one that its creator did not judge yet.
+    pub(super) fn all(&self) -> impl Iterator<Item = Judged> + '_ {
+        let sent = self.sent.iter();
+        let sent = sent.map(|(id, sent)| (*id, sent.question.clone(), AnswerVerdict::Unknown));
+        self.judged.iter().cloned().chain(sent)
+    }
+
+    pub(super) fn remember(&mut self, all: Vec<Judged>) {
+        let older = all.len().saturating_sub(KEPT);
+        self.judged.extend(all.into_iter().skip(older));
     }
 
     fn is_answered(&self, question: &Question, run: Option<RunId>) -> bool {

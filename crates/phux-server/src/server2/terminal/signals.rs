@@ -2,9 +2,9 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Duration;
 
 use phux_core::OperationId;
+use phux_core::Stamp;
 use phux_core::block::Opaque;
 use phux_protocol::ClientId;
 use phux_protocol::kinds::Verb;
@@ -14,10 +14,11 @@ use phux_resource::creator::{
     Call, CallFailed, Effect, MethodSpec, Need, REMEMBER_MS, Refused, Repeat,
 };
 use phux_terminal_api::actor::{ControlRequest, TerminalHandle};
+use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, oneshot};
-use tokio::time::Instant;
 
 use super::{named, no_such_method};
+use crate::state::now_stamp;
 
 /// Most calls of one terminal that are remembered.
 const MOST: usize = 4096;
@@ -29,11 +30,12 @@ type Result<T = Opaque> = std::result::Result<T, CallFailed>;
 #[derive(Debug, Clone, Default)]
 pub(super) struct Signals(Arc<Mutex<VecDeque<Sent>>>);
 
-#[derive(Debug)]
-struct Sent {
-    at: Instant,
+/// What became of one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Sent {
+    at: Stamp,
     operation: OperationId,
-    result: Result,
+    result: Result<()>,
 }
 
 /// Both methods, as they are declared.
@@ -74,33 +76,53 @@ fn read(call: &Call) -> Result<TerminalSignal> {
 }
 
 impl Signals {
+    /// Go on with those of the server process before.
+    pub(super) fn of(sent: Vec<Sent>) -> Self {
+        Self(Arc::new(Mutex::new(sent.into())))
+    }
+
+    /// All of them, once none is being carried out.
+    pub(super) async fn all(&self) -> Vec<Sent> {
+        self.0.lock().await.iter().cloned().collect()
+    }
+
     pub(super) async fn call(self, terminal: TerminalHandle, call: Call) -> Result {
         let signal = read(&call)?;
         let Some(operation) = call.operation else {
             return Err(Refused::new("it does more than read").into());
         };
         let mut sent = self.0.lock().await;
-        let oldest = Duration::from_millis(REMEMBER_MS);
-        while sent.front().is_some_and(|sent| sent.at.elapsed() > oldest) {
+        let now = now_stamp();
+        let is_old =
+            |sent: &Sent| now.as_millis().saturating_sub(sent.at.as_millis()) > REMEMBER_MS;
+        while sent.front().is_some_and(is_old) {
             sent.pop_front();
         }
         if let Some(sent) = sent.iter().find(|sent| sent.operation == operation) {
-            return sent.result.clone();
+            return sent.result.clone().map(|()| delivered());
         }
         let result = send(&terminal, signal).await;
         if sent.len() == MOST {
             sent.pop_front();
         }
         sent.push_back(Sent {
-            at: Instant::now(),
+            at: now,
             operation,
             result: result.clone(),
         });
-        result
+        drop(sent);
+        result.map(|()| delivered())
     }
 }
 
-async fn send(terminal: &TerminalHandle, signal: TerminalSignal) -> Result {
+fn delivered() -> Opaque {
+    Opaque {
+        format: SENT.into(),
+        bytes: Vec::new().into(),
+    }
+}
+
+async fn send(terminal: &TerminalHandle, signal: TerminalSignal) -> Result<()> {
     let (reply, answer) = oneshot::channel();
     let request = ControlRequest::Signal {
         signal,
@@ -113,10 +135,7 @@ async fn send(terminal: &TerminalHandle, signal: TerminalSignal) -> Result {
     let gone = |_| Refused::new("its program is gone");
     terminal.control.send(request).await.map_err(gone)?;
     match answer.await {
-        Ok(Ok(())) => Ok(Opaque {
-            format: SENT.into(),
-            bytes: Vec::new().into(),
-        }),
+        Ok(Ok(())) => Ok(()),
         Ok(Err(why)) => Err(CallFailed::Failed { why }),
         Err(_) => Err(CallFailed::Unknown {
             why: "its program ended meanwhile".to_owned(),

@@ -1,7 +1,7 @@
 //! What one server process leaves the next, as bytes.
 //!
-//! [`TWO`], one line of JSON, what each run carries, and at the very end what
-//! was typed last. A descriptor is named by its number: it is the same after
+//! [`TWO`], one line of JSON, what each run carries, and at the very end a
+//! [`Memory`]. A descriptor is named by its number: it is the same after
 //! the change.
 
 use std::collections::BTreeMap;
@@ -12,6 +12,7 @@ use phux_core::block::{BlockKey, CreatorName, Opaque};
 use phux_resource::creator::{Input, Start};
 use serde::{Deserialize, Serialize};
 
+use super::memory::Memory;
 use crate::creators::HandedOver;
 use crate::upgrade::TWO;
 
@@ -40,7 +41,7 @@ pub(super) struct Typed {
     pub(super) input: Input,
 }
 
-/// Everything but what was typed.
+/// Everything but the memory.
 pub(super) fn write(
     listener: RawFd,
     runs: &BTreeMap<CreatorName, HandedOver>,
@@ -70,15 +71,13 @@ pub(super) fn write(
 }
 
 /// What comes after all else.
-pub(super) fn write_typed(typed: &[Typed]) -> serde_json::Result<Vec<u8>> {
-    if typed.is_empty() {
-        return Ok(Vec::new());
-    }
-    serde_json::to_vec(typed)
+pub(super) fn write_memory(memory: &Memory) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(memory)
 }
 
-/// The head, what each run carries, and what was typed.
-pub(super) fn read(file: &Bytes) -> Result<(Head, Vec<Opaque>, Vec<Typed>), String> {
+/// The head, what each run carries, and the memory, which a file that is only
+/// looked at does not have yet.
+pub(super) fn read(file: &Bytes) -> Result<(Head, Vec<Opaque>, Memory), String> {
     if !file.starts_with(TWO) {
         return Err("it is of another kind".to_owned());
     }
@@ -96,12 +95,12 @@ pub(super) fn read(file: &Bytes) -> Result<(Head, Vec<Opaque>, Vec<Typed>), Stri
             bytes: rest.split_to(line.bytes),
         });
     }
-    let typed = if rest.is_empty() {
-        Ok(Vec::new())
+    let memory = if rest.is_empty() {
+        Ok(Memory::default())
     } else {
         serde_json::from_slice(&rest)
     };
-    Ok((head, carried, typed.map_err(|why| why.to_string())?))
+    Ok((head, carried, memory.map_err(|why| why.to_string())?))
 }
 
 /// Whether this program could go on from such a file.
@@ -115,7 +114,8 @@ mod tests {
     use phux_core::block::{BlockKey, HostKey};
     use phux_resource::creator::{Input, InputAct};
 
-    use super::{Typed, preflight, read, write_typed};
+    use super::super::memory::Memory;
+    use super::{Typed, preflight, read, write_memory};
     use crate::upgrade::TWO;
 
     type Tested = Result<(), Box<dyn std::error::Error>>;
@@ -138,7 +138,7 @@ mod tests {
         let head = serde_json::json!({"listener": 7, "runs": [run]}).to_string();
         let head = head.as_bytes();
 
-        let typed = [Typed {
+        let typed = Typed {
             block: BlockKey::from_bytes([2; 16]),
             input: Input {
                 format: "text/plain".parse()?,
@@ -147,12 +147,15 @@ mod tests {
                 operation: None,
                 quiet_ms: None,
             },
-        }];
-        let last = write_typed(&typed)?;
-        let (read_head, carried, read_typed) = read(&file(&[head, b"\na\nc", &last]))?;
+        };
+        let input = typed.input.clone();
+        let mut memory = Memory::default();
+        memory.typed.push(typed);
+        let last = write_memory(&memory)?;
+        let (read_head, carried, memory) = read(&file(&[head, b"\na\nc", &last]))?;
         assert_eq!((read_head.listener, &read_head.runs[0].fds), (7, &vec![9]));
         assert_eq!(carried[0].bytes, "a\nc");
-        assert_eq!(read_typed[0].input, typed[0].input);
+        assert_eq!(memory.typed[0].input, input);
         preflight(&file(&[head, b"\na\nc"]))?;
 
         let bad: [&[&[u8]]; 5] = [

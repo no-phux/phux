@@ -9,14 +9,17 @@
 //! take it from a person.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::Duration;
 
+use phux_core::PrincipalId;
 use phux_core::Stamp;
 use phux_core::actor::PrincipalKind;
-use phux_core::block::{BlockKey, Caller};
+use phux_core::block::{Attribution, BlockKey, Caller};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{Hold, LeaseClaim};
 use phux_protocol::wire::frame::ErrorCode;
+use serde::{Deserialize, Serialize};
 use tokio::task::AbortHandle;
 
 use super::client::Client;
@@ -32,19 +35,24 @@ pub(super) struct Leases {
     taken: u64,
 }
 
-#[derive(Debug)]
-struct Lease {
+/// A lease that outlasts the connection of who took it.
+pub(super) type Held = (BlockKey, Lease);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct Lease {
     client: wire::ClientRef,
     /// Its connection is gone, and it holds for its time. From then on every
     /// client of the same principal has it, so that who took it with one
     /// command can type with the next. Until then it is that client's alone.
     is_left: bool,
     kind: PrincipalKind,
-    by: Caller,
+    principal: PrincipalId,
+    by: Attribution,
     until: Option<Stamp>,
     number: u64,
     /// Ends it in time.
-    _timer: Option<Timer>,
+    #[serde(skip)]
+    _timer: Option<Rc<Timer>>,
 }
 
 /// A task that stops when nobody needs it any more.
@@ -62,6 +70,12 @@ impl Leases {
         self.all.remove(&block);
     }
 
+    /// Those that go on when every client is gone, for the next server process.
+    pub(super) fn for_a_while(&self) -> impl Iterator<Item = Held> + '_ {
+        let all = self.all.iter().filter(|(_, lease)| lease.until.is_some());
+        all.map(|(block, lease)| (*block, lease.clone()))
+    }
+
     /// Who has it, if that is not this client.
     fn other(&self, block: BlockKey, client: u32, caller: &Caller) -> Option<&Lease> {
         let lease = self.all.get(&block)?;
@@ -71,7 +85,7 @@ impl Leases {
 
 impl Lease {
     fn is_of(&self, client: u32, caller: &Caller) -> bool {
-        let same = self.by.actor.principal == caller.actor.principal;
+        let same = self.principal == caller.actor.principal;
         self.client.id == client || (self.is_left && same)
     }
 }
@@ -137,11 +151,13 @@ impl Server {
         let Some(holder) = holder else {
             return Ok(());
         };
+        let by = self.caller_of(client);
         let lease = Lease {
             client: holder,
             is_left: false,
             kind,
-            by: self.caller_of(client),
+            by: by.attribution(),
+            principal: by.actor.principal,
             until: for_ms.map(|ms| Stamp(now.as_millis().saturating_add(ms))),
             number,
             _timer: for_ms.and_then(|ms| self.lease_timer(block, number, ms)),
@@ -151,7 +167,32 @@ impl Server {
         Ok(())
     }
 
-    fn lease_timer(&self, block: BlockKey, number: u64, ms: u64) -> Option<Timer> {
+    /// Go on with one of the server process before. No client has its number
+    /// any more.
+    pub(super) fn hold_again(&mut self, (block, lease): Held, now: Stamp) {
+        let left = lease
+            .until
+            .map(|at| at.as_millis().saturating_sub(now.as_millis()));
+        let Some(left) = left.filter(|left| *left > 0 && self.known.block(block).is_some()) else {
+            return;
+        };
+        self.leases.taken += 1;
+        let number = self.leases.taken;
+        let lease = Lease {
+            client: wire::ClientRef {
+                id: 0,
+                name: lease.client.name.clone(),
+            },
+            is_left: true,
+            number,
+            _timer: self.lease_timer(block, number, left),
+            ..lease
+        };
+        self.leases.all.insert(block, lease);
+        self.tell_lease(block);
+    }
+
+    fn lease_timer(&self, block: BlockKey, number: u64, ms: u64) -> Option<Rc<Timer>> {
         let host = self.host()?;
         let task = tokio::task::spawn_local(async move {
             tokio::time::sleep(Duration::from_millis(ms)).await;
@@ -162,7 +203,7 @@ impl Server {
                 }
             });
         });
-        Some(Timer(task.abort_handle()))
+        Some(Rc::new(Timer(task.abort_handle())))
     }
 
     /// Why this client may not type into a block now, if it may not.
@@ -200,7 +241,7 @@ impl Server {
         let lease = self.leases.all.get(&block).and_then(|lease| {
             let lease = wire::InputLease {
                 holder: lease.client.clone().into(),
-                by: same::attribution(&lease.by)?,
+                by: same::record(&lease.by)?,
                 until: lease.until.map(|at| wire::Stamp(at.as_millis())),
             };
             Some(lease.into())
