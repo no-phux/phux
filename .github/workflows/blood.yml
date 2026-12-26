@@ -124,32 +124,13 @@ jobs:
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
 
-  # What compiles nothing, for a candidate. When it is red the rest cannot land, so the run ends.
+  # For a candidate. When they are red it cannot land, and the run ends.
   guards:
     if: github.repository == 'no-phux/phux' && github.ref != 'refs/heads/BLOOD' && inputs.only == ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
     permissions:
       actions: write
       contents: read
-    steps:
-      - *fetch
-      - *refetch
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/setup-jdix
-      - name: just guards
-        env:
-          PHUX_TEST_REAL_MINISIGN: "1"
-        run: |
-          jdix x --no-build .#actionlint .#shellcheck .#just \
-            .#nodejs_26 .#python3 .#jq .#minisign -- just guards
-      - name: End the run
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "::error::the guards are red, so this cannot land; the run ends here"
-          gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
+    uses: ./.github/workflows/blood-guards.yml
 
   engine:
     name: engine ${{ matrix.target }}
@@ -331,31 +312,12 @@ jobs:
 
   # In real Chrome against a real server, both on this engine.
   browser:
-    name: browser client
+    name: browser
     needs: [plan, engine]
     if: needs.plan.outputs.browser == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - *checkout
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - uses: ./.github/actions/setup-web-cache
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-key: phux-web-client
-          workspaces: |
-            clients/phux-web
-            . -> target/web-native
-      # `tip` decides the module's bytes, and the committed one may be older than the engine's sources.
-      - name: Browser engine
-        env:
-          BLOOD_WASM_LINKER: wasm-ld-20
-        run: |
-          nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
-          nix develop -c just web-vt-check
-      - run: nix develop .#browser -c just web-client-check
+    uses: ./.github/workflows/blood-browser.yml
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # It has tests of its own, and takes longest. So it builds its own engine, and starts with the others.
   rune:

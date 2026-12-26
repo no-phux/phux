@@ -1,0 +1,40 @@
+# The browser client on the Blood engine that its caller built.
+name: blood-browser
+
+on:
+  workflow_call:
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  browser:
+    name: client
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/setup-web-cache
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-key: phux-web-client
+          workspaces: |
+            clients/phux-web
+            . -> target/web-native
+      # `tip` decides the module's bytes, and the committed one may be older than the engine's sources.
+      - name: Browser engine
+        env:
+          BLOOD_WASM_LINKER: wasm-ld-20
+        run: |
+          nix develop -c bash clients/phux-web/scripts/build-vt-wasm.sh
+          nix develop -c just web-vt-check
+      - run: nix develop .#browser -c just web-client-check

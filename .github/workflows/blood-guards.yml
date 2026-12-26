@@ -1,0 +1,35 @@
+# `just guards` for a candidate of BLOOD: seconds of work that compile nothing. What is red here cannot land,
+# so the run that called it ends at once.
+name: blood-guards
+
+on:
+  workflow_call:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  guards:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-jdix
+      - name: just guards
+        env:
+          PHUX_TEST_REAL_MINISIGN: "1"
+        run: |
+          jdix x --no-build .#actionlint .#shellcheck .#just \
+            .#nodejs_26 .#python3 .#jq .#minisign -- just guards
+      - name: End the run
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::the guards are red, so this cannot land; the run ends here"
+          gh run cancel "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY"
