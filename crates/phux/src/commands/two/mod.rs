@@ -147,6 +147,7 @@ const fn stays(command: &Command) -> bool {
             // Tasks, mail and claims are in a store of their own.
             | Command::Mission(_)
             | Command::PreviewUpgrade(_)
+            | Command::Lua(_)
             | Command::Plugin(_)
             | Command::Pick(_)
             | Command::Play(_)

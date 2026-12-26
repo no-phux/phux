@@ -12,12 +12,11 @@ use std::collections::{HashMap, VecDeque};
 use std::io::BufRead as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
 
 use phux_lua::client::{ClientOp, Direction, Float};
 use phux_lua::worker::{Job, Loaded, Request, Worker};
-use phux_lua::{Answer, ApiError, Args, Host, Origin, PhuxHost, Prompt, PromptText, Scope};
+use phux_lua::{Answer, ApiError, Args, Origin, Prompt, PromptText, Scope};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -108,7 +107,7 @@ pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
     };
     let look = turns.clone();
     let worker = Worker::spawn(
-        Box::new(move || Ok(Rc::new(PhuxHost::deferred(&socket)?) as Rc<dyn Host>)),
+        Box::new(move || super::server(&socket)),
         Box::new(move || {
             let _ = look.send(Turn::Look);
         }),

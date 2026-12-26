@@ -41,6 +41,7 @@ mod lease;
 mod life;
 mod line;
 mod looks;
+mod lua;
 mod moving;
 mod open;
 mod person;
