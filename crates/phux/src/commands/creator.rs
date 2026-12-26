@@ -18,7 +18,6 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
 use tokio::process::{Child, Command};
 use tokio::signal::unix::{Signal, SignalKind, signal};
-use tokio::task::JoinHandle;
 
 use super::{CreatorAction, CreatorArgs};
 
@@ -284,25 +283,21 @@ enum ProgramEnd {
 
 /// Carry bytes until the program or server ends, or a person asks to leave.
 async fn run_program(mut child: Child, stream: UnixStream, ends: &mut Ends) -> ProgramEnd {
-    let (from_server, to_server) = stream.into_split();
-    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+    let (mut from_server, mut to_server) = stream.into_split();
+    let (Some(mut stdin), Some(mut stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return ProgramEnd::Failed(io::Error::other("the program's pipes are missing"));
     };
-    let mut inbound = tokio::spawn(async move {
-        let mut from_server = from_server;
-        let mut stdin = stdin;
-        tokio::io::copy(&mut from_server, &mut stdin).await
+    let mut outbound = Box::pin(async move {
+        tokio::io::copy(&mut stdout, &mut to_server).await?;
+        to_server.shutdown().await
     });
-    let mut outbound = tokio::spawn(async move {
-        let mut stdout = stdout;
-        let mut to_server = to_server;
-        tokio::io::copy(&mut stdout, &mut to_server).await
-    });
+    let mut inbound = Box::pin(tokio::io::copy(&mut from_server, &mut stdin));
     let (mut inbound_up, mut outbound_up) = (true, true);
     // Stdout reached EOF. A later close of the socket is that, not the server.
     let mut child_closed_out = false;
     let end = loop {
-        // The program's own exit wins when it and the connection end together.
+        // The first that is ready wins: the program's own exit, and then the end
+        // of its output, which is what makes the server hang up.
         tokio::select! {
             biased;
             status = child.wait() => {
@@ -312,89 +307,58 @@ async fn run_program(mut child: Child, stream: UnixStream, ends: &mut Ends) -> P
                 };
             }
             signal = ends.next() => break ProgramEnd::Signaled(signal),
-            answer = &mut inbound, if inbound_up => {
-                inbound_up = false;
-                if inbound_lost(&answer) {
-                    if let Some(end) = closed_out(&mut child, child_closed_out).await {
-                        break end;
-                    }
-                    break ProgramEnd::ServerGone;
-                }
-            }
             answer = &mut outbound, if outbound_up => {
                 outbound_up = false;
-                if outbound_lost(&answer) {
+                if answer.is_err() {
                     break ProgramEnd::ServerGone;
                 }
                 child_closed_out = true;
             }
+            answer = &mut inbound, if inbound_up => {
+                inbound_up = false;
+                if inbound_lost(&answer) {
+                    break ProgramEnd::ServerGone;
+                }
+            }
         }
     };
-    // The exit wins the select while the last bytes are still in the pipe.
-    // A grandchild may hold that pipe, so this does not wait forever.
-    if matches!(end, ProgramEnd::Exited(_)) && outbound_up {
-        drain_outbound(&mut outbound).await;
-        outbound_up = false;
+    // Its input ends only now that it is known why. A program that ends with its
+    // input would else look like one that ended by itself.
+    drop(inbound);
+    drop(stdin);
+    let end = match end {
+        ProgramEnd::ServerGone if child_closed_out => exits_now(&mut child).await,
+        end => end,
+    };
+    let is_over = matches!(end, ProgramEnd::Exited(_));
+    if is_over && outbound_up {
+        // The last bytes may still be in the pipe. A grandchild may hold that
+        // pipe, so this does not wait forever.
+        let _ = tokio::time::timeout(DRAIN_WITHIN, &mut outbound).await;
     }
-    // A pump the select already joined must not be polled again.
-    stop_pumps(inbound, outbound, inbound_up, outbound_up).await;
-    if matches!(end, ProgramEnd::Exited(_)) {
-        return end;
+    drop(outbound);
+    if !is_over {
+        stop_child(&mut child).await;
     }
-    stop_child(&mut child).await;
     end
 }
 
 /// Stdout already ended. The program's exit is the answer if it comes promptly.
 /// One that stays up was let go: do not wait on it here.
-async fn closed_out(child: &mut Child, closed: bool) -> Option<ProgramEnd> {
-    if !closed {
-        return None;
-    }
+async fn exits_now(child: &mut Child) -> ProgramEnd {
     match tokio::time::timeout(END_WITHIN, child.wait()).await {
-        Ok(Ok(status)) => Some(ProgramEnd::Exited(status)),
-        Ok(Err(why)) => Some(ProgramEnd::Failed(why)),
-        Err(_) => None,
+        Ok(Ok(status)) => ProgramEnd::Exited(status),
+        Ok(Err(why)) => ProgramEnd::Failed(why),
+        Err(_) => ProgramEnd::ServerGone,
     }
 }
 
-fn inbound_lost(answer: &Result<io::Result<u64>, tokio::task::JoinError>) -> bool {
-    match answer {
-        // EOF is the server's. A broken pipe is only a child that closed stdin.
-        Ok(Err(why)) => why.kind() != io::ErrorKind::BrokenPipe,
-        Ok(Ok(_)) | Err(_) => true,
-    }
+fn inbound_lost(answer: &io::Result<u64>) -> bool {
+    // EOF is the server's. A broken pipe is only a child that closed stdin.
+    !matches!(answer, Err(why) if why.kind() == io::ErrorKind::BrokenPipe)
 }
 
-const fn outbound_lost(answer: &Result<io::Result<u64>, tokio::task::JoinError>) -> bool {
-    // EOF here is the child's stdout, which need not mean that the process ended.
-    matches!(answer, Ok(Err(_)) | Err(_))
-}
-
-async fn drain_outbound(outbound: &mut Pump) {
-    if tokio::time::timeout(DRAIN_WITHIN, &mut *outbound)
-        .await
-        .is_err()
-    {
-        outbound.abort();
-        drop(outbound.await);
-    }
-}
-
-async fn stop_pumps(inbound: Pump, outbound: Pump, inbound_up: bool, outbound_up: bool) {
-    if inbound_up {
-        inbound.abort();
-        drop(inbound.await);
-    }
-    if outbound_up {
-        outbound.abort();
-        drop(outbound.await);
-    }
-}
-
-type Pump = JoinHandle<io::Result<u64>>;
-
-/// Close stdin with the pumps, then give the program both chances to end.
+/// Its stdin is closed. Give the program both chances to end.
 async fn stop_child(child: &mut Child) {
     if wait_within(child, END_WITHIN).await {
         return;
