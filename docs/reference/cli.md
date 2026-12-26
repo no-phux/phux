@@ -9921,9 +9921,12 @@ running panes back. Clients briefly disconnect and reconnect. Use `phux update`
 to download and install a new release. A refusal the server marks as a passing
 race is retried for about five seconds.
 
-Usage: phux upgrade [--close-agent-sessions] [--json]
+Usage: phux upgrade [FLAGS]
 
 Flags:
+      --all                   Upgrade every server of yours that runs from this
+                              installation: those of phux 1.x and 2.0, and of
+                              each profile.
       --close-agent-sessions  When an older server refuses because agent
                               sessions exist, close them and retry without
                               asking. Panes and agent processes keep running.

@@ -18,6 +18,6 @@ pub(crate) fn run(args: crate::commands::ChannelArgs, socket: Option<PathBuf>) -
             json: json.json,
             ..UpdateOpts::default()
         },
-        socket,
+        socket.as_deref(),
     )
 }
