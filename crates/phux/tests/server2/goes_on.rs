@@ -228,22 +228,29 @@ fn an_agents_session_says_which_conversation_goes_on() -> Tested {
         opened.out.trim().to_owned()
     };
     let one = opens(&home, &["--native-id", "one"]);
+    let closes = |home: &Home, session: &str| {
+        let closed = home.phux(&["agent", "session", "close", session]);
+        assert_eq!(closed.code, Some(0), "{closed:?}");
+        assert_eq!(closed.err, "");
+    };
     // It began another: the first one is over only after that.
-    opens(&home, &["--native-id", "two"]);
-    let closed = home.phux(&["agent", "session", "close", &one]);
-    assert_eq!(closed.code, Some(0), "{closed:?}");
+    let two = opens(&home, &["--native-id", "two"]);
+    closes(&home, &one);
+    // It runs an agent as a tool, and then is ended while it runs one more.
+    closes(&home, &opens(&home, &["--native-id", "tool"]));
+    opens(&home, &["--native-id", "another tool"]);
     home.again(libc::SIGKILL)?;
     let all = ["agent", "agent --resume two"];
     home.ran(&all);
+    // The sessions of before ended with the server, and nobody misses them.
+    let gone = home.phux(&["agent", "log", &two]);
+    assert_eq!(gone.code, Some(1), "{gone:?}");
 
     // One without a name of its own says nothing of that.
     let nameless = opens(&home, &[]);
     let two = opens(&home, &["--native-id", "two"]);
-    for session in [nameless, two] {
-        let closed = home.phux(&["agent", "session", "close", &session]);
-        assert_eq!(closed.code, Some(0), "{closed:?}");
-        assert_eq!(closed.err, "");
-    }
+    closes(&home, &nameless);
+    closes(&home, &two);
     home.again(libc::SIGKILL)?;
     home.waits();
     home.ran(&all);
