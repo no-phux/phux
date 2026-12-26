@@ -213,12 +213,6 @@ pub(crate) struct AgentDetector {
     /// nothing or retracted. Decides whether a screen `idle` may publish
     /// (see [`Self::screen_may_publish`]).
     stream_state: Option<DetectedState>,
-    /// Whether the last scan matched a dialog that waits for a person.
-    dialog: bool,
-    /// Whether such a dialog was on the screen since the stream said
-    /// `blocked`. No record says that a person answered it, only the screen
-    /// does: from then on it speaks until the stream does again.
-    dialog_seen: bool,
     /// Who answers for the foreground group.
     identity: Box<dyn IdentitySource>,
 }

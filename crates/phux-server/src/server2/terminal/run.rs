@@ -347,8 +347,7 @@ impl Follow {
         }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
-            let session = self.run.session.load(Ordering::Relaxed);
-            let over = lock(&self.run.question).agent_is(activity, session);
+            let over = lock(&self.run.question).agent_is(activity);
             told.status.activity = activity;
             self.withdraw(over);
         }
@@ -434,7 +433,7 @@ impl Follow {
         *lock(&self.run.last) = last;
         self.run.over.store(true, Ordering::Relaxed);
         self.run.token.cancel();
-        // Its block still holds this.
+        // Whoever holds the block still holds this.
         lock(&self.runs).remove(&self.run.key);
         self.run.port.ended(match outcome {
             Some(ExitOutcome {
