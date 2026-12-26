@@ -82,8 +82,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=desk-aarch64-apple-darwin&per_page=100" --jq \
-            "[.artifacts[] | select(.expired | not) | .workflow_run | select(.head_branch == \"BLOOD\" and .head_sha != \"$GITHUB_SHA\") | .id][0] // empty")"
+          # A later push may have built its own already, and an update never goes back.
+          run=""
+          while read -r id sha; do
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA" --jq .status)" = ahead ]; then run="$id"; break; fi
+          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=desk-aarch64-apple-darwin&per_page=100" --jq \
+            '.artifacts[] | select(.expired | not) | .workflow_run | select(.head_branch == "BLOOD") | "\(.id) \(.head_sha)"')
           if [ -z "$run" ]; then echo "::notice::no earlier signed app: this run does not show an update from one"; exit 0; fi
           gh run download "$run" --repo "$GITHUB_REPOSITORY" --name desk-aarch64-apple-darwin --dir "$RUNNER_TEMP/from"
           echo "FROM=$RUNNER_TEMP/from" >>"$GITHUB_ENV"
