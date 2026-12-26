@@ -18,6 +18,7 @@ mod ls;
 mod open;
 mod paste;
 mod place;
+mod search;
 mod send_keys;
 mod snapshot;
 mod wait;
@@ -145,6 +146,7 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::Slot(args) => place::slot(two, args).await,
         Command::Spawn(args) => open::spawn(two, args).await,
         Command::Status(args) => about::status(two, args).await,
+        Command::Search(args) => search::run(two, args).await,
         Command::SwapPane(args) => place::swap(two, args).await,
         Command::Unlock(args) => change::unlock(two, args).await,
         Command::Version(args) => Ok(about::version(&two, &args)),

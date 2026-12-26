@@ -24,6 +24,7 @@ mod only;
 mod requests;
 mod row;
 mod same;
+pub mod search;
 
 pub use asker::{Asker, AskerError};
 pub use launch::terminal;

@@ -223,11 +223,26 @@ impl Link {
         method: &str,
         args: wire::Opaque,
     ) -> Result<wire::Opaque, LinkError> {
+        self.read_from(wire::Target::Block(block), method, args)
+            .await
+    }
+
+    /// The same, also of a creator or of the machine the server runs on.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn read_from(
+        &mut self,
+        to: wire::Target,
+        method: &str,
+        args: wire::Opaque,
+    ) -> Result<wire::Opaque, LinkError> {
         let request_id = self.number();
         let read = ask::BlockRead {
             request_id,
             caller: None,
-            to: Box::new(wire::Target::Block(block)),
+            to: Box::new(to),
             method: method.to_owned(),
             args,
             asked_by: None,
