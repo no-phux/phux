@@ -62,6 +62,7 @@ mod moving;
 mod no_server;
 mod open;
 mod open_url;
+mod page;
 mod person;
 mod pictures;
 mod place;

@@ -1,0 +1,204 @@
+//! `phux agent page|tree|surface` and `phux spawn --app --browser` on a 2.0
+//! server.
+//!
+//! What acts in a page here acts in any block whose creator declares methods
+//! of these names. Only opening one names its creator.
+
+use std::process::ExitCode;
+use std::time::Duration;
+
+use phux_client::blocks::{COPY, LOOK, TREE};
+use phux_client::tree::element::{ClickError, Clicked, elements, find};
+use phux_client::tree::replies::{DocumentSentDocument, ElementClickedDocument};
+use phux_client::tree::{Document, DocumentInput, Kind};
+use phux_protocol::{ResourceId, v2 as wire};
+
+use super::{Done, EXIT_FAILURE, Refusal, Two, codes, not_yet};
+use crate::commands::agent::AgentAction;
+use crate::commands::agent::tree::{
+    AppAction, PageAction, SurfaceAction, TreeAction, print_document,
+};
+use crate::commands::duration::DurationArg;
+use crate::exit_codes::EXIT_WAIT_TIMEOUT;
+
+/// How often a tree that is waited for is read.
+const LOOKS_EVERY: Duration = Duration::from_millis(200);
+
+/// The verbs of `phux agent` that are about what is in a picture.
+pub(super) async fn agent(two: Two, action: AgentAction) -> Done {
+    match action {
+        AgentAction::Page { action } => page(two, action).await,
+        AgentAction::Tree { action } => tree(two, action).await,
+        AgentAction::Surface {
+            action: SurfaceAction::Snapshot { target, out, .. },
+        } => {
+            let picture = two_reads(two, &target, LOOK).await?;
+            let (json, picture) = picture;
+            Ok(print_document(
+                Kind::Surface,
+                json,
+                out.as_deref(),
+                &picture,
+            ))
+        }
+        AgentAction::App {
+            action:
+                AppAction::Run {
+                    name,
+                    browser: Some(url),
+                    dry_run: false,
+                    pane,
+                    args,
+                    ..
+                },
+        } => super::open::page(two, pane.as_deref(), (&name, &url), args).await,
+        _ => Err(not_yet("this command", "")),
+    }
+}
+
+async fn page(two: Two, action: PageAction) -> Done {
+    let (target, input) = match action {
+        PageAction::Navigate { target, url, .. } => (target, DocumentInput::Navigate { url }),
+        PageAction::Click { target, x, y, .. } => (target, DocumentInput::Click { x, y }),
+        PageAction::Drag {
+            target,
+            x1,
+            y1,
+            x2,
+            y2,
+            ..
+        } => {
+            let (from, to) = ((x1, y1), (x2, y2));
+            (target, DocumentInput::Drag { from, to })
+        }
+        PageAction::Type { target, text, .. } => (target, DocumentInput::Type { text }),
+        PageAction::Key { target, key, json } => {
+            match crate::commands::agent::tree::parse_key(&key, json) {
+                Ok(key) => (target, DocumentInput::Key { key }),
+                // It has said why.
+                Err(code) => return Ok(code),
+            }
+        }
+        PageAction::Scroll { target, dx, dy, .. } => (target, DocumentInput::Scroll { dx, dy }),
+        PageAction::Paste { target, text, .. } => {
+            (target, DocumentInput::Paste { text, chord: true })
+        }
+        PageAction::Copy { target, .. } => return copy(two, &target).await,
+        PageAction::Mirror { .. } => {
+            let instead = "`phux spawn --app chrome --browser URL` opens a page";
+            return Err(not_yet("`phux agent page mirror`", instead));
+        }
+    };
+    acts(two, &target, &input).await
+}
+
+async fn acts(mut two: Two, target: &str, input: &DocumentInput) -> Done {
+    let found = two.block(target).await?;
+    two.link.act_in(found.block, input).await?;
+    if two.json {
+        let sent = DocumentSentDocument::new(&ResourceId::local(found.alias.0));
+        return Ok(crate::output::json(&sent));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn copy(two: Two, target: &str) -> Done {
+    let (json, copied) = two_reads(two, target, COPY).await?;
+    let copied: serde_json::Value = serde_json::from_slice(&copied.bytes).unwrap_or_default();
+    let text = copied["text"].as_str().unwrap_or_default();
+    if json {
+        let copied = serde_json::json!({"schema_version": 1, "text": text});
+        return Ok(crate::output::json(&copied));
+    }
+    outln!("{text}");
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn tree(mut two: Two, action: TreeAction) -> Done {
+    match action {
+        TreeAction::Snapshot { target, .. } => {
+            let (json, tree) = two_reads(two, &target, TREE).await?;
+            Ok(print_document(Kind::Tree, json, None, &tree))
+        }
+        TreeAction::Follow {
+            target,
+            until: Some(until),
+            timeout,
+            ..
+        } => {
+            let lasts = timeout.map_or(Duration::MAX, DurationArg::get);
+            let (json, tree) = has(two, &target, &until, lasts).await?;
+            Ok(print_document(Kind::Tree, json, None, &tree))
+        }
+        TreeAction::Click { args } if args.is_only_a_click() => {
+            let found = two.block(&args.target).await?;
+            let tree = two.link.read_named(found.block, TREE).await?;
+            let tree = serde_json::from_slice(&tree.bytes).unwrap_or_default();
+            let element = find(&elements(&tree), args.selector()?);
+            let element = element.map_err(|why| {
+                let remedy = "`phux agent tree snapshot TARGET` shows what there is";
+                Refusal::new(
+                    codes::NO_SUCH_TARGET,
+                    ClickError::Find(why).to_string(),
+                    remedy,
+                    EXIT_FAILURE,
+                )
+            })?;
+            let node = element.id.clone();
+            two.link
+                .act_in(found.block, &DocumentInput::Activate { node })
+                .await?;
+            let clicked = ElementClickedDocument::new(element, &Clicked::Semantic);
+            if two.json {
+                return Ok(crate::output::json(&clicked));
+            }
+            let name = crate::output::quoted(&clicked.name);
+            outln!("clicked [{}] {} {name}", clicked.node, clicked.role);
+            Ok(ExitCode::SUCCESS)
+        }
+        _ => Err(not_yet("this command", "")),
+    }
+}
+
+/// Its tree as soon as `text` is in it. A tree is made only for who asks.
+async fn has(
+    mut two: Two,
+    target: &str,
+    text: &str,
+    lasts: Duration,
+) -> Result<(bool, Document), Refusal> {
+    let block = two.block(target).await?.block;
+    let looks = async {
+        loop {
+            let tree = two.link.read_named(block, TREE).await?;
+            if String::from_utf8_lossy(&tree.bytes).contains(text) {
+                return Ok::<_, Refusal>(document(&tree));
+            }
+            tokio::time::sleep(LOOKS_EVERY).await;
+        }
+    };
+    let found = tokio::time::timeout(lasts, looks).await;
+    let late = |_| {
+        let why = format!("no document matched within {}s", lasts.as_secs());
+        let remedy = "raise `--timeout` or loosen `--until`";
+        Refusal::new(codes::TIMED_OUT, why, remedy, EXIT_WAIT_TIMEOUT)
+    };
+    Ok((two.json, found.map_err(late)??))
+}
+
+/// What a block answers now, as the document that 1.x prints, and whether to
+/// print it as JSON.
+async fn two_reads(mut two: Two, target: &str, name: &str) -> Result<(bool, Document), Refusal> {
+    let found = two.block(target).await?;
+    let read = two.link.read_named(found.block, name).await?;
+    Ok((two.json, document(&read)))
+}
+
+fn document(read: &wire::Opaque) -> Document {
+    Document {
+        // It is made for this question, so there is no other of it.
+        seq: 1,
+        bytes: read.bytes.to_vec(),
+        content_type: None,
+    }
+}

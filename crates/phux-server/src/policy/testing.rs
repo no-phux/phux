@@ -4,8 +4,9 @@
 //! `phux-server-testkit` and the live-server suites of other crates. No
 //! configuration of `phux server` selects it.
 
+use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use phux_protocol::policy::PeerIdentity;
 use phux_protocol::scope::TerminalScopeSet;
@@ -109,4 +110,19 @@ pub fn scoped_grant(
 ) -> Result<ConnectionGrant, PolicyError> {
     ConnectionGrant::scoped(set.clone(), credential.map(|c| c.id.clone()))
         .map_err(|err| PolicyError::Internal(err.to_string()))
+}
+
+static GUESTS: Mutex<BTreeMap<String, ConnectionGrant>> = Mutex::new(BTreeMap::new());
+
+/// Give a client that says it is called `name` no more than `grant`, at the
+/// 2.0 servers of this process. All others at their sockets are the owner.
+pub fn is_a_guest(name: &str, grant: ConnectionGrant) {
+    let mut guests = GUESTS.lock().unwrap_or_else(PoisonError::into_inner);
+    guests.insert(name.to_owned(), grant);
+}
+
+#[cfg(feature = "line2")]
+pub(crate) fn guest(name: &str) -> Option<ConnectionGrant> {
+    let guests = GUESTS.lock().unwrap_or_else(PoisonError::into_inner);
+    guests.get(name).cloned()
 }

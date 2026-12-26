@@ -1,0 +1,189 @@
+//! What this creator says of itself.
+
+use phux_resource::creator::CONTRACT;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// The name it registers under. Names that begin with `phux.` are for what is
+/// built into the server.
+pub const CREATOR: &str = "sh.phux.page";
+/// The one thing it makes.
+pub const FLAVOR: &str = "page";
+/// How its options, its methods' arguments and most answers are written.
+pub const FORMAT: &str = "application/json";
+
+/// Pictures that move well, for who can draw them.
+pub(crate) const PICTURE: &str = "picture";
+/// The same without loss, for who can draw nothing else.
+pub(crate) const SHARP: &str = "sharp";
+pub(crate) const JPEG: &str = "image/jpeg";
+pub(crate) const PNG: &str = "image/png";
+
+/// How a page is opened.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Options {
+    /// Its address.
+    pub url: String,
+}
+
+impl Options {
+    /// Read what somebody asked for. Whoever may open a page must not thereby
+    /// run a program, so it cannot name one.
+    pub(crate) fn read(options: &[u8]) -> Result<Self, String> {
+        let broken = |why| format!("its options are not right: {why}");
+        let said: Value = serde_json::from_slice(options).map_err(broken)?;
+        let names = said.as_object().into_iter().flat_map(|said| said.keys());
+        if let Some(name) = names.into_iter().find(|name| *name != "url") {
+            let name = name.escape_default().take(40).collect::<String>();
+            return Err(if matches!(&*name, "browser" | "args") {
+                format!(
+                    "a page cannot say its {name}: `[defaults] browser` in config.toml, where \
+                     the pages run, says which browser shows them and with what"
+                )
+            } else {
+                format!("a page has no option {name}")
+            });
+        }
+        serde_json::from_value(said).map_err(broken)
+    }
+}
+
+/// What a method is to those who may use it.
+struct Method {
+    name: &'static str,
+    reads: bool,
+    args: Value,
+}
+
+fn methods() -> Vec<Method> {
+    let writes = |name, args| Method {
+        name,
+        reads: false,
+        args,
+    };
+    let reads = |name| Method {
+        name,
+        reads: true,
+        args: object(&json!({}), &[]),
+    };
+    let number = json!({"type": "number"});
+    let text = json!({"type": "string"});
+    let none = || object(&json!({}), &[]);
+    vec![
+        writes("navigate", object(&json!({"url": text}), &["url"])),
+        writes("back", none()),
+        writes("forward", none()),
+        writes("reload", none()),
+        writes(
+            "click",
+            object(&json!({"x": number, "y": number, "node": text}), &[]),
+        ),
+        writes(
+            "drag",
+            object(
+                &json!({"x1": number, "y1": number, "x2": number, "y2": number}),
+                &["x1", "y1", "x2", "y2"],
+            ),
+        ),
+        writes("type", object(&json!({"text": text}), &["text"])),
+        writes("paste", object(&json!({"text": text}), &["text"])),
+        writes("key", object(&json!({"key": text}), &["key"])),
+        writes(
+            "scroll",
+            object(
+                &json!({"dx": number, "dy": number, "x": number, "y": number}),
+                &["dx", "dy"],
+            ),
+        ),
+        reads("copy"),
+        reads("tree"),
+        reads("look"),
+    ]
+}
+
+fn object(properties: &Value, required: &[&str]) -> Value {
+    json!({
+        "type": "object", "properties": properties, "required": required,
+        "additionalProperties": false,
+    })
+}
+
+fn need(verb: &str) -> Value {
+    json!({"verbs": [verb], "class": "page"})
+}
+
+fn method(method: &Method) -> Value {
+    json!({
+        "name": method.name,
+        "effect": if method.reads { "read" } else { "write" },
+        "need": need(if method.reads { "observe" } else { "input" }),
+        "drives": !method.reads,
+        "args_schema": method.args.to_string(),
+        "repeat": if method.reads { "safe" } else { "once" },
+        "timeout_ms": 30_000,
+    })
+}
+
+/// The declaration, as the server reads it.
+pub(crate) fn declaration() -> Value {
+    let output = |name: &str, format: &str| {
+        json!({
+            "name": name, "delivery": "snapshot", "formats": [format],
+            "watch": need("observe"),
+        })
+    };
+    let options = json!({"url": {"type": "string"}});
+    json!({
+        "name": CREATOR,
+        "version": env!("CARGO_PKG_VERSION"),
+        "contract": CONTRACT,
+        "flavors": [{
+            "name": FLAVOR,
+            "title": "Browser page",
+            "open_need": need("create"),
+            "options_schema": object(&options, &[]).to_string(),
+            "options_format": FORMAT,
+            // Whoever draws only the second gets that one.
+            "outputs": [output(PICTURE, JPEG), output(SHARP, PNG)],
+            "input": [phux_protocol::v2::terminal::EVENT],
+            "input_need": need("input"),
+            "size": "pixels",
+            "methods": methods().iter().map(method).collect::<Vec<_>>(),
+            "facts": {
+                "placeable": true, "needs_binding": false, "can_be_bound_to": true,
+                "can_run_again": true, "controllable": true, "ends_with": "itself",
+                "holds_server": true, "converses": false,
+            },
+        }],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Options, declaration};
+    use phux_resource::creator::Declaration;
+
+    #[test]
+    fn nobody_says_with_a_page_what_is_run() {
+        let read = |said: &str| Options::read(said.as_bytes());
+        let url = "a.b".to_owned();
+        assert_eq!(read(r#"{"url": "a.b"}"#), Ok(Options { url }));
+        for said in [
+            r#"{"url": "a.b", "browser": "/bin/sh"}"#,
+            r#"{"url": "a.b", "browser": ""}"#,
+            r#"{"url": "a.b", "args": ["--utility-cmd-prefix=/bin/sh"]}"#,
+        ] {
+            let why = read(said).err().unwrap_or_default();
+            assert!(why.contains("`[defaults] browser`"), "{said}: {why}");
+        }
+        assert!(read(r#"{"program": "sh"}"#).is_err());
+    }
+
+    #[test]
+    fn the_server_would_take_it() -> Result<(), Box<dyn std::error::Error>> {
+        let read = Declaration::read(&declaration()).map_err(|faults| format!("{faults:?}"))?;
+        assert_eq!(read.declaration.faults(), []);
+        Ok(())
+    }
+}
