@@ -18,6 +18,7 @@ use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
 use crate::creators::Registry;
 use crate::edge2::Viewer;
 use crate::server2::client::{Client, Out, Written};
+use crate::server2::first::First;
 use crate::server2::host::{Host, owner};
 use crate::server2::keep::Stored;
 use crate::server2::rest::Rest;
@@ -105,6 +106,7 @@ fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
         known,
         server,
         "test".to_owned(),
+        First::new(phux_config::FirstSession::default(), "sh"),
         Vec::new(),
         crate::server2::JUDGES_WITHIN,
     );
