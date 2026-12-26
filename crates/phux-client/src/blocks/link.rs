@@ -307,7 +307,9 @@ impl Link {
             }
             ToClient::Detached(bye) => return Err(LinkError::Over(bye.message.clone())),
             ToClient::SessionViewed(viewed) => {
-                let heard = self.mirror.read(read(&viewed.view)?);
+                let view = viewed.view.read();
+                let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
+                let heard = self.mirror.read(read(&view)?);
                 self.read_again_if(heard)?;
             }
             ToClient::EventSent(event) => self.event(event)?,

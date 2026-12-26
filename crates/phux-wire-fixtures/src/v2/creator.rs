@@ -10,14 +10,14 @@ use phux_protocol::v2::creator::{
 };
 use phux_protocol::v2::{
     Act, BlockKey, CreatorGeneration, Failure, FromCreator, RunId, Secret, Stamp, ToCreator,
-    Verdict, Written,
+    Verdict,
 };
 use serde_json::{Value, json};
 
 use super::blocks::{OPERATION, SERVER, facts, outcomes};
 use super::client::{SIZE, data, opaque};
 use super::live::{ACTIVITIES, status};
-use super::{HOST, block, here, read, sample};
+use super::{HOST, block, here, read, sample, written};
 
 const GENERATION: CreatorGeneration = CreatorGeneration(4);
 const BLOCK: BlockKey = block(1);
@@ -165,11 +165,10 @@ macro_rules! about {
 }
 
 fn about_runs() -> Vec<FromCreator> {
-    let declaration = Written::new(&read(declaration()));
     vec![
         Register {
             request_id: 1,
-            declaration: declaration.unwrap_or_else(|fault| panic!("{fault}")),
+            declaration: written(declaration()),
             proof: Some(Secret([9; 32])),
         }
         .into(),

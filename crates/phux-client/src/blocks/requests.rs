@@ -139,7 +139,9 @@ impl Link {
                 _ => None,
             });
             let part = part.await?;
-            blocks.extend(part.view.blocks);
+            let view = part.view.read();
+            let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
+            blocks.extend(view.blocks);
             if part.more != Some(true) {
                 return Ok(blocks);
             }
