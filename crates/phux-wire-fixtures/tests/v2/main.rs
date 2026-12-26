@@ -18,7 +18,6 @@ mod future;
 mod fuzz;
 mod memory;
 mod probe;
-mod relay;
 mod schema;
 mod support;
 mod sweep;

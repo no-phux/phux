@@ -46,6 +46,15 @@ pub enum Dial {
         /// how a login this lane makes itself asks.
         askpass: Option<PathBuf>,
     },
+    /// A computer that the 2.0 server on `socket` has linked. The server passes
+    /// the connection on to it.
+    #[cfg(all(unix, feature = "line2"))]
+    Linked {
+        /// The server's socket.
+        socket: PathBuf,
+        /// What the server calls the computer.
+        computer: String,
+    },
     /// Dial a QUIC listener; the plan owns its bearer token.
     Quic(QuicDial),
     /// Dial a WebSocket listener; the plan owns its bearer token.
@@ -70,6 +79,8 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { socket, .. } => socket.display().to_string(),
             Self::Ssh { destination, .. } => destination.clone(),
+            #[cfg(all(unix, feature = "line2"))]
+            Self::Linked { computer, .. } => computer.clone(),
             Self::Quic(quic) => quic.addr.to_string(),
             Self::Ws(ws) => ws.url.clone(),
             #[cfg(feature = "iroh")]
@@ -77,8 +88,8 @@ impl Dial {
         }
     }
 
-    /// The transport's name: `uds`, `wsl`, `ssh`, `quic`, `websocket`, or
-    /// `iroh`.
+    /// The transport's name: `uds`, `wsl`, `ssh`, `linked`, `quic`,
+    /// `websocket`, or `iroh`.
     #[must_use]
     pub const fn transport_name(&self) -> &'static str {
         match self {
@@ -86,6 +97,8 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { .. } => "wsl",
             Self::Ssh { .. } => "ssh",
+            #[cfg(all(unix, feature = "line2"))]
+            Self::Linked { .. } => "linked",
             Self::Quic(_) => "quic",
             Self::Ws(_) => "websocket",
             #[cfg(feature = "iroh")]

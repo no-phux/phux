@@ -26,6 +26,9 @@ testing = []
 # Direct device-to-device connections dialed by iroh endpoint id
 # (`iroh://ID` hosts). The CLI and Rune, phones included, turn it on.
 iroh = ["phux-dial/iroh", "dep:iroh"]
+# Computers that a 2.0 server here has linked (docs/spec). Nothing turns it on
+# by itself (tools/src/policy/line2.test.ts).
+line2 = ["phux-protocol/line2"]
 
 [dependencies]
 # Every dependency below was already carried by phux-client-ffi or the
