@@ -85,7 +85,7 @@ fn update(
     app: Option<PathBuf>,
     opts: &UpdateOpts,
 ) -> Result<Outcome, UpdateError> {
-    let handoff = || Handoff::Skipped;
+    let handoff = |which| asked(which, &Handoff::Skipped);
     let release_key = TestKey::new(RELEASE_SEED).public();
     let env = UpdateEnv {
         releases: fake,

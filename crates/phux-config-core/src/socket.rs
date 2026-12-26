@@ -60,6 +60,15 @@ pub fn profile_socket_path() -> PathBuf {
     instance::runtime_dir().join(DEFAULT_SOCKET)
 }
 
+/// The sockets in the directories that phux makes for itself, as far as they
+/// are there: of each profile, and of a 1.x and a 2.0 server.
+#[must_use]
+pub fn kept_sockets() -> Vec<PathBuf> {
+    let sockets = instance::runtime_dirs().into_iter();
+    let sockets = sockets.flat_map(|dir| [LINE_ONE_SOCKET, LINE_TWO_SOCKET].map(|n| dir.join(n)));
+    sockets.filter(|socket| socket.exists()).collect()
+}
+
 /// Whether two paths name one socket, through symlinked directories (`/tmp`
 /// is `/private/tmp` on macOS).
 #[must_use]

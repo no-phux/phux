@@ -12,8 +12,8 @@ use super::release::{ReleaseSource, Reread, current_version, host_target};
 use super::signature::tests::TestKey;
 use super::source::{Install, InstallSource};
 use super::{
-    Action, Handoff, Outcome, Refusal, UpdateEnv, UpdateError, UpdateOpts, execute, plan,
-    reconcile_installed,
+    Action, Handoff, Outcome, Refusal, Served, UpdateEnv, UpdateError, UpdateOpts, Which, execute,
+    plan, reconcile_installed,
 };
 
 const NEXT_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -152,6 +152,19 @@ fn direct(path: &Path) -> Install {
     install_at(path, InstallSource::DirectRelease)
 }
 
+/// One server, which runs the phux of before until it is asked.
+fn asked(which: Which, went: &Handoff) -> Vec<Served> {
+    let went = match which {
+        Which::Look => Handoff::Behind("phux 0.1.0".to_owned()),
+        Which::Behind | Which::Every => went.clone(),
+    };
+    vec![Served {
+        socket: "/run/phux/phux.sock".into(),
+        is_usual: true,
+        went,
+    }]
+}
+
 /// Run `execute` against `fake` with a fixed handoff answer.
 fn run(
     fake: &FakeReleases,
@@ -170,7 +183,7 @@ fn run_with_bundle(
     opts: &UpdateOpts,
     server_bundle: Option<PathBuf>,
 ) -> Result<Outcome, UpdateError> {
-    let handoff = move || handoff.clone();
+    let handoff = move |which| asked(which, &handoff);
     let release_key = TestKey::new(RELEASE_SEED).public();
     let env = UpdateEnv {
         releases: fake,
@@ -366,6 +379,7 @@ fn check_reports_without_downloading_anything() {
     assert_eq!(doc["latest_version"], "v0.13.0");
     assert_eq!(doc["artifact"], serde_json::Value::Null);
     assert_eq!(doc["server_handoff"], serde_json::Value::Null);
+    assert_eq!(doc["servers"][0]["result"], "behind");
 
     let switch = outcome
         .lines()
@@ -457,7 +471,7 @@ fn a_full_update_installs_verifies_and_hands_off() {
     assert_eq!(outcome.action, Action::Installed);
     assert_eq!(fs::read(bin.join("phux")).unwrap(), b"phux v9.9.9");
     assert_eq!(fs::read(bin.join("phux-mcp")).unwrap(), b"phux-mcp v9.9.9");
-    assert_eq!(outcome.handoff, Some(Handoff::Upgrading));
+    assert_eq!(outcome.handoff(), Some(&Handoff::Upgrading));
 
     let doc = outcome.document();
     assert_eq!(doc["action"], "installed");
