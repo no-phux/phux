@@ -11,6 +11,11 @@ run reconnect
 wait vaulted, text
 click vaulted
 wait vaulted on vault
+# The key is there once the file is read.
+run find
+type switch
+wait Switch session by name
+key escape
 key ctrl-alt-s
 wait Switch session
 wait attic, button
