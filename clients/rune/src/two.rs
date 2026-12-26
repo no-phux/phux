@@ -44,6 +44,8 @@ pub(crate) struct Two {
     panes: u32,
     /// Whether a person can see the app.
     seen: bool,
+    /// Whether it answered since it was opened.
+    was_here: bool,
 }
 
 /// What a turn brought.
@@ -70,6 +72,7 @@ impl Two {
             said: None,
             panes: 0,
             seen: true,
+            was_here: false,
         }
     }
 
@@ -96,6 +99,7 @@ impl Two {
                 if let State::Here(welcome) = self.computer.state() {
                     self.own.set_client(Some(welcome.client));
                 }
+                self.was_here = true;
                 self.said = None;
                 self.leave_view();
             }
@@ -166,9 +170,12 @@ impl Two {
             if session.is_some_and(|key| lines.iter().any(|line| line.session.key == key)) {
                 return session;
             }
-            let last = lines.iter().filter(|line| line.shown_at.is_some());
+            // An empty one has nothing to look at, and every server has one
+            // from its first day.
+            let mut full = lines.iter().filter(|line| line.blocks > 0);
+            let last = full.clone().filter(|line| line.shown_at.is_some());
             let last = last.max_by_key(|line| line.shown_at);
-            last.or_else(|| lines.first()).map(|line| line.session.key)
+            last.or_else(|| full.next()).map(|line| line.session.key)
         });
         // Without lists nothing is known yet: what is shown stays.
         let Some(next) = next else { return };
@@ -367,6 +374,15 @@ impl Two {
         let session = self.session?;
         self.computer
             .records(|records| Some(look(records.session(session)?, &self.own)))
+    }
+
+    /// What is being done while it does not answer.
+    pub(crate) const fn looking(&self) -> &'static str {
+        if self.was_here {
+            "Reconnecting to"
+        } else {
+            "Connecting to"
+        }
     }
 
     /// How the connection to it is, on the ladder of every mark.

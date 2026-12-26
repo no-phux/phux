@@ -40,6 +40,8 @@ pub(crate) struct Scene {
     pub(crate) shell: BlockKey,
     pub(crate) agent: BlockKey,
     pub(crate) board: BlockKey,
+    /// Whether the person looked at a session here before.
+    pub(crate) visited: bool,
 }
 
 /// What a client asked for.
@@ -66,9 +68,10 @@ impl Scene {
             shell: nothing,
             agent: nothing,
             board: nothing,
+            visited: true,
         };
-        scene.work = scene.session("release");
         scene.session("notes");
+        scene.work = scene.session("release");
         let new_tab = |session| PlaceAt::NewTab {
             session,
             index: None,
@@ -238,7 +241,7 @@ impl Scene {
                 blocks: blocks.len().try_into().unwrap(),
                 needs_you: count(&blocks, |live| !live.asks.is_empty()),
                 unseen: count(&blocks, Live::finished_unseen),
-                shown_at: (session.key == self.work).then_some(Stamp(9)),
+                shown_at: (self.visited && session.key == self.work).then_some(Stamp(9)),
             }
         });
         self.stand_in.host(HostRead {

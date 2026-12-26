@@ -99,8 +99,8 @@ fn words(desk: &Desk) -> (String, String) {
     };
     let name = two.name.clone();
     let away = match two.computer.state() {
-        Link::Looking { .. } => Some("Looking for it…"),
-        Link::Refused(_) => Some("Not let in"),
+        Link::Looking { .. } => Some(format!("{} {name}…", two.looking())),
+        Link::Refused(_) => Some(format!("Not let in · {name}")),
         Link::Here(_) | Link::Old => None,
     };
     let here = two.look(|view, own| {
@@ -108,9 +108,10 @@ fn words(desk: &Desk) -> (String, String) {
         Some((title(view, block), view.session().name.clone()))
     });
     match (here.flatten(), away) {
-        (Some((title, _)), Some(away)) => (title, format!("{away} · {name}")),
+        (Some((title, _)), Some(away)) => (title, away),
         (Some((title, session)), None) => (title, format!("{session} · {name}")),
-        (None, away) => (name, away.unwrap_or_default().to_owned()),
+        // The stage says how far it is.
+        (None, _) => (name, String::new()),
     }
 }
 

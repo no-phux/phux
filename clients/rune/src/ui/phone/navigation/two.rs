@@ -47,7 +47,7 @@ pub(super) fn sessions(desk: &Desk, query: &[String], p: &Look) -> Option<El> {
         .w_full()
         .gap(grid::block_gap(p));
     let Some(lines) = lines else {
-        return Some(list.child(note(not_yet(&two.computer.state(), &two.name), p)));
+        return Some(list.child(note(not_yet(two), p)));
     };
     let sections: Vec<_> = lines
         .iter()
@@ -65,11 +65,12 @@ pub(super) fn sessions(desk: &Desk, query: &[String], p: &Look) -> Option<El> {
     Some(list.children(waiting).children(sections))
 }
 
-fn not_yet(state: &Link, name: &str) -> String {
-    match state {
-        Link::Refused(why) => why.clone(),
-        Link::Looking { why: Some(why) } => format!("Looking for {name}. {why}"),
-        _ => format!("Looking for {name}…"),
+fn not_yet(two: &Two) -> String {
+    let doing = format!("{} {}", two.looking(), two.name);
+    match two.computer.state() {
+        Link::Refused(why) => why,
+        Link::Looking { why: Some(why) } => format!("{doing}. {why}"),
+        _ => format!("{doing}…"),
     }
 }
 
