@@ -24,11 +24,18 @@ const CHARS: usize = 200;
 pub(super) struct Typed {
     /// On the first row of the input. It moves with the row.
     input: Option<TrackedGridRef<'static>>,
+    /// Where the last command stands. What is above was run before.
+    last: Option<TrackedGridRef<'static>>,
     running: bool,
     ran: Ran,
 }
 
 impl Typed {
+    /// All that is there was run before.
+    pub(super) fn starts_below(&mut self, terminal: &GhosttyTerminal<'static>) {
+        self.last = input_row(terminal);
+    }
+
     /// Fold the marks of one write: the last command, when it is another one or
     /// has ended. `terminal` shows what that write left.
     fn observe(&mut self, terminal: &GhosttyTerminal<'static>, effects: &[Effect]) -> Option<Ran> {
@@ -45,11 +52,12 @@ impl Typed {
                         // It was typed ahead: the cursor has left its row in
                         // this same write.
                         let is_next_here = effects[n..].contains(&Effect::InputStart);
-                        entered_row(terminal, is_next_here)
+                        entered_row(terminal, self.last.as_ref(), is_next_here)
                     } else {
                         self.input.take()
                     };
-                    let typed = input.and_then(|input| typed_at(terminal, &input));
+                    let typed = input.as_ref().and_then(|input| typed_at(terminal, input));
+                    self.last = input.or_else(|| self.last.take());
                     // A bare Return is no command.
                     self.running = typed.as_deref() != Some("");
                     if self.running {
@@ -129,23 +137,34 @@ fn track(terminal: &GhosttyTerminal<'static>, at: Point) -> Option<TrackedGridRe
     terminal.track_grid_ref(at).ok()
 }
 
-/// The row where the input of the last command begins, by the marks of the
-/// rows. `is_next_here`: the prompt after it is there already.
+/// The row where the first command below `last` begins, by the marks of the
+/// rows; the last prompt is still being typed at when `is_next_here`. A bare
+/// Return is none, unless there is nothing else.
 fn entered_row(
     terminal: &GhosttyTerminal<'static>,
+    last: Option<&TrackedGridRef<'_>>,
     is_next_here: bool,
 ) -> Option<TrackedGridRef<'static>> {
     let end = u32::try_from(terminal.total_rows().ok()?).ok()?;
-    let rows = (end.saturating_sub(LOOKED_AT)..end).rev();
-    let mut prompts = rows.filter(|y| mark_of(terminal, *y) == Some(RowSemanticPrompt::Prompt));
-    let first = prompts.nth(usize::from(is_next_here))?;
-    // A prompt of several rows has the input on its last.
+    let last = last.and_then(|last| last.point(Space::Screen).ok()?);
+    let below = last.map_or(0, |last| last.y + 1);
+    let rows = below.max(end.saturating_sub(LOOKED_AT))..end;
+    let is_prompt = |y: &u32| mark_of(terminal, *y) == Some(RowSemanticPrompt::Prompt);
+    let mut prompts: Vec<_> = rows.filter(is_prompt).collect();
+    if is_next_here {
+        prompts.pop();
+    }
+    let typed = prompts.iter().find_map(|first| input_of(terminal, *first));
+    let y = typed.or_else(|| prompts.first().copied())?;
+    track(terminal, Point::Screen(Coordinate { x: 0, y }))
+}
+
+/// The row of a prompt from `first` on where something was typed.
+fn input_of(terminal: &GhosttyTerminal<'_>, first: u32) -> Option<u32> {
     let is_its =
         |y: &u32| *y == first || mark_of(terminal, *y) == Some(RowSemanticPrompt::Continuation);
-    let mut its = (first..end.min(first + ROWS)).take_while(is_its);
-    let input = its.find(|y| typed_on(terminal, *y).is_some_and(|row| !row.is_empty()));
-    let y = input.unwrap_or(first);
-    track(terminal, Point::Screen(Coordinate { x: 0, y }))
+    let mut its = (first..first + ROWS).take_while(is_its);
+    its.find(|y| typed_on(terminal, *y).is_some_and(|row| !row.is_empty()))
 }
 
 fn mark_of(terminal: &GhosttyTerminal<'_>, y: u32) -> Option<RowSemanticPrompt> {
@@ -299,6 +318,31 @@ mod tests {
                 None,
             ]
         );
+        Ok(())
+    }
+
+    /// A command from before never lends its name to one whose line is gone.
+    #[test]
+    fn a_command_that_wiped_its_line_has_no_name() -> Result<(), libghostty_vt::Error> {
+        let prompt = "\x1b]133;A\x07$ \x1b]133;B\x07";
+        let ran = "\r\n\x1b]133;C\x07";
+        let wiped = "\x1b[H\x1b[2J";
+        for next in ["", "\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07"] {
+            let told = told(&[
+                prompt,
+                "make one",
+                ran,
+                "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n\x1b]133;D;0\x07",
+                &format!("{prompt}cleaner{ran}{wiped}{next}"),
+            ])?;
+            let name = told.last().cloned().flatten().and_then(|(name, _)| name);
+            assert_ne!(name.as_deref(), Some("make one"), "{next:?}");
+        }
+        // A bare Return that no shell marks as a command.
+        let told = told(&[&format!(
+            "{prompt}make two{ran}\x1b]133;D;0\x07{prompt}\r\n{prompt}"
+        )])?;
+        assert_eq!(told, [Some((Some("make two".to_owned()), Some(0)))]);
         Ok(())
     }
 
