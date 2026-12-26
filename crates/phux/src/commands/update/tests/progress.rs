@@ -7,7 +7,7 @@ use super::*;
 fn record(fake: &FakeReleases, install: Install, opts: &UpdateOpts) -> Vec<Phase> {
     let seen = RefCell::new(Vec::new());
     let progress = |phase: Phase| seen.borrow_mut().push(phase);
-    let handoff = || Handoff::Upgrading;
+    let handoff = |which| asked(which, &Handoff::Upgrading);
     let release_key = TestKey::new(RELEASE_SEED).public();
     let env = UpdateEnv {
         releases: fake,
