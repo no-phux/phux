@@ -19,8 +19,8 @@ started again when the server is back, and sends its proof, as
 [below](#come-back). When the server lets it go, or on Ctrl-C and TERM, both
 end.
 
-Keep the proof. Without it a creator starts anew and does not get its blocks
-back, and while it is away another program of yours can take its name.
+Keep the proof. Without it you don't get your blocks back, and while you are
+away another program of yours can take the name.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
 message. phux's own tests play every example below.
@@ -320,6 +320,9 @@ and give the first answer again. **Remember finished operations for 24 hours.**
   "answer_by": "person"
 }
 ```
+
+phux withdraws it at its `until`, if you gave one. To ask again, raise
+`revision`.
 
 **phux sends**
 
@@ -700,9 +703,9 @@ The exact JSON of each is in the
   program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
-- **Events are for what happens now and then.** You may send 400 `block_event` at
-  once and 400 a second. Beyond that phux reads your line more slowly, so your
-  writes wait, those of answers too. No event is lost.
+- **Events are for what happens now and then.** Beyond 400 `block_event` at once
+  and 400 a second, phux reads your line more slowly. Your writes wait, those of
+  answers too.
 - **One end per run**, and nothing about the run after it.
 - **An outcome** is `{"exited":{"code":0}}`, `{"signaled":{"signal":9}}` or
   `{"finished":{"ok":true}}`.
@@ -720,8 +723,8 @@ The exact JSON of each is in the
 
 ## Test yours
 
-A line may be at most the `line` in `limits`: a longer one ends the connection.
-At most 32 programs may be connected at once.
+A line longer than the `line` in `limits` ends the connection.
+At most 32 programs are connected at once.
 
 `phux-creator-kit` runs 32 checks against any creator, also one that is a
 program of its own. It cuts the connection after every message and tries what
