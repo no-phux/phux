@@ -341,4 +341,13 @@ fn a_session_that_is_over_makes_room() {
     let full = phux(&server, &args);
     assert_ne!(full.code, Some(0), "{full:?}");
     assert!(full.err.contains("256 agents have a session"), "{full:?}");
+    let all = phux(&server, &["ls", "--json"]).json();
+    let failed = |block: &&Value| block["state"] == "failed";
+    let left: Vec<_> = all["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(failed)
+        .collect();
+    assert_eq!(left, Vec::<&Value>::new());
 }
