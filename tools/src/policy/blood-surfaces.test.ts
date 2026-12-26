@@ -156,20 +156,14 @@ test("a landing takes what a candidate built, on BLOOD alone, and does everythin
   expect(table(table(taken["outputs"])["run"])["value"]).toBe("${{ steps.all.outputs.run }}");
   expect(steps(taken).at(-1)?.["id"]).toBe("all");
   // Of the proof only the scripts that ran on the same bytes are left out.
-  const left = Object.entries(jobs(workflow("desk-proof.yml"))).flatMap(([id, lane]) =>
-    steps(lane).flatMap((step) =>
-      (str(step["if"]) ?? "").includes("built") ? [[id, step["name"], step["if"]]] : [],
-    ),
-  );
-  expect(left).toEqual([
-    [
-      "linux",
-      "Run the scripts of the app",
-      "${{ !cancelled() && runner.arch == 'X64' && !inputs.built }}",
-    ],
+  const proof = jobs(workflow("desk-proof.yml"));
+  expect(Object.entries(proof).map(([id, lane]) => [id, lane["if"]])).toEqual([
+    ["mac", undefined],
+    ["scripts", "${{ !inputs.built }}"],
+    ["linux", undefined],
   ]);
-  for (const lane of Object.values(jobs(workflow("desk-proof.yml")))) {
-    expect(lane["if"]).toBeUndefined();
+  for (const step of Object.values(proof).flatMap(steps)) {
+    expect(str(step["if"]) ?? "").not.toContain("built");
   }
 });
 
