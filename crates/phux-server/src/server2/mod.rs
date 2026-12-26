@@ -263,7 +263,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         address.path().to_owned(),
     );
     let terminals = Arc::new(terminals);
-    let (first, mut pump) = hold(&host, terminals.clone(), before.as_mut());
+    let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = config.creators.into_iter();
     let others = others.map(|creator| hold(&host, creator, before.as_mut()));
     let (mut creators, others): (Vec<_>, Vec<_>) = others.unzip();
@@ -290,10 +290,6 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let ended = loop {
         let asked = tokio::select! {
             () = config.stop.cancelled() => break Ok(()),
-            // Without its one creator there is nothing left to serve.
-            _ = &mut pump => {
-                break Err(Error::Records("the terminal creator fell silent".to_owned()));
-            }
             Some(asked) = asks.recv() => asked,
         };
         let Some(again) = &config.again else {

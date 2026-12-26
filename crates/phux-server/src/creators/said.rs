@@ -9,7 +9,6 @@ use phux_resource::creator::{Body, Cut, CutWhy, Item, Report, Reported, RunAt, T
 use tokio::sync::Notify;
 
 use super::behind::Behind;
-use super::{QUEUED_BYTES, QUEUED_MESSAGES};
 
 /// Most chunks of one stream that wait, and their bytes. What goes over that
 /// is dropped, and the stream starts over from a new picture.
@@ -26,28 +25,22 @@ const LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// What a linked creator said and the registry has not heard yet.
 ///
-/// It is bounded. A stream that says too much starts over from a new picture,
-/// and of a snapshot, a state or what is saved only the newest is there. Everything else has to
-/// arrive: a creator that says more of it than fits is given up, as a program
-/// that sends more than its credit is.
+/// A stream that says too much starts over from a new picture, and of a
+/// snapshot, a state or what is saved only the newest is there. Everything
+/// else has to arrive and waits however much it is: the server ends with the
+/// creator that is built into it, and with that every program. It takes all of
+/// it each time its one thread, which the creator runs on too, comes round.
 #[derive(Debug, Clone)]
 pub struct Said(pub(super) Arc<Queue>);
 
 impl Said {
     /// Wait until the creator said something more, for
-    /// [`super::Registry::listen`]. `false` once it said more than fits: its
-    /// connection is over then ([`super::Registry::disconnected`]).
-    pub async fn more(&self) -> bool {
+    /// [`super::Registry::listen`].
+    pub async fn more(&self) {
         loop {
             let added = self.0.added.notified();
-            {
-                let mut waiting = self.0.lock();
-                if std::mem::take(&mut waiting.is_new) {
-                    return true;
-                }
-                if waiting.is_over {
-                    return false;
-                }
+            if std::mem::take(&mut self.0.lock().is_new) {
+                return;
             }
             added.await;
         }
@@ -59,10 +52,7 @@ impl Said {
     pub(super) fn take(&self, may_store: bool, held: Option<&ToCore>) -> Option<ToCore> {
         let mut waiting = self.0.lock();
         let next = waiting.next(may_store && held.is_none(), held)?;
-        let message = waiting.take(next);
-        drop(waiting);
-        self.0.taken.notify_waiters();
-        message
+        waiting.take(next)
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -76,20 +66,14 @@ type StreamKey = (BlockKey, RunId, Tag);
 pub(super) struct Queue {
     waiting: Mutex<Waiting>,
     added: Notify,
-    taken: Notify,
     blanked: Notify,
 }
 
 #[derive(Debug, Default)]
 struct Waiting {
     messages: VecDeque<Entry>,
-    /// Messages that have to arrive, and their bytes.
-    count: usize,
-    bytes: usize,
     /// It said something since the server last looked.
     is_new: bool,
-    /// It said more than fits.
-    is_over: bool,
     streams: BTreeMap<StreamKey, Stream>,
     /// Streams that need a new picture and nobody was asked for one yet.
     blank: VecDeque<(RunAt, Tag)>,
@@ -100,6 +84,7 @@ struct Waiting {
 #[derive(Debug)]
 struct Entry {
     message: ToCore,
+    /// Its bytes, when it is of a stream.
     size: usize,
     stream: Option<StreamKey>,
 }
@@ -154,8 +139,6 @@ impl Waiting {
     fn take(&mut self, at: usize) -> Option<ToCore> {
         let entry = self.messages.remove(at)?;
         let Some(key) = entry.stream else {
-            self.count -= 1;
-            self.bytes -= entry.size;
             return Some(entry.message);
         };
         if let Some(stream) = self.streams.get_mut(&key) {
@@ -169,28 +152,17 @@ impl Waiting {
     }
 
     fn add(&mut self, message: ToCore) {
-        let size = size_of(&message);
         if let Some(what) = replaced_by(&message) {
             // Only the newest counts.
             let mut waiting = self.messages.iter();
             let old = waiting.position(|entry| replaced_by(&entry.message).as_ref() == Some(&what));
-            if let Some(old) = old.and_then(|old| self.messages.remove(old)) {
-                self.count -= 1;
-                self.bytes -= old.size;
-            }
+            drop(old.and_then(|old| self.messages.remove(old)));
         }
-        let is_full =
-            self.count >= QUEUED_MESSAGES || (self.bytes > 0 && self.bytes + size > QUEUED_BYTES);
-        self.is_over |= is_full;
-        if !self.is_over {
-            self.count += 1;
-            self.bytes += size;
-            self.messages.push_back(Entry {
-                message,
-                size,
-                stream: None,
-            });
-        }
+        self.messages.push_back(Entry {
+            message,
+            size: 0,
+            stream: None,
+        });
     }
 
     fn add_to_stream(&mut self, at: RunAt, output: &Tag, item: Item, size: usize) {
@@ -365,17 +337,6 @@ impl Queue {
     pub(super) fn wake_painter(&self) {
         self.blanked.notify_one();
     }
-
-    /// Wait until half of the queue is free.
-    pub(super) async fn has_room(&self) {
-        loop {
-            let taken = self.taken.notified();
-            if self.lock().count <= QUEUED_MESSAGES / 2 {
-                return;
-            }
-            taken.await;
-        }
-    }
 }
 
 /// The number of a change.
@@ -415,27 +376,6 @@ const fn replaced_by(message: &ToCore) -> Option<Newest<'_>> {
         Report::BlockKeep { .. } => Some(Newest::Kept(*at)),
         _ => None,
     }
-}
-
-/// How much a message counts towards what fits.
-fn size_of(message: &ToCore) -> usize {
-    let body = match message {
-        ToCore::Reported(reported) => match &reported.report {
-            Report::BlockOutput { item, .. } => match item {
-                Item::Chunk { body, .. } => body.len(),
-                Item::Cut { cut, .. } => cut.body.len(),
-                Item::Record(record) => record.body.len(),
-                Item::Snapshot(value) => value.body.len(),
-            },
-            Report::BlockKeep { saved } => saved.bytes.len(),
-            Report::BlockEvent { body, .. } => body.bytes.len(),
-            _ => 0,
-        },
-        // An answer the server asked for says nothing about the creator: two
-        // clients that open a large picture at once are no flood.
-        ToCore::Said(_) => 0,
-    };
-    body + 256
 }
 
 #[cfg(test)]

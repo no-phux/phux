@@ -22,7 +22,8 @@ fn a_creator_that_is_not_a_terminal_is_listed_and_down_when_it_goes() {
         let id = server.with(|registry, _| registry.connect_built_in(&name, linked, said.clone()));
         let pumping = server.clone();
         tokio::task::spawn_local(async move {
-            while said.more().await {
+            loop {
+                said.more().await;
                 pumping.with(|registry, now| registry.listen(id, now));
             }
         });
