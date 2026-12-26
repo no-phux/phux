@@ -145,7 +145,7 @@ test("a landing takes what a candidate built, on BLOOD alone, and does everythin
     "needs.plan.outputs.release == 'true' && needs.plan.outputs.built == ''",
   );
   expect(job(blood, "cli-mac")["if"]).toBe("needs.plan.outputs.release == 'true'");
-  for (const id of ["cli-mac", "desk", "desk-proof"]) {
+  for (const id of ["cli-mac", "desk"]) {
     expect([id, table(job(blood, id)["with"])["built"]]).toEqual([
       id,
       "${{ needs.plan.outputs.built != '' }}",
@@ -155,22 +155,8 @@ test("a landing takes what a candidate built, on BLOOD alone, and does everythin
   const taken = action("blood-built");
   expect(table(table(taken["outputs"])["run"])["value"]).toBe("${{ steps.all.outputs.run }}");
   expect(steps(taken).at(-1)?.["id"]).toBe("all");
-  // Of the proof only the scripts that ran on the same bytes are left out.
-  const left = Object.entries(jobs(workflow("desk-proof.yml"))).flatMap(([id, lane]) =>
-    steps(lane).flatMap((step) =>
-      (str(step["if"]) ?? "").includes("built") ? [[id, step["name"], step["if"]]] : [],
-    ),
-  );
-  expect(left).toEqual([
-    [
-      "linux",
-      "Run the scripts of the app",
-      "${{ !cancelled() && runner.arch == 'X64' && !inputs.built }}",
-    ],
-  ]);
-  for (const lane of Object.values(jobs(workflow("desk-proof.yml")))) {
-    expect(lane["if"]).toBeUndefined();
-  }
+  // The proof leaves nothing out.
+  expect(JSON.stringify(jobs(workflow("desk-proof.yml")))).not.toContain("inputs.built");
 });
 
 test("a run says what it has proven only when nothing in it failed, and from every judge", () => {
