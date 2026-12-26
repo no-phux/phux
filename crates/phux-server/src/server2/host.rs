@@ -197,6 +197,19 @@ impl Host {
         done
     }
 
+    /// Whether what is recorded from now on waits for the disk, as it does at
+    /// first. See [`Store::wait_for_disk`](crate::org_store::v2::Store::wait_for_disk).
+    ///
+    /// Programs run on when it can't be set: it is about speed, or about what
+    /// is on disk when the machine fails.
+    pub(super) fn wait_for_disk(&self, waits: bool) {
+        let set =
+            self.with(|server, _| server.registry.keep_mut().store_mut()?.wait_for_disk(waits));
+        if let Err(why) = set {
+            tracing::error!(%why, waits, "how the store writes can't be set");
+        }
+    }
+
     /// Wait until a creator may be read again, or is gone.
     pub(super) async fn takes_more(&self, creator: ConnId) -> bool {
         loop {
@@ -211,6 +224,20 @@ impl Host {
             }
             notified.await;
         }
+    }
+
+    /// Wait until a step makes it so. `false`: not `within` this long.
+    pub(super) async fn until(&self, within: Duration, is_so: impl Fn(&Server) -> bool) -> bool {
+        let becomes = async {
+            loop {
+                let notified = self.door_waits.notified();
+                if is_so(&self.server.borrow()) {
+                    return;
+                }
+                notified.await;
+            }
+        };
+        tokio::time::timeout(within, becomes).await.is_ok()
     }
 
     /// Wait until the registry has let a creator go.

@@ -466,7 +466,7 @@ const fn pasted(text: String) -> InputEvent {
     })
 }
 
-const fn entered() -> InputEvent {
+pub(super) const fn entered() -> InputEvent {
     InputEvent::Key(KeyEvent {
         action: KeyAction::Press,
         key: PhysicalKey::Enter,

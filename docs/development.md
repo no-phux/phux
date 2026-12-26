@@ -315,6 +315,10 @@ Inspect `~/phux-release-soak/<stamp>/`. Start with `failure.json` or
 server's temporary directory. Rendering clients report the newest visible
 `SQ` token so you can distinguish a frozen display from a stalled stream.
 
+`just soak-two 60` is the hour for a 2.0 server: 60 terminals, clients that come
+and go, and eight upgrades. It fails when memory, open files, threads, files on
+disk or the time of a key rise.
+
 **Across hosts:** use an isolated test network. The server listens on all
 interfaces and prints a secret token and certificate pin. Keep `DIR` short
 enough for a Unix socket path under 100 bytes.

@@ -320,7 +320,7 @@ impl TerminalActor {
             let mut host = self.terminal.borrow_mut();
             match &mut *host {
                 CanonicalTerminal::Native(manager) => manager.finish_generation_capture(capture),
-                CanonicalTerminal::Plain(_) => {
+                CanonicalTerminal::Plain(_) | CanonicalTerminal::Filling(_) => {
                     Err(crate::native_state::NativeStateError::InvalidState)
                 }
             }

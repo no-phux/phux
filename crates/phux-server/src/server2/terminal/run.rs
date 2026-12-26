@@ -17,11 +17,13 @@ use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{TerminalHandle, TerminalResource as _};
 use phux_terminal_api::agent_detect::{AgentDetectEvent, is_ask_title};
+use phux_terminal_api::handoff::{self, ProcessHandoff, UpgradeHandleRequest};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::asks::{Calls, conversation, sent};
 use super::branch::Branch;
+use super::carry::Turns;
 use super::doubt::Asked;
 use super::last::Last;
 use super::left::Left;
@@ -80,10 +82,13 @@ pub(super) struct Run {
     agent: Option<AgentParent>,
     /// Its agent has a session that is open.
     session: Arc<AtomicBool>,
+    turns: Turns,
     proc: Option<ProcIdentity>,
     asked: Asked,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
+    /// The block is gone, so nobody looks at what the program leaves.
+    closed: AtomicBool,
     /// The program is gone.
     over: AtomicBool,
     /// What it last looked like, once it is over.
@@ -91,6 +96,19 @@ pub(super) struct Run {
 }
 
 impl Run {
+    pub(super) const fn key(&self) -> (BlockKey, RunId) {
+        self.key
+    }
+
+    /// What it is now, while its program goes on here.
+    pub(super) async fn copy(&self, copied: bool) -> Option<ProcessHandoff> {
+        let (reply, copy) = oneshot::channel();
+        let wants = handoff::Wants::Copy { copied };
+        let asked = (self.terminal.upgrade).send(UpgradeHandleRequest { wants, reply });
+        asked.await.ok()?;
+        copy.await.ok()
+    }
+
     /// Follow an engine that was just built. Its program runs already, and
     /// nothing it says is lost: the engine reads it only once this has
     /// subscribed.
@@ -110,7 +128,7 @@ impl Run {
         } = before;
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
-        let (typed, queue) = typing::Queue::new();
+        let (typed, queue) = typing::Queue::new(terminal.ordered_input.clone());
         let settings = of.settings.now();
         let speaker = Speaker::default();
         let typing = typing::write(
@@ -131,9 +149,11 @@ impl Run {
             signals,
             agent: engine.handle.companion::<AgentParent>().cloned(),
             session,
+            turns: of.turns.clone(),
             proc: engine.proc,
             asked: Asked::default(),
             token: engine.token.clone(),
+            closed: AtomicBool::new(false),
             over: AtomicBool::new(false),
             last: Mutex::new(None),
         });
@@ -468,8 +488,11 @@ impl Follow {
         }
         self.run.keep();
         self.redraw(CutWhy::Final).await;
-        let last = Left::of(&self.run.terminal).await;
-        *lock(&self.run.last) = last;
+        if !self.run.closed.load(Ordering::Relaxed) {
+            // It draws all the history, which takes a while.
+            let last = Left::of(&self.run.terminal).await;
+            *lock(&self.run.last) = last;
+        }
         self.run.over.store(true, Ordering::Relaxed);
         self.run.token.cancel();
         // Whoever holds the block still holds this.

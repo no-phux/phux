@@ -113,7 +113,7 @@ impl TerminalActor {
             None,
             HangupPolicy::default(),
         )?;
-        bundle.actor.go_on_from(state, scrollback);
+        bundle.actor.go_on_from(state, scrollback)?;
         Ok(bundle)
     }
 
@@ -222,6 +222,7 @@ impl TerminalActor {
 
         let actor = Self {
             terminal: RefCell::new(CanonicalTerminal::Plain(Some(terminal))),
+            copied: Cell::new(false),
             synth: RefCell::new(synth),
             // Initial content may exist; start dirty so the first tick emits.
             terminal_dirty_since_tick: true,
@@ -448,7 +449,7 @@ impl TerminalActor {
 
     /// Restore engine-owned state before reports and the actor loop start.
     pub(crate) fn seed_before_run(&mut self, bytes: &[u8]) {
-        self.terminal.borrow_mut().vt_write(bytes);
+        self.changing().vt_write(bytes);
         self.unfinished.wrote(bytes);
         if let Some(terminal) = self.terminal.borrow().try_terminal() {
             self.typed.starts_below(terminal);

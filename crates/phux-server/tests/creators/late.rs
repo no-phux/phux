@@ -7,9 +7,9 @@ use phux_core::block::{FlavorName, Op, Opaque, RunId};
 use phux_creator_kit::Core;
 use phux_creator_kit::toy::Echo;
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Creator, Declaration, Gone, Input,
-    InputVerdict, Local, OpenView, Refused, Resume, Review, Size, SizeUnit, Start, StartFailed,
-    Started, Status, Stop, Tag, ViewFailed, ViewStart,
+    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, Creator, Declaration,
+    Gone, Hold, Input, InputVerdict, Local, OpenView, Refused, Resume, Review, Size, SizeUnit,
+    Start, StartFailed, Started, Status, Stop, Tag, ViewFailed, ViewStart,
 };
 use tokio::sync::Notify;
 
@@ -30,6 +30,7 @@ fn a_slow_start_still_hears_what_was_said_meanwhile() {
             let late = Arc::new(Late {
                 go: go.clone(),
                 heard: heard.clone(),
+                turn: Arc::default(),
             });
             let name = late.declare().name.clone();
             drop(hold(&server, late, BTreeMap::new()));
@@ -73,16 +74,23 @@ const WIDE: Size = Size {
 };
 
 /// Starts only when told, and records what it hears. A run it goes on with
-/// says something when told.
+/// says something when told. It carries its runs one after another, but for one
+/// that never answers.
 #[derive(Debug)]
 pub(crate) struct Late {
     pub(crate) go: Arc<Notify>,
     pub(crate) heard: Heard,
+    pub(crate) turn: Arc<tokio::sync::Mutex<()>>,
 }
+
+/// What a run is started with that never lets itself be carried.
+pub(crate) const NEVER: &str = "never answers";
 
 #[derive(Debug)]
 struct LateIo {
     heard: Heard,
+    /// `None` when it never answers.
+    turn: Option<Arc<tokio::sync::Mutex<()>>>,
 }
 
 impl Creator for Late {
@@ -94,13 +102,15 @@ impl Creator for Late {
         core.list_done();
     }
 
-    fn start(&self, _: Start, _: BlockPort) -> Local<Result<Started, StartFailed>> {
+    fn start(&self, start: Start, _: BlockPort) -> Local<Result<Started, StartFailed>> {
         let go = self.go.clone();
         let heard = self.heard.clone();
+        let answers = start.options != Echo::options(NEVER);
+        let turn = answers.then(|| self.turn.clone());
         Box::pin(async move {
             go.notified().await;
             Ok(Started {
-                io: Arc::new(LateIo { heard }),
+                io: Arc::new(LateIo { heard, turn }),
                 fast: None,
                 proc: None,
             })
@@ -113,13 +123,14 @@ impl Creator for Late {
 
     fn resume(&self, _: Resume, port: BlockPort) -> Local<Result<Started, StartFailed>> {
         let (go, heard) = (self.go.clone(), self.heard.clone());
+        let turn = Some(self.turn.clone());
         tokio::task::spawn_local(async move {
             go.notified().await;
             port.status(Status::default());
         });
         Box::pin(async {
             Ok(Started {
-                io: Arc::new(LateIo { heard }),
+                io: Arc::new(LateIo { heard, turn }),
                 fast: None,
                 proc: None,
             })
@@ -157,6 +168,22 @@ impl BlockIo for LateIo {
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {
         Box::pin(async { Ok(None) })
+    }
+
+    fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
+        let turn = self.turn.clone();
+        Box::pin(async move {
+            let Some(turn) = turn else {
+                return std::future::pending().await;
+            };
+            let _turn = turn.lock().await;
+            settle().await;
+            Ok(Some(Carried {
+                state: Echo::options(""),
+                fds: Vec::new(),
+                hold: Hold::default(),
+            }))
+        })
     }
 
     fn stop(&self, _: Stop) {

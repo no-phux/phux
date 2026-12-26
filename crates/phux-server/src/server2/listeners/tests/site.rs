@@ -26,7 +26,6 @@ use super::super::{Guests, Listen, Outside, asked};
 use crate::auth::TOKEN_LEN;
 use crate::hub::SatelliteSource;
 use crate::runtime::ServerEnv;
-use crate::server2::handover::until;
 use crate::server2::host::Server;
 use crate::server2::rights::tests::guest::{Guest, LINE, Place, Tested, change, is_answer, why};
 use crate::server2::socket::Entry;
@@ -252,14 +251,15 @@ async fn listens(
     transport: RemoteListenerTransport,
     is: impl Fn(&RemoteListenerSlot) -> bool,
 ) -> Tested<RemoteListenerSlot> {
-    let mut found = None;
-    let look = || {
-        let slots = place.host.with(|server, _| server.reached_at.read());
-        let mut slots = slots.listeners.into_iter();
-        found = slots.find(|slot| slot.transport == transport && is(slot));
-        found.is_some()
+    let slot = |server: &Server| {
+        let mut slots = server.reached_at.read().listeners.into_iter();
+        slots.find(|slot| slot.transport == transport && is(slot))
     };
-    until(SOON, look).await;
+    place
+        .host
+        .until(SOON, |server| slot(server).is_some())
+        .await;
+    let found = place.host.with(|server, _| slot(server));
     found.ok_or_else(|| "it does not listen as it should".into())
 }
 

@@ -347,13 +347,16 @@ async fn run_native_server_kernel_flow(
 }
 
 /// Ask the actor behind `handle` for its process handoff.
-async fn request_upgrade(handle: &ResourceHandle) -> phux_terminal_api::handoff::ProcessHandoff {
+async fn request_upgrade(
+    handle: &ResourceHandle,
+    wants: phux_terminal_api::handoff::Wants,
+) -> phux_terminal_api::handoff::ProcessHandoff {
     let (reply, rx) = oneshot::channel();
     handle
         .terminal()
         .expect("terminal facet")
         .upgrade
-        .send(UpgradeHandleRequest { reply })
+        .send(UpgradeHandleRequest { wants, reply })
         .await
         .expect("send upgrade request");
     rx.await.expect("upgrade reply")

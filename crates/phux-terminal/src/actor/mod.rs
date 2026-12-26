@@ -48,7 +48,7 @@ mod effects;
 mod events;
 pub mod fast_pty;
 mod fd_shrink;
-mod goes_on;
+pub(crate) mod goes_on;
 mod hangup;
 mod io;
 mod keep;
@@ -175,6 +175,8 @@ const NATIVE_CAPTURE_LIFETIME: std::time::Duration = std::time::Duration::from_s
 )]
 pub struct TerminalActor {
     terminal: RefCell<CanonicalTerminal>,
+    /// Nothing changed in it since it was copied for an upgrade.
+    copied: Cell<bool>,
     synth: RefCell<SnapshotSynthesizer<'static>>,
     /// Set on every canonical mutation, cleared by each `tick_emit`; lets an
     /// idle pane skip the per-consumer walk. Self-owned because libghostty's

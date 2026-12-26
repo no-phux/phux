@@ -1,6 +1,22 @@
+use std::cell::{Ref, RefMut};
+
+use crate::actor::canonical::CanonicalTerminal;
+
 use super::{EncodedInputRequest, SnapshotBytes, TerminalActor, TerminalInput, debug, trace, warn};
 
 impl TerminalActor {
+    /// The terminal, for whoever reads more than what is seen.
+    pub(in crate::actor) fn with_history(&self) -> Ref<'_, CanonicalTerminal> {
+        self.terminal.borrow_mut().fill();
+        self.terminal.borrow()
+    }
+
+    /// The terminal, for whoever changes what it has.
+    pub(in crate::actor) fn changing(&self) -> RefMut<'_, CanonicalTerminal> {
+        self.copied.set(false);
+        self.terminal.borrow_mut()
+    }
+
     /// Synthesize an ATTACH snapshot, optionally priming scrollback (see
     /// [`crate::grid::SnapshotSynthesizer::synthesize_with_scrollback`]).
     pub(in crate::actor) fn synthesize_with_scrollback(
@@ -8,7 +24,7 @@ impl TerminalActor {
         scrollback: Option<u32>,
     ) -> Result<SnapshotBytes, crate::grid::SynthesisError> {
         let _timer = crate::perf::BOOTSTRAP_SYNTH.timer();
-        let canonical = self.terminal.borrow();
+        let canonical = self.with_history();
         let Some(terminal) = canonical.try_terminal() else {
             return Err(crate::grid::SynthesisError::TerminalUnavailable);
         };
@@ -24,7 +40,7 @@ impl TerminalActor {
         image_protocols: phux_protocol::caps::ImageProtocolSet,
     ) -> Result<SnapshotBytes, crate::grid::SynthesisError> {
         let _timer = crate::perf::BOOTSTRAP_SYNTH.timer();
-        let canonical = self.terminal.borrow();
+        let canonical = self.with_history();
         let Some(terminal) = canonical.try_terminal() else {
             return Err(crate::grid::SynthesisError::TerminalUnavailable);
         };
@@ -47,7 +63,7 @@ impl TerminalActor {
         cells: bool,
         format: u8,
     ) -> Result<phux_core::screen::ScreenState, crate::grid::SynthesisError> {
-        let canonical = self.terminal.borrow();
+        let canonical = self.with_history();
         let Some(terminal) = canonical.try_terminal() else {
             return Err(crate::grid::SynthesisError::TerminalUnavailable);
         };

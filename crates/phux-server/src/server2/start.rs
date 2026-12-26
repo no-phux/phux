@@ -9,8 +9,7 @@ use tokio::net::UnixListener;
 use tokio_util::sync::CancellationToken;
 
 use super::Error;
-use super::handover::until;
-use super::host::Host;
+use super::host::{Host, Server};
 use super::place::Address;
 use super::terminal::Terminals;
 
@@ -48,8 +47,8 @@ pub(super) async fn cold(
         let model = server.registry.model();
         model.sessions().all(|one| one.key == model.intake())
     });
-    let is_there = || host.with(|server, _| server.registry.is_ready(&terminals));
-    if !until(THERE_WITHIN, is_there).await {
+    let is_there = |server: &Server| server.registry.is_ready(&terminals);
+    if !host.until(THERE_WITHIN, is_there).await {
         tracing::error!("the creator of terminals is not there");
     } else if is_new
         && let Some((op, options)) = first

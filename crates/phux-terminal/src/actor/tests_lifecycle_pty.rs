@@ -89,7 +89,7 @@ async fn adopted_actor_replays_seed_and_serves_live_pty() {
         );
 
         // The adopted child is live and wired into the actor.
-        let h = request_upgrade(&handle).await;
+        let h = request_upgrade(&handle, phux_terminal_api::handoff::Wants::Picture).await;
         assert_eq!(h.child_pid, Some(pid));
         assert!(h.master_fd.is_some());
         // Nobody takes it, so this one reads on.

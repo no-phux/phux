@@ -82,6 +82,8 @@ mod scripts;
 mod server;
 mod sessions;
 mod signals;
+#[cfg(target_os = "linux")]
+mod soak;
 mod start;
 mod tags;
 mod tiles;
