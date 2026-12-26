@@ -41,8 +41,11 @@ pub struct Server {
     /// It said that it did, but nothing came from there yet.
     priv unheard: bool = false,
     priv opened_ns: u64 = 0,
-    /// The program to start: the computer, and where it calls. The edge takes it.
-    pub calls: Option<(str, str)> = .None,
+    /// The program to start: the words after its name. The edge takes them.
+    pub calls: Option<Vec<str>> = .None,
+    /// A person goes there, so a server may be started on it. One that comes back by itself starts none: somebody may
+    /// have stopped it.
+    pub starts: bool = false,
     pub target: bphux.Target,
     /// The socket, or -1 while there is none.
     pub fd: i32 = -1,
@@ -291,7 +294,7 @@ pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .N
 
 /// Goes where the person or the server says: another session, another version of the protocol, away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed && s.fd >= 0 { s.refused = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
+    if core.placed && s.fd >= 0 { s.refused = false; s.starts = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
     let unreached = std.mem.take(mut core.unreached)
     if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
     if core.other_version {

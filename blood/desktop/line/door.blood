@@ -10,7 +10,7 @@ pub fn Server.open_door(mut s: Server, mut core: bphux.state.Core) -> bool needs
         .Err(e) => return s.no_way(mut core, .Lost, "cannot open a socket at ${s.door_path} (${e.code})"),
     }
     s.opened_ns = core.now_ns
-    s.calls = .Some((s.host.clone(), s.door_path.clone()))
+    s.calls = .Some(if s.starts { ["--start", "--", s.host.clone(), s.door_path.clone()] } else { ["--", s.host.clone(), s.door_path.clone()] })
     let was = s.stands
     if s.tries == 0 { s.stands = .Trying }
     was != s.stands
