@@ -47,10 +47,17 @@ async function lacking(phux: string, script: string): Promise<string> {
   return (await asked.exited) === 0 ? "" : command;
 }
 
-/** Why a script is not for this system, as it says with `# only linux: WHY`; empty when it is. */
-export function elsewhere(text: string, system: string = process.platform): string {
-  const [, only = system, why = ""] = /^# only (linux|darwin): (\S.*)$/m.exec(text) ?? [];
-  return only === system ? "" : `only for ${only}: ${why}`;
+/**
+ * Why a script is not for this system or server, as it says with `# only linux: WHY` or
+ * `# only 2.0: WHY`; empty when it is.
+ */
+export function elsewhere(
+  text: string,
+  system: string = process.platform,
+  server: "1.x" | "2.0" = "1.x",
+): string {
+  const [, only = system, why = ""] = /^# only (linux|darwin|2\.0): (\S.*)$/m.exec(text) ?? [];
+  return only === system || only === server ? "" : `only for ${only}: ${why}`;
 }
 
 /** An ssh-agent of this run with one key, `id` in the home of the run. */
@@ -85,6 +92,8 @@ type Ending =
 
 type Options = {
   readonly phux: string;
+  /** A 2.0 server to run the scripts on, from `PHUX2_SERVER`. */
+  readonly two: string | undefined;
   readonly program: string;
   readonly config: string | undefined;
   /** Each script gets a folder of its name there, with its `log` and its pictures. */
@@ -119,7 +128,11 @@ async function drive(
   const state = join(folder, "home", "windows", "desktop.json");
   const keeps = /^# keeps windows$/m.test(text) ? ["--state", state] : [];
   if (alone) await server.stop();
-  else await server.create("work");
+  else {
+    // A 1.x server begins with this one by itself.
+    if (options.two !== undefined) await server.create("main");
+    await server.create("work");
+  }
   const bin = join(folder, "bin");
   mkdirSync(bin);
   symlinkSync(phux, join(bin, "phux"));
@@ -184,7 +197,11 @@ function keep(name: string, folder: string, out: string | undefined): void {
 /** Runs one script against a server of its own. */
 async function runOne(path: string, options: Options): Promise<Ending> {
   const name = basename(path, ".desk");
-  const only = elsewhere(await Bun.file(path).text());
+  const only = elsewhere(
+    await Bun.file(path).text(),
+    process.platform,
+    options.two === undefined ? "1.x" : "2.0",
+  );
   if (only !== "") return { name, status: "elsewhere", why: only };
   const lacks = await lacking(options.phux, path);
   if (lacks !== "") return { name, status: "skipped", why: `${options.phux} has no \`${lacks}\`` };
@@ -194,7 +211,7 @@ async function runOne(path: string, options: Options): Promise<Ending> {
   const extra = from === undefined ? "" : await Bun.file(from).text();
   // Several worktrees run this on one machine: the name says whose it is.
   const folder = mkdtempSync(join(tmpdir(), `desk-${basename(ROOT)}-`));
-  const server = await Server.start(options.phux, folder, extra);
+  const server = await Server.start(options.phux, folder, extra, options.two);
   try {
     const why = await drive(server, folder, path, options);
     if (why !== "") keep(name, folder, options.out);
@@ -306,6 +323,8 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   if (!Number.isInteger(jobs) || jobs < 1) throw new UsageError(`--jobs cannot be ${values.jobs}`);
   const allowed = allowedSkips(values["may-skip"]);
   const phux = ownPhux();
+  const newer = process.env["PHUX2_SERVER"];
+  const two = newer === undefined ? undefined : resolve(newer);
   const given = process.env["DESK"];
   const program = resolve(given ?? join(ROOT, "blood/.work/desk/desk"));
   const built = given === undefined ? desk(["build", "desk.main", "-o", program]) : 0;
@@ -319,7 +338,7 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   const mask = process.umask(0o022);
   try {
     const paths = positionals.map((path) => resolve(path));
-    const endings = await runAll(paths, jobs, { phux, program, config, out });
+    const endings = await runAll(paths, jobs, { phux, two, program, config, out });
     if (out !== undefined) printLogs(endings, out);
     process.stdout.write(`${summary(endings, allowed).join("\n")}\n`);
     if (olderThanTree(phux)) process.stdout.write(`${phux} is older than crates/ of this tree.\n`);

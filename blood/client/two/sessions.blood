@@ -14,6 +14,8 @@ pub struct Line {
     pub blocks: u64 = 0,
     pub waiting: u64 = 0,
     pub unseen: u64 = 0,
+    /// When it was made, in milliseconds.
+    pub created: u64 = 0,
     /// What it says of its project, in the words that 1.x has for the same.
     pub attrs: Vec<(str, str)> = [],
 }
@@ -51,7 +53,7 @@ priv fn ask_sessions(mut out: std.bytes.Bytes, request: u32) {
 
 priv fn read_line(c: std.json.Cursor) -> Line fails { std.json.Bad, std.Malformed } {
     let s = c.field("session")?
-    let l = Line { key: key_of(s, "key")?, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), blocks: c.u64_or("blocks", 0)?, waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)? }
+    let l = Line { key: key_of(s, "key")?, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), blocks: c.u64_or("blocks", 0)?, waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)?, created: s.u64_or("created", 0)? }
     let .Some(a) = s.opt_field("attrs")? else { return l }
     if a.opt_str("project")? is .Some(label) { l.attrs.push(("project.label", label)) }
     if a.opt_str("project_link")? is .Some(link) { l.attrs.push(("project.link", link)) }
@@ -79,6 +81,8 @@ pub fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, 
     }
     if bphux.uint(body, 5) != 0 { s.part = .Some((live, lines, shown)); return false }
     s.live = live
+    // The server has them by their keys, which are random.
+    lines.sort_by_key { l => l.created }
     s.lines = move lines
     s.shown = move shown
     s.here = true
@@ -125,6 +129,11 @@ pub fn Link.listed(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News fa
     if bphux.uint(body, 1).to_u32() != l.sessions.reading { return .Nothing }
     let whole = try { l.sessions.read(body)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
     if !whole { return .Nothing }
+    if l.stage is .Finding {
+        let session = l.sessions.named(l.name) ?? { return .NoSession }
+        l.watch(mut out, session)
+        return .Nothing
+    }
     l.read_others(mut out)
     .Changed
 }

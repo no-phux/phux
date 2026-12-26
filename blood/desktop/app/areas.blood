@@ -85,6 +85,7 @@ pub fn Areas.carry(mut a: Areas, f: desk.base.Facts, on: desk.base.PaneRef, drag
 /// Gives a message to its area.
 pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
     match move msg {
+        .Pane(.Page { on, does }) => desk.pages.update(mut a.pages, f, .Some(on), move does, mut out),
         .Pane(m) => desk.pane.update(mut a.pane, f, move m, mut out),
         .Splits(m) => desk.splits.update(mut a.splits, f, move m, mut out),
         .List(m) => desk.list.update(mut a.list, f, move m, mut out),
@@ -95,7 +96,7 @@ pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: de
         .Places(m) => desk.places.update(mut a.places, f, move m, mut out),
         .Plugins(m) => desk.plugins.update(mut a.plugins, f, move m, mut out),
         .Changes(m) => desk.changes.update(mut a.changes, f, move m, mut out),
-        .Pages(m) => desk.pages.update(mut a.pages, f, move m, mut out),
+        .Pages(m) => desk.pages.update(mut a.pages, f, .None, move m, mut out),
         .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Away | .Stay => {},
     }
 }
