@@ -96,8 +96,9 @@ pub(super) async fn accept(entry: Entry, listener: Rc<UnixListener>) {
     }
 }
 
-/// Take connections of others until the task is stopped.
-pub(super) async fn accept_outside<L: Incoming>(entry: &Entry, listener: &L) {
+/// Take connections of others until the task is stopped, or that way in is no
+/// more.
+pub(super) async fn accept_outside<L: Incoming>(entry: &Entry, listener: &L) -> io::Error {
     loop {
         match entry.taken(async || listener.accept().await).await {
             Ok((reader, writer, identity)) => {
@@ -105,6 +106,7 @@ pub(super) async fn accept_outside<L: Incoming>(entry: &Entry, listener: &L) {
                 let client = serve_client(entry.clone(), identity, reader, writer, deadline);
                 tokio::task::spawn_local(client);
             }
+            Err(error) if listener.accept_errors_are_fatal() => return error,
             Err(error) => {
                 if !note_accept_error(listener, &error) {
                     // Out of descriptors, most likely. It passes.
