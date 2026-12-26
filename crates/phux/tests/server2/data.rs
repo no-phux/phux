@@ -11,7 +11,7 @@ use crate::server::Server;
 
 type Tested = Result<(), Box<dyn std::error::Error>>;
 
-fn host() -> wire::DataAt {
+const fn host() -> wire::DataAt {
     wire::DataAt::Host
 }
 

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use phux_creator_kit::toy::Echo;
 use phux_protocol::v2::client::{CreatorsRead, FlavorsRead};
@@ -62,16 +63,22 @@ fn a_block_can_be_listed_shown_and_waited_on() {
     let slow: Value = serde_json::from_str(&slow.out).unwrap();
     assert_eq!(slow["outcome"], "timed_out");
 
-    let ended = with(&server, "done", &["true"]);
+    let script = "until test -e go; do sleep 0.02; done; exit 3";
+    let ended = with(&server, "done", &["/bin/sh", "-c", script]);
+    let go = server.home.path().join("go");
+    let ends = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        std::fs::write(go, "")
+    });
     let waited = phux(
         &server,
         &["resource", "wait", "--timeout", "10s", "--json", &ended],
     );
     assert_eq!(waited.code, Some(0), "{waited:?}");
     let waited = waited.json();
+    ends.join().unwrap().unwrap();
     assert_eq!(waited["outcome"], "exited");
-    assert!(waited["block"]["id"].is_string());
-
+    assert_eq!(waited["exit"]["status"], 3, "{waited}");
     let execution = phux(&server, &["resource", "execution", "--request-json", "{}"]);
     assert_ne!(execution.code, Some(0), "{execution:?}");
     assert!(

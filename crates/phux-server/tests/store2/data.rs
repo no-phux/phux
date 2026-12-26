@@ -127,7 +127,7 @@ fn an_old_revision_is_refused_with_the_one_it_has() -> Tested {
 }
 
 #[test]
-fn each_bound_is_refused() -> Tested {
+fn each_bound_is_refused() {
     let mut server = Server::new();
     let session = server.session("work", SessionLifetime::Persistent);
     let at = session.as_bytes();
@@ -170,5 +170,4 @@ fn each_bound_is_refused() -> Tested {
         }
     }
     assert!(host_hit, "the host bound was never hit");
-    Ok(())
 }
