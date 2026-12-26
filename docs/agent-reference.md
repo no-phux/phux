@@ -114,15 +114,15 @@ Start agents with `phux launch` (`--list` shows integrations; a fresh install
 has only the built-in `opencode` and `fx` profiles until `phux config distro
 use starter`), or in an existing shell pane with
 `phux agent start reviewer --kind claude --target @3`, which returns once the
-agent is ready. `agent start` and `agent fork` don't work on a phux 2.0 server
-yet.
+agent is ready.
 
 `phux agent fork @3` starts a copy of that agent's conversation beside it
 (`--tab` for a new tab, also used when the pane is not in the shown layout),
 in the same directory and as its child; the palette's **Fork agent
 conversation** does the same for the focused pane. It works for agents whose
 integration declares `fork_args` (Claude Code, Codex, pi) and whose session id
-phux knows; otherwise it refuses and opens nothing. Claude Code and pi forks
+phux knows; otherwise it refuses and opens nothing. A phux 2.0
+server has no forks yet. Claude Code and pi forks
 resume after a server restart; Codex forks do not, because Codex picks the new
 id and does not report it.
 
