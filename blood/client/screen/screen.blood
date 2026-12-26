@@ -138,7 +138,7 @@ priv fn bar_of(look: Look, c: bphux.state.Client, local_secs: i64) -> Bar {
         }
     }
     Bar {
-        session: c.session.name.clone(), cwd, clock: std.time.utc(std.time.Timestamp { ns: local_secs * 1000000000 }),
+        session: c.session.name.clone(), on: if c.away.is_empty() { "" } else { "${c.away}/" }, cwd, clock: std.time.utc(std.time.Timestamp { ns: local_secs * 1000000000 }),
         tabs: tab_infos(c), active: c.active, cols: c.cols, prefix: look.prefix.clone(), theme: look.theme.clone(), exit, outputs: c.outputs.clone(),
     }
 }
