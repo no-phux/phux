@@ -1,10 +1,10 @@
 //! What one presentation of a terminal keeps: the default one and each view.
 
-use super::render::RetiredFrames;
 use super::{
     CanonicalGeometry, DocumentAnchorId, EngineDocumentSelection, PointerGesture, Predictor,
     ResourceId,
 };
+use crate::projection::RetiredFrames;
 
 pub(super) struct Presentation {
     pub(super) predictor: Predictor,

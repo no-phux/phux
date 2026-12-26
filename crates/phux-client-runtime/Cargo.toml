@@ -28,7 +28,7 @@ testing = []
 iroh = ["phux-dial/iroh", "dep:iroh"]
 # Computers that a 2.0 server here has linked (docs/spec). Nothing turns it on
 # by itself (tools/src/policy/line2.test.ts).
-line2 = ["phux-protocol/line2"]
+line2 = ["phux-client-core/line2", "phux-protocol/line2"]
 
 [dependencies]
 # Every dependency below was already carried by phux-client-ffi or the
