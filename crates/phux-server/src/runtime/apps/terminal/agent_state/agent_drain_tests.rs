@@ -344,7 +344,7 @@ async fn an_ask_sentinel_lands_in_the_ledger_the_hook_shares() {
         drain(
             &state,
             &terminal,
-            vec![AgentDetectEvent::AskSentinel(Some(ask))],
+            vec![AgentDetectEvent::AskSentinel(Some(ask.clone()))],
         )
         .await;
         assert_eq!(
@@ -353,6 +353,21 @@ async fn an_ask_sentinel_lands_in_the_ledger_the_hook_shares() {
         );
         drain(&state, &terminal, vec![AgentDetectEvent::AskSentinel(None)]).await;
         assert!(state.with(|s| s.current_agent_asked(pane).is_none()));
+
+        // A shell that reads the answer keeps the question; at its prompt the
+        // program that asked is gone.
+        let shell = |line_mode| {
+            AgentDetectEvent::Occupant(phux_terminal_api::agent_detect::PaneOccupant {
+                is_pane_shell: true,
+                line_mode,
+                ..Default::default()
+            })
+        };
+        let events = vec![AgentDetectEvent::AskSentinel(Some(ask)), shell(true)];
+        drain(&state, &terminal, events).await;
+        assert!(state.with(|s| s.agent_is_asked(pane)));
+        drain(&state, &terminal, vec![shell(false)]).await;
+        assert!(!state.with(|s| s.agent_is_asked(pane)));
     })
     .await;
 }

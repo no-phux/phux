@@ -29,7 +29,7 @@ priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
 }
 
 priv fn answering(s: State, all: [Card]) -> bool {
-    all.any({ c => c.id == chosen(s) && c.about is .Question && !c.doubtful })
+    all.any({ c => c.id == chosen(s) && c.about is .Question })
 }
 
 /// The list is a surface already. Only which of several the keys are for needs a line round it.
@@ -55,13 +55,12 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
     }
 }
 
-/// To see what the question is about, and what else to do with one that cannot be answered from here.
+/// To see what the question is about, and what to do with one that says nothing.
 priv fn aside(s: State, f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
-    if c.doubtful && fault(s) != DOUBT { v.text("doubt", DOUBT, v.style(ink(f, f.look.warn))) }
     if c.id.is_empty() { return }
     v.row("aside", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
         plain(f, "Show the Pane", mut v, .Visit { id: c.id.clone() })
-        if c.doubtful || c.text.is_empty() { plain(f, "Dismiss", mut v, .Dismiss { id: c.id.clone() }) }
+        if c.text.is_empty() { plain(f, "Dismiss", mut v, .Dismiss { id: c.id.clone() }) }
     }
 }
 
