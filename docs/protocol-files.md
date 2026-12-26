@@ -45,7 +45,16 @@ An optional trailing byte names the answer contract (none is 1). Under
 returns the commit, changed files, and patch (send only with the bit); a stage
 that landed but whose status re-read failed answers `applied` (read status
 again); a host without `git` refuses `git_unavailable`. Contract-1 clients
-never see those two. [`phux git`](./reference/cli.md#phux-git) and MCP
+never see those two.
+
+Under `features_ext2.CHECKOUT_WAIT`, `{"op":"wait","seen":""}` tells of what
+is written. The answer `{"kind":"stamp","stamp":"…"}` comes at once when the
+stamp is not `seen`, else when the checkout, its branch or a changed file is
+another, and after about 20 s in any case; send its stamp as the next `seen`.
+With `path`, absolute or from the Terminal's folder, it is about that one file.
+A connection has at most 16 waits, `SHARE` feeds among them.
+
+[`phux git`](./reference/cli.md#phux-git) and MCP
 `phux_git` wrap it; [`checkout.rs`](../crates/phux-protocol/src/checkout.rs)
 owns the shapes.
 

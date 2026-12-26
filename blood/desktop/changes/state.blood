@@ -39,20 +39,22 @@ pub enum Shows { Drawn, Source }
 pub enum After { Changes, Nothing }
 
 /// `path` is whole, on the computer of the pane `on`. `line` is the one asked for, or 0.
-pub struct Doc { pub on: desk.base.PaneRef, pub path: str, pub line: u64 = 0, pub mark: desk.base.Mark = .Quiet, pub after: After }
+pub struct Doc { pub on: desk.base.PaneRef, pub path: str, pub line: u64 = 0, pub after: After }
 
 pub struct State {
     pub open: bool = false,
-    /// The pane whose checkout it is, and how that stood when it was read.
+    /// The pane whose checkout it is.
     pub on: Option<desk.base.PaneRef> = .None,
-    pub mark: desk.base.Mark = .Quiet,
-    pub cwd: str = "",
     /// Counts the questions. An answer to another one than those that are out comes too late.
     pub turn: u64 = 0,
     pub reads: Option<u64> = .None,
     pub diffs: Option<u64> = .None,
     /// It was asked to read again before the last answer.
     pub again: bool = false,
+    /// The question for what is written there, always out while there is a server that answers it. None begins anew.
+    pub waits: Option<u64> = .None,
+    /// What its last answer said, or empty.
+    pub seen: str = "",
     /// None until the first answer, and when `why` says that there is none.
     pub all: Option<bphux.state.Checkout> = .None,
     pub why: str = "",
@@ -150,19 +152,20 @@ priv fn view(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, path: str,
     if s.doc is .None { s.under = move page }
     s.open = true
     s.said = ""
-    s.doc = .Some(Doc { on: on.clone(), path: path.clone(), line, mark: mark_of(f, on), after })
+    s.doc = .Some(Doc { on: on.clone(), path: path.clone(), line, after })
     s.texts = .None
+    s.waits = .None
     read_file(mut s, mut out)
 }
 
-priv fn mark_of(f: desk.base.Facts, on: desk.base.PaneRef) -> desk.base.Mark { if f.row(on) is .Some(r) { r.mark } else { .Quiet } }
-
 priv fn read_file(mut s: State, mut out: desk.base.Out) {
-    if s.texts is .Some(_) { return }
+    if s.texts is .Some(_) { s.again = true; return }
     let .Some(d) = s.doc.clone() else { return }
+    s.again = false
     s.turn += 1
     s.texts = .Some(s.turn)
     out.asks.push(.Checkout { on: d.on.clone(), of: .File { path: d.path.clone() }, turn: s.turn })
+    wait_on(mut s, mut out)
 }
 
 /// The changes again, as they were left. `look` then reads them anew.
@@ -194,8 +197,6 @@ pub fn State.file(s: State) -> Option<File> {
 
 /// Whether the diff in view is of the file that is picked.
 pub fn State.is_fresh(s: State) -> bool { s.doc is .Some(_) || s.of == s.file() }
-
-pub fn State.is_reading(s: State) -> bool { if s.doc is .Some(_) { s.texts is .Some(_) } else { s.reads is .Some(_) || s.diffs is .Some(_) } }
 
 /// Whether the page is a document that is drawn.
 pub fn State.draws(s: State) -> bool { s.page.paper is .Some(_) && s.shows is .Drawn }
@@ -265,7 +266,7 @@ priv fn opened(mut s: State, f: desk.base.Facts, move answer: bphux.state.Checko
             s.page.top = std.num.min(top, last_top(s, f))
         },
         .Refused { why } => { s.page.note = why },
-        .Status(_) | .Diff(_) => {},
+        .Status(_) | .Diff(_) | .Stamp(_) => {},
     }
 }
 

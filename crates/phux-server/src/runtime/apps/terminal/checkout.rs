@@ -5,7 +5,7 @@
 //! output caps.
 
 use phux_terminal_api::actor::TerminalResource as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use phux_git::Area as GitArea;
@@ -19,7 +19,10 @@ use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{CommandResult, CommandValue};
 use tokio::sync::Semaphore;
 
+use crate::resource::ResourceHandle;
 use crate::state::SharedState;
+
+mod wait;
 
 /// Checkout operations running at once across every connection.
 static CHECKOUT_WORKERS: Semaphore = Semaphore::const_new(8);
@@ -47,23 +50,31 @@ pub(in crate::runtime) async fn handle(
     if let Err(error) = handle.terminal() {
         return crate::runtime::commands::wrong_resource_kind(error);
     }
-    let cwd = tokio::time::timeout(
-        CWD_DEADLINE,
-        crate::runtime::apps::terminal::attach::query_pane_cwd(handle),
-    )
-    .await
-    .ok()
-    .flatten();
-    let answer = match cwd {
+    if let CheckoutRequest::Wait { seen, path } = request {
+        let answer = wait::wait(&handle, &seen, path.map(PathBuf::from)).await;
+        return CommandResult::OkWith(CommandValue::Checkout(Box::new(answer)));
+    }
+    let answer = match cwd(&handle).await {
         None => refused(
             CheckoutRefusalCode::CwdUnknown,
             "this terminal's working directory is not known",
         ),
-        Some(cwd) => run_bounded(PathBuf::from(cwd), request).await,
+        Some(cwd) => run_bounded(cwd, request).await,
     };
     CommandResult::OkWith(CommandValue::Checkout(Box::new(
         answer.for_contract(contract),
     )))
+}
+
+async fn cwd(handle: &ResourceHandle) -> Option<PathBuf> {
+    tokio::time::timeout(
+        CWD_DEADLINE,
+        crate::runtime::apps::terminal::attach::query_pane_cwd(handle.clone()),
+    )
+    .await
+    .ok()
+    .flatten()
+    .map(PathBuf::from)
 }
 
 async fn run_bounded(cwd: PathBuf, request: CheckoutRequest) -> CheckoutAnswer {
@@ -99,7 +110,7 @@ async fn run_bounded(cwd: PathBuf, request: CheckoutRequest) -> CheckoutAnswer {
 static INDEX_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Run `request` against the checkout containing `cwd`. Blocking.
-fn answer(cwd: &std::path::Path, request: CheckoutRequest) -> CheckoutAnswer {
+fn answer(cwd: &Path, request: CheckoutRequest) -> CheckoutAnswer {
     let _write = request.mutates().then(|| {
         INDEX_WRITES
             .lock()
@@ -158,6 +169,9 @@ fn dispatch(
             refreshed(checkout)
         }
         CheckoutRequest::Show { sha } => CheckoutAnswer::Commit(checkout.show(&sha)?),
+        CheckoutRequest::Wait { path, .. } => CheckoutAnswer::Stamp {
+            stamp: git::stamp(Some(checkout.root()), path.as_deref().map(Path::new)),
+        },
     })
 }
 
@@ -351,6 +365,7 @@ fn shrink(answer: &mut CheckoutAnswer) {
         CheckoutAnswer::Refused(refusal) | CheckoutAnswer::Applied(refusal) => {
             halve_text(&mut refusal.message);
         }
+        CheckoutAnswer::Stamp { .. } => {}
     }
 }
 

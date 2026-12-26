@@ -2,6 +2,8 @@
 
 #[cfg(test)]
 use super::RelayRequest;
+use phux_protocol::checkout::CheckoutRequest;
+
 use super::{
     ClientId, Command, CommandResult, ContentAttach, DeliveryTurn, DirectoryListingResult,
     ErrorCode, FrameKind, Outbound, PathQueryResult, PendingListing, PendingPathQuery,
@@ -119,26 +121,36 @@ impl RelaySession {
                 ),
             });
         }
-        if matches!(
-            command,
-            Command::Checkout {
-                request: phux_protocol::checkout::CheckoutRequest::Show { .. },
-                ..
-            }
-        ) && !self
-            .satellite_features_ext
-            .contains(phux_protocol::caps::ServerFeatureExt::CheckoutV2)
+        if let Command::Checkout { request, .. } = command
+            && let Some(lacks) = self.checkout_lacks(request)
         {
             return Some(CommandResult::Error {
                 code: ErrorCode::UnsupportedSatelliteRoute,
                 message: format!(
-                    "satellite {} lacks CHECKOUT_V2; nothing was forwarded",
+                    "satellite {} lacks {lacks}; nothing was forwarded",
                     self.host
                 ),
             });
         }
         self.quiet_rejection(command)
             .or_else(|| self.keyed_capability_rejection(command))
+    }
+
+    fn checkout_lacks(&self, request: &CheckoutRequest) -> Option<&'static str> {
+        let (can, name) = match request {
+            CheckoutRequest::Show { .. } => (
+                self.satellite_features_ext
+                    .contains(phux_protocol::caps::ServerFeatureExt::CheckoutV2),
+                "CHECKOUT_V2",
+            ),
+            CheckoutRequest::Wait { .. } => (
+                self.satellite_features_ext2
+                    .contains(phux_protocol::caps::ServerFeatureExt2::CheckoutWait),
+                "CHECKOUT_WAIT",
+            ),
+            _ => return None,
+        };
+        (!can).then_some(name)
     }
 
     /// A quiet-gated `APPLY_INPUT` reaches only a satellite with

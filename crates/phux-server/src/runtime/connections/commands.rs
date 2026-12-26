@@ -148,8 +148,9 @@ pub(in crate::runtime) enum Route {
     Forward,
     /// The command handler.
     Handler,
-    /// A share change feed. Its own pool, not the detached-command semaphore.
-    ShareFeed,
+    /// Answered when there is news: a share's change feed, a checkout's `wait`.
+    /// Its own pool, not the detached-command semaphore.
+    News,
 }
 
 /// Host-local native integration listing and launch resolve profiles off the
@@ -168,21 +169,30 @@ fn is_detached_native_request(command: &Command) -> bool {
     )
 }
 
+const fn waits_for_news(command: &Command) -> bool {
+    match command {
+        Command::Share {
+            request: phux_protocol::share::ShareRequest::Changes { wait_secs, .. },
+            ..
+        } => *wait_secs > 0,
+        Command::Checkout {
+            request: phux_protocol::checkout::CheckoutRequest::Wait { .. },
+            ..
+        } => true,
+        _ => false,
+    }
+}
+
 /// The route an admitted command takes. An approved held command asks the
 /// same question (ADR-0128), so it routes as it would have unheld.
 pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane>) -> Route {
     if input_lane.is_some() && InputLane::rides(command) {
         return Route::InputLane;
     }
-    // A change feed can wait up to a minute. It must not stall the
-    // connection's other commands, and dropping the connection abandons it.
-    if let Command::Share {
-        request: phux_protocol::share::ShareRequest::Changes { wait_secs, .. },
-        ..
-    } = command
-        && *wait_secs > 0
-    {
-        return Route::ShareFeed;
+    // It can take up to a minute. It must not stall the connection's other
+    // commands, and dropping the connection abandons it.
+    if waits_for_news(command) {
+        return Route::News;
     }
     // A copy or paste waits on the producer's clipboard, a mirror start for
     // its surface, an endpoint on its port probe, and native integration
@@ -297,8 +307,8 @@ impl CommandDispatch<'_> {
                     .await;
                 return None;
             }
-            Route::ShareFeed => {
-                self.submit_feed(request_id, command, command_started).await;
+            Route::News => {
+                self.submit_wait(request_id, command, command_started).await;
                 return None;
             }
             Route::Forward => {
@@ -440,20 +450,20 @@ impl CommandDispatch<'_> {
         });
     }
 
-    async fn submit_feed(
+    async fn submit_wait(
         &self,
         request_id: u32,
         command: Command,
         command_started: std::time::Instant,
     ) {
-        let Some(permit) = crate::share::try_feed_permit(self.client_id) else {
+        let Some(permit) = crate::share::try_wait_permit(self.client_id) else {
             let _ = self
                 .out_tx
                 .send(Outbound::Frame(FrameKind::CommandResult {
                     request_id,
                     result: CommandResult::error(
                         ErrorCode::ResourceExhausted,
-                        "too many share change waits on this connection; retry",
+                        "too many waits on this connection; retry",
                     ),
                 }))
                 .await;
@@ -504,7 +514,7 @@ mod route_tests {
                 limit: 10,
             },
         };
-        assert_eq!(route(&waiting, None), Route::ShareFeed);
+        assert_eq!(route(&waiting, None), Route::News);
         let immediate = Command::Share {
             name: "notes".to_owned(),
             request: ShareRequest::Changes {
