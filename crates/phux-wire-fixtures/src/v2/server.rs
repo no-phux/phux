@@ -4,8 +4,8 @@ use phux_protocol::caps::CompressionSet;
 use phux_protocol::v2::server::{
     AgentRegistered, Answered, AppliedOk, BlockResult, CallerAttached, Creators, CutBegin,
     CutChunk, CutReady, DataValue, Detached, Done, EventSent, Failed, Flavors, HelloOk, HostViewed,
-    LogGap, LogRecord, NotKnown, Output, Pong, Resolved, SessionViewed, Snapshot, ViewDown,
-    ViewEnd, ViewOpened, ViewRefused,
+    LogGap, LogRecord, NotKnown, Output, Pong, Resolved, SessionViewed, ViewDown, ViewEnd,
+    ViewOpened, ViewRefused,
 };
 use phux_protocol::v2::{
     DeliveryKind, EndWhy, Failure, RunId, Secret, Stamp, ToClient, TypedToken, Verdict,
@@ -173,14 +173,6 @@ fn views() -> Vec<ToClient> {
             run: RunId(2),
             from: 1,
             to: 4,
-        }
-        .into(),
-        Snapshot {
-            stream,
-            version: 6,
-            size: Some(SIZE),
-            format: "acme.a/1".into(),
-            body: data(),
         }
         .into(),
         ViewDown {
