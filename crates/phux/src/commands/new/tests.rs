@@ -83,11 +83,24 @@ fn fresh_session_name_is_addressable_whatever_the_directory() {
         ("/work/#notes", "${cwd-basename}", "_notes"),
         ("/work/a:b", "${cwd-basename}", "a_b"),
         ("/work/proj", "main:${cwd-basename}", "main_proj"),
+        ("/work", "#tag", "_tag"),
+        ("/work", "%agent", "_agent"),
+        ("/work", "^key", "_key"),
+        ("/work", "devbox/@7", "devbox/_7"),
+        ("/work", "@a/@b:c", "_a/_b_c"),
+        ("/work", ".", "_"),
+        ("/work", "=", "_"),
+        ("/work", ".config", ".config"),
+        ("/work", "x@y", "x@y"),
+        ("/work", "a\tb\u{7f}", "a_b_"),
+        ("/work", "  ", "default"),
     ] {
         let name = fresh_session_name(&[], template, Path::new(dir), &mut rng);
         assert_eq!(name, expected, "{dir} {template}");
         assert_eq!(phux_client::rename::check_session_name(&name), Ok(()));
     }
+    let long = fresh_session_name(&[], &"\u{20ac}".repeat(100), Path::new("/work"), &mut rng);
+    assert_eq!(phux_client::rename::check_session_name(&long), Ok(()));
 }
 
 #[test]

@@ -7,9 +7,10 @@ use phux_protocol::wire::frame::AttachTarget;
 pub(super) struct Goal<'a> {
     pub(super) target: AttachTarget,
     pub(super) default_name: Option<&'a str>,
-    /// The session to begin when nothing is open there.
+    /// The session to begin when nothing is open there and that server, being
+    /// older, does not choose one.
     begins: Option<&'a str>,
-    began: Option<&'a str>,
+    began: bool,
 }
 
 impl<'a> Goal<'a> {
@@ -20,16 +21,22 @@ impl<'a> Goal<'a> {
             target,
             default_name,
             begins,
-            began: None,
+            began: false,
         }
     }
 
-    /// Nothing is open. Whether a session is to be begun, which it is once.
+    /// Nothing is open. Whether a session is to be begun: first the one that
+    /// the server's config says, then one of this name.
     pub(super) fn begin(&mut self) -> bool {
-        self.began = self.begins.take();
-        let Some(name) = self.began else {
+        let name = if self.began {
+            self.begins.take()
+        } else {
+            self.begins.map(|_| "")
+        };
+        let Some(name) = name else {
             return false;
         };
+        self.began = true;
         self.default_name = None;
         self.target = AttachTarget::CreateIfMissing {
             name: name.to_owned(),
@@ -42,8 +49,8 @@ impl<'a> Goal<'a> {
     /// The connection was there and is lost. Coming back starts nothing.
     pub(super) fn lost(&mut self) {
         self.begins = None;
-        if let Some(name) = self.began.take() {
-            self.target = AttachTarget::ByName(name.to_owned());
+        if std::mem::take(&mut self.began) {
+            self.target = AttachTarget::Last;
         }
     }
 }
@@ -65,16 +72,18 @@ mod tests {
     #[test]
     fn a_session_is_begun_once_on_another_computer_and_never_by_coming_back() {
         let mut goal = Goal::new(&there(), AttachTarget::Last, Some("home"));
-        assert!(goal.begin());
-        assert!(
-            matches!(&goal.target, AttachTarget::CreateIfMissing { name, .. } if name == "home")
-        );
+        for expected in ["", "home"] {
+            assert!(goal.begin());
+            assert!(
+                matches!(&goal.target, AttachTarget::CreateIfMissing { name, .. } if name == expected)
+            );
+        }
         assert!(!goal.begin());
 
         let mut goal = Goal::new(&there(), AttachTarget::Last, Some("home"));
         assert!(goal.begin());
         goal.lost();
-        assert!(matches!(&goal.target, AttachTarget::ByName(name) if name == "home"));
+        assert!(matches!(&goal.target, AttachTarget::Last));
         assert!(!goal.begin());
     }
 

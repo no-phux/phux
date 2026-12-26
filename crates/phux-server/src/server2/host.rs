@@ -12,6 +12,7 @@ use tokio::sync::Notify;
 use super::answers::Answers;
 use super::client::Client;
 use super::closing::Closing;
+use super::first::First;
 use super::keep::Stored;
 use super::lease::Leases;
 use super::rest::Rest;
@@ -41,6 +42,7 @@ pub(super) struct Server {
     pub(super) live: Live,
     pub(super) id: InstanceId,
     pub(super) name: String,
+    pub(super) first: First,
     pub(super) clients: BTreeMap<u32, Client>,
     pub(super) views: Views,
     pub(super) sizes: Sizes,
@@ -65,6 +67,7 @@ impl Host {
         known: Model,
         id: InstanceId,
         name: String,
+        first: First,
         claimed: Vec<Claimed>,
         judges_within: Duration,
     ) -> Self {
@@ -77,6 +80,7 @@ impl Host {
                 live: Live::default(),
                 id,
                 name,
+                first,
                 clients: BTreeMap::new(),
                 views: Views::default(),
                 sizes: Sizes::default(),
