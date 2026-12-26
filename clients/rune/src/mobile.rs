@@ -130,6 +130,16 @@ impl Platform {
         Self::new(Target::uds("/tmp/not-used"), HostKind::Native)
     }
 
+    /// The app left or came back to the screen at `now`, where the host
+    /// reports that apart from focus ([`rune_host::visibility`]). Coming
+    /// back, how long it was gone.
+    fn set_visible(&mut self, visible: bool, now: SystemTime) -> Option<Duration> {
+        let active = self.active;
+        let away = self.set_active(visible, now);
+        self.active = active;
+        away
+    }
+
     /// Note a lifecycle edge at `now`. Coming back, how long the app was
     /// away, when it had left.
     fn set_active(&mut self, active: bool, now: SystemTime) -> Option<Duration> {

@@ -376,6 +376,17 @@ fn an_absence_is_measured_on_the_wall_clock_from_its_first_edge() {
     );
 }
 
+#[test]
+fn a_host_that_reports_sight_apart_times_it_and_leaves_focus_alone() {
+    let at = |secs| SystemTime::UNIX_EPOCH + Duration::from_secs(secs);
+    let mut native = Platform::test();
+    native.active = false;
+    assert_eq!(native.set_visible(false, at(300)), None);
+    let away = native.set_visible(true, at(331));
+    assert_eq!(away, Some(Duration::from_secs(31)));
+    assert!(!native.active && native.away_since.is_none());
+}
+
 /// A planner case: endpoint, leaf pin, CA, route, token, and whether both
 /// planners allow it.
 type PlanCase<'a> = (

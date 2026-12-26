@@ -35,6 +35,33 @@ fn pending(rt: &mut Runtime<Desk>, answer: &str) -> u64 {
     *rt.state.inbox.answers.keys().next().unwrap()
 }
 
+#[test]
+fn android_sends_a_held_answer_when_hidden_but_not_under_a_dialog() {
+    let (client, mut rt) = fixture();
+    let mut desk = std::mem::replace(&mut rt.state, crate::test_support::window());
+    let target = phux_client_runtime::Target::uds("/nonexistent");
+    let host = crate::mobile::HostKind::Rune;
+    desk.native = Some(crate::mobile::Platform::new(target, host));
+    desk.file.answer_hold_ms = Some(1500);
+    let ItemKey::Terminal(terminal, Some(question)) = desk.inbox.picked.clone().unwrap() else {
+        panic!("question")
+    };
+    let mut rt = crate::handset::tests::hosted(desk);
+    let _ = client.take_outbound();
+    rt.update(|d, _| d.answer(&terminal, &question, DRAFT));
+    rt.window_focus(false);
+    assert!(rt.state.inbox.held.is_some(), "a dialog leaves it to Undo");
+    assert!(rt.state.inbox.answers.is_empty());
+    rt.window_focus(true);
+
+    crate::handset::tests::hide(&mut rt);
+    assert!(
+        rt.state.inbox.held.is_none(),
+        "not left to an app Android ends"
+    );
+    assert_eq!(rt.state.inbox.answers.len(), 1, "it went to the agent");
+}
+
 fn delivered(client: &Client, rt: &mut Runtime<Desk>, delivery_id: u64) {
     rt.update(|d, _| {
         d.inbox_event(

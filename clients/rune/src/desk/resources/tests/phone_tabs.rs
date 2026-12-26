@@ -2,6 +2,7 @@
 //! undo, Rename Tab names the pane everyone lists, a split shows its
 //! panes, and a running program asks before it closes.
 
+use super::closing::running;
 use super::*;
 use crate::desk::Pending;
 use crate::keys::Shortcut;
@@ -27,11 +28,14 @@ fn focus(rt: &Runtime<Desk>) -> Option<ResourceId> {
 /// `1` alone in the first tab, `2` alone in the second, on the phone; the
 /// keyboard was on `1`, then on `2`.
 fn two_tabs() -> (Arc<Client>, Runtime<Desk>) {
-    let records = mirrors([ResourceKind::Terminal; 2]);
+    two_tabs_of(&mirrors([ResourceKind::Terminal; 2]))
+}
+
+fn two_tabs_of(records: &[ResourceRecord]) -> (Arc<Client>, Runtime<Desk>) {
     let mut arrangement = doc(LayoutNode::Leaf(id(1)));
     arrangement.add_group("2".to_owned(), id(2));
     arrangement.active = 0;
-    let (client, mut rt) = fixture_on(&records, &arrangement, true);
+    let (client, mut rt) = fixture_on(records, &arrangement, true);
     rt.update(|d, _| d.focus_pane(&id(1)));
     step(&mut rt);
     rt.update(|d, _| d.select_tab(1));
@@ -80,17 +84,51 @@ fn close_tab_on_the_phone_offers_undo_which_brings_the_same_tab_back() {
 
 #[test]
 fn a_phone_app_leaving_the_screen_ends_the_tabs_it_closed() {
-    let (client, mut rt) = two_tabs();
+    let (client, mut rt) = two_tabs_of(&running::<2>());
     rt.update(|d, tx| d.phone_action(Shortcut::CloseTab, tx));
     step(&mut rt);
     outbound(&client);
+    let journaled = || client.with_control(|c| c.pending_organization_operations().count());
+    let before = journaled();
     // iOS may end a suspended app before any grace runs out: the closed
     // tab's terminal must not stay running where nobody can see it.
     crate::mobile::set_active(&mut rt, false);
+    assert_eq!(journaled(), before + 1, "its terminal is closed");
+    assert!(!rt.state.recently_closed(&id(2)));
+}
+
+/// The desk of `rt`, moved under Android's hooks.
+fn on_android(mut rt: Runtime<Desk>) -> Runtime<Desk> {
+    use crate::mobile::{HostKind, Platform};
+    let mut desk = std::mem::replace(&mut rt.state, crate::test_support::window());
+    let target = phux_client_runtime::Target::uds("/nonexistent");
+    desk.native = Some(Platform::new(target, HostKind::Rune));
+    crate::handset::tests::hosted(desk)
+}
+
+#[test]
+fn android_ends_closed_tabs_when_hidden_but_not_under_a_dialog() {
+    let (client, mut rt) = two_tabs_of(&running::<2>());
+    rt.update(|d, tx| d.phone_action(Shortcut::CloseTab, tx));
+    step(&mut rt);
+    let mut rt = on_android(rt);
+    assert!(rt.state.recently_closed(&id(2)));
+    outbound(&client);
+    let journaled = || client.with_control(|c| c.pending_organization_operations().count());
+    let before = journaled();
+
+    // `onPause` alone: a permission dialog, or the other half of a split.
+    rt.window_focus(false);
+    assert_eq!(journaled(), before, "still on screen, so Undo still stands");
+    assert!(rt.state.recently_closed(&id(2)));
+    rt.window_focus(true);
+    assert!(rt.state.recently_closed(&id(2)));
+
+    crate::handset::tests::hide(&mut rt);
     assert_eq!(
-        client.with_control(|c| c.pending_organization_operations().count()),
-        1,
-        "the hidden tab's terminal is closed",
+        journaled(),
+        before + 1,
+        "the hidden tab's terminal is closed"
     );
     assert!(!rt.state.recently_closed(&id(2)));
 }

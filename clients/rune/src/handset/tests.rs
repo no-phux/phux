@@ -29,6 +29,27 @@ pub(super) fn welcome() -> rune::Runtime<crate::Desk> {
     crate::test_support::app(desk.with_phone(true), (393.0, 852.0), 2.0)
 }
 
+/// `desk` under the hooks [`super::run`] registers, with its first frame
+/// drawn. Nothing listens or polls, so only the host's own calls move it.
+pub(crate) fn hosted(desk: crate::Desk) -> rune::Runtime<crate::Desk> {
+    let spec = rune::AppSpec {
+        setup: None,
+        poll: None,
+        ..crate::mobile::spec()
+    };
+    let app = rune::App::new(spec).init(move || desk);
+    let mut rt = super::hooks(app).headless_runtime((393.0, 852.0), rune::Env::new(true, 2.0));
+    rt.window_focus(true);
+    rt.frame(0.0);
+    rt
+}
+
+/// Android puts the app away: `onPause`, then `onStop`.
+pub(crate) fn hide(rt: &mut rune::Runtime<crate::Desk>) {
+    rt.window_focus(false);
+    rt.set_live_visible(false);
+}
+
 #[test]
 fn the_welcome_draws_in_place_of_the_terminal_with_no_saved_computer() {
     check_welcome(welcome());
