@@ -197,10 +197,12 @@ priv fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) ->
     out
 }
 
-/// A line that no window shows any more is told that nobody looks at it.
+/// A line that no window shows any more is told that nobody looks at it, and sizes nothing.
 priv fn App.hide(mut a: App) {
     for n in 0..a.lines.len() {
-        if !a.used(a.lines[n].id.n) && a.lines[n].core.client.focused { a.lines[n].core.act(.WindowFocus { focused: false }) }
+        if a.used(a.lines[n].id.n) { continue }
+        a.lines[n].core.give_back([])
+        if a.lines[n].core.client.focused { a.lines[n].core.act(.WindowFocus { focused: false }) }
     }
 }
 

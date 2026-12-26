@@ -1,7 +1,7 @@
 //! `RESIZE_TERMINAL`, viewport votes and `initial_size`.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, TombstoneReason};
+use phux_protocol::wire::frame::{FrameKind, Scope, TombstoneReason, VIEW_SIZE_RELEASE_KEY};
 use phux_server_testkit::{Spawn, send_frame};
 use tokio::net::UnixStream;
 
@@ -44,6 +44,43 @@ fn resize_terminal_updates_reported_dims() {
         assert_eq!((info.cols, info.rows), (120, 40));
 
         drop((stream, other));
+        server.stop().await;
+    });
+}
+
+/// A view that hides a pane leaves its size to the one that still shows it, and
+/// nothing is stored on the pane for that.
+#[test]
+fn a_hidden_pane_goes_back_to_the_size_of_who_shows_it() {
+    phux_server_testkit::run_local(async {
+        let (server, mut stream) = attached().await;
+        let pane = spawned(&mut stream, 1, Spawn::command(&["/bin/cat"])).await;
+        let mut other = server.connect().await;
+        attach(&mut other, "default").await;
+        let resize = |cols, rows| FrameKind::ResizeTerminal {
+            terminal_id: pane.clone(),
+            cols,
+            rows,
+            cell_px: None,
+        };
+        send_frame(&mut stream, &resize(120, 40)).await;
+        state(&mut stream, 2).await;
+        send_frame(&mut other, &resize(60, 15)).await;
+        let hide = FrameKind::SetMetadata {
+            request_id: 3,
+            scope: Scope::Resource(pane.clone()),
+            key: VIEW_SIZE_RELEASE_KEY.to_owned(),
+            value: b"true".to_vec(),
+        };
+        send_frame(&mut other, &hide).await;
+        state(&mut other, 4).await;
+
+        let mut third = server.connect().await;
+        let snapshot = attach(&mut third, "default").await;
+        let info = find(&snapshot, &pane).expect("the pane in the re-attach snapshot");
+        assert_eq!((info.cols, info.rows), (120, 40));
+
+        drop((stream, other, third));
         server.stop().await;
     });
 }

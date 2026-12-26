@@ -18,6 +18,16 @@ pub fn Core.fit(mut c: Core, spots: [Spot]) {
     }
 }
 
+priv const RELEASE_KEY: str = "phux.view.size-release/v1"
+
+/// The other panes are out of view: whoever still shows one sizes it, and `fit` tells its size anew.
+/// The server of another computer, or an older one, keeps the last size.
+pub fn Core.give_back(mut c: Core, shown: Vec<PaneId>) {
+    if !c.can.release { return }
+    for s in c.sized { if s.pane.host.is_empty() && !shown.contains(s.pane) { bphux.set_metadata(mut c.out, .Some(s.pane.clone()), RELEASE_KEY, b"true") } }
+    c.sized.retain { s => !s.pane.host.is_empty() || shown.contains(s.pane) }
+}
+
 /// The panes come into view again. Another client may have taken a size since, so all are told once more.
 pub fn Core.size_again(mut c: Core) { c.sized.clear() }
 
