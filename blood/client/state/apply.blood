@@ -6,6 +6,8 @@ priv fn seen_to(kind: u8) -> bool { kind == bphux.EVENT || kind == bphux.BOOTSTR
 
 /// Applies one frame: `kind` and the body after it.
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    // What a server says after it refused the version is about that greeting, and the next one is on its way.
+    if c.other_version { return }
     if kind == bphux.PACKED {
         let inner = bphux.unpacked(body)?
         c.apply(inner[0], inner[1..])?
