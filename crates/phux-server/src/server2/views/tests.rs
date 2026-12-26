@@ -354,8 +354,10 @@ async fn a_small_picture_does_not_wait_for_a_large_one() -> Tested {
                 output: of.output.clone(),
                 format: of.format.clone(),
                 input: Vec::new(),
+                looks: false,
                 cuts: 0,
                 state: State::Waits(held(None, &[])),
+                turn: 0,
                 up: None,
                 ending: None,
             };
