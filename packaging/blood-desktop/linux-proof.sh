@@ -67,7 +67,7 @@ ask() { gdbus call "$@" 2>/dev/null; }
 bus="$(ask --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress | cut -d"'"'"'" -f2)"
 ask --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<true>" >/dev/null
 ask --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.freedesktop.DBus.Properties.Set org.a11y.Status ScreenReaderEnabled "<true>" >/dev/null
-"$@" >/dev/null 2>&1 &
+"$@" >"$APP_LOG" 2>&1 &
 app=$!
 for n in $(seq 100); do
   for name in $(ask --address "$bus" --dest org.a11y.atspi.Registry --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren | grep -o ":[0-9.]*"); do
@@ -77,9 +77,9 @@ for n in $(seq 100); do
   done
   sleep 0.1
 done
-kill "$app"
+kill "$app" || { wait "$app"; echo "it ended by itself with $?: $(tail -n 2 "$APP_LOG")"; }
 exit 1'
-if DISPLAY=:77 timeout 60 dbus-run-session -- sh -c "$reader" sh "$program" "$@" >"$out/reader.txt" 2>&1; then
+if DISPLAY=:77 APP_LOG="$out/reader-app.log" timeout 60 dbus-run-session -- sh -c "$reader" sh "$program" "$@" >"$out/reader.txt" 2>&1; then
   say "ok    reader: it is called Phux Blood"
 else
   say "FAIL  reader: not called Phux Blood: $(tail -2 "$out/reader.txt" | tr '\n' ' ')"
