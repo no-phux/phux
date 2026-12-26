@@ -66,6 +66,11 @@ test "a kind that nobody heard of is a pane with a name" {
     c.act(.FocusDirection { to: .Right })
     c.act(.FocusDirection { to: .Left })
     assert c.client.focus() == .Some(PaneId.local(1))
+    c.act(.ToggleZoom)
+    assert c.client.tabs[0].zoomed && c.on_screen() == [PaneId.local(1)]
+    let _ = gone_out(mut c)
+    c.act(.ClosePanes { panes: [PaneId.local(1)], undo: true })
+    assert gone_out(mut c).any({ f => f.0 == bphux.two.APPLY })
 }
 
 /// A frame of the first stream of pane 4.
