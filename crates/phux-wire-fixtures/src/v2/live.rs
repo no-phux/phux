@@ -66,6 +66,7 @@ pub(super) fn asks() -> Vec<Value> {
         ask(&json!({"text": {"multiline": true}}), "person"),
         ask(&json!({"several": {"items": items}}), "person"),
         ask(&json!({"fields": {"schema": "{}"}}), "person"),
+        ask(&json!("open_link"), "person"),
     ]
 }
 

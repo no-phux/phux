@@ -322,6 +322,14 @@ fn reply_for(
 ) -> Result<Reply, Refusal> {
     let options = match ask.form.known() {
         Some(AskForm::Choice { options, .. }) => options.as_slice(),
+        Some(AskForm::OpenLink) => {
+            return Err(Refusal::new(
+                codes::ANSWER_REFUSED,
+                "only the person's own client opens a link, so it is answered there",
+                "",
+                EXIT_FAILURE,
+            ));
+        }
         _ => &[],
     };
     if let Some(n) = choice {
@@ -389,6 +397,9 @@ fn question_json(ask: &wire::Ask) -> Value {
     });
     if let Some(body) = &ask.body {
         question["body"] = json!(body);
+    }
+    if let Some(link) = &ask.open_in {
+        question["link"] = json!(link);
     }
     question
 }

@@ -46,6 +46,13 @@ pub struct Asked {
     /// waits for its answer is open.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub for_program: bool,
+    /// A web page to open on the person's own machine, if they say yes. Goes
+    /// only to a host whose `HELLO_OK.features` names
+    /// [`OPEN_LINK`](crate::v2::OPEN_LINK). At most 2048 bytes, with a host and
+    /// without a user name. Whoever asks reads `yes` or `no`, and yes means that
+    /// the person agreed. Refused with suggestions or `for_program`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// Which question of [`ASK`] is meant.
@@ -95,12 +102,14 @@ mod tests {
             question: "Go?".to_owned(),
             suggestions: vec!["yes".to_owned(), "no".to_owned()],
             for_program: false,
+            link: None,
         };
         let text = serde_json::to_string(&asked)?;
         assert_eq!(serde_json::from_str::<Asked>(&text)?, asked);
         assert!(!text.contains("for_program"), "an older server has it not");
+        assert!(!text.contains("link"), "nor this");
         let bare: Asked = serde_json::from_str(r#"{"id":"q1","question":"Go?"}"#)?;
-        assert!(bare.suggestions.is_empty() && !bare.for_program);
+        assert!(bare.suggestions.is_empty() && !bare.for_program && bare.link.is_none());
         Ok(())
     }
 

@@ -12,7 +12,7 @@ use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::v2::terminal::{AskRef, AskState, event_bytes};
 use phux_resource::creator::{
     Activity, Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct,
-    MAX_STATUS_TEXT_BYTES, Reply,
+    MAX_STATUS_TEXT_BYTES, Reply, WebLink,
 };
 use phux_resource::proc_query;
 use serde::{Deserialize, Serialize};
@@ -151,7 +151,8 @@ impl Question {
         self.open.is_some() && matches!(self.by, By::Command)
     }
 
-    /// Open `asked` under `id`. The same id while it is open replaces that
+    /// Open `asked` under `id`, about `link` if there is one. The same id while
+    /// it is open replaces that
     /// question. Anything else that was open is withdrawn: the last question
     /// wins, as a title does. Only a dialog does not take the place of a
     /// question of `phux ask`.
@@ -159,13 +160,14 @@ impl Question {
         &mut self,
         id: &str,
         asked: AskedPayload,
+        link: Option<WebLink>,
         by: By,
     ) -> Result<Turn, String> {
         let id = AskId::new(id).map_err(|why| why.to_string())?;
         if self.is_waited_for() && matches!(by, By::Dialog { .. }) {
             return Err("somebody waits for the answer to another question there".to_owned());
         }
-        let mut fresh = named_ask(&id, asked, self.asked + 1)?;
+        let mut fresh = named_ask(&id, asked, link, self.asked + 1)?;
         fresh.answerable = !matches!(by, By::Dialog { .. });
         let is_command = |by| matches!(by, By::Command);
         if let Some(open) = &self.open
@@ -321,7 +323,7 @@ impl Question {
 
 fn ask_of(asked: AskedPayload, number: u64) -> Option<Ask> {
     let id = AskId::new(number.to_string()).ok()?;
-    named_ask(&id, asked, number).ok()
+    named_ask(&id, asked, None, number).ok()
 }
 
 /// What stands for `question` in one line, and all of it when that line has not.
@@ -344,7 +346,12 @@ fn in_words(question: &str) -> (String, Option<String>) {
 }
 
 /// The same question a title opens, under an id the caller chose.
-fn named_ask(id: &AskId, asked: AskedPayload, revision: u64) -> Result<Ask, String> {
+fn named_ask(
+    id: &AskId,
+    asked: AskedPayload,
+    link: Option<WebLink>,
+    revision: u64,
+) -> Result<Ask, String> {
     let (title, body) = in_words(&asked.question);
     let proposed = asked.suggestions.into_iter();
     let proposed = proposed
@@ -358,7 +365,9 @@ fn named_ask(id: &AskId, asked: AskedPayload, revision: u64) -> Result<Ask, Stri
             note: None,
         })
         .collect();
-    let form = if options.is_empty() {
+    let form = if link.is_some() {
+        AskForm::OpenLink
+    } else if options.is_empty() {
         AskForm::Text { multiline: false }
     } else {
         AskForm::Choice {
@@ -373,7 +382,7 @@ fn named_ask(id: &AskId, asked: AskedPayload, revision: u64) -> Result<Ask, Stri
         title,
         body,
         form: Open::Known(form),
-        open_in: None,
+        open_in: link,
         answerable: true,
         answer_by: AnswerBy::Person,
         until: None,
@@ -385,7 +394,8 @@ fn named_ask(id: &AskId, asked: AskedPayload, revision: u64) -> Result<Ask, Stri
 
 /// Whether replacing would change nothing a person reads.
 fn same_words(open: &Ask, fresh: &Ask) -> bool {
-    (&open.title, &open.body, &open.form) == (&fresh.title, &fresh.body, &fresh.form)
+    let is_same = (&open.title, &open.body, &open.form) == (&fresh.title, &fresh.body, &fresh.form);
+    is_same && open.open_in == fresh.open_in
 }
 
 /// Whether it can be typed and entered as it is.
@@ -403,6 +413,7 @@ fn text_of(reply: &Open<Reply>, ask: Option<&Ask>) -> Result<String, &'static st
             },
         ) => Some(text.clone()),
         Some(Reply::Choice { chosen, .. }) => chosen.first().and_then(|id| label_of(ask?, id)),
+        Some(Reply::Confirm(yes)) => Some(if *yes { "yes" } else { "no" }.to_owned()),
         _ => None,
     };
     text.filter(|text| is_one_line(text))

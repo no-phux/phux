@@ -46,6 +46,7 @@ pub(super) async fn run(mut two: Two, args: AskArgs) -> Done {
             question,
             suggestions: args.suggestions,
             for_program: args.for_program,
+            link: None,
         };
         let said = call(&mut two, &block, ASK, ASK_ARGS, &asked).await;
         let said = said.map_err(|mut why| {
@@ -132,10 +133,10 @@ async fn keeps_answers(two: &mut Two, block: &wire::Match) -> Result<(), Refusal
 }
 
 /// One question, and the block it is asked in.
-struct One {
-    block: wire::Match,
-    at: String,
-    of: AskRef,
+pub(super) struct One {
+    pub(super) block: wire::Match,
+    pub(super) at: String,
+    pub(super) of: AskRef,
 }
 
 impl One {
@@ -153,6 +154,11 @@ impl One {
         Ok(two.link.read_block(self.block.block, ANSWER, args).await)
     }
 
+    pub(super) async fn take_back(&self, two: &mut Two) -> Result<(), Refusal> {
+        call(two, &self.block, UNASK, ANSWER_ARGS, &self.of).await?;
+        Ok(())
+    }
+
     /// Whether the session's records say that it is open. The server says so
     /// before it says that it is over.
     fn is_open(&self, two: &Two, key: BlockKey) -> bool {
@@ -164,7 +170,13 @@ impl One {
         })
     }
 
-    async fn wait(&self, two: &mut Two, deadline: Option<Instant>) -> Result<AskState, Refusal> {
+    /// Its answer, or that it was taken back, as an interrupt here does. The
+    /// block is [watched](agents::watched) since before it was asked.
+    pub(super) async fn wait(
+        &self,
+        two: &mut Two,
+        deadline: Option<Instant>,
+    ) -> Result<AskState, Refusal> {
         let key = same(&self.block.block.block).map_err(LinkError::from)?;
         loop {
             if !self.is_open(two, key) {
@@ -193,7 +205,7 @@ impl One {
             };
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => {
-                    call(two, &self.block, UNASK, ANSWER_ARGS, &self.of).await?;
+                    self.take_back(two).await?;
                     return Ok(AskState::Withdrawn);
                 }
                 () = slept => return Err(Refusal::new(
@@ -211,7 +223,7 @@ impl One {
     }
 }
 
-fn read<T: serde::de::DeserializeOwned>(said: &wire::Opaque) -> Result<T, Refusal> {
+pub(super) fn read<T: serde::de::DeserializeOwned>(said: &wire::Opaque) -> Result<T, Refusal> {
     serde_json::from_slice(&said.bytes).map_err(|why| {
         let why = format!("the server answered something else: {why}");
         Refusal::new(codes::CLI_ERROR, why, "", EXIT_FAILURE)

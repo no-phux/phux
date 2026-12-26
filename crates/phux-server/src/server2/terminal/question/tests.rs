@@ -33,7 +33,7 @@ fn a_long_question_is_there_whole() -> Result<(), String> {
     let mut open = |words: &str| {
         let mut asked = asked(&["yes"]);
         asked.question = words.to_owned();
-        let turn = question.open_named("go", asked, By::Command)?;
+        let turn = question.open_named("go", asked, None, By::Command)?;
         Ok::<_, String>(turn.ask.map(|ask| (ask.title, ask.body)))
     };
     let one = "é".repeat(MAX_STATUS_TEXT_BYTES / 2);
@@ -137,7 +137,7 @@ fn an_answer_to_a_command_is_kept_and_not_typed() -> Result<(), String> {
     let (typed, _) = typing::Queue::new();
     let mut question = Question::default();
     let asks = |question: &mut Question| {
-        let turn = question.open_named("go", asked(&["yes"]), By::Command)?;
+        let turn = question.open_named("go", asked(&["yes"]), None, By::Command)?;
         turn.ask.ok_or("no question").map_err(str::to_owned)
     };
     let first = asks(&mut question)?;
@@ -174,12 +174,18 @@ fn an_answer_to_a_command_is_kept_and_not_typed() -> Result<(), String> {
 #[test]
 fn a_question_that_somebody_waits_for_is_not_taken_back_by_the_agent() -> Result<(), String> {
     let mut question = Question::default();
-    let ask = question.open_named("go", asked(&["yes"]), By::Command)?.ask;
+    let ask = question
+        .open_named("go", asked(&["yes"]), None, By::Command)?
+        .ask;
     let dialog = By::Dialog {
         agent: Some(AGENT),
         waits: true,
     };
-    assert!(question.open_named("other", asked(&[]), dialog).is_err());
+    assert!(
+        question
+            .open_named("other", asked(&[]), None, dialog)
+            .is_err()
+    );
     assert_eq!(question.asks(Some(asked(&[])), Some(AGENT)), (None, None));
     assert_eq!(question.asks(None, None), (None, None));
     assert_eq!(question.agent_is(Activity::Working), None);
@@ -197,7 +203,9 @@ fn a_dialog_is_over_when_its_agent_goes_on() -> Result<(), String> {
         waits: false,
     };
     let mut question = Question::default();
-    let ask = question.open_named("go", asked(&["yes"]), dialog)?.ask;
+    let ask = question
+        .open_named("go", asked(&["yes"]), None, dialog)?
+        .ask;
     let ask = ask.ok_or("no question")?;
     assert_eq!(question.state_of(&of("go", None)), None, "nobody reads it");
     // Enter would take what its menu has marked, also for "no".
@@ -210,7 +218,9 @@ fn a_dialog_is_over_when_its_agent_goes_on() -> Result<(), String> {
     assert_eq!(question.agent_is(Activity::Idle), None);
     assert_eq!(question.agent_is(Activity::Working), Some(ask.id));
 
-    let ask = question.open_named("go", asked(&["yes"]), dialog)?.ask;
+    let ask = question
+        .open_named("go", asked(&["yes"]), None, dialog)?
+        .ask;
     assert_eq!(question.went_on(), ask.map(|ask| ask.id), "it says so");
     Ok(())
 }
@@ -283,7 +293,7 @@ fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
     let mut question = Question::default();
     let before = question.asked;
     let mut ask = |id: &str, payload| {
-        let turn = question.open_named(id, payload, By::Command)?;
+        let turn = question.open_named(id, payload, None, By::Command)?;
         let asks = turn
             .ask
             .map(|ask| (ask.id.as_str().to_owned(), ask.revision - before));

@@ -696,6 +696,9 @@ The exact JSON of each is in the
 - **Nobody watches an output:** draw nothing for it, and go on with everything
   else: a page loads, a job runs. Once `block_watched` says `true`, send what is
   true then. `block_read` is always answered from what is true then.
+- **To open a web page on the person's machine**, ask with the form `open_link`
+  and the address in `open_in`. The answer `{"confirm": true}` means that they
+  agreed; their client opens it.
 - **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
   program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
