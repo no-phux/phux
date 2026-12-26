@@ -119,7 +119,7 @@ uuid.workspace = true
 # terminal. `termios`: `phux play` clears OPOST and ECHO on its own PTY.
 rustix = { version = "1.1", default-features = false, features = ["std", "process", "termios", "fs"] }
 # Direct spawn for event handlers; no ENOEXEC shell fallback.
-nix = { version = "0.31", default-features = false, features = ["process", "signal"] }
+nix = { version = "0.31", default-features = false, features = ["process", "signal", "user"] }
 
 [dev-dependencies]
 phux-frozen.workspace = true

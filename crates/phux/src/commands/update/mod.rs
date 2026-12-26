@@ -393,6 +393,10 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
     }
     let desktop =
         desktop::installed(install.bin_dir()).filter(|_| !phux_config::instance::is_dev_build());
+    let left_alone = desktop
+        .is_none()
+        .then(|| desktop::left_alone(install.bin_dir()))
+        .flatten();
     let env = UpdateEnv {
         releases: &release::NetworkReleaseSource,
         handoff: &handoff,
@@ -404,7 +408,12 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
         desktop,
     };
 
-    let result = execute(opts, &env);
+    let result = execute(opts, &env).map(|mut outcome| {
+        if outcome.plan.channel == Channel::Blood {
+            outcome.desktop = outcome.desktop.or(left_alone);
+        }
+        outcome
+    });
     if shown {
         terminal.finish();
     }
