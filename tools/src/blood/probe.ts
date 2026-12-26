@@ -56,8 +56,20 @@ export async function answered(c: Client, act: () => Promise<void> | void): Prom
   await quiet(c);
 }
 
+/** Has a program run in `pane` that takes an answer. At a shell's prompt a question does not stay. */
+export async function listens(c: Client, pane: string): Promise<void> {
+  await c.server.run(
+    "send-keys",
+    pane,
+    "sh -c 'echo listens; while read -r x; do eval \"$x\"; done'",
+    "Enter",
+  );
+  await until(async () => (await c.server.text(pane)).includes("\nlistens"), "a program to run");
+}
+
 /** Asks at `pane` from outside, then opens the question with a prefix key once the client has it. */
 export async function asked(c: Client, pane: string): Promise<void> {
+  await listens(c, pane);
   await c.server.run("ask", pane, "--suggest", "yes", "--suggest", "no", "Paint it?");
   await eventually(async () => {
     await c.leader("q");
