@@ -39,6 +39,7 @@ fn answers() -> Vec<ToClient> {
             you: Some(sample("Attribution", 0)),
             features: Some(vec!["forward".to_owned()]),
             program: "2.0.0".to_owned(),
+            within: Some(vec!["observe@global".to_owned()]),
         }
         .into(),
         Pong { nonce: 42 }.into(),

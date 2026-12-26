@@ -29,6 +29,7 @@ use super::send::Sent;
 use super::settings::Current;
 use super::sizes::Sizes;
 use super::views::Views;
+use super::watch::Passing;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge2::Live;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
@@ -83,6 +84,8 @@ pub(super) struct Server {
     pub(super) last_client: u32,
     /// Someone came whose record is to be watched.
     pub(super) comes: Rc<Notify>,
+    /// Those who went on to another computer on the word of a record.
+    pub(super) passing: BTreeMap<u32, Passing>,
     /// Who is paired, when anybody can be.
     pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
     /// Where others come in, and what became of each listener.
@@ -143,6 +146,7 @@ impl Host {
                 plugins: None,
                 last_client: 0,
                 comes: Rc::default(),
+                passing: BTreeMap::new(),
                 records: None,
                 reached_at: ListenerReport::default(),
                 door,
