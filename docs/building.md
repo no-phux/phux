@@ -56,6 +56,11 @@ local host group with `hosts_complete: false`. Check `unreachable[]` and
 `hosts_complete` even on exit 0: empty `unreachable` alone does not prove
 complete coverage.
 
+On a phux 2.0 server it is `schema_version: 5`: `sessions[]`, `blocks[]` with
+whatever kind they are, and `computers[]` for the linked ones (`name`,
+`reachable`, `error` if it is away, `sessions[]`). With `SESSION`, `computers`
+is empty.
+
 `phux ls --all --json` (`schema_version: 1`) lists `hosts[]` in registry order
 after `kind: "local"` (`name: "local"`, hostname as `label`). Remote hosts add
 `endpoint` and use the registry name for `name` and `label`. Probes run
