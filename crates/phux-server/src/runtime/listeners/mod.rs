@@ -1,22 +1,40 @@
 //! Assemble configured and automatically detected server accept loops.
 
-use crate::runtime::apps::InputLane;
+use crate::runtime::ServerEnv;
 use crate::runtime::config::ServerError;
-use crate::runtime::connections::accept_loop;
 use crate::runtime::listeners::remote::{build_quic_listener_for, build_ws_listener};
-use crate::state::SharedState;
+use crate::transport::quic::QuicListener;
+use crate::transport::{Incoming, WsListener};
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport};
 use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 mod addr_events;
 mod discover;
+pub(super) mod one;
 pub(super) mod remote;
 mod retry;
 #[cfg(feature = "line2")]
 pub(crate) mod two;
+
+/// The server that whoever comes in on these listeners is for.
+pub(crate) trait Home: Clone {
+    /// Where its certificates, tokens and records are.
+    fn env(&self) -> Arc<ServerEnv>;
+    /// Whether only enrolled devices come in.
+    fn workload_mtls_required(&self) -> bool;
+    /// Keep the outcome of a bind for whoever asks what is open.
+    fn record(&self, slot: RemoteListenerSlot);
+    /// Add to a new QUIC listener what this server has.
+    fn adopt(&self, listener: QuicListener) -> QuicListener;
+    /// Fires when the server stops.
+    fn stops(&self) -> &CancellationToken;
+    /// Serve whoever comes in on it until the server stops.
+    async fn accept<L: Incoming>(&self, listener: &L) -> Result<(), ServerError>;
+}
 
 /// A boxed accept loop, so heterogeneous listeners can share one
 /// [`futures_util::future::select_all`] set.
@@ -37,12 +55,12 @@ impl ConfiguredListeners {
     pub(in crate::runtime) async fn bind(
         ws_addr: Option<SocketAddr>,
         quic_addr: Option<SocketAddr>,
-        state: &SharedState,
+        home: &impl Home,
     ) -> Self {
         Self {
             ws_addr,
             quic_addr,
-            remote: RemoteListeners::bind(ws_addr, quic_addr, state).await,
+            remote: RemoteListeners::bind(ws_addr, quic_addr, home).await,
         }
     }
 
@@ -58,17 +76,10 @@ impl ConfiguredListeners {
     pub(in crate::runtime) fn accept_loops<'a>(
         &'a self,
         uds: &'a crate::transport::UdsListener,
-        state: &SharedState,
-        root_token: &CancellationToken,
-        input_lane: Option<&InputLane>,
+        home: &'a impl Home,
     ) -> Vec<AcceptLoopFuture<'a>> {
-        let mut accepts: Vec<AcceptLoopFuture<'a>> = vec![Box::pin(accept_loop(
-            uds,
-            state.clone(),
-            root_token.clone(),
-            input_lane.cloned(),
-        ))];
-        accepts.extend(self.remote.accept_loops(state, root_token, input_lane));
+        let mut accepts: Vec<AcceptLoopFuture<'a>> = vec![Box::pin(home.accept(uds))];
+        accepts.extend(self.remote.accept_loops(home));
         accepts
     }
 }
@@ -78,8 +89,8 @@ impl ConfiguredListeners {
 /// yet, port briefly held) is retried inside its accept loop and goes live
 /// there, with no restart.
 pub(in crate::runtime) struct RemoteListeners {
-    pub(in crate::runtime) ws: Option<crate::transport::WsListener>,
-    pub(in crate::runtime) quic: Option<crate::transport::quic::QuicListener>,
+    pub(in crate::runtime) ws: Option<WsListener>,
+    pub(in crate::runtime) quic: Option<QuicListener>,
     waiting: Vec<(RemoteListenerTransport, SocketAddr, std::io::ErrorKind)>,
 }
 
@@ -87,11 +98,11 @@ impl RemoteListeners {
     pub(in crate::runtime) async fn bind(
         ws_addr: Option<SocketAddr>,
         quic_addr: Option<SocketAddr>,
-        state: &SharedState,
+        home: &impl Home,
     ) -> Self {
         let mut waiting = Vec::new();
         let mut not_bindable_yet = |transport, addr| {
-            let kind = transient_bind_error(transport, addr, state);
+            let kind = transient_bind_error(transport, addr, home);
             if let Some(kind) = kind {
                 waiting.push((transport, addr, kind));
             }
@@ -99,93 +110,58 @@ impl RemoteListeners {
         };
         let ws = match ws_addr {
             Some(addr) if !not_bindable_yet(RemoteListenerTransport::Wss, addr) => {
-                bind_ws(addr, state).await
+                bind_ws(addr, home).await
             }
             _ => None,
         };
         let quic = quic_addr
             .filter(|&addr| !not_bindable_yet(RemoteListenerTransport::Quic, addr))
-            .and_then(|addr| bind_quic(addr, state));
+            .and_then(|addr| bind_quic(addr, home));
         Self { ws, quic, waiting }
     }
 
     pub(in crate::runtime) fn accept_loops<'a>(
         &'a self,
-        state: &SharedState,
-        root_token: &CancellationToken,
-        input_lane: Option<&InputLane>,
+        home: &'a impl Home,
     ) -> Vec<AcceptLoopFuture<'a>> {
         let mut accepts: Vec<AcceptLoopFuture<'a>> = Vec::new();
         if let Some(ws) = &self.ws {
-            accepts.push(Box::pin(accept_loop(
-                ws,
-                state.clone(),
-                root_token.clone(),
-                input_lane.cloned(),
-            )));
+            accepts.push(Box::pin(home.accept(ws)));
         }
         if let Some(quic) = &self.quic {
-            accepts.push(Box::pin(accept_loop(
-                quic,
-                state.clone(),
-                root_token.clone(),
-                input_lane.cloned(),
-            )));
+            accepts.push(Box::pin(home.accept(quic)));
         }
         for &(transport, addr, first) in &self.waiting {
-            accepts.push(Box::pin(serve_when_bindable(
-                transport,
-                addr,
-                first,
-                state.clone(),
-                root_token.clone(),
-                input_lane.cloned(),
-            )));
+            accepts.push(Box::pin(serve_when_bindable(transport, addr, first, home)));
         }
         accepts
     }
 }
 
 /// Build the WebSocket listener for `addr` and record its slot.
-async fn bind_ws(addr: SocketAddr, state: &SharedState) -> Option<crate::transport::WsListener> {
-    let workload_mtls = state.with(|s| s.config().workload_mtls_required());
-    let env = state.with(|s| s.config().server_env.clone());
-    let (listener, slot) = build_ws_listener(addr, workload_mtls, &env).await;
-    state.with_mut(|s| s.record_remote_listener(slot));
+async fn bind_ws(addr: SocketAddr, home: &impl Home) -> Option<WsListener> {
+    let (listener, slot) =
+        build_ws_listener(addr, home.workload_mtls_required(), &home.env()).await;
+    home.record(slot);
     listener
 }
 
 /// Build the QUIC listener for `addr` and record its slot.
-fn bind_quic(
-    addr: SocketAddr,
-    state: &SharedState,
-) -> Option<crate::transport::quic::QuicListener> {
-    let workload_mtls = state.with(|s| s.config().workload_mtls_required());
-    let env = state.with(|s| s.config().server_env.clone());
-    let (listener, slot) = build_quic_listener_for(addr, workload_mtls, &env);
-    state.with_mut(|s| {
-        s.record_remote_listener(slot);
-        if let Some(listener) = &listener {
-            s.watch_quic_replies(listener.replies());
-        }
-    });
-    // The configured listener adopts satellites that dial in (ADR-0182); it
-    // offers their ALPN only when it verifies workload certificates.
-    listener.map(|listener| {
-        listener
-            .with_satellites(state.with(|s| s.federation().adopter()))
-            .with_tailnet_owner(state.with(|s| s.config().tailnet_owner))
-    })
+fn bind_quic(addr: SocketAddr, home: &impl Home) -> Option<QuicListener> {
+    let (listener, slot) =
+        build_quic_listener_for(addr, home.workload_mtls_required(), &home.env());
+    home.record(slot);
+    listener.map(|listener| home.adopt(listener))
 }
 
 fn record_waiting(
-    state: &SharedState,
+    home: &impl Home,
     transport: RemoteListenerTransport,
     addr: SocketAddr,
     err: &std::io::Error,
 ) {
     let slot = RemoteListenerSlot::waiting(transport, addr.to_string(), err.to_string());
-    state.with_mut(|s| s.record_remote_listener(slot));
+    home.record(slot);
 }
 
 /// Probe `addr`; when it fails for a reason that can clear by itself, log
@@ -193,13 +169,13 @@ fn record_waiting(
 fn transient_bind_error(
     transport: RemoteListenerTransport,
     addr: SocketAddr,
-    state: &SharedState,
+    home: &impl Home,
 ) -> Option<std::io::ErrorKind> {
     let err = retry::probe_bind(transport, addr)
         .err()
         .filter(retry::is_transient)?;
     warn!(%transport, addr = %addr, error = %err, "remote listener address not bindable yet; retrying until it is");
-    record_waiting(state, transport, addr, &err);
+    record_waiting(home, transport, addr, &err);
     Some(err.kind())
 }
 
@@ -211,18 +187,16 @@ async fn serve_when_bindable(
     transport: RemoteListenerTransport,
     addr: SocketAddr,
     first: std::io::ErrorKind,
-    state: SharedState,
-    root_token: CancellationToken,
-    input_lane: Option<InputLane>,
+    home: &impl Home,
 ) -> Result<(), ServerError> {
     let outcome = retry::retry_until_bindable(
         first,
         || retry::probe_bind(transport, addr),
         |err| {
             warn!(%transport, addr = %addr, error = %err, "remote listener still not bindable; retrying");
-            record_waiting(&state, transport, addr, err);
+            record_waiting(home, transport, addr, err);
         },
-        &root_token,
+        home.stops(),
     )
     .await;
     match outcome {
@@ -234,20 +208,20 @@ async fn serve_when_bindable(
                 Some(addr.to_string()),
                 ListenerDisabledReason::BindFailed,
             );
-            state.with_mut(|s| s.record_remote_listener(slot));
+            home.record(slot);
         }
         retry::Retried::Bindable => {
             info!(%transport, addr = %addr, "remote listener address is bindable now; binding");
             if transport == RemoteListenerTransport::Wss {
-                if let Some(ws) = bind_ws(addr, &state).await {
-                    return accept_loop(&ws, state, root_token, input_lane).await;
+                if let Some(ws) = bind_ws(addr, home).await {
+                    return home.accept(&ws).await;
                 }
-            } else if let Some(quic) = bind_quic(addr, &state) {
-                return accept_loop(&quic, state, root_token, input_lane).await;
+            } else if let Some(quic) = bind_quic(addr, home) {
+                return home.accept(&quic).await;
             }
         }
     }
-    root_token.cancelled().await;
+    home.stops().cancelled().await;
     Ok(())
 }
 
@@ -317,12 +291,10 @@ pub(in crate::runtime) async fn serve_auto_overlay_listeners(
     gate_open: bool,
     ports: AutoOverlayPorts,
     detect: fn() -> Vec<std::net::IpAddr>,
-    state: SharedState,
-    root_token: CancellationToken,
-    input_lane: Option<InputLane>,
+    home: &impl Home,
 ) -> Result<(), ServerError> {
     if !gate_open {
-        root_token.cancelled().await;
+        home.stops().cancelled().await;
         return Ok(());
     }
     let record_waiting_for_address = || {
@@ -333,12 +305,12 @@ pub(in crate::runtime) async fn serve_auto_overlay_listeners(
         ] {
             if free {
                 let slot = RemoteListenerSlot::waiting_for_address(transport);
-                state.with_mut(|s| s.record_remote_listener(slot));
+                home.record(slot);
             }
         }
     };
     let Some(ip) =
-        discover::detect_until_found(detect, record_waiting_for_address, &root_token).await
+        discover::detect_until_found(detect, record_waiting_for_address, home.stops()).await
     else {
         return Ok(());
     };
@@ -346,15 +318,15 @@ pub(in crate::runtime) async fn serve_auto_overlay_listeners(
     let remote = RemoteListeners::bind(
         ports.ws.then(|| SocketAddr::new(ip, DEFAULT_WS_PORT)),
         ports.quic.then(|| SocketAddr::new(ip, DEFAULT_QUIC_PORT)),
-        &state,
+        home,
     )
     .await;
-    let accepts = remote.accept_loops(&state, &root_token, input_lane.as_ref());
+    let accepts = remote.accept_loops(home);
     if accepts.is_empty() {
         debug!("no auto-bound overlay listener; nothing to bind");
-        root_token.cancelled().await;
+        home.stops().cancelled().await;
         return Ok(());
     }
 
-    drive_accept_loops(accepts, &root_token).await
+    drive_accept_loops(accepts, home.stops()).await
 }

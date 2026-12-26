@@ -243,6 +243,8 @@ const fn stays(command: &Command) -> bool {
             | Command::Launch(LaunchArgs { list: true, .. } | LaunchArgs { print: true, .. })
             | Command::Creator(_)
             | Command::Audit(_)
+            // Asks only where the server listens.
+            | Command::Pair(_)
             // Tasks, mail and claims are in a store of their own.
             | Command::Mission(_)
             | Command::PreviewUpgrade(_)
