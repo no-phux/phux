@@ -169,6 +169,8 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     assert_eq!(noted["note"]["title"], "built");
     assert_eq!(noted["note"]["body"], "done");
     assert_eq!(noted["note"]["level"], "error");
+    let from_outside = phux(&server, &["notify", "--json", "built"]).json();
+    assert_eq!(from_outside["terminal"], at, "the only one there is");
 }
 
 #[test]

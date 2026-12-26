@@ -265,6 +265,8 @@ pub(super) fn read_all(view: &SessionView) -> Vec<One> {
             .and_then(|detail| detail.agent);
         let name = block.name.clone().or_else(|| program.clone());
         let name = name.unwrap_or_else(|| "unknown".to_owned());
+        // Which agent it is, whatever a person calls its block.
+        let id = program.clone().unwrap_or_else(|| name.clone());
         One {
             alias: block.alias,
             key: block.key,
@@ -273,14 +275,14 @@ pub(super) fn read_all(view: &SessionView) -> Vec<One> {
                 && (block.facts.converses || said.is_some() || program.is_some()),
             name: block.name.clone(),
             record: AgentRecord {
-                name: name.clone(),
+                name,
                 kind: program.clone(),
                 state: said.and_then(AgentState::from_word).unwrap_or_default(),
                 ..AgentRecord::default()
             },
             report: AgentStateReport {
                 agent_session: its,
-                ..read(view, block, (status, said), (name, program.as_deref()))
+                ..read(view, block, (status, said), (id, program.as_deref()))
             },
         }
     };
