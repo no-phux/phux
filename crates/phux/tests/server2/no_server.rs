@@ -73,6 +73,28 @@ fn no_server_here_is_not_taken_for_a_lost_computer() -> Tested {
     Ok(())
 }
 
+/// To try again would not help, so a script has to read which of both it is.
+#[test]
+fn a_computer_that_was_never_added_is_told_from_one_that_is_away() -> Tested {
+    let near = Any::start(2);
+    near.knows("remote", &Computer::new()?.command(&[]));
+    let away =
+        "#!/bin/sh\necho 'ssh: connect to host box port 22: Connection refused' >&2\nexit 255\n";
+    std::fs::write(near.home().join("ssh"), away)?;
+    for (at, code) in [
+        ("me@nowhere", "remote_unresolved"),
+        ("box", "transport"),
+        // It is the same one.
+        ("me@box", "transport"),
+    ] {
+        let said = near.says(&["ls", "--remote", at, "--json"]);
+        let read: serde_json::Value = serde_json::from_str(&said.err)?;
+        assert_eq!(read["error"]["code"], code, "{said:?}");
+        assert_eq!(said.code, Some(1), "{said:?}");
+    }
+    Ok(())
+}
+
 #[test]
 fn a_script_reads_whether_it_was_started() -> Tested {
     let (near, far) = (Any::start(2), Computer::new()?);

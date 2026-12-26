@@ -165,9 +165,13 @@ fn carry(
 }
 
 async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
-    let dial: Dial = async { target(computer)?.plan().await }
-        .await
-        .map_err(|why| refused(computer, &why, EXIT_FAILURE))?;
+    let refused = |why: String| refused(computer, &why, EXIT_FAILURE);
+    let at = target(computer).map_err(|why| {
+        let mut unknown = refused(why);
+        unknown.err.code = codes::REMOTE_UNRESOLVED;
+        unknown
+    })?;
+    let dial: Dial = at.plan().await.map_err(refused)?;
     let dial = dial.without_a_server(starts(NoServer::Say));
     let first = dial.clone().without_a_server(starts(no_server));
     let first = Box::pin(Session::dial(&first))
