@@ -206,7 +206,7 @@ pub fn App.pane_of(a: App, n: u64, to: Meant) -> Option<bphux.state.PaneId> {
 }
 
 priv fn App.is_drawn(a: App, n: u64, p: bphux.state.PaneId) -> bool {
-    if a.lines[n].core.client.pane(p) is .Some(x) { x.replica.drawable() } else { false }
+    if a.lines[n].core.client.pane(p) is .Some(x) { x.is_content || x.replica.drawable() } else { false }
 }
 
 priv fn App.hand(mut a: App, e: Early) {
@@ -215,6 +215,8 @@ priv fn App.hand(mut a: App, e: Early) {
         .Key { key } => if a.pane_of(n, e.to) is .Some(p) { a.type_into(n, p, .SendKey { key: key.clone() }) },
         .Text { text } => {
             let on = desk.base.PaneRef { line: a.lines[n].id, pane: a.pane_of(n, e.to) ?? { return } }
+            // What is no terminal runs none of it.
+            if a.lines[n].core.client.pane(on.pane) is .Some(x) && x.is_content { a.type_into(n, on.pane, .Paste { text: std.bytes.of_str(text ?? "") }); return }
             let whole = if a.lines[n].core.client.pane(on.pane) is .Some(x) { x.replica.screen.modes().bracketed_paste } else { false }
             // Without its window nobody can be asked about it.
             let w = a.window(e.win) ?? { a.lines[n].say(LEFT_OUT); return }

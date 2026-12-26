@@ -98,6 +98,10 @@ test "a document in a tab of 1.x is attached to look, and is no terminal" {
     c.settle()
     assert c.client.panes[0].replica.text().starts_with("hello") && c.hidden().is_empty()
     c.out.clear()
+    // It has the keyboard. The server is not told, as only a terminal takes that, and closing it asks nothing.
+    c.told = .None
+    c.settle()
+    assert c.told == .Some(at(4)) && c.out.is_empty() && c.client.panes[0].runs().is_empty()
     c.act(.SendKey { key: Key { code: 20, text: "a" } })
     assert c.out.is_empty() && c.client.notices.len() == 1
 }
