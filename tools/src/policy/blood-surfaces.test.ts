@@ -112,11 +112,9 @@ test("the blood channel is built beside the tests and published only after all o
   const judges = JUDGES.filter((id) => id !== "desktop" && id !== "windows");
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
-  const gate = str(publish["if"]) ?? "";
-  const built = ["needs.cli.result == 'success'", "needs.cli-mac.result == 'success'"];
-  for (const part of ["!failure()", "!cancelled()", ...built]) {
-    expect(gate).toContain(part);
-  }
+  expect(publish["if"]).toBe(
+    "${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
+  );
   expect(needsOf(job(blood, "cli"))).toEqual(["plan", "engine"]);
   // A Mac builds its own engine, and is what everybody waits for.
   expect(needsOf(job(blood, "cli-mac"))).toEqual(["plan"]);
@@ -130,6 +128,49 @@ test("the blood channel is built beside the tests and published only after all o
   expect(table(blood["concurrency"])["cancel-in-progress"]).toBe(
     "${{ github.ref != 'refs/heads/BLOOD' }}",
   );
+});
+
+test("a landing takes what a candidate built, on BLOOD alone, and does everything else itself", () => {
+  const blood = workflow("blood.yml");
+  const plan = steps(job(blood, "plan"));
+  const taking = plan.filter((step) => step["id"] === "built");
+  expect(taking.map((step) => [step["uses"], step["if"]])).toEqual([
+    [
+      "./.github/actions/blood-built",
+      "steps.release.outputs.phux == 'true' && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_BUILT != 'off'",
+    ],
+  ]);
+  expect(table(job(blood, "plan")["outputs"])["built"]).toBe("${{ steps.built.outputs.run }}");
+  expect(job(blood, "cli")["if"]).toBe(
+    "needs.plan.outputs.release == 'true' && needs.plan.outputs.built == ''",
+  );
+  expect(job(blood, "cli-mac")["if"]).toBe("needs.plan.outputs.release == 'true'");
+  for (const id of ["cli-mac", "desk", "desk-proof"]) {
+    expect([id, table(job(blood, id)["with"])["built"]]).toEqual([
+      id,
+      "${{ needs.plan.outputs.built != '' }}",
+    ]);
+  }
+  // The run counts only once every file of it is here.
+  const taken = action("blood-built");
+  expect(table(table(taken["outputs"])["run"])["value"]).toBe("${{ steps.all.outputs.run }}");
+  expect(steps(taken).at(-1)?.["id"]).toBe("all");
+  // Of the proof only the scripts that ran on the same bytes are left out.
+  const left = Object.entries(jobs(workflow("desk-proof.yml"))).flatMap(([id, lane]) =>
+    steps(lane).flatMap((step) =>
+      (str(step["if"]) ?? "").includes("built") ? [[id, step["name"], step["if"]]] : [],
+    ),
+  );
+  expect(left).toEqual([
+    [
+      "linux",
+      "Run the scripts of the app",
+      "${{ !cancelled() && runner.arch == 'X64' && !inputs.built }}",
+    ],
+  ]);
+  for (const lane of Object.values(jobs(workflow("desk-proof.yml")))) {
+    expect(lane["if"]).toBeUndefined();
+  }
 });
 
 test("a run says what it has proven only when nothing in it failed, and from every judge", () => {
