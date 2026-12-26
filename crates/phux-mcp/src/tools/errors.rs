@@ -58,7 +58,14 @@ pub(crate) fn missed(target: &str, miss: &selector::Miss) -> ToolError {
         ));
     }
     let why = miss.why.as_deref().map_or_default(|why| format!(": {why}"));
-    ToolError::new(format!("no such target: {target}{why}"))
+    no_such_target(format!("no such target: {target}{why}"))
+}
+
+/// A target that is not there, in plain words and with the code of it.
+pub(crate) fn no_such_target(message: String) -> ToolError {
+    let remedy = "run `phux ls` to see live sessions and panes";
+    let refusal = Refusal::new(phux_client::contract::codes::NO_SUCH_TARGET, &message, remedy);
+    ToolError::with_document(message, error_document(&refusal, 1))
 }
 
 /// A `%name` refusal on the `--json` error contract, with the code and exit

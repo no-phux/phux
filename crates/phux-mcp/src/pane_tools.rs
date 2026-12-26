@@ -19,8 +19,8 @@ use phux_client::pane_requests::{
 
 use crate::cli_tools::typed_args;
 use crate::tools::{
-    ToolError, contract_error, missed, parse_selector, refusal_error, socket_arg, transport_error,
-    warn_partial_view,
+    ToolError, contract_error, missed, no_such_target, parse_selector, refusal_error, socket_arg,
+    transport_error, warn_partial_view,
 };
 
 mod signal;
@@ -284,11 +284,15 @@ pub(crate) async fn rename(args: &Value) -> Result<Value, ToolError> {
         }
         Err(err) => {
             drop(conn);
-            Err(ToolError::new(format!(
+            let why = format!(
                 "rename refused for session {}: {}",
                 phux_protocol::text::quoted(&session),
                 err.reason()
-            )))
+            );
+            Err(match err {
+                phux_client::session::RenameError::NoSuchSession(_) => no_such_target(why),
+                _ => ToolError::new(why),
+            })
         }
     }
 }
