@@ -1,0 +1,64 @@
+# Measures what a release build of phux costs again after a change. For this branch only; it never reaches BLOOD.
+name: ci-measure
+on:
+  push:
+    branches: [bloodtui/ci-measure]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: ci-measure
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04-arm, lto: thin }
+          - { os: ubuntu-24.04-arm, lto: "false" }
+          - { os: ubuntu-24.04, lto: "false" }
+          - { os: macos-26, lto: "false" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - if: runner.os == 'Linux'
+        run: bash packaging/install-release-tools.sh build-essential mold pkg-config
+      - env:
+          CARGO_PROFILE_RELEASE_LTO: ${{ matrix.lto }}
+        run: |
+          set -euo pipefail
+          [ "$RUNNER_OS" != macOS ] || export MACOSX_DEPLOYMENT_TARGET=14.4
+          export PHUX_BUILD_CHANNEL=blood PHUX_RELEASE_ARTIFACT=1 PHUX_BUILD_ANCESTORS= CARGO_INCREMENTAL=0
+          export PHUX_BLOOD_CLIENT="$PWD/bphux" CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$PHUX_BLOOD_CLIENT"
+          mkdir out
+          b() {
+            local s=$SECONDS
+            PHUX_BUILD_SHA=$2 cargo build --locked --release --bin phux --features phux/blood-tui --timings
+            echo "| $1 | $((SECONDS - s)) s |" | tee -a "$GITHUB_STEP_SUMMARY" out/times
+            cp target/cargo-timings/cargo-timing.html "out/$1.html"
+          }
+          b clean 1111111111111111111111111111111111111111
+          cp target/release/phux out/phux
+          ls -l target/release/phux | tee -a out/times
+          du -sh target/release | tee -a out/times
+          b name-only 2222222222222222222222222222222222222222
+          echo >>crates/phux-server/src/lib.rs
+          b server 3333333333333333333333333333333333333333
+          echo >>crates/phux-protocol/src/lib.rs
+          b protocol 3333333333333333333333333333333333333333
+          tar -cf - -C target release/deps release/build release/.fingerprint | zstd -T0 -3 >all.tar.zst
+          ls -l all.tar.zst | tee -a out/times
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measure-${{ matrix.os }}-${{ matrix.lto }}
+          path: out
+          retention-days: 7
