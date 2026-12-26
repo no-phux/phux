@@ -184,6 +184,32 @@ fn each_socket_has_servers_of_its_own() -> Tested {
 }
 
 #[test]
+fn the_same_name_in_two_folders_is_two_servers() -> Tested {
+    let here = Computer::new()?;
+    let phux = |folder: &str, args: &[&str]| -> Result<Vec<u8>, Box<dyn Error>> {
+        let dir = here.home.path().join(folder);
+        std::fs::create_dir_all(&dir)?;
+        let mut command = here.command(&[&["--socket", "phux2.sock"], args].concat());
+        let said = command.current_dir(dir).output()?;
+        assert!(said.status.success(), "{said:?}");
+        Ok(said.stdout)
+    };
+    let stop = ["server", "stop", "--yes"];
+    phux("a", &["new", "--json", "-s", "work"])?;
+    phux("a", &stop)?;
+    phux("b", &["server", "--ensure", "--no-seed"])?;
+    let theirs = serde_json::from_slice(&phux("b", &["ls", "--json"])?)?;
+    phux("b", &stop)?;
+    assert!(!named(&theirs, "work"));
+    // And each finds its own again.
+    phux("a", &["server", "--ensure", "--no-seed"])?;
+    let own = serde_json::from_slice(&phux("a", &["ls", "--json"])?)?;
+    phux("a", &stop)?;
+    assert!(named(&own, "work"));
+    Ok(())
+}
+
+#[test]
 fn two_at_once_are_one_and_a_second_is_refused() -> Tested {
     let here = Computer::new()?;
     here.starts(&["--no-seed"])?;

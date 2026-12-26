@@ -75,7 +75,11 @@ fn prepared(
     log_startup(&socket);
 
     let engine = Arc::new(phux_terminal::TerminalEngine);
-    let config = Config::of(&theirs, dir_of(&socket), engine);
+    let dir = dir_of(&socket).map_err(|why| {
+        error!("server: {}: {why}", socket.display());
+        ExitCode::FAILURE
+    })?;
+    let config = Config::of(&theirs, dir, engine);
     let start = Start {
         first: first(args, &config.settings.shell)?,
         socket: Some(socket),
