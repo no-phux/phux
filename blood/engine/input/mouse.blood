@@ -144,7 +144,7 @@ pub fn mouse_encoder_set_from_terminal(encoder: Option<Addr>, t: Option<Addr>) -
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
         let e = load<CMouseEncoder>(encoder)
-        retune(mut e, mouse_tracking(term), mouse_format(term))
+        retune(mut e, mouse_tracking(term[0]), mouse_format(term[0]))
         store<CMouseEncoder>(encoder, e)
     }
 }

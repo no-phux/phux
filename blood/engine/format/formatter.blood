@@ -96,8 +96,8 @@ priv fn output_of(formatter: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe
     let .Some(term) = take_to_read(f.terminal.at(0)) else { return .None }
     defer { give(f.terminal.at(0), move term) }
     // A whole history may just have been read.
-    defer { close_rows(mut term) }
-    format_terminal(f, mut term)
+    defer { close_rows(mut term[0]) }
+    format_terminal(f, mut term[0])
 }
 
 @export("ghostty_formatter_terminal_new")
