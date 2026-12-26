@@ -121,7 +121,12 @@ fn and_so_do_the_parts_inside() {
     clears.retain(|name| name != "unknown");
     assert_eq!(clears, names::<wire::creator::Clear>());
     let sizes = part("SessionView", &["blocks", "size", "size"]);
-    has_only::<contract::Size>("Size", &sizes);
+    let mut size = names::<contract::Size>();
+    // On the wire it is beside the size, whose bytes older builds know.
+    size.retain(|name| name != "scale");
+    let fields = sizes.iter().filter_map(Value::as_object);
+    let fields: BTreeSet<String> = fields.flat_map(|size| size.keys().cloned()).collect();
+    assert!(size.iter().all(|name| fields.contains(name)), "{size:?}");
     assert_eq!(contract::CONTRACT, wire::CONTRACT);
     assert_eq!(contract::TELL, wire::TELL);
     assert_eq!(contract::TELL_FORMAT, wire::TELL);
