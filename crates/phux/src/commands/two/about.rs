@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::aim::SessionLine;
 use super::ls::in_order;
-use super::{Done, Refusal, Two, old};
+use super::{Done, Two, old};
 use crate::commands::status::keep_awake_value;
 use crate::commands::update::handoff::command_at;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
