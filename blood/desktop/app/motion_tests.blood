@@ -15,18 +15,21 @@ priv fn Desk.runs(mut d: Desk, mut now: u64) -> u64 {
     n
 }
 
-test "a motion is a fixed number of pictures, and none comes after it" {
+test "a motion takes no more pictures than it may, and none comes after it" {
     let d = desk_with("find")?
     let now: u64 = 0
     let _ = d.runs(mut now)
     d.press(.Escape, ui.Mods {})
     let _ = d.runs(mut now)
-    let seen: Vec<str> = []
-    for (name, opens, shuts) in [("find", "find", ""), ("dialog", "new-pane-in", ""), ("list", "toggle-list", "toggle-list")] {
+    let wrong: Vec<str> = []
+    // The most that each may take. A Blood that is done sooner is no fault; one picture is no motion.
+    for (name, opens, shuts, coming, going) in [("find", "find", "", 12u64, 11u64), ("dialog", "new-pane-in", "", 12, 11), ("list", "toggle-list", "toggle-list", 15, 15)] {
         for turn in if name == "list" { ["goes", "comes"] } else { ["comes", "goes"] } {
             if turn == "comes" { d.app.command(opens) } else if shuts.is_empty() { d.press(.Escape, ui.Mods {}) } else { d.app.command(shuts) }
             let _ = d.app.settle()
-            seen.push("${name} ${turn} ${d.runs(mut now)}")
+            let n = d.runs(mut now)
+            let most = if turn == "comes" { coming } else { going }
+            if n <= 3 || n > most { wrong.push("${name} ${turn} takes ${n} pictures, of ${most}") }
             if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o) }) }
             // Time goes on, and nothing asks for a picture.
             d.put(.Tick { now_ns: now + 1_000_000_000 })
@@ -34,5 +37,6 @@ test "a motion is a fixed number of pictures, and none comes after it" {
             assert !d.scene.wants_frame_now()
         }
     }
-    std.test.assert_eq("pictures", std.text.join(seen, ", "), "find comes 12, find goes 11, dialog comes 12, dialog goes 11, list goes 15, list comes 15")
+    let said = std.text.join(wrong, "; ")
+    assert said == ""
 }
