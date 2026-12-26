@@ -100,6 +100,7 @@ impl Far {
             computer: computer.to_owned(),
             takes,
             through,
+            started: no_server == NoServer::Start,
         }
         .keep();
         Ok(Self {
@@ -166,8 +167,7 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
     let first = Box::pin(Session::dial(&first))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
-    let again = dial.without_a_server(NoServer::Say);
-    Bridge::open(&again, first).map_err(|why| failed(computer, &why.into()))
+    Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.
