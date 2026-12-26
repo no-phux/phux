@@ -1,6 +1,8 @@
+use phux_terminal_api::handoff::TakeBack;
+
 use super::{
     ProcessHandoff, PwdRequest, ScreenReply, ScreenRequest, SetDefaultColorsRequest, SnapshotBytes,
-    SnapshotRequest, SynthesisError, TerminalActor, TextRequest, UpgradeHandleRequest, warn,
+    SnapshotRequest, SynthesisError, TerminalActor, TextRequest, warn,
 };
 
 impl TerminalActor {
@@ -18,8 +20,12 @@ impl TerminalActor {
             warn!(error = %err, "bounded snapshot synthesis failed");
         }
         let _ = req.reply.send(
-            snap.map(|snapshot| (snapshot, self.core.seq()))
-                .map_err(Into::into),
+            snap.map(|mut snapshot| {
+                // Its rest is the first of the output after this.
+                snapshot.bytes.extend_from_slice(self.unfinished.bytes());
+                (snapshot, self.core.seq())
+            })
+            .map_err(Into::into),
         );
     }
 
@@ -89,9 +95,9 @@ impl TerminalActor {
         let _ = req.reply.send(block);
     }
 
-    /// Hand the upgrade producer this pane's PTY descriptors and
-    /// a full replay snapshot.
-    pub(super) fn reply_upgrade_handle(&self, req: UpgradeHandleRequest) {
+    /// What the next server process needs of this pane: its PTY and a full
+    /// replay snapshot.
+    pub(in crate::actor) fn handoff(&self, hold: TakeBack) -> ProcessHandoff {
         let mut snap = self
             .synthesize_with_scrollback(Some(0))
             .unwrap_or_else(|err| {
@@ -136,7 +142,7 @@ impl TerminalActor {
             });
         let cell_px = (self.cell_px != (0, 0)).then_some(self.cell_px);
         snap.bytes.extend_from_slice(&self.program_status.replay());
-        let _ = req.reply.send(ProcessHandoff {
+        ProcessHandoff {
             master_fd,
             child_pid,
             cols: self.cols,
@@ -150,7 +156,9 @@ impl TerminalActor {
                 .program_resume
                 .token()
                 .map(phux_terminal_api::handoff::RedactedToken::new),
-        });
+            unfinished: self.unfinished.bytes().to_vec(),
+            hold,
+        }
     }
 
     /// Answer with the PTY child's live cwd, or `None` (no PTY, no pid, or

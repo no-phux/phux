@@ -59,7 +59,7 @@ pub(super) const ACTOR_EXIT_DEADLINE: std::time::Duration = std::time::Duration:
 /// spawned. A macro, so large test futures stay inline rather than moved.
 macro_rules! on_local {
     ($body:expr) => {
-        tokio::task::LocalSet::new().run_until($body)
+        tokio::task::LocalSet::new().run_until(Box::pin($body))
     };
 }
 pub(super) use on_local;
