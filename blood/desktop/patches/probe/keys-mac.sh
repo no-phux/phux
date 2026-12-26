@@ -1,5 +1,5 @@
 # For whole.sh: which keys a program in a pane gets on a Mac. keys.sh is the same for Linux.
-got_size() { stat -f %z "$home/got"; }
+got_size() { wc -c <"$home/got" | tr -d " "; }
 # KEY WANT: the bytes, as hex.
 gives() {
   local before now='' _
@@ -12,7 +12,7 @@ keys() {
   local n=1 letter key want
   : >"$home/got"
   printf '%s\n' "echo \$\$ >'$home/reader'" "exec cat >'$home/got'" >"$home/reader.sh"
-  act type "stty raw -echo; sh '$home/reader.sh'; stty sane"
+  act type "stty raw -echo -iexten; sh '$home/reader.sh'; stty sane"
   act chord return
   sleep 1
   for letter in a b c d e f g h i j k l m n o p q r s t u v w x y z; do
