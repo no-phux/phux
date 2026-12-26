@@ -75,6 +75,7 @@ pub(super) async fn attach(
     dial: &Dial,
     target: &AttachTarget,
     rec: Option<&RecordSpec>,
+    mut card: Option<String>,
 ) -> Option<Result<AttachEnd, AttachError>> {
     let (mut tap, recording) = match rec.map(|spec| record::start(&spec.cast_path)) {
         Some(Ok((tap, recording))) => (Some(tap), Some(recording)),
@@ -89,6 +90,7 @@ pub(super) async fn attach(
             dial,
             &target,
             tap.take(),
+            card.take(),
             restarted.is_some(),
         )
         .await;
@@ -168,6 +170,7 @@ async fn attached(
     dial: &Dial,
     target: &AttachTarget,
     tap: Option<record::Tap>,
+    card: Option<String>,
     again: bool,
 ) -> Result<AttachEnd, NotOver> {
     if let (Dial::Uds(socket), AttachTarget::ByName(name)) = (dial, target)
@@ -209,6 +212,9 @@ async fn attached(
     args.extend(asked);
     if tap.is_some() {
         args.push("--recorded".into());
+    }
+    if let Some(card) = card {
+        args.extend(["--card".into(), card.into()]);
     }
     args.extend(others(&host));
     args.extend(host);

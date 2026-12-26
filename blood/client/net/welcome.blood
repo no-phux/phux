@@ -93,6 +93,14 @@ priv fn greet(mut m: Moment, dir: str, look: Look, mut core: bphux.state.Core) n
     }
 }
 
+/// The card that phux wrote: a line for its title, and the rest.
+priv fn card_of(text: str) -> bphux.state.Action {
+    let lines = text.split("\n")
+    let title = lines[0].clone()
+    lines.drop_front(1)
+    .Show { overlay: .Card { title, lines } }
+}
+
 priv fn welcome(look: Look, mut core: bphux.state.Core) {
     core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: look.screen.welcome(core.client.sidebar_open()) } })
 }

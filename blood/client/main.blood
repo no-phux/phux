@@ -49,8 +49,8 @@ priv fn visit(path: str, session: str, text: str, cols: u16, rows: u16, quiet_ms
 }
 
 /// `bphux attach SOCKET [--name NAME | --id N] [--pane @N | --tab N] [--viewer | --take] [--lock-size]
-/// [--recorded] [--again] [--host NAME --transport HOW] [--agent] [--linked NAME] [--handoff FILE]`: the terminal client. `--host`:
-/// SOCKET leads to a server on the machine NAME. `--again`: the client before this one crashed. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
+/// [--recorded] [--again] [--host NAME --transport HOW] [--agent] [--linked NAME] [--handoff FILE] [--card TEXT]`: the terminal client. `--host`:
+/// SOCKET leads to a server on the machine NAME. `--card`: said once it is attached; its first line is the title. `--again`: the client before this one crashed. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
 priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     let target = Target.Last
     let role: u8 = 0
@@ -61,6 +61,7 @@ priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     let start: Option<bphux.net.Start> = .None
     let far = bphux.net.Far {}
     let linked: Vec<str> = []
+    let card = ""
     let i: u64 = 2
     while i < a.len() {
         if a[i] == "--viewer" || a[i] == "--take" {
@@ -88,16 +89,17 @@ priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
         else if a[i] == "--transport" && i + 1 < a.len() { far.transport = a[i + 1].clone() }
         else if a[i] == "--linked" && i + 1 < a.len() { linked.push(a[i + 1].clone()) }
         else if a[i] == "--handoff" && i + 1 < a.len() { far.handoff = a[i + 1].clone() }
+        else if a[i] == "--card" && i + 1 < a.len() { card = a[i + 1].clone() }
         else { return refuse("${a[i]} is not supported") }
         i += 2
     }
-    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--pane @N | --tab N] [--viewer | --take] [--lock-size] [--recorded] [--again] [--host NAME --transport HOW] [--agent] [--linked NAME] [--handoff FILE]") }
+    if a.len() < 2 { return refuse("usage: bphux attach SOCKET [--name NAME | --id N] [--pane @N | --tab N] [--viewer | --take] [--lock-size] [--recorded] [--again] [--host NAME --transport HOW] [--agent] [--linked NAME] [--handoff FILE] [--card TEXT]") }
     // Read last, since the machine may be named after it.
     if !pane.is_empty() {
         start = bphux.net.start_of(pane, far.name)
         if start is .None { return refuse("--pane takes @N or HOST/@N") }
     }
-    bphux.net.attach(a[1], target, bphux.net.Way { role, locked, recorded, again, start, linked }, move far)
+    bphux.net.attach(a[1], target, bphux.net.Way { role, locked, recorded, again, start, linked, card }, move far)
 }
 
 priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
