@@ -75,6 +75,23 @@ test "a server that took the connection and does not answer is waited for, and t
     } }
 }
 
+test "an older phux is asked for the way alone, at once, and each time that a person goes there it is asked anew" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "/tmp/x.sock", .Last)
+        l.server.starts = true
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
+        l.server.never_called(mut l.core, "phux: error: unexpected argument '--start' found")
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--" && l.server.stands is .Trying
+        l.server.never_called(mut l.core, "no route")
+        assert l.core.client.connection is .Lost { why, .. } && why == "no route"
+        l.server.try_now()
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
+        l.server.close()
+    } }
+}
+
 test "a server is started on another computer only for a person who goes there, until it has answered" {
     provide { std.os.Libc } { provide { std.sys.Host } {
         let l = Line.open(1, "box", "/tmp/x.sock", .Last)

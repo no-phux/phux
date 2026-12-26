@@ -78,8 +78,17 @@ pub fn App.connect(mut a: App, computer: str, starts: bool) {
     let live = false
     for l in mut a.lines { if l.computer == computer && !l.server.left { l.server.starts = starts || l.server.starts; l.server.try_now(); live = true } }
     if live { return }
-    a.effects.push(.Dial { n: a.next, computer: computer.clone(), target: .Last, starts })
+    let _ = a.dial_as(computer, .Last, starts)
+}
+
+pub fn App.dial(mut a: App, computer: str, move target: bphux.Target) -> u32 { a.dial_as(computer, move target, false) }
+
+priv fn App.dial_as(mut a: App, computer: str, move target: bphux.Target, starts: bool) -> u32 {
+    let n = a.next
     a.next += 1
+    if a.quick && computer.is_empty() && target is .Last { a.any_line.push(n) }
+    a.effects.push(.Dial { n, computer: computer.clone(), target, starts })
+    n
 }
 
 /// A link to open here, once `port` of `computer`, which is at `endpoint`, is. `asked` is the program that waits for the answer.

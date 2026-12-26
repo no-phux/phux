@@ -200,7 +200,7 @@ pub fn Line.go(mut l: Line, to: desk.base.Place) {
 }
 
 /// The program that is the way to its computer ended without a word, or never started.
-pub fn Line.never_called(mut l: Line, said: str) needs { std.os.Libc } { l.server.never_called(mut l.core, said) }
+pub fn Line.never_called(mut l: Line, said: str) needs { Io } { l.server.never_called(mut l.core, said) }
 
 /// When it next has something to do, on the clock of `core.now_ns`.
 pub fn Line.wake(l: Line) -> Option<u64> {
