@@ -209,7 +209,7 @@ impl Client {
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
             ToClient::Snapshot(newest) => self.newest.push_back(newest.clone()),
-            ToClient::ViewEnd(end) => self.views.entry(end.stream).or_default().end = Some(end.why),
+            ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
             ToClient::ViewRefused(refused) => self.refused.push(refused.clone()),
             _ => {}
         }
