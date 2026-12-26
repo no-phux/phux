@@ -61,13 +61,17 @@ impl PluginStartupSource {
 pub struct PluginStartupConfig {
     /// Catalog at process start. A reload replaces it from [`Self::reload`].
     pub catalog: StartupCatalog,
-    /// Profile state directory. Logs, pidfiles, and `PHUX_PLUGIN_STATE` live
-    /// under `plugin-startup/` here. Lifecycle lines append to
-    /// `plugin-runs.jsonl` in this directory. Canonical plugin state lives
-    /// under `plugin-state/` and is also exported as `PHUX_PLUGIN_STATE_ROOT`;
-    /// the legacy per-sidecar `PHUX_PLUGIN_STATE` mapping is unchanged.
+    /// The server's state directory. Logs and pidfiles live under
+    /// `plugin-startup/` here. Lifecycle lines append to `plugin-runs.jsonl`
+    /// in this directory.
     /// The bounded local activation observation is a sibling profile file.
     pub state_dir: PathBuf,
+    /// The state directory that holds what plugins themselves keep:
+    /// `plugin-state/` (`PHUX_PLUGIN_STATE_ROOT`), and `plugin-startup/` with
+    /// the legacy per-sidecar `PHUX_PLUGIN_STATE`. Actions,
+    /// panes and `phux plugin state-path` always use the profile's, so a
+    /// server whose own directory is another one still names that.
+    pub plugin_state: PathBuf,
     /// Re-read on the config-reload doorbell. `None` keeps the start catalog.
     pub reload: Option<PluginStartupSource>,
 }
@@ -83,7 +87,7 @@ impl PluginStartupConfig {
             return fallback;
         }
         let mut hooks = self.catalog.hooks.clone().unwrap_or(fallback);
-        if observation::prepare_catalog(&self.catalog, &self.state_dir).is_err() {
+        if observation::prepare_catalog(&self.catalog, &self.plugin_state).is_err() {
             hooks.plugin_events.clear();
         }
         hooks
@@ -112,6 +116,7 @@ pub fn config_from(
     PluginStartupConfig {
         catalog,
         state_dir: state_dir.to_path_buf(),
+        plugin_state: state_dir.to_path_buf(),
         reload: Some(PluginStartupSource::new(move || {
             let cfg = phux_config::loader::load_from(&path).map_err(|err| err.to_string())?;
             let mut catalog = plan::prepare_catalog(&path, &cfg.plugins)?;
@@ -172,6 +177,7 @@ pub(crate) fn install(
 ) -> (StartupHandle, tokio::task::JoinHandle<()>) {
     let (tx, rx) = mpsc::unbounded_channel();
     let observation = observation::ObservationWriter::shared(&cfg.state_dir, &socket, incarnation);
+
     let handle = StartupHandle {
         tx,
         observation: observation.clone(),

@@ -38,6 +38,7 @@ fn supervisor(root: &CancellationToken, dir: &std::path::Path) -> Supervisor {
         root: root.clone(),
         socket: dir.join("phux.sock"),
         state_dir: dir.join("state"),
+        plugin_state: dir.join("state"),
         run_log: dir.join("plugin-runs.jsonl"),
         reload: None,
         catalog: super::StartupCatalog::default(),

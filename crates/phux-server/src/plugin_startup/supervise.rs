@@ -56,6 +56,7 @@ struct Supervisor {
     root: CancellationToken,
     socket: PathBuf,
     state_dir: PathBuf,
+    plugin_state: PathBuf,
     run_log: PathBuf,
     reload: Option<PluginStartupSource>,
     catalog: StartupCatalog,
@@ -105,6 +106,7 @@ pub(super) async fn run(
         socket,
         run_log: cfg.state_dir.join(run_log::RUN_LOG_FILE),
         state_dir: cfg.state_dir,
+        plugin_state: cfg.plugin_state,
         reload: cfg.reload,
         catalog: StartupCatalog::default(),
         observation: Some(observation),
@@ -270,7 +272,7 @@ impl Supervisor {
         }
         if let Some(hooks) = &self.hooks {
             hooks
-                .replace(crate::hooks::HookCatalog::default(), &self.state_dir)
+                .replace(crate::hooks::HookCatalog::default(), &self.plugin_state)
                 .await;
         }
         self.publish_observation();
@@ -302,10 +304,8 @@ impl Supervisor {
         if self.blocked {
             return Err("development server refused production state".into());
         }
-        if let Some(observation) = &self.observation {
-            observation.lock().prepare(catalog)?;
-        }
-        Ok(())
+        // Bounds and state destinations, *before* a working owner retires.
+        super::observation::prepare_catalog(catalog, &self.plugin_state)
     }
 
     async fn replace_hooks(&self, catalog: &StartupCatalog) {
@@ -320,10 +320,10 @@ impl Supervisor {
         // Initial seed hooks already use this exact prepared source. Thereafter
         // every accepted generation retires old hook continuations, even if the
         // hook declaration itself is unchanged.
-        if self.catalog.hooks.is_none() && owner.matches(&replacement, &self.state_dir) {
+        if self.catalog.hooks.is_none() && owner.matches(&replacement, &self.plugin_state) {
             return;
         }
-        owner.replace(replacement, &self.state_dir).await;
+        owner.replace(replacement, &self.plugin_state).await;
     }
 
     fn start_missing(&mut self, desired: Vec<StartupSpec>) {
@@ -459,7 +459,8 @@ impl Supervisor {
             return;
         }
         let spec = self.slots[index].spec.clone();
-        match spawn::spawn_child(&spec, &self.socket, &self.state_dir, &self.notify) {
+        let (own, plugins) = (&self.state_dir, &self.plugin_state);
+        match spawn::spawn_child(&spec, &self.socket, own, plugins, &self.notify) {
             Ok(child) => {
                 self.slots[index].child = Some(child);
                 self.slots[index].started = Some(Instant::now());

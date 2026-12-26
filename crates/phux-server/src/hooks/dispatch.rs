@@ -89,6 +89,14 @@ impl HookDispatcher {
         }
     }
 
+    /// Plugins keep their files under `state`, and not beside the run log.
+    pub(crate) fn keeping_state_in(self, state: &Path) -> Self {
+        if let Some(owner) = &self.owner {
+            lock_owner(owner).state_dir = state.to_path_buf();
+        }
+        self
+    }
+
     pub(crate) fn matches(&self, catalog: &HookCatalog, state_dir: &Path) -> bool {
         self.owner.as_ref().is_some_and(|owner| {
             let owner = lock_owner(owner);

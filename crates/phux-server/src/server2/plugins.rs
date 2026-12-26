@@ -70,7 +70,8 @@ impl Beside {
     pub(super) fn start(host: &Host, config: PluginStartupConfig, socket: PathBuf) -> Self {
         let log = config.state_dir.join(phux_plugin::run_log::RUN_LOG_FILE);
         let hooks = config.initial_hooks(HookCatalog::default());
-        let hooks = spawn_hook_dispatcher(hooks, Some(socket.clone()), Some(log));
+        let hooks = spawn_hook_dispatcher(hooks, Some(socket.clone()), Some(log))
+            .keeping_state_in(&config.plugin_state);
         let stop = CancellationToken::new();
         let id = host.with(|server, _| server.id.as_bytes().to_vec());
         let given = Some(hooks.clone());
