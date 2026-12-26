@@ -20,7 +20,7 @@ wait c2
 run fill-window
 gone a2
 # The app is asked for a session that it hears of only later.
-sh (sleep 0.7; phux new -s other --json > "$HOME/new" 2>&1) > /dev/null 2>&1 &
+sh (sleep 0.3; phux new -s other --json > "$HOME/new" 2>&1) > /dev/null 2>&1 &
 run show-beside session=other
 wait other, text
 type echo d$((1+1))
@@ -41,4 +41,4 @@ wait e2
 shot splits.png
 # One that does not come is not passed over in silence.
 run show session=never
-wait There is no session never.
+wait No session never is known here.
