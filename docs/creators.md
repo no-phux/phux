@@ -573,7 +573,8 @@ Does the program you start use ssh? Declare `"uses_ssh_keys": true` on its
 flavor. Then `ssh_keys` in `block_start` is a socket: give it to the program
 as `SSH_AUTH_SOCK`, and it can use the ssh keys of whoever
 [lends theirs](./ssh.md#ssh-agent). It is missing when the person's config
-(`[forward] agent`) turns that off.
+(`[forward] agent`) turns that off. Any program of this user could
+find that socket: this is how to ask for it, not a wall around it.
 
 ## What to remember
 
