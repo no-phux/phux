@@ -92,6 +92,10 @@ model_provider = "here"
 approval_policy = "on-request"
 sandbox_mode = "danger-full-access"
 check_for_update_on_startup = false
+[analytics]
+enabled = false
+[otel]
+metrics_exporter = "none"
 [features]
 daemon_auto_start = false
 [model_providers.here]
