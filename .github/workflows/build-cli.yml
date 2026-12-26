@@ -243,6 +243,7 @@ jobs:
             phux-*.tar.gz
             phux-*.tar.gz.sha256
           if-no-files-found: error
+          overwrite: true
 
   # Waits for no engine: it needs one of its own, and Macs are the slowest.
   mac:
@@ -298,7 +299,8 @@ jobs:
           mkdir -p target/release
           tar -xzf "built/phux-$ID-$TARGET.tar.gz" -C target/release --strip-components=1 "phux-$ID-$TARGET/phux"
 
-      # The client needs a signature before phux gets its own, and changes with it. Without Apple's
+      # The client needs a signature before phux gets its own, and changes with it. A phux from before
+      # it had a place for that cannot be built here. Without Apple's
       # certificate it gets one that says nothing, so that a branch tries the same way.
       - name: Take the terminal client out of phux
         if: inputs.channel == 'blood'
