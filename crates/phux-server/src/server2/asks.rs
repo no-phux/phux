@@ -25,6 +25,7 @@ use super::same;
 use super::sizes::fits;
 use super::views::{Pace, State, UP_BYTES, View};
 use crate::edge2::{Moment, No};
+use crate::state::now_stamp;
 
 pub(super) type Answer = Result<(), No>;
 
@@ -225,9 +226,11 @@ impl Server {
             return Ok(());
         };
         let view = self.moment().host(&self.name, &one.viewer());
+        let mut view = view.map_err(|why| broken(&why))?;
+        self.say_shown(one, &mut view);
         one.out.say(HostViewed {
             request_id: ask.request_id,
-            view: Box::new(view.map_err(|why| broken(&why))?),
+            view: Box::new(view),
             more: None,
         });
         Ok(())
@@ -386,6 +389,7 @@ impl Server {
             .collect();
         let news = self.live.client(line);
         self.announce(&news);
+        self.shows(client, showing.session, now_stamp());
         // A person's looking takes marks away for all of their clients.
         let marks = self.clients.get(&client);
         let marks = marks.filter(|one| one.rights.on(On::Host).has(Verb::Bind));

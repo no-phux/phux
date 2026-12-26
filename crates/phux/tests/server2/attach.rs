@@ -162,6 +162,28 @@ fn it_leaves_when_nothing_is_left() {
     assert!(desk.is_cooked());
 }
 
+/// Who names no session comes to the one shown last, also after a crash.
+#[test]
+fn the_session_shown_last_is_known() {
+    let mut server = Server::new();
+    with_sh(&server);
+    session(&mut Client::new(&server.socket()), "side");
+    let last = |server: &Server| {
+        let sessions = Client::new(&server.socket()).host_view().sessions;
+        let last = sessions.iter().max_by_key(|line| line.shown_at)?;
+        last.shown_at.map(|_| last.session.name.clone())
+    };
+    assert_eq!(last(&server), None);
+    for name in ["side", "work"] {
+        let mut desk = Desk::new(&server, name);
+        until(name, || (last(&server)? == name).then_some(()));
+        desk.until("raw mode", |_| !desk.is_cooked());
+        desk.detaches();
+    }
+    server.crash();
+    assert_eq!(last(&server).as_deref(), Some("work"));
+}
+
 /// It says why, and leaves the terminal alone.
 #[test]
 fn it_says_that_there_is_no_server() {

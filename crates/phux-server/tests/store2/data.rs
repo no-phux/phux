@@ -2,7 +2,7 @@
 //! their bounds.
 
 use phux_core::block::{BlockKey, CloseTarget, Outcome};
-use phux_core::{SessionLifetime, Stamp};
+use phux_core::{PrincipalId, SessionLifetime, Stamp};
 use phux_server::org_store::v2::{DataRefuse, Store};
 use rusqlite::Connection;
 
@@ -92,6 +92,55 @@ fn closing_the_block_removes_its_values_and_an_older_store_still_opens() -> Test
     older
         .store
         .data_put("host", &[], "again", Some(b"ok"), Some(0))?;
+    Ok(())
+}
+
+/// Which session a person was shown last is known after a restart, is nobody
+/// else's, and is the one before when that one is gone.
+#[test]
+fn a_person_comes_back_to_the_session_shown_last() -> Tested {
+    let mut server = Server::new();
+    let [work, side, never] =
+        ["work", "side", "never"].map(|name| server.session(name, SessionLifetime::Persistent));
+    let me = PrincipalId::Owner;
+    let you = PrincipalId::Credential("phone".to_owned());
+    // The clock stands still, and goes back.
+    for (session, at) in [(work, 10), (side, 10), (work, 5), (side, 4)] {
+        server.store.show(&me, session, Stamp(at))?;
+    }
+    server.store.show(&you, work, Stamp(3))?;
+    let order = |store: &Store, who| -> Tested<Vec<_>> {
+        Ok(store.shown(who)?.into_iter().map(|(key, _)| key).collect())
+    };
+    let before = server.store.shown(&me)?;
+    server.store.show(&me, side, Stamp(99))?;
+    assert_eq!(
+        server.store.shown(&me)?,
+        before,
+        "it was the last one already"
+    );
+    server.ok(close(CloseTarget::Session(never), 0));
+    let crashed = server.after_crash().store;
+    assert_eq!(order(&crashed, &me)?, [side, work]);
+    assert_eq!(order(&crashed, &you)?, [work]);
+    drop(crashed);
+    // What somebody looked at is for nobody who reads the session's values.
+    let key: String = Connection::open(server.dir.path().join("crashed/v2.sqlite3"))?.query_row(
+        "SELECT key FROM data WHERE key LIKE 'phux.%' LIMIT 1",
+        [],
+        |row| row.get(0),
+    )?;
+    let at = work.as_bytes();
+    server
+        .store
+        .data_put("session", at, "note", Some(b"hi"), None)?;
+    assert_eq!(server.store.data_get("session", at, &key)?, None);
+    for (prefix, rows) in [("", 1), ("phux.", 0), (key.as_str(), 0)] {
+        let found = server.store.data_prefix("session", at, prefix)?;
+        assert_eq!(found.len(), rows, "{prefix}: {found:?}");
+    }
+    server.ok(close(CloseTarget::Session(side), 0));
+    assert_eq!(order(&server.store, &me)?, [work]);
     Ok(())
 }
 
