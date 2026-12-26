@@ -68,6 +68,7 @@ mod first;
 #[cfg(test)]
 mod fixture;
 pub(crate) mod handover;
+mod hooks;
 mod host;
 mod keep;
 mod keys;
@@ -75,6 +76,7 @@ mod lease;
 mod machine;
 mod others;
 mod place;
+mod plugins;
 mod rest;
 mod same;
 mod search;
@@ -110,12 +112,14 @@ use crate::creators::{Linked, Registry};
 use crate::hub::SatelliteSource;
 use crate::keep_awake;
 use crate::org_store::v2::{self, Seed, Store};
+use crate::plugin_startup::{PluginStartupConfig, config_from};
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
 use first::First;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
+use plugins::Beside;
 use rest::Rest;
 use terminal::Terminals;
 
@@ -157,6 +161,8 @@ pub struct Config {
     pub linked: SatelliteSource,
     /// The program that reaches those behind ssh.
     pub ssh: OsString,
+    /// What runs beside it: scripts of plugins, and commands on an event.
+    pub plugins: Option<PluginStartupConfig>,
     /// Ends the server.
     pub stop: CancellationToken,
     /// How the program that takes its place is started. Without it, nothing
@@ -221,7 +227,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         config.shell,
         config.notes,
         config.history,
-        socket,
+        socket.clone(),
     );
     let terminals = Arc::new(terminals);
     let (first, mut pump) = hold(&host, terminals.clone(), before.as_mut());
@@ -239,6 +245,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         // The store's lock is held, so whatever socket is there is a dead one.
         None => place::listen(&config.dir)?,
     });
+    // Before anyone can do what a hook waits for.
+    let beside = config.plugins;
+    let beside = beside.map(|run| Beside::start(&host, run, socket));
     let ways = way::Ways::new(config.linked, config.ssh);
     let accept = || {
         let taken = socket::accept(host.clone(), ways.clone(), listener.clone());
@@ -262,6 +271,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
             host: &host,
             creators: &creators,
             listener: &listener,
+            beside: beside.as_ref(),
             again,
         };
         tokio::select! {
@@ -274,7 +284,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     for task in [accepts, wakes, pump].into_iter().chain(others) {
         task.abort();
     }
-    terminals.shut(LAST_WORDS).await;
+    tokio::join!(terminals.shut(LAST_WORDS), async {
+        if let Some(beside) = beside {
+            beside.end().await;
+        }
+    });
     keep_awake::release();
     drop(std::fs::remove_file(config.dir.join(SOCKET)));
     ended
@@ -386,6 +400,7 @@ pub fn run(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
+    let plugins = Some(config_from(&loader::config_path(), &theirs.plugins, &dir));
     let stop = CancellationToken::new();
     let config = Config {
         dir,
@@ -404,6 +419,7 @@ pub fn run(
             Ok(config.satellites)
         }),
         ssh: std::env::var_os("PHUX_SSH").unwrap_or_else(|| "ssh".into()),
+        plugins,
         stop: stop.clone(),
         again: Some(again),
     };

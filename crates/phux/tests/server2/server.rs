@@ -218,6 +218,7 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
         history: phux_config::ScrollbackLimits::default(),
         creators: vec![more],
         judges_within,
+        plugins: None,
         awake: KeepAwake::Off,
         agent: false,
         linked: SatelliteSource::new(|| Ok(Vec::new())),
