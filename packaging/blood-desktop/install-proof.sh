@@ -190,6 +190,7 @@ updates() { # FILE ARGUMENT...
 publish "$new" "$old_app"
 updates update-phux.txt
 check "phux alone is new until the app is there too" is "$new" "$old_app"
+check "it knows which build it put aside" jq -e --arg sha "$old" ".sha == \$sha" "$bin/.phux-update-backup/manifest.json"
 publish "$new" "$new"
 updates check.txt --check
 check "phux update --check says that there is a newer app" grep -q 'a newer Phux Blood is ready' "$out/check.txt"

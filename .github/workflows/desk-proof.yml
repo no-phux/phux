@@ -57,8 +57,11 @@ jobs:
           if [ "$OWN" = true ]; then
             gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET"
           else
-            archive="$(gh release download channels -R "$GITHUB_REPOSITORY" --pattern blood.json --output - | jq -er --arg target "$TARGET" '.products.phux.artifacts[$target].name')"
+            gh release download channels -R "$GITHUB_REPOSITORY" --pattern blood.json
+            named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" blood.json; }
+            archive="$(named name)"
             gh release download blood -R "$GITHUB_REPOSITORY" --pattern "$archive"
+            echo "$(named sha256)  $archive" | shasum -a 256 --check
           fi
           bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit"
       - name: Install Phux, the app that must stay as it is
