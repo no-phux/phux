@@ -1,5 +1,5 @@
 //! Thin headless download consumer: `GET_FILE` chunks into a local file.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -21,36 +21,9 @@ pub(crate) fn run(
         json,
         remote,
     } = args;
-    let (host, remote_path) = split_source(&source);
-    let path = Path::new(remote_path);
-    let Some(file_name) = path.file_name().filter(|_| path.is_absolute()) else {
-        return fail(
-            json,
-            "SOURCE must be an absolute path to a file on the host, as PATH or HOST:PATH",
-            2,
-        );
-    };
-    let mut local_path = local.unwrap_or_else(|| file_name.into());
-    if local_path.is_dir() {
-        local_path.push(file_name);
-    }
-    // The authoritative guard is the exclusive publish in the client helper;
-    // this only saves a connection when the answer is already known.
-    if local_path.exists() && !force {
-        return fail(
-            json,
-            &format!(
-                "{} exists; pass --force to replace it",
-                local_path.display()
-            ),
-            2,
-        );
-    }
-    let request = DownloadRequest {
-        host: host.map(str::to_owned),
-        remote_path: remote_path.to_owned(),
-        local_path,
-        force,
+    let request = match request(&source, local, force, json) {
+        Ok(request) => request,
+        Err(code) => return code,
     };
     let deadline = start + timeout.get();
     let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
@@ -78,6 +51,43 @@ pub(crate) fn run(
     status
 }
 
+/// What to read and where to put it, or a refusal that needs no server.
+pub(crate) fn request(
+    source: &str,
+    local: Option<PathBuf>,
+    force: bool,
+    json: bool,
+) -> Result<DownloadRequest, ExitCode> {
+    let (host, remote_path) = split_source(source);
+    let path = Path::new(remote_path);
+    let Some(file_name) = path.file_name().filter(|_| path.is_absolute()) else {
+        return Err(fail(
+            json,
+            "SOURCE must be an absolute path to a file on the host, as PATH or HOST:PATH",
+            2,
+        ));
+    };
+    let mut local_path = local.unwrap_or_else(|| file_name.into());
+    if local_path.is_dir() {
+        local_path.push(file_name);
+    }
+    // The authoritative guard is the exclusive publish in the client helper;
+    // this only saves a connection when the answer is already known.
+    if local_path.exists() && !force {
+        let exists = format!(
+            "{} exists; pass --force to replace it",
+            local_path.display()
+        );
+        return Err(fail(json, &exists, 2));
+    }
+    Ok(DownloadRequest {
+        host: host.map(str::to_owned),
+        remote_path: remote_path.to_owned(),
+        local_path,
+        force,
+    })
+}
+
 /// `HOST:/abs/path` names a satellite of the connected server; a bare
 /// absolute path reads the server itself. The split is only taken when the
 /// prefix contains no `/`, so an absolute path is never mistaken for a host.
@@ -90,7 +100,7 @@ fn split_source(source: &str) -> (Option<&str>, &str) {
     }
 }
 
-fn print_receipt(receipt: &DownloadReceipt, json: bool) -> ExitCode {
+pub(crate) fn print_receipt(receipt: &DownloadReceipt, json: bool) -> ExitCode {
     let completed = receipt.outcome == DownloadOutcome::Completed;
     if json {
         outln!(
@@ -150,7 +160,7 @@ pub(crate) fn refusal_words(
     }
 }
 
-fn fail(json: bool, message: &str, status: u8) -> ExitCode {
+pub(crate) fn fail(json: bool, message: &str, status: u8) -> ExitCode {
     json_err::Refusal::new(
         codes::TRANSPORT,
         message,
