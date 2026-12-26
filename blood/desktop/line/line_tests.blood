@@ -23,6 +23,22 @@ test "a session that a server brings back late is looked for again, and not for 
     } }
 }
 
+test "a computer that is out of reach for long is tried for ever" {
+    let l = Line.with(1, "studio", "", .Name { name: "work" }, bphux.state.Core.new(80, 24, [1, 2]))
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        for _ in 0..20u64 {
+            l.core.now_ns += RETURNS_NS
+            l.core.unreached = "ssh: connection refused"
+            let _ = l.server.follow(mut l.core)
+            assert !l.server.left && l.server.stands == .Lost
+            assert l.server.retry_ns > l.core.now_ns && l.server.retry_ns <= l.core.now_ns + 16000000000
+        }
+    } }
+    l.server.try_sooner(l.core.now_ns)
+    assert l.server.retry_ns == l.core.now_ns
+    assert l.core.client.connection is .Lost { why, .. } && why == "ssh: connection refused"
+}
+
 test "a session that is not there is not looked for when the server was never gone" {
     let l = Line.with(1, "", "", .Name { name: "work" }, bphux.state.Core.new(80, 24, [1, 2]))
     l.core.failed("session work not found")

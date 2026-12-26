@@ -196,3 +196,13 @@ test "a session with one pane is one row, which goes to that pane and can be dra
 }
 
 priv fn only(line: desk.base.LineId, id: u32) -> Vec<desk.base.Tab> { [desk.base.Tab { index: 0, name: "p${id}", panes: [pane_row(line, id)] }] }
+
+test "of a computer that is away the list says nothing that may no longer be so" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let work = desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "one", panes: [marked(line, 1, .Working)] }, desk.base.Tab { index: 1, name: "two", panes: [marked(line, 2, .Asks)] }] }
+    f.computers = [desk.base.Computer { name: "studio", up: true, stands: .Here, sessions: [work.clone()] }, desk.base.Computer { name: "box", up: false, stands: .Lost, sessions: [work] }]
+    let all = rows(f)
+    assert all.len() == 8 && all[2].mark is .Working && all[3].mark is .Asks
+    assert all[5..].all { r => r.dim && r.mark is .Quiet }
+}

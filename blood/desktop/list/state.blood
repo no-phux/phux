@@ -165,6 +165,7 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
     let out: Vec<Row> = []
     for c in f.computers {
         out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(c) })
+        let from = out.len()
         let short = false
         for s in c.sessions {
             // Sessions of one row stand together, as the panes of one do.
@@ -179,6 +180,8 @@ pub fn rows(f: desk.base.Facts) -> Vec<Row> {
             // An empty session says why it is empty.
             if s.tabs.is_empty() && s.hidden.is_empty() && s.lost.is_empty() { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
         }
+        // Of a computer that is away nobody knows what still works or asks.
+        if !c.up { for i in from..out.len() { out[i].dim = true; out[i].lasts = ""; if !(out[i].mark is .Hidden | .Lost) { out[i].mark = .Quiet } } }
     }
     out
 }

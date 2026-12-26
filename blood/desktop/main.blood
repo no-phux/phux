@@ -90,6 +90,7 @@ pub fn main() -> u8 needs { Io } {
         let early = edge.turn(mut a, a.now)
         for l in mut a.lines { let _ = l.turn() }
         let pace = desk.app.Pace.new()
+        let files = Files {}
         // When something of the app's own is due, whatever the servers send.
         let due: Option<u64> = .Some(0)
         let studio = Studio {}
@@ -153,7 +154,8 @@ pub fn main() -> u8 needs { Io } {
             if pace.wake() is .Some(t) { wake = sooner(wake, t) }
             if studio.busy { wake = sooner(wake, now + PAINT_NS) }
             if alone.wake() is .Some(t) { wake = sooner(wake, t) }
-            let calls = alone.watch()
+            let watched = files.watch(open_files(a, system, alone.watch()))
+            if files.changed { wake = .Some(now) }
             if scripted {
                 match follow(mut script, front, mut r, mut a, edge, now) {
                     .Later { ns } => { wake = sooner(wake, ns) },
@@ -163,7 +165,7 @@ pub fn main() -> u8 needs { Io } {
             if !scripted { if wake is .Some(t) { native.wake_in(if t > now { t - now } else { 0 }) } }
             let host = r.now_ns()
             let more = r.next(mut a,
-                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| { shell(a, opens, wake, now, host, mut sh); if system >= 0 { sh.fd(system, .Woke) }; if calls is .Some(fd) { sh.fd(fd, .Woke) } },
+                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| shell(a, opens, wake, now, host, watched, mut sh),
                 |win: u32, a: desk.app.App, mut v: ui.View<desk.app.Event>| { for w in a.windows { if w.id == win { desk.app.draw(w, a.panes, mut v) } } },
                 |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             if !more { break }
@@ -315,7 +317,7 @@ priv fn say_no_window(hosted: bool) needs { std.sys.Stdio, std.sys.Fs, native.Ap
 }
 
 /// What the window is and what wakes it. `wake` is on the clock that said `now` when the host's said `host`.
-priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: u64, mut sh: ui.app.Shell<u32, desk.app.Event>) {
+priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, host: u64, watched: [i32], mut sh: ui.app.Shell<u32, desk.app.Event>) {
     for w in a.windows {
         let win = w.id
         // Its place is still to be worked out.
@@ -332,9 +334,6 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         sh.on_close(.In { win, msg: .Close })
     }
     // These end the wait: whether there is something new is known once the servers were read.
-    for l in a.lines {
-        if l.server.watch() is .Some(fd) { sh.fd(fd, .Woke) }
-        for fd in l.server.watch_far() { sh.fd(fd, .Woke) }
-    }
+    for fd in watched { sh.fd(fd, .Woke) }
     if wake is .Some(t) { sh.at("turn", host + (if t > now { t - now } else { 0 }), .Woke) }
 }

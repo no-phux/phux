@@ -89,6 +89,7 @@ priv fn App.is_rest(mut a: App, line: u32) -> bool {
 /// A key for the pane that has the keyboard in this window.
 pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
     let line = a.keyed(w) ?? { return }
+    if bphux.input.clears_line(key) && a.numbered(line) is .Some(n) { a.lines[n].deaf_ns = 0 }
     if a.is_rest(line) { return }
     if a.waits(line) is .Some(to) {
         // Whether a program wants to know that a key came up is not known yet.
@@ -221,7 +222,7 @@ priv fn App.hand(mut a: App, e: Early) {
             if a.lines[n].core.client.pane(on.pane) is .Some(x) && x.is_content { a.type_into(n, on.pane, .Paste { text: std.bytes.of_str(text ?? "") }); return }
             let whole = if a.lines[n].core.client.pane(on.pane) is .Some(x) { x.replica.screen.modes().bracketed_paste } else { false }
             // Without its window nobody can be asked about it.
-            let w = a.window(e.win) ?? { a.lines[n].say(LEFT_OUT); return }
+            let w = a.window(e.win) ?? { a.lines[n].say(bphux.state.LEFT_OUT); return }
             let out = desk.base.Out {}
             let top = a.windows[w].top()
             desk.pane.paste_into(mut a.windows[w].areas.pane, on, text ?? "", whole, mut out)
@@ -258,9 +259,7 @@ priv fn App.leave_out(mut a: App, line: u32, all: bool) {
     if a.numbered(line) is .Some(n) { a.lines[n].deaf_ns = a.now + PAUSE_NS }
 }
 
-priv const LEFT_OUT: str = "Some of what you typed did not reach the pane, and was thrown away."
-
-priv fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(LEFT_OUT) } }
+priv fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(bphux.state.LEFT_OUT) } }
 
 /// When the first that waits is given up.
 pub fn App.early_wake(a: App) -> Option<u64> {

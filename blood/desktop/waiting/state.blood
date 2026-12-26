@@ -212,13 +212,18 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 
 /// What becomes of an open list after a change.
 @derive(Copy, Eq, Show)
-pub enum Next { Stays, Closes }
+pub enum Next { Stays, Moves, Closes }
 
-/// It closes by itself only after the person finished what it showed last. When a question went away without
+/// The keyboard goes on to the next question after one that the person finished. It closes by itself only after the person finished what it showed last. When a question went away without
 /// them they may be typing, and the rest of that would run as a command in the pane.
 pub fn tend(mut s: State, f: desk.base.Facts) -> Next {
-    let ids = [c.id.clone() for c in cards(s, f)]
-    if !ids.is_empty() { s.listed = move ids; return .Stays }
+    let all = cards(s, f)
+    if !all.is_empty() {
+        s.listed = [c.id.clone() for c in all]
+        if s.listed.contains(s.chosen) || !s.done.contains(s.chosen) { return .Stays }
+        ensure(mut s, all)
+        return .Moves
+    }
     if s.unread || !s.fault.is_empty() { return .Stays }
     // One that went before it was listed was not finished by them either.
     if s.listed.is_empty() || s.listed.any({ id => !s.done.any({ x => x == id }) }) { return .Stays }

@@ -159,7 +159,7 @@ pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { I
 
 pub fn Server.wait(mut s: Server, now_ns: u64) {
     // Each try to another computer costs a program and a good deal of network.
-    s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 8) }
+    s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 6) }
     s.tries += 1
 }
 
@@ -259,6 +259,8 @@ pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .N
 /// Goes where the person or the server says: another session, another version of the protocol, away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if core.placed && s.fd >= 0 { s.refused = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
+    let unreached = std.mem.take(mut core.unreached)
+    if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
     if core.other_version {
         if s.refused {
             core.other_version = false

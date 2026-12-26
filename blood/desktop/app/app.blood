@@ -190,6 +190,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
     let out = desk.base.Out {}
     match move msg {
         .Window { info } => {
+            if info.focused && !a.windows[w].facts.window.focused { for l in mut a.lines { l.server.try_sooner(a.now) } }
             a.windows[w].facts.window = info
             if info.focused { a.keyed_win = a.windows[w].id }
             a.quick_focus(w)

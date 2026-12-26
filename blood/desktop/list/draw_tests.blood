@@ -40,3 +40,53 @@ test "the letters are in the middle of every button and row, whatever the font" 
         assert worst < 0.01
     }
 }
+
+test "the wheel over a row scrolls the list, a notch by more than a finger's step" {
+    let notch = ui.InputKind.Wheel { dx: 0.0, dy: 1.0, precise: false }
+    assert scrolled(notch) is .Send(.Scroll { by }) && by == 3
+    let step = ui.InputKind.Wheel { dx: 0.0, dy: -4.0, precise: true }
+    assert scrolled(step) is .Send(.Scroll { by }) && by == -1
+}
+
+priv struct Pulled { f: desk.base.Facts, said: str = "" }
+
+priv fn draw_pulled(p: Pulled, mut v: ui.View<Msg>) { draw(State {}, p.f, ui.Rect.new(0.0, 0.0, 220.0, 600.0), mut v) }
+
+priv fn on_pulled(mut p: Pulled, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Drop { from, to } => p.said = "${from} to ${to}",
+        .Go { to, .. } => p.said = "go ${to.session}",
+        _ => {},
+    }
+    cmds
+}
+
+priv fn middle_of(f: desk.base.Facts, row: u64) -> f32 {
+    let down = TOP + head_h(f) + PAD - row_h(f.look.size) / 2.0
+    for h in heights(rows(f), f.look.size)[..row + 1] { down += h }
+    down
+}
+
+/// What comes of the pointer pressed in the row of the session `from`, and let go in that of `to`.
+priv fn pulled(from: u64, to: u64) -> str {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let sessions: Vec<desk.base.Session> = []
+    for name in ["a", "b", "c"] { sessions.push(desk.base.Session { name: name.clone(), key: .Some(name.clone()), line, tabs: [desk.base.Tab { index: 0, name: "one", panes: [marked(line, 1, .Asks), marked(line, 2, .Quiet)] }] }) }
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions }]
+    let (start, end) = (middle_of(f, from), middle_of(f, to))
+    let p = Pulled { f }
+    let w = ui.Scene.open<Msg>(256, 220.0, 600.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(p, mut ui.Window.headless(.Dark), Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, draw_pulled)
+    let _ = w.input_serial_with(mut p, .Down { x: 40.0, y: start }, 1, draw_pulled, on_pulled)
+    w.input_with(mut p, .Move { x: 40.0, y: end }, draw_pulled, on_pulled)
+    let _ = w.input_serial_with(mut p, .Up { x: 40.0, y: end }, 1, draw_pulled, on_pulled)
+    p.said
+}
+
+test "a session is pulled by its name to the place of another, and a press that stays there goes to it" {
+    std.test.assert_eq("up", pulled(9, 1), "9 to 1")
+    std.test.assert_eq("down", pulled(1, 6), "1 to 5")
+    std.test.assert_eq("stays", pulled(5, 5), "go b")
+}
