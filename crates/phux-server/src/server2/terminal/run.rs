@@ -12,9 +12,9 @@ use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy, Gone, Input,
-    InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, Started, Status, Stop,
-    StreamWriter, ViewFailed, ViewStart,
+    Activity, Answer, AnswerVerdict, AskId, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy,
+    Gone, Input, InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, Started,
+    Status, Stop, StreamWriter, ViewFailed, ViewStart,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
@@ -26,7 +26,7 @@ use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use super::asks::Calls;
+use super::asks::{self, Calls, Dialog};
 use super::branch::Branch;
 use super::last::Last;
 use super::left::Left;
@@ -303,9 +303,7 @@ impl Follow {
         if let AgentDetectEvent::AskSentinel(asked) = found {
             let agent = agent_in_front(&self.run.terminal).await;
             let (over, ask) = lock(&self.run.question).asks(asked, agent);
-            if let Some(over) = over {
-                self.run.port.withdraw_ask(&over);
-            }
+            self.withdraw(over);
             if let Some(ask) = ask {
                 self.run.port.ask(ask);
             }
@@ -316,9 +314,17 @@ impl Follow {
         }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
+            let over = lock(&self.run.question).agent_is(activity);
             told.status.activity = activity;
+            self.withdraw(over);
         }
         self.tell_detail(told);
+    }
+
+    fn withdraw(&self, over: Option<AskId>) {
+        if let Some(over) = over {
+            self.run.port.withdraw_ask(&over);
+        }
     }
 
     fn is_on(&self, branch: Option<String>) {
@@ -333,6 +339,7 @@ impl Follow {
 
     fn tell_detail(&self, mut told: MutexGuard<'_, Told>) {
         told.status.detail = serde_json::to_value(&told.detail).ok();
+        self.withdraw(lock(&self.run.question).close_if_gone());
         self.tell(told);
     }
 
@@ -448,10 +455,18 @@ impl BlockIo for Run {
                 |left| left.call(call.clone()),
             );
         }
-        if super::asks::is_one(&call) {
+        if asks::is_one(&call) {
             let (calls, question) = (self.calls.clone(), self.question.clone());
-            let done = super::asks::answer(&calls, &question, &self.port, &call);
-            return ready(done);
+            let waits = lock(&self.told).status.activity == Activity::NeedsYou;
+            let (port, terminal) = (self.port.clone(), self.terminal.clone());
+            return Box::pin(async move {
+                let agent = if asks::is_for_program(&call) {
+                    agent_in_front(&terminal).await
+                } else {
+                    None
+                };
+                asks::answer(&calls, &question, &port, &call, Dialog { agent, waits })
+            });
         }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
