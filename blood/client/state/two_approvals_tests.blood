@@ -1,0 +1,31 @@
+namespace bphux.state
+
+priv fn list_told(mut c: Core, asked: (u8, Vec<u8>), json: str) fails { std.Malformed } {
+    let said = std.bytes.Bytes.new()
+    said.push_bytes(b"\x00\x0bhost.json/1")
+    said.push_str(json)
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, num(bphux.uint(asked.1, 1), 4)), (4, said.view_of().to_vec())]))?
+}
+
+test "a list that is another is read, and the next one is waited for" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.look_everywhere()
+    let asked = gone_out(mut c)
+    let first = asked[asked.len() - 1].clone()
+    assert first.0 == bphux.two.BLOCK_READ && text_of(first.1, 5) == "host.approvals" && text_of(first.1, 6).ends_with("{}")
+    list_told(mut c, first, "{\"seen\":0,\"approvals\":[]}")?
+    assert !c.approvals_due
+    let next = gone_out(mut c)
+    assert next.len() == 1 && text_of(next[0].1, 6).ends_with("{\"seen\":0}")
+    // Nothing for a while.
+    list_told(mut c, next[0], "{\"seen\":0,\"approvals\":[]}")?
+    assert !c.approvals_due
+    let again = gone_out(mut c)
+    list_told(mut c, again[0], "{\"seen\":1,\"approvals\":[{\"id\":\"aa\"}]}")?
+    assert c.approvals_due
+    let last = gone_out(mut c)
+    // This device is not the owner's.
+    c.apply(bphux.ERROR, frame([(1, num(bphux.uint(last[0].1, 1), 4)), (3, b"you may not".to_vec())]))?
+    assert gone_out(mut c).is_empty() && c.client.notices.is_empty()
+}

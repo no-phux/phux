@@ -31,6 +31,7 @@ pub mod wire;
 
 pub mod agent_endpoint;
 pub mod api;
+pub mod approvals;
 pub mod caps;
 pub mod checkout;
 pub mod clipboard;
