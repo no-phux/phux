@@ -16,6 +16,8 @@ pub struct Page {
     /// Which one of it is in the reader. 0: none that the server sends now, and what was read before stays.
     pub version: u64 = 0,
     pub known: bool = false,
+    /// The one that the window was last drawn with.
+    pub drawn: u64 = 0,
     /// A large document is not read again before this, and one waits for it.
     pub rests_ns: u64 = 0,
     pub rests: bool = false,
