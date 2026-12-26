@@ -3,7 +3,7 @@
 # needs host-pipe
 focus
 wait $
-sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *locked*) echo "locked: Permission denied (publickey)." >&2; exit 255;; *gone*) echo "ssh: connect to host gone port 22: No route to host" >&2; exit 255;; *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; for h in box locked gone; do phux host add $h ssh://$h || exit 1; done
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *locked*) echo "locked: Permission denied (publickey)." >&2; exit 255;; *gone*) echo "ssh: connect to host gone port 22: No route to host" >&2; exit 255;; *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; for h in box locked gone; do phux host add $h ssh://$h || exit 1; done
 wait ended 0
 run reconnect
 wait box

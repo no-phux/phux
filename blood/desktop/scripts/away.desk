@@ -4,7 +4,7 @@
 focus
 size 1300 760
 wait $
-sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\n[ -e "$HOME/down" ] && exit 255\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\necho $$ >> "$HOME/ways"\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/s"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box" "$HOME/repo"; cd "$HOME/repo"; git init -qb trunk; printf '# Notes\n\nSome words.\n' > n.md; git add .; git -c user.name=a -c user.email=a@a commit -qm x; echo >> n.md; echo more >> n.md; umask 022; export PHUX_SOCKET="$HOME/box/s"; phux server --ensure; phux new -s farwork --json; unset PHUX_SOCKET; phux host add box ssh://box
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\n[ -e "$HOME/down" ] && exit 255\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\necho $$ >> "$HOME/ways"\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box" "$HOME/repo"; cd "$HOME/repo"; git init -qb trunk; printf '# Notes\n\nSome words.\n' > n.md; git add .; git -c user.name=a -c user.email=a@a commit -qm x; echo >> n.md; echo more >> n.md; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"; phux server --ensure; phux new -s farwork --json; unset PHUX_SOCKET; phux host add box ssh://box
 wait ended 0
 run reconnect
 wait farwork, text
