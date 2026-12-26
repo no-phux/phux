@@ -49,6 +49,7 @@ impl Ways<'_> {
                 .or_else(|| self.token(launch, saved))
                 .or_else(|| self.shell(launch))
                 .or_else(|| self.agent(launch, saved))
+                .or_else(|| self.reported(launch, saved))
         };
         by_itself.map_or_else(|| (launch.clone(), true), |next| (next, false))
     }
@@ -146,6 +147,27 @@ impl Ways<'_> {
         let resolved =
             phux_plugin::resolve_launch_for_kind(config, None, &had.provider, &[], &folder, mode);
         resumed(launch, resolved.ok()?, &had.native_id)
+    }
+
+    /// The agent goes on with the conversation in its own report. Nothing that
+    /// it reported is run: only which one it is counts, for its integration.
+    fn reported(&self, launch: &TerminalLaunch, saved: &Saved) -> Option<TerminalLaunch> {
+        let report = saved.program.as_ref();
+        let report = report.filter(|_| self.restore.program_resume)?;
+        let (program, args) = report.argv.split_first()?;
+        let kind = Path::new(program).file_name()?.to_str()?;
+        let folder = there(launch, saved)?;
+        let mode = LaunchMode::Terminal;
+        let resolved =
+            phux_plugin::resolve_launch_for_kind(self.config, None, kind, &[], &folder, mode);
+        let resolved = resolved.ok()?;
+        let names_it = |id: &&String| {
+            let resumes = resolved.resume_argv(id).unwrap_or_default();
+            let words = resumes.strip_prefix(resolved.argv.as_slice());
+            words.is_some_and(|words| args.starts_with(words))
+        };
+        let id = args.iter().find(names_it)?.clone();
+        resumed(launch, resolved, &id)
     }
 
     /// Whether it is an agent. One that can't go on is not to begin another
