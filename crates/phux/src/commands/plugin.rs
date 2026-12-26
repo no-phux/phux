@@ -69,7 +69,13 @@ fn dispatch(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
             failed,
             json,
             startup,
-        } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
+        } => log::run_log(
+            *limit,
+            *failed,
+            *json,
+            startup.as_deref(),
+            &state_beside(&socket.unwrap_or_else(phux_config::socket::default_socket_path)),
+        ),
         PluginAction::Install {
             reference,
             rev,
@@ -113,6 +119,20 @@ fn dispatch(action: &PluginAction, socket: Option<PathBuf>) -> ExitCode {
         PluginAction::Enable { id, json } => run_set_enabled(id, true, *json, socket),
         PluginAction::Disable { id, json } => run_set_enabled(id, false, *json, socket),
     }
+}
+
+/// Where the server on `socket` keeps the logs of what it runs. A 2.0 server
+/// has them in its own directory, which for `phux2-server` is the socket's.
+fn state_beside(socket: &Path) -> PathBuf {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket) {
+        let own = phux_server::server2::dir_of(socket);
+        let beside = socket.parent().filter(|_| !own.is_dir());
+        return beside.map_or(own.clone(), Path::to_path_buf);
+    }
+    #[cfg(not(feature = "line2"))]
+    let _ = socket;
+    phux_config::instance::state_dir()
 }
 
 /// A server that runs takes up what changed, and tells its attached clients.

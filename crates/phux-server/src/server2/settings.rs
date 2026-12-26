@@ -93,6 +93,11 @@ pub(super) async fn reload(host: &Host) -> Result<Reloaded, String> {
     let next = Settings::fixed(&read.config);
     sections.commit(read);
     settings.take(Settings { sections, ..next });
+    host.with(|server, _| {
+        if let Some(plugins) = &server.plugins {
+            plugins.scripts.request_reload();
+        }
+    });
     keep_awake::nudge();
     Ok(answer)
 }
