@@ -7,10 +7,13 @@ pub const OPEN: str = "Open the link…"
 /// What the person agreed to, until the server says that their yes counts.
 priv struct Agreed { to: bphux.two.Asked, opening: Opening }
 
+/// Whether a page can be opened for the person here. Who only looks agrees to nothing.
+pub fn Core.may_open(c: Core) -> bool { c.role != bphux.VIEWER && (c.opens || c.kind is .App) }
+
 /// The page that a question is about and its host, with what that needs of the machine it is on. None when it
 /// can't be opened from here: `localhost` on a linked computer is out of a forward's reach.
 pub fn Core.page_of(c: Core, l: bphux.two.Link, block: bphux.two.Key, q: bphux.two.Ask) -> Option<(str, str, Option<WayBack>)> {
-    if !c.opens && !(c.kind is .App) { return .None }
+    if !c.may_open() { return .None }
     let (url, host) = web_link(q.open_in)?
     let back = way_back(url)
     let is_here = c.far_of(block) is .None && l.runs_here(block)
