@@ -209,7 +209,7 @@ test "a session is read as the server has it" {
         assert l.down == .Some(Down { why: "not_installed", note: "open the app" })
         assert l.status == .Some(Status { title: "t", activity: "unknown", directory: "/work", note: "n" })
         assert l.size == .Some(Sized { cols: 80, rows: 24, unit: "none", owner: .Some(1), pinned: true })
-        assert l.lease == .Some((1, "tui")) && l.asks.len() == 5 && l.asks[0].title == "Deploy?"
+        assert l.lease == .Some((1, "tui")) && l.asks.len() == 6 && l.asks[0].title == "Deploy?" && l.asks.any({ a => a.form is .OpenLink })
         assert l.unseen == .Some(("output", 8)) && l.finished == .Some(8)
         assert r.blocks[1].block.home is .On { .. } && r.blocks[2].block.home is .Unmatched
         assert r.blocks[3].block.detached == .Some(Why.ShownWith { block: ONES })
