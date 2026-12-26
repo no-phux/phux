@@ -27,7 +27,7 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 PLIST
 codesign --force --sign - "$app"
 xcrun swiftc -swift-version 5 -o "$out/mac" "$here/mac.swift" || exit 1
-home='' server='' pid='' failed=0 mode='' n=0
+real_home=$HOME home='' server='' pid='' failed=0 mode='' n=0
 trap 'kill $server $pid; rm -rf "$home"' EXIT
 # A server and a home that nobody used. A short path: the name of a socket has little room.
 settle_in() {
@@ -66,6 +66,7 @@ looks() {
 . "$here/document.sh"
 . "$here/quick.sh"
 . "$here/keys-mac.sh"
+. "$here/crash.sh"
 begin() {
   open --stdout "$out/$mode.log" --stderr "$out/$mode.log" --env HOME="$HOME" --env PHUX_SOCKET="$PHUX_SOCKET" --env PHUX_BIN="$phux" -a "$app"
   for _ in $(seq 50); do pid="$(pgrep -nf "^$app/Contents/MacOS/phux-desk")" && break; sleep 0.2; done
@@ -110,6 +111,16 @@ if [ "${ONLY:-}" = keys ]; then
   keys
   shot keys
   act chord cmd-q
+  tail -n 20 "$out/$mode.log"
+  exit "$failed"
+fi
+
+if [ "${ONLY:-}" = crash ]; then
+  mode=crash
+  settle_in
+  begin
+  reads "the window shows the session" work
+  crash
   tail -n 20 "$out/$mode.log"
   exit "$failed"
 fi
