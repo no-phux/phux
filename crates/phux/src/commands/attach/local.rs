@@ -52,9 +52,10 @@ pub(crate) fn run_attach_rec(
     // `--socket` says local; it goes through the same repair ladder as `--remote`.
     if socket.is_none()
         && let Some(name) = session.as_deref()
-        && let Some(target) = super::far::linked(name)
+        && super::far::linked(name).is_some()
+        && let Some(code) = super::remote::run_attach_two(name, None, rec)
     {
-        return super::remote::run_attach_linked(&target, None, rec);
+        return code;
     }
     if socket.is_none()
         && let Some(name) = session.as_deref()

@@ -56,6 +56,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client::attach::AttachError;
 use phux_client::blocks::{Link, LinkError};
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::v2::server::Failure;
@@ -64,7 +65,9 @@ use tokio::runtime::Runtime;
 
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
+use crate::commands::attach::far::{Ends, Far, Takes, failed};
 use crate::commands::json_err::{CliError, Refusal, codes};
+use crate::commands::rec::RecordSpec;
 use crate::commands::server::ensure_server_unseeded;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
@@ -107,6 +110,36 @@ pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> Option<ExitCode> {
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     let (runtime, two) = there(socket, true)?;
     Some(done(runtime, two, |two| attach::alone(two, rec)))
+}
+
+/// `phux attach` on another computer, which has to run 2.0 too.
+pub(crate) fn attach_there(
+    computer: &str,
+    session: Option<String>,
+    rec: Option<&RecordSpec>,
+) -> ExitCode {
+    let far = match Far::open(computer, Takes::Targets, Ends::Never) {
+        Ok(far) => far,
+        Err(refusal) => return refusal.emit(false),
+    };
+    let runtime = match super::cli_runtime() {
+        Ok(runtime) => runtime,
+        Err(code) => return code,
+    };
+    let socket = far.socket().to_owned();
+    let two = runtime.block_on(connect(&socket));
+    let two = two.map_err(|why| match why.err.code {
+        codes::UNSUPPORTED_SERVER => why,
+        _ => failed(computer, &AttachError::Disconnected),
+    });
+    let two = two.map(|link| Two {
+        link,
+        json: false,
+        socket,
+    });
+    done(runtime, two, |two| {
+        attach::there(two, computer, session, rec)
+    })
 }
 
 /// The 2.0 server on `socket`, or why it can't be asked. `None` when it is
