@@ -268,3 +268,23 @@ test "after a new connection the pane that had the keyboard has it again, though
     a.lines[0].back_to_last()
     assert a.lines[0].lasting_focus() == a.lines[0].core.lasting(pane_no(2))
 }
+
+test "keys wait without an end for a server that took the connection and is about to answer" {
+    let a = typing_app()
+    a.lines[0].last = a.lines[0].keyed()
+    a.lines[0].core.client.connection = .Connecting
+    a.lines[0].core.placed = false
+    a.lines[0].server.fd = 3
+    tap(mut a, "a")
+    a.now += 10 * BACK_NS
+    let _ = a.settle()
+    assert a.early.len() == 1 && a.early_wake() is .None
+    // It hung up. From now on it counts.
+    a.lines[0].server.fd = -1
+    a.lines[0].server.waited_ns = a.now
+    let _ = a.settle()
+    assert a.early.len() == 1 && a.early_wake() == .Some(a.now + BACK_NS)
+    a.now += BACK_NS
+    let _ = a.settle()
+    assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
+}

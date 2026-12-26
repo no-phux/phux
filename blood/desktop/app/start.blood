@@ -94,7 +94,7 @@ pub fn App.gives_up(a: App, n: u64) -> bool {
 
 /// What is wrong with a connection, and the button that helps.
 pub fn App.trouble(a: App, n: u64) -> (Option<str>, Option<str>) {
-    if !a.lines[n].computer.is_empty() { return (a.lines[n].notice(), if a.lines[n].server.stands is .Lost { .Some("Try Now") } else { .None }) }
+    if !a.lines[n].computer.is_empty() { return (a.lines[n].notice(), if a.lines[n].server.stands is .Lost && !a.lines[n].server.slow { .Some("Try Now") } else { .None }) }
     if !a.lines[n].server.absent { return (a.lines[n].notice(), .None) }
     match a.local {
         .New | .Starting => (.Some("Starting phux on this computer"), .None),
