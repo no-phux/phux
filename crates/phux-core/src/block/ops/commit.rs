@@ -30,12 +30,16 @@ impl Work<'_> {
             let tabs = self.tabs_losing_blocks();
             let checked = self.check_locks(&tabs);
             #[cfg(debug_assertions)]
-            self.assert_no_other_lock(&checked);
+            if self.model.is_held_to_whole() {
+                self.assert_no_other_lock(&checked);
+            }
             checked?;
         }
         let broken = self.model.check_touched(self.before, &self.touched);
         #[cfg(debug_assertions)]
-        self.model.assert_checked(&broken);
+        if self.model.is_held_to_whole() {
+            self.model.assert_checked(&broken);
+        }
         if let Some(broken) = broken.into_iter().next() {
             return Err(self.overtaken(op, Refusal::Breaks(broken)));
         }

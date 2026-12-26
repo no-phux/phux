@@ -2,7 +2,9 @@
 //! then `SIGKILL`. Server exit stays within the grace no matter how many
 //! sidecars are running.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use tokio::time::Instant;
 
 use super::spawn::GroupChild;
 

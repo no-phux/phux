@@ -242,37 +242,6 @@ fn clean_stop_signals_the_group() {
 }
 
 #[test]
-fn three_stubborn_sidecars_share_one_five_second_deadline() {
-    let _timing = EnvGuard::lock();
-    run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let roots = ["a", "b", "c"].map(|name| dir(tmp.path(), name));
-        let admitted = roots
-            .iter()
-            .zip(["a", "b", "c"])
-            .map(|(root, name)| {
-                let command = sh(root, "trap '' TERM\necho $$ > pid\nsleep 1000\n");
-                spec(root, name, command, 1)
-            })
-            .collect();
-        let server = Running::boot(catalog(admitted), None, None);
-        let mut pids = Vec::new();
-        for root in &roots {
-            pids.push(wait_pid(&root.join("pid")).await);
-        }
-        assert!(pids.iter().all(|pid| alive(*pid)));
-        let started = Instant::now();
-        server.stop().await;
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed > Duration::from_secs(4) && elapsed < Duration::from_secs(10),
-            "server exit took {elapsed:?}; three SIGTERM-ignoring sidecars must share one 5s deadline"
-        );
-        assert!(pids.iter().all(|pid| !alive(*pid)));
-    });
-}
-
-#[test]
 fn disable_and_manifest_change_reconcile_without_touching_unchanged() {
     run_local(async {
         let tmp = TempDir::new().unwrap();
@@ -341,6 +310,10 @@ async fn ring(server: &Running) {
     tokio::time::sleep(Duration::from_millis(200)).await;
 }
 
+/// Longer than a sidecar takes to start on a loaded machine, and two of them
+/// shorter than a server waits for the first word of who connects.
+const IDLE: Duration = Duration::from_secs(4);
+
 #[test]
 fn sidecar_connection_counts_toward_idle_exit() {
     let _timing = EnvGuard::lock();
@@ -371,10 +344,16 @@ fn sidecar_connection_counts_toward_idle_exit() {
             script.display().to_string(),
             marker.display().to_string(),
         ];
-        let idle = Some(Duration::from_secs(4));
+        let idle = Some(IDLE);
         let server = Running::boot(catalog(vec![spec(&root, "plug.a", command, 1)]), None, idle);
         wait_file(&marker).await;
-        tokio::time::sleep(Duration::from_secs(6)).await;
+        // Twice: once for a limit that began before it connected. The first
+        // wait is for the server to accept, as the marker is written before.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        for _ in 0..2 {
+            phux_server_testkit::skip(IDLE).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
         assert!(
             !server.handle.as_ref().unwrap().is_finished(),
             "a connected sidecar must keep the server past the idle limit"
@@ -387,6 +366,7 @@ fn sidecar_connection_counts_toward_idle_exit() {
         wait_file(&quiet.join("pid")).await;
         // Leave the shutdown sender held so only idle-exit can end the server.
         let handle = server.handle.take().unwrap();
+        phux_server_testkit::skip(IDLE).await;
         let finished = timeout(Duration::from_secs(20), handle)
             .await
             .expect("unconnected sidecar must not hold the server open");

@@ -105,6 +105,9 @@ jobs:
           "$BLOOD" test
           cd ../engine
           "$BLOOD" test
+          cd ../model
+          "$BLOOD" pkg fetch
+          "$BLOOD" test
       - name: Build pdev
         if: steps.roll.outputs.waiting != 'true'
         working-directory: blood/dev

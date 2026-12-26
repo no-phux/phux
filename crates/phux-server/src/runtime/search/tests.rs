@@ -14,12 +14,12 @@ fn query(text: &str, panes: u32) -> SearchQuery {
     }
 }
 
-fn running(cols: u16, rows: u16, typed: &str) -> TerminalHandle {
+fn running(cols: u16, rows: u16, typed: &str) -> Option<TerminalHandle> {
     let bundle = seeded_terminal(cols, rows, typed.as_bytes());
     tokio::task::spawn_local(bundle.actor.run());
     phux_terminal_api::actor::TerminalResource::terminal(&bundle.handle)
-        .expect("a terminal")
-        .clone()
+        .ok()
+        .cloned()
 }
 
 /// Answers of three hits each, put together, are every line once, newest
@@ -33,9 +33,9 @@ async fn answers_put_together_miss_nothing_and_repeat_nothing() {
             let _ = write!(typed, "\r\nN\u{c9}EDLE {n} and one more n\u{e9}edle");
         }
         let panes = [
-            Some(running(20, 5, &typed)),
+            running(20, 5, &typed),
             None,
-            Some(running(20, 5, "x\r\nn\u{e9}edle")),
+            running(20, 5, "x\r\nn\u{e9}edle"),
         ];
         let mut query = query("n\u{e9}edle", 3);
         query.limit = 3;

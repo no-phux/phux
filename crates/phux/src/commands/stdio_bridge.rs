@@ -25,7 +25,13 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 // Idle reads are unlimited. A wedged peer must not keep the bridge alive
 // forever after its SSH/WSL launcher closes while a write is backpressured.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The test of a real stuck pipe shortens it; a release does not read that.
+fn write_timeout() -> Duration {
+    let set = std::env::var("PHUX_BRIDGE_WRITE_TIMEOUT_MS");
+    let set = set.ok().filter(|_| cfg!(debug_assertions));
+    set.and_then(|ms| ms.parse().ok())
+        .map_or(Duration::from_secs(30), Duration::from_millis)
+}
 /// How long a server that takes nothing more may go on saying why.
 const LAST_WORDS: Duration = Duration::from_secs(1);
 
@@ -117,7 +123,7 @@ async fn bridge(stream: tokio::net::UnixStream, origin: Option<SshOrigin>) -> Ex
     // the remote peer before exiting; stdout may be a pipe with bytes
     // in flight.
     let result = match result {
-        Ok(copied) => flush_with_deadline(&mut stdout, WRITE_TIMEOUT)
+        Ok(copied) => flush_with_deadline(&mut stdout, write_timeout())
             .await
             .map(|()| copied),
         Err(error) => Err(error),
@@ -143,12 +149,12 @@ async fn splice<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     let (mut from_server, mut to_server) = stream.into_split();
     let inbound = async {
         forward_hello(&mut input, &mut to_server, origin).await?;
-        copy_with_write_deadline(&mut input, &mut to_server, WRITE_TIMEOUT).await
+        copy_with_write_deadline(&mut input, &mut to_server, write_timeout()).await
     };
     let mut outbound = std::pin::pin!(copy_with_write_deadline(
         &mut from_server,
         output,
-        WRITE_TIMEOUT
+        write_timeout()
     ));
     tokio::select! {
         inbound = inbound => {
@@ -219,17 +225,21 @@ where
         let frame = match read_opening_frame(input).await? {
             Opening::Closed => return Ok(()),
             Opening::Unframed(bytes) => {
-                return write_with_deadline(output, &bytes, WRITE_TIMEOUT).await;
+                return write_with_deadline(output, &bytes, write_timeout()).await;
             }
             Opening::Frame(frame) => frame,
         };
         if frame.get(LENGTH_PREFIX_LEN) == Some(&TYPE_PING) {
-            write_with_deadline(output, &frame, WRITE_TIMEOUT).await?;
+            write_with_deadline(output, &frame, write_timeout()).await?;
             continue;
         }
         let stamped = restamp_hello(&frame, origin);
-        return write_with_deadline(output, stamped.as_deref().unwrap_or(&frame), WRITE_TIMEOUT)
-            .await;
+        return write_with_deadline(
+            output,
+            stamped.as_deref().unwrap_or(&frame),
+            write_timeout(),
+        )
+        .await;
     }
 }
 

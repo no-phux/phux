@@ -239,7 +239,7 @@ jobs:
     steps: *tests
 
   client:
-    name: engine and terminal client, their own tests
+    name: engine, terminal client and models, their own tests
     needs: [plan, engine]
     if: needs.plan.outputs.client == 'true'
     runs-on: ubuntu-24.04-arm
@@ -250,18 +250,11 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      - working-directory: blood/engine
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" test
-      - working-directory: blood/client
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" test
-      - working-directory: blood/dev
-        run: |
-          "$BLOOD" test
-          "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
+      - run: |
+          for part in engine client model dev; do
+            (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
+          done
+          cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
       - name: Benchmarks
         run: |
           "$RUNNER_TEMP/pdev" bench blood/client
