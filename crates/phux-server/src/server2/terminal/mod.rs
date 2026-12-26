@@ -7,17 +7,22 @@
 //! Its one output, [`SCREEN`], is what the program wrote, as it wrote it. A
 //! picture is the bytes that draw the screen and the history above it. Its
 //! input is bytes for the program ([`TYPED`]), or keys, pastes and the pointer
-//! as events ([`EVENT`]), which the engine encodes for the modes the program
-//! is in. Both go in as they came, one after the other.
+//! as events ([`EVENT`], or several at once as [`EVENTS`]), which the engine
+//! encodes for the modes the program is in. All go in as they came, one after
+//! the other.
 
+mod found;
 mod last;
+mod question;
 mod run;
 mod says;
+mod screen;
 mod signals;
 mod start;
 mod typing;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -33,7 +38,8 @@ use phux_terminal_api::TerminalEngineFactory;
 use run::Run;
 
 pub use phux_protocol::v2::terminal::{
-    BELL, COMMAND, CREATOR, EVENT, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
+    BELL, COMMAND, CREATOR, EVENT, EVENTS, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL,
+    TYPED, VT,
 };
 
 /// See the [module](self).
@@ -44,6 +50,8 @@ pub(super) struct Terminals {
     shell: String,
     /// Whether their notifications are for the person.
     notes: bool,
+    /// Where `phux` finds this server from inside.
+    socket: PathBuf,
     runs: Runs,
 }
 
@@ -54,8 +62,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A name this module wrote itself.
-fn named<T: std::str::FromStr>(text: &str) -> T {
+/// A name this server wrote itself.
+pub(super) fn named<T: std::str::FromStr>(text: &str) -> T {
     let name = text.parse();
     name.unwrap_or_else(|_| unreachable!("{text} is a good name"))
 }
@@ -79,11 +87,17 @@ fn no_such_method(call: &Call) -> CallFailed {
 }
 
 impl Terminals {
-    pub(super) fn new(engine: Arc<dyn TerminalEngineFactory>, shell: String, notes: bool) -> Self {
+    pub(super) fn new(
+        engine: Arc<dyn TerminalEngineFactory>,
+        shell: String,
+        notes: bool,
+        socket: PathBuf,
+    ) -> Self {
         Self {
             engine,
             shell,
             notes,
+            socket,
             runs: Runs::default(),
         }
     }
@@ -124,8 +138,8 @@ impl Terminals {
                 formats: vec![named(VT)],
                 watch: Need::of(&[Verb::Observe]),
             }],
-            input: vec![named(TYPED), named(EVENT)],
-            methods: signals::methods(),
+            input: vec![named(TYPED), named(EVENT), named(EVENTS)],
+            methods: [signals::methods(), vec![screen::method()]].concat(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
             // The same that conversion gives a 1.x terminal.

@@ -79,7 +79,8 @@ Say what you offer. Leave `proof` out the first time.
   `true`, phux may also ask you to start one ([below](#when-phux-starts-things)).
 - `controllable`: true only if something can be typed into it, or a method
   has `"drives": true`.
-- `converses`: true if it can be told things or asks questions.
+- `converses`: true if it can be told things or asks questions. What is
+  `controllable` may ask without it, as a program in a terminal does.
 
 **phux sends**
 

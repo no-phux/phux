@@ -13,6 +13,7 @@ pub(super) fn status(activity: &str) -> Value {
     json!({
         "title": "t", "activity": activity, "directory": "/work",
         "progress": {"done": 1, "total": 2}, "note": "n",
+        "detail": {"made up": [1, {"by": "its creator"}]},
     })
 }
 
@@ -206,6 +207,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
                 "blocks": [{"block": here(1), "alias": 7, "run": 1}], "tabs": [tab(1)],
                 "session": session(1), "views": [{"session": session(1), "view": 41}],
                 "closing": {"close": OPERATION, "until": 9},
+                "is_close": true,
             })],
         ),
         (

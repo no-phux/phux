@@ -165,12 +165,12 @@ fn check_flavor(flavor: &Flavor, at: &str, out: &mut Faults) {
 
 fn check_method(method: &MethodSpec, at: &str, out: &mut Faults) {
     out.need(&method.need, &join(at, "need"));
+    // It may need more than looking takes, such as a file does that whoever
+    // may type could read there.
     let reads = method.effect == Effect::Read;
-    out.when(
-        reads && (method.need.verbs.mutates() || method.drives),
-        &join(at, "need"),
-        || "a read may ask for nothing more than inventory or observe".to_owned(),
-    );
+    out.when(reads && method.drives, &join(at, "drives"), || {
+        "a read drives nothing".to_owned()
+    });
     out.when(
         method.timeout_ms == 0 || method.timeout_ms > MAX_TIMEOUT_MS,
         &join(at, "timeout_ms"),
