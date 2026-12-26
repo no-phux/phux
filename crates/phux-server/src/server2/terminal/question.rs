@@ -3,11 +3,11 @@
 
 use phux_agent_session::asked::AskedPayload;
 use phux_core::block::Open;
-use phux_core::process::{Reader, Reads};
+use phux_core::process::AgentInFront;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
-use phux_protocol::v2::terminal::{Occupant, event_bytes};
+use phux_protocol::v2::terminal::event_bytes;
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct, Reply,
 };
@@ -46,18 +46,20 @@ impl Turn {
     }
 }
 
-/// Who asked. A command asks for whatever reads the answer, so its question
-/// stays when it has ended.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Who asked. An answer is typed for an agent alone, and never after a guess
+/// about who else may read it: a shell would run it as a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum By {
-    /// The program itself, with its title.
-    #[default]
-    Program,
-    /// A command that the first program runs as a part of itself.
+    /// The program itself, with its title, and the agent that it is.
+    Program(Option<AgentInFront>),
+    /// `phux ask`, for whoever ran it.
     Command,
-    /// A command with a group of its own. Whoever started it is a shell,
-    /// whatever its name.
-    Job,
+}
+
+impl Default for By {
+    fn default() -> Self {
+        Self::Program(None)
+    }
 }
 
 /// What a program asks now, if anything.
@@ -68,8 +70,6 @@ pub(super) struct Question {
     /// How the program asked it.
     said: Option<AskedPayload>,
     by: By,
-    /// [`Reads::edits`], also when the server process before saw it.
-    edits: Option<Reader>,
     /// The one that was open in the server process before, which the engine may
     /// find once more.
     #[serde(skip)]
@@ -77,19 +77,9 @@ pub(super) struct Question {
     /// Names the next one. A program may use its own name again, and a
     /// question that was settled may not.
     asked: u64,
-    /// A program was last seen that a shell started, which is there again when
-    /// that ends.
-    has_shell: bool,
-    /// The terminal was started with a shell that takes commands.
-    in_shell: bool,
 }
 
 impl Question {
-    pub(super) const fn occupied(&mut self, by: &Occupant) {
-        self.in_shell |= by.is_pane_shell;
-        self.has_shell = self.in_shell && !by.is_pane_shell;
-    }
-
     /// What was carried here from the server process before.
     pub(super) fn goes_on(self) -> Self {
         let before = self.said.clone().filter(|_| self.open.is_some());
@@ -100,9 +90,13 @@ impl Question {
         self.open.as_ref()
     }
 
-    /// The program asks this now, and nothing else any more. Gives what is over
-    /// and what is open.
-    pub(super) fn asks(&mut self, asked: Option<AskedPayload>) -> (Option<AskId>, Option<Ask>) {
+    /// The program asks this now, and nothing else any more. `agent` is what
+    /// has the terminal meanwhile. Gives what is over and what is open.
+    pub(super) fn asks(
+        &mut self,
+        asked: Option<AskedPayload>,
+        agent: Option<AgentInFront>,
+    ) -> (Option<AskId>, Option<Ask>) {
         if self
             .before
             .take()
@@ -113,7 +107,7 @@ impl Question {
         self.asked += 1;
         self.said.clone_from(&asked);
         let ask = asked.and_then(|asked| ask_of(asked, self.asked));
-        self.by = By::Program;
+        self.by = By::Program(agent);
         let had = std::mem::replace(&mut self.open, ask.clone());
         (had.map(|had| had.id), ask)
     }
@@ -121,25 +115,10 @@ impl Question {
     /// Open `asked` under `id`. The same id while it is open replaces that
     /// question. Anything else that was open is withdrawn: the last question
     /// wins, as a title does.
-    pub(super) fn open_named(
-        &mut self,
-        id: &str,
-        asked: AskedPayload,
-        front: Option<&Reads>,
-    ) -> Result<Turn, String> {
-        if self.shell_may_run(front) {
-            return Err(
-                "the shell there is at its prompt, so nothing would read the answer; ask while a \
-                 program there waits for one"
-                    .to_owned(),
-            );
-        }
+    pub(super) fn open_named(&mut self, id: &str, asked: AskedPayload) -> Result<Turn, String> {
         let id = AskId::new(id).map_err(|why| why.to_string())?;
         let fresh = named_ask(&id, asked).ok_or_else(|| "the question is empty".to_owned())?;
-        self.by = match front {
-            Some(front) if !front.is_first => By::Job,
-            _ => By::Command,
-        };
+        self.by = By::Command;
         let Some(open) = &self.open else {
             self.open = Some(fresh.clone());
             return Ok(Turn::open(fresh));
@@ -166,41 +145,33 @@ impl Question {
         self.open.take().map(|ask| ask.id)
     }
 
-    /// Whether a shell would run what is typed now as a command. One that reads
-    /// whole lines at its prompt may always, and so may whoever nobody knows.
-    fn shell_may_run(&mut self, front: Option<&Reads>) -> bool {
-        let Some(front) = front else {
-            return true;
-        };
-        if front.edits.is_some() {
-            self.edits.clone_from(&front.edits);
-        }
-        let is_shell = front.is_shell || front.is_first && self.by == By::Job;
-        let for_itself = front.by.name.is_some() && self.edits.as_ref() == Some(&front.by);
-        is_shell && (front.keys || !for_itself)
-    }
-
-    /// Type an answer as a person would, if the program still asks. One that
-    /// asked by itself has to be there still.
+    /// Type an answer as a person would, if the very agent that asked it has
+    /// the terminal, `front`, and reads keys.
     pub(super) fn answer(
         &mut self,
         answer: &Answer,
         typed: &typing::Queue,
-        front: Option<&Reads>,
+        front: Option<AgentInFront>,
     ) -> AnswerVerdict {
         let asks = |ask: &Ask| (&ask.id, ask.revision) == (&answer.ask, answer.revision);
         if !self.open.as_ref().is_some_and(asks) {
             return AnswerVerdict::TooLate;
         }
-        let has_ended =
-            self.has_shell && front.is_some_and(|front| front.is_first) && self.by == By::Program;
-        if self.shell_may_run(front) || has_ended {
-            // The shell would run it as a command.
-            return refused("the program that asked has ended, so it was not typed");
-        }
-        if self.by != By::Program && front.is_some_and(is_phux) {
+        let by = match self.by {
+            By::Program(by) => by,
+            By::Command => {
+                return refused("answering `phux ask` does not work on a phux 2.0 server yet");
+            }
+        };
+        let Some(by) = by else {
             return refused(
-                "the command that asked has not ended yet, so nothing reads the answer",
+                "phux types an answer only for an agent it knows, and another program asked; \
+                 answer in its terminal",
+            );
+        };
+        if !front.is_some_and(|front| front.is_same(by) && front.reads_keys) {
+            return refused(
+                "the agent that asked does not read the keyboard now, so the answer was not typed",
             );
         }
         let text = match text_of(&answer.reply, self.open.as_ref()) {
@@ -216,11 +187,6 @@ impl Question {
             Some(_) => AnswerVerdict::Unknown,
         }
     }
-}
-
-/// The command that asks, whose shell reads what comes a moment later.
-fn is_phux(front: &Reads) -> bool {
-    front.by.name.as_deref() == Some("phux")
 }
 
 fn ask_of(asked: AskedPayload, number: u64) -> Option<Ask> {
@@ -341,10 +307,9 @@ mod tests {
     use phux_agent_session::asked::AskedPayload;
     use phux_core::OperationId;
     use phux_core::block::Open;
-    use phux_protocol::v2::terminal::Occupant;
     use phux_resource::creator::{Answer, AnswerVerdict, Ask, Reply};
 
-    use super::{Question, Reader, Reads, text_of, typing};
+    use super::{AgentInFront, Question, text_of, typing};
     use crate::server2::host::owner;
 
     fn asked(suggestions: &[&str]) -> AskedPayload {
@@ -358,7 +323,7 @@ mod tests {
     }
 
     fn asks(question: &mut Question, suggestions: &[&str]) -> Result<Ask, &'static str> {
-        let (_, ask) = question.asks(Some(asked(suggestions)));
+        let (_, ask) = question.asks(Some(asked(suggestions)), Some(AGENT));
         ask.ok_or("it asks nothing")
     }
 
@@ -387,80 +352,62 @@ mod tests {
         Ok(())
     }
 
-    /// Whoever asked may end after the last look at what runs, and its shell
-    /// would run the answer as a command.
+    const AGENT: AgentInFront = AgentInFront {
+        pgid: 7,
+        started: 70,
+        reads_keys: true,
+    };
+
+    /// Whatever else has the terminal may be a shell, which would run the
+    /// answer as a command.
     #[test]
-    fn no_answer_is_typed_for_the_shell_of_who_asked() -> Result<(), &'static str> {
+    fn an_answer_is_typed_for_the_agent_that_asked_and_nobody_else() -> Result<(), String> {
         let (typed, _waiting) = typing::Queue::new();
-        let phux = reads("phux", "bash");
-        let (bash, dash) = (reads("bash", "bash"), reads("dash", "bash"));
-        let agent = reads("agent", "bash");
-        let own = |name: &str| Reads {
-            is_first: false,
-            ..reads(name, "bash")
+        let reads_lines = AgentInFront {
+            reads_keys: false,
+            ..AGENT
         };
-        let prompt = Reads {
-            keys: true,
-            ..bash.clone()
+        let other = AgentInFront { pgid: 8, ..AGENT };
+        let later = AgentInFront {
+            started: 71,
+            ..AGENT
         };
         let table = [
-            (true, false, own("agent"), true),
-            (true, false, bash.clone(), false),
-            // What the terminal was started with is what asks.
-            (false, false, agent.clone(), true),
-            // `phux ask` has ended, and `read answer` of its shell waits.
-            (true, true, bash, true),
-            (true, true, prompt, false),
-            (true, true, own("agent"), true),
-            // It may as well be the prompt of dash, also of one in another shell.
-            (true, true, dash, false),
-            (true, true, own("dash"), false),
-            // Whatever started `phux ask` as a job is a shell.
-            (false, true, agent, false),
-            (true, true, own("phux"), false),
+            (Some(AGENT), Some(AGENT), true),
+            // It asks before it reads keys.
+            (Some(reads_lines), Some(AGENT), true),
+            (Some(AGENT), Some(reads_lines), false),
+            (Some(AGENT), Some(other), false),
+            (Some(AGENT), Some(later), false),
+            (Some(AGENT), None, false),
+            (None, Some(AGENT), false),
+            (None, None, false),
         ];
-        for (in_shell, by_command, front, is_typed) in table {
+        for (asker, front, is_typed) in table {
             let mut question = Question::default();
-            question.occupied(&Occupant {
-                is_pane_shell: in_shell,
-                ..Occupant::default()
-            });
-            question.occupied(&Occupant::default());
-            let ask = if by_command {
-                let turn = question.open_named("go", asked(&["yes"]), Some(&phux));
-                turn.ok().and_then(|turn| turn.ask).ok_or("no question")?
-            } else {
-                asks(&mut question, &["yes"])?
-            };
-            let answer = Answer {
-                ask: ask.id,
-                revision: ask.revision,
-                operation: OperationId::from_bytes([1; 16]),
-                by: owner().attribution(),
-                reply: Open::Known(Reply::Text("yes".to_owned())),
-            };
-            let verdict = question.answer(&answer, &typed, Some(&front));
-            assert_eq!(
-                verdict == AnswerVerdict::Taken,
-                is_typed,
-                "{front:?} {verdict:?}"
-            );
+            let ask = question.asks(Some(asked(&["yes"])), asker).1;
+            let ask = ask.ok_or("it asks nothing")?;
+            let verdict = question.answer(&yes_to(&ask), &typed, front);
+            let is_taken = verdict == AnswerVerdict::Taken;
+            assert_eq!(is_taken, is_typed, "{asker:?} {front:?} {verdict:?}");
+            assert_eq!(question.open().is_none(), is_typed, "it stays open");
         }
+        let mut question = Question::default();
+        let ask = question.open_named("go", asked(&["yes"]))?.ask;
+        let ask = ask.ok_or("no question")?;
+        let verdict = question.answer(&yes_to(&ask), &typed, Some(AGENT));
+        assert!(matches!(verdict, AnswerVerdict::Refused { .. }));
+        assert!(question.open().is_some());
         Ok(())
     }
 
-    /// `name` reads lines, and `edits` was seen to read keys.
-    fn reads(name: &str, edits: &str) -> Reads {
-        let reader = |name: &str| Reader {
-            pgid: 1,
-            name: Some(name.to_owned()),
-        };
-        Reads {
-            by: reader(name),
-            is_first: name != "phux",
-            is_shell: matches!(name, "bash" | "dash"),
-            keys: false,
-            edits: Some(reader(edits)),
+    fn yes_to(ask: &Ask) -> Answer {
+        Answer {
+            ask: ask.id.clone(),
+            revision: ask.revision,
+            operation: OperationId::from_bytes([1; 16]),
+            by: owner().attribution(),
+            reply: Open::Known(Reply::Text("yes".to_owned())),
         }
     }
 
@@ -468,16 +415,16 @@ mod tests {
     #[test]
     fn a_question_that_goes_on_is_the_same_one() -> serde_json::Result<()> {
         let mut before = Question::default();
-        let open = before.asks(Some(asked(&["yes"]))).1;
+        let open = before.asks(Some(asked(&["yes"])), Some(AGENT)).1;
         let state = serde_json::to_vec(&before)?;
         let next = || serde_json::from_slice(&state).map(Question::goes_on);
         let mut same = next()?;
-        assert_eq!(same.asks(Some(asked(&["yes"]))), (None, None));
+        assert_eq!(same.asks(Some(asked(&["yes"])), Some(AGENT)), (None, None));
         assert_eq!(same.open(), open.as_ref());
-        let (over, again) = same.asks(Some(asked(&["yes"])));
+        let (over, again) = same.asks(Some(asked(&["yes"])), Some(AGENT));
         assert_eq!(over, open.clone().map(|open| open.id));
         assert!(again.is_some(), "it was asked again");
-        let (over, _) = next()?.asks(None);
+        let (over, _) = next()?.asks(None, None);
         assert_eq!(over, open.map(|open| open.id));
         Ok(())
     }
@@ -487,10 +434,10 @@ mod tests {
     fn a_question_that_is_asked_again_is_another_one() -> Result<(), &'static str> {
         let mut question = Question::default();
         let first = asks(&mut question, &[])?;
-        let (over, again) = question.asks(Some(asked(&[])));
+        let (over, again) = question.asks(Some(asked(&[])), Some(AGENT));
         assert_eq!(over.as_ref(), Some(&first.id));
         assert!(again.is_some_and(|again| again.id != first.id));
-        assert_eq!(question.asks(None).1, None);
+        assert_eq!(question.asks(None, None).1, None);
         Ok(())
     }
 
@@ -498,9 +445,8 @@ mod tests {
     #[test]
     fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
         let mut question = Question::default();
-        let front = reads("phux", "bash");
         let mut ask = |id: &str, payload| {
-            let turn = question.open_named(id, payload, Some(&front))?;
+            let turn = question.open_named(id, payload)?;
             let asks = turn
                 .ask
                 .map(|ask| (ask.id.as_str().to_owned(), ask.revision));

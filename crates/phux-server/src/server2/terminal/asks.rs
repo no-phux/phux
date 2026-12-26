@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use phux_agent_session::asked::AskedPayload;
 use phux_core::OperationId;
 use phux_core::block::Opaque;
-use phux_core::process::Reads;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2::terminal::{ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, Notify, SENT};
 use phux_resource::creator::{
@@ -71,7 +70,6 @@ pub(super) fn answer(
     question: &Mutex<Question>,
     port: &BlockPort,
     call: &Call,
-    front: Option<&Reads>,
 ) -> Result {
     let Some(operation) = call.operation else {
         return Err(Refused::new("it does more than read").into());
@@ -81,7 +79,7 @@ pub(super) fn answer(
         return result.clone().map(|()| sent());
     }
     let result = match call.method.as_str() {
-        ASK => ask(question, port, call, front),
+        ASK => ask(question, port, call),
         NOTIFY => note(port, call),
         _ => Err(no_such_method(call)),
     };
@@ -93,12 +91,7 @@ pub(super) fn answer(
     result.map(|()| sent())
 }
 
-fn ask(
-    question: &Mutex<Question>,
-    port: &BlockPort,
-    call: &Call,
-    front: Option<&Reads>,
-) -> Result<()> {
+fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call) -> Result<()> {
     let asked = read_ask(call)?;
     let payload = AskedPayload {
         id: asked.id.clone(),
@@ -108,7 +101,7 @@ fn ask(
         resource: None,
     };
     let turn = lock(question)
-        .open_named(&asked.id, payload, front)
+        .open_named(&asked.id, payload)
         .map_err(Refused::new)?;
     tell(port, &turn);
     Ok(())

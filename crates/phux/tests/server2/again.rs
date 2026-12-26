@@ -9,7 +9,7 @@ use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 
-use crate::cli::{phux, with};
+use crate::cli::{claude, phux, with};
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session};
 use crate::server::{Server, until};
@@ -76,11 +76,12 @@ fn a_program_gets_it_once() -> Tested {
     let got = server.home.path().join("got");
     let mut client = Client::new(&server.socket());
     let work = session(&mut client, "work");
-    let script = "trap 'echo int >> got' INT; \
+    // Only an agent that reads keys gets an answer typed.
+    let script = "stty -icanon; trap 'echo int >> got' INT; \
          printf '\\033]2;phux-ask[go]:Go on\\033\\\\'; read go; \
          printf '\\033]2;done\\033\\\\'; echo \"go $go\" >> got; \
          while :; do read line && echo \"$line\" >> got; done";
-    let opening = command(&["/bin/sh", "-c", script]);
+    let opening = command(&[&claude(&server), "-c", script]);
     let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
     let question = |client: &Client| {
         let live = client.mirror.view()?.live_of(block)?;
