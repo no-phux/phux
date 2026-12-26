@@ -205,7 +205,7 @@ impl One {
         self.report.attention = self.record.effective_attention();
         // An integration finds here whether what it said still stands.
         let signal = "what `phux agent set` said";
-        let source = AgentSource::new("agent_record", signal, 1.0, &written(&self.record));
+        let source = AgentSource::new("agent_record", signal, 1.0, written(&self.record));
         self.report.sources.insert(0, source);
     }
 }

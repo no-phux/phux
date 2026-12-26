@@ -213,9 +213,7 @@ in_pane() {{
       major=${{major%%[!0-9]*}}
       ;;
   esac
-  # Reports mean the same to a 2.0 server.
-  case "${{major:-1}}" in 1 | 2) return 0 ;; esac
-  return 1
+  case "${{major:-1}}" in 1 | 2) ;; *) return 1 ;; esac
 }}
 
 set_state() {{

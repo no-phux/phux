@@ -150,7 +150,6 @@ async fn pane_problem(two: &mut Two) -> Result<Option<String>, Refusal> {
     if matches!(two.link.asker(), Asker::Unconfirmed) {
         return Ok(None);
     }
-    let own = own.and_then(|own| u32::try_from(own).ok());
     Ok(own_pane::disproved(&two.socket, own).map(|doubt| doubt.to_string()))
 }
 
