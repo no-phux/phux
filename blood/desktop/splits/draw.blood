@@ -81,7 +81,7 @@ priv fn helps(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
         if x.offer is .Some(name) { button(f, "offer", "Show", name, mut v) }
         button(f, "away", "OK", "put-away", mut v)
     }
-    else if x.help is .Some(help) { button(f, "help", help, if x.computer.is_empty() { "start-server" } else { "reconnect" }, mut v) }
+    else if x.help is .Some(help) { desk.base.small_button(f, "help", help, .Calm, mut v, if x.computer.is_empty() { .Run { name: "start-server" } } else { .Again { computer: x.computer.clone() } }) }
 }
 
 priv fn button(f: desk.base.Facts, key: str, label: str, name: str, mut v: ui.View<Msg>) {

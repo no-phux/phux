@@ -275,7 +275,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Search { text } => a.search(w, text),
             .StartLost { computer, key } => a.start_lost(w, computer, key),
             .DismissLost { computer, key } => a.dismiss_lost(computer, key),
-            .Connect { computer } => a.connect(computer),
+            .Connect { computer, starts } => a.connect(computer, starts),
             .Computers => a.ask_hosts(),
             .Restyle { kind, size } => a.restyle(kind, size),
             .Paint { ink } => a.paint(ink),

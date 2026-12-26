@@ -17,6 +17,8 @@ priv const SLIP: f32 = 6.0
 pub enum Msg {
     Divide { of: desk.base.Edge, ratio: f32 },
     Run { name: str },
+    /// Tries to reach that computer again.
+    Again { computer: str },
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -90,6 +92,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
     match move msg {
         .Divide { of, ratio } => out.asks.push(.Divide { of, ratio }),
         .Run { name } => out.run(name),
+        .Again { computer } => out.asks.push(.Connect { computer, starts: true }),
     }
 }
 

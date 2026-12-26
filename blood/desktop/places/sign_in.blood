@@ -73,7 +73,7 @@ priv fn first_line(text: str) -> str { text[..text.find("\r") ?? (text.find("\n"
 
 pub fn State.signed(mut s: State, ok: bool, err: str, mut out: desk.base.Out) {
     let .Some(x) = s.signing.clone() else { return }
-    if ok { out.asks.push(.Connect { computer: x.computer.clone() }); out.asks.push(.Close) }
+    if ok { out.asks.push(.Connect { computer: x.computer.clone(), starts: true }); out.asks.push(.Close) }
     s.signing = .Some(Signing { over: !ok, asks: .None, secret: "", given: false, said: if err.is_empty() { x.said.clone() } else { err.clone() }, ..x })
 }
 
