@@ -50,7 +50,7 @@ use tokio::runtime::Runtime;
 
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server::ensure_server_unseeded;
-use crate::commands::{Command, LuaAction, LuaArgs, socketless_verb, verb_remote};
+use crate::commands::{Command, LuaAction, LuaArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
@@ -86,7 +86,7 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
 
 /// `phux` alone, which shows a session. `None` when `socket` is not one of a
 /// 2.0 server.
-pub(crate) fn alone(socket: Option<&Path>, rec: bool) -> Option<ExitCode> {
+pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> Option<ExitCode> {
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     let (runtime, two) = there(socket, true)?;
     Some(done(runtime, two, |two| attach::alone(two, rec)))
