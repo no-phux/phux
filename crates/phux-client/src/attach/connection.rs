@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 pub use phux_client_runtime::session::{
-    Answer, Dial, METADATA_WINDOW, NegotiatedBootstrap, Refusal, Reply,
+    Answer, Dial, METADATA_WINDOW, NegotiatedBootstrap, NoServer, Refusal, Reply,
 };
 use phux_client_runtime::session::{Session, control_caps};
 pub use phux_dial::CertTrust;

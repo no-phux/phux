@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use std::sync::{OnceLock, PoisonError, mpsc};
 use std::thread::JoinHandle;
 
-use phux_client::attach::Dial;
+use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
 use phux_client_runtime::{Target, session::Session};
 use phux_config::socket::default_socket_path;
@@ -66,12 +66,28 @@ impl Drop for Far {
 impl Far {
     /// Dial `computer`, and carry what is said on [`Self::socket`] there.
     /// The signals of `ends` end the process here, which leaves no socket
-    /// behind.
+    /// behind. Nothing is started there.
     pub(crate) fn open(computer: &str, takes: Takes, ends: Ends) -> Result<Self, Refusal> {
+        Self::dial(computer, takes, ends, NoServer::Say)
+    }
+
+    /// [`Self::open`] for a person who wants to be there: when no server runs
+    /// on `computer`, and ssh is the way to it, one is started. That is done
+    /// once: whoever loses it later finds out that it is gone.
+    pub(crate) fn start(computer: &str, takes: Takes, ends: Ends) -> Result<Self, Refusal> {
+        Self::dial(computer, takes, ends, NoServer::Start)
+    }
+
+    fn dial(
+        computer: &str,
+        takes: Takes,
+        ends: Ends,
+        no_server: NoServer,
+    ) -> Result<Self, Refusal> {
         let (ready, opened) = mpsc::sync_channel(1);
         let (done, over) = oneshot::channel();
         let name = computer.to_owned();
-        let carrier = std::thread::spawn(move || carry(&name, &ready, over, ends));
+        let carrier = std::thread::spawn(move || carry(&name, no_server, &ready, over, ends));
         let (socket, through) = opened.recv().unwrap_or_else(|_| {
             Err(refused(
                 computer,
@@ -100,6 +116,7 @@ impl Far {
 
 fn carry(
     computer: &str,
+    no_server: NoServer,
     ready: &mpsc::SyncSender<Result<(PathBuf, &'static str), Refusal>>,
     over: oneshot::Receiver<()>,
     ends: Ends,
@@ -108,7 +125,7 @@ fn carry(
         return;
     };
     runtime.block_on(async {
-        let mut bridge = match dial(computer).await {
+        let mut bridge = match dial(computer, no_server).await {
             Ok(bridge) => bridge,
             Err(refusal) => {
                 let _ = ready.send(Err(refusal));
@@ -141,14 +158,16 @@ fn carry(
     });
 }
 
-async fn dial(computer: &str) -> Result<Bridge, Refusal> {
+async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
     let dial: Dial = async { target(computer)?.plan().await }
         .await
         .map_err(|why| refused(computer, &why, EXIT_FAILURE))?;
-    let first = Box::pin(Session::dial(&dial))
+    let first = dial.clone().without_a_server(no_server);
+    let first = Box::pin(Session::dial(&first))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
-    Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
+    let again = dial.without_a_server(NoServer::Say);
+    Bridge::open(&again, first).map_err(|why| failed(computer, &why.into()))
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.
@@ -341,9 +360,20 @@ fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
     let Some(computer) = remote.take_if(|name| over_ssh(name)) else {
         return Ok(None);
     };
-    Far::open(&computer, Takes::Targets, ends)
-        .map(Some)
-        .map_err(|refusal| refusal.emit(json))
+    let far = match command {
+        Command::New(_) => begin(&computer, ends),
+        _ => Far::open(&computer, Takes::Targets, ends),
+    };
+    far.map(Some).map_err(|refusal| refusal.emit(json))
+}
+
+/// The way for a session that a person makes there.
+fn begin(computer: &str, ends: Ends) -> Result<Far, Refusal> {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(&default_socket_path()) {
+        return crate::commands::two::begin_there(computer, ends);
+    }
+    Far::start(computer, Takes::Targets, ends)
 }
 
 fn is_shown_here(args: &InsertPaneArgs) -> bool {

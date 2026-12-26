@@ -184,6 +184,7 @@ pub(super) fn managed_target(dial: Dial) -> Target {
             destination,
             remote_phux,
             askpass,
+            ..
         } => {
             let mut target = Target::ssh(destination, remote_phux);
             target.ssh_askpass = askpass;

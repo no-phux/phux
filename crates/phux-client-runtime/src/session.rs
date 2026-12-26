@@ -19,7 +19,7 @@ use tokio::net::UnixStream;
 use crate::connection::io::Io;
 use crate::connection::{establish, sign_in};
 use crate::dial::DIAL_TIMEOUT;
-pub use crate::dial::Dial;
+pub use crate::dial::{Dial, NoServer};
 pub use crate::handshake::NegotiatedBootstrap;
 use crate::handshake::{self, HelloOk, ServerInfo};
 use multistream::Multistream;

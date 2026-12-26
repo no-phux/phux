@@ -65,6 +65,7 @@ mod tests {
         Dial::Ssh {
             destination: "box".to_owned(),
             remote_phux: "phux".to_owned(),
+            no_server: phux_client::attach::NoServer::Start,
             askpass: None,
         }
     }

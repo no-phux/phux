@@ -1,10 +1,11 @@
 //! A computer that the 2.0 server here has linked: the server is asked for it,
 //! and the connection is one to that computer from then on.
 
-use bytes::BytesMut;
+use bytes::{Bytes, BytesMut};
 use phux_protocol::v2::FromServer;
 use phux_protocol::v2::client::{FromClient, To};
 use phux_protocol::v2::server::ToClient;
+use phux_protocol::wire::frame::ErrorCode;
 
 use super::establish::DialFailure;
 use super::io::Io;
@@ -35,5 +36,18 @@ pub(super) async fn pass_on(mut io: Io, computer: &str) -> Result<Io, DialFailur
             Err(DialFailure::Linked(failed.message))
         }
         _ => Err(not_reached("the server here passes no connections on")),
+    }
+}
+
+/// The server here passed the client on to a linked computer, and finds out
+/// only then that it can't get there.
+pub(crate) fn unreached(frame: &Bytes) -> Option<String> {
+    match FromServer::decode(frame) {
+        Ok(FromServer::Client(ToClient::Failed(failed)))
+            if failed.request_id.is_none() && failed.code == ErrorCode::SatelliteUnreachable =>
+        {
+            Some(failed.message)
+        }
+        _ => None,
     }
 }

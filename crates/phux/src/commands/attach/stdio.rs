@@ -4,7 +4,7 @@
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::attach::{AttachError, Dial};
+use phux_client::attach::{AttachError, Dial, NoServer};
 
 use super::{remote::attach_remote, report_attach_end};
 use crate::commands::rec::RecordSpec;
@@ -27,6 +27,7 @@ pub(crate) fn run_attach_stdio(
     let dial = Dial::Ssh {
         destination: destination.to_owned(),
         remote_phux: remote_phux.to_owned(),
+        no_server: NoServer::Start,
         askpass: None,
     };
     let result = attach_remote(&rt, &dial, None, session, rec, None);

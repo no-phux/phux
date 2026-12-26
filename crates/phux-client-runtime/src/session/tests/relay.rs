@@ -2,6 +2,8 @@
 
 use std::io;
 
+#[cfg(feature = "line2")]
+use phux_protocol::v2::server::{Failed, ToClient};
 use tokio::task::JoinHandle;
 
 use super::*;
@@ -93,6 +95,61 @@ fn a_flood_against_a_large_paste_does_not_stand_still() -> io::Result<()> {
         assert_eq!(took as u64, EACH);
         server.await??;
         ended(relay).await?;
+        Ok(())
+    })
+}
+
+/// The server here passed it on, and could not get there.
+#[cfg(feature = "line2")]
+fn unreached() -> Result<BytesMut, Box<dyn std::error::Error>> {
+    let failed = Failed {
+        request_id: None,
+        code: ErrorCode::SatelliteUnreachable,
+        message: "no phux there".to_owned(),
+        refusal: None,
+        outcome: None,
+        operation: None,
+    };
+    let mut frame = BytesMut::new();
+    ToClient::from(failed).encode(&mut frame)?;
+    Ok(frame)
+}
+
+/// To the client it is a connection that broke, which it opens again.
+#[cfg(feature = "line2")]
+#[test]
+fn a_linked_computer_that_is_not_reached_is_no_answer() -> Result<(), Box<dyn std::error::Error>> {
+    block_on(async {
+        let (mut client, mut server, relay) = relayed()?;
+        server.write_all(&unreached()?).await?;
+        assert_eq!(client.read(&mut [0; 1]).await?, 0);
+        let end = ended(relay).await?;
+        let why = end.failure;
+        assert!(
+            !end.answered
+                && matches!(&why, Some(SessionError::Unreachable(why)) if why == "no phux there"),
+            "{why:?}"
+        );
+        Ok(())
+    })
+}
+
+/// Whoever shares the client's connection can tell it why.
+#[test]
+fn a_client_can_still_be_told_after_it() -> io::Result<()> {
+    block_on(async {
+        let (link, server) = pair();
+        let (near, mut client) = UnixStream::pair()?;
+        let near = near.into_std()?;
+        let mut last = UnixStream::from_std(near.try_clone()?)?;
+        let relay = tokio::task::spawn_local(link.relay(UnixStream::from_std(near)?));
+        drop(server);
+        ended(relay).await?;
+        last.write_all(b"why").await?;
+        drop(last);
+        let mut said = String::new();
+        client.read_to_string(&mut said).await?;
+        assert_eq!(said, "why");
         Ok(())
     })
 }
