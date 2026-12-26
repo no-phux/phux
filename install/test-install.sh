@@ -152,9 +152,8 @@ package() { # ID: pack a release whose binaries say ID, and serve it
   # `status` prints PHUX_STATUS (no server without it); `upgrade` exits
   # PHUX_UPGRADE_EXIT; `completion` says PHUX_COMPLETION_SAYS on stderr;
   # everything else exits PHUX_EXIT.
-  for binary in phux phux-mcp; do
-    {
-      cat <<'EOF'
+  {
+    cat <<'EOF'
 #!/bin/sh
 printf "%s\n" "$*" >> "${PHUX_CALLS:-/dev/null}"
 case "$1" in
@@ -164,10 +163,9 @@ case "$1" in
 esac
 exit "${PHUX_EXIT:-0}"
 EOF
-      printf '%s %s\n' "$binary" "$1"
-    } > "$TMP/build-$1/$binary"
-  done
-  chmod 755 "$TMP/build-$1/"*
+    printf 'phux %s\n' "$1"
+  } > "$TMP/build-$1/phux"
+  chmod 755 "$TMP/build-$1/phux"
   bash "$ROOT/packaging/pack-release.sh" --id "$1" --target "$TARGET" --bin-dir "$TMP/build-$1" --out-dir "$SERVED" >/dev/null 2>&1
   awk '{ print $1 }' "$SERVED/phux-$1-$TARGET.tar.gz.sha256"
 }

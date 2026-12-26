@@ -2,7 +2,7 @@
 resolver = "3"
 members = ["crates/*"]
 # Plain `cargo build` builds the shipped executables; workspace-wide gates opt in.
-default-members = ["crates/phux", "crates/phux-mcp"]
+default-members = ["crates/phux"]
 # Browser and desktop clients have separate workspaces and toolchains.
 # `.claude` holds agent worktrees. Without it, Cargo's cached-root lookup
 # adopts this checkout as the workspace of a nested worktree's out-of-tree
@@ -88,6 +88,7 @@ phux-beneath = { path = "crates/phux-beneath" }
 quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.2.0", default-features = false }
 phux-plugin = { path = "crates/phux-plugin" }
 phux-lua = { path = "crates/phux-lua" }
+phux-mcp = { path = "crates/phux-mcp" }
 phux-usage = { path = "crates/phux-usage" }
 phux-producer = { path = "crates/phux-producer" }
 phux-frozen = { path = "crates/phux-frozen" }

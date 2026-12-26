@@ -322,7 +322,7 @@ fn chat_expired_and_revoked_invites_fail_with_bounded_secret_free_errors() {
 }
 
 #[test]
-#[ignore = "isolated real paired QUIC hub and companion MCP binary; e2e lane"]
+#[ignore = "isolated real paired QUIC hub and its MCP; e2e lane"]
 fn chat_explicit_mcp_route_works_under_an_unrelated_home_and_defaults_its_identity() {
     use std::io::{BufRead as _, BufReader, Write as _};
     use std::process::Stdio;
@@ -333,13 +333,7 @@ fn chat_explicit_mcp_route_works_under_an_unrelated_home_and_defaults_its_identi
     let record = phux_client::conversation::load_path(Path::new(record_path)).unwrap();
     let wrong = peers.peer.join("mcp-home");
     hermetic::prepare_dirs(&wrong);
-    // Never fall through `phux mcp`'s PATH lookup to the installed adapter.
-    let binary = Path::new(crate::runner::phux_bin())
-        .parent()
-        .unwrap()
-        .join("phux-mcp");
-    assert!(binary.is_file());
-    let mut command = std::process::Command::new(binary);
+    let mut command = crate::runner::mcp();
     command
         .envs(hermetic::hermetic_env(&wrong))
         .env("HOME", &wrong)
