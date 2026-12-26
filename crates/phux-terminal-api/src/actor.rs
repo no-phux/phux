@@ -246,9 +246,9 @@ pub enum ScreenReply {
 pub struct TextRequest {
     /// Rows to skip from the last row of the screen.
     pub up: u32,
-    /// Rows there were when `up` was counted, so that those printed since are
+    /// [`TextBlock::last`] when `up` was counted, so that rows printed since are
     /// skipped too; 0 when it is counted now.
-    pub rows: u32,
+    pub then: u32,
     /// `None` when the engine failed; dropping the receiver is benign.
     pub reply: oneshot::Sender<Option<TextBlock>>,
 }
@@ -262,8 +262,9 @@ pub struct TextBlock {
     pub starts: Vec<u32>,
     /// Rows below the block.
     pub up: u32,
-    /// Rows the Terminal holds now, screen and history.
-    pub rows: u32,
+    /// The number of the last row now. It grows with each row printed, also when
+    /// the history is full.
+    pub last: u32,
 }
 
 pub use crate::handoff::{ProcessHandoff, UpgradeHandleRequest};

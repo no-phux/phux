@@ -246,6 +246,8 @@ pub struct TerminalActor {
     occupant_sampled: bool,
     /// Where the current agent's output starts (`phux snapshot --since-agent`).
     agent_start: Option<agent_start::AgentStart>,
+    /// Rows printed between the parts of a search.
+    row_count: crate::grid::RowCount,
     /// Last `phux-ask` title marker, an edge filter so a stable title does
     /// not report per chunk. Changes go out as
     /// [`AgentDetectEvent::AskSentinel`]; [`phux_agent_session::asked`] ranks them.
