@@ -293,7 +293,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
-    let ended = before::settle(&host, &go_on).await;
+    let left = before::settle(&host, &go_on).await;
     host.with(|server, _| {
         server.list_linked(linked::Linked::read(&config.dir));
         server.came = Came::read(&config.dir);
@@ -317,7 +317,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
     // What went on in this process did not end with the one before.
-    let ended = (before.is_none() && start.again).then_some(ended);
+    let is_wanted = before.is_none() && start.again;
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
@@ -325,7 +325,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // What a person starts from here on is theirs, even if it ends at once.
     let over = again::over(&host);
     // Clients come in meanwhile: with many blocks it takes a while.
-    let stops = tokio::task::spawn_local(came::begin(host.clone(), over, ended));
+    let stops = tokio::task::spawn_local(came::begin(host.clone(), over, left, is_wanted));
     // Before anyone can do what a hook waits for.
     let beside = config.plugins;
     let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));

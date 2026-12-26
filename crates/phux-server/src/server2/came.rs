@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use futures_util::future::join;
 use phux_config::socket::LINE_ONE_SOCKET;
 use phux_config::{instance, loader};
 use phux_core::Stamp;
@@ -23,6 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Error;
 use super::again::{self, Ended, Over};
+use super::before::Left;
 use super::copies::restore;
 use super::host::{Host, Server};
 use super::place::{STORE, dir_of, is_usual};
@@ -218,15 +220,17 @@ impl Server {
     }
 }
 
-/// See [`again::stopped`]: what came along begins like what `ended`. `None` when
-/// nothing is to begin by itself.
-pub(super) async fn begin(host: Host, over: Over, ended: Option<Vec<Ended>>) {
-    let ended = ended.map_or_else(Vec::new, |ended| {
-        let came = host.with(|server, _| server.came_along());
-        [ended, came].concat()
-    });
+/// See [`again::stopped`]: what came along begins like what ended.
+/// Without `is_wanted` nothing is to begin by itself.
+pub(super) async fn begin(host: Host, over: Over, mut left: Left, is_wanted: bool) {
+    let mut ended = std::mem::take(&mut left.ended);
+    if is_wanted {
+        ended.extend(host.with(|server, _| server.came_along()));
+    } else {
+        ended.clear();
+    }
     again::stopped(&host, over, &ended).await;
-    follow(&host).await;
+    join(follow(&host), left.late(&host, is_wanted)).await;
 }
 
 /// Say it once a program in the old server has ended.
