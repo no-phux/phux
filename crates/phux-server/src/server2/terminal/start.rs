@@ -131,9 +131,8 @@ impl Terminals {
             near,
             &self.socket,
         );
-        let directory = command.get_cwd().and_then(|path| path.to_str());
-        let directory = directory.filter(|path| path.len() <= MAX_DIRECTORY_BYTES);
-        let directory = directory.map(str::to_owned);
+        let directory = command.get_cwd().map(PathBuf::from);
+        let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
         let engine = self.engine.build(EngineBuild {
             cols,
             rows,

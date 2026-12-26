@@ -33,6 +33,15 @@ test "how something is shown goes by its format alone" {
     assert body_for("toy.bitmap/1") == .Other && body_for("kind/9") == .Other
 }
 
+test "only a terminal is told how many cells it has here" {
+    for (format, told) in [("image/png", false), (bphux.two.VT, true)] {
+        let c = shows_content(format)?
+        let _ = gone_out(mut c)
+        c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 30, h: 9 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 31, w: 30, h: 9 } }])
+        assert gone_out(mut c).any({ f => f.0 == bphux.two.RESIZE }) == told
+    }
+}
+
 test "a text is read in its pane, and nothing is typed there" {
     let c = shows_content("text/plain")?
     // What was typed for it is thrown away, and said.

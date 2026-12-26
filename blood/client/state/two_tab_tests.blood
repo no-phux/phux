@@ -6,13 +6,15 @@ priv const T2: bphux.two.Key = bphux.two.Key { hi: 1, lo: 6 }
 priv fn tab_json(k: bphux.two.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${S.text()}\",\"locked\":false,\"layout\":${layout}}" }
 
 /// The session while the third pane is hidden, and once it is in a tab of its own.
-priv fn hides(mut c: Core, view: u64, hidden: bool) fails { std.Malformed } {
+priv fn hides(mut c: Core, view: u64, hidden: bool) fails { std.Malformed } { off_screen(mut c, view, hidden, "hidden")? }
+
+priv fn off_screen(mut c: Core, view: u64, hidden: bool, why: str) fails { std.Malformed } {
     let layout = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(A)},\"second\":${leaf_json(B)}}}"
     let first = tab_json(T, layout)
     let keys = if hidden { "\"${T.text()}\"" } else { "\"${T.text()}\",\"${T2.text()}\"" }
     let tabs = if hidden { first } else { "${first},${tab_json(T2, leaf_json(HID))}" }
     let row = block_json(HID, 3)
-    if hidden { row = row.replace("\"home\":", "\"detached\":{\"why\":\"hidden\"},\"home\":") }
+    if hidden { row = row.replace("\"home\":", "\"detached\":{\"why\":\"${why}\"},\"home\":") }
     let all = "{\"host\":\"${S.text()}\",\"server\":\"${S.text()}\",\"view\":${view},\"live\":0,\"session\":{\"key\":\"${S.text()}\",\"name\":\"work\",\"tabs\":[${keys}]},\"tabs\":[${tabs}],\"blocks\":[${block_json(A, 1)},${block_json(B, 2)},${row}],\"closes\":[],\"left\":[]}"
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(all))]))?
 }
@@ -29,6 +31,17 @@ priv fn hidden_one() -> Core fails { std.Malformed } {
     hides(mut c, 5, true)?
     let _ = gone_out(mut c)
     c
+}
+
+test "what a program shows and nobody gave a place is in the list until it is on screen" {
+    let c = met()?
+    open_first(mut c)?
+    off_screen(mut c, 5, true, "no_view")?
+    assert c.hidden().is_empty()
+    off_screen(mut c, 6, true, "not_placed")?
+    assert c.hidden().len() == 1
+    c.act(.ShowPane { pane: PaneId.local(3) })
+    assert c.client.tabs.len() == 2 && c.hidden().is_empty()
 }
 
 test "a tab may be chosen before it is here, and what is typed then is for it" {

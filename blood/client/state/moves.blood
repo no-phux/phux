@@ -37,7 +37,7 @@ priv fn Pane.runs(p: Pane) -> str {
 pub fn Core.hidden(c: Core) -> Vec<(PaneId, str)> {
     if c.two is .Some(_) {
         let all = c.hidden_two()
-        return [(p.id.clone(), p.title.clone()) for p in c.client.panes if all.any({ k => k.bytes() == p.key })]
+        return [(p.id.clone(), p.title.clone()) for p in c.client.panes if all.any({ k => k.bytes() == p.key }) && c.entry_of(p.id) is .None]
     }
     let out: Vec<(PaneId, str)> = []
     for m in c.members {
