@@ -26,6 +26,7 @@ case "$1 \${2:-}" in
   "status --json") printf '{"running":true,"features":%s%s}\\n' "\${FAKE_FEATURES:-[]}" "\${FAKE_STATUS:-}"; exit 0 ;;
   "agent hook-payload") cat > /dev/null; [ -z "\${FAKE_FIELDS:-}" ] || printf '%s\\n' "$FAKE_FIELDS"; exit 0 ;;
   "agent hook-transcript") cat > /dev/null; [ -z "\${FAKE_TRANSCRIPT:-}" ] || printf '%s\\n' "$FAKE_TRANSCRIPT"; exit 0 ;;
+  "ask --for-program") exit "\${FAKE_DIALOG:-0}" ;;
   "mail hook-context") [ -z "\${FAKE_MAIL:-}" ] || printf '%s\\n' "$FAKE_MAIL"; exit 0 ;;
 esac
 case "$*" in *"--data -") printf 'stdin:%s\\n' "$(cat)" >> "$PHUX_TEST_LOG" ;; esac

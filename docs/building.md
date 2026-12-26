@@ -184,6 +184,27 @@ each with non-whitespace text. SDK-owned panes require their native
 controller. A pane whose shell is at its prompt refuses a question: nothing there
 would read the answer. While a title question is open, `title` is the `phux-ask` line; a
 `phux ask` question sets no title and is read with `phux agent questions @1`.
+There, on a 2.0 server, `question` is one line, and one that does not fit in it
+is whole in `body`.
+
+On a 2.0 server whoever asks reads the answer, and phux types it nowhere:
+
+```sh
+answer=$(phux ask --wait --id deploy-7 --suggest yes --suggest no . "Deploy to staging?")
+```
+
+| `phux ask` exits | When |
+| --- | --- |
+| 0 | It is answered: stdout has the answer, and with `--json` the document has `answer` |
+| 1 | The question was taken back (`not_answered`); Ctrl-C does that too |
+| 124 | `--timeout` ran out (`timed_out`); the question stays open |
+
+Without `--wait` it ends at once, and `phux ask --result deploy-7 .` prints the
+answer later. The server keeps the last 16 in memory, and through an upgrade,
+but never on disk. A hook whose agent shows a dialog of its own adds
+`--for-program`: the answer is then typed, for that agent and only while it
+reads the keyboard. MCP `phux_ask` has `wait` and `timeout_secs`.
+
 `--surface @7` (MCP `surface`) names a screen to use to answer, a document
 resource such as a mirrored `pixel_surface`; the event and acknowledgement then
 carry `surface`, and clients offer to open it.

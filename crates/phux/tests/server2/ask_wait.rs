@@ -1,0 +1,140 @@
+//! Whoever asks reads the answer: `phux ask --wait`, `--result` and
+//! `--for-program`.
+
+use std::process::{Child, Stdio};
+
+use serde_json::Value;
+
+use crate::cli::{Said, claude, phux, phux_command, shows, with};
+use crate::cli_asks::{answer, asks_in, open_in};
+use crate::server::{Server, until};
+
+fn waits(server: &Server, args: &[&str]) -> Child {
+    let mut command = phux_command(server.home.path(), &server.socket());
+    command.args(["ask", "--wait", "--id", "go"]).args(args);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.spawn().unwrap()
+}
+
+fn ended(child: Child) -> Said {
+    let done = child.wait_with_output().unwrap();
+    Said {
+        code: done.status.code(),
+        out: String::from_utf8(done.stdout).unwrap(),
+        err: String::from_utf8(done.stderr).unwrap(),
+    }
+}
+
+/// The one who asks is also there after the server was replaced, and the
+/// terminal gets nothing.
+#[test]
+fn an_answer_goes_to_whoever_waits() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    for json in [false, true] {
+        let args = [&at, "Go?"];
+        let args = [&["--json"][usize::from(!json)..], &args].concat();
+        let child = waits(&server, &args);
+        asks_in(&server, &at);
+        phux(&server, &["upgrade", "--json"]).ok();
+        answer(&server, &at, "go", "certainly").ok();
+        let said = ended(child);
+        if json {
+            let said = said.json();
+            assert_eq!(said["answer"], "certainly");
+            assert_eq!(said["event"], "asked");
+        } else {
+            assert_eq!(said.out, "certainly\n", "{said:?}");
+        }
+    }
+    let kept = phux(&server, &["ask", "--result", "go", "--json", &at]).json();
+    assert_eq!(kept["answer"], "certainly");
+    phux(&server, &["send-keys", &at, "last words", "Enter"]).ok();
+    shows(&server, &at, "last words");
+    let screen = phux(&server, &["snapshot", &at]).out;
+    assert!(!screen.contains("certainly"), "{screen}");
+}
+
+/// A question of any length is there whole, and whoever answers is told how.
+#[test]
+fn a_question_and_its_answer_are_told_whole() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let long = format!("{}\nDrop them?", "Tables. ".repeat(50));
+    for (say, answer, source) in [
+        (["--choice", "2"], "no", "choice"),
+        (["--text", "yes"], "yes", "text"),
+        (["--text", "later"], "later", "unlisted"),
+    ] {
+        let suggested = ["--suggest", "yes", "--suggest", "no"];
+        let ask = [&["ask", "--id", "go"], &suggested[..], &[&at, &long]].concat();
+        phux(&server, &ask).ok();
+        let open = open_in(&server, &at);
+        assert!(open["question"].as_str().unwrap().ends_with('…'), "{open}");
+        assert_eq!(open["body"], long.as_str());
+        let args = [
+            "agent",
+            "answer",
+            "--json",
+            "--allow-unlisted",
+            "--id",
+            "go",
+        ];
+        let told = phux(&server, &[&args[..], &say, &[&at]].concat()).json();
+        assert_eq!(told["answer"], answer);
+        assert_eq!(told["source"], source);
+        assert_eq!(told["delivered"], true);
+    }
+}
+
+#[test]
+fn a_question_without_an_answer_says_what_became_of_it() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let result = ["ask", "--result", "go", &at];
+    let none = phux(&server, &result);
+    assert_ne!(none.code, Some(0), "{none:?}");
+    assert!(none.err.contains("no such question"), "{none:?}");
+
+    let late = ended(waits(&server, &["--timeout", "1", &at, "Go?"]));
+    assert_eq!(late.code, Some(124), "{late:?}");
+    let read = format!("phux ask --result go {at}");
+    assert!(late.err.contains(&read), "{late:?}");
+    assert_eq!(open_in(&server, &at)["id"], "go", "it stays open");
+    let open = phux(&server, &result);
+    assert_eq!(open.code, Some(1), "{open:?}");
+    assert!(open.err.contains("nobody has answered it yet"), "{open:?}");
+
+    // The same name again, and the person at it changes its mind.
+    let child = waits(&server, &[&at, "Really?"]);
+    until("the new question", || {
+        (open_in(&server, &at)["question"] == "Really?").then_some(())
+    });
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGINT).unwrap();
+    let back = ended(child);
+    assert_eq!(back.code, Some(1), "{back:?}");
+    assert!(back.err.contains("taken back"), "{back:?}");
+    assert_eq!(open_in(&server, &at), Value::Null);
+}
+
+/// A hook asks for the agent that has the terminal, which reads the keyboard.
+#[test]
+fn an_answer_for_a_program_is_typed_for_an_agent_alone() {
+    let server = Server::new();
+    let ask = ["ask", "--for-program", "--id", "go"];
+    let shell = with(&server, "shell", &["cat"]);
+    let refused = phux(&server, &[&ask[..], &[&shell, "Go?"]].concat());
+    assert_eq!(refused.code, Some(1), "{refused:?}");
+    assert!(refused.err.contains("no agent"), "{refused:?}");
+
+    let script = "stty -icanon; echo rea''dy; cat";
+    let at = with(&server, "agent", &[&claude(&server), "-c", script]);
+    shows(&server, &at, "ready");
+    until("the agent in front", || {
+        let asked = phux(&server, &[&ask[..], &[&at, "Go?"]].concat());
+        (asked.code == Some(0)).then_some(())
+    });
+    answer(&server, &at, "go", "certainly").ok();
+    shows(&server, &at, "certainly");
+}
