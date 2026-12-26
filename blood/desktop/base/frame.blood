@@ -54,6 +54,8 @@ pub struct Tile {
     /// What runs in it. None at an idle prompt.
     pub runs: Option<str> = .None,
     pub folder: str = "",
+    /// The branch that this folder is on, when Git knows it.
+    pub branch: str = "",
     /// The program wants the mouse for itself.
     pub mouse: bool = false,
     /// Also where it moves with no button down.

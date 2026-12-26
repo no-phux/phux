@@ -73,11 +73,8 @@ async fn resolve_one_with(
         return Err(ToolError::new(message));
     }
     selector::pick_target_pane(&candidates, &snapshot.focused_resource).ok_or_else(|| {
-        if view.is_complete() {
-            ToolError::new("no such target")
-        } else {
-            incomplete_view_miss("the target", view.degradation().notices())
-        }
+        let miss = selector::Miss::new(selector, snapshot, view.degradation().clone());
+        missed(&selector.to_string(), &miss)
     })
 }
 

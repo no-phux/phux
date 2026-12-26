@@ -22,7 +22,7 @@ use usage::Args;
     reason = "each flag is an independent CLI switch"
 )]
 pub(crate) struct AttachArgs {
-    /// Session name (matches the name used at creation time).
+    /// Session name, or a target in it: `@N`, `NAME:TAB`, a `phux://` link.
     ///
     /// Omit to attach to the most-recently-focused session.
     pub(crate) session: Option<String>,

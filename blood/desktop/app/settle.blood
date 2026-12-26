@@ -109,6 +109,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         a.tell_lost(front, computers)
         a.greet(front)
     }
+    a.ask_branches()
     if a.checked() { changed = true }
     if a.tend_shares() { changed = true }
     for w in 0..a.windows.len() {
@@ -325,7 +326,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     let body = ui.Rect.new(whole.x + pad, whole.y + pad, whole.w - pad * 2.0, whole.h - pad * 2.0)
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
-    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, help, note: desk.base.if_any(a.lines[n].note), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
+    let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let grid = cells_in(body, m)
@@ -349,7 +350,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.name = called(p)
             tile.state = desk.base.if_any(p.agent_state)
             tile.runs = runs_of(p)
-            tile.folder = p.cwd.clone()
+            tile.folder = folder_of(a.lines[n].core.client, p)
             let cursor = p.replica.screen.cursor()
             tile.left = beyond(cursor.col, t.rect.w, p.replica.screen.cols())
             tile.top = beyond(cursor.row, t.rect.h, p.replica.screen.rows())
@@ -357,6 +358,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.mouse = !(modes.mouse_tracking is .None)
             tile.whole = modes.bracketed_paste
             tile.cwd = p.cwd.clone()
+            tile.branch = a.branch_of(tile.folder)
             tile.bell = p.bell
             tile.secret = p.password && a.mac && a.manner.secure
             tile.wants = wants(a.lines[n].core, t.pane)

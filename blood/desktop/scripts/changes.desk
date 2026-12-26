@@ -12,6 +12,14 @@ wait ended 0
 type cd ~/repo
 key enter
 wait repo
+# The row above the pane names the branch, and the new one once the command has ended.
+wait trunk, text
+type git checkout -qb side
+key enter
+wait side, text
+type git checkout -q trunk
+key enter
+wait trunk, text
 run changes
 wait trunk: 3 files +4002
 wait made

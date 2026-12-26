@@ -117,13 +117,13 @@ fn read_error(
             &Refusal::new(err.code(), err.to_string(), err.remedy()),
             err.exit_code(),
         ),
-        ReadError::Miss(degradation) => {
-            let exit = if degradation.is_complete() {
+        ReadError::Miss(miss) => {
+            let exit = if miss.degradation.is_complete() {
                 EXIT_FAILURE
             } else {
                 EXIT_PARTIAL_VIEW
             };
-            cli_refusal_error(&contract::target_miss(target, degradation), exit)
+            cli_refusal_error(&contract::target_miss(target, &miss.degradation), exit)
         }
         ReadError::Ambiguous(message) => cli_refusal_error(
             &Refusal::new(

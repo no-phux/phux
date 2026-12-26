@@ -20,7 +20,7 @@ use std::path::Path;
 use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 
-use bridge::{Bridge, Ending};
+use super::bridge::{Bridge, Ending};
 use phux_client::attach::{AttachEnd, AttachError, Dial};
 use phux_client_runtime::session::Session;
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
@@ -31,7 +31,6 @@ use tokio::signal::unix::{SignalKind, signal};
 use super::reconnect::{ReconnectOutcome, reconnect_failure_lines, reconnect_policy};
 use crate::commands::rec::RecordSpec;
 
-mod bridge;
 mod client;
 mod record;
 mod words;

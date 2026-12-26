@@ -375,11 +375,11 @@ test "the first window names the finder, until the finder was opened" {
     attached(mut a, 0, [1])
     a.greeting = .Due
     let _ = a.settle()
-    assert a.lines[0].note.contains("Find (")
+    assert a.lines[0].note().contains("Find (")
     let _ = a.settle()
     a.command("find")
     let _ = a.settle()
-    assert a.lines[0].note.is_empty() && a.greeting is .Known
+    assert a.lines[0].note().is_empty() && a.greeting is .Known
 }
 
 test "what came from the old app is in the same message, once" {
@@ -388,11 +388,11 @@ test "what came from the old app is in the same message, once" {
     a.greeting = .Due
     a.windows[0].areas.settings.old = .Asked
     let _ = a.settle()
-    assert a.lines[0].note.is_empty()
+    assert a.lines[0].note().is_empty()
     a.windows[0].areas.settings.old = .Done
     a.windows[0].areas.settings.came = "9 came along."
     let _ = a.settle()
-    assert a.lines[0].note.contains("9 came along. Everything")
+    assert a.lines[0].note().contains("9 came along. Everything")
     let _ = a.settle()
     assert a.windows[0].areas.settings.came.is_empty()
 }
@@ -410,5 +410,5 @@ test "a window whose session is gone at the start goes to another, and says so" 
     assert a.effects.any({ e => e is .Dial { computer, target, .. } && computer == "far" && target is .Last })
     connect(mut a)
     let now = a.showing(0) ?? 9
-    assert now != n && a.lines[now].note.contains("The session old is gone")
+    assert now != n && a.lines[now].note().contains("The session old is gone")
 }

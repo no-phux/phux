@@ -61,6 +61,10 @@ Rules:
 - A session, a pane or a tab is named with its connection (`LineId`). What was meant for a
   connection that is gone does nothing.
 - Drawing writes nothing and works nothing out that `update` or `Facts` could.
+- Sizes, the room around things, corners and the looks of a row, a button, a field and a dialog are in `base/scale.blood`,
+  `base/dialog.blood` and `base/button.blood`. Give no number of your own.
+- What comes and goes has `desk.base.comes`, and what moves `desk.base.MOVES`. Motion shows where something came from,
+  never holds back a key or what is ready, and never moves the text of a pane. A window at rest draws nothing.
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
   full, and ask when it says another address than it opens.
 - A field that takes the keyboard when it opens is named in `Over.keys`: `keys/box/name`.
@@ -130,6 +134,7 @@ A script has one step a line. `#` starts a comment.
 | `shift STEP`, `alt STEP`, `ctrl STEP` | With that key down: `shift click 10 20`. |
 | `files X Y PATH, PATH` | Drops files there, as another app would. |
 | `size W H` | |
+| `motion` | From here on things move as they do for a person. Without it each picture shows the end. |
 | `run COMMAND` | `run show-beside session=other` |
 | `open ITEM` | The system opens the app with a folder, a file or a `phux://` link. |
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. A server that it starts at `$HOME/NAME/s` ends with the run. |

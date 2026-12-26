@@ -168,6 +168,34 @@ mod tests {
     }
 
     #[test]
+    fn the_link_starts_back_as_the_app_comes_to_the_front_and_only_once() {
+        crate::test_support::isolated_preferences(
+            "desk::link::resume::tests::the_link_starts_back_as_the_app_comes_to_the_front_and_only_once",
+            || {
+                let configuration = serde_json::json!({"endpoint": "quic://localhost:8788"});
+                let state =
+                    crate::mobile::state(serde_json::from_value(configuration).expect("parses"))
+                        .expect("a loopback host needs no pairing");
+                let mut rt = crate::test_support::app(state, (393.0, 852.0), 2.0);
+                crate::mobile::set_active(&mut rt, false);
+                rt.state.link.tries = 5;
+                crate::mobile::foreground(&mut rt);
+                assert_eq!(rt.state.link.tries, 0, "started back before active");
+                assert!(rt.state.link.retry_at.is_some());
+                assert!(!rt.state.focused);
+                rt.state.link.tries = 3;
+                crate::mobile::set_active(&mut rt, true);
+                assert!(rt.state.focused);
+                assert_eq!(rt.state.link.tries, 3, "the activation is no second return");
+                // A later interruption is a return of its own again.
+                crate::mobile::set_active(&mut rt, false);
+                crate::mobile::set_active(&mut rt, true);
+                assert_eq!(rt.state.link.tries, 0);
+            },
+        );
+    }
+
+    #[test]
     fn typing_probes_the_link_at_most_once_a_second() {
         let mut desk = desk();
         let client = Runtime::embedded(ControlOptions::default());

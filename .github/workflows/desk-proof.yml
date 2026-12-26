@@ -21,9 +21,9 @@ permissions:
   contents: read
 
 jobs:
-  # phux and its installer, with a key of this run in the place of the release key.
+  # Beside the app's build, for when phux has changed.
   phux-linux:
-    strategy:
+    strategy: &systems
       fail-fast: false
       matrix:
         include:
@@ -34,51 +34,30 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: ./.github/actions/blood-engine
+      - &kit
+        uses: ./.github/actions/proof-kit
         with:
           github-token: ${{ github.token }}
-      # .cargo/config.toml links with mold, which the image does not have.
-      - name: Install the linker
-        run: sudo apt-get install -y --no-install-recommends build-essential mold pkg-config
-      - name: Install minisign
-        run: bash packaging/install-release-tools.sh minisign
-      - name: Build phux
-        run: |
-          set -euo pipefail
-          bash packaging/blood-desktop/proof-phux.sh "$RUNNER_TEMP/kit"
-          tar -czf "$RUNNER_TEMP/kit.tar.gz" -C "$RUNNER_TEMP/kit" .
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: proof-phux-${{ matrix.target }}
-          path: ${{ runner.temp }}/kit.tar.gz
-          retention-days: 3
+          unsigned: ${{ runner.os == 'macOS' && !inputs.signed }}
 
   mac:
     # One job builds phux and does the rest: Macs are few, and nobody waits for this.
     runs-on: macos-26
     timeout-minutes: 75
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
+      - *source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desk-aarch64-apple-darwin
           path: ${{ runner.temp }}/dist
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
       - name: Install minisign
         run: brew install --quiet minisign
-      - name: Build phux
-        env:
-          UNSIGNED: ${{ inputs.signed && '0' || '1' }}
-        run: bash packaging/blood-desktop/proof-phux.sh "$RUNNER_TEMP/kit"
+      - *kit
       - name: Install Phux, the app that must stay as it is
         env:
           GH_TOKEN: ${{ github.token }}
@@ -170,29 +149,16 @@ jobs:
 
   linux:
     needs: phux-linux
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
+    strategy: *systems
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
+      - *source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desk-${{ matrix.target }}
           path: ${{ runner.temp }}/dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: proof-phux-${{ matrix.target }}
-          path: ${{ runner.temp }}
+      - *kit
       - name: Install, use, update, go back and remove
         run: |
           set -euo pipefail
@@ -201,8 +167,6 @@ jobs:
             mesa-vulkan-drivers fonts-dejavu-core at-spi2-core dbus-daemon libglib2.0-bin
           # The app must open without this one, which few machines have.
           if ldconfig -p | grep xcb-imdkit; then exit 1; fi
-          mkdir "$RUNNER_TEMP/kit"
-          tar -xzf "$RUNNER_TEMP/kit.tar.gz" -C "$RUNNER_TEMP/kit"
           desktop-file-validate packaging/blood-desktop/sh.phux.blood.desktop
           mkdir "$RUNNER_TEMP/app"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
@@ -215,6 +179,16 @@ jobs:
         run: |
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
           bun tools/main.ts desk run --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
+      # It may be out before the phux of its own commit.
+      - name: Use it with the phux that people have
+        if: ${{ !cancelled() && runner.arch == 'X64' }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/people"
+          HOME="$RUNNER_TEMP/people" sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "$RUNNER_TEMP/people/bin"
+          export PHUX="$RUNNER_TEMP/people/bin/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
+          "$PHUX" --version
+          bun tools/main.ts desk run --out "$RUNNER_TEMP/proof/people" blood/desktop/scripts/{typing,splits,find,opens}.desk
       - name: Press every key in its window
         if: ${{ !cancelled() }}
         run: bash blood/desktop/patches/probe/keys.sh "$RUNNER_TEMP/app/phux-blood/phux-blood" "$RUNNER_TEMP/kit/phux" "$RUNNER_TEMP/proof/keys"

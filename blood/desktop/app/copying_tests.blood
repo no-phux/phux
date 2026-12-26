@@ -131,7 +131,7 @@ test "a copy that waited goes on when the person clicks elsewhere" {
     does(mut a, .Input { input: .Copy })
     does(mut a, .Deselect)
     older(mut a, .Some("a\r\nb\r\nc\r\nd\r\ne\r\nf"))
-    assert copied(a).starts_with("a\nb\nc") && a.lines[0].note == "6 lines copied"
+    assert copied(a).starts_with("a\nb\nc") && a.lines[0].note() == "6 lines copied"
 }
 
 test "a copy takes what is there when the older lines never come, and says so" {
@@ -142,5 +142,5 @@ test "a copy takes what is there when the older lines never come, and says so" {
     a.now += PATIENCE_NS
     let _ = a.settle()
     std.test.assert_eq("what there is", copied(a), "c\nd\ne\nf")
-    assert a.lines[0].note == "4 lines copied, older ones were still coming" && a.late_wake() is .None
+    assert a.lines[0].note() == "4 lines copied, older ones were still coming" && a.late_wake() is .None
 }

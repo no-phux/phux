@@ -18,6 +18,11 @@ pub shareable extern service ResizeSym {
     fn address() -> std.ffi.CFn<fn(i32)>;
 }
 
+/// Who started this process. It is another process's once that one has ended.
+pub shareable extern service ParentSym {
+    fn parent() -> i32 = "getppid"
+}
+
 /// Has another size of the window end a wait. Programs started from here do not get the handler.
 priv fn wake_on_resize() needs { std.sys.ProcSys, ResizeSym } {
     let _ = std.sys.ProcSys.signal(std.os.SIGWINCH, std.ffi.CFn.raw(ResizeSym.address()))

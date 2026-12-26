@@ -24,13 +24,19 @@ pub fn raised(f: Facts) -> ui.Style {
     }
 }
 
-/// A dialog, as high as what is in it. Its node `keys` takes the keys, and is the last one when this returns.
-pub fn dialog<Msg>(f: Facts, stand: Stand, wide: f32, pad: f32, gap: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+/// A dialog, as high as what is in it, and `keys` says what its keys do. It does not take the presses beside it, which
+/// close it, but those between its rows.
+pub fn dialog<Msg>(f: Facts, stand: Stand, wide: f32, pad: f32, gap: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> (), keys: |mut ui.View<Msg>| -> ()) {
     let top = dialog_top(f, stand)
     let place = v.style(ui.Style { pad: ui.Insets { left: FREE, top, right: FREE, bottom: FREE } })
-    v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if stand is .Middle { .Center } else { .Start }, style: place }) { mut v =>
+    v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if stand is .Middle { .Center } else { .Start }, style: place }) { mut v =>
         let look = v.style(ui.Style { pad: ui.Insets.all(pad), ..raised(f) })
-        v.col("box", ui.Box { w: .Fixed { pt: dialog_wide(f, wide) }, h: .Hug, max_h: f.window.h - top - FREE, gap, style: look }) { mut v => body(mut v) }
+        v.col("keys", ui.Box { w: .Fixed { pt: dialog_wide(f, wide) }, h: .Hug }) { mut v =>
+            v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h - top - FREE, gap, style: look }) { mut v => body(mut v) }
+        }
+        keys(mut v)
+        // Of two the first counts, so this is for a dialog that takes none of its own.
+        v.on_input { move _e => .Pass }
     }
 }
 
@@ -67,9 +73,23 @@ pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
     }
 }
 
+/// The same below a panel that is so wide: as many of the keys as have room, and the last one in any case.
+pub fn keys_row<Msg>(f: Facts, keys: [(str, str)], wide: f32, mut v: ui.View<Msg>) {
+    v.row("keys", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+        let left = wide - needs(keys[keys.len - 1])
+        for i in 0..keys.len {
+            if i + 1 < keys.len { left -= needs(keys[i]); if left < 0.0 { continue } }
+            key_word(f, keys[i].0, keys[i].1, mut v)
+        }
+    }
+}
+
+priv fn needs(key: (str, str)) -> f32 { (cells_of(key.0) + cells_of(key.1)).to_f32() * TINY * 0.6 + 27.0 }
+
+/// `key` is empty for what is no key.
 priv fn key_word<Msg>(f: Facts, key: str, does: str, mut v: ui.View<Msg>) {
     v.row(does, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-        v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: 4.0, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(TINY, f.look.text))) }
+        if !key.is_empty() { v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: 4.0, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(TINY, f.look.text))) } }
         v.text("does", does, v.style(words(TINY, f.look.quiet)))
     }
 }

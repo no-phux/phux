@@ -319,6 +319,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     let n = std.num.min(scored.len(), KEPT)
     for i in 0..n { out.push(rows[scored[i].1].clone()) }
     if scored.len() > KEPT { out.push(Row { title: "Keep typing", detail: "${scored.len() - KEPT} more", why: "more", go: .None }) }
+    if addressed(f, s.query.trim()) is .Some(row) { out.insert(0, row.clone()) ?? {} }
     let past = history(f, s.query)
     if out.is_empty() && past.is_empty() { out.push(Row { title: "Nothing matches", detail: "Try a pane, a session or a command", why: "none", go: .None }) }
     if !past.is_empty() { out.push(head("In panes")) }
@@ -326,79 +327,23 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     out
 }
 
+/// What a typed or pasted address or link names, or why it is not there.
+priv fn addressed(f: desk.base.Facts, text: str) -> Option<Row> {
+    if !desk.base.is_address(f.computers, text) { return .None }
+    let place = match desk.base.find_address(f.computers, text) {
+        .At { place } => place,
+        .Not { why, .. } => { return .Some(Row { title: why, why: "none", go: .None }) },
+    }
+    let row: Option<Row> = if place.pane is .Some(pane) { pane_row(f, desk.base.PaneRef { line: place.line, pane: pane.clone() }) } else { .None }
+    let (title, detail) = if row is .Some(r) { (r.title.clone(), "${r.detail} · ${text}") } else { (place.session.clone(), text.clone()) }
+    .Some(Row { title, detail, go: .Show { place } })
+}
+
 priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, words: [str], move row: Row) {
     let n = score(words, row.title, "${row.detail} ${row.keys} ${row.said} ${row.also}") ?? { return }
     let marks = marks_of(row.title, words)
     scored.push((n, rows.len()))
     rows.push(Row { marks, ..row })
-}
-
-pub fn words_of(query: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for w in query.split(" ") { let t = w.trim().lower(); if !t.is_empty() { out.push(t) } }
-    out
-}
-
-priv fn order(mut scored: Vec<(i64, u64)>) {
-    scored.sort_by { (a: (i64, u64), b: (i64, u64)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
-}
-
-/// How well the words find a title, or nothing when one word is nowhere in it.
-pub fn score(words: [str], title: str, detail: str) -> Option<i64> {
-    if words.is_empty() { return .Some(0) }
-    let t = title.lower()
-    let d = detail.lower()
-    let total: i64 = 0
-    for w in words {
-        let in_title: Option<u64> = try t.find(w)
-        let in_detail: Option<u64> = try d.find(w)
-        if in_title is .None && in_detail is .None && !initials(t, w) { return .None }
-        if in_title is .Some(i) { total += if i == 0 { 200 } else if at_word(t, i) { 120 } else { 60 } }
-        else if initials(t, w) { total += 40 }
-        else { total += 16 }
-    }
-    .Some(total)
-}
-
-priv fn at_word(text: str, i: u64) -> bool {
-    if i == 0 { return true }
-    let b = text.byte(i - 1)
-    b == ' ' || b == '-' || b == '_' || b == '/' || b == '.'
-}
-
-/// `sr` finds `Split Right`: the letters are the starts of its words, in order.
-priv fn initials(text: str, word: str) -> bool {
-    if word.is_empty() { return false }
-    let starts = ""
-    let broke = true
-    for c in text.chars() {
-        let ch: u32 = c
-        if broke && ch != ' ' && ch != '-' { starts.push(std.text.from_scalar(if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch })) }
-        broke = ch == ' ' || ch == '-' || ch == '_' || ch == '/'
-    }
-    let at: u64 = 0
-    for c in word.chars() {
-        let want: u32 = c
-        let found = false
-        while at < starts.len() {
-            let got = starts.byte(at)
-            at += 1
-            if got == want.to_u8() { found = true; break }
-        }
-        if !found { return false }
-    }
-    true
-}
-
-priv fn marks_of(title: str, words: [str]) -> Vec<(u64, u64)> {
-    let low = title.lower()
-    if low.len() != title.len() { return [] }
-    let out: Vec<(u64, u64)> = []
-    for w in words {
-        let at: Option<u64> = try low.find(w)
-        if at is .Some(i) && title.is_char_boundary(i) && title.is_char_boundary(i + w.len()) { out.push((i, w.len())) }
-    }
-    out
 }
 
 /// Whether the command means something for the pane that was clicked, or the one with the keyboard.

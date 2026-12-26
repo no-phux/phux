@@ -93,28 +93,31 @@ priv fn step(mut s: State, f: desk.base.Facts, chord: desk.base.Chord, mut out: 
 
 /// The page of what can come next, low in the window, where it hides the least of what one reads.
 priv fn guide(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    v.col("keys", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
-        if !s.guides { return }
-        let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
-        v.col("box", ui.Box { w: .Fixed { pt: std.num.min(360.0, f.window.w - 32.0) }, h: .Hug, max_h: f.window.h - 32.0, style: box }) { mut v =>
-            let small = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 5.0), ..desk.base.words(desk.base.SMALL, f.look.quiet) }
-            v.text("so-far", "${std.text.join([c.shown(f.mac) for c in s.typed], " ")}, then", v.style(small))
-            for x in follows(s, f) {
-                let title = if x.name is .Some(name) { title_of(f, name) } else { "More keys" }
-                v.stack(x.chord.shown(f.mac), ui.Box { h: .Fixed { pt: desk.base.ROW } }) { mut v =>
-                    v.button_box("take", title, .Fill, .Fill, v.style(desk.base.with_words(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, false) }, desk.base.BODY, f.look.text)), .Chosen { chord: x.chord })
-                    v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v => v.text("key", x.chord.shown(f.mac), v.style(small)) }
+    v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, style: v.style(ui.Style { pad: ui.Insets.all(16.0) }) }) { mut v =>
+        // It takes the keys from the start, also while it is not to be seen yet. `ui` gives none to what has no size.
+        v.col("keys", ui.Box { w: .Hug, h: .Hug, min_w: 1.0, min_h: 1.0 }) { mut v =>
+            if !s.guides { return }
+            let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
+            v.col("box", ui.Box { w: .Fixed { pt: std.num.min(360.0, f.window.w - 32.0) }, h: .Hug, max_h: f.window.h - 32.0, style: box }) { mut v =>
+                let small = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 5.0), ..desk.base.words(desk.base.SMALL, f.look.quiet) }
+                v.text("so-far", "${std.text.join([c.shown(f.mac) for c in s.typed], " ")}, then", v.style(small))
+                for x in follows(s, f) {
+                    let title = if x.name is .Some(name) { title_of(f, name) } else { "More keys" }
+                    v.stack(x.chord.shown(f.mac), ui.Box { h: .Fixed { pt: desk.base.ROW } }) { mut v =>
+                        v.button_box("take", title, .Fill, .Fill, v.style(desk.base.with_words(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, false) }, desk.base.BODY, f.look.text)), .Chosen { chord: x.chord })
+                        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v => v.text("key", x.chord.shown(f.mac), v.style(small)) }
+                    }
                 }
             }
         }
+        let mac = f.mac
+        v.on_input { move e => match e.kind {
+            .Key { key: .Escape, .. } => .Pass,
+            .Key { key, repeat } => if repeat { .Take } else if desk.base.key_press(key, e.mods, .Down, mac) is .Some(k) { .Send(.Next { key: k }) } else { .Pass },
+            .Text { text } => .Send(.Next { key: desk.base.text_key(text) }),
+            _ => .Pass,
+        } }
     }
-    let mac = f.mac
-    v.on_input { move e => match e.kind {
-        .Key { key: .Escape, .. } => .Pass,
-        .Key { key, repeat } => if repeat { .Take } else if desk.base.key_press(key, e.mods, .Down, mac) is .Some(k) { .Send(.Next { key: k }) } else { .Pass },
-        .Text { text } => .Send(.Next { key: desk.base.text_key(text) }),
-        _ => .Pass,
-    } }
 }
 
 priv fn title_of(f: desk.base.Facts, name: str) -> str { if desk.base.find_command(f.commands, name) is .Some(c) { c.title.clone() } else { name.clone() } }

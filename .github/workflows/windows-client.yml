@@ -8,18 +8,22 @@ on:
   pull_request:
     paths:
       - .github/workflows/windows-client.yml
+      - .config/zig-toolchain.json
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
+      - clients/rune/**
       - crates/phux-client-runtime/**
       - crates/phux-client-core/**
       - crates/phux-config-core/**
       - crates/phux-config/**
       - crates/phux-core/**
+      - crates/phux-design/**
       - crates/phux-dial/**
       - crates/phux-git/**
       - crates/phux-perf/**
       - crates/phux-protocol/**
+      - crates/phux-vt/**
 
 permissions:
   contents: read
@@ -31,7 +35,7 @@ concurrency:
 jobs:
   native-client:
     runs-on: windows-2025
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,7 +47,50 @@ jobs:
           if (-not $toolchain) { throw 'No Rust toolchain pin' }
           rustup toolchain install $toolchain --profile minimal --no-self-update
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # tools/main.ts install-zig is Unix-only (uname, tar.xz); same pin and digest.
+      - name: Install the pinned Zig
+        shell: pwsh
+        run: |
+          $pin = Get-Content .config/zig-toolchain.json -Raw | ConvertFrom-Json
+          $zip = $pin.archives.'x86_64-windows'
+          $file = Join-Path $env:RUNNER_TEMP $zip.archive
+          Invoke-WebRequest "https://ziglang.org/download/$($pin.version)/$($zip.archive)" -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $zip.sha256) { throw "$($zip.archive): checksum mismatch" }
+          Expand-Archive $file -DestinationPath $env:RUNNER_TEMP
+          Join-Path $env:RUNNER_TEMP ($zip.archive -replace '\.zip$', '') | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - name: Compile the native Windows transport without the terminal engine
         run: cargo check --locked -p phux-client-runtime --no-default-features --lib
       - name: Compile portable local Git helpers without the Unix coordinator API
         run: cargo check --locked -p phux-git --lib
+      - name: Compile the client runtime with the terminal engine and iroh
+        run: cargo check --locked -p phux-client-runtime --lib --features iroh
+
+  # Rune is its own Cargo workspace; plugins and Lua stay compiled out
+  # off Linux and macOS (clients/rune/Cargo.toml).
+  rune:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the repository Rust pin
+        shell: pwsh
+        run: |
+          $toolchain = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "([^"]+)"').Matches.Groups[1].Value
+          if (-not $toolchain) { throw 'No Rust toolchain pin' }
+          rustup toolchain install $toolchain --profile minimal --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # tools/main.ts install-zig is Unix-only (uname, tar.xz); same pin and digest.
+      - name: Install the pinned Zig
+        shell: pwsh
+        run: |
+          $pin = Get-Content .config/zig-toolchain.json -Raw | ConvertFrom-Json
+          $zip = $pin.archives.'x86_64-windows'
+          $file = Join-Path $env:RUNNER_TEMP $zip.archive
+          Invoke-WebRequest "https://ziglang.org/download/$($pin.version)/$($zip.archive)" -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $zip.sha256) { throw "$($zip.archive): checksum mismatch" }
+          Expand-Archive $file -DestinationPath $env:RUNNER_TEMP
+          Join-Path $env:RUNNER_TEMP ($zip.archive -replace '\.zip$', '') | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Compile the Rune client
+        run: cargo check --locked --manifest-path clients/rune/Cargo.toml

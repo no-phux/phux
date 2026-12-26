@@ -136,7 +136,7 @@
   },
   "phux-server": {
     "allow": 86,
-    "unwrap": 3033,
+    "unwrap": 3032,
     "expect": 1193
   },
   "phux-terminal-api": {
@@ -175,7 +175,7 @@
     "expect": 205
   },
   "phux": {
-    "allow": 63,
+    "allow": 62,
     "unwrap": 866,
     "expect": 776
   }

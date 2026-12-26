@@ -44,6 +44,11 @@ impl ServerState {
             fresh.idspace.set_instance(self.idspace.instance());
         }
         fresh.restore_counters(blob);
+        // The store may know of numbers given out after the blob was written.
+        fresh.idspace.skip_to(crate::org_store::FirstFree {
+            pane: self.idspace.next_terminal_wire(),
+            session: self.idspace.next_session_wire(),
+        });
         let (keyed, arranged_now) = fresh.rebuild_records(self.org(), self.org.loaded, blob)?;
         let mut cx = ResumeCx::new(&mut fresh, blob, &keyed);
         for kind in kinds.iter_mut() {

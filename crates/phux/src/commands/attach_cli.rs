@@ -4,6 +4,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::selector::{Selector, parse};
+use phux_config::socket::default_socket_path;
+
 use crate::{commands, exit_codes};
 
 /// usage-rs `requires(a, b)` is all-of, so `--token` / `--cert-fingerprint` /
@@ -116,6 +119,25 @@ pub(crate) const fn declared_attach_role(
     }
 }
 
+/// The added computer that `text` names, and the session there that holds what
+/// it names. `None` for a name of this computer.
+fn elsewhere(text: &str) -> Result<Option<(String, String)>, ExitCode> {
+    let refused = |refusal: commands::json_err::Refusal| refusal.emit(false);
+    let found = commands::attach::far::split(text, &default_socket_path()).map_err(refused)?;
+    let Some((computer, target)) = found else {
+        return Ok(None);
+    };
+    if matches!(parse(&target), Ok(Selector::Session(_))) {
+        return Ok(Some((computer, target)));
+    }
+    let far = commands::attach::far::Far::open(&computer, commands::attach::far::Ends::OnEvery)
+        .map_err(refused)?;
+    let session = commands::cli_runtime()?
+        .block_on(commands::attach::session_of_target(far.socket(), &target))
+        .map_err(refused)?;
+    Ok(Some((computer, session)))
+}
+
 /// Run `phux attach`: resolve the recording plan, then dial whichever
 /// transport the flags named.
 pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCode {
@@ -188,6 +210,19 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     }
     if let Some(target) = remote {
         return attach_remote_target(&target, session, code.as_deref(), no_enroll, rec_spec);
+    }
+    if quic.is_none()
+        && ws.is_none()
+        && socket.is_none()
+        && let Some(text) = session.as_deref()
+        && let Some(found) = elsewhere(text).transpose()
+    {
+        return match found {
+            Ok((computer, session)) => {
+                attach_remote_target(&computer, Some(session), None, no_enroll, rec_spec)
+            }
+            Err(code) => code,
+        };
     }
     match (quic, ws) {
         (Some(addr), None) => commands::attach::remote::run_attach_quic(

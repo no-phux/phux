@@ -100,3 +100,14 @@ export function events(document: Table): Table {
 export function asStrings(value: unknown): string[] {
   return typeof value === "string" ? [value] : strings(value);
 }
+
+/** A job once for each `part` that its matrix names, or as it is. */
+export function matrixParts(lane: Table): Table[] {
+  const rows = list(table(table(lane["strategy"])["matrix"])["include"]).map(table);
+  const parts = rows.map((row) => str(row["part"])).filter((part) => part !== undefined);
+  if (parts.length === 0) return [lane];
+  return parts.map((part) => {
+    const text = JSON.stringify(lane).replaceAll("${{ matrix.part }}", part);
+    return table(JSON.parse(text) as unknown);
+  });
+}

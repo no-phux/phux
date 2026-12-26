@@ -20,6 +20,7 @@ use phux_protocol::caps::{BootstrapStreamProfile, ClientCapabilities, ColorSuppo
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{AgentEvent, Command, CommandResult, FrameKind};
 use phux_protocol::{BootstrapId, StreamId};
+use phux_record::MarkInbox;
 use phux_record::cast::{CastEvent, EventCode};
 
 use crate::attach::AttachError;
@@ -31,6 +32,8 @@ const REQUEST_ATTACH: u32 = 1;
 const REQUEST_DETACH: u32 = 2;
 /// Floor on the interval between two `progress` callbacks.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+/// How often a recording looks for marks.
+const MARKS_INTERVAL: Duration = Duration::from_millis(100);
 /// `x` event data when the exit status is unknown: numeric, and no real
 /// `_exit(n)` produces it.
 const UNKNOWN_EXIT_STATUS: &str = "-1";
@@ -57,7 +60,8 @@ pub struct HeadlessRecording {
 ///
 /// Every stop except a transport or protocol failure returns what was
 /// captured: a truncated recording is still playable. `progress` gets the
-/// elapsed time and event count, at most every 250 ms.
+/// elapsed time and event count, at most every 250 ms. Labels posted with
+/// `phux rec mark` meanwhile become `m` events.
 ///
 /// # Errors
 ///
@@ -78,7 +82,9 @@ pub async fn record_terminal(
     let mut conn =
         Connection::connect_with_hello(socket, recorder_client_name(), recorder_client_caps())
             .await?;
-    let outcome = record_on_connection(&mut conn, terminal_id, max_duration, progress).await;
+    // Best-effort, as in the TUI's `--rec`: without it there are no marks.
+    let marks = MarkInbox::register().ok();
+    let outcome = record_on_connection(&mut conn, terminal_id, max_duration, marks, progress).await;
     conn.shutdown().await;
     outcome
 }
@@ -88,11 +94,12 @@ async fn record_on_connection(
     conn: &mut Connection,
     terminal_id: ResourceId,
     max_duration: Option<Duration>,
+    marks: Option<MarkInbox>,
     progress: impl FnMut(Duration, usize),
 ) -> Result<HeadlessRecording, AttachError> {
     // Before the subscription exists there is nothing to tear down.
     let primed = subscribe(conn, &terminal_id).await?;
-    let outcome = pump(conn, primed, max_duration, progress).await;
+    let outcome = pump(conn, primed, max_duration, marks, progress).await;
     // Best-effort teardown: DETACH_RESOURCE is idempotent.
     let _ = conn
         .send(&FrameKind::Command {
@@ -153,6 +160,7 @@ async fn pump(
     conn: &mut Connection,
     primed: Vec<FrameKind>,
     max_duration: Option<Duration>,
+    mut marks: Option<MarkInbox>,
     mut progress: impl FnMut(Duration, usize),
 ) -> Result<HeadlessRecording, AttachError> {
     let started_unix = SystemTime::now()
@@ -181,6 +189,9 @@ async fn pump(
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
 
+    let mut look = tokio::time::interval(MARKS_INTERVAL);
+    look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
     // Tick once up front: a pane that exits at once breaks before the
     // in-loop tick.
     let mut last_progress: Option<Instant> = Some(Instant::now());
@@ -190,6 +201,10 @@ async fn pump(
             () = &mut deadline => break,
             // Ctrl-C (or a failed handler install) is a successful stop.
             _ = &mut interrupt => break,
+            _ = look.tick(), if marks.is_some() => {
+                state.take_marks(&mut marks, start.elapsed());
+                continue;
+            }
             frame = conn.recv() => frame,
         };
         let elapsed = start.elapsed();
@@ -209,6 +224,7 @@ async fn pump(
         }
     }
 
+    state.take_marks(&mut marks, start.elapsed());
     Ok(state.finish())
 }
 
@@ -364,6 +380,27 @@ impl Capture {
             return;
         }
         self.push(elapsed, EventCode::Output, text);
+    }
+
+    /// Labels posted since the last look become `m` events, the pane's end
+    /// staying last. An inbox that cannot be read is given up.
+    fn take_marks(&mut self, marks: &mut Option<MarkInbox>, elapsed: Duration) {
+        let Some(inbox) = marks else { return };
+        match inbox.poll() {
+            Ok(labels) => {
+                let ended = self.events.pop_if(|event| event.code == EventCode::Exit);
+                let ended_ms = ended.as_ref().map(|event| event.time_ms);
+                let at = ended_ms.map_or(elapsed, Duration::from_millis);
+                for label in labels {
+                    self.push(at, EventCode::Marker, label);
+                }
+                self.events.extend(ended);
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "recording marker inbox could not be read");
+                *marks = None;
+            }
+        }
     }
 
     /// Emit any residual carry as U+FFFD before a non-output event: a

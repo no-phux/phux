@@ -13,36 +13,35 @@ priv fn all_facts() -> desk.base.Facts {
     f
 }
 
-/// What `desktop.toml` is after it, and what came along and what did not.
-priv fn after(prefs: Option<str>, config: str, own: str) -> (str, Vec<(str, str)>, Vec<(str, str)>) {
+/// What `desktop.toml` is after it, and what came along.
+priv fn after(prefs: Option<str>, config: str, own: str) -> (str, Vec<(str, str)>) {
     match moves(prefs, config, own, all_facts()) {
-        .Ok(.Some(m)) => (patch(own, m.edits), m.took.clone(), m.left.clone()),
-        .Ok(.None) => (own.clone(), [], []),
-        .Err(why) => (why, [], []),
+        .Ok(.Some(m)) => (patch(own, m.edits), m.took.clone()),
+        .Ok(.None) => (own.clone(), []),
+        .Err(why) => (why, []),
     }
 }
 
 test "the choices of the old app hold here until another is made" {
-    let (own, took, left) = after(.Some(PREFS), "", "")
+    let (own, took) = after(.Some(PREFS), "", "")
     let r = read_of("", own)
     assert r.fault.is_empty() && r.size == 15 && r.fonts == ["Iosevka", "Menlo"] && r.cursor is .Bar && r.copy && !r.notes && r.manner.line == 1.4
     assert r.theme_house == "phux" && r.theme_dark is .None
     assert read_of("[rune]\nfont-size = 20\n[notifications]\nmode = \"system\"\n", own).size == 20
     assert read_of("[notifications]\nmode = \"system\"\n", own).notes
     assert took.contains(("Text size", "15 pt")) && took.contains(("Theme", "phux")) && took.contains(("Line height", "1.4"))
-    std.test.assert_eq("left", std.text.join([x.0.clone() for x in left], ", "), "Glass, Density")
 }
 
 test "it is done once, and never over what was chosen here" {
-    let (own, _, _) = after(.Some(PREFS), "", "appearance = \"light\"\n")
+    let (own, _) = after(.Some(PREFS), "", "appearance = \"light\"\n")
     assert own.contains("[old-app]") && read_of("", own).theme_dark == .Some(false) && read_of("", own).theme_house.is_empty()
     assert after(.Some("{\"font_size\": 30}"), "", own).0 == own
 }
 
 test "someone who never had the old app is told nothing" {
-    let (own, _, _) = after(.None, "[rune]\nfont-size = 20\n", "")
+    let (own, _) = after(.None, "[rune]\nfont-size = 20\n", "")
     assert own.is_empty()
-    assert !came(loaded("", own)).any({ x => x.0 == "Came along" }) && !rows_of(loaded("", ""), false).contains("old")
+    assert came(loaded("", own)).is_empty() && !rows_of(loaded("", ""), false).contains("old")
 }
 
 test "a file that is no list of choices is said and changes nothing" {
@@ -52,7 +51,7 @@ test "a file that is no list of choices is said and changes nothing" {
 
 test "the keys of the old app work beside the usual ones, and a key taken away is away" {
     let config = "[rune.keys]\n\"cmd+shift+r\" = \"split-right\"\n\"ctrl+b>v\" = \"split-right\"\n\"ctrl+shift+d\" = \"zoom-pane\"\n\"ctrl+shift+g\" = \"none\"\n\"ctrl+alt+p\" = \"popup\"\n\"ctrl+b>V\" = \"plugin:ex.pick/fruit\"\n\"f20\" = \"settings\"\n"
-    let (own, took, left) = after(.None, config, "")
+    let (own, took) = after(.None, config, "")
     let keys = keys_of(all_facts(), own)
     let of = [k.1.clone() for k in keys.one if k.0.shown(false) == "Ctrl+Shift+D"]
     assert of == ["fill-window"]
@@ -61,7 +60,6 @@ test "the keys of the old app work beside the usual ones, and a key taken away i
     assert !keys.one.any({ k => k.1 == "changes" })
     assert keys.more.any({ k => k.1 == "split-right" }) && keys.more.any({ k => k.1 == "plugin:ex.pick:fruit" })
     assert took.contains(("Changes", "no key"))
-    std.test.assert_eq("left", std.text.join([x.0.clone() for x in left], ", "), "Key ctrl+alt+p, Key f20")
 }
 
 test "a key of the old app is spelled as this app has it, on both systems" {
@@ -71,16 +69,14 @@ test "a key of the old app is spelled as this app has it, on both systems" {
     assert old_chord("a+b", false) is .None && old_chord("ctrl+", false) is .None && old_chord("ctrl+ctrl+a", false) is .None
 }
 
-test "a wrong value of the old app is named and left out" {
-    let (own, _, left) = after(.Some("{\"font_size\": 60, \"cursor_style\": \"ring\", \"theme\": \"file:mine\"}"), "", "")
+test "a wrong value of the old app is left out" {
+    let (own, _) = after(.Some("{\"font_size\": 60, \"cursor_style\": \"ring\", \"theme\": \"file:mine\"}"), "", "")
     assert read_of("", own).size == 13 && read_of("", own).fault.is_empty()
-    std.test.assert_eq("left", std.text.join([x.0.clone() for x in left], ", "), "Theme mine, Text size, Cursor")
 }
 
-test "what a state does is one choice here, and the rest of it is named" {
-    let (own, _, left) = after(.None, "[rune.activity.done]\nnotify = false\n[rune.activity.failed]\nnotify = false\nsound = \"Glass\"\n[rune]\nglass = 10\n", "")
+test "what a state does is one choice here" {
+    let (own, _) = after(.None, "[rune.activity.done]\nnotify = false\n[rune.activity.failed]\nnotify = false\nsound = \"Glass\"\n[rune]\nglass = 10\n", "")
     assert !read_of("", own).ended
-    std.test.assert_eq("left", std.text.join(["${x.0}: ${x.1}" for x in left], "; "), "What \"failed\" does: sound; Glass: 10, not in this app")
 }
 
 test "a theme of the app is worn from the start, and goes when the usual look is chosen" {

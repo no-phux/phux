@@ -57,24 +57,24 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
                     )
                     .child(
                         row()
-                        .w_full()
-                        .items_center()
-                        .gap(p.space.s2)
-                        // Utility marks keep their standard size; only text
-                        // grows. A huge dot must not steal the status word's room.
-                        .child(mark.size(
-                            phux_design::tokens::ICON.size.sm,
-                            phux_design::tokens::ICON.size.sm,
-                        ))
-                        .child(
-                            text(desk.link_word())
-                                .font(p.phone.caption)
-                                .color(dim)
-                                .wrap_anywhere()
-                                .grow(1.0)
-                                .min_w(0.0),
-                        )
-                        .child(super::section::chevron(true, p)),
+                            .w_full()
+                            .items_center()
+                            .gap(p.space.s2)
+                            // Utility marks keep their standard size; only text
+                            // grows. A huge dot must not steal the status word's room.
+                            .child(mark.size(
+                                phux_design::tokens::ICON.size.sm,
+                                phux_design::tokens::ICON.size.sm,
+                            ))
+                            .child(
+                                text(desk.link_word())
+                                    .font(p.phone.caption)
+                                    .color(dim)
+                                    .wrap_anywhere()
+                                    .grow(1.0)
+                                    .min_w(0.0),
+                            )
+                            .child(super::section::chevron(true, p)),
                     )
                     .a11y_hidden(),
             )],

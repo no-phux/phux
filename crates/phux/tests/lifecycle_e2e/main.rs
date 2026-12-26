@@ -17,6 +17,7 @@ mod paired;
 #[path = "../common/runner.rs"]
 mod runner;
 
+mod added_computer_e2e;
 mod agent_stats_e2e;
 mod busy_upgrade_e2e;
 mod chat_e2e;

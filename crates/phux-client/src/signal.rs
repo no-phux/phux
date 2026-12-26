@@ -151,10 +151,7 @@ pub enum SignalError {
     Agent(#[from] crate::selector::AgentResolveError),
     /// The selector matched no pane.
     #[error("no such target")]
-    Miss {
-        /// What the snapshot could not see; empty means a genuine miss.
-        degradation: Degradation,
-    },
+    Miss(selector::Miss),
     /// A `#tag` matched several panes; the message names them.
     #[error("{0}")]
     Ambiguous(String),
@@ -225,9 +222,7 @@ async fn resolve_one_for_input(
         return Err(SignalError::Ambiguous(message));
     }
     selector::pick_target_pane(&candidates, &snapshot.focused_resource).ok_or_else(|| {
-        SignalError::Miss {
-            degradation: degradation.clone(),
-        }
+        SignalError::Miss(selector::Miss::new(selector, snapshot, degradation.clone()))
     })
 }
 
@@ -343,7 +338,7 @@ mod tests {
         assert!(
             matches!(
                 result,
-                Err(SignalError::Miss { ref degradation }) if degradation.notices() == [NOTICE]
+                Err(SignalError::Miss(ref miss)) if miss.degradation.notices() == [NOTICE]
             ),
             "{result:?}"
         );
