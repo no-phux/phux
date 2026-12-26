@@ -120,6 +120,7 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::KillResource { .. } => &C_KILL_RESOURCE,
         Command::KillResourceIf { .. } => &C_KILL_RESOURCE_IF,
         Command::GetScreen { .. } => &C_GET_SCREEN,
+        Command::Search { .. } => &C_SEARCH,
         Command::RouteInput { .. } | Command::ApplyInput { .. } => &C_INPUT,
         Command::KillResources { .. } => &C_KILL_RESOURCES,
         Command::CloseTabResources { .. } => &C_CLOSE_TAB_RESOURCES,

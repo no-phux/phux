@@ -198,11 +198,11 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
     if ui.input.wake() is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
     }
-    if std.mem.take(mut core.found) is .Some(f) {
+    if core.hunt is .Some(found) && found.done() { if std.mem.take(mut core.hunt) is .Some(h) {
         // Someone who has opened something else since is not interrupted.
-        if core.client.overlay is .None { core.act(bphux.input.found(f.text, f.panes)) }
+        if core.client.overlay is .None { core.act(bphux.input.found(h, core.find_in)) }
         ui.dirty = true
-    }
+    } }
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
     while ((core.placed && ui.renew is .No) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }

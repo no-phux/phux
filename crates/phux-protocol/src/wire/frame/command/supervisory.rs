@@ -103,6 +103,12 @@ macro_rules! supervisory_commands {
         /// which the client detects from an absent `rendered`.
         format: u8,
     },
+    /// Find text in what Terminals hold; answered `OkWith(Json)` with a
+    /// [`SearchPage`](crate::search::SearchPage).
+    Search {
+        /// What, and where.
+        query: crate::search::SearchQuery,
+    },
     /// Deliver an input `event` to `terminal_id` without attaching or
     /// resizing.
     RouteInput {

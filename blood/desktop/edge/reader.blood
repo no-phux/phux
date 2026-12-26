@@ -1,0 +1,164 @@
+/// What a window has for a screen reader. On Linux the app tells readers itself (`native.tell_reader`): `ui` has
+/// this only for a Mac.
+namespace desk.edge
+
+/// One thing in a window.
+@derive(Copy)
+pub struct Part {
+    /// Its place in the tree of `ui`.
+    pub at: u64,
+    /// What it is in, before it in the outline.
+    pub up: Option<u64>,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// All of a window but the groups that carry nothing, whose contents are in what they are in.
+pub fn outline(a: ui.engine.Access) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let places: Vec<(Option<u64>, f32, f32)> = []
+    let focus = focus_of(a)
+    for i in 0..a.curr.nodes.len() {
+        let n = a.curr.nodes[i]
+        let up = match a.curr.find(n.parent) { .Some(at) if at < i => places[at], _ => (Option<u64>.None, 0.0f32, 0.0f32) }
+        let x = up.1 + n.bounds.x
+        let y = up.2 + n.bounds.y
+        if n.id != focus && is_bare(n) && n.value_len == 0 && n.flags & ~ui.DISABLED == 0 { places.push((up.0, x, y)); continue }
+        places.push((.Some(out.len()), x, y))
+        out.push(Part { at: i, up: up.0, x, y })
+    }
+    out
+}
+
+priv fn is_bare(n: ui.engine.Sem) -> bool { n.role is .Group && n.label_len == 0 }
+
+/// The outline for a person to read: a line for each, as in `row, list item, 3 of 19 @ 0,40 200x24`, with a `*` for
+/// what has the keyboard.
+pub fn outline_text(a: ui.engine.Access) -> str {
+    let out = ""
+    let depths: Vec<u64> = []
+    let focus = focus_of(a)
+    for s in outline(a) {
+        let n = a.curr.nodes[s.at]
+        let depth = if s.up is .Some(up) { depths[up] + 1 } else { 0 }
+        depths.push(depth)
+        for _ in 0..depth { out.push("  ") }
+        if n.id == focus { out.push("*") }
+        out.push("${a.speak(n.id)} @ ${s.x.to_i64()},${s.y.to_i64()} ${n.bounds.w.to_i64()}x${n.bounds.h.to_i64()}\n")
+    }
+    out
+}
+
+/// The same for a reader. In the `active` window something has the keyboard.
+pub fn things_in(a: ui.engine.Access, active: bool) -> Vec<native.Thing> {
+    let shown = outline(a)
+    let screens = screens_in(a, shown)
+    let out: Vec<native.Thing> = []
+    let places: Vec<u64> = []
+    let focus = focus_of(a)
+    for i in 0..shown.len() {
+        let n = a.curr.nodes[shown[i].at]
+        if shown[i].up is .Some(up) && screens[up].row > 0.0 && is_bare(n) { places.push(places[up]); continue }
+        let x = thing_of(a, shown, i, screens[i])
+        if shown[i].up is .Some(up) { x.up = .Some(places[up]) }
+        if active && n.id == focus { x.states |= FOCUSED | FOCUSABLE }
+        places.push(out.len())
+        out.push(move x)
+    }
+    out
+}
+
+priv fn thing_of(a: ui.engine.Access, shown: [Part], i: u64, screen: Screen) -> native.Thing {
+    let n = a.curr.nodes[shown[i].at]
+    let terminal = screen.row > 0.0
+    let label = words(a, n.label_at, n.label_len)
+    let value = words(a, n.value_at, n.value_len)
+    let presses = n.role is .Button | .Switch | .ListItem | .RadioButton
+    // What the app says of a button is all there is to say of it.
+    let whole = !value.is_empty() && (is_bare(n) || presses && !(n.role is .Switch))
+    let still = n.role is .Label | .Heading
+    let text: Option<str> = if terminal { .Some(screen.text.clone()) }
+        else if still && value.is_empty() { .Some(label.clone()) }
+        else if still || n.role is .TextField { .Some(value.clone()) }
+        else { .None }
+    native.Thing {
+        id: n.id.bits, x: shown[i].x, y: shown[i].y, w: n.bounds.w, h: n.bounds.h, row: screen.row
+        role: if terminal { TERMINAL } else { role_of(n.role) }
+        states: states_of(n, value) | (if presses || n.role is .TextField || terminal { FOCUSABLE } else { 0 })
+        name: if whole { value.clone() } else if label.is_empty() && presses { words_in(a, shown, i) } else { label.clone() }
+        about: if whole || text is .Some(_) || n.role is .Switch { "" } else { value.clone() }
+        text, presses, place: n.pos_in_set, of: n.set_size
+    }
+}
+
+/// The text of a terminal, and how high a line of it is: 0 for what is none.
+priv struct Screen { text: str = "", row: f32 = 0.0, lines: u64 = 0 }
+
+/// A terminal is a group with a value that has its lines in it, each a group with nothing but a text.
+priv fn screens_in(a: ui.engine.Access, shown: [Part]) -> Vec<Screen> {
+    let out: Vec<Screen> = [Screen {} for _ in shown]
+    for s in shown {
+        let line = a.curr.nodes[s.at]
+        let up = s.up ?? { continue }
+        let pane = a.curr.nodes[shown[up].at]
+        if !is_bare(line) || line.value_len == 0 || !is_bare(pane) || pane.value_len == 0 || line.bounds.h <= 0.0 { continue }
+        out[up].row = line.bounds.h
+        // The blank lines before it are not in the outline.
+        let above = ((s.y - shown[up].y) / line.bounds.h).round().to_u64()
+        while out[up].lines < above { out[up].text.push("\n"); out[up].lines += 1 }
+        out[up].text.push(words(a, line.value_at, line.value_len))
+    }
+    out
+}
+
+/// What gets the keys: in what has the focus, the thing that says so of itself, such as a terminal.
+priv fn focus_of(a: ui.engine.Access) -> ui.Id {
+    let keys = a.curr.nodes.find_index({ n => n.flags & ui.FOCUSED != 0 }) ?? { return a.focus }
+    let up: Option<u64> = .Some(keys)
+    while up is .Some(at) && a.curr.nodes[at].id != a.focus { up = a.curr.find(a.curr.nodes[at].parent).filter({ p => p < at }) }
+    if up is .Some(_) || a.focus == ui.Id.none() { a.curr.nodes[keys].id } else { a.focus }
+}
+
+/// All that is said inside of thing `i`, for a button or a row that says nothing of itself.
+priv fn words_in(a: ui.engine.Access, shown: [Part], i: u64) -> str {
+    let out = ""
+    for j in i + 1..shown.len() {
+        if (shown[j].up ?? { break }) < i { break }
+        let n = a.curr.nodes[shown[j].at]
+        let said = if is_bare(n) { words(a, n.value_at, n.value_len) } else { words(a, n.label_at, n.label_len) }
+        if !out.is_empty() && !said.is_empty() { out.push(" ") }
+        out.push(said)
+    }
+    out
+}
+
+priv fn words(a: ui.engine.Access, at: u32, len: u32) -> str {
+    std.text.from_utf8_lossy(a.curr.name_bytes()[at.to_u64()..at.to_u64() + len.to_u64()])
+}
+
+// The numbers of AT-SPI.
+priv const TERMINAL: u32 = 60
+priv const FOCUSABLE: u64 = 1 << 11
+priv const FOCUSED: u64 = 1 << 12
+
+priv fn role_of(r: ui.engine.Role) -> u32 {
+    match r {
+        .Group => 39, .Grid => 55, .ScrollView => 49, .List => 31, .ListItem => 32, .Heading => 83, .Label => 29
+        .Button => 43, .TextField => 79, .Dialog => 16, .Embed => 78, .RadioButton => 44, .Image => 27
+        // A check box: the readers of Ubuntu 24.04 do not know a switch.
+        .Switch => 7
+    }
+}
+
+priv fn states_of(n: ui.engine.Sem, value: str) -> u64 {
+    let out: u64 = 1 << 25 | 1 << 30 // it is there to be seen
+    if n.flags & ui.DISABLED == 0 { out |= 1 << 8 | 1 << 24 }
+    if n.flags & ui.CHECKED != 0 { out |= 1 << 4 }
+    if n.flags & ui.EXPANDED != 0 { out |= 1 << 10 }
+    if n.flags & ui.SELECTED != 0 { out |= 1 << 22 | 1 << 23 }
+    if n.flags & ui.SELECTABLE != 0 { out |= 1 << 22 }
+    if n.flags & ui.READ_ONLY != 0 { out |= 1 << 43 }
+    if n.role is .TextField && n.flags & ui.READ_ONLY == 0 { out |= 1 << 7 }
+    if n.role is .Switch { out |= 1 << 41; if value == "mixed" { out |= 1 << 32 } }
+    out
+}

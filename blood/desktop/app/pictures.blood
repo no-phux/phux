@@ -28,7 +28,7 @@ priv fn App.send(mut a: App, i: u64, n: u64, path: str) {
     let args: Vec<str> = ["phux", "upload", "--json", "--timeout", "45s"]
     if !a.lines[n].computer.is_empty() { args.push("--remote"); args.push(a.lines[n].computer.clone()) }
     args.push("--")
-    args.push(if p.host.is_empty() { "@${p.id}" } else { "${p.host}/@${p.id}" })
+    args.push(p.address())
     args.push(path.clone())
     a.early[i].sends = path.clone()
     a.early[i].since = a.now + SEND_NS

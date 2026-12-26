@@ -39,8 +39,10 @@ test "last-session goes back and forth, by the session's name now" {
     assert !r.did.any({ a => a is .SwitchSession { .. } })
 }
 
-priv fn Rig.finds(mut r: Rig, text: str, move panes: Vec<bphux.state.PaneText>) {
-    r.core.act(found(text, panes))
+priv fn Rig.finds(mut r: Rig, text: str, pane: bphux.state.PaneId, session: str, lines: [(u64, str)]) {
+    let h = bphux.state.Hunt { text: text.clone(), each: 20, most: 500 }
+    for (up, line) in lines { h.lines.push(bphux.state.FoundLine { pane: pane.clone(), up, text: line.clone(), at: 0, count: 1 }) }
+    r.core.act(found(h, [(pane.clone(), session.clone())]))
 }
 
 test "find-in-panes asks for the text and searches for all of it" {
@@ -54,9 +56,7 @@ test "a found line opens copy mode there, and n goes on from it" {
     let r = Rig.new("")
     r.print(3, "boom one\r\nboom two\r\n")
     for _ in 0..60u64 { r.print(3, "more\r\n") }
-    let lines: Vec<str> = ["boom one", "boom two"]
-    for _ in 0..60u64 { lines.push("more") }
-    r.finds("boom", [bphux.state.PaneText { pane: pid(3), session: "one", lines }])
+    r.finds("boom", pid(3), "one", [(60, "boom two"), (61, "boom one")])
     assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows.len() == 2 && rows[0].label == "boom two" && rows[0].detail == "one @3 · 60 up"
     r.send("\r")
     assert r.core.client.focus() == .Some(pid(3))
@@ -69,7 +69,7 @@ test "a found line opens copy mode there, and n goes on from it" {
 
 test "a line in another session is reached through its session, once its pane has loaded it" {
     let r = Rig.new("")
-    r.finds("boom", [bphux.state.PaneText { pane: pid(9), session: "two", lines: ["boom", "$"] }])
+    r.finds("boom", pid(9), "two", [(1, "boom")])
     r.send("\r")
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
     assert r.input.wake() is .Some(_)
@@ -87,7 +87,7 @@ test "a line in another session is reached through its session, once its pane ha
 
 test "a pane that never comes is given up" {
     let r = Rig.new("")
-    r.finds("boom", [bphux.state.PaneText { pane: pid(9), session: "two", lines: ["boom"] }])
+    r.finds("boom", pid(9), "two", [(0, "boom")])
     r.send("\r")
     r.wait(5000)
     assert r.input.wake() is .Some(_)
@@ -146,7 +146,7 @@ test "a card goes at any key, which still does what it does unless it is Esc" {
 
 test "what is not there is said" {
     let r = Rig.new("[keybindings.global]\n\"F2\" = \"url-picker\"\n")
-    r.finds("boom", [])
+    r.finds("boom", pid(1), "", [])
     std.test.assert_eq("said ${r.said()}", r.said(), "No pane shows \"boom\".")
     r.send(F2)
     std.test.assert_eq("said ${r.said()}", r.said(), "no links in this pane")

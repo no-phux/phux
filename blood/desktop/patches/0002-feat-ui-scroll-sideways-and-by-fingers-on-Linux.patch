@@ -1,0 +1,131 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 17:38:58 +0000
+Subject: [PATCH] feat(ui): scroll sideways and by fingers on Linux
+
+Wayland dropped the horizontal axis and told a touchpad from a wheel only by
+its unit; X11 dropped buttons 6 and 7. A frame of both axes is one event now,
+and fingers bring their phases, as on macOS.
+
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index 7356bd902a954df380f002eeb6209a1c73a9aaeb..0ad2cfe49a6a94596c3938d8ffddec44f45efc2d 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -184,7 +184,10 @@ typedef struct LinuxShell {
+     bool                  pending_full;
+     bool                  acked_full; // the last acked configure was fullscreen
+     double                ptr_x, ptr_y;
+-    bool                  axis_fine;
++    // The scroll of one wl_pointer frame, content-motion signs, and whether fingers are scrolling.
++    double                axis_x, axis_y;
++    uint32_t              axis_source; // enum wl_pointer_axis_source; a wheel until one is named
++    bool                  axis_moved, axis_stopped, axis_fingers;
+ 
+     // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
+     struct xkb_context   *xkb_ctx;
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index e3973116c811850912fafda49dc45b661b1f042a..ad8f5bd86b093fa946b9813a47391371382c93fe 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -679,10 +679,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
+     // Report the entry point so hover and a wheel before motion hit what is under the pointer.
+     push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+ }
++static void ptr_frame(void *d, struct wl_pointer *p);
+ // Nothing is under a pointer that has left: the scene sees it move outside the window. As on macOS,
+ // not while the button is down, when the move would drag what it holds there.
+ static void pointer_left(LinuxShell *s) {
+     bool dragging = s->ptr_buttons != 0u;
++    // The stop of a scroll goes to the surface the pointer is on by then.
++    s->axis_moved = false;
++    s->axis_stopped = true;
++    s->axis_source = WL_POINTER_AXIS_SOURCE_FINGER;
++    ptr_frame(s, NULL);
+     s->ptr_inside = false;
+     s->ptr_buttons = 0u;
+     if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
+@@ -722,20 +728,49 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t,
+         push_point(s, pressed ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st) | (btn << UI_BUTTON_SHIFT), s->ptr_x, s->ptr_y);
+     }
+ }
+-// Wayland scrolls down by positive points; the Mac's deltas run the other way, a wheel notch at 24.
++// The UI_WHEEL_* bits of this frame. Only fingers have phases: Wayland promises a stop for them alone.
++static uint32_t axis_wheel_mods(LinuxShell *s) {
++    if (s->axis_source == WL_POINTER_AXIS_SOURCE_CONTINUOUS) return UI_WHEEL_PRECISE;
++    if (s->axis_source != WL_POINTER_AXIS_SOURCE_FINGER) return 0u;
++    uint32_t phase = s->axis_fingers ? UI_WHEEL_PHASE_CHANGED : UI_WHEEL_PHASE_BEGAN;
++    if (!s->axis_moved) phase = UI_WHEEL_PHASE_ENDED;
++    s->axis_fingers = s->axis_moved;
++    return UI_WHEEL_PRECISE | (phase << UI_WHEEL_PHASE_SHIFT);
++}
++// Both axes of a frame are one event, so a diagonal scroll stays one movement. Fingers move content by
++// the distance they move; a wheel notch is 24 points.
++static void ptr_frame(void *d, struct wl_pointer *p) {
++    (void)p;
++    LinuxShell *s = d;
++    if (s->axis_moved || (s->axis_stopped && s->axis_fingers)) {
++        uint32_t wheel = axis_wheel_mods(s);
++        double unit = wheel != 0u ? 1.0 / (double)ui_scale_of(s) : 2.4;
++        ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = xkb_mods(s->xkb_st) | wheel,
++                                     .a = clamp_fp16(s->axis_x * unit), .b = clamp_fp16(s->axis_y * unit), .t_ns = mono_ns() });
++    }
++    s->axis_x = s->axis_y = 0.0;
++    s->axis_source = WL_POINTER_AXIS_SOURCE_WHEEL;
++    s->axis_moved = s->axis_stopped = false;
++}
++// Wayland scrolls right and down by positive points; the Mac's deltas run the other way.
+ static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
+-    (void)p; (void)t;
++    (void)t;
+     LinuxShell *s = d;
+-    if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
+-    double dy = -wl_fixed_to_double(v) * (s->axis_fine ? 1.0 : 2.4);
+-    ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = xkb_mods(s->xkb_st), .b = clamp_fp16(dy), .t_ns = mono_ns() });
++    *(axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL ? &s->axis_x : &s->axis_y) -= wl_fixed_to_double(v);
++    s->axis_moved = true;
++    if (s->wl_seat_ver < WL_POINTER_FRAME_SINCE_VERSION) ptr_frame(d, p);
+ }
+-static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
+ static void ptr_source(void *d, struct wl_pointer *p, uint32_t source) {
+     (void)p;
+-    ((LinuxShell *)d)->axis_fine = source == WL_POINTER_AXIS_SOURCE_FINGER || source == WL_POINTER_AXIS_SOURCE_CONTINUOUS;
++    ((LinuxShell *)d)->axis_source = source;
++}
++// A frame can stop one axis while the other moves; the scroll goes on then.
++static void ptr_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis) {
++    (void)p; (void)t; (void)axis;
++    LinuxShell *s = d;
++    if (s->axis_fingers) s->axis_source = WL_POINTER_AXIS_SOURCE_FINGER;
++    s->axis_stopped = true;
+ }
+-static void ptr_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis) { (void)d; (void)p; (void)t; (void)axis; }
+ static void ptr_discrete(void *d, struct wl_pointer *p, uint32_t axis, int32_t v) { (void)d; (void)p; (void)axis; (void)v; }
+ static const struct wl_pointer_listener ptr_l = {
+     .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button, .axis = ptr_axis,
+diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
+index 73ca7a353893b54e78d1127b305556efcc8af043..d9ae0e1459d49f658d3a31c6235bc0990e5812fc 100644
+--- a/pkg/ui/linux/x11_linux.c
++++ b/pkg/ui/linux/x11_linux.c
+@@ -1364,9 +1364,12 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+                 if (x11_button_code(bp->detail, &btn)) {
+                     push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state) | (btn << UI_BUTTON_SHIFT),
+                         bp->event_x / effective_scale(s), bp->event_y / effective_scale(s));
+-                } else if (type == XCB_BUTTON_PRESS && (bp->detail == 4 || bp->detail == 5)) {
++                } else if (type == XCB_BUTTON_PRESS && bp->detail >= 4 && bp->detail <= 7) {
++                    // 4 to 7 are a wheel notch up, down, left and right.
+                     // EV_SCROLL carries no point; emit EV_MOVE first with the same timestamp so
+                     // the wheel hits the event's logical position with no tick in between.
++                    int32_t notch = (bp->detail % 2 == 0 ? 24 : -24) * 16;
++                    bool sideways = bp->detail >= 6;
+                     uint32_t mods = x11_pointer_mods(s, bp->state);
+                     float es = effective_scale(s);
+                     uint64_t ts = mono_ns();
+@@ -1374,7 +1377,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+                                                   .a = clamp_fp16(bp->event_x / es),
+                                                   .b = clamp_fp16(bp->event_y / es), .t_ns = ts });
+                     ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = mods,
+-                                                  .b = (bp->detail == 4 ? 24 : -24) * 16, .t_ns = ts });
++                                                  .a = sideways ? notch : 0, .b = sideways ? 0 : notch, .t_ns = ts });
+                 }
+             }
+         } else if (type == XCB_SELECTION_CLEAR) {

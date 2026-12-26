@@ -274,6 +274,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
         .Found => end_search(mut v, from),
         .Leave => { v.hover = .None },
     } }
+    p.all[i].whole_words(mut pane.replica.screen)
     p.all[i].moved(mut pane, now_ns)
     match touch {
         .SelectAll => { p.all[i].whole = true; p.all[i].copied = .Not },
@@ -317,6 +318,7 @@ pub fn Panes.tick(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pan
     p.all[i].view.dirty = false
     let none = p.all[i].found() is .Some((_, 0))
     lend(mut p.all[i], mut pane) { mut v => v.tick(now_ns, mut out) }
+    p.all[i].whole_words(mut pane.replica.screen)
     let changed = p.all[i].view.dirty
     if none { p.all[i].show_first(mut pane) }
     if changed { p.all[i].moved(mut pane, now_ns) } else { p.all[i].plan(mut pane, now_ns) }
