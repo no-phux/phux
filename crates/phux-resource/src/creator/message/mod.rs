@@ -129,6 +129,7 @@ const TO_CREATOR: &[&str] = &[
     "block_announced",
     "block_input",
     "block_resize",
+    "block_watched",
     "block_read",
     "block_call",
     "block_view",

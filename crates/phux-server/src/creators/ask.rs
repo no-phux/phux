@@ -344,6 +344,19 @@ impl<K: Keep, A: Around> Registry<K, A> {
         if told { Ok(()) } else { Err(away()) }
     }
 
+    /// Say whether anyone looks at an output of a run, if that is the one the
+    /// block has.
+    pub fn watched(&mut self, block: BlockKey, run: RunId, output: &Tag, watched: bool) {
+        if self.owner(block).is_some_and(|(_, at)| at.run == run) {
+            let output = output.clone();
+            self.tell(block, |at| ToCreator::BlockWatched {
+                at,
+                output,
+                watched,
+            });
+        }
+    }
+
     /// Ask for a stream's picture.
     ///
     /// # Errors

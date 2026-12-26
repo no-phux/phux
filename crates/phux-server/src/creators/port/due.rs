@@ -1,9 +1,9 @@
-//! A size, a stop or a close that arrives while a run is still starting.
+//! A size, a look, a stop or a close that arrives while a run is still starting.
 //!
 //! A run is held once its creator answers. What is said before that waits
 //! here, or the program would go on after phux had given the run up.
 
-use phux_resource::creator::{Gone, RunAt, Size, Stop};
+use phux_resource::creator::{Gone, RunAt, Size, Stop, Tag};
 
 use super::Inner;
 
@@ -12,6 +12,9 @@ use super::Inner;
 pub(super) struct Waits {
     /// The last one.
     size: Option<Size>,
+    /// Who looks at its outputs. It is said once, so a run that missed it
+    /// would never draw.
+    watched: Vec<(Tag, bool)>,
     due: Option<Due>,
 }
 
@@ -61,6 +64,15 @@ impl Inner {
         }
     }
 
+    /// Say whether anyone looks at an output.
+    pub(super) fn watched(&self, at: RunAt, output: Tag, watched: bool) {
+        if let Some(io) = self.io(at) {
+            io.watched(&output, watched);
+        } else if let Some(waits) = self.starting.borrow_mut().get_mut(&at) {
+            waits.watched.push((output, watched));
+        }
+    }
+
     /// Stop a run. One that is neither held nor starting is over already.
     pub(super) fn stop(&self, at: RunAt, how: Stop) {
         match self.io(at) {
@@ -70,11 +82,14 @@ impl Inner {
     }
 
     /// Say what waited, now that the run is held.
-    pub(super) fn catch_up(&self, at: RunAt, Waits { size, due }: Waits) {
-        if let Some(size) = size {
+    pub(super) fn catch_up(&self, at: RunAt, waits: Waits) {
+        if let Some(size) = waits.size {
             self.resize(at, size);
         }
-        match due {
+        for (output, watched) in waits.watched {
+            self.watched(at, output, watched);
+        }
+        match waits.due {
             None => {}
             Some(Due::Stop(how)) => self.stop(at, how),
             Some(Due::Closed(gone)) => {

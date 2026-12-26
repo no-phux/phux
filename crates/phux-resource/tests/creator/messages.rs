@@ -37,6 +37,7 @@ fn to_creator() -> Vec<Value> {
     let call = json!({"request": 7, "of": at(), "call": {
         "method": "wipe", "args": opaque(), "from": anyone(), "operation": KEY, "within_ms": 5,
     }});
+    let kept = json!({"kept": {"logs": {"events": 4}}});
     let typed = |what: &str, more: &Value| with(json!({"type": what}), more);
     vec![
         typed(
@@ -91,6 +92,10 @@ fn to_creator() -> Vec<Value> {
                 "size": {"width": 9, "height": 9, "unit": "pixels", "cell": null},
             }),
         ),
+        about(
+            "block_watched",
+            &json!({"output": "screen", "watched": true}),
+        ),
         typed("block_read", &call),
         typed("block_call", &call),
         about(
@@ -113,10 +118,7 @@ fn to_creator() -> Vec<Value> {
             &json!({"gone": {"why": {"with": {"block": KEY}}, "how": "now"}}),
         ),
         typed("creator_replaced", &json!({})),
-        about(
-            "run_answered",
-            &json!({"answer": {"kept": {"logs": {"events": 4}}}}),
-        ),
+        about("run_answered", &json!({"answer": kept})),
         about("run_answered", &json!({"answer": "closed_here"})),
         typed(
             "block_released",
@@ -306,7 +308,7 @@ fn every_message_type_is_known_and_sampled() {
         samples.iter().any(|sample| sample["type"] == what)
     };
     let types = accepted::<ToCreator>();
-    assert_eq!(types.len(), 20, "{types:?}");
+    assert_eq!(types.len(), 21, "{types:?}");
     for what in types {
         assert!(sampled(&to_creator(), &what), "{what} has no sample");
     }
