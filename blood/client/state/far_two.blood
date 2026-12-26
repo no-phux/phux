@@ -108,7 +108,7 @@ pub fn Core.call_far(mut c: Core, i: u64) {
 pub fn Core.lose_far(mut c: Core, i: u64, why: str) {
     if c.far[i].stands is .Lost { .. } { return }
     let name = c.far[i].name.clone()
-    let waits = c.far[i].link.unopened() > 0 || (if c.reach is .Some(r) { r.pane.host == name } else { false })
+    let waits = c.far[i].link.drop_typed() > 0 || (if c.reach is .Some(r) { r.pane.host == name } else { false })
     c.far[i].stands = .Lost { why: one_line(why) }
     c.touched = true
     if waits { c.reach = .None; c.say(.Warning, "what was typed last on ${name} may not have arrived") }
