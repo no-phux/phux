@@ -138,6 +138,7 @@ impl OnPhone {
 
 impl Desk {
     /// Show this computer over protocol 2.
+    #[cfg(test)]
     pub(crate) fn show_two(&mut self, two: Two) {
         self.two = Some(Box::new(OnPhone::new(two)));
     }

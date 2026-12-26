@@ -126,7 +126,8 @@ struct Chip {
 /// when it holds several. They step aside while the person types.
 pub(in crate::ui::phone) fn tabs(desk: &Desk, p: &Look) -> Option<El> {
     let two = desk.two()?;
-    if desk.phone_typing() && !desk.hardware_keys_only() {
+    let is_typing = desk.phone_typing() && !desk.hardware_keys_only();
+    if is_typing || desk.phone_page().is_some() {
         return None;
     }
     let session = two.session()?;

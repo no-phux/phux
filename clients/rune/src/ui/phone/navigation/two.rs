@@ -37,7 +37,10 @@ pub(super) fn sessions(desk: &Desk, query: &[String], p: &Look) -> Option<El> {
             let far = far.then(|| host.hosts().find(|other| other.host == line.host));
             (line.clone(), far.flatten().map(|host| host.name.clone()))
         };
-        Some(host.sessions().into_iter().map(named).collect::<Vec<_>>())
+        // Where new things land that name no session: not worth a line empty.
+        let is_shown = |line: &SessionLine| line.blocks > 0 || line.session.key != host.intake();
+        let lines = host.sessions().into_iter().filter(|line| is_shown(line));
+        Some(lines.map(named).collect::<Vec<_>>())
     });
     let list = col()
         .key("phone-two-sessions")
@@ -268,6 +271,9 @@ fn line_row(line: Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) -
     } else {
         p.phone.body
     };
+    // The Inbox has the whole question. At the largest sizes two lines hold
+    // next to none of it.
+    let most = if p.large_text() { 6 } else { 2 };
     let height = p.phone.body.line_px();
     let mark = crate::ui::tile::mark(
         &line.identity,
@@ -293,7 +299,7 @@ fn line_row(line: Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) -
                 .font(p.phone.caption)
                 .color(p.roles.text.dim.paint())
                 .wrap()
-                .max_lines(2)
+                .max_lines(most)
                 .a11y_hidden(),
         );
     let check = line.current.then(|| {
