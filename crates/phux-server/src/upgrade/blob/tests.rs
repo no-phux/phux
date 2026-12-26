@@ -1,4 +1,15 @@
+use std::fs::File;
+use std::io::{Seek as _, Write as _};
+
 use super::*;
+
+/// One that has `bytes`, at its start.
+pub(super) fn file(bytes: &[u8]) -> File {
+    let mut file = tempfile::tempfile().expect("a file");
+    file.write_all(bytes).expect("write");
+    file.rewind().expect("rewind");
+    file
+}
 
 #[test]
 fn rejects_unknown_version() {
@@ -24,6 +35,7 @@ fn a_blob_without_records_is_refused() {
     let json = r#"{"version": 1, "listener_fd": 3, "counters": {"next_session_wire_id": 1,
         "next_terminal_wire_id": 1, "next_window_wire_id": 1, "next_touch_timestamp": 1},
         "sessions": [], "windows": [], "panes": []}"#;
-    let reason = preflight(json.as_bytes()).expect_err("no records");
+    let reason =
+        preflight(file(json.as_bytes()), &phux_terminal::TerminalEngine).expect_err("no records");
     assert!(reason.contains("missing field `org`"), "{reason}");
 }

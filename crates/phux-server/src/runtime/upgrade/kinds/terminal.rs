@@ -14,7 +14,7 @@ use phux_agent_session::asked::{AskedSource, AskedState};
 use phux_core::ids::ResourceId;
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_terminal_api::actor::TerminalResource as _;
-use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest};
+use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest, Wants};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -109,7 +109,12 @@ pub(crate) async fn request_pane_handoff(
     upgrade: &mpsc::Sender<UpgradeHandleRequest>,
 ) -> Result<ProcessHandoff, UpgradeError> {
     let (reply, rx) = oneshot::channel();
-    let asked = upgrade.send(UpgradeHandleRequest { reply }).await;
+    let asked = upgrade
+        .send(UpgradeHandleRequest {
+            wants: Wants::Picture,
+            reply,
+        })
+        .await;
     if asked.is_ok()
         && let Ok(handoff) = rx.await
     {

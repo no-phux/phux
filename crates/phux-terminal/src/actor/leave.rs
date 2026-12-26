@@ -7,7 +7,9 @@
 //! writes later stays in the PTY, for whoever reads that next. Everything
 //! typed before is written by then.
 
-use phux_terminal_api::handoff::{ProcessHandoff, TakeBack, TakenBack, UpgradeHandleRequest};
+use phux_terminal_api::handoff::{
+    ProcessHandoff, TakeBack, TakenBack, UpgradeHandleRequest, Wants,
+};
 use tokio::sync::oneshot;
 
 use super::{EncodedInputRequest, TerminalActor, WriteCompletion, WriteCompletionSink, warn};
@@ -64,6 +66,13 @@ impl Leave {
 impl TerminalActor {
     /// Begin to hand the program over.
     pub(super) fn leave(&mut self, request: UpgradeHandleRequest) {
+        if matches!(request.wants, Wants::Copy { .. }) {
+            let copy = self.handoff(TakeBack::new().0, request.wants);
+            let is_new = copy.engine.is_some();
+            let is_taken = request.reply.send(copy).is_ok();
+            self.copied.set(is_taken && (is_new || self.copied.get()));
+            return;
+        }
         if self.process.stop_reading() {
             self.leave = Leave::Reading(request);
         } else {
@@ -86,7 +95,7 @@ impl TerminalActor {
     fn has_read(&mut self, request: UpgradeHandleRequest) {
         self.land_native_capture();
         let (hold, back) = TakeBack::new();
-        let handoff = Box::new(self.handoff(hold));
+        let handoff = Box::new(self.handoff(hold, request.wants));
         if self.process.pty.is_none() {
             drop(request.reply.send(*handoff));
             return;

@@ -9,7 +9,7 @@ use std::time::Duration;
 use libghostty_vt::terminal::{CompressionMode, CompressionResult};
 use tokio::time::Instant;
 
-use super::TerminalActor;
+use super::{TerminalActor, canonical::CanonicalTerminal};
 
 /// From the first output to packing. Output does not put it off, so a pane that never stops is packed too.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -44,7 +44,7 @@ pub(super) enum Packing {
 }
 
 impl TerminalActor {
-    /// Output or a resize may have left history to pack.
+    /// Output, a resize or another engine may have left history to pack.
     pub(super) fn owe_packing(&mut self) {
         if matches!(self.packing, Packing::Idle) {
             self.packing = Packing::Settling(Instant::now() + SETTLE);
@@ -71,6 +71,10 @@ impl TerminalActor {
     fn pack_a_page(&self) -> bool {
         let _timer = crate::perf::HISTORY_PACK.timer();
         let mut canonical = self.terminal.borrow_mut();
+        if matches!(&*canonical, CanonicalTerminal::Filling(_)) {
+            canonical.fill_a_part();
+            return true;
+        }
         let Some(terminal) = canonical.try_terminal_mut() else {
             return false;
         };

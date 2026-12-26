@@ -22,6 +22,8 @@ use crate::org_store::v1::as_row;
 
 mod native;
 pub(crate) use native::{NativeBinding, NativeOperation, NativePublication};
+mod preflight;
+pub use preflight::{PREFLIGHT_PASSED, READS_ENGINES, preflight};
 mod server;
 pub use server::{DelegationBlob, HeldCloseBlob, MetadataBlob};
 mod v1;
@@ -438,43 +440,6 @@ pub enum SplitDirBlob {
     Horizontal,
     /// Stacked.
     Vertical,
-}
-
-/// Printed by a binary that ran [`preflight`]. Without it the candidate
-/// predates the check and ignored the request.
-pub const PREFLIGHT_PASSED: &str = "upgrade-blob-readable";
-
-/// Printed beside it by one that goes on from whole engines. Without it the
-/// candidate would draw their bytes, so it gets pictures.
-pub const READS_ENGINES: &str = "upgrade-engines-readable";
-
-/// Whether this image could rebuild its records from `bytes`.
-///
-/// A candidate binary answers this before the running image commits to the
-/// re-exec, the last moment a refusal costs nothing. It proves the blob, not
-/// the machine: opening the store and adopting descriptors can still fail in
-/// the resume.
-///
-/// # Errors
-/// Why the blob would not resume, for the operator.
-pub fn preflight(bytes: &[u8]) -> Result<(), String> {
-    if bytes.starts_with(super::TWO) {
-        return two(bytes);
-    }
-    let blob = StateBlob::from_bytes(bytes).map_err(|error| error.to_string())?;
-    crate::state::upgrade_blob::dry_run_records(&blob).map_err(|error| error.to_string())
-}
-
-#[cfg(feature = "line2")]
-fn two(bytes: &[u8]) -> Result<(), String> {
-    crate::server2::handover::preflight(bytes)
-}
-
-#[cfg(not(feature = "line2"))]
-fn two(_bytes: &[u8]) -> Result<(), String> {
-    let why = "this build has no 2.0 server, and what a 2.0 server keeps can't be read without \
-        one. Nothing was changed: the server and everything in it go on";
-    Err(why.to_owned())
 }
 
 #[cfg(test)]

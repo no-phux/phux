@@ -22,6 +22,7 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::fs::FileExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,14 +39,14 @@ use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot};
 
 use super::host::{Host, Server};
-use super::terminal::only_picture;
+use super::terminal::{Copies, How, Terminals};
 use crate::creators::{HandedOver, Linked};
 use crate::runtime::upgrade::{
-    FdFlagsGuard, InheritedUpgradeEnv, PinnedExecutable, UpgradeError, cleanup_executable_snapshot,
+    FdFlagsGuard, InheritedUpgradeEnv, UpgradeError, cleanup_executable_snapshot,
     pin_validated_executable, preflight_blob,
 };
 use crate::state::OsKeys;
-use crate::upgrade::{SNAPSHOT_DIR_ENV, SOURCE_EXE_ENV};
+use crate::upgrade::{SNAPSHOT_DIR_ENV, SOURCE_EXE_ENV, TWO, TWO_WITH_COPIES};
 
 pub(super) use before::Before;
 use file::Typed;
@@ -90,7 +91,7 @@ pub(super) async fn part(host: &Host) {
 
 /// Someone asked for it, and the new program can run here.
 pub(super) struct Asked {
-    program: PinnedExecutable,
+    program: Arc<Checked>,
     may_end: Vec<wire::BlockKey>,
     answer: oneshot::Sender<Result<UpgradeAnswer, String>>,
 }
@@ -119,8 +120,11 @@ impl Door {
     pub(super) async fn ask(self, asked: UpgradeAsked) -> Result<UpgradeAnswer, String> {
         let Self { asks, installed } = self;
         let asks = asks.ok_or("this server can't be replaced while it runs")?;
-        let program =
-            tokio::task::spawn_blocking(move || pin_validated_executable(installed.as_deref()));
+        let program = tokio::task::spawn_blocking(move || {
+            // It reads all of the program.
+            let program = Checked::of(pin_validated_executable(installed.as_deref())?)?;
+            Ok::<_, UpgradeError>(Arc::new(program))
+        });
         let program = program.await.map_err(|why| why.to_string())?;
         let program = program.map_err(|why| why.to_string())?;
         let (answer, answered) = oneshot::channel();
@@ -195,8 +199,57 @@ enum Not {
     Failed(String),
 }
 
+impl std::fmt::Display for Not {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ends(ends) => write!(f, "{} programs would end", ends.len()),
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 fn failed(why: impl std::fmt::Display) -> Not {
     Not::Failed(why.to_string())
+}
+
+/// The descriptors and the states, and what gives the runs back.
+type Runs = BTreeMap<CreatorName, HandedOver>;
+
+/// How a file begins in which terminals come before all else.
+fn begin() -> io::Result<Copies> {
+    let mut file = tempfile::tempfile()?;
+    file.write_all(TWO_WITH_COPIES)?;
+    file.write_all(&[0; 8])?;
+    let end = file.stream_position()?;
+    Ok(Copies::new(file, end))
+}
+
+/// The whole file. When there are `copies`, `rest` comes behind them, in place
+/// of what was there before.
+fn finish(how: &How, rest: &[u8]) -> io::Result<File> {
+    match how {
+        How::Picture => {
+            let mut file = tempfile::tempfile()?;
+            file.write_all(TWO)?;
+            file.write_all(rest)?;
+            Ok(file)
+        }
+        How::Engine(copies) => {
+            let (file, end) = (copies.file(), copies.end());
+            file.set_len(end)?;
+            file.write_all_at(rest, end)?;
+            file.write_all_at(&end.to_le_bytes(), TWO_WITH_COPIES.len() as u64)?;
+            file.try_clone()
+        }
+    }
+}
+
+/// Whether the new program can go on from `file`.
+async fn try_out(program: &Arc<Checked>, file: &File) -> Result<(), Not> {
+    let program = program.clone();
+    let mut file = file.try_clone().map_err(failed)?;
+    let tried = tokio::task::spawn_blocking(move || preflight_blob(program.tried(), &mut file));
+    tried.await.map_err(failed)?.map_err(failed)
 }
 
 /// All that the new program gets.
@@ -206,24 +259,51 @@ struct Ready {
     /// Closes the descriptors again for what is started later, if it fails.
     _open: FdFlagsGuard,
     /// The descriptors themselves, and what gives the runs back.
-    _runs: BTreeMap<CreatorName, HandedOver>,
+    _runs: Runs,
 }
 
 /// What one upgrade needs of the server.
 pub(super) struct Upgrade<'a> {
     pub(super) host: &'a Host,
     pub(super) creators: &'a [(CreatorName, Linked)],
+    pub(super) terminals: &'a Terminals,
     pub(super) listener: &'a UnixListener,
     pub(super) again: &'a Again,
 }
 
 impl Upgrade<'_> {
+    /// Do as much as can be done while everybody is still served: every
+    /// terminal is copied, and the next program has read it. Gives how they
+    /// are carried then.
+    pub(super) async fn look_ahead(&self, asked: &Asked) -> How {
+        match self.copy(&asked.program).await {
+            Ok(copies) => How::Engine(copies),
+            Err(why) => {
+                // Its engine may be another, and any engine can draw.
+                tracing::warn!(%why, "the terminals are handed over as pictures");
+                How::Picture
+            }
+        }
+    }
+
+    async fn copy(&self, program: &Arc<Checked>) -> Result<Arc<Copies>, Not> {
+        let copies = Arc::new(begin().map_err(failed)?);
+        let tries = self.terminals.copy_ahead(&copies).await;
+        let rest = file::write(self.listener.as_raw_fd(), &Runs::new(), &tries);
+        let file = finish(&How::Engine(copies.clone()), &rest.map_err(failed)?);
+        try_out(program, &file.map_err(failed)?).await?;
+        copies.are_tried();
+        // That took a while, and some went on.
+        self.terminals.copy_ahead(&copies).await;
+        Ok(copies)
+    }
+
     /// Do it. This comes back only when it did not happen, and then
     /// everything goes on as it was. Nobody may be accepted meanwhile.
-    pub(super) async fn run(self, asked: Asked) {
+    pub(super) async fn run(self, asked: Asked, how: How) {
         self.host
             .with(|server, _| server.waiting = Some(Vec::new()));
-        let refused = match self.prepare(asked.program, &asked.may_end).await {
+        let refused = match self.prepare(asked.program, how, &asked.may_end).await {
             Ok(ready) => {
                 let began = UpgradeAnswer {
                     began: true,
@@ -232,6 +312,7 @@ impl Upgrade<'_> {
                 drop(asked.answer.send(Ok(began)));
                 let why = self.leave(ready).await;
                 tracing::error!(%why, "the upgrade failed at its end, and this server goes on");
+                self.terminals.carry_as(How::Picture).await;
                 return;
             }
             Err(Not::Ends(ends)) => Ok(UpgradeAnswer { began: false, ends }),
@@ -239,35 +320,18 @@ impl Upgrade<'_> {
         };
         self.host.with(Server::hear_what_waited);
         drop(asked.answer.send(refused));
+        // Lets go of the file.
+        self.terminals.carry_as(How::Picture).await;
     }
 
     async fn prepare(
         &self,
-        program: PinnedExecutable,
+        program: Arc<Checked>,
+        how: How,
         may_end: &[wire::BlockKey],
     ) -> Result<Ready, Not> {
-        let asked = self.creators.iter().map(|(name, linked)| async move {
-            (name.clone(), linked.hand_over(CARRIES_WITHIN).await)
-        });
-        let mut runs: BTreeMap<_, _> = join_all(asked).await.into_iter().collect();
-        let ends = self.host.with(|server, _| server.would_end(&runs));
-        if ends.iter().any(|ends| !may_end.contains(&ends.block)) {
-            return Err(Not::Ends(ends));
-        }
-        // It reads all of the program, so it is not done at the very end, where
-        // somebody may be typing.
-        let program = tokio::task::spawn_blocking(move || Checked::of(program));
-        let program = Arc::new(program.await.map_err(failed)?.map_err(failed)?);
-        let (mut file, reads_engines) = self.tried_out(&program, &runs).await?;
-        if !reads_engines {
-            tracing::warn!("the new program gets pictures, as it reads no engines");
-            for handed in runs.values_mut() {
-                for run in handed.carried.values_mut() {
-                    only_picture(&mut run.carried.state).map_err(failed)?;
-                }
-            }
-            (file, _) = self.tried_out(&program, &runs).await?;
-        }
+        let (runs, file) = self.carry(how, may_end).await?;
+        try_out(&program, &file).await?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));
@@ -282,23 +346,20 @@ impl Upgrade<'_> {
         })
     }
 
-    /// The file with `runs`, once the new program can go on from it, and
-    /// whether it reads the engines in there.
-    async fn tried_out(
-        &self,
-        program: &Arc<Checked>,
-        runs: &BTreeMap<CreatorName, HandedOver>,
-    ) -> Result<(File, bool), Not> {
-        let bytes = file::write(self.listener.as_raw_fd(), runs).map_err(failed)?;
-        let program = program.clone();
-        let tried = tokio::task::spawn_blocking(move || {
-            let mut file = tempfile::tempfile()?;
-            file.write_all(&bytes)?;
-            file.rewind()?;
-            let reads_engines = preflight_blob(program.tried(), &mut file)?;
-            Ok::<_, UpgradeError>((file, reads_engines))
+    /// What the creators carry, and the file with it.
+    async fn carry(&self, how: How, may_end: &[wire::BlockKey]) -> Result<(Runs, File), Not> {
+        self.terminals.carry_as(how.clone()).await;
+        let asked = self.creators.iter().map(|(name, linked)| async move {
+            (name.clone(), linked.hand_over(CARRIES_WITHIN).await)
         });
-        tried.await.map_err(failed)?.map_err(failed)
+        let runs: Runs = join_all(asked).await.into_iter().collect();
+        let ends = self.host.with(|server, _| server.would_end(&runs));
+        if ends.iter().any(|ends| !may_end.contains(&ends.block)) {
+            return Err(Not::Ends(ends));
+        }
+        let rest = file::write(self.listener.as_raw_fd(), &runs, &[]).map_err(failed)?;
+        let file = finish(&how, &rest).map_err(failed)?;
+        Ok((runs, file))
     }
 
     /// Say goodbye and become the new program. Comes back with why not.

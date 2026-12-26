@@ -167,7 +167,7 @@ impl TerminalActor {
         let mut host = self.terminal.borrow_mut();
         let manager = match &mut *host {
             CanonicalTerminal::Native(manager) => manager,
-            CanonicalTerminal::Plain(_) => {
+            CanonicalTerminal::Plain(_) | CanonicalTerminal::Filling(_) => {
                 return Err(crate::native_state::NativeStateError::InvalidState);
             }
         };
@@ -276,7 +276,7 @@ impl TerminalActor {
             CanonicalTerminal::Native(manager) => {
                 rides_install || manager.retain_generation(cursor).is_ok()
             }
-            CanonicalTerminal::Plain(_) => false,
+            CanonicalTerminal::Plain(_) | CanonicalTerminal::Filling(_) => false,
         }
     }
 
@@ -355,7 +355,7 @@ impl TerminalActor {
         for (_, bytes) in replay {
             self.observe_resume(bytes);
             self.observe_program_resume(bytes);
-            self.terminal.borrow_mut().vt_write(bytes);
+            self.changing().vt_write(bytes);
             self.unfinished.wrote(bytes);
             self.source_events();
         }

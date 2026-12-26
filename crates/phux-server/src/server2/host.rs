@@ -27,7 +27,7 @@ use super::sizes::Sizes;
 use super::views::Views;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge2::Live;
-use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
+use crate::org_store::v2::{Claimed, Error, RECEIPT_CAP, RECEIPT_HORIZON_MS};
 use crate::ssh_agent::Broker;
 use crate::state::{OsKeys, now_stamp};
 
@@ -151,6 +151,12 @@ impl Host {
             self.waits.notify_one();
         }
         done
+    }
+
+    /// Whether what is recorded from now on waits for the disk, as it does at
+    /// first. See [`Store::wait_for_disk`](crate::org_store::v2::Store::wait_for_disk).
+    pub(super) fn wait_for_disk(&self, waits: bool) -> Result<(), Error> {
+        self.with(|server, _| server.registry.keep_mut().store_mut()?.wait_for_disk(waits))
     }
 
     /// Wait until a creator may be read again, or is gone.
