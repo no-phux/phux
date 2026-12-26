@@ -210,6 +210,10 @@ pub(crate) async fn session_of_target(socket: &Path, text: &str) -> Result<Strin
     if let Selector::Session(name) = selector {
         return Ok(name);
     }
+    #[cfg(feature = "line2")]
+    if let Some(name) = crate::commands::two::session_of(text, socket).await? {
+        return Ok(name);
+    }
     let pane = resolve_target(socket, &selector, "attach").await?;
     let view = phux_client::state::get_state(socket)
         .await
