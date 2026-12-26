@@ -246,7 +246,12 @@ fn on_host(id: &ResourceId, host: &str, hub: &str, snapshot: &SessionSnapshot) -
     host == hub && id.is_local()
 }
 
-pub(super) fn print_receipt(src: &str, dst_host: &str, receipt: &CopyReceipt, json: bool) -> ExitCode {
+pub(super) fn print_receipt(
+    src: &str,
+    dst_host: &str,
+    receipt: &CopyReceipt,
+    json: bool,
+) -> ExitCode {
     if json {
         outln!(
             "{}",
