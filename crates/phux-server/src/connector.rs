@@ -20,13 +20,10 @@ use std::sync::Arc;
 use phux_dial::{QuicDial, SendWindow, TrackedSend};
 use phux_protocol::policy::{PeerIdentity, QUIC_RELAY_ALPN, TransportType};
 use phux_protocol::wire::RemoteListenerSlot;
-use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
 use crate::hub::link::Backoff;
-use crate::runtime::accept_loop;
-use crate::runtime::apps::InputLane;
-use crate::state::SharedState;
+use crate::runtime::Home;
 use crate::transport::Incoming;
 use crate::transport::inner_tls::{InnerAccepted, InnerIo, InnerTls, TLS_HANDSHAKE};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -119,6 +116,13 @@ impl crate::transport::FrameReader for BridgedReader {
         self.frames
             .read_frame_capped(&mut self.stream, max_len)
             .await
+    }
+
+    #[cfg(feature = "line2")]
+    async fn drain(&mut self) {
+        self.frames = crate::transport::FrameAssembler::default();
+        let mut lost = [0; 4096];
+        while matches!(self.stream.read(&mut lost).await, Ok(1..)) {}
     }
 
     fn frame_waiting(&self) -> bool {
@@ -395,19 +399,14 @@ pub(crate) fn spawn_connectors(
     specs: Vec<ConnectorSpec>,
     consumer_tokens: &Arc<crate::auth::ReloadingTokenStore>,
     inner: &Arc<InnerTls>,
-    state: &SharedState,
-    input_lane: Option<&InputLane>,
-    root_token: &CancellationToken,
+    home: &(impl Home + 'static),
 ) {
     for spec in specs {
         let bridge = Bridge {
             tokens: Arc::clone(consumer_tokens),
             inner: Arc::clone(inner),
         };
-        let state = state.clone();
-        let input_lane = input_lane.cloned();
-        let cancel = root_token.child_token();
-        tokio::task::spawn_local(supervise(spec, bridge, state, input_lane, cancel));
+        tokio::task::spawn_local(supervise(spec, bridge, home.clone()));
     }
 }
 
@@ -417,17 +416,12 @@ struct Bridge {
     inner: Arc<InnerTls>,
 }
 
-async fn supervise(
-    spec: ConnectorSpec,
-    bridge: Bridge,
-    state: SharedState,
-    input_lane: Option<InputLane>,
-    cancel: CancellationToken,
-) {
+async fn supervise(spec: ConnectorSpec, bridge: Bridge, home: impl Home) {
+    let cancel = home.stops();
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
     let refusals = Arc::new(crate::transport::RefusalWarnings::new());
     let relay = spec.to_string();
-    let record = |slot| state.with_mut(|s| s.record_remote_listener(slot));
+    let record = |slot| home.record(slot);
     record(RemoteListenerSlot::relay_down(relay.clone(), None));
     loop {
         let attempt = backoff.failures().saturating_add(1);
@@ -468,9 +462,7 @@ async fn supervise(
                 // Keep the endpoint driver and connector-initiated stream 0
                 // alive and silent while bridged consumer streams are served.
                 let _control = (endpoint, control_send, control_recv);
-                match accept_loop(&incoming, state.clone(), cancel.clone(), input_lane.clone())
-                    .await
-                {
+                match home.accept(&incoming).await {
                     Ok(()) => return,
                     Err(error) => {
                         let up_for = established_at.elapsed();

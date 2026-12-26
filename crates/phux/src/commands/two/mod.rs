@@ -245,6 +245,7 @@ const fn stays(command: &Command) -> bool {
             | Command::Audit(_)
             // Asks only where the server listens.
             | Command::Pair(_)
+            | Command::Relay(_)
             // Tasks, mail and claims are in a store of their own.
             | Command::Mission(_)
             | Command::PreviewUpgrade(_)
