@@ -115,7 +115,9 @@ describe("OMP host lifecycle", () => {
     const observed = (record: object) => [{ kind: "agent_record", signal: "", confidence: 1, observed: JSON.stringify(record) }];
     f.pane.sources = observed({ name: "reviewer", attention: "high" });
     const host = sdk(f.cli);
-    await host.event("session_start"); await host.event("agent_start"); await host.event("agent_end");
+    await host.event("session_start"); await host.event("agent_start");
+    f.pane.sources = observed({ name: "critic", kind: "omp" });
+    await host.event("agent_end");
     host.setId("two"); await host.event("session_switch"); await host.event("session_shutdown");
     expect(f.mutations().map(call => call.verb)).toEqual(
       ["set", "open", "session_start", "prompt", "stop", "session_end", "close", "set", "open", "session_start", "session_end", "close", "clear"]);
