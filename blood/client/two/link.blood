@@ -101,7 +101,7 @@ pub fn Link.renew(mut l: Link) {
     l.arriving = Arriving {}
     for o in mut l.others { o.renew() }
     l.sessions.here = false
-    l.looks.clear()
+    l.close_looks()
     l.typed = 0
     l.told = .None
     l.opening = .None

@@ -231,7 +231,7 @@ test "what is typed before there is a way is refused in words" {
     let c = with_guest()?
     let i = c.pane_of(GUEST) ?? 9
     types_into(mut c, c.client.panes[i].id.clone())
-    assert c.far[0].link.unopened() == 0 && c.client.notices.any { n => n.text == "Reaching box… Nothing was typed." }
+    assert c.far[0].link.drop_typed() == 0 && c.client.notices.any { n => n.text == "Reaching box… Nothing was typed." }
 }
 
 test "a computer that is linked no more leaves no number that a pane here has" {

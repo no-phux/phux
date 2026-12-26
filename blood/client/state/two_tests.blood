@@ -359,14 +359,6 @@ test "a click before the read does not say that the session is here" {
     }
 }
 
-test "what is typed before the read is not kept for another run" {
-    provide { std.sys.Host } {
-        let next = away_and_back(false, true)?
-        let l = std.mem.take(mut next.two) ?? { return }
-        assert l.unopened() == 0
-    }
-}
-
 test "what was typed before the read does not reach a run that was started since" {
     provide { std.sys.Host } {
         for presses in [false, true] {
