@@ -15,8 +15,8 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let end = std.num.min(first + room, all.len())
     if o.what == "menu" { menu(s, f, o, all, first, end, at, mut v) }
     else {
-        desk.base.dialog(f, .High, FINDER_W, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
-            desk.base.typed_line(f, s.query, if o.what == "keys" { "Keys" } else { "Panes, sessions, computers, commands" }, mut v)
+        desk.base.dialog(f, if o.what == "keys" { "Keys" } else { "Find" }, .High, FINDER_W, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
+            desk.base.typed_line(f, s.query, if o.what == "keys" { "Keys" } else { "Panes, sessions, computers, commands" }, mut v, |move e| pressed(s, f, o, all, e)) { move text => .Typed { text } }
             list(f, all, first, end, at, mut v)
             foot(s, f, o, all, desk.base.more_below([i for i in end..all.len() if all[i].why != "heading"].len()), mut v)
         }) { mut v => v.on_input { move e => pressed(s, f, o, all, e) } }
@@ -52,17 +52,16 @@ priv fn pressed(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], mov
                 .Tab => .Send(.Step { by: if e.mods.shift { -1 } else { 1 } }),
                 .Down => .Send(.Step { by: 1 }),
                 .Up => .Send(.Step { by: -1 }),
+                // In a text that is typed they are the field's.
+                .Home => if s.query.is_empty() { .Send(.Step { by: -(all.len.to_i64()) }) } else { .Pass },
+                .End => if s.query.is_empty() { .Send(.Step { by: all.len.to_i64() }) } else { .Pass },
                 .PageDown => .Send(.Step { by: 8 }),
                 .PageUp => .Send(.Step { by: -8 }),
-                .Home => .Send(.Step { by: -(all.len.to_i64()) }),
-                .End => .Send(.Step { by: all.len.to_i64() }),
                 .Enter => .Send(.Take { row: .None }),
-                .Space => .Send(.Typed { text: "${s.query} " }),
-                .Backspace => .Send(.Typed { text: desk.base.rubbed(s.query) }),
                 _ => .Pass,
             }
         },
-        .Text { text } => if armed(s, o) { .Send(.Bind { chord: typed_key(text) }) } else { .Send(.Typed { text: "${s.query}${text}" }) },
+        .Text { text } => if armed(s, o) { .Send(.Bind { chord: typed_key(text) }) } else { .Pass },
         .Wheel { dy, .. } => .Send(.Turn { dy }),
         _ => .Pass,
     }

@@ -244,7 +244,7 @@ pub fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
     out.push("\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}")
     if !c.layout.is_empty() { out.push("\"arrangement\":\"${bphux.key_text(c.layout)}\"") }
     if id is .Some(p) {
-        out.push("\"resource_handle\":${std.json.encode(pane_name_of(p))}")
+        out.push("\"resource_handle\":${std.json.encode(p.address())}")
         if !p.host.is_empty() { out.push("\"satellite\":${std.json.encode(p.host)}") }
         if c.member_of(p) is .Some(m) {
             out.push("\"resource\":\"${bphux.key_text(m.key)}\"")
@@ -257,7 +257,6 @@ pub fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
     "{${std.text.join(out, ",")}}"
 }
 
-priv fn pane_name_of(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${id.host}/@${id.id}" } }
 
 /// Opens one of a plugin's own programs, in the plugin's directory.
 pub fn Core.open_plugin_pane(mut c: Core, plugin: str, pane: str) {

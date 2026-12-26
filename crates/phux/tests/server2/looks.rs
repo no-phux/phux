@@ -3,9 +3,9 @@
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{BlockKey, CloseTarget};
 use phux_core::{OperationId, Revision, SessionKey, SessionLifetime};
-use phux_protocol::v2::client::{AskAnswer, FromClient, Hold, Seen};
+use phux_protocol::v2::client::{AskAnswer, DetachClients, FromClient, Hold, Seen, SendInput};
 use phux_protocol::v2::server::Failed;
-use phux_protocol::v2::terminal::{END, SIGNAL, Signal};
+use phux_protocol::v2::terminal::{END, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private};
 use phux_protocol::wire::frame::ErrorCode;
 
@@ -50,6 +50,30 @@ fn seen(request_id: u32) -> FromClient {
         asked_by: None,
     };
     seen.into()
+}
+
+fn sent(block: wire::BlockRef, request_id: u32) -> FromClient {
+    let sent = SendInput {
+        request_id,
+        caller: None,
+        operation: same(&fresh()),
+        block,
+        act: wire::Act::Program,
+        input: wire::Opaque::new(TYPED, &b"typed"[..]),
+        quiet_ms: None,
+        asked_by: None,
+    };
+    sent.into()
+}
+
+fn dismissed(request_id: u32) -> FromClient {
+    let others = DetachClients {
+        request_id,
+        caller: None,
+        session: None,
+        asked_by: None,
+    };
+    others.into()
 }
 
 fn ensure(name: &str) -> Request {
@@ -105,6 +129,8 @@ fn who_only_looks_changes_nothing() {
     not_allowed("the keyboard", looker.lease(block, Hold::Take, None));
     not_allowed("a size", looker.claim(block, Hold::Pin));
     not_allowed("a look", looker.ask(seen));
+    not_allowed("input", looker.ask(|request| sent(at, request)));
+    not_allowed("the others' leave", looker.ask(dismissed));
     for (what, change) in changes(session, block) {
         not_allowed(what, looker.apply(fresh(), &change));
     }

@@ -193,9 +193,9 @@ pub fn Core.effect(mut c: Core, e: Effect) {
         },
         .FocusPane { pane } => {
             let to: Option<PaneId> = .None
-            for t in c.client.tabs { for s in t.root.slots() { for x in s.entries { if pane_name_of(x.pane) == pane { to = .Some(x.pane.clone()) } } } }
+            for t in c.client.tabs { for s in t.root.slots() { for x in s.entries { if x.pane.address() == pane { to = .Some(x.pane.clone()) } } } }
             if c.client.popup is .Some(p) {
-                if pane_name_of(p.pane) == pane { c.well("{\"kind\":\"focused\"}") } else { c.no(.Refused, "close the floating presentation before focusing another pane") }
+                if p.pane.address() == pane { c.well("{\"kind\":\"focused\"}") } else { c.no(.Refused, "close the floating presentation before focusing another pane") }
                 return
             }
             let .Some(p) = to else { c.no(.Refused, "pane is not visible in this client's arrangement"); return }
@@ -271,7 +271,7 @@ priv fn Core.pane_fact(c: Core, id: PaneId) -> str {
     let agent = if p.agent.is_empty() { "null" } else { std.json.encode(clean(p.agent, 64)) }
     let state = if p.agent_state.is_empty() { "null" } else { std.json.encode(clean(p.agent_state, 64)) }
     let cwd = if p.cwd.is_empty() { "null" } else { std.json.encode(clean(p.cwd, 1024)) }
-    "{\"pane\":${std.json.encode(pane_name_of(id))},\"target\":${c.target_json(.Some(id.clone()), false)},\"title\":${std.json.encode(clean(p.program_title, 256))},\"cwd\":${cwd},\"agent\":${agent},\"state\":${state}}"
+    "{\"pane\":${std.json.encode(id.address())},\"target\":${c.target_json(.Some(id.clone()), false)},\"title\":${std.json.encode(clean(p.program_title, 256))},\"cwd\":${cwd},\"agent\":${agent},\"state\":${state}}"
 }
 
 priv fn Core.tell_screen(mut c: Core) {

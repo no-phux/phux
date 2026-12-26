@@ -6,6 +6,9 @@ use super::{
     OutputPumpTask, ResourceId, ResourceTable, StreamDisposition,
 };
 
+#[cfg(test)]
+mod model_tests;
+
 impl ResourceTable {
     // -- output task lifetimes and ATTACH_RESOURCE generations --------
 
@@ -68,7 +71,8 @@ impl ResourceTable {
         self.draining_resources.retain(|_, core| *core != terminal);
     }
 
-    /// Let this pane's output pumps finish without aborting them.
+    /// Let this pane's output pumps finish without aborting them. A source
+    /// that still drains keeps every fence it waits for, its predecessors' too.
     pub(super) fn release_output_pumps(&mut self, terminal: ResourceId) {
         let keys: Vec<_> = self
             .output_pumps
@@ -77,21 +81,17 @@ impl ResourceTable {
             .copied()
             .collect();
         for key in keys {
-            let mut draining = Vec::new();
-            for task in self.output_pumps.remove(&key).unwrap_or_default() {
-                if task
-                    .drain
-                    .as_ref()
-                    .is_some_and(CancellationToken::is_cancelled)
-                    && !task.done.is_cancelled()
-                {
-                    draining.push(task);
-                } else {
-                    task.release();
-                }
-            }
-            if !draining.is_empty() {
-                self.output_pumps.insert(key, draining);
+            let drains = self
+                .pumps
+                .get(&key)
+                .is_some_and(|source| source.disposition == StreamDisposition::Draining);
+            let tasks = self.output_pumps.remove(&key).unwrap_or_default();
+            let (kept, released): (Vec<_>, Vec<_>) = tasks
+                .into_iter()
+                .partition(|task| drains && !task.done.is_cancelled());
+            released.into_iter().for_each(OutputPumpTask::release);
+            if !kept.is_empty() {
+                self.output_pumps.insert(key, kept);
             }
         }
     }

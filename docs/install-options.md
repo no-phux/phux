@@ -33,8 +33,8 @@ Use `--dry-run` to see the source and destination.
   install tries the [signed package repository](#linux-package-repositories)
   as root or with sudo, and falls back to the archive if unavailable.
   `--no-repo` or a version pin selects the archive.
-- **Binaries:** `phux` and `phux-mcp` go in `~/.local/bin` by default, and
-  the installer adds that directory to `PATH` unless you pass
+- **Program:** `phux` goes in `~/.local/bin` by default, with `phux-mcp`, an
+  older name of `phux mcp`. The installer adds that directory to `PATH` unless you pass
   `--no-modify-path`. It checks the archive's SHA-256 and, if `minisign` is
   on `PATH`, the checksum's signature. `PHUX_REQUIRE_SIGNATURE=1` requires
   that signature for archive installs.
@@ -79,7 +79,7 @@ brew install no-phux/tap/phux
 
 ## Nix
 
-The flake builds `phux` and `phux-mcp`. To use prebuilt binaries,
+The flake builds `phux`. To use prebuilt binaries,
 trust the `phux.cachix.org` cache first:
 
 ```sh
@@ -176,8 +176,9 @@ otherwise `~/Applications`. On Linux it uses the data directory: an absolute
 With `--channel blood`, `--app` installs **Phux Blood** beside Phux, once the
 channel publishes it, together with that channel's CLI. `phux update` then
 brings the newest of both, and `phux update --rollback` takes back what the
-last version of phux came with, also with `--applications-dir`. It needs macOS 14.4 on Apple silicon, or Linux
-with Vulkan and glibc 2.35. To type with an input method on X11, also install
+last version of phux came with, also with `--applications-dir`. An app that came
+with another copy of phux, or that you moved, stays as it is, and `phux update`
+names it. It needs macOS 14.4 on Apple silicon, or Linux with Vulkan and glibc 2.35. To type with an input method on X11, also install
 `libxcb-imdkit` (`libxcb-imdkit1` on Debian and Ubuntu); Wayland needs nothing
 more. [Phux Blood](./blood-desktop.md) has the command.
 
@@ -212,7 +213,7 @@ and the server advertises the features it supports.
 
 | What you use | What to check | How it updates |
 | --- | --- | --- |
-| CLI, server and `phux-mcp` | `phux version` | Package manager or `phux update` for archives |
+| CLI and server | `phux version` | Package manager or `phux update` for archives |
 | Desktop | **Settings → About & Updates** | [App updates](../clients/rune/UPDATES.md) are independent of the CLI channel. |
 | iPhone | [TestFlight access](https://phux.sh/download/ios) | TestFlight |
 | Android | Play Store | Play Store. The mobile FFI zip on GitHub is a developer library. |
@@ -309,7 +310,6 @@ Install the [platform packages](./development.md#platform-packages), then:
 ```sh
 git clone https://github.com/no-phux/phux && cd phux
 cargo install --locked --path crates/phux
-cargo install --locked --path crates/phux-mcp
 ```
 
 `cargo install` normally uses the `default` [profile](./reference/files.md#profiles).

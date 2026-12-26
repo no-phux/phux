@@ -1,0 +1,8 @@
+/// Models of what phux-server does, small enough to look at every case. `main` writes each as a graph
+/// that a Rust test walks on the real code, so a model that says something else than the server fails.
+Package {
+    name: "phux-models"
+    version: "0.1.0"
+    entry: "models.main"
+    deps: [Dep { name: "verify", source: .Blood }]
+}

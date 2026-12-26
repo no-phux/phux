@@ -139,8 +139,8 @@ pub fn Core.checked_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.M
 
 /// Why the server would not know the question, or empty.
 priv fn Core.cannot(c: Core, ask: CheckoutAsk) -> str {
-    let (what, can) = if ask is .File { .. } { ("files", c.can.files) } else { ("changes", c.can.checkout) }
-    if !can { "The phux server there is too old to show ${what}. Update it." } else { "" }
+    let (what, can) = if ask is .File { .. } { ("Showing files", c.can.files) } else { ("Showing changes", c.can.checkout) }
+    if !can { c.needs_newer(what) } else { "" }
 }
 
 priv fn area_word(a: CheckoutArea) -> str {

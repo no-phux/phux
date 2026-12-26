@@ -5,9 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use phux_core::block::{BlockKey, RunId};
-use phux_resource::creator::{
-    Answered, Body, Cut, CutWhy, FromCreator, Item, Report, Reported, RunAt, Tag, ToCore,
-};
+use phux_resource::creator::{Body, Cut, CutWhy, Item, Report, Reported, RunAt, Tag, ToCore};
 use tokio::sync::Notify;
 
 use super::behind::Behind;
@@ -419,7 +417,7 @@ const fn replaced_by(message: &ToCore) -> Option<Newest<'_>> {
     }
 }
 
-/// About what a message takes in memory.
+/// How much a message counts towards what fits.
 fn size_of(message: &ToCore) -> usize {
     let body = match message {
         ToCore::Reported(reported) => match &reported.report {
@@ -433,21 +431,9 @@ fn size_of(message: &ToCore) -> usize {
             Report::BlockEvent { body, .. } => body.bytes.len(),
             _ => 0,
         },
-        ToCore::Said(said) => match said {
-            FromCreator::BlockResult {
-                answer: Answered::Ok(result),
-                ..
-            } => result.0.bytes.len(),
-            FromCreator::BlockCut {
-                answer: Answered::Ok(cut),
-                ..
-            } => cut.body.len(),
-            FromCreator::BlockSaved {
-                answer: Answered::Ok(Some(saved)),
-                ..
-            } => saved.0.bytes.len(),
-            _ => 0,
-        },
+        // An answer the server asked for says nothing about the creator: two
+        // clients that open a large picture at once are no flood.
+        ToCore::Said(_) => 0,
     };
     body + 256
 }

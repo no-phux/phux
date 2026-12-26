@@ -14,14 +14,11 @@ use phux_client_core::blocks::{
 use phux_core::block::{BlockKey, HostKey};
 use phux_core::{OperationId, SessionKey};
 use phux_protocol::ids::StreamId;
-use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EndWhy, ToClient};
-use phux_protocol::v2::terminal::{
-    Detail, Occupant, SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes,
-};
+use phux_protocol::v2::terminal::{Detail, Occupant};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

@@ -282,9 +282,9 @@ priv fn State.keys(s: State, f: desk.base.Facts) -> Vec<(str, str)> {
     let edit = (desk.base.sign(f, .Enter), "edit")
     let out: Vec<(str, str)> = if s.page.holds != .Text { [("r", "read again")] }
         else if s.doc is .Some(_) { [("Space", "page"), edit, ("c", "copy"), ("r", "read again")] }
-        else if !s.query.is_empty() { [("↑ ↓", "file"), ("← →", "change"), edit] }
+        else if !s.query.is_empty() { [("↑↓", "file"), ("←→", "change"), edit] }
         else if s.count() == 0 { [] }
-        else { [("", "Type a name"), ("↑ ↓", "file"), ("Space", "page"), ("← →", "change"), edit] }
+        else { [("Space", "page"), ("↑↓", "file"), edit, ("←→", "change"), ("", "Type a name")] }
     if s.page.paper is .Some(_) { out.push(("m", if s.shows is .Drawn { "source" } else { "drawn" })) }
     out.push((desk.base.sign(f, .Escape), if s.doc is .None && !s.query.is_empty() { "all files" } else { "close" }))
     out

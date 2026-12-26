@@ -10,81 +10,58 @@ use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
 
 use crate::common::{self, ServerGuard};
 
-/// The new server goes on with a close: its pane ends when the grace does, not
-/// before.
+/// The new server goes on with every close: a pane and a session end when their
+/// grace does and not before, and Undo Close brings a pane back for good.
 #[test]
 #[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
-fn a_closed_pane_ends_with_its_grace_across_an_upgrade() {
-    const GRACE: Duration = Duration::from_secs(20);
+fn closes_keep_their_grace_and_their_undo_across_an_upgrade() {
     let server = start();
-    let pane = server.spawn_pane(std::path::Path::new("/bin/cat"));
-    let closed = Instant::now();
-    hold(&server, pane, GRACE, false);
+    let begun = Instant::now();
     server.upgrade();
-    while closed.elapsed() + Duration::from_secs(2) < GRACE {
-        let ran = runs(&server, pane);
+    // Long enough for this machine to upgrade and to ask, and no longer.
+    let grace = begun.elapsed() * 5 + Duration::from_secs(2);
+
+    let pane = server.spawn_pane(std::path::Path::new("/bin/cat"));
+    let doomed = new_session(&server, "doomed");
+    let undone = new_session(&server, "kept");
+    let sessions = || server.run(&["ls"]).1;
+    let before = layout(&server, undone);
+    assert_ne!(before, "[]", "it is in a layout");
+    assert!(sessions().contains("doomed"));
+    let closed = Instant::now();
+    hold(&server, pane, grace, false);
+    hold(&server, doomed, grace, true);
+    hold(&server, undone, grace, false);
+    let without = layout(&server, undone);
+    assert_ne!(without, before, "the close takes it out");
+
+    server.upgrade();
+    let after = layout(&server, undone);
+    assert_eq!(after, without, "the upgrade changes nothing");
+    let reopened = ask(&server, Command::ReopenClosed { ids: Vec::new() });
+    assert!(
+        matches!(&reopened, CommandResult::OkWith(CommandValue::ResourceId(shown)) if *shown == ResourceId::local(undone)),
+        "{reopened:?}"
+    );
+    assert_eq!(layout(&server, undone), before, "it is back where it was");
+
+    while closed.elapsed() < grace {
+        let ran = runs(&server, pane) && runs(&server, doomed);
         // Asking takes time too.
-        let early = closed.elapsed() < GRACE;
-        assert!(
-            ran || !early,
-            "it ended {:?} after the close",
-            closed.elapsed()
-        );
-        std::thread::sleep(Duration::from_millis(500));
+        let early = closed.elapsed() < grace;
+        assert!(ran || !early, "one ended after {:?}", closed.elapsed());
+        std::thread::sleep(Duration::from_millis(200));
     }
     assert!(
-        common::eventually(GRACE, || !runs(&server, pane)),
-        "the closed pane ends with its grace"
-    );
-}
-
-/// Undo Close works on after an upgrade, and the pane stays for good.
-#[test]
-#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
-fn a_close_is_undone_after_an_upgrade() {
-    const GRACE: Duration = Duration::from_secs(15);
-    let server = start();
-    let pane = new_session(&server, "kept");
-    let before = layout(&server, pane);
-    assert_ne!(before, "[]", "it is in a layout");
-    let closed = Instant::now();
-    hold(&server, pane, GRACE, false);
-    let without = layout(&server, pane);
-    assert_ne!(without, before, "the close takes it out");
-    server.upgrade();
-    assert_eq!(
-        layout(&server, pane),
-        without,
-        "the upgrade changes nothing"
-    );
-    let undone = ask(&server, Command::ReopenClosed { ids: Vec::new() });
-    assert!(
-        matches!(&undone, CommandResult::OkWith(CommandValue::ResourceId(shown)) if *shown == ResourceId::local(pane)),
-        "{undone:?}"
-    );
-    assert_eq!(layout(&server, pane), before, "it is back where it was");
-    std::thread::sleep((GRACE + Duration::from_secs(3)).saturating_sub(closed.elapsed()));
-    assert!(runs(&server, pane), "no old timer ends it");
-}
-
-/// A closed session ends after the upgrade too, with everything in it.
-#[test]
-#[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
-fn a_closed_session_ends_with_its_grace_across_an_upgrade() {
-    const GRACE: Duration = Duration::from_secs(10);
-    let server = start();
-    let pane = new_session(&server, "doomed");
-    let sessions = || server.run(&["ls"]).1;
-    assert!(sessions().contains("doomed"));
-    hold(&server, pane, GRACE, true);
-    server.upgrade();
-    assert!(runs(&server, pane), "the upgrade carries it");
-    assert!(
-        common::eventually(GRACE * 2, || !runs(&server, pane)
+        common::eventually(Duration::from_secs(20), || !runs(&server, pane)
+            && !runs(&server, doomed)
             && !sessions().contains("doomed")),
-        "the session ends with its grace: {}",
+        "the closed pane and session end with their grace: {}",
         sessions()
     );
+    // Its timer began last, right after theirs.
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(runs(&server, undone), "no old timer ends it");
 }
 
 /// A close whose grace runs out while the new binary is being checked removes

@@ -86,6 +86,8 @@ phux-resource.workspace = true
 phux-work.workspace = true
 phux-plugin.workspace = true
 phux-lua.workspace = true
+# `phux mcp`, which `phux-mcp` also starts.
+phux-mcp.workspace = true
 # `phux agent usage`: the plan-usage collector.
 phux-usage.workspace = true
 # `phux agent tree|surface|page|doc|app`: the producers the verbs run.
@@ -119,10 +121,12 @@ uuid.workspace = true
 # terminal. `termios`: `phux play` clears OPOST and ECHO on its own PTY.
 rustix = { version = "1.1", default-features = false, features = ["std", "process", "termios", "fs"] }
 # Direct spawn for event handlers; no ENOEXEC shell fallback.
-nix = { version = "0.31", default-features = false, features = ["process", "signal"] }
+nix = { version = "0.31", default-features = false, features = ["process", "signal", "user"] }
 
 [dev-dependencies]
 phux-frozen.workspace = true
+# Held workload grants, for the tools' tests.
+phux-server-testkit.workspace = true
 # `testing`: the scripted `FnPolicy` HELLO engine for the live-server tests.
 phux-server = { path = "../phux-server", default-features = false, features = ["testing"] }
 # Creators to ask and to be asked, for the 2.0 server's tests.

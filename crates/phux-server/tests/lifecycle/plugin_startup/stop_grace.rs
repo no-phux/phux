@@ -1,18 +1,19 @@
 //! Stop grace begins only after both grandchildren have armed their traps.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use phux_server_testkit::run_local;
 use tempfile::TempDir;
+use tokio::time::Instant;
 
 use super::{Running, alive, catalog, dir, sh, spec, wait_file, wait_pid};
 
-/// The leaders exit on `SIGTERM` immediately. One grandchild handles
-/// `SIGTERM` and must be allowed to finish; another ignores it and is
-/// killed only after the shared deadline. The stop stays inside that
-/// deadline.
+/// Two leaders exit on `SIGTERM` immediately. The grandchild of one handles
+/// `SIGTERM` and must be allowed to finish; the other's ignores it, as two
+/// more leaders do, and all three are killed once the one deadline that
+/// they share has passed.
 #[test]
-fn stop_grace_covers_a_grandchild_after_the_leader_exits() {
+fn a_stop_gives_all_sidecars_one_grace_and_their_grandchildren_too() {
     let _timing = phux_server_testkit::EnvGuard::lock();
     run_local(async {
         let tmp = TempDir::new().unwrap();
@@ -31,10 +32,15 @@ fn stop_grace_covers_a_grandchild_after_the_leader_exits() {
             &ignore,
             &grandchild("(trap '' TERM; touch ready; sleep 1000)"),
         );
+        let stubborn = ["a", "b"].map(|name| dir(tmp.path(), name));
+        let stubborn_cmd =
+            |at: usize| sh(&stubborn[at], "trap '' TERM\necho $$ > pid\nsleep 1000\n");
         let server = Running::boot(
             catalog(vec![
                 spec(&honor, "plug.honor", honor_cmd, 1),
                 spec(&ignore, "plug.ignore", ignore_cmd, 2),
+                spec(&stubborn[0], "plug.a", stubborn_cmd(0), 3),
+                spec(&stubborn[1], "plug.b", stubborn_cmd(1), 4),
             ]),
             None,
             None,
@@ -45,20 +51,27 @@ fn stop_grace_covers_a_grandchild_after_the_leader_exits() {
         wait_file(&honor.join("ready")).await;
         wait_file(&ignore.join("ready")).await;
         let ignore_grand = wait_pid(&ignore.join("grand")).await;
+        let mut deaf = vec![ignore_grand];
+        for root in &stubborn {
+            deaf.push(wait_pid(&root.join("pid")).await);
+        }
         let started = Instant::now();
-        server.stop().await;
-        let elapsed = started.elapsed();
+        let stop = tokio::task::spawn_local(server.stop());
+        // The grandchild that honors it needs a real second.
+        wait_file(&honor.join("done")).await;
         assert!(
-            honor.join("done").is_file(),
-            "a TERM-honoring grandchild must finish during the shared grace"
+            deaf.iter().all(|pid| alive(*pid)),
+            "killed inside the grace, after {:?}",
+            started.elapsed()
         );
+        // One grace ends it for all of them, and the server with it.
+        phux_server_testkit::skip(Duration::from_secs(5)).await;
+        stop.await.unwrap();
         assert!(
-            !alive(ignore_grand),
-            "a TERM-ignoring grandchild must be killed after the deadline"
+            started.elapsed() < Duration::from_secs(9),
+            "more than one grace: {:?}",
+            started.elapsed()
         );
-        assert!(
-            elapsed > Duration::from_secs(4) && elapsed < Duration::from_secs(10),
-            "stop took {elapsed:?}; the shared deadline is 5s"
-        );
+        assert!(deaf.iter().all(|pid| !alive(*pid)), "{deaf:?}");
     });
 }

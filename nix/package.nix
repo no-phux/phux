@@ -1,5 +1,5 @@
-# The phux CLI (client and server in one binary) and phux-mcp, built from
-# source: `nix build`, `nix run`, `nix profile install github:no-phux/phux`.
+# The phux CLI, client and server in one binary, built from source:
+# `nix build`, `nix run`, `nix profile install github:no-phux/phux`.
 #
 # libghostty-vt-sys would download a prebuilt engine or clone Ghostty, and the
 # Nix sandbox allows neither. So phux's own engine, in Blood, is built first
@@ -102,8 +102,7 @@ let
     pname = "phux";
     inherit (cargoToml.workspace.package) version;
     strictDeps = true;
-    # The release tarball's members (packaging/pack-release.sh).
-    cargoExtraArgs = "--locked --bin phux --bin phux-mcp";
+    cargoExtraArgs = "--locked --bin phux";
     # .cargo/config.toml links Linux targets with mold.
     nativeBuildInputs = lib.optional stdenv.hostPlatform.isLinux mold;
     env.GHOSTTY_DIR = "${engine}";
@@ -130,6 +129,7 @@ craneLib.buildPackage (
     doCheck = false;
 
     postInstall = ''
+      install -Dm755 packaging/phux-mcp "$out/bin/phux-mcp"
       install -Dm644 -t "$out/share/doc/phux" LICENSE NOTICE THIRD-PARTY-NOTICES.md
     '';
 
@@ -137,7 +137,8 @@ craneLib.buildPackage (
     installCheckPhase = ''
       $out/bin/phux --version | grep -F "$version"
       bash packaging/check-engine-notice.sh \
-        "$out/share/doc/phux/THIRD-PARTY-NOTICES.md" "$out/bin/phux" "$out/bin/phux-mcp"
+        "$out/share/doc/phux/THIRD-PARTY-NOTICES.md" "$out/bin/phux"
+      $out/bin/phux-mcp --help >/dev/null
     '';
 
     meta = {

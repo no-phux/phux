@@ -12,8 +12,8 @@
 use serde_json::{Map, Value, json};
 use usage::spec::CommandMeta;
 
-use super::parity::tool_table::{Exec, Surface, TOOLS};
 use crate::Cli;
+use phux_mcp::tool_table::{Exec, Surface, TOOLS};
 
 /// Where `just docs-gen` writes the file, relative to the checkout root.
 pub(crate) const FILE: &str = "crates/phux-mcp/src/cli_inputs.json";

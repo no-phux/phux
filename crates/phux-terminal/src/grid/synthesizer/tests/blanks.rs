@@ -35,7 +35,7 @@ fn drawn(t: &GhosttyTerminal<'_>) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
                     }
                     CellContentTag::Codepoint | CellContentTag::CodepointGrapheme => {}
                 }
-                let mut buffer = [char::from(0_u8); GRAPHEME_INLINE];
+                let mut buffer = [char::from(0_u8); 8];
                 let len = if raw.has_text()? {
                     cell.graphemes(&mut buffer)?
                 } else {

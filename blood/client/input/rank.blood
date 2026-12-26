@@ -1,108 +1,58 @@
-/// Which rows of a list what was typed finds, best first, as crates/phux-design/src/palette has it.
-/// Every word must be in the row: in its label, or for less in its detail. A letter counts for more
-/// where it starts a word or follows the letter before it. A word with a capital is read exactly.
+/// Which rows of a list what was typed finds, best first, by Blood's `fuzzy`. Every word must be in the row:
+/// in its label, or for less in its detail, where it stands as it was typed. A word with a capital is read exactly.
 namespace bphux.input
 
-priv const NOWHERE: i64 = -1000000000
-priv const DETAIL_PERCENT: i64 = 40
+/// What a letter in the detail is worth. One in the label is worth 16, and more at the start of a word or after the
+/// letter before it.
+priv const IN_DETAIL: i64 = 10
 
-/// A text to search, as written and in small letters.
-pub struct Hay { priv chars: Vec<u32>, priv small: Vec<u32> }
+/// What was typed, word by word. A word is no `fzf` query: a session may be called `!main`.
+pub struct Wanted { priv m: fuzzy.Matcher, priv words: Vec<Word> }
 
-priv fn small(ch: u32) -> u32 {
-    if ch < 128 { return if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch } }
-    let all = std.text.lower(std.text.from_scalar(ch))
-    let one: Option<u32> = .None
-    for low in all.chars() { if one is .Some(_) { return ch }; one = .Some(low) }
-    one ?? ch
+/// `slot` is what `fuzzy` prepares once to find the word as it stands.
+priv struct Word { text: str, slot: fuzzy.AnchorSlot }
+
+pub fn Wanted.new(typed: str) -> Wanted {
+    Wanted { m: fuzzy.Matcher.new(.Smart), words: [Word { text: w.clone(), slot: fuzzy.AnchorSlot.new(w, fuzzy.fold_of(.Smart, w)) } for w in typed.split_whitespace()] }
 }
 
-priv fn hay(text: str) -> Hay {
-    let h = Hay { chars: [], small: [] }
-    for c in text.chars() { let ch: u32 = c; h.chars.push(ch); h.small.push(small(ch)) }
-    h
-}
+pub fn Wanted.is_empty(w: Wanted) -> bool { w.words.is_empty() }
 
-priv fn parts_words(ch: u32) -> bool {
-    if ch == ' ' || ch >= 9 && ch <= 13 || ch == 0xa0 || ch == 0x2026 || ch == 0xb7 { return true }
-    ch == '-' || ch == '_' || ch == '/' || ch == '.' || ch == ':' || ch == '(' || ch == ')' || ch == ',' || ch == '@'
-}
-
-/// What a letter at `i` is worth for where it stands.
-pub fn Hay.place(h: Hay, i: u64) -> i64 {
-    if i == 0 { return 32 }
-    let before = h.chars[i - 1]
-    if parts_words(before) { return 24 }
-    let now = h.chars[i]
-    let capital = now != h.small[i]
-    let after_small = before >= 'a' && before <= 'z' || before >= 128 && before == h.small[i - 1]
-    let after_letter = after_small || before != h.small[i - 1]
-    if after_small && capital || after_letter && now >= '0' && now <= '9' { 20 } else { 0 }
-}
-
-/// The best way to find `word` in `h`. `tight`: every letter starts a word or follows the one before.
-priv fn Hay.align(h: Hay, word: [u32], exact: bool, tight: bool) -> Option<i64> {
-    let n = word.len()
-    if n == 0 { return .Some(0) }
-    if n > h.chars.len() { return .None }
-    // `best[k]` is for the letter `j` standing at `j + k`.
-    let best: Vec<i64> = []
-    for k in 0..h.chars.len() - n + 1 {
-        let place = h.place(k)
-        let same = word[0] == (if exact { h.chars[k] } else { h.small[k] })
-        best.push(if same && (!tight || place > 0) { 16 + place - std.num.min(k, 8).to_i64() } else { NOWHERE })
+/// How well a row has the words, or nothing when one is missing. Of two that are as good the shorter label wins.
+pub fn Wanted.score(mut w: Wanted, label: str, detail: str) -> Option<i64> {
+    let total = 0 - std.num.min(label.len() / 4, 16).to_i64()
+    for word in w.words {
+        if w.m.score_only(word.text, label) is .Some(n) { total += n; continue }
+        let _ = w.m.anchored_span(word.slot, detail, .Exact)?
+        total += word.text.len().to_i64() * IN_DETAIL
     }
-    for j in 1..n {
-        let gap = NOWHERE
-        for k in 0..best.len() {
-            let place = h.place(j + k)
-            let run = best[k] + 18
-            let from = if tight && place == 0 { run } else { std.num.max(run, gap) }
-            gap = std.num.max(best[k] - 6, gap - 1)
-            let same = word[j] == (if exact { h.chars[j + k] } else { h.small[j + k] })
-            best[k] = if same && from > NOWHERE / 2 { from + 16 + place } else { NOWHERE }
+    .Some(total)
+}
+
+/// The parts of a label that the words are found by, as where each begins and how long it is.
+pub fn Wanted.marks(mut w: Wanted, label: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for word in w.words {
+        let hit = w.m.match_indices(word.text, label) ?? { continue }
+        for at in hit.positions {
+            let last = out.len()
+            if last > 0 && out[last - 1].0 + out[last - 1].1 == at { out[last - 1].1 += 1 } else { out.push((at, 1)) }
         }
     }
-    let top = NOWHERE
-    for b in best { top = std.num.max(top, b) }
-    if top > NOWHERE / 2 { .Some(top) } else { .None }
+    out
 }
 
-/// How well the words find a row, and whether one of them is there only as scattered letters.
-priv fn score(words: [Hay], whole: str, label: str, detail: str) -> Option<(i64, bool)> {
-    let title = hay(label)
-    let more = hay(detail)
-    let total: i64 = 0
-    let loose = false
-    for w in words {
-        let exact = w.chars != w.small
-        let found: Option<i64> = .None
-        for tight in [true, false] {
-            if found is .Some(_) { continue }
-            if !tight { loose = true }
-            found = title.align(w.chars, exact, tight)
-            if more.align(w.chars, exact, tight) is .Some(n) { found = .Some(std.num.max(found ?? NOWHERE, n * DETAIL_PERCENT / 100)) }
-        }
-        total += found ?? { return .None }
-    }
-    let low = std.text.lower(label)
-    if low == whole { total += 400 } else if low.starts_with(whole) { total += 160 }
-    .Some((total - std.num.min(title.chars.len() / 4, 16).to_i64(), loose))
-}
-
-/// The rows a filter leaves, best first, as indexes into `rows`. Scattered letters answer only when
-/// nothing better does.
-pub fn matching(rows: Vec<bphux.state.Choice>, filter: str) -> Vec<u64> {
-    let words = [hay(w) for w in filter.split_whitespace()]
-    if words.is_empty() { return [i for i in 0..rows.len()] }
-    let whole = std.text.lower(std.text.join([w.clone() for w in filter.split_whitespace()], " "))
-    let found: Vec<(i64, u64)> = []
-    let only_loose = true
-    for i in 0..rows.len() {
-        let .Some(hit) = score(words, whole, rows[i].label, rows[i].detail) else { continue }
-        if only_loose && !hit.1 { only_loose = false; found.clear() }
-        if hit.1 == only_loose { found.push((hit.0, i)) }
-    }
+/// The best first, and what is as good in the order it came.
+pub fn by_score(mut found: Vec<(i64, u64)>) {
     found.sort_by { (a: (i64, u64), b: (i64, u64)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+}
+
+/// The rows a filter leaves, best first, as indexes into `rows`.
+pub fn matching(rows: Vec<bphux.state.Choice>, filter: str) -> Vec<u64> {
+    let wanted = Wanted.new(filter)
+    if wanted.is_empty() { return [i for i in 0..rows.len()] }
+    let found: Vec<(i64, u64)> = []
+    for i in 0..rows.len() { if wanted.score(rows[i].label, rows[i].detail) is .Some(n) { found.push((n, i)) } }
+    by_score(mut found)
     [f.1 for f in found]
 }

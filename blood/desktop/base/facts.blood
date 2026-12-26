@@ -205,21 +205,20 @@ pub struct Section { pub title: str, pub rows: u64, pub lines: Vec<SectionLine> 
 @derive(Eq)
 pub struct SectionLine { pub text: str, pub computer: str, pub to: Place }
 
-/// Text that is looked for in what every pane shows and has shown. `read` of `of` panes were looked
-/// through, each `rows` lines back; `cut` of them have more than that.
+/// Text that is looked for in what every pane shows and has shown.
 pub struct Search {
     pub text: str,
     pub hits: Vec<Hit> = [],
-    pub read: u64 = 0,
-    pub of: u64 = 0,
-    pub rows: u64 = 0,
-    pub cut: u64 = 0,
+    /// More may come.
+    pub busy: bool = false,
     /// There is more than is shown.
     pub full: bool = false,
+    /// What a server said that would not look.
+    pub refused: str = "",
 }
 
-/// One line that has it, at the byte `from`. `back` counts the lines after it.
-pub struct Hit { pub place: Place, pub computer: str, pub name: str, pub text: str, pub from: u64, pub back: u64 }
+/// One line that has it, at the byte `from`.
+pub struct Hit { pub place: Place, pub computer: str, pub name: str, pub text: str, pub from: u64 }
 
 /// A question that a program put to the person.
 pub struct Waiting {

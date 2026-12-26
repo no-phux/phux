@@ -7,7 +7,7 @@ pub fn Rig.asks(mut r: Rig, n: u64, text: str, move answers: Vec<str>) {
 
 /// The first answer given, `-` for a question put away.
 pub fn Rig.answered(r: Rig) -> str {
-    for a in r.did { if a is .Answer { pane, id, text } { return "${pane_label(pane)} ${id} ${text ?? "-"}" } }
+    for a in r.did { if a is .Answer { pane, id, text } { return "${pane.address()} ${id} ${text ?? "-"}" } }
     ""
 }
 

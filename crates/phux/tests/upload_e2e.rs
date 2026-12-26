@@ -398,13 +398,14 @@ fn satellite_mcp_upload(server: &ServerGuard, target: &str, source: &std::path::
     serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
-/// Send `requests` to a real `phux-mcp` on `server`'s state and read one
+/// Send `requests` to a real `phux mcp` on `server`'s state and read one
 /// reply per request. Stdin stays open until every reply has arrived: EOF
 /// intentionally cancels in-flight MCP calls. The process must exit 0.
 fn mcp_exchange(server: &ServerGuard, requests: &[Value]) -> Vec<Value> {
     use std::io::{BufRead, BufReader, Write};
     use std::process::Stdio;
-    let mut cmd = common::phux_cmd(runner::mcp_bin());
+    let mut cmd = common::phux_cmd(runner::phux_bin());
+    cmd.arg("mcp");
     server.xdg.apply(&mut cmd);
     let mut child = cmd
         .stdin(Stdio::piped())

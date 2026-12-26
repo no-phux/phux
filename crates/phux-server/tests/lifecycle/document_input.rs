@@ -277,11 +277,16 @@ fn a_paste_waits_briefly_for_its_producers_outcome() {
 
         // A producer that never answers (it predates the answer) is a
         // success once the wait runs out.
-        let started = std::time::Instant::now();
-        let silent = command(&mut viewer, 12, paste()).await;
+        let asked = tokio::task::spawn_local({
+            let paste = paste();
+            async move { command(&mut viewer, 12, paste).await }
+        });
+        wait_frame(&mut producer, "paste", pasted).await;
+        assert!(!asked.is_finished(), "it did not wait");
+        phux_server_testkit::skip(std::time::Duration::from_secs(3)).await;
+        let silent = asked.await.unwrap();
         assert!(matches!(silent, CommandResult::Ok), "{silent:?}");
-        assert!(started.elapsed() >= std::time::Duration::from_secs(2));
-        drop((producer, viewer));
+        drop(producer);
         server.stop().await;
     });
 }

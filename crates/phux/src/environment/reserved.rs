@@ -131,7 +131,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         names: &[
             "PHUX_ALT_SCREEN_HANDOFF",
             "PHUX_ASKPASS",
-            "PHUX_MCP_SUCCESSOR",
+            "PHUX_MCP_PID",
             "PHUX_MISSION_CHILD",
             "PHUX_MISSION_EXPECT_BUSY",
             "PHUX_MISSION_OP",
@@ -159,6 +159,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_AGENT_IDENTIFY_RECHECK_MS",
             "PHUX_AGENT_STARTUP_GRACE_MS",
             "PHUX_BLOOD_TUI",
+            "PHUX_BRIDGE_WRITE_TIMEOUT_MS",
             "PHUX_DEMO_PANE",
             "PHUX_DIRECT_PROBE_TIMEOUT_MS",
             "PHUX_DISTROS_DIR",

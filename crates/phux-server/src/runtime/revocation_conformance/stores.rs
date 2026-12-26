@@ -76,8 +76,10 @@ async fn phone(fx: &Fixture, store: &Arc<ReloadingTokenStore>) -> Connection {
 
 /// Two watcher polls later, the live session is still up.
 async fn assert_survives(phone: &Connection, what: &str) {
-    tokio::time::sleep(POLL * 2).await;
-    settle().await;
+    for _ in 0..2 {
+        crate::test_support::skip(POLL).await;
+        settle().await;
+    }
     assert!(
         phone.is_open(),
         "{what} ended a live paired session: {:?}",

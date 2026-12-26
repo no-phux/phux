@@ -35,6 +35,8 @@ pub mod keep_awake;
 mod legacy1;
 #[cfg(feature = "line2")]
 pub mod migrate;
+#[cfg(test)]
+mod model_walk;
 pub mod org_scale;
 pub mod org_store;
 pub mod org_wire;

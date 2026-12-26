@@ -61,7 +61,7 @@ const TEXT: [&str; 9] = [
     "back\x08\x08ck",
 ];
 
-const SGR: [&str; 14] = [
+const SGR: [&str; 16] = [
     "0",
     "1",
     "3",
@@ -76,6 +76,8 @@ const SGR: [&str; 14] = [
     "48;5;22",
     "38;2;1;2;3",
     "48;2;200;100;50",
+    "4:3;58:5:9",
+    "21;58:2::7:8:9",
 ];
 
 /// One random workload step, as bytes for both terminals.

@@ -180,6 +180,23 @@ impl PromptTracker {
     }
 }
 
+/// Whether the default background is light or dark; `None` before a client
+/// has told its colours.
+pub(super) fn color_scheme(
+    terminal: &GhosttyTerminal<'_>,
+) -> Option<libghostty_vt::report::ColorScheme> {
+    use libghostty_vt::report::ColorScheme;
+
+    let c = terminal.default_bg_color().ok()??;
+    // The weights of ITU-R BT.601, out of 1000.
+    let bright = 299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b);
+    Some(if bright > 127_500 {
+        ColorScheme::Light
+    } else {
+        ColorScheme::Dark
+    })
+}
+
 /// Test-only: the effects a fresh engine reports for `chunks`, written in
 /// order, with any replies it writes to the PTY.
 #[cfg(test)]

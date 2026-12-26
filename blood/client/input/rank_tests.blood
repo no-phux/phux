@@ -1,4 +1,5 @@
-/// The cases of crates/phux-design/src/palette/tests.rs.
+/// The cases of crates/phux-design/src/palette/tests.rs. There, letters that are scattered find nothing when a
+/// better row does; here such rows come last.
 namespace bphux.input
 
 priv fn ranked(query: str, labels: Vec<str>) -> str {
@@ -10,7 +11,7 @@ test "what is typed finds the rows Rust's lists find, in its order" {
     let sides: Vec<str> = ["Tabs on the left", "Tabs on the right", "Focus pane on the left", "New tab"]
     let set: Vec<str> = ["Close Other Tabs", "Select All", "Settings", "Copy Settings"]
     let cases: Vec<(str, Vec<str>, str)> = [
-        ("ns", ["Rename session", "Next session", "New session"], "New session, Next session"),
+        ("ns", ["Rename session", "Next session", "New session"], "New session, Next session, Rename session"),
         ("left tab", sides.clone(), "Tabs on the left"),
         ("tab left", sides.clone(), "Tabs on the left"),
         ("tab nowhere", sides.clone(), ""),
@@ -24,8 +25,9 @@ test "what is typed finds the rows Rust's lists find, in its order" {
         ("日本", ["日本語 tab"], "日本語 tab"),
         ("ÉÉ", ["éé", "ÉÉ"], "ÉÉ"),
         ("x", [""], ""),
-        ("set", set.clone(), "Settings, Copy Settings"),
+        ("set", set.clone(), "Settings, Copy Settings, Select All, Close Other Tabs"),
         ("stngs", set.clone(), "Settings, Copy Settings"),
+        ("!main", ["main", "!main"], "!main"),
         ("ct", ["Close Other Tabs"], "Close Other Tabs"),
     ]
     for c in cases { std.test.assert_eq("${c.0}: ${ranked(c.0, c.1)}", ranked(c.0, c.1), c.2) }
@@ -34,4 +36,13 @@ test "what is typed finds the rows Rust's lists find, in its order" {
 test "a row is found by its detail, after the rows whose label says it" {
     let rows: Vec<bphux.state.Choice> = [bphux.state.Choice { label: "api", detail: "~/work/deploy", action: .Dismiss }, bphux.state.Choice { label: "deploy", action: .Dismiss }]
     assert matching(rows, "deploy") == [1u64, 0] && matching(rows, "api deploy") == [0u64]
+}
+
+test "the letters that found a row are marked, a run of them as one" {
+    for (typed, label, want) in [("tab new", "New Tab", "0+3 4+3"), ("sr", "Split Right", "0+1 6+1"), ("ébc", "abc ÉBC", "4+4"), ("nowhere", "New Tab", "")] {
+        let wanted = Wanted.new(typed)
+        let marks = wanted.marks(label)
+        marks.sort()
+        std.test.assert_eq(typed, std.text.join(["${m.0}+${m.1}" for m in marks], " "), want)
+    }
 }

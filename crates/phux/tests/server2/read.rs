@@ -5,7 +5,7 @@ use std::process::Command;
 
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::OperationId;
-use phux_core::block::{BlockKey, OnEnd, RunState};
+use phux_core::block::{OnEnd, RunState};
 use phux_protocol::checkout::CheckoutAnswer;
 use phux_protocol::v2::client::{AskAnswer, BlockRead};
 use phux_protocol::v2::host::{CHECKOUT, FILE, FOLDER, JSON, PIECE, REPLY};

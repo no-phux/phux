@@ -1,15 +1,8 @@
 //! Mail and claims over real stdio MCP, against a keeper this test owns on
 //! a disposable store: the tools call the store in-process.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test assertions"
-)]
-
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -24,11 +17,7 @@ fn calls(root: &std::path::Path, calls: &[(&str, Value)]) -> Vec<Value> {
 
 /// [`calls`] in an adapter whose environment carries `identity`.
 fn calls_as(root: &std::path::Path, identity: (&str, &str), calls: &[(&str, Value)]) -> Vec<Value> {
-    let program = ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
-        .into_iter()
-        .find_map(std::env::var_os)
-        .unwrap();
-    let mut child = Command::new(program)
+    let mut child = crate::runner::mcp()
         .env_clear()
         .env("HOME", root)
         .env("XDG_STATE_HOME", root.join("state"))

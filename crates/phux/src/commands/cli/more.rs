@@ -159,16 +159,14 @@ pub(crate) struct CompletionArgs {
     pub(crate) force: bool,
 }
 
-/// Run the bundled MCP stdio adapter
+/// Serve MCP tools over stdin and stdout
 ///
-/// This is a transparent launcher for the separate MCP companion
-/// binary. All arguments are forwarded unchanged. With no arguments it
-/// serves MCP over stdin/stdout; discovery modes include `--skill`,
+/// `phux-mcp` is the same. With an argument it only prints: `--skill`,
 /// `--schema`, `--help`, and `--version`.
 #[derive(Debug, Args)]
 #[usage(example = "phux mcp")]
 pub(crate) struct McpArgs {
-    /// Arguments forwarded unchanged to the MCP companion.
+    /// One of the arguments above, or none.
     #[usage(value_name = "ARGS", trailing_var_arg, allow_hyphen_values)]
     pub(crate) args: Vec<std::ffi::OsString>,
 }

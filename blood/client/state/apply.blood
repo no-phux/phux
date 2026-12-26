@@ -14,7 +14,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     else if kind == bphux.HELLO_OK {
         c.can = bphux.server_can(body)
         // It would take a viewer for someone who may type.
-        if c.role != 0 && !bphux.has_roles(body) { c.client.connection = .Ended { why: "this server is too old for --viewer and --take; attach without them, or upgrade the server" } }
+        if c.role != 0 && !bphux.has_roles(body) { c.client.connection = .Ended { why: c.needs_newer("--viewer or --take") } }
     }
     else if kind == bphux.DETACHED { if !(c.restarts && bphux.uint(body, 1) == 1) { c.detached(bphux.uint(body, 1), "") } }
     else if kind == bphux.EVENT { c.event(body)? }

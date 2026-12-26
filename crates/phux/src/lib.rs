@@ -31,7 +31,6 @@ mod output;
 
 mod capabilities;
 mod commands;
-mod companion;
 mod dispatch;
 mod environment;
 mod exit_codes;
@@ -186,11 +185,10 @@ pub(crate) fn json_output_requested() -> bool {
 
 /// Endpoints answered straight from argv, before clap parses anything.
 fn preparse_endpoint(args: &[std::ffi::OsString]) -> Option<ExitCode> {
-    // Recognize the canonical launcher spelling before clap so every trailing
-    // byte belongs to the companion, including names that overlap root flags
-    // today or are introduced by the MCP binary in a future release.
+    // Before the parser, so that every byte after `mcp` belongs to it,
+    // including names that overlap root flags.
     if args.first().is_some_and(|arg| arg == "mcp") {
-        return Some(commands::mcp::run(&args[1..]));
+        return Some(phux_mcp::run(&args[1..]));
     }
     // Hidden: a server starts a resumed OSC 7577 command under it. Every byte
     // after it belongs to the shell and the program, `--` included.
@@ -353,7 +351,7 @@ fn run_cli() -> ExitCode {
     // The launcher must be transparent: replace this process before tracing,
     // config, socket, or TTY setup can alter the MCP stdio contract.
     if let Some(Command::Mcp(commands::McpArgs { args })) = &cli.command {
-        return commands::mcp::run(args);
+        return phux_mcp::run(args);
     }
 
     // Runtime discovery must not open logs, load config, or contact a server.

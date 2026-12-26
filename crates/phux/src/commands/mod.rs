@@ -95,7 +95,6 @@ pub(crate) mod logs;
 pub(crate) mod ls;
 pub(crate) mod lua;
 pub(crate) mod man;
-pub(crate) mod mcp;
 pub(crate) mod migrate;
 pub(crate) mod mission;
 pub(crate) mod mission_project;

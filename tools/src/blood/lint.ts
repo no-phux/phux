@@ -45,12 +45,15 @@ const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // Its `blood-lint.json` allows `large_copy_struct`: `std.ffi.MutPtr` reads only what copies, and the
 // records of the C interface are as large as libghostty's headers make them. And `shadowed_param`:
 // an entry point takes pointers that may be null, and goes on under the same names with those that are not.
-const ENGINE_DIRECTORY = join(ROOT, "blood/engine");
-const ENGINE: Place = { cwd: ENGINE_DIRECTORY, root: ENGINE_DIRECTORY, from: "blood/engine" };
+/** What nothing else of ours is compiled with. */
+const ALONE = ["blood/dev", "blood/engine", "blood/model"].map((from): Place => {
+  const directory = join(ROOT, from);
+  return { cwd: directory, root: directory, from };
+});
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
-  if (!/^blood\/(?:client|desktop|engine)\/.*\.blood$/.test(file)) return false;
+  if (!/^blood\/(?:client|desktop|dev|engine|model)\/.*\.blood$/.test(file)) return false;
   // These two are not in the workspace.
   if (/^blood\/desktop\/(?:workspace|patches)\//.test(file)) return false;
   return !file.endsWith("/package.blood") && !file.includes("/.");
@@ -209,15 +212,21 @@ function lintAt(place: Place, files: readonly string[], limit?: number): Finding
 type Depth = "Whole" | "Quick";
 
 function findingsIn(files: readonly string[], depth: Depth, limit?: number): Finding[] {
-  const engine = files.filter((file) => file.startsWith(`${ENGINE.from}/`));
-  const desk = files.filter((file) => !engine.includes(file));
+  const alone = ALONE.map((place) => ({
+    place,
+    own: files.filter((file) => file.startsWith(`${place.from}/`)),
+  })).filter(({ own }) => own.length > 0);
+  const desk = files.filter((file) => !alone.some(({ own }) => own.includes(file)));
   if (desk.length > 0) workspace();
   if (desk.length > 0 && depth === "Quick") settle("blood-lint.json", SOON);
-  if (engine.length > 0) {
-    const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: ENGINE.cwd });
+  for (const { place } of alone) {
+    const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: place.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }
-  return [...lintAt(DESK, desk, limit), ...lintAt(ENGINE, engine, limit)];
+  return [
+    ...lintAt(DESK, desk, limit),
+    ...alone.flatMap(({ place, own }) => lintAt(place, own, limit)),
+  ];
 }
 
 /** Those of our Blood files that git names. */
@@ -268,7 +277,7 @@ export function lint(files: readonly string[] = allFiles(), depth: Depth = "Whol
 export function lintGiven(paths: readonly string[]): number {
   const files = paths.map((path) => relative(ROOT, resolve(path)));
   const other = files.find((file) => !isOurs(file) || !existsSync(join(ROOT, file)));
-  if (other !== undefined) throw new Failure(`${other}: no Blood file of the three packages`);
+  if (other !== undefined) throw new Failure(`${other}: no Blood file of our packages`);
   return lint(files);
 }
 

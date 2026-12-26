@@ -143,7 +143,7 @@ pub fn App.run_lua(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>)
     let n = if on is .Some(p) { a.line(p.line) } else { a.showing(w) }
     let .Some(n) = n else { return }
     let where: Vec<str> = []
-    if on is .Some(p) { where.push("\"pane\":${std.json.encode(word_of(p.pane))}") }
+    if on is .Some(p) { where.push("\"pane\":${std.json.encode(p.pane.address())}") }
     let session = a.lines[n].core.order_key(a.lines[n].core.client.session.id)
     if !session.is_empty() { where.push("\"session\":${std.json.encode(session)}") }
     where.push(if name.starts_with(ACTION) { "\"name\":${std.json.encode(name[ACTION.len()..])}" } else { "\"key\":${std.json.encode(name[KEY.len()..])}" })
@@ -157,8 +157,6 @@ pub fn App.start_lua(mut a: App, move run: LuaRun) {
     a.tell_lua(run.computer, "${run.text},\"id\":${run.id}}}")
     a.lua.ran.push(move run)
 }
-
-priv fn word_of(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id}" } else { "${p.host}/@${p.id}" } }
 
 /// What it said, or how it ended.
 pub fn App.heard_lua(mut a: App, computer: str, news: desk.base.News) {
@@ -292,7 +290,7 @@ priv fn App.tend_float(mut a: App, mut f: Float) -> bool {
     }
     if focus is .Some(p) && !f.before.contains(p) {
         if !f.types.is_empty() { a.lines[n].core.act(.PasteTo { pane: p.clone(), text: f.types.clone() }) }
-        a.did_lua(f.computer, f.id, ",\"pane\":${std.json.encode(word_of(p))}")
+        a.did_lua(f.computer, f.id, ",\"pane\":${std.json.encode(p.address())}")
         f.pane = .Some(p)
         return true
     }

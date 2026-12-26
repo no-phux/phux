@@ -75,6 +75,7 @@ mod sizes;
 mod socket;
 mod tell;
 mod terminal;
+mod typing;
 mod views;
 
 use std::collections::BTreeMap;

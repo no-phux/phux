@@ -1,0 +1,314 @@
+/// One client attaches to one terminal again and again, while the output tasks of before still end.
+/// Which source holds the place, what each may do, and when an old task counts as gone:
+/// crates/phux-server/src/state/resource_table/pumps.rs. The task and its caller are any order of
+/// steps that StreamReservation allows.
+namespace pump
+
+pub const ADMISSIONS: u64 = 3
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Task {
+    Unborn,
+    Runs,
+    /// Asked to abort; a write may still be on its way.
+    Told,
+    Ended,
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Phase {
+    Admitted,
+    /// It saw every older task end, and may send its bootstrap.
+    Begun,
+    Published,
+    /// It lost the place before it published, or gave it up.
+    GivenUp,
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub struct Source {
+    pub phase: Phase = .Admitted,
+    pub cancelled: bool = false,
+    /// The publication it shares with the other panes of its session was ended.
+    pub cut: bool = false,
+    pub task: Task = .Unborn,
+    /// Its task was asked to send the last screen and end.
+    pub drained: bool = false,
+    /// The table still knows its task.
+    pub tracked: bool = false,
+    pub prior: Option<u64> = .None,
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Slot {
+    Free,
+    Held { by: u64, draining: bool },
+    /// Nobody streams; the client still has what this source sent.
+    Retired { was: u64 },
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Life {
+    Both,
+    /// The terminal is out of the tables. Only what drains goes on.
+    Forgotten,
+    ClientGone,
+}
+
+@derive(Eq, Ord, Hash)
+pub struct State {
+    pub sources: Vec<Source>,
+    pub slot: Slot,
+    pub life: Life,
+    /// A source began while an older task could still write.
+    pub stale: bool,
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Act {
+    Admit,
+    Begin { at: u64 },
+    Spawn { at: u64 },
+    Publish { at: u64 },
+    End { at: u64 },
+    GiveUp { at: u64 },
+    Close,
+    Drain,
+    Forget,
+    Leave,
+}
+
+@derive(Eq, Copy)
+pub enum Bug {
+    None,
+    /// Wait only for the last task before, not for every one the table knows.
+    OnlyPredecessor,
+    /// Take a task for ended once it was asked to abort.
+    AbortIsDone,
+    /// Closing one pane ends the publication of its whole session.
+    CloseCuts,
+    /// A source given up leaves itself behind, which the client never saw.
+    GivenUpStays,
+    /// A pane that exits while a source waits lets go of the tasks it waits for.
+    ForgetsFences,
+}
+
+@derive(Copy)
+pub struct Pump { pub bug: Bug = .None }
+
+/// What `StreamReservation.ready` answers.
+@derive(Eq, Copy)
+pub enum Ready { Yes, Wait { on: u64 }, Never }
+
+pub fn is_writing(task: Task) -> bool { task is .Runs | .Told }
+
+pub fn is_current(s: State, at: u64) -> bool {
+    let holds = s.slot is .Held { by, .. } && by == at
+    let source = s.sources[at]
+    holds && !source.cancelled && !source.cut
+}
+
+pub fn ready(m: Pump, s: State, at: u64) -> Ready {
+    if !is_current(s, at) { return .Never }
+    let first: u64 = if m.bug is .OnlyPredecessor && at > 0 { at - 1 } else { 0 }
+    for i in first..s.sources.len() {
+        let other = s.sources[i]
+        let done = !is_writing(other.task) || (m.bug is .AbortIsDone && other.task is .Told)
+        if i != at && other.tracked && !done { return .Wait { on: i } }
+    }
+    .Yes
+}
+
+priv fn tell_all(mut s: State) {
+    for source in mut s.sources {
+        if source.tracked && source.task is .Runs { source.task = .Told }
+    }
+}
+
+/// The holder's place is taken from it. `cuts` ends the publication it waits with, too.
+priv fn displace(mut s: State, cuts: bool) {
+    if s.slot is .Held { by, .. } {
+        s.sources[by].cancelled = true
+        if cuts && !(s.sources[by].phase is .Published) { s.sources[by].cut = true }
+    }
+    s.slot = .Free
+}
+
+priv fn admit(mut s: State) {
+    let prior: Option<u64> = match s.slot {
+        .Free => .None,
+        .Held { by, .. } => .Some(by),
+        .Retired { was } => .Some(was),
+    }
+    displace(mut s, true)
+    tell_all(mut s)
+    s.slot = .Held { by: s.sources.len(), draining: false }
+    s.sources.push(Source { prior })
+}
+
+priv fn spawn(mut s: State, at: u64) -> bool {
+    if !is_current(s, at) { return false }
+    s.sources[at].task = .Runs
+    s.sources[at].tracked = true
+    s.sources[at].drained = s.slot is .Held { draining: true, .. }
+    true
+}
+
+priv fn give_up(m: Pump, mut s: State, at: u64) {
+    if s.slot is .Held { by, .. } && by == at {
+        s.sources[at].cancelled = true
+        s.slot = if m.bug is .GivenUpStays {
+            .Retired { was: at }
+        } else if s.sources[at].prior is .Some(was) {
+            .Retired { was }
+        } else {
+            .Free
+        }
+    }
+}
+
+/// Whether there is a last screen to wait for.
+priv fn drain(mut s: State) -> bool {
+    let .Held { by, .. } = s.slot else { return false }
+    if !is_current(s, by) { return false }
+    s.slot = .Held { by, draining: true }
+    let source = s.sources[by]
+    if is_writing(source.task) { s.sources[by].drained = true }
+    match source.task {
+        .Ended => false,
+        .Unborn => !(source.phase is .Published),
+        .Runs | .Told => true,
+    }
+}
+
+priv fn forget(m: Pump, mut s: State) {
+    if !(s.slot is .Held { draining: true, .. }) || m.bug is .ForgetsFences {
+        for source in mut s.sources { source.tracked = m.bug is .ForgetsFences && source.tracked && source.drained }
+    }
+    if !(s.slot is .Held { draining: true, .. }) { s.slot = .Free }
+    s.life = .Forgotten
+}
+
+priv fn leave(mut s: State) {
+    displace(mut s, true)
+    tell_all(mut s)
+    for source in mut s.sources { source.tracked = false }
+    s.life = .ClientGone
+}
+
+/// What a caller could do now, whether or not the table lets it.
+pub fn is_possible(m: Pump, s: State, act: Act) -> bool {
+    if s.life is .ClientGone { return false }
+    match act {
+        .Admit => s.life is .Both && s.sources.len() < ADMISSIONS,
+        .Begin { at } => at < s.sources.len() && s.sources[at].phase is .Admitted && ready(m, s, at) is .Yes,
+        .Spawn { at } => at < s.sources.len() && s.sources[at].phase is .Begun | .GivenUp && s.sources[at].task is .Unborn,
+        .Publish { at } => at < s.sources.len() && s.sources[at].phase is .Begun | .GivenUp,
+        .End { at } => at < s.sources.len() && is_writing(s.sources[at].task),
+        .GiveUp { at } => at < s.sources.len() && !(s.sources[at].phase is .Published),
+        .Forget => s.life is .Both,
+        .Close | .Drain | .Leave => true,
+    }
+}
+
+/// Does `act`, and says whether the table let it.
+pub fn does(m: Pump, mut s: State, act: Act) -> bool {
+    let done = try_act(m, mut s, act)
+    for source in mut s.sources { settle(mut source) }
+    done
+}
+
+/// Forgets what no longer makes a difference, so that there are fewer states.
+priv fn settle(mut source: Source) {
+    if source.task is .Ended { source = Source { drained: false, tracked: false, ..source } }
+    if source.cancelled || source.phase is .Published { source.prior = .None }
+    if source.cancelled && !(source.phase is .Published) { source.phase = .GivenUp }
+}
+
+priv fn try_act(m: Pump, mut s: State, act: Act) -> bool {
+    match act {
+        .Admit => admit(mut s),
+        .Begin { at } => {
+            for i in 0..s.sources.len() {
+                if i != at && is_writing(s.sources[i].task) { s.stale = true }
+            }
+            s.sources[at].phase = .Begun
+        },
+        .Spawn { at } => return spawn(mut s, at),
+        .Publish { at } => {
+            if !is_current(s, at) { return false }
+            s.sources[at].phase = .Published
+        },
+        .End { at } => s.sources[at].task = .Ended,
+        .GiveUp { at } => give_up(m, mut s, at),
+        .Close => {
+            displace(mut s, m.bug is .CloseCuts)
+            tell_all(mut s)
+        },
+        .Drain => return drain(mut s),
+        .Forget => forget(m, mut s),
+        .Leave => leave(mut s),
+    }
+    true
+}
+
+pub fn first() -> State { State { sources: [], slot: .Free, life: .Both, stale: false } }
+
+pub fn acts() -> Vec<Act> {
+    let all: Vec<Act> = [.Admit, .Close, .Drain, .Forget, .Leave]
+    for at in 0..ADMISSIONS {
+        all.push(.Begin { at })
+        all.push(.Spawn { at })
+        all.push(.Publish { at })
+        all.push(.End { at })
+        all.push(.GiveUp { at })
+    }
+    all
+}
+
+/// A task the table knows and nobody told to end, though its source lost the place.
+priv fn is_orphan(s: State, at: u64) -> bool {
+    let source = s.sources[at]
+    let holds = s.slot is .Held { by, .. } && by == at
+    source.task is .Runs && !source.cancelled && !holds && source.tracked
+}
+
+/// The place names a source that gave up while it held it. One that another replaced before it
+/// published is named too: the client never saw it, and ignores the name.
+priv fn names_given_up(s: State) -> bool {
+    let named = match s.slot {
+        .Free => return false,
+        .Held { by, .. } => by,
+        .Retired { was } => was,
+    }
+    s.sources[named].phase is .GivenUp && !s.sources[named].cut
+}
+
+priv fn rule(name: str) -> verify.FailureId { verify.FailureId.invariant("pump", .Custom(name.clone())) }
+
+impl verify.Model<State, Act> for Pump {
+    fn init(_m: Pump, mut out: Vec<State>) { out.push(first()) }
+
+    fn actions(_m: Pump, _s: State, mut out: Vec<Act>) { out.append_move(acts()) }
+
+    fn step(m: Pump, s: State, act: Act) -> Option<State> {
+        if !is_possible(m, s, act) { return .None }
+        let next = s.clone()
+        let _ = does(m, mut next, act)
+        .Some(next)
+    }
+
+    fn check(_m: Pump, s: State, mut broken: Vec<verify.FailureId>) {
+        if s.stale { broken.push(rule("stale")) }
+        if names_given_up(s) { broken.push(rule("given-up")) }
+        for at in 0..s.sources.len() {
+            if is_orphan(s, at) { broken.push(rule("orphan")) }
+            let last = at + 1 == s.sources.len()
+            if s.sources[at].cut && last && !(s.life is .ClientGone) { broken.push(rule("cut")) }
+        }
+    }
+}
+
+impl verify.Named<Act> for Pump {
+    fn action_name(_m: Pump, act: Act) -> str { letter(act) }
+}

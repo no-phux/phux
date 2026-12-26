@@ -10,7 +10,7 @@ use portable_pty::CommandBuilder;
 const SESSION: &str = "work";
 const DEADLINE: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(100);
-const UPDATE_POLL_WINDOW: Duration = Duration::from_secs(8);
+const UPDATE_POLL_WINDOW: Duration = Duration::from_secs(3);
 /// A version no real release uses, so a painted toast can only be this stub.
 const STUB_LATEST: &str = "v9.9.9";
 
