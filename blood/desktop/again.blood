@@ -21,7 +21,7 @@ priv fn mind_crashes(args: [str], again: str, reports: str, state: str) needs { 
 
 /// What is said when the app is back after one that did not quit.
 priv fn what_happened(again: str, reports: str) -> str {
-    if again.is_empty() { "phux did not end by a quit last time. Your windows are as they were." } else { "phux crashed and was started again. Nothing on the server stopped. What happened: ${reports}" }
+    if again.is_empty() { "phux ended unexpectedly last time. Your windows are as they were." } else { "phux crashed and was started again. Nothing on the server stopped. What happened: ${reports}" }
 }
 
 /// How many crashes are kept.

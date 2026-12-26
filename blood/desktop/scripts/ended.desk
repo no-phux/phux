@@ -3,6 +3,6 @@
 # before mkdir -p "$(dirname "$DESK_STATE")"; printf '{"windows":[{"list":false,"frames":[{"session":"work"}]}]}' > "$DESK_STATE"; : > "$DESK_STATE.sock"
 focus
 size 1000 640
-wait phux did not end by a quit last time.
+wait phux ended unexpectedly last time.
 wait $
 shot ended.png
