@@ -15,6 +15,8 @@ mod addr_events;
 mod discover;
 pub(super) mod remote;
 mod retry;
+#[cfg(feature = "line2")]
+pub(crate) mod two;
 
 /// A boxed accept loop, so heterogeneous listeners can share one
 /// [`futures_util::future::select_all`] set.
