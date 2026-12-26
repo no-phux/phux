@@ -231,6 +231,13 @@ jobs:
         name: Package
         run: bash packaging/pack-release.sh --id "$ID" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
 
+      - &size
+        name: Compare the size with the build that is out
+        if: inputs.channel == 'blood' && hashFiles('tools/src/blood/size.ts') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun tools/main.ts blood-size "phux-$ID-$TARGET.tar.gz"
+
       # Installs the archive, attaches with it on a terminal and looks at which UI runs.
       - &attach
         name: Attach with the packed Blood UI
@@ -348,6 +355,7 @@ jobs:
         run: bash packaging/sign-macos-desktop.sh --binaries target/release/phux
 
       - *pack
+      - *size
       - *attach
 
       # macOS installs on every channel keep privacy grants through one
