@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use phux_client::blocks::{Link, terminal};
 use phux_client_core::blocks::{OpenTab, Request};
+use phux_config::AuditReads;
+use phux_config::machine_policy::{MachinePolicy, REMEDY};
 use phux_core::block::{Op, Opaque};
 use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, SessionLifetime};
@@ -25,6 +27,15 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     let by_service = std::env::var_os(SERVICE_MANAGED_ENV).is_some();
     if let Err(code) = without(args, by_service || args.resume.is_some()) {
         return code;
+    }
+    if let Err(why) = allowed(&MachinePolicy::read()) {
+        // After an upgrade its programs would be lost with it.
+        if args.resume.is_none() {
+            error!("server: {why}");
+            hint!("{REMEDY}");
+            return ExitCode::FAILURE;
+        }
+        tracing::warn!("{why}");
     }
     match prepared(args, socket, by_service) {
         Ok(config) => {
@@ -57,6 +68,28 @@ fn without(args: &ServerArgs, goes_on: bool) -> Result<(), ExitCode> {
             return Err(ExitCode::from(crate::exit_codes::EXIT_USAGE));
         }
         tracing::warn!("a 2.0 server can't do `{flag}` yet; it goes on without it");
+    }
+    Ok(())
+}
+
+/// Whether the machine policy lets this server run. All else that a policy
+/// turns off is not there: see [`without`].
+fn allowed(policy: &MachinePolicy) -> Result<(), String> {
+    for warning in policy.warnings() {
+        tracing::warn!("{warning}");
+    }
+    // Nobody knows what one says that can not be trusted.
+    if policy.untrusted() {
+        return Err("the machine policy can not be trusted".to_owned());
+    }
+    let unix = policy.transport("unix", None);
+    unix.map_err(|why| why.to_string())?;
+    if policy.audit_reads() == Some(AuditReads::Full) {
+        return Err(
+            "the machine policy wants every read kept (`audit-reads`, or a \
+                    `min-version` above this phux), which a 2.0 server can't do yet"
+                .to_owned(),
+        );
     }
     Ok(())
 }
@@ -161,4 +194,47 @@ pub(super) fn runs(socket: &Path) -> Option<(usize, Vec<String>)> {
         .map(|line| (line.blocks as usize, line.session.name.clone()))
         .unzip();
     Some((blocks.into_iter().sum(), names))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+    use super::*;
+
+    /// What it says to the policy `text`, with this test's user as root.
+    fn says(text: &str) -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|why| why.to_string())?;
+        let path = dir.path().join("policy.toml");
+        let written = std::fs::write(&path, text).and_then(|()| {
+            let mode = |mode| std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path(), mode(0o755))?;
+            std::fs::set_permissions(&path, mode(0o644))?;
+            path.metadata()
+        });
+        let owner = written.map_err(|why| why.to_string())?.uid();
+        allowed(&MachinePolicy::read_from(&path, owner))
+    }
+
+    #[test]
+    fn it_does_not_start_against_the_machine_policy() {
+        assert_eq!(says("allow-remote = false\nallow-share = false\n"), Ok(()));
+        assert_eq!(says("audit-reads = \"summary\"\n"), Ok(()));
+        for (text, why) in [
+            (
+                "[network]\ndeny-transports = [\"unix\"]\n",
+                "deny-transports",
+            ),
+            (
+                "[network]\nallow-transports = [\"ws\"]\n",
+                "allow-transports",
+            ),
+            ("audit-reads = \"full\"\n", "audit-reads"),
+            ("this is no policy", "trusted"),
+            ("min-version = \"999\"\n", "min-version"),
+        ] {
+            let said = says(text).expect_err(text);
+            assert!(said.contains(why), "{text}: {said}");
+        }
+    }
 }
