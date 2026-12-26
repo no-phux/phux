@@ -15,6 +15,11 @@ on:
         description: The channel that publishes it.
         required: true
         type: string
+      built:
+        description: The calling run has what was built of this ref already. The Mac app, as built-TARGET, is then only signed.
+        required: false
+        type: boolean
+        default: false
       sign:
         description: Sign and notarize the Mac app; fails without Apple's secrets. Off only to try a build.
         required: false
@@ -61,12 +66,25 @@ jobs:
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
         run: bash packaging/sign-macos-desktop.sh --check-config
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.built
+        with:
+          name: built-${{ env.TARGET }}
+          path: ${{ runner.temp }}/built
+      - name: Use the app that was built of this ref
+        if: inputs.built
+        run: |
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP/built/phux-desktop-$ID-$TARGET.tar.gz" -C "$RUNNER_TEMP/app" --strip-components 1
       - uses: ./.github/actions/blood-engine
+        if: ${{ !inputs.built }}
         with:
           github-token: ${{ github.token }}
       - name: Build
+        if: ${{ !inputs.built }}
         run: bash packaging/blood-desktop/build.sh "$RUNNER_TEMP/phux-blood"
       - name: Bundle
+        if: ${{ !inputs.built }}
         run: |
           set -euo pipefail
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
@@ -95,6 +113,7 @@ jobs:
           retention-days: 14
 
   linux:
+    if: ${{ !inputs.built }}
     strategy:
       fail-fast: false
       matrix:
