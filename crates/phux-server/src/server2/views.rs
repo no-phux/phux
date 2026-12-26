@@ -33,6 +33,8 @@ pub(super) struct Views {
     pub(super) all: BTreeMap<ViewId, View>,
     /// Counts what was asked for, so that a late picture is known as one.
     asked: u64,
+    /// Counts what was sent to views that show only the newest.
+    turns: u64,
 }
 
 /// One client watching one output of one run.
@@ -50,6 +52,8 @@ pub(super) struct View {
     pub(super) cuts: u32,
     pub(super) state: State,
     /// What its client sent up, until a picture was drawn for it.
+    /// When it was last sent the newest, by [`Views::turns`].
+    pub(super) turn: u64,
     pub(super) up: Option<Body>,
     /// It is over once it has its picture.
     pub(super) ending: Option<EndWhy>,
@@ -184,10 +188,12 @@ impl Server {
         let rest = self.registry.around();
         let newest = rest.newest(view.block, view.run, &view.output);
         if let Some(newest) = newest.filter(|newest| newest.version > *has) {
-            if client.out.is_full() {
+            if client.out.is_full() || client.out.has_picture() {
                 return;
             }
             *has = newest.version;
+            self.views.turns += 1;
+            view.turn = self.views.turns;
             client.out.say_picture(Snapshot {
                 stream: id.1,
                 version: newest.version,
@@ -415,9 +421,12 @@ impl Server {
         });
     }
 
-    /// A client has read what waited, so its views can go on.
+    /// A client has read what waited, so its views can go on. The one that
+    /// waited longest is first, for only one gets a picture now.
     pub(super) fn caught_up(&mut self, client: u32) {
-        for id in self.views.of_client(client) {
+        let mut waiting = self.views.of_client(client);
+        waiting.sort_by_key(|id| self.views.all.get(id).map(|view| view.turn));
+        for id in waiting {
             let view = self.views.all.get(&id);
             if view.is_some_and(|view| matches!(view.state, State::Behind | State::Shows(_))) {
                 self.begin(id);

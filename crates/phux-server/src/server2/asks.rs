@@ -356,6 +356,7 @@ impl Server {
             looks,
             cuts: 0,
             state,
+            turn: 0,
             up: None,
             ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),
         };
