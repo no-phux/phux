@@ -16,6 +16,7 @@ use phux_server::server2::{JUDGES_WITHIN, SOCKET};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
+use crate::cli::phux_at;
 use crate::client::{Client, Newest, rand_bytes, same};
 use crate::life::{made, session, sh};
 use crate::server::run;
@@ -275,4 +276,26 @@ fn a_kind_nobody_heard_of_is_a_tile_like_any_other() {
     assert_eq!(name(&again, board), Some("Plan"));
     let view = here.look(&mut again, &[BITMAP]).unwrap();
     assert_eq!(&shown(&mut again, view).body[..], b"one or not?");
+}
+
+/// `phux snapshot` of a block without a screen gives what it shows, to a file. It is
+/// no recording, which is of terminals.
+#[test]
+fn a_kind_nobody_heard_of_is_read_into_a_file() {
+    let (here, _) = Here::new();
+    let client = here.joined();
+    let board = client.mirror.view().unwrap().block(here.board).unwrap();
+    let at = format!("@{}", board.alias.0);
+    let home = here.home.path();
+    let says = |args: &[&str]| phux_at(home, &home.join("two").join(SOCKET), args);
+    let told = says(&["snapshot", &at]);
+    assert_eq!(told.code, Some(0), "{told:?}");
+    assert!(told.out.starts_with("3 bytes of toy.bitmap/1"), "{told:?}");
+    let about = says(&["snapshot", "--json", "--out", "board", &at]).json();
+    assert_eq!(about["bytes"], 3, "{about}");
+    assert_eq!(std::fs::read(home.join("board")).unwrap(), b"one");
+    let film = says(&["rec", "--json", "-o", "a.cast", &at]);
+    assert_eq!(film.refusal().0, "wrong_resource_kind");
+    let tail = says(&["snapshot", "--json", "--tail", "5", &at]);
+    assert_eq!(tail.refusal().0, "usage_error");
 }

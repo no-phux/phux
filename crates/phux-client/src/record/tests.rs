@@ -1,4 +1,6 @@
 use super::*;
+use phux_record::cast::EventCode;
+
 use crate::testkit::{EndOfScript, ScriptSpec, ScriptedServer};
 use tokio::net::UnixStream;
 
@@ -298,7 +300,7 @@ fn terminal_output_frames_become_o_events_in_arrival_order() {
 /// and stops the capture.
 #[test]
 fn pane_closed_emits_x_with_the_exit_status_and_stops() {
-    for (status, data) in [(Some(42), "42"), (None, UNKNOWN_EXIT_STATUS)] {
+    for (status, data) in [(Some(42), "42"), (None, "-1")] {
         let recorded = run(
             attached(80, 24, b"")
                 .push(pane_closed(status))
@@ -399,11 +401,16 @@ fn progress_is_reported_at_least_once_for_a_captured_session() {
 fn a_mark_posted_as_the_pane_ends_comes_before_its_end() -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let mut marks = Some(MarkInbox::register_in(dir.path())?);
-    let mut state = Capture::new(0);
-    state.push(Duration::from_millis(5), EventCode::Exit, "0".to_owned());
+    let mut state = Tape::starts_now();
+    state.exit(Some(0), Duration::from_millis(5));
     phux_record::post_mark_in(dir.path(), "last")?;
     state.take_marks(&mut marks, Duration::from_millis(9));
-    let kept: Vec<_> = state.events.iter().map(|e| (e.time_ms, e.code)).collect();
+    let kept: Vec<_> = state
+        .finish()
+        .events
+        .iter()
+        .map(|e| (e.time_ms, e.code))
+        .collect();
     assert_eq!(kept, [(5, EventCode::Marker), (5, EventCode::Exit)]);
     Ok(())
 }

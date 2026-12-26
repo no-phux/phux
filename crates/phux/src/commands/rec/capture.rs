@@ -21,6 +21,41 @@ const PROGRESS_PERIOD: Duration = Duration::from_millis(250);
 /// Pixel size of a composited capture when `--size` is omitted: 1080p.
 const DEFAULT_COMPOSITE_WIDTH_PX: u32 = 1920;
 const DEFAULT_COMPOSITE_HEIGHT_PX: u32 = 1080;
+/// The live counter of a recording on stderr, rewritten in place. It is shown
+/// on a terminal alone: piped into a log it is a run-on line of repeats, and
+/// under `--json` stderr is for diagnostics.
+pub(crate) struct Counter {
+    is_shown: bool,
+    last: Option<Duration>,
+}
+
+impl Counter {
+    pub(crate) fn new(json: bool) -> Self {
+        Self {
+            is_shown: !json && io::IsTerminal::is_terminal(&io::stderr()),
+            last: None,
+        }
+    }
+
+    pub(crate) fn show(&mut self, elapsed: Duration, what: impl std::fmt::Display) {
+        let is_soon = |last| elapsed.saturating_sub(last) < PROGRESS_PERIOD;
+        if !self.is_shown || self.last.is_some_and(is_soon) {
+            return;
+        }
+        self.last = Some(elapsed);
+        // In-place recording progress is terminal control, not a diagnostic.
+        eprint!("\rrecording... {}s ({what})", elapsed.as_secs());
+        let _ = io::stderr().flush();
+    }
+
+    /// Close its line, so that what is said next does not land on it.
+    pub(crate) fn done(&self) {
+        if self.is_shown {
+            eprintln!();
+        }
+    }
+}
+
 /// Capture a live pane into an in-memory timeline, reporting each failure
 /// with its own remedy.
 pub(super) fn capture(
@@ -39,35 +74,14 @@ pub(super) fn capture(
             .await
             .map_err(|refusal| refusal.emit(json))?;
 
-        // Progress is a live counter on stderr, rewritten in place. It is
-        // suppressed under `--json` so a consumer that reads stderr for
-        // diagnostics does not have to filter a spinner out of it.
-        // A carriage-return counter is only a counter on a terminal; piped
-        // into a log it is a run-on line of repeats, so it is shown there
-        // alone.
-        let live_progress = !json && std::io::IsTerminal::is_terminal(&std::io::stderr());
-        let mut last_tick = None::<Duration>;
+        let mut counter = Counter::new(json);
         let progress = |elapsed: Duration, events: usize| {
-            if !live_progress {
-                return;
-            }
-            if last_tick.is_some_and(|last| elapsed.saturating_sub(last) < PROGRESS_PERIOD) {
-                return;
-            }
-            last_tick = Some(elapsed);
-            // In-place recording progress is terminal control, not a diagnostic.
-            eprint!("\rrecording... {}s ({events} events)", elapsed.as_secs());
-            let _ = std::io::stderr().flush();
+            counter.show(elapsed, format_args!("{events} events"));
         };
-
         let recorded =
             phux_client::record::record_terminal(&socket_path, terminal_id, max_duration, progress)
                 .await;
-        if live_progress {
-            // Close the progress line so the completion one-liner does not
-            // land on top of it.
-            eprintln!();
-        }
+        counter.done();
 
         match recorded {
             Ok(recording) => into_timeline(recording, idle_limit).map_err(|message| {
@@ -103,24 +117,10 @@ pub(super) fn capture_composited(
     rt.block_on(async move {
         let attach_target = composited_attach_target(target, &socket_path, json).await?;
 
-        let live_progress = !json && std::io::IsTerminal::is_terminal(&std::io::stderr());
-        let mut last_tick = None::<Duration>;
+        let mut counter = Counter::new(json);
         let progress = |elapsed: Duration, events: u64| {
-            if !live_progress {
-                return;
-            }
-            if last_tick.is_some_and(|last| elapsed.saturating_sub(last) < PROGRESS_PERIOD) {
-                return;
-            }
-            last_tick = Some(elapsed);
-            // In-place recording progress; preserved byte-for-byte.
-            eprint!(
-                "\rrecording... {}s ({events} events, {cols}x{rows})",
-                elapsed.as_secs()
-            );
-            let _ = std::io::stderr().flush();
+            counter.show(elapsed, format_args!("{events} events, {cols}x{rows}"));
         };
-
         let recorded = phux_tui::attach::record_composited(
             &socket_path,
             attach_target,
@@ -134,9 +134,7 @@ pub(super) fn capture_composited(
             progress,
         )
         .await;
-        if live_progress {
-            eprintln!();
-        }
+        counter.done();
 
         match recorded {
             Ok(()) => read_cast_file(&cast_path).map_err(|err| {
@@ -184,7 +182,7 @@ fn dial_failure(err: &AttachError) -> bool {
 }
 
 /// Cell grid for `--size`, or 240x67 when the flag is omitted.
-pub(super) fn composite_cells(size: Option<&str>, json: bool) -> Result<(u16, u16), ExitCode> {
+pub(crate) fn composite_cells(size: Option<&str>, json: bool) -> Result<(u16, u16), ExitCode> {
     let (width, height) = match size {
         None => (DEFAULT_COMPOSITE_WIDTH_PX, DEFAULT_COMPOSITE_HEIGHT_PX),
         Some(text) => phux_record::parse_pixel_size(text).ok_or_else(|| {
@@ -205,7 +203,7 @@ pub(super) fn composite_cells(size: Option<&str>, json: bool) -> Result<(u16, u1
 /// Project a capture onto a cast header and timeline. Zero dimensions mean
 /// the priming snapshot never landed, so they are refused rather than written as
 /// an unplayable 0x0 cast.
-pub(super) fn into_timeline(
+pub(crate) fn into_timeline(
     recording: phux_client::record::HeadlessRecording,
     idle_limit: Option<f64>,
 ) -> Result<(CastHeader, Vec<CastEvent>), String> {
