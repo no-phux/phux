@@ -7,7 +7,9 @@ use phux_config::shell::resolve_shell;
 use phux_config::{
     Config, FirstSession, FromPrograms, KeepAwake, RestoreCfg, ScrollbackLimits, loader,
 };
+use phux_protocol::v2::DataAt;
 use phux_protocol::v2::host::Reloaded;
+use phux_protocol::wire::frame::CONFIG_RELOAD_KEY;
 
 use super::host::Host;
 use crate::keep_awake;
@@ -89,7 +91,8 @@ impl Current {
     }
 }
 
-/// Read the person's files again. While they are wrong nothing changes.
+/// Read the person's files again, and have the owner's clients do so too. While
+/// they are wrong nothing changes.
 pub(super) async fn reload(host: &Host) -> Result<Reloaded, String> {
     let settings = host.with(|server, _| server.settings.clone());
     let mut sections = settings.now().sections;
@@ -105,10 +108,14 @@ pub(super) async fn reload(host: &Host) -> Result<Reloaded, String> {
     let next = Settings::fixed(&read.config);
     sections.commit(read);
     settings.take(Settings { sections, ..next });
-    host.with(|server, _| {
+    host.with(|server, now| {
         if let Some(plugins) = &server.plugins {
             plugins.scripts.request_reload();
         }
+        let (key, revision) = (CONFIG_RELOAD_KEY.to_owned(), now.as_millis());
+        let here = DataAt::Host;
+        let news = server.live.data(&server.known, here, key, Some(revision));
+        server.announce_to(&news, |_| true);
     });
     keep_awake::nudge();
     Ok(answer)

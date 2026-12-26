@@ -87,6 +87,8 @@ pub enum News {
     Shows { block: Key, format: str, lost: bool },
     /// Nothing more comes of a block, or it never came.
     Over { block: Key, why: str, how: ViewEnd = .Cut },
+    /// The server read the config again, and so are its clients to.
+    ReadConfig,
     /// Something for the person to read.
     Say { text: str },
     /// A program wants the person told of something, wherever they are. The session changed too.
