@@ -102,6 +102,7 @@ impl Subject for EchoSubject {
                 height: 24,
                 unit: SizeUnit::Cells,
                 cell: Some((8, 16)),
+                scale: None,
             }),
             ..Samples::default()
         }
@@ -157,6 +158,7 @@ impl Subject for BoardSubject {
                 height: 480,
                 unit: SizeUnit::Pixels,
                 cell: None,
+                scale: None,
             }),
             asks: Some((
                 sample("draw", On::Block, Board::stroke("?")),

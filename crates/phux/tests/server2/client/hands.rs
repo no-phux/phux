@@ -14,9 +14,63 @@ use phux_protocol::v2::terminal::{
     SIGNAL_ARGS, Signal, SignalArgs, act_of, colors_bytes, event_bytes,
 };
 
-use super::{Client, cells, same};
+use super::{Client, same};
+
+pub fn rand_bytes() -> [u8; 16] {
+    *uuid::Uuid::new_v4().as_bytes()
+}
+
+fn cells((width, height): (u32, u32)) -> wire::Size {
+    wire::Size {
+        width,
+        height,
+        unit: wire::SizeUnit::Cells.into(),
+        cell: None,
+    }
+}
 
 impl Client {
+    pub fn open_view(&mut self, block: BlockKey, size: Option<(u32, u32)>) -> StreamId {
+        self.open_view_with(block, size, None)
+    }
+
+    /// With what it would say in `VIEW_UP`.
+    pub fn open_view_with(
+        &mut self,
+        block: BlockKey,
+        size: Option<(u32, u32)>,
+        up: Option<Bytes>,
+    ) -> StreamId {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        let asked = |request_id| {
+            let open = ask::ViewOpen {
+                request_id,
+                caller: None,
+                block,
+                output: "screen".to_owned(),
+                formats: vec!["acme.better/1".to_owned(), "terminal.vt/1".to_owned()],
+                size: size.map(cells),
+                after_log: None,
+                after_run: None,
+                after: None,
+                only_looks: size.is_none().then_some(true),
+                up: up.map(wire::Data),
+                answers: None,
+                scale: None,
+                asked_by: None,
+            };
+            open.into()
+        };
+        let ToClient::ViewOpened(answer) = self.ask(asked).unwrap() else {
+            panic!("that is no answer");
+        };
+        assert_eq!(answer.format, "terminal.vt/1");
+        answer.stream
+    }
+
     /// Hear until a view shows this.
     pub fn shows(&mut self, stream: StreamId, text: &str) {
         self.until(text, |client| client.views[&stream].text().contains(text));
@@ -36,7 +90,8 @@ impl Client {
     /// A key, a paste or the pointer, for the terminal to write as its
     /// program wants it.
     pub fn event_in(&mut self, stream: StreamId, event: &InputEvent) {
-        self.put_in(stream, act_of(event), 1, event_bytes(event));
+        let form = self.views[&stream].events;
+        self.put_in(stream, act_of(event), form, event_bytes(event));
     }
 
     /// What it draws text in, and what is behind that: a gray each.
@@ -162,6 +217,10 @@ impl Client {
 
     pub fn resize(&mut self, stream: StreamId, width: u32, height: u32) {
         let size = cells((width, height));
-        self.send(ask::Resize { stream, size });
+        self.send(ask::Resize {
+            stream,
+            size,
+            scale: None,
+        });
     }
 }

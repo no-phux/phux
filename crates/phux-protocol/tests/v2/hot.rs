@@ -84,7 +84,12 @@ fn hot() -> Vec<(bool, Bytes, Encode)> {
             bytes: bytes.clone(),
         }
         .into(),
-        Resize { stream, size: SIZE }.into(),
+        Resize {
+            stream,
+            size: SIZE,
+            scale: None,
+        }
+        .into(),
         ViewUp {
             stream,
             bytes: bytes.clone(),
@@ -129,6 +134,7 @@ fn hot() -> Vec<(bool, Bytes, Encode)> {
             block,
             run,
             size: SIZE,
+            scale: None,
         }
         .into(),
     ];

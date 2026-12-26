@@ -430,6 +430,7 @@ pub(in crate::server2) fn view(block: wire::BlockRef, request_id: u32) -> FromCl
         only_looks: None,
         up: None,
         answers: None,
+        scale: None,
         asked_by: None,
     };
     open.into()
