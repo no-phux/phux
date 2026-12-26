@@ -15,7 +15,7 @@ pub(super) const RANDOM_NAME_ATTEMPTS: usize = 8;
 
 /// The session name from the positional NAME or `-s`; a conflict is
 /// rejected with exit 2 (`usage_error`).
-pub(super) fn requested_session_name(
+pub(crate) fn requested_session_name(
     name: Option<String>,
     session: Option<String>,
     json: bool,
@@ -88,14 +88,17 @@ pub(super) fn resolve_session_name(
     target: &ServerTarget,
     requested: Option<String>,
 ) -> String {
-    requested.unwrap_or_else(|| {
-        fresh_session_name(
-            &existing_session_names(rt, target),
-            &configured_session_name_template(),
-            &std::env::current_dir().unwrap_or_default(),
-            &mut phux_config::NameRng::from_entropy(),
-        )
-    })
+    requested.unwrap_or_else(|| new_session_name(&existing_session_names(rt, target)))
+}
+
+/// A name from the configured template that none of these sessions has.
+pub(crate) fn new_session_name(existing: &[String]) -> String {
+    fresh_session_name(
+        existing,
+        &configured_session_name_template(),
+        &std::env::current_dir().unwrap_or_default(),
+        &mut phux_config::NameRng::from_entropy(),
+    )
 }
 
 /// A session name for an omitted-name `phux new` not in `existing`: render

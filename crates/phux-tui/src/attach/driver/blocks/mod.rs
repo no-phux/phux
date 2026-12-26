@@ -37,11 +37,9 @@ use std::io::{self, IsTerminal as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use phux_client::blocks::{Link, LinkError};
+use phux_client::blocks::{Link, LinkError, terminal};
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{FlavorRef, Opaque};
-use phux_core::{Attrs, LaunchSpec, SessionKey, SessionLifetime, TerminalLaunch};
-use phux_protocol::v2::terminal::{CREATOR, OPTIONS, SHELL};
+use phux_core::{Attrs, SessionKey, SessionLifetime, TerminalLaunch};
 
 use crate::attach::outcome::AttachError;
 
@@ -72,29 +70,18 @@ pub(super) struct Place {
 fn broken(why: LinkError) -> AttachError {
     match why {
         LinkError::Io(why) => AttachError::Io(why),
-        LinkError::Refused(why) => AttachError::Refused(why),
+        LinkError::Refused(why) => AttachError::Refused(why.message),
         other => AttachError::Protocol(other.to_string()),
     }
 }
 
 /// The person's shell, in this directory.
 fn shell(directory: Option<PathBuf>) -> Result<Opening, AttachError> {
-    let name = |why| AttachError::Protocol(format!("{why}"));
-    let flavor = FlavorRef {
-        creator: CREATOR.parse().map_err(name)?,
-        flavor: SHELL.parse().map_err(name)?,
-        from: None,
-        base: None,
-    };
-    let launch = LaunchSpec::Terminal(TerminalLaunch {
+    let launch = TerminalLaunch {
         cwd: directory,
         ..TerminalLaunch::default()
-    });
-    let options = Opaque {
-        format: OPTIONS.into(),
-        bytes: serde_json::to_vec(&launch).map_err(io::Error::from)?.into(),
     };
-    Ok(Opening::new(flavor, options))
+    terminal(launch).map_err(broken)
 }
 
 /// Watch a session, and give it this tab if it has none.

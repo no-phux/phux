@@ -1,0 +1,86 @@
+//! `phux send-keys` on a 2.0 server.
+
+use std::time::Duration;
+
+use phux_client::blocks::{LinkError, Sending};
+use phux_client::send_keys::{DEFAULT_QUIET_TIMEOUT, SentDocument, events_for};
+use phux_protocol::ResourceId;
+use phux_protocol::input::InputEvent;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::Act;
+use phux_protocol::v2::terminal::{EVENTS, events_bytes};
+use tokio::time::Instant;
+
+use super::{Done, Refusal, Two, codes};
+use crate::commands::SendKeysArgs;
+use crate::commands::duration::DurationArg;
+use crate::commands::send_keys::{check_send_keys, key_spec_refusal, report_receipt};
+use crate::exit_codes::EXIT_WAIT_TIMEOUT;
+
+/// How often it is looked whether nobody types any more.
+const LOOK: Duration = Duration::from_millis(200);
+
+/// Only while nobody has typed for the first, and for how long that is waited
+/// for.
+pub(super) type Quiet = (Duration, Duration);
+
+pub(super) async fn run(mut two: Two, args: SendKeysArgs) -> Done {
+    check_send_keys(&args.keys).map_err(|why| key_spec_refusal(&why))?;
+    let found = two.block(&args.target).await?;
+    let events = events_for(&args.keys);
+    two.type_in(&found, &events, quiet(args.when_quiet, args.timeout))
+        .await?;
+    let panes = [ResourceId::local(found.alias.0)];
+    Ok(report_receipt(
+        two.json,
+        &SentDocument::new(&panes, events.len()),
+    ))
+}
+
+/// What `--when-quiet` and `--timeout` ask for.
+pub(super) fn quiet(quiet: Option<DurationArg>, timeout: Option<DurationArg>) -> Option<Quiet> {
+    let patience = timeout.map_or(DEFAULT_QUIET_TIMEOUT, DurationArg::get);
+    quiet.map(|quiet| (quiet.get(), patience))
+}
+
+impl Two {
+    /// Put events into a block, with nothing of anyone else between them.
+    pub(super) async fn type_in(
+        &mut self,
+        to: &wire::Match,
+        events: &[InputEvent],
+        quiet: Option<Quiet>,
+    ) -> Result<(), Refusal> {
+        let mut sending = Sending {
+            operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
+            block: to.block,
+            act: Act::Program,
+            input: wire::Opaque::new(EVENTS, events_bytes(events)),
+            quiet_ms: quiet.map(|(quiet, _)| u32::try_from(quiet.as_millis()).unwrap_or(u32::MAX)),
+        };
+        let until = quiet.map(|(_, patience)| Instant::now() + patience);
+        loop {
+            let why = match self.link.send_input(&sending).await {
+                Ok(()) => return Ok(()),
+                Err(LinkError::Refused(why)) => why,
+                Err(why) => return Err(why.into()),
+            };
+            let reason = why.refusal.as_ref().map(|refusal| refusal.reason.as_str());
+            let (Some("not_taken"), Some(until)) = (reason, until) else {
+                return Err(LinkError::Refused(why).into());
+            };
+            if Instant::now() >= until {
+                let message = "someone kept typing there, so nothing was sent";
+                return Err(Refusal::new(
+                    codes::TIMED_OUT,
+                    message,
+                    "",
+                    EXIT_WAIT_TIMEOUT,
+                ));
+            }
+            tokio::time::sleep(LOOK).await;
+            // Nothing went in, and that is remembered for the old one.
+            sending.operation = wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes());
+        }
+    }
+}

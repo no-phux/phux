@@ -39,18 +39,10 @@ pub(crate) fn run_run(
         Err(code) => return code,
     };
     let cmd = command.join(" ");
-    // `run` polls until the command's sentinel appears; an interactive or
-    // never-returning command would otherwise hang forever. Default to a
-    // generous cap; `--timeout 0` opts back into waiting indefinitely.
-    let timeout = match timeout {
-        None => Some(Duration::from_secs(RUN_DEFAULT_TIMEOUT_SECS)),
-        Some(0) => None,
-        Some(secs) => Some(Duration::from_secs(secs)),
-    };
     let nonce = run_nonce();
     let socket_path = socket.unwrap_or_else(default_socket_path);
     block_on(async move {
-        let deadline = Deadline::new(timeout);
+        let deadline = Deadline::new(patience(timeout));
         let pane = match deadline
             .run(resolve_target_for_input(&socket_path, &selector, Verb::Run))
             .await
@@ -81,6 +73,16 @@ pub(crate) fn run_run(
     })
 }
 
+/// How long `--timeout SECS` lets a command run. An interactive or never-ending
+/// one would hang forever, so there is a generous cap; `0` waits for good.
+pub(crate) const fn patience(timeout: Option<u64>) -> Option<Duration> {
+    match timeout {
+        None => Some(Duration::from_secs(RUN_DEFAULT_TIMEOUT_SECS)),
+        Some(0) => None,
+        Some(secs) => Some(Duration::from_secs(secs)),
+    }
+}
+
 fn report_outcome(
     outcome: Result<RunOutcome, AttachError>,
     target: &str,
@@ -88,43 +90,7 @@ fn report_outcome(
     socket_path: &std::path::Path,
 ) -> ExitCode {
     match outcome {
-        Ok(RunOutcome::Completed(result)) => {
-            if json {
-                let code = crate::output::json(&result_document(&result));
-                if code != ExitCode::SUCCESS {
-                    return code;
-                }
-            } else {
-                print_run_result(&result);
-            }
-            // Mirror the command's exit code (clamped to the 0..=255
-            // process-exit range; negative/large codes saturate to 255).
-            ExitCode::from(u8::try_from(result.exit_code).unwrap_or(255))
-        }
-        Ok(RunOutcome::Refused {
-            availability,
-            command,
-        }) => json_err::emit(
-            json,
-            &not_available_error(target, &command, &availability),
-            crate::exit_codes::EXIT_USAGE,
-        ),
-        Ok(RunOutcome::TimedOut {
-            command,
-            duration_ms,
-            submission,
-            ..
-        }) => {
-            let err = timeout_error(
-                &timeout_message(&command, duration_ms, submission),
-                submission,
-            );
-            // 125, not 124: `run` mirrors the child's code into 0..=255,
-            // and 124 is a code real commands (notably GNU `timeout`)
-            // produce. 125 is the wrapper-failure convention (env/timeout),
-            // so a caller can distinguish "phux gave up" from the child.
-            json_err::emit(json, &err, RUN_TIMEOUT_EXIT_CODE)
-        }
+        Ok(outcome) => report(outcome, target, json),
         // `target` resolved before anything was sent, so the server was up.
         Err(err)
             if let Some(stopped) = json_err::Refusal::server_stopped(
@@ -143,6 +109,49 @@ fn report_outcome(
         Err(err) => {
             error!("run failed: {err}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// Print how a command went, and exit as it did.
+pub(crate) fn report(outcome: RunOutcome, target: &str, json: bool) -> ExitCode {
+    match outcome {
+        RunOutcome::Completed(result) => {
+            if json {
+                let code = crate::output::json(&result_document(&result));
+                if code != ExitCode::SUCCESS {
+                    return code;
+                }
+            } else {
+                print_run_result(&result);
+            }
+            // Mirror the command's exit code (clamped to the 0..=255
+            // process-exit range; negative/large codes saturate to 255).
+            ExitCode::from(u8::try_from(result.exit_code).unwrap_or(255))
+        }
+        RunOutcome::Refused {
+            availability,
+            command,
+        } => json_err::emit(
+            json,
+            &not_available_error(target, &command, &availability),
+            crate::exit_codes::EXIT_USAGE,
+        ),
+        RunOutcome::TimedOut {
+            command,
+            duration_ms,
+            submission,
+            ..
+        } => {
+            let err = timeout_error(
+                &timeout_message(&command, duration_ms, submission),
+                submission,
+            );
+            // 125, not 124: `run` mirrors the child's code into 0..=255,
+            // and 124 is a code real commands (notably GNU `timeout`)
+            // produce. 125 is the wrapper-failure convention (env/timeout),
+            // so a caller can distinguish "phux gave up" from the child.
+            json_err::emit(json, &err, RUN_TIMEOUT_EXIT_CODE)
         }
     }
 }

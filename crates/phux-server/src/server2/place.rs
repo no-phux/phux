@@ -11,7 +11,7 @@ use crate::owner_dir;
 const STORE: &str = "v2.sqlite3";
 
 /// The socket's name in the server's directory.
-pub const SOCKET: &str = "phux2.sock";
+pub const SOCKET: &str = phux_config::socket::LINE_TWO_SOCKET;
 
 /// Make the directory ready and say where the store goes. Nothing is made
 /// or changed where a 1.x phux keeps its state, or among anyone's other

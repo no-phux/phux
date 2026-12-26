@@ -83,13 +83,8 @@ pub(crate) fn run_snapshot(
     };
 
     let since_agent = read.since_agent;
-    // Since the agent started means all of it unless a window bounds it.
-    let request_scrollback = history_request(read).or_else(|| since_agent.then_some(0));
+    let (request_scrollback, format_byte) = asked(read);
     let cells = read.cells;
-    let unwrap = read.unwrap;
-    let to_cursor = read.to_cursor.to_cursor;
-    let tail = read.tail;
-    let format = rendered_format(read);
 
     rt.block_on(async move {
         let terminal_id = match terminal_or_document(&socket_path, &selector, read, json).await {
@@ -99,18 +94,6 @@ pub(crate) fn run_snapshot(
 
         if since_agent && let Some(code) = refuse_old_server(&socket_path, json).await {
             return code;
-        }
-        // `scrollback` maps onto the wire request; `format` asks the server to
-        // render through libghostty's Formatter, `--unwrap` on its high bit.
-        let mut format_byte = format.map_or(0, |f| {
-            let mut byte = f.wire_byte();
-            if unwrap {
-                byte |= phux_client::snapshot::SCREEN_FORMAT_UNWRAP;
-            }
-            byte
-        });
-        if since_agent {
-            format_byte |= phux_protocol::wire::frame::GET_SCREEN_SINCE_AGENT;
         }
         let screen = match phux_client::snapshot::get_screen_scrollback_format(
             &socket_path,
@@ -149,30 +132,54 @@ pub(crate) fn run_snapshot(
                 return ExitCode::FAILURE;
             }
         };
-        // Before unwrapping: the cursor's row indexes the grid.
-        let screen = if to_cursor {
-            trim_below_cursor(screen)
-        } else {
-            screen
-        };
-        // ADR-0077's client-side projections, shared with MCP `phux_snapshot`.
-        let screen = phux_client::snapshot::project(screen, unwrap, tail);
-
-        if json {
-            crate::output::json(&screen)
-        } else if format.is_some() {
-            print_rendered_capture(&screen)
-        } else {
-            let screen = clip_viewport(screen, tail);
-            let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
-            if terminal && !unwrap {
-                print_screen_box(&screen);
-            } else {
-                print_screen_rows(&screen, terminal);
-            }
-            ExitCode::SUCCESS
-        }
+        show(screen, read, json)
     })
+}
+
+/// The history to ask the server for, and how it is to render the screen as
+/// well: through libghostty's Formatter, `--unwrap` on the byte's high bit.
+pub(crate) fn asked(read: &ReadOpts) -> (Option<u32>, u8) {
+    // Since the agent started means all of it unless a window bounds it.
+    let history = history_request(read).or_else(|| read.since_agent.then_some(0));
+    let mut format = rendered_format(read).map_or(0, |format| {
+        let unwrap = if read.unwrap {
+            phux_client::snapshot::SCREEN_FORMAT_UNWRAP
+        } else {
+            0
+        };
+        format.wire_byte() | unwrap
+    });
+    if read.since_agent {
+        format |= phux_protocol::wire::frame::GET_SCREEN_SINCE_AGENT;
+    }
+    (history, format)
+}
+
+/// Print a screen as it was asked for.
+pub(crate) fn show(screen: ScreenState, read: &ReadOpts, json: bool) -> ExitCode {
+    // Before unwrapping: the cursor's row indexes the grid.
+    let screen = if read.to_cursor.to_cursor {
+        trim_below_cursor(screen)
+    } else {
+        screen
+    };
+    // ADR-0077's client-side projections, shared with MCP `phux_snapshot`.
+    let screen = phux_client::snapshot::project(screen, read.unwrap, read.tail);
+
+    if json {
+        crate::output::json(&screen)
+    } else if rendered_format(read).is_some() {
+        print_rendered_capture(&screen)
+    } else {
+        let screen = clip_viewport(screen, read.tail);
+        let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        if terminal && !read.unwrap {
+            print_screen_box(&screen);
+        } else {
+            print_screen_rows(&screen, terminal);
+        }
+        ExitCode::SUCCESS
+    }
 }
 
 /// Refuse `--since-agent` against a server that cannot cut the screen at the
@@ -350,41 +357,29 @@ async fn rendered_attach_target(
 
 /// Run `phux snapshot` as parsed.
 pub(crate) fn run(args: crate::commands::SnapshotArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::SnapshotArgs {
-        session,
-        json,
-        scrollback,
-        cells,
-        tail,
-        unwrap,
-        to_cursor,
-        since,
-        rendered,
-        format,
-        out,
-        cols,
-        rows,
-    } = args;
-    run_snapshot(
-        session.as_deref(),
-        json.json,
-        &ReadOpts {
-            scrollback,
-            cells,
-            tail,
-            unwrap,
-            to_cursor,
-            since_agent: since.since_agent,
-            format,
-            out,
-        },
-        &RenderedOpts {
-            rendered,
-            cols,
-            rows,
-        },
-        socket,
-    )
+    let session = args.session.clone();
+    let json = args.json.json;
+    let rendered = RenderedOpts {
+        rendered: args.rendered,
+        cols: args.cols,
+        rows: args.rows,
+    };
+    run_snapshot(session.as_deref(), json, &args.into(), &rendered, socket)
+}
+
+impl From<crate::commands::SnapshotArgs> for ReadOpts {
+    fn from(args: crate::commands::SnapshotArgs) -> Self {
+        Self {
+            scrollback: args.scrollback,
+            cells: args.cells,
+            tail: args.tail,
+            unwrap: args.unwrap,
+            to_cursor: args.to_cursor,
+            since_agent: args.since.since_agent,
+            format: args.format,
+            out: args.out,
+        }
+    }
 }
 
 #[cfg(test)]
