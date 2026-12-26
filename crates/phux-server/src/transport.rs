@@ -125,6 +125,12 @@ pub(crate) trait FrameReader {
         FrameOrigin::Control
     }
 
+    /// Take nothing more that is not here yet: from now on the client fails to
+    /// send it, and knows. What is here is still read. A network can't say so:
+    /// there everything is read until the client goes.
+    #[cfg(feature = "line2")]
+    fn close(&self) {}
+
     /// Throw away what comes, until the other side hangs up. A reader that can
     /// puts no frame together for it.
     #[cfg(feature = "line2")]

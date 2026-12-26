@@ -9,9 +9,14 @@ use std::path::Path;
 use phux_config::socket::is_line_two;
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenersReport};
 
-use super::{Check, Status, cli_runtime, render};
+use super::{Check, Status, render};
 use crate::commands::service::supervision::Supervision;
 use crate::skill::setup::Integration;
+
+mod server;
+
+pub(super) use server::ServerInputs;
+use server::ask;
 
 /// Version of the `checklist` document. Adding an item or a field is not a
 /// bump; renaming or removing one is.
@@ -94,41 +99,15 @@ pub(super) struct Inputs {
     pub(super) supervision: Supervision,
 }
 
-/// What the running server said.
-#[derive(Debug)]
-pub(super) struct ServerInputs {
-    pub(super) listeners: Option<RemoteListenersReport>,
-    pub(super) push_devices: Option<Vec<String>>,
-    pub(super) file_download: bool,
-}
-
 /// Probe the server on `socket_path`; `checks` is the doctor run's own.
 pub(super) fn gather(socket_path: &Path, checks: &[Check]) -> Inputs {
     let find = |name: &str| checks.iter().find(|check| check.name == name).cloned();
-    let server = socket_path
-        .exists()
-        .then(cli_runtime)
-        .and_then(Result::ok)
-        .and_then(|rt| {
-            let facts = rt
-                .block_on(phux_client::checklist::host_facts(socket_path))
-                .ok()?;
-            let listeners = rt
-                .block_on(phux_client::state::get_state(socket_path))
-                .ok()
-                .and_then(|view| view.snapshot().listeners().cloned());
-            Some(ServerInputs {
-                listeners,
-                push_devices: facts.push_devices,
-                file_download: facts.file_download,
-            })
-        });
     Inputs {
         integrations: crate::skill::setup::agent_integrations(),
         shim: find("agent-shim"),
         skill: find("skill"),
         reachable: find("remote-reachable"),
-        server,
+        server: ask(socket_path),
         is_two: is_line_two(socket_path)
             && find("server").is_some_and(|check| check.status == Status::Pass),
         supervision: crate::commands::service::supervision::supervision(socket_path),
@@ -155,11 +134,12 @@ pub(super) fn respect_policy(
 
 /// The checklist, in display order.
 pub(super) fn items(inputs: &Inputs) -> Vec<Item> {
-    let of_server = |item| of_server(item, inputs.is_two);
     let server = inputs.server.as_ref();
+    let is_silent = inputs.is_two && server.is_none();
+    let of_server = |item| of_server(item, is_silent);
     vec![
         agent_status(&inputs.integrations, inputs.shim.as_ref()),
-        of_server(notifications(server)),
+        of_server(notifications(server, inputs.is_two)),
         of_server(remote_reach(server, inputs.reachable.as_ref())),
         of_server(file_transfer(server)),
         restore(inputs.supervision, server.is_some() || inputs.is_two),
@@ -167,12 +147,12 @@ pub(super) fn items(inputs: &Inputs) -> Vec<Item> {
     ]
 }
 
-/// Only a server that was asked can be missing.
-fn of_server(item: Item, is_two: bool) -> Item {
-    if !is_two {
+/// A server that runs is not missing when it does not say this.
+fn of_server(item: Item, is_silent: bool) -> Item {
+    if !is_silent {
         return item;
     }
-    let why = "a 2.0 server is not asked yet";
+    let why = "the server did not say";
     Item::new(item.id, item.title, Verdict::Unknown, why)
 }
 
@@ -236,19 +216,19 @@ fn agent_status(integrations: &Result<Vec<Integration>, String>, shim: Option<&C
     Item::new(ID, TITLE, Verdict::Ok, parts.join("; "))
 }
 
-fn notifications(server: Option<&ServerInputs>) -> Item {
+fn notifications(server: Option<&ServerInputs>, is_two: bool) -> Item {
     const ID: &str = "notifications";
     const TITLE: &str = "Asks and notifications";
     let Some(server) = server else {
         return Item::new(ID, TITLE, Verdict::Unknown, NO_SERVER).fix(START_SERVER);
     };
     let Some(devices) = server.push_devices.clone() else {
-        return Item::new(
-            ID,
-            TITLE,
-            Verdict::Unknown,
-            "the server would not list which phones it notifies",
-        );
+        let why = if is_two {
+            "a 2.0 server notifies no phones yet"
+        } else {
+            "the server would not list which phones it notifies"
+        };
+        return Item::new(ID, TITLE, Verdict::Unknown, why);
     };
     let item = match devices.len() {
         0 => Item {

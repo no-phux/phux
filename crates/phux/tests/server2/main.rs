@@ -13,6 +13,8 @@
 mod common;
 #[path = "../common/crossing.rs"]
 mod crossing;
+#[path = "../common/paired.rs"]
+mod paired;
 #[path = "../common/runner.rs"]
 mod runner;
 
@@ -39,6 +41,7 @@ mod creators;
 mod damage;
 mod data;
 mod desk;
+mod devices;
 mod door;
 mod far_tiles;
 mod files;

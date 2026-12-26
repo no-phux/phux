@@ -146,7 +146,7 @@ fn no_server_makes_server_items_unknown_with_a_start_command() {
 
 #[test]
 fn no_push_device_offers_the_enable_notifications_action() {
-    let item = notifications(Some(&server(Vec::new(), Vec::new())));
+    let item = notifications(Some(&server(Vec::new(), Vec::new())), false);
     assert_eq!(item.verdict, Verdict::Off);
     assert_eq!(item.fix_action, Some("enable_notifications"));
 }
@@ -291,4 +291,14 @@ fn the_rendered_checklist_marks_off_as_neutral_with_fixes_under_it() {
         colored.contains("\x1b[32m✓\x1b[0m  File transfer"),
         "{colored}"
     );
+}
+
+#[test]
+fn a_2_0_server_is_not_blamed_for_notifications_that_do_not_exist_yet() {
+    let facts = ServerInputs {
+        push_devices: None,
+        ..server(Vec::new(), Vec::new())
+    };
+    let item = notifications(Some(&facts), true);
+    assert_eq!(item.reason, "a 2.0 server notifies no phones yet");
 }
