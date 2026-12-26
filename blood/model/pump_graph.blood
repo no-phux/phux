@@ -39,13 +39,10 @@ pub fn seen(s: State) -> str {
 }
 
 impl models.Drawn<State, Act> for Pump {
-    fn first(_m: Pump) -> State { first() }
-    fn acts(_m: Pump) -> Vec<Act> { acts() }
-    fn letter(_m: Pump, act: Act) -> str { letter(act) }
     fn seen(_m: Pump, s: State) -> str { seen(s) }
 
-    fn does(m: Pump, mut s: State, act: Act) -> models.Done {
-        if !is_possible(m, s, act) { return .Impossible }
-        if does(m, mut s, act) { .Yes } else { .Refused }
+    fn is_let(m: Pump, s: State, act: Act) -> bool {
+        let next = s.clone()
+        does(m, mut next, act)
     }
 }

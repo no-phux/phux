@@ -68,10 +68,7 @@ function collect(): Baseline {
     for (const metric of METRICS) seen.total[metric] += file[metric];
   }
   return Object.fromEntries(
-    [...crates].map(([crate, { total, files }]) => [
-      crate,
-      { ...total, sleep: testSleeps(files) },
-    ]),
+    [...crates].map(([crate, { total, files }]) => [crate, { ...total, sleep: testSleeps(files) }]),
   );
 }
 

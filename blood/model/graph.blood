@@ -1,44 +1,36 @@
 /// A model as a graph, for `model_walk.rs` of phux-server to walk on the real code. A line is a state,
 /// counted from 0: what can be seen of it, then every step from it as LETTER[NUMBER]:STATE, a small
-/// letter if the real thing refuses.
+/// letter if the real thing refuses. `verify` tries a real thing too, but only one written in Blood.
 namespace models
 
-@derive(Copy)
-pub enum Done { Yes, Refused, Impossible }
-
 pub trait Drawn<S, A> {
-    fn first(m: Self) -> S
-    fn acts(m: Self) -> Vec<A>
-    fn letter(m: Self, act: A) -> str
     fn seen(m: Self, s: S) -> str
-    fn does(m: Self, mut s: S, act: A) -> Done
+    /// Whether the real thing takes a step that is possible, or says no.
+    fn is_let(m: Self, s: S, act: A) -> bool
 }
 
-pub fn graph<M: Drawn<S, A>, S: std.Eq + std.Hash + std.Clone, A>(model: M) -> str {
-    let states: Vec<S> = [model.first()]
+pub fn graph<M: verify.Model<S, A> + verify.Named<A> + Drawn<S, A> + std.Copy, S: std.Eq + std.Hash + std.Clone, A: std.Copy>(model: M) -> str {
+    let space = verify.spec<M, S, A>(model.clone()).try_explore(.{ name: "graph" }).space
+    let states: Vec<S> = []
     let known: Map<S, u64> = Map.new()
-    let _ = known.insert(model.first(), 0)
+    for at in 0..space.states_len() {
+        if space.get_cloned(at) is .Some(state) {
+            let _ = known.insert(state.clone(), at)
+            states.push(move state)
+        }
+    }
     let out = "# @generated: blood run . in blood/model\n"
-    let at: u64 = 0
-    while at < states.len() {
-        let state = states[at].clone()
+    for state in states {
         out.push(model.seen(state))
-        for act in model.acts() {
-            let next = state.clone()
-            let name = match model.does(mut next, act) {
-                .Yes => model.letter(act),
-                .Refused => model.letter(act).lower(),
-                .Impossible => continue,
+        let acts: Vec<A> = []
+        model.actions(state, mut acts)
+        for act in acts {
+            if model.step(state, act) is .Some(next) && known.get_cloned(next) is .Some(to) {
+                let name = model.action_name(act)
+                out.push(" ${if model.is_let(state, act) { name } else { name.lower() }}:$to")
             }
-            let to = known.get_cloned(next) ?? states.len()
-            if to == states.len() {
-                let _ = known.insert(next.clone(), to)
-                states.push(move next)
-            }
-            out.push(" $name:$to")
         }
         out.push("\n")
-        at += 1
     }
     out
 }

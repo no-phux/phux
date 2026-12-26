@@ -37,8 +37,14 @@ test("counts the sleeps of tests, and not those the product needs", () => {
 });
 
 test("compares every metric within its own crate and requires lower budgets to be recorded", () => {
-  const old = { a: { allow: 2, unwrap: 4, expect: 0, sleep: 0 }, b: { allow: 0, unwrap: 1, expect: 0, sleep: 0 } };
-  const next = { a: { allow: 3, unwrap: 2, expect: 0, sleep: 0 }, c: { allow: 0, unwrap: 0, expect: 1, sleep: 0 } };
+  const old = {
+    a: { allow: 2, unwrap: 4, expect: 0, sleep: 0 },
+    b: { allow: 0, unwrap: 1, expect: 0, sleep: 0 },
+  };
+  const next = {
+    a: { allow: 3, unwrap: 2, expect: 0, sleep: 0 },
+    c: { allow: 0, unwrap: 0, expect: 1, sleep: 0 },
+  };
   expect(debtChanges(old, next, false)).toEqual([
     "a allow: 2 → 3",
     "a unwrap: 4 → 2",
