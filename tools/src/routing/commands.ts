@@ -32,7 +32,7 @@ import {
   type Receipt,
 } from "./receipt.ts";
 import { runeContentHash } from "./content-hash.ts";
-import { releasePush, reusedMacos, runeMacosPlan } from "./rune-macos.ts";
+import { classifyRuneMacos, releasePush, reusedMacos, runeMacosPlan } from "./rune-macos.ts";
 
 const print = (result: Classification) => console.log(formatOutputs(toOutputs(result)));
 const WORKFLOW = ".github/workflows/ci.yml";
@@ -203,10 +203,11 @@ export const commands: Record<string, Command> = {
       const event = process.env["GITHUB_EVENT_NAME"] ?? "";
       const repository = process.env["GITHUB_REPOSITORY"] ?? "";
       const detection = detect(event, process.env["GITHUB_EVENT_PATH"]);
-      const c = classifyDetection(detection, "qualify-rune");
+      const qualify = process.env["PHUX_RUNE_QUALIFY"] === "true";
+      const c = classifyRuneMacos(detection, qualify);
       // Only ci's required release-PR child qualifies a PR; the standalone PR
       // check stays cheap. The caller supplies the one policy decision.
-      const pullRequest = event === "pull_request" && process.env["PHUX_RUNE_QUALIFY"] !== "true";
+      const pullRequest = event === "pull_request" && !qualify;
       const planned = runeMacosPlan(c, pullRequest ? "pull_request" : "push");
       const tree = git(["rev-parse", "HEAD^{tree}"]).trim();
       const receipt: Receipt = {
