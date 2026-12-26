@@ -25,9 +25,11 @@ pub(in crate::runtime) use plan::UpgradePlan;
 mod tests;
 pub(super) mod validate;
 
+#[cfg(feature = "line2")]
+pub(crate) use validate::have_same_bytes;
 pub(crate) use validate::{
-    InheritedUpgradeEnv, PinnedExecutable, cleanup_executable_snapshot, have_same_bytes,
-    pin_validated_executable, preflight_blob,
+    InheritedUpgradeEnv, PinnedExecutable, cleanup_executable_snapshot, pin_validated_executable,
+    preflight_blob,
 };
 
 const PANE_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
