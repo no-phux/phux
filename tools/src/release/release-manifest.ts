@@ -432,16 +432,15 @@ function publishCommit(
   const all = Object.fromEntries([...names, [server, builtServer]]) as Record<string, string>;
   const digests = assetDigests(uploadBuilt(channel, dist, all), channel, sha);
 
+  if (builtBy !== undefined) {
+    ghRelease("edit", channel, "--notes", `${NOTES[channel]}\n\n${origin(sha, builtBy)}`);
+  }
   const phux = entry(channel, version, sha, protocol, digests);
   const desktop = app === "keep" ? desktopOf(current) : undefined;
   publishManifest(manifest(channel, phux, now(), desktop), current);
   if (channel === "next") {
     const [name, text] = bridgeRecord(sha, version);
     uploadFiles(channel, { [name]: text });
-  }
-
-  if (builtBy !== undefined) {
-    ghRelease("edit", channel, "--notes", `${NOTES[channel]}\n\n${origin(sha, builtBy)}`);
   }
 
   const previous = entrySha(current);
