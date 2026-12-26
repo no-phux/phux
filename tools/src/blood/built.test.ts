@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Api } from "../lib/github.ts";
+import { repoPath } from "../lib/repo.ts";
 import { assetName, serverAssetName, TARGETS } from "../release/manifest.ts";
-import { find, pick, refusal, unpack, type Product } from "./built.ts";
+import { find, pick, refusal, unpack, TAKEN, type Product } from "./built.ts";
 
 const SHA = "a".repeat(40);
 const own = { id: 1 };
@@ -155,6 +156,11 @@ function github(zips: Record<string, Uint8Array>, runs: readonly unknown[] = [ru
   };
 }
 
+test("a run that took its archives is known by what the action leaves", () => {
+  const action = readFileSync(repoPath(".github/actions/blood-built/action.yml"), "utf8");
+  expect(action).toContain(`name: ${TAKEN}\n`);
+});
+
 test("both products for all targets come from one run, or nothing is left of it", () => {
   const into = join(root, "into");
   mkdirSync(into);
@@ -172,6 +178,7 @@ test("both products for all targets come from one run, or nothing is left of it"
   expect(look(github(some), "cli", "desk")).toBe("");
   expect(look(github(all, [{ ...run, event: "pull_request" }]), "cli")).toBe("");
   expect(look(github(all, []), "cli")).toBe("");
+  expect(look(github({ ...all, [TAKEN]: zipped({}) }), "cli")).toBe("");
   // The one product's files under the other's name.
   const swapped = {
     ...all,
