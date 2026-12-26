@@ -452,6 +452,10 @@ fn agents_of_one_kind_have_names_of_their_own() {
                 ];
                 phux(&server, &args).json()["record"]["name"].clone()
             };
+            #[expect(
+                clippy::needless_collect,
+                reason = "all begin before one is waited for"
+            )]
             let all: Vec<_> = panes
                 .iter()
                 .map(|at| scope.spawn(move || set(at)))
