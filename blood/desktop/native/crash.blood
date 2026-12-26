@@ -1,0 +1,18 @@
+/// The app begins again by itself when it crashes.
+namespace native
+
+/// After a crash this process starts the program again with `args` and one more: `once`, or `twice` when it was
+/// started like that itself (`second`) and that was less than 30 seconds ago. False when it will not.
+pub fn begin_again(args: [str], second: bool) -> bool needs { AppSys } {
+    if !(std.os.target() is .MacOs | .Linux) { return false }
+    let all = std.bytes.Bytes.new()
+    for a in args { all.push_str(a); all.push_byte(0) }
+    AppSys.begin_again(all.view_of(), if second { 1 } else { 0 }) == 0
+}
+
+/// Tells the person, for a program that has no window and ends at once.
+pub fn tell(title: str, text: str) needs { AppSys, AppHost } fails { Error } {
+    if std.os.target() is .MacOs { AppSys.tell(title, text); return }
+    AppHost.start()?
+    AppHost.show_notice(Notice { id: "crash", title: title.clone(), body: text.clone() })?
+}

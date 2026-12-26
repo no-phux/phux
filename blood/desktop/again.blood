@@ -1,0 +1,27 @@
+/// The app begins again by itself when it crashes: the same process starts the program once more, which opens
+/// what `keep` wrote down. What happens at the crash itself is in `native/crash.c`.
+namespace desk
+
+/// The options a person gave: no links and folders, which are open already, and nothing of a crash before.
+priv fn started_with(args: [str]) -> Vec<str> {
+    let all = desk.edge.options_of(args)
+    if all.find_index({ x => x == "--again" }) is .Some(i) { all.truncate(i) }
+    all
+}
+
+/// A crash from here on starts the app again. `again` is what this one was started with after a crash: `once`, or
+/// nothing when a person started it.
+priv fn mind_crashes(args: [str], again: str) needs { Io, native.AppSys } {
+    let next = started_with(args)
+    next.push("--again")
+    if !native.begin_again(next, !again.is_empty()) { say("phux will not start again by itself after a crash") }
+}
+
+priv const TWICE: str = "phux crashed again right after it was started again, so it stopped. Your sessions still run on the server. Open phux to try once more."
+
+/// It crashed again too soon. The person is told, and nothing is opened.
+priv fn gives_up() -> u8 needs { Io, native.AppSys, native.AppHost } {
+    native.tell("phux crashed twice", TWICE) ?? {}
+    say(TWICE)
+    101
+}

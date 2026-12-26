@@ -1,0 +1,26 @@
+# keeps windows
+# The app crashes in the middle of an answer. It begins again by itself, with its panes and what was typed, and
+# says so. The next crash would end it, so there is no second one here.
+focus
+size 1100 700
+wait $
+type exec bash --norc
+key enter
+type phux ask --id crash-q . "Which way?" && read answer && echo heard:$answer
+key enter
+wait Waiting 1
+run split-right
+wait $
+click Answer
+wait send the answer
+type to-the-left
+wait to-the-left
+crash
+focus
+wait phux crashed and was started again.
+wait Waiting 1
+shot crash.png
+run waiting
+wait to-the-left
+key enter
+wait heard:to-the-left

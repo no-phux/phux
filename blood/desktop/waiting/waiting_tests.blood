@@ -298,3 +298,13 @@ test "an approval says the name of its pane" {
     assert cards(s, f)[0].text == "Close pane build (@4)"
 }
 
+test "what was typed before a crash waits for its question" {
+    let (line, f) = (desk.base.LineId { n: 1, gen: 0 }, open_facts())
+    let s = State { brought: [Brought { id: "q1", text: "to the left" }] }
+    // The server has not said yet what is asked.
+    read_it(mut s, f)
+    saw(mut s, [], [], mut desk.base.Out {})
+    assert typed_so_far(s).len() == 1 && s.moved.is_empty()
+    saw(mut s, [wait(line, 1, "one", "Which way?")], [], mut desk.base.Out {})
+    assert draft_for(s, "q1") == "to the left" && s.brought.is_empty()
+}

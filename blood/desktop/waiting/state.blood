@@ -7,6 +7,8 @@ pub struct State {
     pub chosen: str = "",
     /// What was typed for each question. A draft belongs to one id and stays while others come and go.
     pub drafts: Vec<Draft> = [],
+    /// Those from before the app was started again, until their question is known here.
+    pub brought: Vec<Brought> = [],
     /// Question ids in the order they were first seen, so the oldest stays first.
     pub order: Vec<str> = [],
     /// Ones already told to the system, so a redraw does not tell them again.
@@ -36,6 +38,7 @@ pub struct State {
 priv const QUIET_MS: u64 = 500
 
 pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
+pub struct Brought { pub id: str, pub text: str }
 pub struct Held { pub id: str, pub title: str, priv who: str, priv credential: bool }
 pub struct Left { pub id: str, pub name: str, pub text: str }
 
@@ -285,6 +288,11 @@ priv fn name_of(f: desk.base.Facts, word: str) -> Option<str> {
 /// A question that left is a row only when the person had typed or chosen something for it.
 /// Ids that are no longer waiting are forgotten, so the lists do not grow without end.
 priv fn settle(mut s: State, waiting: [desk.base.Waiting]) {
+    for w in waiting {
+        let i = s.brought.find_index({ b => w.is(b.id) }) ?? { continue }
+        let b = s.brought.remove(i) ?? { continue }
+        put_text(mut s, b, (w.name.clone(), w.text.clone() ?? ""))
+    }
     let kept: Vec<Draft> = []
     for d in s.drafts {
         if waiting.any({ w => w.is(d.id) }) { kept.push(d.clone()); continue }
@@ -331,7 +339,12 @@ priv fn named(f: desk.base.Facts, id: str) -> (str, str) {
 }
 
 priv fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
-    let (name, ask) = named(f, id)
+    put_text(mut s, Brought { id: id.clone(), text: text.clone() }, named(f, id))
+}
+
+priv fn put_text(mut s: State, b: Brought, asked: (str, str)) {
+    let (id, text) = (b.id.clone(), b.text.clone())
+    let (name, ask) = asked
     if s.drafts.find_index({ d => d.id == id }) is .Some(i) {
         if !name.is_empty() { s.drafts[i].name = name.clone(); s.drafts[i].ask = ask.clone() }
         s.drafts[i].field.set(text)
@@ -339,7 +352,14 @@ priv fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
     }
     let field = ui.TextField {}
     field.set(text)
-    s.drafts.push(Draft { id: id.clone(), field, name, ask })
+    s.drafts.push(Draft { id: id.clone(), field, name: name.clone(), ask: ask.clone() })
+}
+
+/// What a restart of the app must not lose.
+pub fn typed_so_far(s: State) -> Vec<Brought> {
+    let out = [Brought { id: d.id.clone(), text: d.field.value.clone() } for d in s.drafts if !d.field.value.is_empty()]
+    for b in s.brought { out.push(b.clone()) }
+    out
 }
 
 priv fn edit_draft(mut s: State, f: desk.base.Facts, id: str, change: ui.FieldChange) {
