@@ -7,15 +7,19 @@ use std::path::Path;
 use bytes::{Bytes, BytesMut};
 use phux_client_core::blocks::{At, Change, Heard, Mirror, Request, SessionView, Update};
 use phux_core::SessionKey;
+use phux_protocol::Version;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EventSent, Failed, ToClient};
+use phux_protocol::wire::frame::DetachReason;
 use phux_protocol::wire::framing::{FramingError, split_frame};
 use thiserror::Error;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
 
+use super::asker::Asker;
+use super::only::NotOne;
 use super::same::{NotTheSame, changes, read, same};
 
 /// Why a [`Link`] is over, or a request was not done.
@@ -30,9 +34,15 @@ pub enum LinkError {
     /// The server hung up, and maybe said why.
     #[error("the server ended the connection{}", .0.as_ref().map_or_default(|why| format!(": {why}")))]
     Over(Option<String>),
+    /// Someone made this client leave. It is not to come back by itself.
+    #[error("another client asked this one to leave")]
+    Dismissed,
     /// It refused a request.
-    #[error("{0}")]
-    Refused(String),
+    #[error("{}", .0.message)]
+    Refused(Box<Failed>),
+    /// Words did not mean exactly one block. Nothing was asked of any.
+    #[error(transparent)]
+    NotOne(#[from] NotOne),
 }
 
 impl LinkError {
@@ -68,7 +78,10 @@ pub struct Link {
     asked: u32,
     typed: u64,
     client: u32,
+    asker: Asker,
     host: wire::HostKey,
+    protocol: Version,
+    program: String,
     session: Option<SessionKey>,
     mirror: Mirror,
     /// Changes of a commit that is not all here.
@@ -90,7 +103,10 @@ impl Link {
             asked: 0,
             typed: 0,
             client: 0,
+            asker: Asker::Unconfirmed,
             host: wire::HostKey::from_bytes([0; 16]),
+            protocol: wire::VERSION,
+            program: String::new(),
             session: None,
             mirror: Mirror::new(),
             gathered: Vec::new(),
@@ -99,10 +115,17 @@ impl Link {
         match link.next().await? {
             ToClient::HelloOk(hello) => {
                 link.client = hello.client;
+                link.asker = Asker::new(hello.you.as_deref().map(|you| &**you));
                 link.host = hello.host;
+                link.protocol = Version {
+                    major: hello.major,
+                    minor: hello.minor,
+                    patch: hello.patch,
+                };
+                link.program = hello.program;
                 Ok(link)
             }
-            ToClient::Failed(failed) => Err(LinkError::Refused(failed.message)),
+            ToClient::Failed(failed) => Err(LinkError::Refused(failed.into())),
             _ => Err(LinkError::Nonsense("no welcome".to_owned())),
         }
     }
@@ -111,6 +134,30 @@ impl Link {
     #[must_use]
     pub const fn client(&self) -> u32 {
         self.client
+    }
+
+    /// Who the server knows this caller to be.
+    #[must_use]
+    pub const fn asker(&self) -> &Asker {
+        &self.asker
+    }
+
+    /// The version of the protocol the server speaks.
+    #[must_use]
+    pub const fn protocol(&self) -> Version {
+        self.protocol
+    }
+
+    /// The server program and its version, to show.
+    #[must_use]
+    pub fn program(&self) -> &str {
+        &self.program
+    }
+
+    /// The server's process, where the system tells.
+    #[must_use]
+    pub fn server_pid(&self) -> Option<i32> {
+        self.stream.peer_cred().ok()?.pid()
     }
 
     /// The session's records, as far as they are here.
@@ -212,6 +259,9 @@ impl Link {
             return Err(LinkError::Nonsense("that is for creators".to_owned()));
         };
         match &message {
+            ToClient::Detached(bye) if bye.reason == Some(DetachReason::Requested as u8) => {
+                return Err(LinkError::Dismissed);
+            }
             ToClient::Detached(bye) => return Err(LinkError::Over(bye.message.clone())),
             ToClient::SessionViewed(viewed) => {
                 let heard = self.mirror.read(read(&viewed.view)?);
@@ -304,7 +354,7 @@ impl Link {
         self.read_session()?;
         while self.mirror.view().is_none() {
             if let ToClient::Failed(failed) = self.next().await? {
-                return Err(LinkError::Refused(failed.message));
+                return Err(LinkError::Refused(failed.into()));
             }
         }
         Ok(())
@@ -317,6 +367,15 @@ impl Link {
     ///
     /// [`LinkError`].
     pub async fn ask(&mut self, request: &Request) -> Result<u32, LinkError> {
+        let operation = wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes());
+        self.ask_as(operation, request).await
+    }
+
+    async fn ask_as(
+        &mut self,
+        operation: wire::OperationId,
+        request: &Request,
+    ) -> Result<u32, LinkError> {
         let options: Vec<_> = request
             .options()
             .iter()
@@ -326,7 +385,7 @@ impl Link {
         let apply = ask::Apply {
             request_id,
             caller: None,
-            operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
+            operation,
             op: Box::new(same(request.op())?),
             options: (!options.is_empty()).then_some(options),
             asked_by: None,
@@ -344,18 +403,29 @@ impl Link {
     /// [`LinkError`].
     pub async fn done(&mut self, request: &Request) -> Result<wire::Applied, LinkError> {
         let request_id = self.ask(request).await?;
-        loop {
-            match self.next().await? {
-                ToClient::AppliedOk(done) if done.request_id == request_id => {
-                    return Ok(*done.applied);
-                }
-                ToClient::Failed(Failed {
-                    request_id: Some(id),
-                    message,
-                    ..
-                }) if id == request_id => return Err(LinkError::Refused(message)),
-                _ => {}
-            }
-        }
+        self.applied(request_id).await
+    }
+
+    /// [`Self::done`], for a request that has a name. Asked again with the same
+    /// one, it is not done twice.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn done_as(
+        &mut self,
+        operation: wire::OperationId,
+        request: &Request,
+    ) -> Result<wire::Applied, LinkError> {
+        let request_id = self.ask_as(operation, request).await?;
+        self.applied(request_id).await
+    }
+
+    pub(super) async fn applied(&mut self, request_id: u32) -> Result<wire::Applied, LinkError> {
+        let answer = self.answer(request_id, |message| match message {
+            ToClient::AppliedOk(done) if done.request_id == request_id => Some(*done.applied),
+            _ => None,
+        });
+        answer.await
     }
 }

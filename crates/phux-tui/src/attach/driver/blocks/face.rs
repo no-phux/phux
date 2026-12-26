@@ -231,6 +231,7 @@ impl Face {
                 self.lose();
                 Ok(None)
             }
+            Err(Fault::Link(LinkError::Dismissed)) => Ok(Some(Left::Detached)),
             Err(Fault::Link(why)) => Err(broken(why)),
             Err(Fault::Host(why)) => Err(why),
         }

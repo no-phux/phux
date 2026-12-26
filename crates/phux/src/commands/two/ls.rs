@@ -1,0 +1,157 @@
+//! `phux ls` on a 2.0 server.
+
+use std::process::ExitCode;
+
+use phux_client::blocks::{BlockRow, row, same};
+use phux_core::activation::SessionLifetime;
+use serde::Serialize;
+
+use super::aim::SessionLine;
+use super::{Done, LinkError, Two, not_yet, without};
+use crate::commands::LsArgs;
+use crate::human::{Table, name_cell};
+
+/// Of `phux ls --json`. Up to 4 it is a 1.x server's
+/// ([`phux_core::session_list::SessionListJson`]).
+const SCHEMA_VERSION: u32 = 5;
+
+#[derive(Debug, Serialize)]
+struct Listing {
+    schema_version: u32,
+    sessions: Vec<SessionRow>,
+    /// What is in them, whatever it is.
+    blocks: Vec<BlockRow>,
+}
+
+/// A session. The names are those of a 1.x server where the fact is the same.
+#[derive(Debug, Serialize)]
+struct SessionRow {
+    name: String,
+    key: String,
+    windows: usize,
+    members: u32,
+    empty: bool,
+    lifetime: SessionLifetime,
+    attached: bool,
+    attached_clients: usize,
+    /// How many of its blocks wait for a person.
+    needs_you: u32,
+    /// How many finished or asked for attention since a person looked.
+    unseen: u32,
+}
+
+pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
+    if args.all {
+        return Err(not_yet("`--all`"));
+    }
+    without(&[("--process", args.process)])?;
+    let host = two.link.host().await?;
+    let mut lines = host.sessions.clone();
+    lines.retain(|line| line.host == host.host);
+    lines.sort_by(|a, b| a.session.name.cmp(&b.session.name));
+    if let Some(name) = &args.session {
+        lines = vec![two.known_session(name).await?];
+    }
+    let shown = |line: &SessionLine| {
+        let shows = |client: &&_| -> bool {
+            let client: &phux_protocol::v2::Kept<phux_protocol::v2::ClientLine> = client;
+            client.session == Some(line.session.key)
+        };
+        host.clients.iter().filter(shows).count()
+    };
+    let sessions: Vec<_> = lines
+        .iter()
+        .map(|line| session_row(line, shown(line)))
+        .collect::<Result<_, _>>()?;
+    let with_blocks = two.json || args.detail || args.session.is_some();
+    let mut blocks = Vec::new();
+    if with_blocks {
+        for line in &lines {
+            two.watch(line).await?;
+            let view = two.link.mirror().view();
+            blocks.extend(view.into_iter().flat_map(|view| {
+                let here = view.tabs().flat_map(|tab| tab.layout.leaves());
+                let rest = view.detached().into_iter().map(|block| block.key);
+                here.flat_map(|stack| stack.blocks().to_vec())
+                    .chain(rest)
+                    .map(|key| row(view, key))
+                    .collect::<Vec<_>>()
+            }));
+        }
+    }
+    if two.json {
+        return Ok(crate::output::json(&Listing {
+            schema_version: SCHEMA_VERSION,
+            sessions,
+            blocks,
+        }));
+    }
+    if args.quiet {
+        print_names(args.session.is_some(), &sessions, &blocks);
+    } else {
+        print_tables(args.session.is_some(), &sessions, &blocks);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn session_row(line: &SessionLine, clients: usize) -> Result<SessionRow, LinkError> {
+    let session: phux_core::block::Session = same(&line.session)?;
+    Ok(SessionRow {
+        name: session.name.clone(),
+        key: session.key.to_string(),
+        windows: session.tabs.len(),
+        members: line.blocks,
+        empty: line.blocks == 0,
+        lifetime: session.lifetime,
+        attached: clients > 0,
+        attached_clients: clients,
+        needs_you: line.needs_you,
+        unseen: line.unseen,
+    })
+}
+
+fn print_names(of_one: bool, sessions: &[SessionRow], blocks: &[BlockRow]) {
+    if of_one {
+        for at in blocks.iter().filter_map(|block| block.at.as_ref()) {
+            outln!("{at}");
+        }
+        return;
+    }
+    for session in sessions {
+        outln!("{}", session.name);
+    }
+}
+
+fn print_tables(of_one: bool, sessions: &[SessionRow], blocks: &[BlockRow]) {
+    if !of_one {
+        let mut table = Table::new(&["SESSION", "TABS", "BLOCKS", "CLIENTS", "NEEDS YOU"]);
+        for session in sessions {
+            table.row([
+                name_cell(&session.name),
+                session.windows.to_string(),
+                session.members.to_string(),
+                some(session.attached_clients.to_string()),
+                some(session.needs_you.to_string()),
+            ]);
+        }
+        table.print();
+    }
+    if blocks.is_empty() {
+        return;
+    }
+    let mut table = Table::new(&["BLOCK", "STATE", "TITLE"]);
+    for block in blocks {
+        let state = block.activity.unwrap_or(block.state);
+        table.row([
+            block.at.clone().unwrap_or_default(),
+            state.replace('_', " "),
+            name_cell(&block.title),
+        ]);
+    }
+    table.print();
+}
+
+/// A count, or nothing for none.
+fn some(count: String) -> String {
+    if count == "0" { String::new() } else { count }
+}

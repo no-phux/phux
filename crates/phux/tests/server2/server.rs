@@ -1,5 +1,6 @@
 //! A server of a test's own.
 
+use std::ffi::OsString;
 use std::io::Read as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -24,11 +25,16 @@ pub fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
     }
 }
 
+/// Where cargo built one of the programs.
+pub fn built(name: &str) -> OsString {
+    let names = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_{name}"));
+    let binary = names.iter().find_map(std::env::var_os);
+    binary.expect("cargo says where it built it")
+}
+
 /// The program, with a home of its own and nothing of whoever runs the test.
 pub fn program(home: &Path, dir: &Path) -> Command {
-    let names = ["CARGO_BIN_EXE_phux2-server", "NEXTEST_BIN_EXE_phux2-server"];
-    let binary = names.iter().find_map(std::env::var_os);
-    let mut command = Command::new(binary.expect("cargo says where it built the server"));
+    let mut command = Command::new(built("phux2-server"));
     command
         .env_clear()
         .env("HOME", home)

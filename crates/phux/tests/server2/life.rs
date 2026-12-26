@@ -106,7 +106,7 @@ fn a_terminal_from_hello_to_after_a_restart() {
     let view = client.open_view(one, Some((90, 25)));
     client.type_in(view, "echo pid''-$$ phux-[$PHUX_SOCKET]\n");
     let pid = number(&mut client, view, "pid-");
-    client.shows(view, "phux-[]");
+    client.shows(view, "phux2.sock]");
     assert!(runs(pid));
 
     // Resize it.
@@ -305,4 +305,32 @@ fn a_block_closed_while_it_runs_ends_quietly() {
     let mut log = server.stderr.take().unwrap();
     std::io::Read::read_to_string(&mut log, &mut said).unwrap();
     assert!(!said.contains("WARN"), "{said}");
+}
+
+/// For as long as a close can be undone its program runs on, and no longer:
+/// also when whoever asked is gone, or the server that was asked.
+#[test]
+fn a_close_ends_when_it_can_not_be_undone_any_more() {
+    let mut server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let key = session(&mut client, "work");
+    let mut open = || made(&client.done(&Request::open_tab(key, None, &OpenTab::of(sh()))));
+    let (soon, later) = (open(), open());
+    let view = client.open_view(soon, Some((80, 24)));
+    client.type_in(view, "echo pid''-$$.\n");
+    let pid = number(&mut client, view, "pid-");
+    client.done(&Request::close(CloseTarget::Block(later), 4_000));
+    client.done(&Request::close(CloseTarget::Block(soon), 700));
+    drop(client);
+    assert!(runs(pid), "it can be undone yet");
+    until("its program ends", || (!runs(pid)).then_some(()));
+    let blocks = |server: &Server| {
+        let mut client = Client::new(&server.socket());
+        client.watch(key);
+        let view = client.mirror.view().unwrap();
+        (view.block(soon).is_some(), view.block(later).is_some())
+    };
+    assert_eq!(blocks(&server), (false, true), "the other has time yet");
+    server.restart();
+    until("the other ends too", || (!blocks(&server).1).then_some(()));
 }
