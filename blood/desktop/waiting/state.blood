@@ -7,7 +7,7 @@ pub struct State {
     pub chosen: str = "",
     /// What was typed for each question. A draft belongs to one id and stays while others come and go.
     pub drafts: Vec<Draft> = [],
-    /// Those from before the app was started again, until their question is known here.
+    /// Those from before a crash, until their question is known.
     pub brought: Vec<Brought> = [],
     /// Question ids in the order they were first seen, so the oldest stays first.
     pub order: Vec<str> = [],
@@ -38,7 +38,7 @@ pub struct State {
 priv const QUIET_MS: u64 = 500
 
 pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
-/// What was typed before a crash, and for what question.
+/// Typed before a crash, and for what question.
 pub struct Brought { pub id: str, pub name: str, pub ask: str, pub text: str }
 pub struct Held { pub id: str, pub title: str, priv who: str, priv credential: bool }
 pub struct Left { pub id: str, pub name: str, pub text: str }
@@ -361,8 +361,9 @@ priv fn put_text(mut s: State, b: Brought) {
 
 priv fn left_of(b: Brought) -> Left { Left { id: b.id.clone(), name: if b.name.is_empty() { "Question" } else { b.name.clone() }, text: b.ask.clone() } }
 
-/// These computers have said what they ask, so a question of theirs that has not come was answered or taken back.
-pub fn came_too_late(mut s: State, computers: [str]) {
+/// These computers have said what they ask. A question of theirs that is not there was answered or taken back.
+pub fn came_too_late(mut s: State, waiting: [desk.base.Waiting], computers: [str]) {
+    settle(mut s, waiting)
     let rest: Vec<Brought> = []
     for b in std.mem.take(mut s.brought) {
         if computers.any({ c => b.id.starts_with("ask:${c}\n") }) { s.moved.push(left_of(b)) } else { rest.push(b.clone()) }

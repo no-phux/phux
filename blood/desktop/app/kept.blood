@@ -30,7 +30,7 @@ pub fn App.restore(mut a: App, text: str) -> bool {
         let at = std.num.min(w.at, frames.len() - 1)
         let i = a.open_with(move frames, at, w.list, w.list_width.to_f32())
         a.windows[i].full = w.full.clone()
-        if a.brought_until > 0 { a.windows[i].areas.waiting.brought = [desk.waiting.Brought { id: d.id.clone(), name: d.name.clone(), ask: d.ask.clone(), text: d.text.clone() } for d in w.drafts] }
+        if a.comes_back { a.windows[i].areas.waiting.brought = [desk.waiting.Brought { id: d.id.clone(), name: d.name.clone(), ask: d.ask.clone(), text: d.text.clone() } for d in w.drafts] }
         if pair(w.size) is .Some(size) && size.0 >= LEAST_WINDOW && size.1 >= LEAST_WINDOW { a.windows[i].opens = .Some(size) }
         a.windows[i].opens_at = pair(w.place)
         a.windows[i].place = pair(w.place)
@@ -54,19 +54,23 @@ pub fn App.leave_missing(mut a: App, w: u64) {
 priv const ASKS_NS: u64 = 30_000_000_000
 
 /// The app before this one crashed: opens what `text` has of it, with the answers that were being typed, and tells
-/// the person where they type. `reports` is the file that says why. False when there is nothing to open.
-pub fn App.come_back(mut a: App, text: str, reports: str, now: u64) -> bool {
-    a.brought_until = now + ASKS_NS
+/// the person where they type. `why` is what is said. False when there is nothing to open.
+pub fn App.come_back(mut a: App, text: str, why: str) -> bool {
+    a.comes_back = true
     if !a.restore(text) { return false }
-    if a.front() is .Some(w) && a.keyed(w) is .Some(line) { a.to_say.push((line, "phux crashed and was started again. Nothing on the server stopped. What happened: ${reports}")) }
+    if a.front() is .Some(w) && a.keyed(w) is .Some(line) { a.to_say.push((line, why.clone())) }
     true
 }
 
-/// An answer that was typed before a crash waits no longer for its question, on a computer that is here.
+/// An answer that was typed before a crash waits no longer for a question that its computer does not ask.
 pub fn App.leave_brought(mut a: App, computers: [desk.base.Computer]) {
-    if a.brought_until == 0 || a.now < a.brought_until { return }
+    if !a.windows.any({ w => !w.areas.waiting.brought.is_empty() }) { return }
     let here: Vec<str> = [c.name.clone() for c in computers if c.stands is .Here]
-    for w in mut a.windows { desk.waiting.came_too_late(mut w.areas.waiting, here) }
+    a.here_since.retain { h => here.contains(h.0) }
+    for c in here { if !a.here_since.any({ h => h.0 == c }) { a.here_since.push((c.clone(), a.now)) } }
+    let late: Vec<str> = [h.0.clone() for h in a.here_since if a.now >= h.1 + ASKS_NS]
+    if late.is_empty() { return }
+    for w in mut a.windows { let waiting = w.facts.waiting.clone(); desk.waiting.came_too_late(mut w.areas.waiting, waiting, late) }
 }
 
 /// Says what was kept for a connection, once that is there.
