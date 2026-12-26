@@ -113,7 +113,7 @@ fn an_app_says_whether_a_person_goes_there() -> Tested {
     let mut pipe = near.command(&["host-pipe", "--", "box", door]).spawn()?;
     let mut said = String::new();
     listener.accept()?.0.read_to_string(&mut said)?;
-    assert_eq!(said.trim(), format!("refused {NONE}"));
+    assert_eq!(said.trim(), format!("lost {NONE}"));
     pipe.wait()?;
     assert!(!near.ran_there().contains(STARTS));
 
