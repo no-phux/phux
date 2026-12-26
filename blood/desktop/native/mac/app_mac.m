@@ -24,6 +24,16 @@ static void app_wake(void) {
     if (wake != nil) [NSApp postEvent:wake atStart:NO];
 }
 
+/* AppKit ends a wait about 60 ms late while a window is in front, but a strict timer is on time (anomalyco/blood#5332). */
+void phux_native_wake_in(uint32_t ms) {
+    static dispatch_source_t bell;
+    if (bell != nil) dispatch_source_cancel(bell);
+    bell = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
+    dispatch_source_set_timer(bell, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ms * NSEC_PER_MSEC)), DISPATCH_TIME_FOREVER, 0);
+    dispatch_source_set_event_handler(bell, ^{ app_wake(); });
+    dispatch_resume(bell);
+}
+
 void native_push_event(char kind, NSArray<NSString *> *texts) {
     NSMutableData *d = [NSMutableData dataWithBytes:&kind length:1];
     for (NSString *text in texts) {
@@ -105,6 +115,19 @@ static BOOL app_reopen(id self, SEL _cmd, NSApplication *app, BOOL visible) {
     return g_reopen == NULL ? YES : g_reopen(self, _cmd, app, visible);
 }
 
+/* AppKit gives the keyboard to no other window when one closes in the middle of a turn of `ui`'s own loop
+ * (anomalyco/blood#6240), nor on macOS 26 after an open panel. The next one from the front gets it. */
+static void app_pass_key(void) {
+    NSWindow *key = NSApp.keyWindow;
+    bool over = [key isKindOfClass:[NSSavePanel class]] && key.sheetParent == nil;
+    if (!NSApp.isActive || (key.isVisible && !over)) return;
+    for (NSWindow *window in NSApp.orderedWindows) {
+        if (!window.isVisible || window.isMiniaturized || !window.canBecomeMainWindow || window == key) continue;
+        [window makeKeyAndOrderFront:nil];
+        return;
+    }
+}
+
 @interface PhuxNativeApp : NSObject
 @end
 
@@ -130,6 +153,17 @@ static BOOL app_reopen(id self, SEL _cmd, NSApplication *app, BOOL visible) {
     class_replaceMethod([delegate class], reopen, (IMP)app_reopen, "c@:@c");
     NSApp.delegate = nil;
     NSApp.delegate = delegate;
+}
+
+- (void)windowGoes:(NSNotification *)note {
+    (void)note;
+    dispatch_async(dispatch_get_main_queue(), ^{ app_pass_key(); });
+}
+
+/* Quit in the Dock and a log out. */
+- (void)quit:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
+    (void)event; (void)reply;
+    native_push_event('m', @[ @"quit" ]);
 }
 
 - (void)menuCommand:(NSMenuItem *)item {
@@ -163,6 +197,9 @@ int32_t phux_native_app_start(void) {
         g_app = [[PhuxNativeApp alloc] init];
         [NSNotificationCenter.defaultCenter addObserver:g_app selector:@selector(willLaunch:)
                                                    name:NSApplicationWillFinishLaunchingNotification object:nil];
+        for (NSNotificationName gone in @[ NSWindowWillCloseNotification, NSWindowDidEndSheetNotification ]) {
+            [NSNotificationCenter.defaultCenter addObserver:g_app selector:@selector(windowGoes:) name:gone object:nil];
+        }
         [[NSApplication sharedApplication] setServicesProvider:g_app];
         return NATIVE_OK;
     }
@@ -233,21 +270,18 @@ static NSMenuItem *app_menu_item(NSArray<NSString *> *f) {
     return nil;
 }
 
-/* The lines as items, each menu of the bar at the top level; nil when any line is malformed. */
+/* The menus with their items; nil when any line is malformed. */
 static NSArray<NSMenuItem *> *app_parse_menus(NSString *text, NSMenu * __strong *services) {
     NSMutableArray<NSMenuItem *> *top = [NSMutableArray array];
-    NSMutableArray<NSMenuItem *> *open = [NSMutableArray array]; /* the menus the line is inside of */
     for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
         if (line.length == 0) continue;
         NSArray<NSString *> *f = [line componentsSeparatedByString:@"\x1f"];
-        NSUInteger depth = (NSUInteger)MAX(0, f[0].integerValue);
+        bool menu = [f[0] isEqualToString:@"0"];
         NSMenuItem *item = app_menu_item(f);
-        if (item == nil || depth > open.count || (depth == 0 && item.submenu == nil)) return nil;
-        [open removeObjectsInRange:NSMakeRange(depth, open.count - depth)];
-        if (depth == 0) [top addObject:item];
-        else [open[depth - 1].submenu addItem:item];
+        if (item == nil || menu != [f[1] isEqualToString:@"menu"] || (!menu && top.count == 0)) return nil;
+        if (menu) [top addObject:item];
+        else [top.lastObject.submenu addItem:item];
         if ([f[1] isEqualToString:@"services"]) *services = item.submenu;
-        else if (item.submenu != nil) [open addObject:item];
     }
     return top;
 }
@@ -324,6 +358,18 @@ static void app_reset_menus(void) {
     g_hidden_keys = [NSMutableArray array];
 }
 
+/* `ui` tells each window of a quit as if the person had closed that window, and the app keeps running without any. */
+static void app_take_quit(NSMenu *own) {
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:g_app andSelector:@selector(quit:withReply:)
+                                                   forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
+    for (NSMenuItem *item in own.itemArray) {
+        if (![item.keyEquivalent isEqualToString:@"q"]) continue;
+        item.target = g_app;
+        item.action = @selector(menuCommand:);
+        item.representedObject = @"quit";
+    }
+}
+
 int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
     if (![NSThread isMainThread] || g_app == nil) return NATIVE_ERR_FAILED;
     NSMenu *bar = NSApp.mainMenu;
@@ -337,6 +383,7 @@ int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
         app_reset_menus();
         app_hide_replaced(bar, menus);
         for (NSMenuItem *item in menus) app_add_menu(bar, item);
+        app_take_quit(app_existing_menu(bar, @""));
         NSApp.servicesMenu = services;
         return NATIVE_OK;
     }
@@ -364,7 +411,6 @@ void native_come_forward(void) {
 
 static void app_mark_outside(NSMenu *menu) {
     for (NSMenuItem *item in menu.itemArray) {
-        if (item.submenu != nil) app_mark_outside(item.submenu);
         if (item.action == @selector(menuCommand:)) item.action = @selector(outsideCommand:);
     }
 }

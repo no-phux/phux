@@ -65,12 +65,21 @@ jobs:
         run: |
           bun tools/main.ts desk check native
           bun tools/main.ts desk test native/app_tests.blood
-          cd blood/desktop/native/linux
+          # Where the build left what bindings.sh wrote.
+          cd blood/.work/desk/desktop/native/linux
           read -ra dbus <<<"$(pkg-config --cflags dbus-1)"
-          strict=(clang-20 "-fsanitize=address,undefined" -fno-sanitize-recover=all -std=c23 -Wall -Wextra -Werror -I.. "${dbus[@]}" ./*.c)
-          "${strict[@]}" -ldbus-1 -o "$RUNNER_TEMP/with-bus"
+          tested() { # NAME OUT FLAG...
+            clang-20 "-fsanitize=address,undefined" -fno-sanitize-recover=all -std=c23 -Wall -Wextra -Werror -I.. -I. "${dbus[@]}" "${@:3}" \
+              ./*.c "tests/$1_linux_tests.c" -ldbus-1 -lwayland-client -lxcb -lxkbcommon -lm -o "$RUNNER_TEMP/$2"
+          }
+          tested app with-bus
           dbus-run-session -- "$RUNNER_TEMP/with-bus"
-          "${strict[@]}" '-DNATIVE_BUS_LIBRARY="libnone.so.0"' -o "$RUNNER_TEMP/without-bus"
+          tested app without-bus '-DNATIVE_BUS_LIBRARY="libnone.so.0"'
+          "$RUNNER_TEMP/without-bus"
+          tested reader reader
+          dbus-run-session -- "$RUNNER_TEMP/reader"
+          tested x11 x11
+          xvfb-run -a "$RUNNER_TEMP/x11"
           "$RUNNER_TEMP/without-bus"
       - name: The client's state and its connections
         if: "!cancelled() && matrix.part == 'tests'"
