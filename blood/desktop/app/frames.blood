@@ -55,6 +55,8 @@ pub struct Window {
     pub quick: Quick = .No,
     /// Closed for the person, and only hidden.
     pub stowed: bool = false,
+    /// Any of it can be seen by a person. Pictures rest while it cannot.
+    pub seen: bool = true,
     priv between: Between = .No,
 }
 

@@ -89,6 +89,7 @@ priv fn App.tell_document(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
 pub fn App.to_paint(a: App) -> Option<Sketch> {
     let turns: Vec<(u64, u64, Shown, u64)> = []
     for w in 0..a.windows.len() {
+        if !a.windows[w].seen { continue }
         for of in a.windows[w].shown() {
             let (at, had): (u64, u64) = if a.windows[w].hung.find_index({ h => h.of == of }) is .Some(i) { (a.windows[w].hung[i].at, a.windows[w].hung[i].version) } else { (0, 0) }
             turns.push((at, w, of.clone(), had))
@@ -120,6 +121,23 @@ pub fn App.hang(mut a: App, win: u32, p: Painted, mut to: ui.Window) -> bool nee
     a.windows[w].hung.push(Hung { of: p.of.clone(), version: p.version, image, w: if image.is_none() { 0 } else { wide }, h: high, at: a.now })
     a.windows[w].tell_pictures()
     true
+}
+
+/// Tells the servers what the person sees, so that they send the next. Called before the windows are drawn: what is new
+/// then is told in the next turn. True when there has to be one soon.
+pub fn App.tell_seen(mut a: App) -> bool {
+    let soon = false
+    for w in 0..a.windows.len() {
+        if !a.windows[w].seen { continue }
+        for on in a.windows[w].areas.pages.in_view() {
+            let k = a.windows[w].areas.pages.pages.find_index({ p => p.on == on }) ?? { continue }
+            let has = a.windows[w].hung.find_index({ h => h.of.on == on && h.of.file is .None })
+            let version = if has is .Some(i) { a.windows[w].hung[i].version } else { a.windows[w].areas.pages.pages[k].version }
+            if version != std.mem.replace(mut a.windows[w].areas.pages.pages[k].drawn, version) { soon = true; continue }
+            if a.line(on.line) is .Some(n) { a.lines[n].core.content_shown(on.pane, version) }
+        }
+    }
+    soon
 }
 
 /// Takes the pictures back that a window does not show any more.

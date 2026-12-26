@@ -4,6 +4,9 @@ namespace native
 /// Has the window say what other apps drop on it, as `AppEvent.Dropped`. `window` is `ui`'s handle.
 pub fn take_drops(window: u64) needs { AppSys } { if std.os.target() is .MacOs { AppSys.take_drops(window) } }
 
+/// Whether any of the window can be seen. Linux does not say it, so there it always is.
+pub fn is_seen(window: u64) -> bool needs { AppSys } { !(std.os.target() is .MacOs) || AppSys.is_seen(window) != 0 }
+
 /// Why a key is not held.
 @derive(Copy, Eq, Show)
 pub enum KeyError {
