@@ -270,6 +270,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         start.login,
         address.path().to_owned(),
     );
+    terminals.go_on_in(before.as_ref().map(Before::file));
     let terminals = Arc::new(terminals);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = config.creators.into_iter();
@@ -283,7 +284,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
     let listener = Rc::new(if let Some(before) = before {
-        before.went_on(&host, &go_on).await
+        let listener = before.went_on(&host, &go_on).await?;
+        terminals.go_on_in(None);
+        listener
     } else {
         start::cold(&host, start, ended, &address).await?
     });
@@ -304,16 +307,21 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         let Some(again) = &config.again else {
             continue;
         };
-        accepts.abort();
         let upgrade = Upgrade {
             host: &host,
             creators: &creators,
+            terminals: &terminals,
             listener: &listener,
             again,
         };
+        let upgraded = async {
+            let how = upgrade.look_ahead(&asked).await;
+            accepts.abort();
+            upgrade.run(asked, how).await;
+        };
         tokio::select! {
             () = config.stop.cancelled() => break Ok(()),
-            () = upgrade.run(asked) => accepts = accept(),
+            () = upgraded => accepts = accept(),
         }
     };
     // Nothing is stored from here on: a program that ends because the server

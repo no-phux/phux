@@ -11,7 +11,7 @@ use std::process::Command;
 use crate::runtime::upgrade::{PinnedExecutable, have_same_bytes};
 
 /// The installed program, held open since it was compared with the copy that
-/// was tried.
+/// is tried.
 pub(super) struct Checked {
     pinned: PinnedExecutable,
     file: File,
@@ -43,12 +43,12 @@ impl Checked {
         &self.pinned.source_path
     }
 
-    /// The copy to try.
+    /// The copy that is tried.
     pub(super) fn tried(&self) -> &Path {
         &self.pinned.path
     }
 
-    /// The directory of the copy that was tried.
+    /// The directory of that copy.
     pub(super) fn copy(&self) -> &Path {
         self.pinned.dir.path()
     }

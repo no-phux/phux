@@ -23,6 +23,7 @@ use phux_terminal_api::actor::{
     ProcessFacetRequest, ResizeRequest, TerminalHandle, TerminalResource as _,
 };
 use phux_terminal_api::agent_detect::{AgentDetectEvent, is_ask_title};
+use phux_terminal_api::handoff::{ProcessHandoff, UpgradeHandleRequest, Wants};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -84,6 +85,19 @@ pub(super) struct Run {
 }
 
 impl Run {
+    pub(super) const fn key(&self) -> (BlockKey, RunId) {
+        self.key
+    }
+
+    /// What it is now, while its program goes on here.
+    pub(super) async fn copy(&self, copied: bool) -> Option<ProcessHandoff> {
+        let (reply, copy) = oneshot::channel();
+        let wants = Wants::Copy { copied };
+        let asked = (self.terminal.upgrade).send(UpgradeHandleRequest { wants, reply });
+        asked.await.ok()?;
+        copy.await.ok()
+    }
+
     /// Follow an engine that was just built. Its program runs already, and
     /// nothing it says is lost: the engine reads it only once this has
     /// subscribed.
@@ -488,13 +502,16 @@ impl BlockIo for Run {
             let left = lock(&self.last).clone();
             return left.map_or_else(|| ready(Ok(None)), |left| left.carry());
         }
-        let (typed, terminal) = (self.typed.clone(), self.terminal.clone());
-        let (question, told) = (self.question.clone(), self.told.clone());
-        let (calls, signals) = (self.calls.clone(), self.signals.clone());
-        let turns = self.turns.clone();
-        Box::pin(carry::carry(
-            turns, typed, terminal, question, told, calls, signals,
-        ))
+        let run = carry::Going {
+            key: self.key,
+            typed: self.typed.clone(),
+            terminal: self.terminal.clone(),
+            question: self.question.clone(),
+            told: self.told.clone(),
+            calls: self.calls.clone(),
+            signals: self.signals.clone(),
+        };
+        Box::pin(carry::carry(run, self.turns.clone()))
     }
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {

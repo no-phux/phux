@@ -31,7 +31,7 @@ impl TerminalActor {
 
         // Pixel dimensions are `cells x cell size`, always nonzero.
         let applied = {
-            let mut term = self.terminal.borrow_mut();
+            let mut term = self.changing();
             if let Err(err) = term.resize(cols, rows, u32::from(cell_w), u32::from(cell_h)) {
                 warn!(?err, cols, rows, "terminal resize failed");
                 return false;

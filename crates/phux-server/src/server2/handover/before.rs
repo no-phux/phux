@@ -2,8 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::{self, Read as _};
+use std::io;
 use std::os::fd::{FromRawFd as _, OwnedFd, RawFd};
+use std::sync::Arc;
 use std::time::Duration;
 
 use phux_core::block::CreatorName;
@@ -13,6 +14,7 @@ use tokio::net::UnixListener;
 use super::Key;
 use super::file::read;
 use super::memory::Memory;
+use crate::org_store::v2::Error;
 use crate::server2::host::{Host, Server};
 
 /// How long the creators have to take their runs back.
@@ -21,6 +23,7 @@ const BACK_WITHIN: Duration = Duration::from_secs(5);
 /// See the [module](self).
 pub(in crate::server2) struct Before {
     listener: UnixListener,
+    file: Arc<File>,
     runs: BTreeMap<CreatorName, BTreeMap<Key, Resume>>,
     memory: Memory,
 }
@@ -28,9 +31,8 @@ pub(in crate::server2) struct Before {
 impl Before {
     /// Take over what the open file `fd` names.
     pub(in crate::server2) fn take(fd: RawFd) -> io::Result<Self> {
-        let mut bytes = Vec::new();
-        File::from(inherited(fd)?).read_to_end(&mut bytes)?;
-        let (head, states, memory) = read(&bytes.into()).map_err(io::Error::other)?;
+        let file = File::from(inherited(fd)?);
+        let (head, states, memory) = read(&file).map_err(io::Error::other)?;
         let listener = std::os::unix::net::UnixListener::from(inherited(head.listener)?);
         listener.set_nonblocking(true)?;
         let mut runs: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
@@ -48,9 +50,15 @@ impl Before {
         }
         Ok(Self {
             listener: UnixListener::from_std(listener)?,
+            file: Arc::new(file),
             runs,
             memory,
         })
+    }
+
+    /// Where the terminals are.
+    pub(in crate::server2) fn file(&self) -> Arc<File> {
+        self.file.clone()
     }
 
     /// The runs that go on, when only `creators` are there to take them.
@@ -71,7 +79,10 @@ impl Before {
         self,
         host: &Host,
         keys: &BTreeSet<Key>,
-    ) -> UnixListener {
+    ) -> Result<UnixListener, Error> {
+        // What is not on disk yet when the machine fails says of runs that they
+        // are here, and those are gone then.
+        host.wait_for_disk(false)?;
         let is_back = |server: &Server| {
             let mut left = server.known.after_restart(server.id);
             !left.any(|(block, run, _)| keys.contains(&(block, run)))
@@ -79,8 +90,9 @@ impl Before {
         if !host.until(BACK_WITHIN, is_back).await {
             tracing::error!("some runs did not come back after the upgrade");
         }
+        host.wait_for_disk(true)?;
         host.with(|server, now| server.remember(self.memory, now));
-        self.listener
+        Ok(self.listener)
     }
 }
 

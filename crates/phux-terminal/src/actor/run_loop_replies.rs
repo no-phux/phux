@@ -1,4 +1,4 @@
-use phux_terminal_api::handoff::TakeBack;
+use phux_terminal_api::handoff::{EngineCopy, TakeBack, Wants};
 
 use super::{
     ProcessHandoff, PwdRequest, ScreenReply, ScreenRequest, SetDefaultColorsRequest, SnapshotBytes,
@@ -33,8 +33,7 @@ impl TerminalActor {
     pub(super) fn install_client_default_colors(&self, req: SetDefaultColorsRequest) {
         // The run loop takes no request while a capture holds the terminal.
         let result = self
-            .terminal
-            .borrow_mut()
+            .changing()
             .try_terminal_mut()
             .map_or(Ok(()), |terminal| {
                 Self::install_default_colors(terminal, req.colors)
@@ -83,6 +82,7 @@ impl TerminalActor {
         if req.reply.is_closed() {
             return;
         }
+        self.terminal.borrow_mut().fill();
         let canonical = self.terminal.borrow();
         let block = canonical.try_terminal().map(|terminal| {
             crate::grid::text_block(terminal, &mut self.row_count, req.up, req.then)
@@ -95,21 +95,44 @@ impl TerminalActor {
         let _ = req.reply.send(block);
     }
 
-    /// What the next server process needs of this pane: its PTY and a full
-    /// replay snapshot.
-    pub(in crate::actor) fn handoff(&self, hold: TakeBack) -> ProcessHandoff {
-        let snap = self
+    /// Both screens and every mode, or else a picture, or neither when it is
+    /// as the last copy says.
+    fn carried(&self, wants: Wants) -> (Option<EngineCopy>, SnapshotBytes) {
+        let (is_copied, may_draw) = match wants {
+            Wants::Copy { copied } => (copied && self.copied.get(), false),
+            Wants::Engine { copied } => (copied && self.copied.get(), true),
+            Wants::Picture => (false, true),
+        };
+        let engine = if is_copied || wants == Wants::Picture {
+            None
+        } else {
+            let mut canonical = self.terminal.borrow_mut();
+            canonical.fill();
+            (canonical.try_terminal_mut()).and_then(crate::actor::goes_on::whole)
+        };
+        let nothing = SnapshotBytes {
+            cols: self.cols,
+            rows: self.rows,
+            bytes: Vec::new(),
+            scrollback: Vec::new(),
+            leaves_out: false,
+        };
+        if is_copied || !may_draw || engine.is_some() {
+            return (engine, nothing);
+        }
+        let picture = self
             .synthesize_with_scrollback(Some(0))
             .unwrap_or_else(|err| {
                 warn!(error = %err, "upgrade snapshot synthesis failed; replying empty");
-                SnapshotBytes {
-                    cols: self.cols,
-                    rows: self.rows,
-                    bytes: Vec::new(),
-                    scrollback: Vec::new(),
-                    leaves_out: false,
-                }
+                nothing
             });
+        (engine, picture)
+    }
+
+    /// What the next server process needs of this pane: its PTY and what its
+    /// engine goes on from.
+    pub(in crate::actor) fn handoff(&self, hold: TakeBack, wants: Wants) -> ProcessHandoff {
+        let (engine, picture) = self.carried(wants);
         let pty = self.process.pty.as_ref();
         let master_fd = pty.and_then(|p| {
             let master = p.master.lock().ok()?;
@@ -141,11 +164,6 @@ impl TerminalActor {
                 (!last.is_empty()).then_some(last)
             });
         let cell_px = (self.cell_px != (0, 0)).then_some(self.cell_px);
-        let engine = self
-            .terminal
-            .borrow()
-            .try_terminal()
-            .map_or_else(Vec::new, crate::actor::goes_on::whole);
         ProcessHandoff {
             master_fd,
             child_pid,
@@ -155,8 +173,8 @@ impl TerminalActor {
             osc_title: self.live_osc_title(),
             cwd,
             engine,
-            vt_replay_bytes: snap.bytes,
-            scrollback_bytes: snap.scrollback,
+            vt_replay_bytes: picture.bytes,
+            scrollback_bytes: picture.scrollback,
             program_resume_token: self
                 .program_resume
                 .token()

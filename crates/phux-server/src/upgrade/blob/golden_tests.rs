@@ -12,6 +12,7 @@
 use phux_frozen::Format;
 use serde_json::Value;
 
+use super::preflight::one;
 use super::*;
 use crate::org_store::tests::record_fields::record_fields;
 
@@ -44,7 +45,7 @@ fn the_newest_golden_blob_fills_every_carried_field() {
 #[test]
 fn golden_blobs_pass_the_preflight_a_resume_depends_on() {
     for (name, bytes) in format().fixtures() {
-        preflight(&bytes).unwrap_or_else(|reason| panic!("{name}: {reason}"));
+        one(&bytes).unwrap_or_else(|reason| panic!("{name}: {reason}"));
     }
 }
 
@@ -64,6 +65,6 @@ fn preflight_refuses_records_a_resume_would_die_on() {
     let mut blob: Value = serde_json::from_slice(&bytes).expect("json");
     blob["org"]["resources"][0]["session"] = blob["org"]["authority"]["id"].clone();
     let broken = serde_json::to_vec(&blob).expect("serialize");
-    let reason = preflight(&broken).expect_err("a resource outside any session");
+    let reason = one(&broken).expect_err("a resource outside any session");
     assert!(reason.contains("organization"), "{reason}");
 }

@@ -229,10 +229,10 @@ fn a_program_that_can_not_run_replaces_nothing() -> Tested {
     Ok(())
 }
 
-/// A build from before engines were carried would draw their bytes. It says that
-/// it can go on, but not from an engine, so it is given pictures.
+/// One that can't read the engines is asked again, with pictures. When it can't
+/// read those either, everything goes on as it was.
 #[test]
-fn a_program_that_reads_no_engines_gets_pictures() -> Tested {
+fn a_program_with_another_engine_gets_pictures() -> Tested {
     let home = tempfile::tempdir()?;
     let installed = home.path().join("phux2-server");
     install(&installed, |at| {
@@ -242,24 +242,23 @@ fn a_program_that_reads_no_engines_gets_pictures() -> Tested {
     let at = with(&server, "work", &["/bin/sh", "-c", "echo drawn; exec cat"]);
     shows(&server, &at, "drawn");
     let got = server.home.path().join("got");
-    // It refuses the second one, as it could not run.
-    let older = format!(
+    let reads_none = format!(
         "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo dev; [ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exit 0; \
-         if [ -e '{0}' ]; then cat >> '{0}'; exit 1; fi; cat > '{0}'; echo upgrade-blob-readable",
+         cat >> '{}'; exit 1",
         got.display(),
     );
     install(&installed, |at| {
-        std::fs::write(at, format!("#!/bin/sh\n{older}\n"))
+        std::fs::write(at, format!("#!/bin/sh\n{reads_none}\n"))
     })?;
     assert_eq!(phux(&server, &["upgrade"]).code, Some(2));
     let got = std::fs::read(&got)?;
     let got = String::from_utf8_lossy(&got);
-    let files: Vec<_> = got.split("\"whole\":").skip(1).collect();
+    let files: Vec<_> = got.split("phux2 handover/").skip(1).collect();
     let [engine, picture] = files[..] else {
         return Err(format!("{} files", files.len()).into());
     };
-    assert!(!engine.starts_with("0,") && picture.starts_with("0,"));
-    assert!(picture.contains("drawn"));
+    assert!(engine.starts_with("2\n") && picture.starts_with("1\n"));
+    assert!(picture.contains("drawn") && picture.contains("\"copy\":null"));
     phux(&server, &["send-keys", &at, "still here", "Enter"]);
     shows(&server, &at, "still here\nstill here");
     Ok(())

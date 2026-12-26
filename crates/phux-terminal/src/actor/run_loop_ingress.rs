@@ -188,7 +188,7 @@ impl TerminalActor {
         self.observe_program_resume(payload);
         self.observe_icon(payload);
         let started = std::time::Instant::now();
-        self.terminal.borrow_mut().vt_write(payload);
+        self.changing().vt_write(payload);
         self.unfinished.wrote(payload);
         let parsed = std::time::Instant::now();
         self.publish_input_snapshot();

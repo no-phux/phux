@@ -15,6 +15,7 @@ mod asks;
 mod branch;
 mod carry;
 mod clipboard;
+mod copies;
 mod found;
 mod last;
 mod left;
@@ -31,6 +32,7 @@ mod text;
 mod typing;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -48,9 +50,10 @@ use phux_resource::creator::{
 use phux_terminal_api::TerminalEngineFactory;
 
 use super::settings::Current;
+pub(super) use carry::{How, can_go_on};
+pub(super) use copies::Copies;
 use run::Run;
 
-pub(super) use carry::only_picture;
 pub use phux_protocol::v2::terminal::{
     BELL, COLORS, COMMAND, CREATOR, EVENT, EVENTS, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN,
     SHELL, TYPED, VT,
@@ -67,6 +70,8 @@ pub(super) struct Terminals {
     socket: PathBuf,
     runs: Runs,
     turns: carry::Turns,
+    /// The file of the upgrade that made this process.
+    before: Mutex<Option<Arc<File>>>,
     colors: LastColors,
 }
 
@@ -125,6 +130,7 @@ impl Terminals {
             socket,
             runs: Runs::default(),
             turns: carry::Turns::default(),
+            before: Mutex::default(),
             colors: LastColors::default(),
         }
     }

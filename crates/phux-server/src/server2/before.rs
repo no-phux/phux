@@ -33,9 +33,7 @@ pub(super) async fn settle(
     let until = tokio::time::Instant::now() + GOING;
     let mut over = Vec::new();
     // What is not on disk yet when the machine fails is settled again.
-    let wait_for_disk =
-        |waits| host.with(|server, _| server.registry.keep_mut().store_mut().wait_for_disk(waits));
-    wait_for_disk(false)?;
+    host.wait_for_disk(false)?;
     for (block, run, fate) in left {
         let op = match fate {
             Fate::Stays => continue,
@@ -60,7 +58,7 @@ pub(super) async fn settle(
             over.push(block);
         }
     }
-    wait_for_disk(true)?;
+    host.wait_for_disk(true)?;
     Ok(over)
 }
 

@@ -1,7 +1,10 @@
 //! A terminal goes on in the next server process: the program and its PTY,
 //! what is on the screen and above it, and what is known of the program.
 
+use std::fs::File;
+use std::io;
 use std::os::fd::IntoRawFd as _;
+use std::os::unix::fs::FileExt as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,13 +14,16 @@ use phux_resource::creator::{
     BlockIo as _, BlockPort, Carried, Hold, Refused, Resume, Size, SizeUnit, StartFailed, Started,
     Status,
 };
-use phux_terminal_api::EngineSource;
 use phux_terminal_api::actor::TerminalHandle;
-use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest};
+use phux_terminal_api::handoff::{
+    EngineState, ProcessHandoff, StoredEngine, UpgradeHandleRequest, Wants,
+};
+use phux_terminal_api::{EngineSource, TerminalEngineFactory};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{RwLock, oneshot};
 
 use super::asks::{Calls, Done};
+use super::copies::{Copies, Place};
 use super::last::Last;
 use super::left::{self, Left};
 use super::question::Question;
@@ -27,23 +33,28 @@ use super::{Terminals, lock, typing};
 use crate::runtime::upgrade::kinds::terminal::osc_title_sequence;
 
 /// How [`Head`] and what follows it are written: one line of JSON, and then
-/// the three parts of an [`EngineState`], one after the other.
+/// the picture and the rest of an [`EngineState`], one after the other.
 const FORMAT: &str = "terminal.carried/1";
 
 /// How long a program may take to read what was typed before.
 const READS_WITHIN: Duration = Duration::from_secs(3);
 
 /// What is carried beside the picture.
-#[derive(Debug, Serialize, Deserialize)]
-struct Head {
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub(super) struct Head {
     cols: u16,
     rows: u16,
     #[serde(default)]
     cell: Option<(u16, u16)>,
     child: i32,
-    /// How long the first two parts are. The third is what is left.
+    /// The engine, which is in the file of the upgrade.
     #[serde(default)]
+    copy: Option<Place>,
+    /// How long the engine is that a server without `copy` put in front of the
+    /// picture.
+    #[serde(default, skip_serializing)]
     whole: usize,
+    /// How long the picture is. The rest is what is left.
     #[serde(default)]
     picture: usize,
     #[serde(default)]
@@ -60,25 +71,39 @@ struct Head {
     signals: Vec<Sent>,
 }
 
-fn write(head: &Head, handoff: &ProcessHandoff) -> serde_json::Result<Opaque> {
-    let mut bytes = serde_json::to_vec(head)?;
-    bytes.push(b'\n');
-    bytes.extend_from_slice(&handoff.engine);
-    bytes.extend_from_slice(&handoff.scrollback_bytes);
-    bytes.extend_from_slice(&handoff.vt_replay_bytes);
-    bytes.extend_from_slice(&handoff.program_status);
-    if let Some(title) = &handoff.osc_title {
-        bytes.extend_from_slice(&osc_title_sequence(title));
+impl Head {
+    pub(super) fn of(handoff: &ProcessHandoff, copy: Option<Place>) -> Self {
+        Self {
+            cols: handoff.cols,
+            rows: handoff.rows,
+            cell: handoff.cell_px,
+            child: handoff.child_pid.unwrap_or_default(),
+            copy,
+            picture: handoff.scrollback_bytes.len() + handoff.vt_replay_bytes.len(),
+            ..Self::default()
+        }
     }
-    // Its rest is what the program writes next.
-    bytes.extend_from_slice(&handoff.unfinished);
-    Ok(Opaque {
-        format: FORMAT.into(),
-        bytes: bytes.into(),
-    })
+
+    pub(super) fn write(&self, handoff: &ProcessHandoff) -> serde_json::Result<Opaque> {
+        let mut bytes = serde_json::to_vec(self)?;
+        bytes.push(b'\n');
+        bytes.extend_from_slice(&handoff.scrollback_bytes);
+        bytes.extend_from_slice(&handoff.vt_replay_bytes);
+        bytes.extend_from_slice(&handoff.program_status);
+        if let Some(title) = &handoff.osc_title {
+            bytes.extend_from_slice(&osc_title_sequence(title));
+        }
+        // Its rest is what the program writes next.
+        bytes.extend_from_slice(&handoff.unfinished);
+        Ok(Opaque {
+            format: FORMAT.into(),
+            bytes: bytes.into(),
+        })
+    }
 }
 
-fn read(state: &Opaque) -> Result<(Head, EngineState), String> {
+/// `file` is the one of the upgrade.
+fn read(state: &Opaque, file: &Arc<File>) -> Result<(Head, EngineState), String> {
     if *state.format != *FORMAT {
         return Err(format!("{} is not {FORMAT}", state.format));
     }
@@ -88,82 +113,144 @@ fn read(state: &Opaque) -> Result<(Head, EngineState), String> {
     let parts = &state.bytes[end + 1..];
     let cut = parts
         .split_at_checked(head.whole)
-        .and_then(|(whole, rest)| {
-            let (picture, rest) = rest.split_at_checked(head.picture)?;
-            Some(EngineState {
-                whole: whole.to_vec(),
-                picture: picture.to_vec(),
-                rest: rest.to_vec(),
-            })
-        });
-    Ok((head, cut.ok_or("it is cut short")?))
+        .and_then(|(whole, rest)| Some((whole, rest.split_at_checked(head.picture)?)));
+    let (whole, (picture, rest)) = cut.ok_or("it is cut short")?;
+    let whole = match &head.copy {
+        Some(copy) => Some(copy.stored(file)),
+        None if whole.is_empty() => None,
+        None => Some(in_a_file(whole).map_err(|why| why.to_string())?),
+    };
+    let state = EngineState {
+        whole,
+        picture: picture.to_vec(),
+        rest: rest.to_vec(),
+    };
+    Ok((head, state))
 }
 
-/// Leave out the engine, for a program that would draw its bytes.
-pub(in crate::server2) fn only_picture(state: &mut Opaque) -> Result<(), String> {
-    if *state.format != *FORMAT {
-        return Ok(());
-    }
-    let (mut head, engine) = read(state)?;
-    head.whole = 0;
-    let mut bytes = serde_json::to_vec(&head).map_err(|why| why.to_string())?;
-    bytes.push(b'\n');
-    bytes.extend_from_slice(&engine.picture);
-    bytes.extend_from_slice(&engine.rest);
-    state.bytes = bytes.into();
-    Ok(())
+/// An engine that did not come in one.
+fn in_a_file(whole: &[u8]) -> io::Result<StoredEngine> {
+    let file = tempfile::tempfile()?;
+    file.write_all_at(whole, 0)?;
+    let len = u32::try_from(whole.len()).map_err(io::Error::other)?;
+    Ok(StoredEngine {
+        file: Arc::new(file),
+        at: 0,
+        parts: vec![len].into_iter(),
+    })
 }
 
-/// Who may go on while terminals are carried. Drawing one with a long history
-/// takes the server's thread for a while, and that is no time in which a
-/// program could read. So they share it while programs read what was typed,
-/// and one at a time has it to be drawn.
-pub(super) type Turns = Arc<RwLock<()>>;
+/// How terminals are carried, and who may go on while they are. Drawing one
+/// with a long history takes the server's thread for a while, and that is no
+/// time in which a program could read. So they share it while programs read
+/// what was typed, and one at a time has it to be drawn.
+pub(super) type Turns = Arc<RwLock<How>>;
+
+/// What a terminal goes on from.
+#[derive(Debug, Clone, Default)]
+pub(in crate::server2) enum How {
+    /// What any program can draw.
+    #[default]
+    Picture,
+    /// Its engine, in this file.
+    Engine(Arc<Copies>),
+}
+
+/// Whether the engine of this program can go on from every terminal in
+/// `carried` that it has not tried yet. A long history takes a while to read,
+/// so several are read at once.
+pub(in crate::server2) fn can_go_on(
+    carried: &[Opaque],
+    file: &Arc<File>,
+    engine: &dyn TerminalEngineFactory,
+) -> Result<(), String> {
+    let reads = |state: &Opaque| {
+        if *state.format != *FORMAT {
+            return Ok(());
+        }
+        let (head, state) = read(state, file)?;
+        match state.whole {
+            Some(whole) if !head.copy.is_some_and(|copy| copy.tried) => {
+                engine.reads(whole).map_err(|why| why.to_string())
+            }
+            _ => Ok(()),
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let share = carried.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let parts = carried.chunks(share);
+        let parts = parts.map(|part| scope.spawn(move || part.iter().try_for_each(reads)));
+        let parts: Vec<_> = parts.collect();
+        let failed = |_| Err("the engine failed".to_owned());
+        (parts.into_iter()).try_for_each(|part| part.join().unwrap_or_else(failed))
+    })
+}
+
+/// What is carried of a run.
+pub(super) struct Going {
+    pub(super) key: (BlockKey, RunId),
+    pub(super) typed: typing::Queue,
+    pub(super) terminal: TerminalHandle,
+    pub(super) question: Arc<Mutex<Question>>,
+    pub(super) told: Arc<Mutex<Told>>,
+    pub(super) calls: Calls,
+    pub(super) signals: Signals,
+}
 
 /// Stop reading what the program says, and give everything there is of it.
-pub(super) async fn carry(
-    turns: Turns,
-    typed: typing::Queue,
-    terminal: TerminalHandle,
-    question: Arc<Mutex<Question>>,
-    told: Arc<Mutex<Told>>,
-    calls: Calls,
-    signals: Signals,
-) -> Result<Option<Carried>, Refused> {
+pub(super) async fn carry(run: Going, turns: Turns) -> Result<Option<Carried>, Refused> {
     let gone = || Refused::new("its program just ended");
     let unread = |_| Refused::new("its program does not read what was typed");
     let reads = turns.read().await;
     let signals = tokio::time::timeout(READS_WITHIN, async {
-        let signals = signals.all().await;
-        typed.all_written().await;
+        let signals = run.signals.all().await;
+        run.typed.all_written().await;
         signals
     });
     let signals = signals.await.map_err(unread)?;
     drop(reads);
-    let _turn = turns.write().await;
+    let turn = turns.write().await;
     let (reply, handed) = oneshot::channel();
-    let asked = terminal.upgrade.send(UpgradeHandleRequest { reply });
+    let wants = match &*turn {
+        How::Picture => Wants::Picture,
+        How::Engine(copies) => Wants::Engine {
+            copied: copies.has(run.key),
+        },
+    };
+    let asked = run
+        .terminal
+        .upgrade
+        .send(UpgradeHandleRequest { wants, reply });
     asked.await.map_err(|_| gone())?;
     let mut handoff = handed.await.map_err(|_| gone())?;
-    let (Some(master), Some(child)) = (handoff.master_fd.take(), handoff.child_pid) else {
+    let how = turn.clone();
+    drop(turn);
+    let (Some(master), Some(_)) = (handoff.master_fd.take(), handoff.child_pid) else {
         return Err(gone());
     };
-    let told = lock(&told).clone();
+    let copy = match (how, handoff.engine.take()) {
+        (How::Engine(copies), Some(engine)) => {
+            let copy = copies.add(run.key, engine).await;
+            Some(copy.map_err(|why| Refused::new(why.to_string()))?)
+        }
+        // As it was copied before, unless it had to be drawn.
+        (How::Engine(copies), None) if handoff.vt_replay_bytes.is_empty() => copies.place(run.key),
+        _ => None,
+    };
+    let told = lock(&run.told).clone();
     let head = Head {
-        cols: handoff.cols,
-        rows: handoff.rows,
-        cell: handoff.cell_px,
-        child,
-        whole: handoff.engine.len(),
-        picture: handoff.scrollback_bytes.len() + handoff.vt_replay_bytes.len(),
         status: told.status,
         detail: told.detail,
-        question: lock(&question).clone(),
+        question: lock(&run.question).clone(),
         directory: told.last.directory(),
-        calls: calls.all(),
+        calls: run.calls.all(),
         signals,
+        ..Head::of(&handoff, copy)
     };
-    let state = write(&head, &handoff).map_err(|why| Refused::new(why.to_string()))?;
+    let state = head
+        .write(&handoff)
+        .map_err(|why| Refused::new(why.to_string()))?;
     let hold = handoff.hold;
     Ok(Some(Carried {
         state,
@@ -173,6 +260,16 @@ pub(super) async fn carry(
 }
 
 impl Terminals {
+    /// How each terminal is carried from now on.
+    pub(in crate::server2) async fn carry_as(&self, how: How) {
+        *self.turns.write().await = how;
+    }
+
+    /// What is resumed from now on is in `file`.
+    pub(in crate::server2) fn go_on_in(&self, file: Option<Arc<File>>) {
+        *lock(&self.before) = file;
+    }
+
     /// Go on with what [`carry`] gave in the process before.
     pub(super) fn go_on(
         &self,
@@ -189,7 +286,9 @@ impl Terminals {
         if *state.format == *left::FORMAT {
             return Left::read(state).map_err(failed);
         }
-        let (head, state) = read(state).map_err(failed)?;
+        let file = lock(&self.before).clone();
+        let file = file.ok_or_else(|| failed("there was no upgrade".to_owned()))?;
+        let (head, state) = read(state, &file).map_err(failed)?;
         let [master] = <[_; 1]>::try_from(resume.carried.fds)
             .map_err(|fds| failed(format!("{} descriptors came with it", fds.len())))?;
         let source = EngineSource::Adopt {
@@ -235,6 +334,8 @@ impl Terminals {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use phux_core::block::Opaque;
 
     use super::{FORMAT, read};
@@ -249,9 +350,13 @@ mod tests {
             bytes: bytes.into(),
         };
         let whole = [head.as_bytes(), b"\na\n\xff\x1b["].concat();
+        let file = Arc::new(tempfile::tempfile()?);
+        let read = |state: &Opaque| read(state, &file);
         let (read_head, read_state) = read(&state(FORMAT, whole.clone()))?;
         assert_eq!((read_head.cols, read_head.child), (80, 7));
-        assert_eq!(read_state.whole, b"a");
+        let mut engine = read_state.whole.ok_or("no engine")?;
+        assert_eq!(engine.part()?, Some(b"a".to_vec()));
+        assert_eq!(engine.part()?, None);
         assert_eq!(read_state.picture, b"\n\xff");
         assert_eq!(read_state.rest, b"\x1b[");
         assert!(read(&state(FORMAT, whole[..whole.len() - 3].to_vec())).is_err());
