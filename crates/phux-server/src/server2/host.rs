@@ -27,6 +27,8 @@ pub(super) struct Host {
     server: Rc<RefCell<Server>>,
     /// The registry may want to go on by itself.
     waits: Rc<Notify>,
+    /// Doors waiting to read on, or to hear that they were let go.
+    door_waits: Rc<Notify>,
 }
 
 /// See [`Host`].
@@ -48,8 +50,11 @@ pub(super) struct Server {
     pub(super) claimed: BTreeSet<OperationId>,
     pub(super) answers: Answers,
     pub(super) last_client: u32,
+    /// Programs at the creator door, before and after they register.
+    pub(super) doors: usize,
     me: Weak<RefCell<Self>>,
     waits: Rc<Notify>,
+    door_waits: Rc<Notify>,
 }
 
 /// How often old answers are forgotten.
@@ -65,6 +70,7 @@ impl Host {
         judges_within: Duration,
     ) -> Self {
         let waits = Rc::new(Notify::new());
+        let door_waits = Rc::new(Notify::new());
         let young = Young::of(&known, now_stamp());
         let server = Rc::new_cyclic(|me| {
             RefCell::new(Server {
@@ -81,11 +87,17 @@ impl Host {
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
                 answers: Answers::new(judges_within),
                 last_client: 0,
+                doors: 0,
                 me: me.clone(),
                 waits: waits.clone(),
+                door_waits: door_waits.clone(),
             })
         });
-        Self { server, waits }
+        Self {
+            server,
+            waits,
+            door_waits,
+        }
     }
 
     /// Do one step, and tell everyone what it changed.
@@ -94,10 +106,41 @@ impl Host {
         let now = now_stamp();
         let done = step(&mut server, now);
         server.tell(now);
+        // More than one door may be waiting. The wake loop has its own notify,
+        // and is told only when it has something to retry.
+        self.door_waits.notify_waiters();
         if server.registry.wakes_at(now).is_some() {
             self.waits.notify_one();
         }
         done
+    }
+
+    /// Wait until a creator may be read again, or is gone.
+    pub(super) async fn takes_more(&self, creator: ConnId) -> bool {
+        loop {
+            let notified = self.door_waits.notified();
+            let ready = self.server.borrow().registry.takes_more(creator);
+            let connected = self.server.borrow().registry.is_connected(creator);
+            if !connected {
+                return false;
+            }
+            if ready {
+                return true;
+            }
+            notified.await;
+        }
+    }
+
+    /// Wait until the registry has let a creator go.
+    pub(super) async fn gone(&self, creator: ConnId) {
+        loop {
+            let notified = self.door_waits.notified();
+            let connected = self.server.borrow().registry.is_connected(creator);
+            if !connected {
+                return;
+            }
+            notified.await;
+        }
     }
 
     /// Take what a creator built into the server says, until it is over.
@@ -138,6 +181,7 @@ impl Server {
         Some(Host {
             server: self.me.upgrade()?,
             waits: self.waits.clone(),
+            door_waits: self.door_waits.clone(),
         })
     }
 

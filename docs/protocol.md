@@ -28,6 +28,8 @@ length = 1..=16 MiB (1..=16 KiB before HELLO completes)
 field = id:varint | wire_type:u8 (=4) | length:varint | value
 ```
 
+A connection whose first byte is `{` is a creator program speaking JSON lines, not a frame; before HELLO a frame is at most 16 KiB, so its first byte is 0.
+
 - Match fields by id in any order; skip unknown ids.
 - Nested records are positional big-endian (`u32 length || bytes` strings),
   except organization records and some event bodies, which nest tagged fields

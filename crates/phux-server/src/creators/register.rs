@@ -145,7 +145,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
     }
 
     /// Refuse a connection and end it.
-    pub(super) fn turn_away(&mut self, id: ConnId, code: RefusedCode, why: Vec<String>) {
+    pub fn turn_away(&mut self, id: ConnId, code: RefusedCode, why: Vec<String>) {
         let reason = format!("it was refused: {}", why.join("; "));
         self.say(id, ToCreator::CreatorRefused { code, why });
         self.drop_conn(id, &reason);

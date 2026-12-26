@@ -67,6 +67,8 @@ pub(crate) mod config_action;
 pub(crate) mod confirm;
 pub(crate) mod coord;
 pub(crate) mod cp;
+#[cfg(feature = "line2")]
+pub(crate) mod creator;
 pub(crate) mod credentials;
 pub(crate) mod ctx;
 #[cfg(feature = "decision-inbox")]

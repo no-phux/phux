@@ -97,6 +97,8 @@ pub struct Registry<K, A> {
     pub(super) keys: Keys,
     pub(super) conns: BTreeMap<ConnId, Conn>,
     next: u64,
+    /// Names programs may never take, even while a linked creator is away.
+    linked_names: BTreeSet<CreatorName>,
     /// Registrations that may speak.
     pub(super) up: Up,
     /// Those of them something may be started on.
@@ -185,6 +187,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             keys: Keys(keys),
             conns: BTreeMap::new(),
             next: 1,
+            linked_names: BTreeSet::new(),
             up: Up::new(),
             ready: Up::new(),
             homes,
@@ -247,7 +250,22 @@ impl<K: Keep, A: Around> Registry<K, A> {
     /// own queue is bounded ([`super::Linked`]), and its word on a process is
     /// the server's.
     pub fn connect_linked(&mut self, name: &CreatorName, peer: Box<dyn Peer>) -> ConnId {
+        self.linked_names.insert(name.clone());
         self.add(name, peer, None)
+    }
+
+    /// Whether this name belongs to a creator linked into the server.
+    #[must_use]
+    pub fn is_linked_name(&self, name: &CreatorName) -> bool {
+        self.linked_names.contains(name)
+    }
+
+    /// Whether a program of this name is connected already.
+    #[must_use]
+    pub fn has_program(&self, name: &CreatorName) -> bool {
+        self.conns
+            .values()
+            .any(|conn| conn.credit.is_some() && conn.name == *name)
     }
 
     /// Take a creator that is built into the server ([`Linked::new`]). Call

@@ -134,10 +134,18 @@ impl Peer for Line {
 impl<K: Keep, A: Around> Registry<K, A> {
     /// Take one line from a program, without its end.
     pub fn hear_line(&mut self, id: ConnId, line: &str, now: Stamp) {
+        self.hear_text(id, line, line.len() as u64, now);
+    }
+
+    /// Take one line that was not UTF-8. Its bytes still cost their full size.
+    pub fn hear_bad_line(&mut self, id: ConnId, bytes: usize, now: Stamp) {
+        self.hear_text(id, "{", bytes as u64, now);
+    }
+
+    fn hear_text(&mut self, id: ConnId, line: &str, cost: u64, now: Stamp) {
         let Some(conn) = self.conns.get_mut(&id) else {
             return;
         };
-        let cost = line.len() as u64;
         // Everything after the first message costs its whole length, before
         // anyone looks at it.
         let is_paid = conn.registered.is_some() || !conn.inbox.is_empty();
