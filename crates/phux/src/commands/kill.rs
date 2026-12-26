@@ -137,7 +137,7 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
 /// Wait for the socket to stop answering, not merely for the ack: the caller's
 /// next act is often to start a replacement, and returning while the old server
 /// still holds the socket makes that fail.
-async fn until_gone(socket_path: &std::path::Path) -> ExitCode {
+pub(crate) async fn until_gone(socket_path: &std::path::Path) -> ExitCode {
     let start = std::time::Instant::now();
     while start.elapsed() < SHUTDOWN_DEADLINE {
         if phux_config::socket::probe(socket_path) != phux_config::socket::SocketState::Live {

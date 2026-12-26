@@ -100,6 +100,10 @@ fn announce(socket_path: &Path) {
     use phux_protocol::wire::frame::{FrameKind, Scope};
 
     let ring = async {
+        #[cfg(feature = "line2")]
+        if phux_config::socket::is_line_two(socket_path) {
+            return super::two::comes_back(socket_path).await;
+        }
         let mut conn = Connection::connect(socket_path).await.ok()?;
         let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         conn.send(&FrameKind::SetMetadata {
@@ -114,6 +118,7 @@ fn announce(socket_path: &Path) {
         conn.request_metadata(2, Scope::Global, RESTART_KEY.to_owned())
             .await
             .ok()
+            .map(drop)
     };
     if let Ok(runtime) = crate::commands::cli_runtime() {
         let _ = runtime.block_on(async { tokio::time::timeout(ANNOUNCE_WAIT, ring).await });

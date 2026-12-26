@@ -2,8 +2,8 @@
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
 //! block, but for [`SEARCH`]: one only tells which folder it is in, whatever kind
-//! it is. Each but [`KEEP_AWAKE`], [`PUT`], [`RELOAD`], [`SSH_REPLY`] and [`UPGRADE`]
-//! only reads, and all but [`PUT`] are asked in [`JSON`]. All but [`SEARCH`] take
+//! it is. Each but [`KEEP_AWAKE`], [`PUT`], [`RELOAD`], [`RETURNS`], [`SSH_REPLY`] and
+//! [`UPGRADE`] only reads, and all but [`PUT`] are asked in [`JSON`]. All but [`SEARCH`] take
 //! `Input`, for they show what no pane does: a client that only looks gets none.
 
 use bytes::{Bytes, BytesMut};
@@ -37,6 +37,10 @@ pub const UPGRADE: &str = "host.upgrade";
 /// [`Reloaded`] in [`JSON`]. A config that is wrong is refused, and the one
 /// before goes on.
 pub const RELOAD: &str = "host.reload";
+/// The server is about to be ended, and started again right after. Called with
+/// `{}`, it answers `null`. An end that follows soon tells the clients to
+/// wait for the next one.
+pub const RETURNS: &str = "host.returns";
 /// Text in all that blocks still hold. Asked a [`SearchAsked`], it answers a
 /// [`SearchPage`](crate::search::SearchPage) in [`JSON`]. What is no block, or
 /// one that this client may not see, is left out without a word.

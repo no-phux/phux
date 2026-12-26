@@ -11,13 +11,14 @@ use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
     AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKOUT, CheckoutAsked, FILE, FOLDER,
     FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, PATHS, PIECE, PUT, PathsAsked,
-    RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked,
-    piece_bytes, read_ssh_replied, reply_bytes,
+    RELOAD, REPLY, RETURNS, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE,
+    UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tokio::time::Instant;
 
 use super::approvals;
 use super::host::Host;
@@ -72,7 +73,11 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let looks = [(AWAKE, &[Verb::Observe][..])];
     let others = [APPROVALS, APPROVE, SEARCH].map(|name| (name, &[][..]));
     let reads = types.into_iter().chain(looks).chain(others).map(method);
-    let wholes = [whole(RELOAD, Repeat::Safe), whole(UPGRADE, Repeat::Once)];
+    let wholes = [
+        whole(RELOAD, Repeat::Safe),
+        whole(RETURNS, Repeat::Safe),
+        whole(UPGRADE, Repeat::Once),
+    ];
     reads.chain(wholes).collect()
 });
 
@@ -141,6 +146,10 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             }))
         }
         RELOAD => json(&settings::reload(&host).await.map_err(refused)?),
+        RETURNS => {
+            host.with(|server, _| server.returns = Some(Instant::now()));
+            json(&())
+        }
         UPGRADE => {
             let ask: UpgradeAsked = asked(&call)?;
             let door = host.with(|server, _| server.door.clone());

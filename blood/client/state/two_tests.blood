@@ -162,6 +162,14 @@ test "nothing of 1.x is ever sent to a 2.0 server" {
     assert c.client.connection is .Ended { why } && why.is_empty() && c.clean
 }
 
+test "a server that starts again is waited for, and forgotten once it is back" {
+    let c = met()?
+    c.apply(bphux.DETACHED, frame([(1, num(8, 1))]))?
+    assert c.restarts && !(c.client.connection is .Ended { .. })
+    c.show_two()
+    assert !c.restarts
+}
+
 test "a view that never came says why where it would be" {
     let c = met()?
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }])
