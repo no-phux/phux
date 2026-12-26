@@ -74,6 +74,7 @@ mod host;
 mod keep;
 mod keys;
 mod lease;
+mod linked;
 mod machine;
 mod old;
 mod others;
@@ -111,7 +112,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::audit::Recording;
-use crate::creators::{Linked, Registry};
+use crate::creators::{Linked as Connected, Registry};
 use crate::hub::SatelliteSource;
 use crate::keep_awake;
 use crate::org_store::v2::{self, Seed, Store};
@@ -239,6 +240,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
     let ended = before::settle(&host, &go_on).await;
+    host.with(|server, _| server.list_linked(linked::Linked::read(&config.dir)));
     let start = config.start;
     let own = config.dir.join(SOCKET);
     let socket = start.socket.as_deref().unwrap_or(&own);
@@ -350,7 +352,7 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
 }
 
 /// A creator that is built in.
-type Held = (CreatorName, Linked);
+type Held = (CreatorName, Connected);
 
 /// Take one, with what it had in the server process before, and all it says
 /// until it is over.
@@ -361,7 +363,7 @@ fn hold(
 ) -> (Held, JoinHandle<()>) {
     let name = creator.declare().name;
     let runs = before.map(|before| before.runs_of(&name));
-    let (linked, said) = Linked::new(creator, runs.unwrap_or_default(), None);
+    let (linked, said) = Connected::new(creator, runs.unwrap_or_default(), None);
     let id = host.with(|server, _| {
         let registry = &mut server.registry;
         registry.connect_built_in(&name, linked.clone(), said.clone())

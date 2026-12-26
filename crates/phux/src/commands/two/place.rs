@@ -2,15 +2,17 @@
 //! `slot`.
 
 use std::process::ExitCode;
+use std::time::Duration;
 
-use phux_client::blocks::{LinkError, same};
+use phux_client::blocks::{Link, LinkError, same};
 use phux_client_core::blocks::Request;
 use phux_core::block::{BlockKey, PlaceAt, Share, Side, Stack};
 use phux_protocol::v2::words::Target;
+use phux_protocol::wire::frame::ErrorCode;
 use serde_json::json;
 
 use super::aim::read;
-use super::{Done, EXIT_USAGE, Refusal, Two, codes};
+use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Two, codes, old};
 use crate::commands::attach::far;
 use crate::commands::{InsertPaneArgs, MvArgs, SlotAction, SlotArgs, SpawnSplit, SwapPaneArgs};
 
@@ -78,13 +80,17 @@ impl Two {
             outln!("{summary}{}", far::on_there());
             return Ok(ExitCode::SUCCESS);
         }
-        let mut said = json!({ "schema_version": 1, "operation": operation });
-        for (name, one) in blocks {
-            said[format!("{name}terminal_id")] = one.number.into();
-            said[format!("{name}block")] = one.key.to_string().into();
-        }
-        Ok(crate::output::json(&said))
+        Ok(placed_document(operation, blocks))
     }
+}
+
+fn placed_document(operation: &str, blocks: &[(&str, &One)]) -> ExitCode {
+    let mut said = json!({ "schema_version": 1, "operation": operation });
+    for (name, one) in blocks {
+        said[format!("{name}terminal_id")] = one.number.into();
+        said[format!("{name}block")] = one.key.to_string().into();
+    }
+    crate::output::json(&said)
 }
 
 pub(super) async fn mv(mut two: Two, args: MvArgs) -> Done {
@@ -112,12 +118,67 @@ pub(super) async fn mv(mut two: Two, args: MvArgs) -> Done {
 
 pub(super) async fn insert(mut two: Two, args: InsertPaneArgs) -> Done {
     let target = two.one(&args.target).await?;
+    if let Some((computer, there)) = far::split(&args.new_pane, &two.socket)? {
+        return show(two, &args, &target, &computer, &there).await;
+    }
     let new = two.one(&args.new_pane).await?;
     let at = beside(target.key, args.split, args.ratio)?;
     let summary = format!("inserted @{} beside @{}", new.number, target.number);
     let blocks = [("target_", &target), ("new_", &new)];
     let request = Request::place(new.key, at);
     two.placed(&request, "insert-pane", &blocks, &summary).await
+}
+
+/// The server here takes up to 12 s to log in there.
+const THERE: Duration = Duration::from_secs(20);
+
+/// Show a block of a linked computer beside `target`. It goes on there.
+async fn show(
+    mut two: Two,
+    args: &InsertPaneArgs,
+    target: &One,
+    computer: &str,
+    there: &str,
+) -> Done {
+    let link = Link::through(&two.socket, computer, "phux");
+    let link = match tokio::time::timeout(THERE, link).await {
+        Err(_) => {
+            let message = format!("the server on '{computer}' does not answer");
+            let (code, remedy) = (codes::TIMEOUT, "run `phux doctor` there");
+            return Err(Refusal::new(code, message, remedy, EXIT_UNREACHABLE));
+        }
+        Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
+            return Err(old(Some(computer)));
+        }
+        Ok(link) => link?,
+    };
+    let mut far = Two {
+        link,
+        json: two.json,
+        socket: two.socket.clone(),
+    };
+    let key = far.block_in_view(there).await?;
+    let host = far.link.host().await?.host;
+    let host = same(&host).map_err(LinkError::from)?;
+    let block = far.view()?.block(key).cloned();
+    let block = block.ok_or_else(|| {
+        let message = format!("{} is gone", args.new_pane);
+        Refusal::new(codes::NO_SUCH_TARGET, message, "", EXIT_FAILURE)
+    })?;
+    let at = beside(target.key, args.split, args.ratio)?;
+    let made = two.link.done(&Request::show(&block, host, at)).await?;
+    let number = made.blocks.first().map_or(0, |block| block.alias.0);
+    let new = One { key, number };
+    let summary = format!(
+        "{} is shown as @{number} beside @{}",
+        args.new_pane, target.number
+    );
+    if two.json {
+        let blocks = [("target_", target), ("new_", &new)];
+        return Ok(placed_document("insert-pane", &blocks));
+    }
+    outln!("{summary}");
+    Ok(ExitCode::SUCCESS)
 }
 
 pub(super) async fn swap(mut two: Two, args: SwapPaneArgs) -> Done {

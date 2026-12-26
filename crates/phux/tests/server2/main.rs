@@ -33,6 +33,7 @@ mod copy;
 mod creators;
 mod data;
 mod desk;
+mod far_tiles;
 mod files;
 mod history;
 mod input;

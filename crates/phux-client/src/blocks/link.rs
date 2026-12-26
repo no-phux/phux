@@ -96,9 +96,33 @@ impl Link {
     ///
     /// [`LinkError`].
     pub async fn connect(socket: &Path, name: &str) -> Result<Self, LinkError> {
+        Self::new(socket).await?.greet(name).await
+    }
+
+    /// The same, with the server on `computer`, which the one on `socket` has
+    /// linked.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::connect`].
+    pub async fn through(socket: &Path, computer: &str, name: &str) -> Result<Self, LinkError> {
+        let mut link = Self::new(socket).await?;
+        let ask = ask::To {
+            request_id: 1,
+            computer: computer.to_owned(),
+        };
+        link.send(ask).await?;
+        match link.next().await? {
+            ToClient::Done(_) => link.greet(name).await,
+            ToClient::Failed(failed) => Err(LinkError::Refused(failed.into())),
+            _ => Err(LinkError::Nonsense("no way".to_owned())),
+        }
+    }
+
+    async fn new(socket: &Path) -> Result<Self, LinkError> {
         phux_config::socket::refuse_dev_on_production(socket).map_err(io::Error::other)?;
         phux_config::socket::refuse_shared_tmp(socket)?;
-        let mut link = Self {
+        Ok(Self {
             stream: UnixStream::connect(socket).await?,
             bytes: BytesMut::new(),
             out: BytesMut::new(),
@@ -113,21 +137,24 @@ impl Link {
             session: None,
             mirror: Mirror::new(),
             gathered: Vec::new(),
-        };
-        link.send(ask::Hello::new(name)).await?;
-        match link.next().await? {
+        })
+    }
+
+    async fn greet(mut self, name: &str) -> Result<Self, LinkError> {
+        self.send(ask::Hello::new(name)).await?;
+        match self.next().await? {
             ToClient::HelloOk(hello) => {
-                link.client = hello.client;
-                link.asker = Asker::new(hello.you.as_deref().map(|you| &**you));
-                link.host = hello.host;
-                link.server = hello.server;
-                link.protocol = Version {
+                self.client = hello.client;
+                self.asker = Asker::new(hello.you.as_deref().map(|you| &**you));
+                self.host = hello.host;
+                self.server = hello.server;
+                self.protocol = Version {
                     major: hello.major,
                     minor: hello.minor,
                     patch: hello.patch,
                 };
-                link.program = hello.program;
-                Ok(link)
+                self.program = hello.program;
+                Ok(self)
             }
             ToClient::Failed(failed) => Err(LinkError::Refused(failed.into())),
             _ => Err(LinkError::Nonsense("no welcome".to_owned())),

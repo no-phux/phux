@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    BlockKey, CloseTarget, FlavorRef, HostKey, LayoutNode, NewBlock, NewStack, NewTab, OnEnd, Op,
-    Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, TagName, Why,
+    Block, BlockKey, CloseTarget, FlavorRef, HostKey, LayoutNode, NewBlock, NewStack, NewTab,
+    OnEnd, Op, Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, TagName, Why,
 };
 use phux_core::{Attrs, OperationId, Revision, SessionKey, SessionLifetime};
 use sha2::{Digest as _, Sha256};
@@ -157,6 +157,25 @@ impl Request {
         let block = Box::new(block.put(&mut options));
         let op = Op::Open { block, at, on };
         Self { op, options }
+    }
+
+    /// Show a block of `host` here as well. It goes on there, and closing it
+    /// here only takes it off this host's screens.
+    #[must_use]
+    pub fn show(there: &Block, host: HostKey, at: PlaceAt) -> Self {
+        let mut new = Opening::new(
+            (*there.made_by).clone(),
+            // Nothing is started with them.
+            Opaque {
+                format: "none".into(),
+                bytes: Vec::new().into(),
+            },
+        );
+        new.block.key = Some(there.key);
+        new.block.name.clone_from(&there.name);
+        new.block.borrow = true;
+        new.block.start = StartNow::Later;
+        Self::open(&new, at, Some(host))
     }
 
     /// Make a tab and everything in it, all or nothing. `index` is its place
