@@ -169,6 +169,20 @@ impl Host {
         }
     }
 
+    /// Wait until a step makes it so. `false`: not `within` this long.
+    pub(super) async fn until(&self, within: Duration, is_so: impl Fn(&Server) -> bool) -> bool {
+        let becomes = async {
+            loop {
+                let notified = self.door_waits.notified();
+                if is_so(&self.server.borrow()) {
+                    return;
+                }
+                notified.await;
+            }
+        };
+        tokio::time::timeout(within, becomes).await.is_ok()
+    }
+
     /// Wait until the registry has let a creator go.
     pub(super) async fn gone(&self, creator: ConnId) {
         loop {

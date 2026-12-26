@@ -10,9 +10,9 @@ use phux_core::block::CreatorName;
 use phux_resource::creator::{Carried, Hold, Resume};
 use tokio::net::UnixListener;
 
+use super::Key;
 use super::file::read;
 use super::memory::Memory;
-use super::{Key, until};
 use crate::server2::host::{Host, Server};
 
 /// How long the creators have to take their runs back.
@@ -72,11 +72,11 @@ impl Before {
         host: &Host,
         keys: &BTreeSet<Key>,
     ) -> UnixListener {
-        let is_back = |server: &mut Server, _| {
+        let is_back = |server: &Server| {
             let mut left = server.known.after_restart(server.id);
             !left.any(|(block, run, _)| keys.contains(&(block, run)))
         };
-        if !until(BACK_WITHIN, || host.with(is_back)).await {
+        if !host.until(BACK_WITHIN, is_back).await {
             tracing::error!("some runs did not come back after the upgrade");
         }
         host.with(|server, now| server.remember(self.memory, now));
