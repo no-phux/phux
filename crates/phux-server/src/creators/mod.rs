@@ -45,6 +45,7 @@ mod about;
 mod announce;
 mod ask;
 mod behind;
+mod catalog;
 mod commit;
 mod conn;
 #[cfg(feature = "line2")]
@@ -74,6 +75,7 @@ use phux_resource::creator::{
 };
 
 pub use ask::Method;
+pub use catalog::Known;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
 #[cfg(feature = "line2")]
 pub use edge::Apply;
@@ -181,6 +183,14 @@ pub trait Keep {
     ///
     /// It can't be read.
     fn saved_bytes(&self) -> Result<BTreeMap<BlockKey, u64>, Self::Error>;
+
+    /// Every creator that was ever here, and the text of what it last
+    /// declared. Absent: it never registered.
+    ///
+    /// # Errors
+    ///
+    /// It can't be read.
+    fn known_creators(&self) -> Result<Vec<(CreatorName, Option<String>)>, Self::Error>;
 }
 
 /// What travels beside a request to the store.

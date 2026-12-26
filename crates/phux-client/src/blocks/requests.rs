@@ -331,6 +331,75 @@ impl Link {
         self.finished(request_id).await
     }
 
+    /// What a flavor name means here. `name` is a flavor, or `plugin/name`.
+    /// Absent: every flavor. `creator` keeps only that one's.
+    ///
+    /// The options of each come back beside it, in the same order. Parts are
+    /// gathered until one comes without `more`, as [`Self::host`] does.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn flavors(
+        &mut self,
+        name: Option<&str>,
+        creator: Option<&wire::CreatorName>,
+    ) -> Result<Vec<(wire::Kept<wire::FlavorLine>, wire::Opaque)>, LinkError> {
+        let request_id = self.number();
+        let read = ask::FlavorsRead {
+            request_id,
+            caller: None,
+            name: name.map(str::to_owned),
+            creator: creator.cloned(),
+            host: None,
+            asked_by: None,
+        };
+        self.send(read).await?;
+        let mut found = Vec::new();
+        loop {
+            let part = self.answer(request_id, |message| match message {
+                ToClient::Flavors(part) if part.request_id == request_id => Some(part),
+                _ => None,
+            });
+            let part = part.await?;
+            if part.matches.flavors.len() != part.options.len() {
+                let why = "the options are not in the same order as the flavors";
+                return Err(LinkError::Nonsense(why.to_owned()));
+            }
+            found.extend(part.matches.flavors.into_iter().zip(part.options));
+            if part.more != Some(true) {
+                return Ok(found);
+            }
+        }
+    }
+
+    /// What can make blocks, including a creator that is down.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn creators(&mut self) -> Result<Vec<wire::Kept<wire::CreatorLine>>, LinkError> {
+        let request_id = self.number();
+        let read = ask::CreatorsRead {
+            request_id,
+            caller: None,
+            asked_by: None,
+        };
+        self.send(read).await?;
+        let mut found = Vec::new();
+        loop {
+            let part = self.answer(request_id, |message| match message {
+                ToClient::Creators(part) if part.request_id == request_id => Some(part),
+                _ => None,
+            });
+            let part = part.await?;
+            found.extend(part.list.creators);
+            if part.more != Some(true) {
+                return Ok(found);
+            }
+        }
+    }
+
     /// Wait for the `DONE` of a request.
     ///
     /// # Errors
