@@ -134,8 +134,8 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     );
     // The number of its tab is pressed at once, so it comes before the tab does.
     keys("C-a", "E", "C-a", "1");
-    // The clock has digits too, and a name has spaces.
-    await step("it comes back in a tab of its own", () => /│ 0 \S.* 1 \S.* \+/.test(text()));
+    // The list has room for both, also where the names are too long for the bar.
+    await step("it comes back in a tab of its own", () => / 0 \S[^\n]*\n *› 1 \S/.test(text()));
     await step("which is shown, with what it showed", () => text().includes("8000"));
     keys("C-a", "M");
     await step("where to move it is asked", () => /pane 1/i.test(text()));

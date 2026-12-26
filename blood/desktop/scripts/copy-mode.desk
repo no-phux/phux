@@ -2,9 +2,9 @@
 focus
 size 1000 640
 wait $
-type clear; seq 1 60; echo alpha beta_gamma delta
+type clear; seq 1 60; echo alpha beta_gamma delta$((1+1))
 key enter
-wait delta
+wait delta2
 run copy-mode
 wait Copy mode
 type ?beta

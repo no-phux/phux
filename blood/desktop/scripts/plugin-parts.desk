@@ -10,9 +10,8 @@ wait seven eggs
 wait good morning
 wait Folders
 wait 0 in
-type clear; echo see EGG-12 now
+type clear; echo see EGG-$((11+1)) now
 key enter
-gone clear
 wait see EGG-12
 right cell 1 7
 wait Show the Ticket
@@ -20,19 +19,17 @@ wait Throw It Away
 shot plugin-links.png
 click Show the Ticket
 gone Throw It Away
-type clear; cat ~/ticket.txt ~/parts/ticket.txt; echo end
+type clear; cat ~/ticket.txt ~/parts/ticket.txt; echo end$((1+1))
 key enter
-gone clear
-wait end
+wait end2
 wait EGG-12
 right cell 1 3
 wait Throw It Away
 click Throw It Away
 wait the sink is full
 # A link that says it goes elsewhere is not handed on without a look at where it goes.
-type clear; printf '\033]8;;https://two.example/\033\\https://one.example\033]8;;\033\\\n\033]8;;https://two.example/\033\\a word\033]8;;\033\\\n'
+type clear; printf '\033]8;;https://two.example/\033\\https://one.example\033]8;;\033\\\n\033]8;;https://two.example/\033\\a wor%s\033]8;;\033\\\n' d
 key enter
-gone clear
 wait a word
 right cell 1 3
 wait Open Link

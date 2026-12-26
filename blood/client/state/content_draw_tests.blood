@@ -80,7 +80,7 @@ test "what is shown stays until all of the next one is here, and one without end
     c.settle()
     assert seen(c).starts_with("second") && !seen(c).contains("old") && c.contents[0].format == "text/markdown"
     cut_begins(mut c, "text/plain", 3)?
-    let part: Vec<u8> = [120u8 for _ in 0..1024 * 1024]
+    let part: Vec<u8> = [120u8 for _ in 0u64..1024 * 1024]
     for _ in 0..5 { cut_comes(mut c, 3, part)? }
     assert c.contents[0].sent.len() == 0
     c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(3, 4))]))?

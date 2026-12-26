@@ -9,9 +9,9 @@ key escape
 gone not in a Git repository
 sh mkdir "$HOME/repo" && cd "$HOME/repo" && git init -qb trunk && mkdir sub && seq 1 4000 > long && printf 'one\n\ttwo\nthree\n' > sub/short && git add . && git -c user.name=a -c user.email=a@a commit -qm first && seq 1 4000 | sed 's/^/new /' > long && printf 'one\n\tTWO words\nthree\n' > sub/short && echo made > fresh && git add fresh
 wait ended 0
-type cd ~/repo
+type cd ~/repo; echo there$((1+1))
 key enter
-wait repo
+wait there2
 # The row above the pane names the branch, and the new one once the command has ended.
 wait trunk, text
 type git checkout -qb side

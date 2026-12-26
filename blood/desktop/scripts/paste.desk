@@ -2,10 +2,9 @@
 focus
 size 1000 640
 wait $
-type clear; printf 'echo a$((1+1))\necho b$((1+1))\n'
+type clear; printf 'echo a$((1+1))\necho b$((1+1))\n'; echo end$((1+1))
 key enter
-gone clear
-wait echo b
+wait end2
 drag cell 1 1 cell 2 20
 run copy
 wait copied: echo a
