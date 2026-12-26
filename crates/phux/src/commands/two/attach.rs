@@ -151,6 +151,7 @@ impl Two {
         match left {
             Left::Detached => info!("detached from {name}; it goes on"),
             Left::Empty => info!("nothing is left in {name}"),
+            Left::Ended => info!("{name} has ended"),
             Left::Told => {}
             Left::NoServer | Left::Away => {
                 let message = format!("the server is away; the tabs and panes of {name} are kept");

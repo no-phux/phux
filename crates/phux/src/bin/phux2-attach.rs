@@ -68,6 +68,7 @@ fn main() -> ExitCode {
     match left {
         Ok(Left::Detached) => say(format_args!("detached from {session}; it goes on")),
         Ok(Left::Empty) => say(format_args!("nothing is left in {session}")),
+        Ok(Left::Ended) => say(format_args!("{session} has ended")),
         Ok(Left::Told) => {}
         Ok(Left::NoServer) => {
             let dir = dir.display();

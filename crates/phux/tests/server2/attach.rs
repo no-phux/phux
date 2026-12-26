@@ -178,6 +178,7 @@ fn it_leaves_when_the_session_is_killed() {
     phux(&server, &["kill", "--yes", "work"]).ok();
     let status = until("it ends", || desk.child.try_wait().unwrap());
     assert!(status.success(), "{status:?}");
+    desk.shows("work has ended");
     assert!(desk.is_cooked());
 }
 

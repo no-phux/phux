@@ -44,7 +44,7 @@ impl Face {
             (Does::Look(to), Some(_)) => {
                 self.look(to);
                 if !self.settle().await? {
-                    return Ok(Some(Left::Empty));
+                    return Ok(Some(self.end()));
                 }
             }
         }

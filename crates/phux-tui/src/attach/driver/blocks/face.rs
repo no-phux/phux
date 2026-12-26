@@ -317,7 +317,16 @@ impl Face {
     pub(super) async fn settled(&mut self) -> Result<Option<Left>, Fault> {
         self.ask_to_copy();
         let is_over = !self.settle().await? && !self.sessions.is_going();
-        Ok(is_over.then_some(Left::Empty))
+        Ok(is_over.then(|| self.end()))
+    }
+
+    /// Why there is nothing to draw any more.
+    pub(super) const fn end(&self) -> Left {
+        if self.link.mirror().is_gone() {
+            Left::Ended
+        } else {
+            Left::Empty
+        }
     }
 
     pub(super) async fn heard(
@@ -380,7 +389,7 @@ impl Face {
                 self.redraw_all();
                 self.settled().await
             }
-            Back::NoSession => Ok(Some(Left::Empty)),
+            Back::NoSession => Ok(Some(Left::Ended)),
             Back::Gone => Ok(Some(Left::Away)),
             Back::Not(why) => Err(Fault::Host(broken(why))),
         }

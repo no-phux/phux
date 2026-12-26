@@ -54,6 +54,8 @@ pub enum Left {
     Detached,
     /// The session has nothing left to show.
     Empty,
+    /// The session is no more.
+    Ended,
     /// The host's terminal is gone, or this process was told to end.
     Told,
     /// No server answers there.
