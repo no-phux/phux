@@ -188,6 +188,23 @@ fn a_question_that_somebody_waits_for_is_not_taken_back_by_the_agent() -> Result
     Ok(())
 }
 
+/// That it is idle is no guess if the agent says so. The hook may be slower
+/// than what it asks about, and a dialog that nobody saw it wait with stays.
+#[test]
+fn a_dialog_that_was_refused_is_over_when_its_agent_says_it_is_idle() -> Result<(), String> {
+    let mut question = Question::default();
+    for (waits, over) in [(true, true), (false, false)] {
+        let dialog = By::Dialog {
+            agent: Some(AGENT),
+            waits,
+        };
+        let ask = question.open_named("go", asked(&["yes"]), dialog)?.ask;
+        let ask = ask.map(|ask| ask.id).filter(|_| over);
+        assert_eq!(question.agent_says(Activity::Idle), ask, "{waits}");
+    }
+    Ok(())
+}
+
 /// However the agent got its answer, nobody has to give another.
 #[test]
 fn a_dialog_is_over_when_its_agent_goes_on() -> Result<(), String> {

@@ -258,6 +258,15 @@ impl Question {
         None
     }
 
+    /// The agent itself says that it does this now. Then being idle is no guess:
+    /// a dialog that it waited with was refused.
+    pub(super) fn agent_says(&mut self, activity: Activity) -> Option<AskId> {
+        match (self.by, activity) {
+            (By::Dialog { waits: true, .. }, Activity::Idle) => self.close(),
+            _ => self.agent_is(activity),
+        }
+    }
+
     /// Withdraw what an agent asked that has ended, since nobody reads the
     /// answer.
     pub(super) fn close_if_gone(&mut self) -> Option<AskId> {
