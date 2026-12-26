@@ -24,13 +24,48 @@ priv fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state
     }
 }
 
+/// Every key with its whole label, in as few columns as show them all at once. `.None` where they do not fit,
+/// or where one column does.
+priv fn all_columns(keys: Vec<KeyRow>, area: bphux.state.Rect) -> Option<Legend> {
+    let l = Legend { columns: [], key_w: 1, label_w: 1 }
+    for k in keys {
+        l.key_w = std.num.max(l.key_w, width(k.keys))
+        l.label_w = std.num.max(l.label_w, std.num.max(width(k.label), width(k.group)))
+    }
+    let groups = bunches(keys)
+    let every = [g.len for g in groups]
+    let high = area.h - std.num.min(area.h, 4)
+    let across = (area.w - std.num.min(area.w, 6) + COLUMN_GAP) / (l.key_w + 2 + l.label_w + COLUMN_GAP)
+    if across < 2 || high < 2 || keys.len() + groups.len() <= high { return .None }
+    let fewest = flow(groups, high, true, every, true).len()
+    if fewest > across { return .None }
+    // No taller than those columns need, so that they come out even.
+    let h = high
+    while h > 2 && flow(groups, h - 1, true, every, true).len() == fewest { h -= 1 }
+    l.columns = flow(groups, h, true, every, true)
+    .Some(l)
+}
+
 priv fn help_box(look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect) -> bphux.state.Rect {
+    if all_columns(keys, area) is .Some(l) {
+        let rows: u64 = 0
+        for c in l.columns { rows = std.num.max(rows, c.len()) }
+        let n = l.columns.len()
+        let w = n * (l.key_w + 2 + l.label_w) + (n - 1) * COLUMN_GAP + 4
+        return bphux.state.Rect { x: area.x + (area.w - w) / 2, y: area.y + (area.h - rows - 2) / 2, w, h: rows + 2 }
+    }
     list_panel(area, look, keys.len() + bunches(keys).len(), 2)
 }
 
-/// Every key, one to a line. The Rust client lists them in its palette.
+/// Every key: side by side where there is room, else one to a line. The Rust client lists them in its palette.
 priv fn draw_help(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.state.Rect, scroll: u64) {
     let t: view Theme = look.theme
+    if all_columns(keys, area) is .Some(l) {
+        let r = help_box(look, keys, area)
+        draw_box(mut f, t, r, "Keys · ${look.prefix}", "", "Esc")
+        draw_columns(mut f, t, r, keys, l)
+        return
+    }
     // A header above each group: `.None` stands for it.
     let lines: Vec<(u64, bool)> = []
     let key_w: u64 = 0
