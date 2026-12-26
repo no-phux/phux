@@ -16,11 +16,11 @@ wait stop 0
 # What the app still knows of it starts no new one.
 wait no panes
 run open-old
-wait has ended
+wait cannot be opened
 sh phux --socket "$(dirname "$PHUX_SOCKET")/phux.sock" ls; echo ls $?
 wait ls 1
 key enter
-gone has ended
+gone cannot be opened
 # The panel looks again each time.
 run computers
 wait This computer
