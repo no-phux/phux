@@ -72,6 +72,14 @@ pub fn Core.pack_history(mut c: Core) {
     let _ = std.mem.trim_heap()
 }
 
+/// Packs the older rows of the pane `i` as they come. Every pane gets its history in the same second, and
+/// what is held at once is not all given back on a Mac.
+pub fn Core.pack_arrived(mut c: Core, i: u64) {
+    c.loose = true
+    if c.client.copy is .Some(x) { if x.pane == c.client.panes[i].id { return } }
+    let _ = c.client.panes[i].replica.screen.compress_cold_scrollback(std.u64.MAX)
+}
+
 pub fn Core.write_layout(mut c: Core) {
     c.forget_moved()
     if c.edits.is_empty() { return }

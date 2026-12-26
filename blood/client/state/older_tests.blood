@@ -63,3 +63,16 @@ test "a server that cannot send a pane's state is asked for replays, once" {
     c.apply(bphux.ERROR, body)?
     assert c.client.connection is .Ended { .. }
 }
+
+test "older rows are packed as they come, but not under copy mode" {
+    for copied in [false, true] {
+        let c = a_core()
+        c.client.panes.push(Pane { id: at(1), replica: bphux.Replica.new(80, 24) })
+        let i = c.pane_at(at(1)) ?? { assert false; return }
+        for n in 0..5000u64 { c.client.panes[i].replica.screen.feed_str("line ${n}\r\n") }
+        if copied { c.client.copy = .Some(Copy { pane: at(1), cursor: Pos { row: 0, col: 0 }, anchor: .None }) }
+        c.pack_arrived(i)
+        let got = c.client.panes[i].replica.screen.scrollback_stats()
+        assert c.loose && (got.cold_pages == 0) == copied && (copied || got.live_pages < 6)
+    }
+}
