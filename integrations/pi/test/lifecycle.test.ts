@@ -192,7 +192,7 @@ test("partial foreign provenance is released so a target switch can continue", a
   timers.runAll();
   await lifecycle.settled();
 
-  assert.deepEqual(order, ["show:@3", "set:@3", "show:@3", "show:@3", "set:@4"]);
+  assert.deepEqual(order, ["set:@3", "show:@3", "set:@4"]);
 });
 
 test("shutdown reads provenance and does not clear another owner's record", async () => {
@@ -212,28 +212,7 @@ test("shutdown reads provenance and does not clear another owner's record", asyn
 
   await lifecycle.shutdown();
 
-  assert.deepEqual(adapter.shows, ["@3", "@3"]);
-  assert.deepEqual(adapter.clears, []);
-});
-
-test("a name that a person gave stays when Pi comes, reloads and goes", async () => {
-  const adapter = new FakeAdapter();
-  const named = { name: "reviewer", attention: "high" } as const;
-  const ours = { ...named, kind: "pi", session: "pi:ours" };
-  // An agent of another kind was killed in the pane.
-  adapter.record = { ...named, kind: "claude", session: "gone" };
-  for (const reload of [false, true]) {
-    const timers = new FakeTimers();
-    const lifecycle = new PhuxLifecycle({ cli: adapter, timers });
-    lifecycle.start("ours", target, reload);
-    timers.runAll();
-    await lifecycle.settled();
-    assert.deepEqual(adapter.record, ours);
-    await lifecycle.shutdown(!reload);
-    // Named once more, which replaces the whole record.
-    if (!reload) adapter.record = named;
-  }
-  assert.deepEqual(adapter.record, named);
+  assert.deepEqual(adapter.shows, ["@3"]);
   assert.deepEqual(adapter.clears, []);
 });
 
@@ -276,7 +255,7 @@ test("open recovery is bounded and never writes through a lost declaration", asy
     lifecycle.emit("prompt");
     await lifecycle.settled();
     assert.equal(adapter.opens.length, owned ? 2 : 1);
-    assert.deepEqual(adapter.shows, ["@3", "@3"]);
+    assert.deepEqual(adapter.shows, ["@3"]);
     assert.deepEqual(adapter.emits, []);
   }
 });
@@ -329,7 +308,7 @@ test("reload refuses absent, foreign, mismatched or unverifiable ownership witho
     { record: own, session: { ...ownSession, provider: "claude" } },
     { record: own, session: { ...ownSession, native_id: "other-session" } },
     { record: { ...own, session: "pi:other-session" }, session: ownSession },
-    { record: { ...own, name: "claude" }, session: null },
+    { record: { ...own, name: "claude", kind: "claude" }, session: null },
   ];
   const setups: Array<(adapter: FakeAdapter) => void> = [
     ...ownership.map(({ record, session }) => (adapter: FakeAdapter) => {

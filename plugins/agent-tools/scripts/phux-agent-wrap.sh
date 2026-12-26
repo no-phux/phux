@@ -30,6 +30,8 @@ set -eu
 phux_bin=${PHUX_AGENT_PHUX_BIN:-${PHUX_BIN:-phux}}
 agent_name=${PHUX_AGENT_NAME:-}
 agent_kind=${PHUX_AGENT_KIND:-}
+# What the agent itself runs is not this wrapper.
+unset PHUX_AGENT_KIND
 agent_state=${AGENT_WRAP_STATE:-}
 agent_target=${AGENT_WRAP_TARGET:-}
 stream_single_turn=${AGENT_WRAP_STREAM_SINGLE_TURN:-0}
@@ -102,7 +104,8 @@ if [ -z "$agent_target" ]; then
 fi
 
 try_phux() {
-  "$phux_bin" "$@" >/dev/null 2>&1
+  # A 2.0 server keeps a name that a person gave when an agent says who it is.
+  PHUX_AGENT_KIND=${agent_kind:-$agent_name} "$phux_bin" "$@" >/dev/null 2>&1
 }
 
 run_phux() {
@@ -130,40 +133,9 @@ json_escape() {
     }'
 }
 
-# One text field of the pane's record, which `phux agent show` has as JSON in JSON.
-field() {
-  key="\\\"$1\\\":\\\""
-  case $record in *"$key"*) ;; *) return 0 ;; esac
-  value=${record#*"$key"}
-  printf %s "${value%%'\"'*}"
-}
-
-# What the pane's record says. Fails if phux does not answer.
-read_record() {
-  name='' attention=''
-  record=$("$phux_bin" agent show --json "$agent_target" 2>/dev/null) || return 1
-  case $record in *'"agent_record"'*) ;; *) return 0 ;; esac
-  record=${record#*'"agent_record"'}
-  record=${record%%'}"'*}
-  name=$(field name) attention=$(field attention)
-}
-
-# A name that no integration gives is a person's. It stays when an agent
-# comes, goes or runs another one, until the person takes it away.
-is_persons() {
-  case ${name##*-} in '' | *[!0-9]*) plain=$name ;; *) plain=${name%-*} ;; esac
-  case $plain in
-    '' | amp | claude | codex | cursor-agent | gemini | goose | grok | omp | opencode | pi | shell-agent) return 1 ;;
-  esac
-}
-
 set_record() {
   [ -n "$agent_target" ] || return 0
-  if ! read_record || ! is_persons; then
-    name=$agent_name
-    attention=
-  fi
-  set -- agent set "$agent_target" --name "$name" ${attention:+--attention "$attention"}
+  set -- agent set "$agent_target" --name "$agent_name"
   if [ -n "$agent_kind" ]; then
     set -- "$@" --kind "$agent_kind"
   fi
@@ -177,11 +149,7 @@ set_record() {
 # shellcheck disable=SC2329
 clear_record() {
   [ -n "$agent_target" ] || return 0
-  if read_record && is_persons; then
-    run_phux agent set "$agent_target" --name "$name" ${attention:+--attention "$attention"}
-  else
-    run_phux agent clear "$agent_target"
-  fi
+  run_phux agent clear "$agent_target"
 }
 
 start_stream() {
