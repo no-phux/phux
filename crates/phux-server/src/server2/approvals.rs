@@ -21,6 +21,7 @@ use phux_protocol::ids::ApprovalId;
 use phux_protocol::v2::client::{FromClient, Target};
 use phux_protocol::v2::host::{ApprovalsAnswer, ApprovalsAsked, ApproveAsked};
 use phux_protocol::wire::frame::ErrorCode;
+use phux_resource::creator::{CallFailed, Refused};
 use serde_json::json;
 use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
@@ -351,11 +352,11 @@ impl Server {
         })
     }
 
-    /// The owner decided. `Err`: nothing waits under that id any more, or what
-    /// was approved could not be done.
-    fn decide(&mut self, by: u32, id: ApprovalId, yes: bool, now: Stamp) -> Result<(), String> {
+    /// The owner decided. It is refused when nothing waits under that id any
+    /// more, and failed when what was approved could not be done.
+    fn decide(&mut self, by: u32, id: ApprovalId, yes: bool, now: Stamp) -> Result<(), CallFailed> {
         let held = self.approvals.take(id);
-        let held = held.ok_or("that is decided, withdrawn or too old")?;
+        let held = held.ok_or_else(|| Refused::new("that is decided, withdrawn or too old"))?;
         let ended = if yes { "approved" } else { "denied" };
         let answer = if yes {
             self.do_approved(&held, now)
@@ -368,7 +369,10 @@ impl Server {
         if let Err(no) = answer {
             self.refuse(held.client, &held.head, no);
         }
-        not_done.map_or(Ok(()), |why| Err(format!("approved, but not done: {why}")))
+        not_done.map_or(Ok(()), |why| {
+            let why = format!("approved, but not done: {why}");
+            Err(CallFailed::Failed { why })
+        })
     }
 
     fn do_approved(&mut self, held: &Held, now: Stamp) -> Answer {
@@ -483,8 +487,9 @@ pub(super) async fn list(host: &Host, ask: ApprovalsAsked) -> ApprovalsAnswer {
 }
 
 /// The owner decides one.
-pub(super) fn decide(host: &Host, by: u32, ask: &ApproveAsked) -> Result<(), String> {
-    let id = ApprovalId::parse(&ask.id).ok_or("that is no id of an approval")?;
+pub(super) fn decide(host: &Host, by: u32, ask: &ApproveAsked) -> Result<(), CallFailed> {
+    let id =
+        ApprovalId::parse(&ask.id).ok_or_else(|| Refused::new("that is no id of an approval"))?;
     host.with(|server, now| server.decide(by, id, ask.approve, now))
 }
 
