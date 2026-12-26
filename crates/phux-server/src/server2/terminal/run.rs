@@ -260,10 +260,14 @@ impl Follow {
         self.speaker.says(&self.run.terminal, name).await;
         let mut told = lock(&self.run.told);
         told.says = self.own.activity();
-        if let Some(activity) = told.says {
-            let over = lock(&self.run.question).agent_says(activity);
-            self.withdraw(over);
-        }
+        let mut question = lock(&self.run.question);
+        let over = match told.says {
+            Some(activity) => question.agent_says(activity),
+            // It says no more, so what was found out counts again.
+            None => question.agent_is(told.status.activity),
+        };
+        drop(question);
+        self.withdraw(over);
         self.tell(told);
     }
 
