@@ -356,6 +356,7 @@ impl TerminalActor {
             self.observe_resume(bytes);
             self.observe_program_resume(bytes);
             self.terminal.borrow_mut().vt_write(bytes);
+            self.unfinished.wrote(bytes);
             self.source_events();
         }
         self.publish_input_snapshot();

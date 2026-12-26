@@ -43,6 +43,8 @@ pub(super) fn no_pty_handoff() -> ProcessHandoff {
         vt_replay_bytes: Vec::new(),
         scrollback_bytes: Vec::new(),
         program_resume_token: None,
+        unfinished: Vec::new(),
+        hold: phux_terminal_api::handoff::TakeBack::new().0,
     }
 }
 
