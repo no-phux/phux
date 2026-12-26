@@ -29,14 +29,7 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
     ctx::run_local(socket, json, |ctx| {
         let target = args.target.as_str();
         let selector = parse_target(Some(target))?;
-        let data = payload_from(args.text, &mut std::io::stdin().lock()).map_err(|err| {
-            Refusal::new(
-                codes::IO,
-                format!("cannot read paste payload from stdin: {err}"),
-                "pass the text as an argument, or pipe it on stdin",
-                crate::exit_codes::EXIT_FAILURE,
-            )
-        })?;
+        let data = payload(args.text)?;
         let trust = if args.untrusted {
             PasteTrust::Untrusted
         } else {
@@ -97,6 +90,18 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
             };
             Ok(report_receipt(json, &receipt))
         })
+    })
+}
+
+/// [`payload_from`] with this process's stdin.
+pub(crate) fn payload(text: Option<String>) -> Result<Vec<u8>, Refusal> {
+    payload_from(text, &mut std::io::stdin().lock()).map_err(|err| {
+        Refusal::new(
+            codes::IO,
+            format!("cannot read paste payload from stdin: {err}"),
+            "pass the text as an argument, or pipe it on stdin",
+            crate::exit_codes::EXIT_FAILURE,
+        )
     })
 }
 
