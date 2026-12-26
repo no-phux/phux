@@ -94,6 +94,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     ui.since_ns = core.now_ns
     ui.notifier = Notifier.new(core.now_ns)
     if ui.ask_plugins(core.now_ns) { ui.renew = .First }
+    ui.load_lua(core.now_ns)
     ui.report(mut core)
     ui.asked.ask(core.now_ns)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
@@ -209,6 +210,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         if plain && !told_plain { told_plain = true; ui.tell_plain = true }
         ui.settle(mut core)
         ui.acting.drop_talk(mut ui.jobs, ui.state, "")
+        ui.leave_lua()
         ui.since_ns = core.now_ns
         ui.notifier = Notifier.new(core.now_ns)
         ui.dirty = true
@@ -240,12 +242,12 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
     let active_ns = core.now_ns
     loop {
         if ui.asked.keep(core.now_ns) { ui.look.screen.shapes = true; ui.dirty = true }
-        let held = !(ui.renew is .No)
+        let held = !(ui.renew is .No) || ui.lua.loading
         ui.handle(mut core)
         ui.tend(mut core)
         ui.take_config(output, mut core)?
-        // What was typed ahead of the plugins can be carried out now.
-        if held && ui.renew is .No { continue }
+        // What was typed ahead of the plugins and the Lua can be carried out now.
+        if held && ui.renew is .No && !ui.lua.loading { continue }
         // Send and draw what the last round came to.
         core.settle()
         if core.placed && !ui.typing.said.is_empty() { core.say(.Warning, std.mem.take(mut ui.typing.said)); ui.dirty = true }

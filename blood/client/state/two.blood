@@ -330,6 +330,9 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
         .Welcome | .ReportBug { .. } => return false,
+        // It runs beside this client, and `phux lua serve` knows which server this is.
+        .TellLua { .. } => return false,
+        .RunPlugin { plugin, .. } if plugin == LUA => return false,
         // Recordings, plugins and the config file are this machine's, whatever server this is.
         .RunPhux { args, .. } if args.len() > 0 && (args[0] == "rec" || args[0] == "plugin" || args[0] == "config") => return false,
         .LockSize { locked } => c.lock_size_two(locked),

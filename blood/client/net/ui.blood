@@ -35,6 +35,7 @@ pub linear struct Ui {
     priv out: Vec<(u64, bphux.state.Errand)> = [],
     /// The plugins' actions still running, and how many there have been.
     priv acting: Acting = Acting {},
+    priv lua: LuaSide = LuaSide {},
     priv actions: u64 = 0,
     /// The ports of the server's machine, with the links that wait for them.
     priv ports: Ports<bphux.state.Opening> = Ports.new(),
@@ -150,7 +151,7 @@ pub fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.tab_next = ui.look.screen.look.tab_next
     core.client.icons = ui.look.screen.look.icons.clone()
     core.client.recent_first = ui.look.screen.look.recent_first
-    core.client.plugins = ui.plugins.clone()
+    core.client.plugins = ui.all_plugins()
     core.client.outputs = ui.outputs.clone()
     core.client.collapsed = ui.folded.clone()
     core.client.agents_shown = ui.filter.scope
@@ -208,7 +209,7 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
         ui.dirty = true
     } }
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
-    while ((core.placed && ui.renew is .No) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
+    while ((core.placed && ui.renew is .No && !ui.lua.loading) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.
         let changes = acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || scrolled(core.client)
@@ -230,9 +231,9 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
 
 /// Reads the config again when it was asked to and the plugins are known.
 pub fn Ui.take_config(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
-    if std.mem.take(mut core.reload) { ui.since_ns = core.now_ns; ui.renew = if ui.ask_plugins(core.now_ns) { .Asked } else { .Due } }
+    if std.mem.take(mut core.reload) { ui.since_ns = core.now_ns; ui.renew = if ui.ask_plugins(core.now_ns) { .Asked } else { .Due }; ui.load_lua(core.now_ns) }
     // A plugin may be another by now.
-    if ui.renew is .Due { core.end_talk(); ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
+    if ui.renew is .Due && (!ui.lua.loading || core.now_ns > ui.since_ns + PATIENCE_NS) { core.end_talk(); ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
 }
 
 /// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.

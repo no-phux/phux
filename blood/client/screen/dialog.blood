@@ -102,7 +102,7 @@ priv fn button_hit(r: bphux.state.Rect, no: str, yes: str, col: u64, row: u64) -
 }
 
 /// The title, the button that agrees, and what an empty field says.
-priv fn wording(ask: bphux.state.Ask) -> (str, str, str) {
+priv fn wording(ask: bphux.state.Ask, terms: bphux.state.Terms) -> (str, str, str) {
     match ask {
         .RenameTab => ("Rename tab", "Rename", "Tab name"),
         .RenameSession => ("Rename session", "Rename", "Session name"),
@@ -113,6 +113,7 @@ priv fn wording(ask: bphux.state.Ask) -> (str, str, str) {
         .Popup => ("Run command in popup", "Run", "Shell command"),
         // Its title is the plugin's.
         .Plugin => ("Plugin", "OK", ""),
+        .Lua => ("Lua", if terms.confirm.is_empty() { "OK" } else { terms.confirm.clone() }, terms.hint.clone()),
         // Its title is the question.
         .Reply => ("Answer", "Send", "Your answer"),
     }
@@ -128,9 +129,8 @@ priv fn field_cursor(t: Theme) -> vt.Style {
     vt.Style { fg: t.slots[SURFACE], bg: t.slots[TEXT], ..vt.Style.default() }
 }
 
-priv fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, ask: bphux.state.Ask, text: str, cursor: u64, selected: bool, note: str, title: str) {
+priv fn draw_prompt(mut f: Frame, look: Look, area: bphux.state.Rect, words: (str, str, str), text: str, cursor: u64, selected: bool, note: str, title: str) {
     let t: view Theme = look.theme
-    let words = wording(ask)
     let r = prompt_box(look, area, words.1)
     draw_dialog(mut f, t, r, if title.is_empty() { words.0 } else { title })
     if r.w < 5 || r.h < 4 { return }

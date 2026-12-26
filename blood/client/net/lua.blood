@@ -1,0 +1,209 @@
+/// The person's Lua in this client: `phux lua serve` runs `init.lua` beside the loop, and here its actions
+/// and keys come in, and what only a client can do is done. Counterpart of
+/// `crates/phux-tui/src/attach/driver/loop_state/lua.rs`.
+namespace bphux.net
+
+priv const LUA_HOST: u64 = 4
+/// How long a box may take to open, and a pane that is named before it is here to come.
+priv const OPENS_NS: u64 = 10000000000
+priv const COMES_NS: u64 = 2000000000
+
+pub struct LuaSide {
+    priv engine: Option<Engine> = .None,
+    /// The file is being read, so its keys are not known yet.
+    priv loading: bool = false,
+    /// What the last file without a mistake declares.
+    priv plugin: Option<bphux.state.Plugin> = .None,
+    priv asks: bphux.lua.Asks = bphux.lua.Asks.new(),
+    /// The question on screen.
+    priv shown: Option<i64> = .None,
+    /// Panes and tabs that are to be shown and are not here yet.
+    priv late: Vec<(bphux.lua.Wish, u64)> = [],
+    priv float: Option<Floating> = .None,
+    /// Numbers what is started.
+    priv count: u64 = 0,
+}
+
+/// A box that was asked for. `before` is the one that was there.
+priv struct Floating { id: i64, until: u64, types: str, before: Option<bphux.state.PaneId> }
+
+pub fn LuaSide.wake(l: LuaSide) -> Option<u64> {
+    let at = l.asks.wake()
+    for x in l.late { at = .Some(std.num.min(at ?? x.1, x.1)) }
+    if l.float is .Some(f) { at = .Some(std.num.min(at ?? f.until, f.until)) }
+    at
+}
+
+/// The plugins, and the person's Lua as the last of them.
+pub fn Ui.all_plugins(ui: Ui) -> Vec<bphux.state.Plugin> {
+    let out = ui.plugins.clone()
+    if ui.lua.plugin is .Some(p) { out.push(p.clone()) }
+    out
+}
+
+/// Reads the file, or reads it again. Without one nothing is started.
+pub fn Ui.load_lua(mut ui: Ui, now_ns: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if ui.lua.engine is .None {
+        let phux = var("PHUX_BIN")
+        let beside = "${config_path().replace("config.toml", "")}init.lua"
+        let named = !(config_word(ui.layers, "lua", "init") ?? "").is_empty()
+        if phux.is_empty() || !named && !(std.sys.Fs.exists(beside) ?? false) { return }
+        ui.lua.engine = Engine.start(LUA_HOST, phux_at(phux, ui.path, ["lua", "serve"]), mut ui.jobs, now_ns)
+        if ui.lua.engine is .None { return }
+    }
+    ui.lua.loading = true
+    ui.tell_lua(bphux.lua.LOAD)
+}
+
+priv fn Ui.tell_lua(mut ui: Ui, line: str) needs { std.sys.Process } {
+    let e = std.mem.take(mut ui.lua.engine) ?? { return }
+    e.tell(line, mut ui.jobs)
+    ui.lua.engine = .Some(e)
+}
+
+/// Starts an action, or what a key does.
+pub fn Ui.run_lua(mut ui: Ui, r: bphux.state.PluginRun, mut core: bphux.state.Core) needs { std.sys.Process } {
+    if ui.lua.engine is .None { core.say(.Warning, "lua: there is no init.lua"); return }
+    ui.lua.count += 1
+    ui.lua.asks.begin()
+    let by_key = r.action.starts_with(bphux.state.LUA_KEY)
+    let name = if by_key { "" } else { r.action.clone() }
+    let key = if by_key { r.action[bphux.state.LUA_KEY.len()..].clone() } else { "" }
+    let pane = match r.on { .Some(p) => p.address(), .None => "" }
+    ui.tell_lua(bphux.lua.run_line(ui.lua.count, name, key, pane, core.order_key(core.client.session.id)))
+}
+
+/// Takes in what it said, and answers what it waits for.
+pub fn Ui.tend_lua(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
+    let e = std.mem.take(mut ui.lua.engine) ?? { return }
+    let lines = e.hear(mut ui.jobs)
+    ui.lua.engine = .Some(e)
+    for line in lines {
+        ui.dirty = true
+        match bphux.lua.heard("", line, core.now_ns) ?? { continue } {
+            .Loaded { file } => ui.lua_loaded(file, mut core),
+            .Do { wish } => ui.wished(wish, core.now_ns + COMES_NS, mut core),
+            .Asks { ask } => {
+                if ui.lua.asks.add(ask) is .Refused { first } {
+                    if first { core.say(.Warning, "lua: ${bphux.lua.REFUSES}") }
+                    ui.tell_lua(bphux.lua.answer_line(ask.id, [], .None))
+                }
+            },
+            .Warns { text } => core.say(.Warning, "lua: ${first_line(text)}"),
+            .Done { name, why, .. } => { if !why.is_empty() { core.say(.Failure, "lua: ${name}: ${first_line(why)}") } },
+        }
+    }
+    for x in std.mem.take(mut ui.lua.late) { ui.wished(x.0, x.1, mut core) }
+    ui.tend_float(mut core)
+    ui.tend_asks(mut core)
+}
+
+priv fn first_line(text: str) -> str { bphux.state.one_line(text.trim().split("\n")[0]) }
+
+/// With a mistake that stops the file, what the last good one declared stays.
+priv fn Ui.lua_loaded(mut ui: Ui, f: bphux.lua.File, mut core: bphux.state.Core) needs { std.sys.Process } {
+    ui.lua.loading = false
+    for n in f.notes { core.say(.Warning, "lua: ${first_line(n)}") }
+    if !f.error.is_empty() { core.say(.Failure, "lua: ${first_line(f.error)}"); if ui.lua.plugin is .Some(_) { return } }
+    ui.lua.plugin = if f.path.is_empty() { .None } else { .Some(bphux.state.lua_plugin(f)) }
+    if f.path.is_empty() { ui.jobs.stop(LUA_HOST); ui.lua.engine = .None }
+    ui.rekey_lua(f.keymap, mut core)
+}
+
+priv fn Ui.rekey_lua(mut ui: Ui, keymap: str, mut core: bphux.state.Core) {
+    ui.input.lua_keys(ui.layers, keymap)
+    ui.input.plugin_keys(ui.plugins)
+    ui.look.keys(ui.input)
+    core.client.plugins = ui.all_plugins()
+    ui.report(mut core)
+}
+
+/// It has stopped by itself. Reading the config again starts another.
+pub fn Ui.lua_ended(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+    core.say(.Failure, "lua: it has stopped: ${first_line(failure(d, false))}")
+    if core.asks_lua() { core.client.overlay = .None }
+    let count = ui.lua.count
+    ui.lua = LuaSide { count }
+    ui.rekey_lua("", mut core)
+}
+
+/// The session is another: what was asked in the one before comes to nothing.
+pub fn Ui.leave_lua(mut ui: Ui) needs { std.sys.Process } {
+    for q in std.mem.take(mut ui.lua.asks.all) { ui.tell_lua(bphux.lua.answer_line(q.id, [], .None)) }
+    for x in std.mem.take(mut ui.lua.late) { ui.tell_lua(bphux.lua.did_line(x.0.id, "", GONE_ON)) }
+    if std.mem.take(mut ui.lua.float) is .Some(f) { ui.tell_lua(bphux.lua.did_line(f.id, "", GONE_ON)) }
+    ui.lua.shown = .None
+}
+
+priv const GONE_ON: str = "the client went to another session"
+
+/// Shows the oldest question once nothing else is asked, and passes on how the one on screen ended.
+priv fn Ui.tend_asks(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
+    ui.lua.asks.settle(core.now_ns)
+    let answered = std.mem.take(mut core.answered)
+    if ui.lua.shown is .Some(id) {
+        let waits = ui.lua.asks.all.any({ q => q.id == id })
+        if waits && answered is .None && core.asks_lua() { return }
+        ui.lua.shown = .None
+        ui.dirty = true
+        // Its time is over.
+        if !waits { if core.asks_lua() { core.client.overlay = .None } }
+        else {
+            let a = answered ?? bphux.state.Answered {}
+            let _ = ui.lua.asks.end("", id, a.text is .Some(_) || !a.picked.is_empty())
+            ui.tell_lua(bphux.lua.answer_line(id, a.picked, a.text))
+        }
+    }
+    if ui.lua.asks.all.is_empty() || !core.placed || !core.client.may_be_asked() { return }
+    core.ask_lua(ui.lua.asks.all[0])
+    ui.lua.shown = .Some(ui.lua.asks.all[0].id)
+    ui.dirty = true
+}
+
+/// Says which pane is in the box that was asked for, or why there is none.
+priv fn Ui.tend_float(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
+    let f = std.mem.take(mut ui.lua.float) ?? { return }
+    let now: Option<bphux.state.PaneId> = if core.client.popup is .Some(p) { .Some(p.pane.clone()) } else { .None }
+    // A 2.0 server only shows it.
+    let came = std.mem.take(mut core.boxed) ?? (if now != f.before { now } else { .None }, "")
+    if came.0 is .Some(p) {
+        if !f.types.is_empty() { core.act(.PasteTo { pane: p.clone(), text: f.types.clone() }) }
+        ui.tell_lua(bphux.lua.did_line(f.id, p.address(), ""))
+    } else if !came.1.is_empty() || core.now_ns >= f.until { ui.tell_lua(bphux.lua.did_line(f.id, "", if came.1.is_empty() { "the pane did not open" } else { came.1 })) }
+    else { ui.lua.float = .Some(f) }
+}
+
+/// Does what Lua wants of the client, or says why not. What it names may still be on its way until `until`.
+priv fn Ui.wished(mut ui: Ui, w: bphux.lua.Wish, until: u64, mut core: bphux.state.Core) needs { std.sys.Process } {
+    if w.op == "float" {
+        if ui.lua.float is .Some(_) { ui.tell_lua(bphux.lua.did_line(w.id, "", "a popup is already opening")); return }
+        core.act(.ClosePopup)
+        core.float(w.float)
+        ui.lua.float = .Some(Floating { id: w.id, until: core.now_ns + OPENS_NS, types: w.float.types.clone(), before: .None })
+        return
+    }
+    let why = ui.do_wish(w, mut core)
+    if !why.is_empty() && (w.op == "focus-pane" || w.op == "show-tab") && core.now_ns < until { ui.lua.late.push((w.clone(), until)); return }
+    ui.dirty = true
+    ui.tell_lua(bphux.lua.did_line(w.id, "", why))
+}
+
+priv fn Ui.do_wish(mut ui: Ui, w: bphux.lua.Wish, mut core: bphux.state.Core) -> str {
+    if w.op == "close-float" {
+        let there = if core.client.popup is .Some(p) { p.pane.address() == w.pane } else { false }
+        if !there { return "the floating layer is no longer open" }
+        core.act(.ClosePopup)
+        return ""
+    }
+    let wanted = core.wish(w)
+    match wanted {
+        .Never { why } => return why,
+        .Already => return "",
+        .Act { action } => { core.act(.ClosePopup); core.act(action) },
+        .Bound { name, args } => {
+            core.act(.ClosePopup)
+            for a in ui.input.named(core.client, bphux.input.bound_as(name, args)) { core.act(a) }
+        },
+    }
+    ""
+}

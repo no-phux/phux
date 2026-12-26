@@ -96,6 +96,10 @@ pub struct Core {
     /// This connection came to nothing and another one may.
     pub retry: bool = false,
     pub talking: Talking = Talking {},
+    /// What the person answered to a question of their Lua, and the box that was asked for or why there is
+    /// none, for the event loop to take.
+    pub answered: Option<Answered> = .None,
+    pub boxed: Option<(Option<PaneId>, str)> = .None,
     priv talks: u64 = 0,
     /// Where this machine keeps phux's state.
     pub state_dir: str = "",

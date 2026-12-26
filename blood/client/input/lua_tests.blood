@@ -1,0 +1,84 @@
+namespace bphux.input
+
+/// What `phux lua serve` makes of a file with such keys.
+priv const LUA_KEYS: str = "[keybindings.global]\n\"C-M-g\" = { action = \"plugin-action\", plugin = \"lua\", id = \"greet\" }\n\"C-b c\" = { action = \"plugin-action\", plugin = \"lua\", id = \"key:ctrl+b>c\" }\n\"C-M-n\" = { action = \"enter-mode\", name = \"walk\" }\n\"C-a c\" = { action = \"plugin-action\", plugin = \"lua\", id = \"greet\" }\n[keybindings.modes.walk]\n\"h\" = { action = \"plugin-action\", plugin = \"lua\", id = \"key:walk/h\" }\n\"q\" = \"exit-mode\"\n[keybindings.mode-options.walk]\nexclusive = true\n"
+
+priv fn ran(mut map: Keymap, keys: str) -> str {
+    let out = ""
+    let chords = try { parse_chords(keys)? } catch { BadBinding { .. } => { return "bad" } }
+    for c in chords { out = match map.press(c) { .Run { act } => act.str_arg("id") ?? act.name, .Pass => "pass", .More => "more", .Eaten => "eaten" } }
+    map.reset()
+    out
+}
+
+test "Lua's keys work in rows and modes, beside the shipped ones and beneath the config's" {
+    let map = Keymap.over(LUA_KEYS, [])
+    let got = [ran(mut map, k) for k in ["C-M-g", "C-b c", "C-a c"]]
+    std.test.assert_eq(std.text.join(got, ","), got, ["greet", "key:ctrl+b>c", ran(mut Keymap.read([]), "C-a c")])
+    std.test.assert_eq("one that cannot be had is said", map.problems.len(), 1)
+    let mode = map.press(try { parse_chord("C-M-n")? } catch { BadBinding { .. } => { assert false; return } })
+    assert mode is .Run { act } && act.name == "enter-mode" && map.enter_mode("walk", false)
+    std.test.assert_eq("in the mode", [ran(mut map, "h"), ran(mut map, "x"), ran(mut map, "q")], ["key:walk/h", "eaten", "exit-mode"])
+    let over = Keymap.over(LUA_KEYS, ["[keybindings.global]\n\"C-M-g\" = \"new-tab\"\n\"C-b c\" = \"none\"\n[keybindings.modes.walk]\n\"h\" = { action = \"focus-direction\", direction = \"left\" }\n"])
+    std.test.assert_eq("the config's", [ran(mut over, "C-M-g"), ran(mut over, "C-b c")], ["new-tab", "pass"])
+    assert over.enter_mode("walk", false) && over.press(try { parse_chord("h")? } catch { BadBinding { .. } => { assert false; return } }) is .Run { act: h } && h.args_text() == "direction=left"
+}
+
+test "a shipped key that Lua gives up is the pane's, and a config read again keeps Lua's" {
+    let i = Input.new([])
+    let shipped = Keymap.read([])
+    let global = [b.keys.clone() for b in shipped.root if b.keys.len() == 1]
+    if !global.is_empty() {
+        i.lua_keys([], "[keybindings.global]\n\"${global[0][0].name()}\" = \"none\"\n")
+        assert i.map.press(global[0][0]) is .Pass
+    }
+    i.lua_keys([], LUA_KEYS)
+    i.reload(["[keybindings]\nprefix = \"C-z\"\n"])
+    std.test.assert_eq("still there", ran(mut i.map, "C-M-g"), "greet")
+}
+
+priv fn question(several: bool, other: bool) -> bphux.lua.Ask {
+    let rows = [bphux.lua.Row { id: "id-${n}", label: n.clone(), detail: "2kg", ticked: several && n == "alpha" } for n in ["alpha", "kiwi"]]
+    bphux.lua.Ask { from: "", id: 1, title: "Pick", rows: .Some(rows), several, other, until: 9 }
+}
+
+priv fn lua_told(r: Rig) -> str {
+    for a in r.did { if a is .TellLua { picked, text } { return "${std.text.join(picked, "+")}${if text is .Some(t) { "'${t}'" } else { "" }}" } }
+    if r.core.client.overlay is .None { "closed" } else { "open" }
+}
+
+test "one row, several, what was typed, or nothing" {
+    let bad: Vec<str> = []
+    for (several, other, typed, want) in [
+        (false, false, "\r", "id-alpha"), (false, false, "kiwi\r", "id-kiwi"), (false, false, "peach\r", "open"), (false, false, "\x1b[27u", "closed"),
+        (false, true, "peach\r", "'peach'"), (false, true, "kiwi\r", "id-kiwi"),
+        (true, false, "\r", "id-alpha"), (true, false, "kiwi\t\r", "id-alpha+id-kiwi"), (true, false, "\t\r", "id-alpha"), (true, false, "\t\x1b[B\r", "id-kiwi"), (true, false, "peach\r", "id-alpha"),
+    ] {
+        let r = Rig.new("")
+        r.core.ask_lua(question(several, other))
+        assert r.core.asks_lua()
+        r.send(typed)
+        if lua_told(r) != want { bad.push("${typed.len()} ${several} ${other} ${want}: ${lua_told(r)}") }
+    }
+    std.test.assert_eq(std.text.join(bad, " | "), bad.len(), 0)
+}
+
+test "a line is sent as it is, empty too, and a paste goes into it" {
+    let r = Rig.new("")
+    r.core.ask_lua(bphux.lua.Ask { from: "", id: 1, title: "Name", hint: "Ada", confirm: "Greet", until: 9 })
+    r.send("\r")
+    std.test.assert_eq("empty", lua_told(r), "''")
+    assert r.core.answered is .Some(a) && a.text == .Some("") && !r.core.asks_lua()
+    r.core.ask_lua(bphux.lua.Ask { from: "", id: 2, title: "Name", text: "A", until: 9 })
+    r.send("\x1b[200~da\x1b[201~")
+    r.send("\r")
+    std.test.assert_eq("typed and pasted", lua_told(r), "'Ada'")
+}
+
+test "a 2.0 session has the actions of the person's Lua, and not those of other plugins" {
+    let map = Keymap.over(LUA_KEYS, [])
+    map.two = true
+    let plugins = [bphux.state.Plugin { id: id.clone(), name: id.clone(), root: "", actions: [bphux.state.PluginAction { id: "greet", title: "Greet" }] } for id in ["other", bphux.state.LUA]]
+    std.test.assert_eq("the palette", [c.label.clone() for c in plugin_choices(plugins, map)], ["plugin: lua: Greet"])
+    assert map.offers_this(plugin_action(bphux.state.LUA, "greet")) && !map.offers_this(plugin_action("other", "greet"))
+}
