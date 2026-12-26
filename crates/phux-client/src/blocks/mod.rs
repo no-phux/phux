@@ -15,10 +15,12 @@
 //! 4. [`row`] is the JSON of a block, wherever one appears.
 //!
 //! [`Link`] is a connection that asks all of this, and keeps one session's
-//! records for a client that draws.
+//! records for a client that draws. [`Computer`] is one that is kept, for a
+//! program that never waits.
 
 mod archived;
 mod asker;
+mod computer;
 mod document;
 mod launch;
 mod link;
@@ -32,6 +34,7 @@ mod upgrade;
 
 pub use archived::{archived, from_archive};
 pub use asker::{Asker, AskerError};
+pub use computer::{Became, Computer, News, Once, Records, StandIn, State, Tries, Wake, Welcome};
 pub use document::{COPY, LOOK, TREE};
 pub use launch::terminal;
 pub use link::{Link, LinkError};
