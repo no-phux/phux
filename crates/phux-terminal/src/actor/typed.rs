@@ -1,0 +1,204 @@
+//! The last command of a shell that marks its commands (`OSC 133`), read off
+//! the grid as the person typed it.
+
+use libghostty_vt::Terminal as GhosttyTerminal;
+use libghostty_vt::grid_ref::TrackedGridRef;
+use libghostty_vt::point::{Coordinate, Point, Space};
+use libghostty_vt::screen::{CellSemanticContent, CellWide, Screen};
+
+use phux_terminal_api::agent_detect::Ran;
+
+use super::TerminalActor;
+use super::effects::Effect;
+
+/// Rows of one command that are read.
+const ROWS: u32 = 16;
+/// Characters of one command that are kept.
+const CHARS: usize = 200;
+
+/// Where the shell reads its next command, and what it ran last.
+#[derive(Debug, Default)]
+pub(super) struct Typed {
+    /// On the first row of the input. It moves with the row.
+    input: Option<TrackedGridRef<'static>>,
+    running: bool,
+    ran: Ran,
+}
+
+impl Typed {
+    /// Fold the marks of one write: the last command, when it is another one or
+    /// has ended. `terminal` shows what that write left.
+    fn observe(&mut self, terminal: &GhosttyTerminal<'static>, effects: &[Effect]) -> Option<Ran> {
+        let mut changed = false;
+        for effect in effects {
+            match effect {
+                Effect::InputStart => self.input = input_row(terminal),
+                Effect::CommandStart => {
+                    let typed = self
+                        .input
+                        .take()
+                        .and_then(|input| typed_at(terminal, &input));
+                    // A bare Return is no command.
+                    self.running = typed.as_deref() != Some("");
+                    if self.running {
+                        self.ran = Ran {
+                            command: typed,
+                            exit: None,
+                        };
+                        changed = true;
+                    }
+                }
+                Effect::CommandEnd { exit_code } if self.running => {
+                    self.running = false;
+                    self.ran.exit = *exit_code;
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+        changed.then(|| self.ran.clone())
+    }
+}
+
+impl TerminalActor {
+    /// Tell the detector which command began, and how one ended.
+    pub(super) fn observe_command(&mut self, effects: &[Effect]) {
+        let ran = {
+            let canonical = self.terminal.borrow();
+            canonical
+                .try_terminal()
+                .and_then(|terminal| self.typed.observe(terminal, effects))
+        };
+        if let (Some(ran), Some(detector)) = (ran, self.agent_detect.as_mut()) {
+            // At its end the shell has the pane again: name it now, not at the
+            // next tick.
+            self.occupant_sampled &= self.typed.running;
+            detector.observe_ran(ran);
+        }
+    }
+}
+
+fn input_row(terminal: &GhosttyTerminal<'static>) -> Option<TrackedGridRef<'static>> {
+    let y = u32::from(terminal.cursor_y().ok()?);
+    terminal
+        .track_grid_ref(Point::Active(Coordinate { x: 0, y }))
+        .ok()
+}
+
+/// What the shell marked as typed from the row of `input` on, on one line.
+/// Empty for a bare Return, and `None` when that row
+/// is gone.
+fn typed_at(terminal: &GhosttyTerminal<'_>, input: &TrackedGridRef<'_>) -> Option<String> {
+    if terminal.active_screen().ok()? == Screen::Alternate {
+        return None;
+    }
+    let first = input.point(Space::Screen).ok()??.y;
+    let end = u32::try_from(terminal.total_rows().ok()?).ok()?;
+    let mut text = String::new();
+    for y in first..end.min(first + ROWS) {
+        let row = typed_on(terminal, y)?;
+        if row.is_empty() || text.chars().count() >= CHARS {
+            break;
+        }
+        text.push_str(&row);
+        if !is_wrapped(terminal, y)? {
+            text.push(' ');
+        }
+    }
+    Some(text.trim().chars().take(CHARS).collect())
+}
+
+/// The marked cells of row `y`, up to the first one that nothing was written
+/// to: what stands behind that is a prompt at the right edge.
+fn typed_on(terminal: &GhosttyTerminal<'_>, y: u32) -> Option<String> {
+    let mut row = String::new();
+    let mut cluster = ['\0'; 16];
+    for x in 0..terminal.cols().ok()? {
+        let at = terminal.grid_ref(Point::Screen(Coordinate { x, y })).ok()?;
+        let cell = at.cell().ok()?;
+        let typed = cell.semantic_content().ok()? == CellSemanticContent::Input;
+        let half = matches!(
+            cell.wide().ok()?,
+            CellWide::SpacerTail | CellWide::SpacerHead
+        );
+        if !typed && row.is_empty() || half {
+            continue;
+        }
+        // A cluster that does not fit is no command anyone has to read.
+        let len = at.graphemes(&mut cluster).unwrap_or(0);
+        if !typed || len == 0 {
+            break;
+        }
+        row.extend(&cluster[..len]);
+    }
+    Some(row)
+}
+
+fn is_wrapped(terminal: &GhosttyTerminal<'_>, y: u32) -> Option<bool> {
+    let at = terminal
+        .grid_ref(Point::Screen(Coordinate { x: 0, y }))
+        .ok()?;
+    at.row().ok()?.is_wrapped().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::effects::{PendingEffects, install};
+    use super::*;
+
+    /// The command and its exit status, for a write that told of one.
+    type Told = Option<(Option<String>, Option<i32>)>;
+
+    /// What a shell's writes tell, one after the other.
+    fn told(writes: &[&str]) -> Result<Vec<Told>, libghostty_vt::Error> {
+        let pending = PendingEffects::default();
+        let mut terminal = GhosttyTerminal::new(30, 6)?;
+        install(&mut terminal, &pending)?;
+        let mut typed = Typed::default();
+        let mut fold = |write: &&str| {
+            terminal.vt_write(write.as_bytes());
+            let ran = typed.observe(&terminal, &pending.take())?;
+            Some((ran.command, ran.exit))
+        };
+        Ok(writes.iter().map(&mut fold).collect())
+    }
+
+    #[test]
+    fn a_command_is_read_as_it_was_typed_and_ends_with_its_status()
+    -> Result<(), libghostty_vt::Error> {
+        let prompt = "\x1b]133;A\x07$ \x1b]133;B\x07";
+        let ran = "\r\n\x1b]133;C\x07";
+        let told = told(&[
+            prompt,
+            // A prompt at the right edge is not typed.
+            "make  t\u{e9}st\x1b[25Gright\x1b[13G",
+            // Its first output comes with the mark and scrolls the row away.
+            &format!("{ran}1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n"),
+            "\x1b]133;D;2\x07",
+            prompt,
+            // A bare Return is no command, and its end is none's.
+            &format!("{ran}\x1b]133;D;0\x07{prompt}"),
+            // Longer than a row.
+            "echo one two three four five six",
+            ran,
+            &format!("\x1b]133;D\x07{prompt}"),
+        ])?;
+        let command = |text: &str, exit| Some((Some(text.to_owned()), exit));
+        let long = "echo one two three four five six";
+        assert_eq!(
+            told,
+            [
+                None,
+                None,
+                command("make  t\u{e9}st", None),
+                command("make  t\u{e9}st", Some(2)),
+                None,
+                None,
+                None,
+                command(long, None),
+                command(long, None),
+            ]
+        );
+        Ok(())
+    }
+}

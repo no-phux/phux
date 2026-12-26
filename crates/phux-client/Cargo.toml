@@ -25,6 +25,7 @@ line2 = ["phux-protocol/line2"]
 [dependencies]
 phux-protocol.workspace = true
 phux-core.workspace = true
+phux-git.workspace = true
 # The detection manifests `agent::detect` replays (ADR-0046).
 phux-agent-rules.workspace = true
 # Asciicast codec only. By path: a member cannot disable a workspace

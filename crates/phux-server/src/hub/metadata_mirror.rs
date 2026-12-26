@@ -1,22 +1,28 @@
-//! Read-only hub mirror of two satellite agent metadata keys (ADR-0136).
+//! Read-only hub mirror of three satellite Terminal metadata keys (ADR-0136).
 //!
 //! L3 stays server-local. This module is the one carve-out: a hub copies
-//! `phux.agent/v1` and `phux.agent.asked/v1` from a satellite terminal's
+//! `phux.agent/v1`, `phux.agent.asked/v1` and `phux.pane-occupant/v1` from a satellite terminal's
 //! `Local` scope into its own store under `Satellite { host, id }`. Every
 //! other key, and any already-satellite-tagged scope, is ignored.
 
 use phux_protocol::ids::{ResourceId, SatelliteHost};
-use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, Scope};
+use phux_protocol::wire::frame::{
+    RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_PANE_OCCUPANT_KEY, Scope,
+};
 
 use crate::state::ServerState;
 
 /// The allowlist. Order is the order the link subscribes and reads them.
-pub(crate) const MIRROR_KEYS: [&str; 2] = [RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY];
+pub(crate) const MIRROR_KEYS: [&str; 3] = [
+    RESOURCE_AGENT_KEY,
+    RESOURCE_ASKED_KEY,
+    RESOURCE_PANE_OCCUPANT_KEY,
+];
 
 /// Byte the owning server stores while an ask is pending.
 pub(crate) const ASKED_PRESENT: &[u8] = b"1";
 
-/// Whether `key` is one of the two mirrored agent keys.
+/// Whether `key` is one of the mirrored keys.
 pub(crate) fn is_mirrored_key(key: &str) -> bool {
     MIRROR_KEYS.contains(&key)
 }
@@ -66,7 +72,7 @@ pub(crate) fn apply_mirrored(
     true
 }
 
-/// Tombstone both mirrored keys and drop subscriptions for a closed
+/// Tombstone the mirrored keys and drop subscriptions for a closed
 /// satellite terminal.
 pub(crate) fn forget_mirrored_terminal(state: &mut ServerState, host: &SatelliteHost, id: u32) {
     let wire = ResourceId::satellite(host.clone(), id);
@@ -136,7 +142,7 @@ mod tests {
         assert!(session.handle_request_checked(mirror()).is_none());
         assert_eq!(
             frames.len(),
-            4,
+            6,
             "subscribe and get, for each allowlisted key"
         );
         assert!(

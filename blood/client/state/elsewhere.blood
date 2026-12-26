@@ -22,6 +22,7 @@ pub struct OtherPane {
     pub foreground: str = "",
     pub script: str = "",
     pub own_shell: bool = false,
+    pub command: str = "",
     pub asker_gone: bool = false,
     pub ask: Option<Question> = .None,
 }
@@ -137,6 +138,7 @@ pub fn Core.occupied_elsewhere(mut c: Core, id: PaneId, v: std.json.Value) {
     c.elsewhere.panes[i].foreground = word(v, "foreground")
     c.elsewhere.panes[i].script = word(v, "script")
     c.elsewhere.panes[i].own_shell = yes(v, "is_pane_shell")
+    c.elsewhere.panes[i].command = one_line(word(v, "command"))
     c.elsewhere.panes[i].asker_gone = shell_waits(v)
 }
 

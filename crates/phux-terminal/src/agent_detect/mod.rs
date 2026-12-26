@@ -190,6 +190,8 @@ pub(crate) struct AgentDetector {
     pub(crate) occupant: Edge<identify::PaneOccupant>,
     /// The tty's modes as last read; see [`Self::observe_line_modes`].
     modes: phux_resource::proc_query::LineModes,
+    /// The shell's last command; see [`Self::observe_ran`].
+    ran: phux_terminal_api::agent_detect::Ran,
     /// The ports the pane's process tree listens on, sampled with each
     /// full identity recheck and edge-filtered on their own. `None` is a
     /// confirmed "cannot tell", which clears a list that would go stale.

@@ -83,26 +83,6 @@ test "panes are numbered within their session, and a split is called by what run
     for s in all[0].sessions { assert s.tabs[0].name == "vim, shell × 2" && std.text.join([p.name.clone() for p in s.tabs[0].panes], "|") == "vim|shell|shell · 2" }
 }
 
-/// What a shell that marks its commands wrote.
-priv fn shell_wrote(text: str) -> str {
-    let t = vt.Terminal.new(6, 40)
-    t.feed(std.bytes.of_str(text))
-    last_command(t)
-}
-
-test "a shell is called by the last command that ran in it" {
-    let ask = "\u{1b}]133;A\u{7}$ \u{1b}]133;B\u{7}"
-    let ran = "\r\n\u{1b}]133;C\u{7}"
-    let ended = "\u{1b}]133;D;0\u{7}"
-    assert shell_wrote("$ make\r\n") == ""
-    assert shell_wrote("${ask}make te") == ""
-    assert shell_wrote("${ask}make test${ran}ok\r\n${ended}${ask}") == "make test"
-    // A bare Return is no command.
-    assert shell_wrote("${ask}make test${ran}${ended}${ask}${ran}${ended}${ask}") == "make test"
-    // Nor is one that is still being typed.
-    assert shell_wrote("${ask}make test${ran}${ended}${ask}rm") == "make test"
-}
-
 test "nothing is drawn again while nothing changes" {
     let a = app_with("")
     attached(mut a, 0, [1, 2])

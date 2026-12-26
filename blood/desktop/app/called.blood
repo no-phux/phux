@@ -10,15 +10,17 @@ pub fn called(p: view bphux.state.Pane) -> str {
     let given = p.title.trim()
     if !given.is_empty() { return given }
     if !p.agent.is_empty() { return p.agent.clone() }
-    if p.own_shell { last_command(p.replica.screen) } else { program(p.script, p.foreground) }
+    if p.own_shell { last_ran(p.command) } else { program(p.script, p.foreground) }
 }
+
+priv fn last_ran(command: str) -> str { ui.tokens.fit(command, LONGEST, .Right) }
 
 /// The same for a pane of a session that is not shown here.
 priv fn called_elsewhere(p: bphux.state.OtherPane, agent: str) -> str {
     let given = p.title.trim()
     if !given.is_empty() { return given }
     if !agent.is_empty() { return agent.clone() }
-    if p.own_shell { "" } else { program(p.script, p.foreground) }
+    if p.own_shell { last_ran(p.command) } else { program(p.script, p.foreground) }
 }
 
 /// `bash` says nothing about a pane that builds.
@@ -54,38 +56,4 @@ priv fn reads_scripts(leader: str) -> bool {
 priv fn file_name(path: str) -> str {
     let parts = [p.clone() for p in path.split("/") if !p.is_empty()]
     if parts.is_empty() { path.clone() } else { parts[parts.len() - 1].clone() }
-}
-
-/// The first row of the last command that ran. Empty without a shell that marks where one begins.
-pub fn last_command(t: vt.Terminal) -> str {
-    let i = t.prompt_marks_len()
-    let ran = false
-    while i > 0 {
-        i -= 1
-        let m = t.prompt_mark_at(i) ?? { return "" }
-        match m.phase {
-            .Output { .. } => { ran = true },
-            // Not yet sent, so nothing that ran.
-            .Input => if ran {
-                let text = typed_at(t, m)
-                if !text.is_empty() { return text }
-                ran = false
-            },
-            .Prompt => {},
-        }
-    }
-    ""
-}
-
-/// What stands behind the mark, on its row.
-priv fn typed_at(t: vt.Terminal, m: vt.PromptMark) -> str {
-    let back = t.scrollback_len()
-    let row = if m.abs_row < back { t.scrollback_row_text(m.abs_row) } else { t.row_text(m.abs_row - back) }
-    let out = ""
-    let col: u64 = 0
-    for c in row.chars() {
-        if col >= m.col { std.text.push_scalar(mut out, c) }
-        col += 1
-    }
-    ui.tokens.fit(out.trim(), LONGEST, .Right)
 }

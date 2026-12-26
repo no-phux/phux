@@ -129,7 +129,6 @@ priv fn App.settle_once(mut a: App) -> bool {
         a.tell_lost(front, computers)
         a.greet(front)
     }
-    a.ask_branches()
     if a.checked() { changed = true }
     if a.tend_shares() { changed = true }
     for w in 0..a.windows.len() {
@@ -356,7 +355,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
             tile.mouse = !(modes.mouse_tracking is .None)
             tile.whole = modes.bracketed_paste
             tile.cwd = p.cwd.clone()
-            tile.branch = a.branch_of(tile.folder)
+            tile.branch = p.branch.clone()
             tile.bell = p.bell
             tile.secret = p.password && a.mac && a.manner.secure
             tile.wants = wants(a.lines[n].core, t.pane)

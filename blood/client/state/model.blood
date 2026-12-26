@@ -99,6 +99,10 @@ pub struct Pane {
     pub asker_gone: bool = false,
     /// Nothing but its own shell is in front, at a prompt or reading a line.
     pub own_shell: bool = false,
+    /// The last command of a shell that marks its commands.
+    pub command: str = "",
+    /// What Git has checked out in its folder.
+    pub branch: str = "",
     /// The file that an interpreter runs, as "build.sh" for a `bash`.
     pub script: str = "",
     pub scan: CopyScan = CopyScan {},
@@ -453,27 +457,6 @@ pub fn Client.new(cols: u64, rows: u64) -> Client {
 
 /// The terminal this slot shows.
 pub fn Slot.pane(s: Slot) -> view PaneId { s.entries[s.shown].pane }
-
-/// Every slot of the tree, left to right.
-pub fn Node.slots(n: Node) -> Vec<view Slot> {
-    let out: Vec<view Slot> = []
-    let todo: Vec<view Node> = [n]
-    while (try todo.pop()) is .Ok(at) {
-        match at {
-            .Leaf { slot } => {
-                let s: view Slot = slot
-                out.push(s)
-            },
-            .Split { first, second, .. } => {
-                let b: view Node = second
-                let a: view Node = first
-                todo.push(b)
-                todo.push(a)
-            },
-        }
-    }
-    out
-}
 
 pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
     for p in c.panes { if p.id == id { return .Some(p) } }

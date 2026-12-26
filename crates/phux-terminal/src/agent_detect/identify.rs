@@ -136,6 +136,9 @@ pub(crate) fn foreground_observation(
     // idle panes if that ever shows in the detector's perf budget.
     pane_occupant.background =
         proc_query::background_descendant(pane_child_pid.unwrap_or(pgid), pgid);
+    if !pane_occupant.is_pane_shell {
+        pane_occupant.since = proc_query::process_start_ms(pgid).map(|ms| ms / 1000);
+    }
     let occupancy = kind.map_or(Occupancy::Vacant { pgid }, |kind| {
         Occupancy::Agent {
             kind,
@@ -167,15 +170,12 @@ fn pane_occupant(
     PaneOccupant {
         is_pane_shell,
         foreground: foreground.to_owned(),
-        background: false,
-        password: false,
-        line_mode: false,
-        icon: None,
         script: (kind.is_none() && !is_pane_shell)
             .then(|| script_name(argv))
             .flatten(),
         host: !is_pane_shell && is_runtime_wrapper(leader),
         group: pgid,
+        ..PaneOccupant::default()
     }
 }
 

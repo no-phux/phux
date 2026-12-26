@@ -16,14 +16,8 @@ async fn a_hosted_agent_is_named_after_its_declared_name() {
     let occupant = |fg: &str, host: bool| {
         AgentDetectEvent::Occupant(PaneOccupant {
             foreground: fg.to_owned(),
-            is_pane_shell: false,
-            background: false,
-            password: false,
-            line_mode: false,
-            icon: None,
-            script: None,
             host,
-            group: 0,
+            ..PaneOccupant::default()
         })
     };
     let foreground = async |declared: Option<&[u8]>, event| {
@@ -54,14 +48,9 @@ async fn a_declared_name_leaves_with_the_group_that_hosted_it() {
     let host = |group: i32| {
         AgentDetectEvent::Occupant(PaneOccupant {
             foreground: "sh".to_owned(),
-            is_pane_shell: false,
-            background: false,
-            password: false,
-            line_mode: false,
-            icon: None,
-            script: None,
             host: true,
             group,
+            ..PaneOccupant::default()
         })
     };
     let fox = br#"{"name":"fox"}"#.as_slice();
