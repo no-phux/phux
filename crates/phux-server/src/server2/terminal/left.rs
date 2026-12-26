@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use phux_core::block::Opaque;
+use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Cut, Gone, Hold, Input,
@@ -12,7 +13,8 @@ use phux_resource::creator::{
 use phux_terminal_api::actor::TerminalHandle;
 use serde::{Deserialize, Serialize};
 
-use super::picture::draw;
+use super::picture::{MOST_HISTORY, PICTURE_BYTES, draw};
+use super::text::Kept;
 use super::{VT, named, ready};
 
 /// How it goes to the next server process: JSON.
@@ -25,17 +27,21 @@ pub(super) struct Left {
     /// With all the history that fits, when the usual one leaves some out.
     #[serde(default)]
     pub(super) whole: Option<Cut>,
+    /// The same as text.
+    #[serde(default)]
+    text: Kept,
 }
 
 impl Left {
-    pub(super) async fn of(terminal: &TerminalHandle) -> Option<Self> {
+    pub(super) async fn of(terminal: &TerminalHandle) -> Option<Arc<Self>> {
         let usual = draw(terminal, USUAL_HISTORY).await?;
         let whole = if usual.leaves_out {
             draw(terminal, 0).await
         } else {
             None
         };
-        Some(Self { usual, whole })
+        let text = Kept::of(terminal, MOST_HISTORY, PICTURE_BYTES).await;
+        Some(Arc::new(Self { usual, whole, text }))
     }
 
     /// The one that has so many lines of history, 0 for all.
@@ -69,8 +75,11 @@ impl BlockIo for Left {
         Err(gone())
     }
 
-    fn call(&self, _: Call) -> Local<Result<Opaque, CallFailed>> {
-        ready(Err(gone().into()))
+    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
+        ready(match call.method.as_str() {
+            TEXT => self.text.answer(&call),
+            _ => Err(gone().into()),
+        })
     }
 
     fn answer(&self, _: Answer) -> Local<AnswerVerdict> {

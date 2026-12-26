@@ -73,7 +73,7 @@ pub(super) struct Run {
     /// The program is gone.
     over: AtomicBool,
     /// What it last looked like, once it is over.
-    last: Mutex<Option<Left>>,
+    last: Mutex<Option<Arc<Left>>>,
 }
 
 impl Run {
@@ -430,7 +430,11 @@ impl BlockIo for Run {
             return Box::pin(screen::answer(self.terminal.clone(), call));
         }
         if call.method.as_str() == TEXT {
-            return Box::pin(text::read(self.terminal.clone(), call));
+            let left = lock(&self.last).clone();
+            return left.map_or_else(
+                || text::read(self.terminal.clone(), call.clone()),
+                |left| left.call(call.clone()),
+            );
         }
         if super::asks::is_one(&call) {
             let (calls, question) = (self.calls.clone(), self.question.clone());
