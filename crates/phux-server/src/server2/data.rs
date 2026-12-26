@@ -1,4 +1,5 @@
-//! `DATA_READ` and `DATA_WRITE`: values kept for plugins.
+//! `DATA_READ` and `DATA_WRITE`: values kept for plugins. Who listens is told
+//! which one changed, and reads it.
 //!
 //! Who may Observe the place reads it. Who may Organize it writes. The right
 //! is that place's, and a place this client can't see is not there.
@@ -67,8 +68,12 @@ impl Server {
             ask.expected,
         );
         match wrote {
-            Ok(_) => {
+            Ok(revision) => {
                 self.done(client, ask.request_id);
+                let revision = ask.value.is_some().then_some(revision);
+                let key = ask.key.clone();
+                let news = self.live.data(&self.known, *ask.at, key, revision);
+                self.announce(&news);
                 Ok(())
             }
             Err(DataRefuse::Reserved) => Err(refused(
