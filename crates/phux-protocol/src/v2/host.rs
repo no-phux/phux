@@ -10,7 +10,7 @@
 use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
-use super::{BlockKey, BlockRef, Revision};
+use super::{BlockKey, BlockRef, HostView, Revision};
 use crate::approvals::Approval;
 use crate::checkout::CheckoutRequest;
 use crate::forward::MAX_AGENT_MESSAGE_BYTES;
@@ -60,6 +60,9 @@ pub const SEARCH: &str = "host.search";
 /// in [`JSON`].
 pub const AGENTS: &str = "host.agents";
 
+/// The computers that are linked here, and what runs on each. Asked `{}`, it
+/// answers a list of [`Computer`] in [`JSON`].
+pub const COMPUTERS: &str = "host.computers";
 /// Where the server is reached from elsewhere. Asked `{}`, it answers a
 /// [`RemoteListenersReport`](crate::wire::RemoteListenersReport) in [`JSON`].
 pub const LISTENERS: &str = "host.listeners";
@@ -268,6 +271,17 @@ pub struct Ends {
     pub name: String,
     /// Why not, for a person.
     pub why: String,
+}
+
+/// One of [`COMPUTERS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Computer {
+    /// What it is called here.
+    pub name: String,
+    /// What it has, unless it is away.
+    pub view: Option<HostView>,
+    /// Why it is, for a person.
+    pub why: Option<String>,
 }
 
 /// What [`REVIEW`] is asked.

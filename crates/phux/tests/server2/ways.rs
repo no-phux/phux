@@ -57,6 +57,34 @@ fn a_block_on_a_linked_computer_is_reached() {
     });
 }
 
+#[test]
+fn the_list_has_what_runs_on_linked_computers() {
+    let (near, far) = pair();
+    near.does(&["new", "--json", "-s", "here", "--", "/bin/cat"]);
+    let listed = near.does(&["ls"]);
+    assert!(listed.contains("box has no sessions"), "{listed}");
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    let listed = near.does(&["ls"]);
+    assert!(listed.contains("box/work"), "{listed}");
+    // A script goes through what is here.
+    assert_eq!(near.does(&["ls", "--quiet"]).trim(), "here");
+    let listed = || -> serde_json::Value {
+        let mut listed: serde_json::Value =
+            serde_json::from_str(&near.does(&["ls", "--json"])).unwrap();
+        serde_json::Value::take(&mut listed["computers"][0])
+    };
+    let there = listed();
+    assert_eq!(there["name"], "box");
+    assert_eq!(there["sessions"][0]["name"], "work");
+
+    drop(far);
+    let away = listed();
+    assert_eq!(away["reachable"], false, "{away}");
+    let listed = near.does(&["ls"]);
+    assert!(listed.contains("box can't be listed: "), "{listed}");
+    assert!(listed.contains("here"), "{listed}");
+}
+
 /// What the computer of that server is called.
 fn name_of(server: &Any) -> String {
     let said = server.does(&["whoami", "--json"]);

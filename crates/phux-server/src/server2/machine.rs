@@ -9,8 +9,8 @@ use bytes::Bytes;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
-    AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKOUT, CheckoutAsked, FILE, FOLDER,
-    FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, LISTENERS, PATHS, PIECE, PUT,
+    AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKOUT, COMPUTERS, CheckoutAsked, FILE,
+    FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, LISTENERS, PATHS, PIECE, PUT,
     PathsAsked, RELOAD, REPLY, RETURNS, REVIEW, ReviewAsked, SEARCH, SSH_AGENT, SSH_NEXT,
     SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
@@ -77,6 +77,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let reads = types.into_iter().chain(looks).chain(others).map(method);
     let wholes = [
         whole(RELOAD, Effect::Write, Repeat::Safe),
+        whole(COMPUTERS, Effect::Read, Repeat::Safe),
         whole(RETURNS, Effect::Write, Repeat::Safe),
         whole(REVIEW, Effect::Read, Repeat::Safe),
         whole(UPGRADE, Effect::Write, Repeat::Once),
@@ -130,6 +131,11 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
                 return Err(refused("a search is for a short text on one line"));
             }
             json(&search::page(&host, client, &ask).await)
+        }
+        COMPUTERS => {
+            let links = host.with(|server, _| server.links.clone());
+            let links = links.ok_or_else(|| refused("the server ends"))?;
+            json(&links.list(&host).await.map_err(refused)?)
         }
         CHECKOUT => checkout(asked(&call)?).await,
         FILE => file(asked(&call)?).await,

@@ -69,6 +69,7 @@ mod came;
 mod changes;
 mod client;
 mod closing;
+mod computers;
 mod copies;
 mod data;
 mod declared;
