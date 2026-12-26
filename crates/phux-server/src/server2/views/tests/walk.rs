@@ -214,6 +214,7 @@ impl Play {
             cuts: 0,
             state: State::Behind,
             turn: 0,
+            missed: false,
             up: None,
             ending: None,
         };

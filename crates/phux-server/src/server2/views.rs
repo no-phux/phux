@@ -53,6 +53,8 @@ pub(super) struct View {
     pub(super) state: State,
     /// When it was last sent a picture, by [`Views::turns`].
     pub(super) turn: u64,
+    /// Its last picture was drawn and found the line full.
+    pub(super) missed: bool,
     /// What its client sent up, until a picture was drawn for it.
     pub(super) up: Option<Body>,
     /// It is over once it has its picture.
@@ -144,21 +146,26 @@ impl Views {
         own.map(|(id, _)| *id).collect()
     }
 
-    /// Whether a picture is being drawn for another view of its client that had
-    /// none for longer. What always has a new one would else fill the line
-    /// each time before that is there.
+    /// Whether another view of its client had none for longer, missed its last
+    /// one and has the next drawn. What always has a new one would else fill the
+    /// line each time before that is there. Only for whom a creator did draw:
+    /// one that hangs holds up nobody else, and one that hangs later does so for
+    /// [`DRAWS_WITHIN`] at most.
     fn is_after(&self, id: ViewId) -> bool {
         let Some(own) = self.all.get(&id) else {
             return false;
         };
         let mut others = self.all.range(of(id.0));
-        others.any(|(_, view)| matches!(view.state, State::Waits(_)) && view.turn < own.turn)
+        others.any(|(_, view)| {
+            view.missed && view.turn < own.turn && matches!(view.state, State::Waits(_))
+        })
     }
 
     fn took_turn(&mut self, id: ViewId) {
         self.turns += 1;
         if let Some(view) = self.all.get_mut(&id) {
             view.turn = self.turns;
+            view.missed = false;
         }
     }
 }
@@ -277,6 +284,7 @@ impl Server {
             client.out.is_full()
         };
         if waits || matches!(view.state, State::Behind) {
+            view.missed = true;
             view.state = State::Behind;
             return;
         }

@@ -147,6 +147,7 @@ impl Waiting {
                 ..held(Some(3), &[4])
             }),
             turn: 0,
+            missed: false,
             up: None,
             ending: None,
         };
@@ -319,10 +320,19 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
                 cuts: 0,
                 state: State::Shows(0),
                 turn: 7,
+                missed: false,
                 up: None,
                 ending: None,
             };
             server.views.all.insert(tile, view);
+        });
+        // A creator that never drew anything holds nobody up.
+        waiting.shows(vec![0; 100])?;
+        assert_eq!(waiting.shown_to()?, [2]);
+        waiting.written.wrote(200);
+        waiting.host.with(|server, _| {
+            let view = server.views.all.get_mut(&waiting.id);
+            view.map(|view| view.missed = true)
         });
         let large = Cut {
             body: vec![0; 3 * BEHIND_BYTES].into(),
@@ -336,7 +346,7 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
         assert_eq!(waiting.sent()?, ["chunk 4", "picture after 6", "ready"]);
         waiting.written.wrote(4 * BEHIND_BYTES);
         waiting.host.with(|server, _| server.caught_up(1));
-        assert_eq!(waiting.sent()?, ["shows 1"]);
+        assert_eq!(waiting.sent()?, ["shows 2"]);
         Ok(())
     };
     LocalSet::new().run_until(beside).await
@@ -401,6 +411,7 @@ async fn a_small_picture_does_not_wait_for_a_large_one() -> Tested {
                 cuts: 0,
                 state: State::Waits(held(None, &[])),
                 turn: 0,
+                missed: false,
                 up: None,
                 ending: None,
             };
