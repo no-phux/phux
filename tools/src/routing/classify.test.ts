@@ -131,6 +131,7 @@ test.each<[string[], Surface[]]>([
   [["justfile"], []],
   [[".beads/issues.jsonl"], []],
   [[".beads/config.yaml"], []],
+  [["film/interval/make.py", "film/interval/ridges.cpp"], []],
   [["tools/src/docs/check.ts"], []],
   [["brand.config.json", "brand.lock.json"], []],
   [["tools/src/brand/brand.ts", "tools/src/brand/zip.ts"], []],
