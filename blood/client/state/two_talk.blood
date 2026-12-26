@@ -95,8 +95,12 @@ pub fn Core.shut_two(mut c: Core, pane: PaneId) -> u32 {
 /// Whether what a pane shows is what its program shows now. One that no tab in view has gets no news.
 pub fn Core.is_seen_two(c: Core, pane: PaneId) -> bool { c.two is .None || c.in_view.contains(pane) }
 
+// What another computer answers does not reach a dialogue yet.
+priv const ELSEWHERE: str = "the pane is on another computer, and a plugin cannot use it from here yet"
+
 pub fn Core.paste_two(mut c: Core, pane: PaneId, text: [u8]) {
     let .Some(k) = c.block_of(pane) else { c.no(.Refused, "captured pane no longer exists"); return }
+    if c.far_of(k) is .Some(_) { c.no(.Refused, ELSEWHERE); return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let event: bphux.Typed = .Paste { text: text.to_vec(), trusted: false }
     let request = l.send_into(mut c.out, c.seed, k, event.act(), event.bytes(c.cell))
@@ -107,6 +111,7 @@ pub fn Core.paste_two(mut c: Core, pane: PaneId, text: [u8]) {
 /// The server has the screen of every pane, also of one that is not drawn here.
 pub fn Core.ask_screen_two(mut c: Core, pane: PaneId) {
     let .Some(k) = c.block_of(pane) else { c.no(.Refused, "captured pane no longer exists"); return }
+    if c.far_of(k) is .Some(_) { c.no(.Refused, ELSEWHERE); return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     let request = l.read_screen(mut c.out, k)
     c.two = .Some(move l)

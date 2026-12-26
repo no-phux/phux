@@ -144,12 +144,12 @@ pub fn Link.fit(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, ro
 priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u64, rows: u64) {
     if !(l.stage is .Watching) || !(l.mirror.current || l.start is .Looks) { return }
     let .Some(v) = l.records(block) else { return }
-    let of = run_of(v, block)
+    let (of, is_down) = (run_of(v, block), v.is_down(block))
     let i = l.look_at(block) ?? { l.looks.push(Look { block, size: (cols, rows), told: (0, 0, .None), of: (0, false) }); l.looks.len() - 1 }
     l.looks[i].size = (cols, rows)
     let ask = match l.looks[i].view {
         .None => true,
-        .Over => l.looks[i].of != of || (l.looks[i].left && !v.is_down(block)),
+        .Over => l.looks[i].of != of || (l.looks[i].left && !is_down),
         .Asked { .. } => false,
         .Open { stream, .. } => {
             l.resize(mut out, i, stream)
