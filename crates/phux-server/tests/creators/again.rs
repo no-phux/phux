@@ -2,10 +2,10 @@
 
 use phux_core::block::{BlockKey, CreatorName, Op, RunState};
 use phux_creator_kit::{Core, Restart};
-use phux_resource::creator::{OpaqueText, Stop};
+use phux_resource::creator::Stop;
 use serde_json::{Value, json};
 
-use crate::core::{Server, new_block, nowhere, run};
+use crate::core::{Server, run};
 use crate::puppet::{Puppet, declaration, generation, key, settle, state, types};
 
 const NAME: &str = "evil.app";
@@ -128,17 +128,7 @@ fn a_run_given_back_while_it_stops_is_stopped_by_its_owner() {
 }
 
 pub fn open_job(server: &Server) -> BlockKey {
-    let name: CreatorName = NAME.parse().unwrap();
-    let options = json!({"format": "x/1", "bytes": ""});
-    let options = serde_json::from_value::<OpaqueText>(options).unwrap().0;
-    let new = new_block(&name, &"job".parse().unwrap(), &options);
-    let op = Op::Open {
-        block: Box::new(new),
-        at: nowhere(),
-        on: None,
-    };
-    let opened = server.ask_with(op, vec![options], None).unwrap();
-    opened.reply.blocks[0].block
+    server.open_job(NAME).unwrap()
 }
 
 /// After a cancelled proof nobody can prove what is whose. The first to
