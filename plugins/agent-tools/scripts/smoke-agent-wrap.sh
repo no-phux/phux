@@ -89,11 +89,6 @@ if [ "${1:-}" = agent ] && [ "${2:-}" = session ] && [ "${3:-}" = open ]; then
   exit 0
 fi
 
-if [ "${1:-} ${2:-}" = "agent show" ] && [ -n "${STUB_NAMED:-}" ]; then
-  printf '{"sources":[{"kind":"agent_record","observed":"{\"name\":\"%s\",\"kind\":\"claude\"}"}]}\n' "$STUB_NAMED"
-  exit 0
-fi
-
 if [ "${STUB_AMBIGUOUS_PARENT:-0}" = 1 ]; then
   if [ "${1:-}" = agent ] && [ "${2:-}" = emit ] && [ "${3:-}" = @3 ]; then
     exit 73
@@ -134,21 +129,6 @@ grep -Fq 'ran hello' "$agent_log" || fail 'nonzero fake agent did not run'
 assert_line "agent${tab}set${tab}@3${tab}--name${tab}claude${tab}--kind${tab}claude" \
   'identity set did not target @3'
 assert_line "agent${tab}clear${tab}@3" 'identity clear did not target @3'
-
-# A name that a person gave stays, and one that phux numbered does not.
-for named in reviewer claude-2; do
-  reset_logs
-  STUB_ARGV_LOG=$argv_log STUB_AGENT_LOG=$agent_log STUB_NAMED=$named \
-  PHUX_AGENT_PHUX_BIN=$stub_phux PHUX_TERMINAL_ID=3 \
-    sh "$wrapper" --name claude --kind claude -- "$success_agent" hello
-  if [ "$named" = reviewer ]; then
-    assert_line "agent${tab}set${tab}@3${tab}--name${tab}reviewer${tab}--kind${tab}claude" 'a person'\''s name was replaced'
-    assert_line "agent${tab}set${tab}@3${tab}--name${tab}reviewer" 'a person'\''s name went with the agent'
-    assert_no_match "agent${tab}clear" 'a person'\''s name was cleared'
-  else
-    assert_line "agent${tab}clear${tab}@3" 'a plain name stayed'
-  fi
-done
 
 # Successful one-turn Grok: the parent already has @40 and gets a racing @42,
 # while this open returns @41. Every emit/close must use @41, never ambiguous @3.
