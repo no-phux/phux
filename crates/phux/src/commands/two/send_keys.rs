@@ -13,10 +13,11 @@ use phux_protocol::v2::terminal::{EVENTS, events_bytes};
 use tokio::time::Instant;
 
 use super::agents::{read_all, watched};
+use super::refusals::is_unknown;
 use super::{Done, Refusal, Two, codes};
 use crate::commands::SendKeysArgs;
 use crate::commands::duration::DurationArg;
-use crate::commands::send_keys::{check_send_keys, key_spec_refusal, report_receipt};
+use crate::commands::send_keys::{check_send_keys, key_spec_refusal, report_receipt, retry};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
 
 /// How often it is looked whether nobody types any more.
@@ -31,16 +32,29 @@ pub(super) async fn run(mut two: Two, args: SendKeysArgs) -> Done {
     let quiet = quiet(args.when_quiet, args.timeout);
     let found = two.tagged(&args.target).await?;
     let mut events = 0;
-    for one in &found {
-        let typed = two.keys_for(one, &args.keys).await?;
-        two.type_in(one, &typed, quiet, None).await?;
-        events = events.max(typed.len());
+    for (at, one) in found.iter().enumerate() {
+        let sent = two.keys_in(one, &args.keys, quiet).await;
+        events = events.max(sent.map_err(|why| after(&found[..at], why))?);
     }
     let panes: Vec<_> = found
         .iter()
         .map(|one| ResourceId::local(one.alias.0))
         .collect();
     Ok(report_receipt(two.json, &SentDocument::new(&panes, events)))
+}
+
+/// Why the next of a tag's panes got nothing, when these had it already. Who
+/// sends it to the tag again would run it in them twice.
+pub(super) fn after(had: &[wire::Match], mut why: Refusal) -> Refusal {
+    let is_safe = had.is_empty() && !is_unknown(&why);
+    if !had.is_empty() {
+        let panes: Vec<_> = had.iter().map(|one| format!("@{}", one.alias.0)).collect();
+        let panes = panes.join(", ");
+        why.err.message = format!("{}; {panes} got it before that", why.err.message);
+        let remedy = "do not send it to the tag again: send it to each pane that lacks it";
+        remedy.clone_into(&mut why.err.remedy);
+    }
+    why.with_recovery(retry(is_safe))
 }
 
 /// What `--when-quiet` and `--timeout` ask for.
@@ -50,6 +64,18 @@ pub(super) fn quiet(quiet: Option<DurationArg>, timeout: Option<DurationArg>) ->
 }
 
 impl Two {
+    /// Type `keys` into one, and say how many events that were.
+    async fn keys_in(
+        &mut self,
+        to: &wire::Match,
+        keys: &[String],
+        quiet: Option<Quiet>,
+    ) -> Result<usize, Refusal> {
+        let typed = self.keys_for(to, keys).await?;
+        self.type_in(to, &typed, quiet, None).await?;
+        Ok(typed.len())
+    }
+
     /// The events that `keys` are to the program in `to`.
     ///
     /// They are what a person would type, so that `:q` and Enter end an editor.
@@ -115,7 +141,7 @@ impl Two {
                     self.again().await?;
                     if self.run_in(to) != run {
                         return Err(Refusal::new(
-                            codes::NO_SUCH_TARGET,
+                            codes::OUTCOME_UNKNOWN,
                             "what ran there ended while the server was replaced, and nobody can \
                              say whether it got this",
                             "",

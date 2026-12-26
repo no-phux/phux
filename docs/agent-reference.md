@@ -12,7 +12,7 @@ the rules for mail, claims and approvals.
 New here? Start with [your agent](./agents.md).
 
 ```sh
-phux agent list                                       # agents and their state; --json has every pane
+phux agent list                                       # agents; on 2.0 --json has every pane too
 phux agent list --state blocked --state done          # agents needing a look
 phux agent list --query 'mini backend'                # words across inventory fields
 phux agent wait --any --until blocked --timeout 600   # until any agent needs you

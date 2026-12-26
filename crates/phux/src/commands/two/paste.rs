@@ -5,7 +5,7 @@ use phux_protocol::ResourceId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 
-use super::send_keys::quiet;
+use super::send_keys::{after, quiet};
 use super::{Done, Two};
 use crate::commands::PasteArgs;
 use crate::commands::paste::payload;
@@ -25,8 +25,9 @@ pub(super) async fn run(mut two: Two, args: PasteArgs) -> Done {
         vec![InputEvent::Paste(PasteEvent { trust, data })]
     };
     let quiet = quiet(args.when_quiet, args.timeout);
-    for one in &found {
-        two.type_in(one, &events, quiet, None).await?;
+    for (at, one) in found.iter().enumerate() {
+        let sent = two.type_in(one, &events, quiet, None).await;
+        sent.map_err(|why| after(&found[..at], why))?;
     }
     let panes: Vec<_> = found
         .iter()

@@ -152,7 +152,12 @@ pub(crate) fn input_failure(
 /// connection: the server's own reason is in the message; the stable part
 /// is what reached the pane.
 const fn input_recovery(delivered: usize, err: &AttachError) -> Recovery {
-    let (certainty, next) = if delivered == 0 && !matches!(err, AttachError::Disconnected) {
+    retry(delivered == 0 && !matches!(err, AttachError::Disconnected))
+}
+
+/// `is_safe`: nothing went in anywhere.
+pub(crate) const fn retry(is_safe: bool) -> Recovery {
+    let (certainty, next) = if is_safe {
         (EffectCertainty::NotApplied, NextAction::RetryNewOperation)
     } else {
         (EffectCertainty::Unknown, NextAction::Reconcile)

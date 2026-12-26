@@ -1,7 +1,9 @@
 //! Tags on blocks, and `#tag` across sessions.
 
+use serde_json::Value;
+
 use crate::cli::{phux, shows, with};
-use crate::server::Server;
+use crate::server::{Server, until};
 
 type Tested = Result<(), Box<dyn std::error::Error>>;
 
@@ -60,4 +62,39 @@ fn what_is_pasted_to_a_tag_goes_to_all_that_have_it() {
     for at in &ats {
         shows(&server, at, "to all\nto all");
     }
+}
+
+/// A script that tried again would run it twice where it went in.
+#[test]
+fn a_tag_of_which_one_ended_says_which_had_it() -> Tested {
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    for _ in 0..2 {
+        let kept = ["spawn", "--retain", "--session", "work", "--", "cat"];
+        let at = phux(&server, &kept).out.trim().to_owned();
+        phux(&server, &["tag", "add", &at, "build"]).ok();
+    }
+    let listed = phux(&server, &["tag", "ls", "--json", "#build"]).json();
+    let at = |row: usize| listed["terminals"][row]["terminal"].as_str();
+    let (first, second) = (at(0).ok_or("no first")?, at(1).ok_or("no second")?);
+    phux(&server, &["send-keys", second, "C-d"]).ok();
+    until("it ended", || {
+        (phux(&server, &["send-keys", second, "x"]).code != Some(0)).then_some(())
+    });
+    for (verb, text) in [
+        (&["send-keys"][..], "keys"),
+        (&["paste"], "pasted"),
+        (&["send", "--submit"], "sent"),
+    ] {
+        let to_tag = [verb, &["--json", "#build", text]].concat();
+        let no = phux(&server, &to_tag);
+        assert_ne!(no.code, Some(0), "{verb:?}");
+        let error: Value = serde_json::from_str(no.err.trim())?;
+        let error = &error["error"];
+        let says = error["message"].as_str().unwrap_or_default();
+        assert!(says.contains(&format!("{first} got it")), "{no:?}");
+        assert_eq!(error["recovery"]["next_action"], "reconcile", "{no:?}");
+        shows(&server, first, text);
+    }
+    Ok(())
 }
