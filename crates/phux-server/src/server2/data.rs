@@ -270,7 +270,7 @@ mod tests {
             }
             let intake = server.known.intake();
             let session = Some(wire::SessionKey::from_bytes(*intake.as_bytes()));
-            server.shows(1, session, now);
+            server.shows(1, (session, None), now);
             let one = server.clients.get(&1).ok_or("no client")?;
             let shown = server.registry.stored().store();
             let shown = shown.shown(&one.caller.actor.principal)?;
