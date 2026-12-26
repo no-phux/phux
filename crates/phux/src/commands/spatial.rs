@@ -16,6 +16,7 @@ use std::process::ExitCode;
 
 use phux_client::spatial::{SpatialError, SpatialOp, SpatialOutcome};
 
+use crate::commands::attach::far;
 use crate::commands::json_err::Refusal;
 use crate::commands::{SpawnSplit, ctx};
 
@@ -128,7 +129,8 @@ fn run(operation: SpatialOp, json: bool, socket: Option<PathBuf>) -> ExitCode {
 
 fn print_success(json: bool, outcome: &SpatialOutcome) -> ExitCode {
     if !json {
-        outln!("{}", outcome.summary);
+        let on = far::asked().map_or_else(String::new, |computer| format!(" on '{computer}'"));
+        outln!("{}{on}", outcome.summary);
         return ExitCode::SUCCESS;
     }
     crate::output::json(&outcome.document)

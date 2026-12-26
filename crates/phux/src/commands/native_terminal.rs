@@ -26,6 +26,16 @@ pub(crate) struct NativeArgs {
     action: TerminalAction,
 }
 
+impl NativeArgs {
+    /// The pane that is attached to.
+    pub(crate) const fn attached(&self) -> Option<&String> {
+        match &self.action {
+            TerminalAction::Attach(args) => Some(&args.target),
+            TerminalAction::Create(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Subcommands)]
 enum TerminalAction {
     /// Create a pane in a shared persistent session and show it

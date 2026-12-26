@@ -9,7 +9,7 @@ use usage::Args;
     about = "Copy one file between hosts",
     long_about = "Copy one file between hosts
 
-The file goes from one host on the hub to another. SRC is an absolute path on the server you connect to, or `HOST:/absolute/path` on a linked machine. DEST is `HOST:` with no path: the file lands in that host's upload sandbox and the command prints the path. A live pane on the destination selects the host; `--pane` names one.
+The file goes from one computer in `phux host ls` to another. SRC is an absolute path on the server you connect to, or `HOST:/absolute/path` on another computer. DEST is `HOST:` with no path: the file lands in that host's upload sandbox and the command prints the path. A live pane on the destination selects the host; `--pane` names one.
 
 The copy resumes after a dropped connection and is published only when the SHA-256 matches. A file over 67108864 bytes is refused. cp never pairs over ssh.",
     example = "phux cp /srv/logs/app.log mini:",
@@ -17,8 +17,8 @@ The copy resumes after a dropped connection and is published only when the SHA-2
     after_help = "See also: `phux upload` and `phux download` move a file between this machine and a server, and `phux share` syncs a folder."
 )]
 pub(crate) struct CpArgs {
-    /// Absolute path on the server, or `HOST:/absolute/path` on a linked
-    /// machine.
+    /// Absolute path on the server, or `HOST:/absolute/path` on another
+    /// computer in `phux host ls`.
     pub(crate) src: String,
     /// Destination host, written `HOST:` with no path.
     pub(crate) dst: String,
@@ -35,18 +35,19 @@ pub(crate) struct CpArgs {
     pub(crate) remote: RemoteOpt,
 }
 
-/// Download a file from a server or a machine linked to it
+/// Download a file from a server or another computer
 #[derive(Debug, Args)]
 #[usage(
-    long_about = "Download a file from a server or a machine linked to it
+    long_about = "Download a file from a server or another computer
 
-The file comes from the server you connect to, or from a machine linked to it, to this client's filesystem. SOURCE is an absolute path on that server or `HOST:/path` on a linked machine. LOCAL defaults to SOURCE's file name in the current directory; an existing LOCAL is refused unless --force replaces it. The file moves into place only after its SHA-256 verifies. Download never pairs over ssh. Refused exits nonzero.",
+The file comes from the server you connect to, or from another computer in `phux host ls`, to this client's filesystem. SOURCE is an absolute path on that server or `HOST:/path` on another computer. LOCAL defaults to SOURCE's file name in the current directory; an existing LOCAL is refused unless --force replaces it. The file moves into place only after its SHA-256 verifies. Download never pairs over ssh. Refused exits nonzero.",
     example = "phux download /srv/logs/app.log",
     example = "phux download --force edge:/var/log/syslog ./syslog",
     after_help = "See also: `phux upload` sends a file the other way, `phux cp` copies one between machines, and `phux share` syncs a folder."
 )]
 pub(crate) struct DownloadArgs {
-    /// Absolute path on the server, or `HOST:/path` on a linked machine.
+    /// Absolute path on the server, or `HOST:/path` on another computer in
+    /// `phux host ls`.
     pub(crate) source: String,
     /// Destination file or directory on this client's filesystem.
     pub(crate) local: Option<std::path::PathBuf>,
@@ -123,6 +124,7 @@ pub(crate) struct ForwardArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<ForwardAction>,
     /// A pane whose listening ports to forward: `@N`, or `@N:PORT` for one.
+    /// `HOST/@N` is one on a computer you added.
     #[usage(value_name = "PANE")]
     pub(crate) pane: Option<String>,
     /// What to forward: `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`,

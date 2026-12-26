@@ -31,6 +31,7 @@ mod contracts;
 mod coord_tools;
 mod diagnostic_tools;
 mod document_tools;
+mod far;
 mod git_tool;
 #[cfg(test)]
 mod goldens;

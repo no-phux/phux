@@ -69,13 +69,17 @@ fn rename_refusal(target: &ServerTarget, session: &str, err: RenameError) -> Ref
     if let RenameError::Attach(err) = err {
         return target.classify(&err, "rename");
     }
-    if matches!(err, RenameError::NoSuchSession | RenameError::SessionGone) {
+    if let RenameError::NoSuchSession(_) | RenameError::SessionGone = &err {
+        let why = match err {
+            RenameError::NoSuchSession(miss) => miss.why,
+            _ => None,
+        };
         let missing = CliError::new(
             codes::NO_SUCH_TARGET,
             format!("no such session: {session}"),
             "run `phux ls` to see session names",
         );
-        return explained(missing, EXIT_FAILURE, None);
+        return explained(missing, EXIT_FAILURE, why);
     }
     let session = crate::output::quoted(session);
     if matches!(err, RenameError::InvalidName(_)) {
