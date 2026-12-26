@@ -252,18 +252,10 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      - working-directory: blood/engine
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" test
-      - working-directory: blood/client
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" test
-      - working-directory: blood/model
-        run: |
-          "$BLOOD" pkg fetch
-          "$BLOOD" test
+      - run: |
+          for part in engine client model; do
+            (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
+          done
       - name: Benchmarks
         run: bun tools/main.ts blood-bench blood/client blood/engine
 
