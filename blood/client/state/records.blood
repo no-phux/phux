@@ -36,21 +36,12 @@ pub fn Core.record(mut c: Core, id: PaneId, key: str, json: [u8]) {
     let v = std.json.decode_bytes<std.json.Value>(json) ?? std.json.Value.Null
     let .Some(i) = c.pane_at(id) else {
         if key == AGENT_KEY { c.peer_record(id, v) }
-        if key == OCCUPANT_KEY { c.occupied_elsewhere(id, v) }
+        if key == OCCUPANT_KEY { c.occupied_elsewhere(id, occupant_of(v)) }
         if key == ASKED_KEY { if c.peers.find_index({ p => p.pane == id }) is .Some(k) { c.peers[k].asks_there = json == b"1"; c.count_peers() } }
         return
     }
     if key == ASKED_KEY { c.client.panes[i].asks_there = json == b"1"; c.client.panes[i].urgent = c.client.panes[i].high || c.client.panes[i].asks_there; return }
-    if key == OCCUPANT_KEY {
-        c.client.panes[i].foreground = word(v, "foreground")
-        c.client.panes[i].icon = word(v, "icon")
-        c.client.panes[i].script = word(v, "script")
-        c.client.panes[i].own_shell = yes(v, "is_pane_shell")
-        c.client.panes[i].command = one_line(word(v, "command"))
-        c.client.panes[i].branch = one_line(word(v, "branch"))
-        c.client.panes[i].asker_gone = shell_waits(v)
-        c.client.panes[i].password = yes(v, "password")
-    } else {
+    if key == OCCUPANT_KEY { c.occupied(i, occupant_of(v)) } else {
         c.client.panes[i].agent = word(v, "name")
         c.client.panes[i].high = word(v, "attention") == "high"
         c.client.panes[i].urgent = c.client.panes[i].high || c.client.panes[i].asks_there
@@ -69,8 +60,42 @@ priv fn Core.asks_here(mut c: Core, id: PaneId, asks: bool) {
     if c.pane_at(id) is .Some(i) { if c.two is .None { c.client.panes[i].ask = .None } } else { c.asked_elsewhere(id, .None) }
 }
 
+/// What the server sees running in a terminal.
+@derive(Eq, Show)
+pub struct Occupant {
+    pub foreground: str = "",
+    /// The icon a program set.
+    pub icon: str = "",
+    /// The file of the script that an interpreter runs.
+    pub script: str = "",
+    /// It is the shell that the terminal was started with.
+    pub own_shell: bool = false,
+    /// The last command that was typed, and Git's branch where it is.
+    pub command: str = "",
+    pub branch: str = "",
+    pub password: bool = false,
+    /// Whole lines are read, not keys.
+    pub line_mode: bool = false,
+}
+
+priv fn occupant_of(v: std.json.Value) -> Occupant {
+    Occupant { foreground: word(v, "foreground"), icon: word(v, "icon"), script: word(v, "script"), own_shell: yes(v, "is_pane_shell"), password: yes(v, "password"), line_mode: yes(v, "line_mode"),
+        command: one_line(word(v, "command")), branch: one_line(word(v, "branch")) }
+}
+
+pub fn Core.occupied(mut c: Core, i: u64, o: Occupant) {
+    c.client.panes[i].foreground = o.foreground.clone()
+    c.client.panes[i].icon = o.icon.clone()
+    c.client.panes[i].script = o.script.clone()
+    c.client.panes[i].own_shell = o.own_shell
+    c.client.panes[i].command = o.command.clone()
+    c.client.panes[i].branch = o.branch.clone()
+    c.client.panes[i].asker_gone = o.shell_waits()
+    c.client.panes[i].password = o.password
+}
+
 /// The shell is at its prompt, so it and no program would take what is typed.
-priv fn shell_waits(v: std.json.Value) -> bool { yes(v, "is_pane_shell") && !yes(v, "line_mode") }
+pub fn Occupant.shell_waits(o: Occupant) -> bool { o.own_shell && !o.line_mode }
 
 priv fn yes(v: std.json.Value, key: str) -> bool {
     let .Some(x) = v.get_view(key) else { return false }

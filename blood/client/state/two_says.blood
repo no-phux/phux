@@ -4,16 +4,27 @@ namespace bphux.state
 
 pub fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) {
     let b: view bphux.two.Block = r.block
-    let activity = if r.live.status is .Some(s) { s.activity.clone() } else { "unknown" }
-    // A terminal is no agent until something in it says what it does.
-    c.client.panes[i].agent = if b.creator != bphux.two.TERMINAL { one_line(b.flavor) } else if activity != "unknown" { "agent" } else { "" }
-    c.client.panes[i].agent_state = if activity == "needs_you" { "blocked" } else { activity.clone() }
-    // Every client of the person clears it, not only this one.
-    c.client.panes[i].seen = match r.live.unseen { .Some(u) => u.0 != "finished", .None => true }
+    if r.live.status is .Some(s) { c.occupied(i, s.detail.occupant) } else { c.occupied(i, Occupant {}) }
+    let (agent, state) = agent_two(r)
+    c.client.panes[i].agent = move agent
+    c.client.panes[i].agent_state = move state
+    c.client.panes[i].seen = seen_two(r)
     c.client.panes[i].ended = ended_two(b)
+    // The server says so in this word.
+    c.client.panes[i].frozen = match r.live.status { .Some(s) => s.note == "frozen", .None => false }
     c.client.panes[i].ask = c.question_two(l, b.key, r.live.asks)
     c.mark_two(c.client.panes[i].id.clone(), r.live.unseen)
 }
+
+/// The agent in a block, and what it does.
+priv fn agent_two(r: bphux.two.Row) -> (str, str) {
+    let status = if r.live.status is .Some(s) { s.clone() } else { bphux.two.Status {} }
+    let state = if status.activity == "needs_you" { "blocked" } else if status.activity == "unknown" { "" } else { status.activity.clone() }
+    (one_line(if status.detail.agent.is_empty() && r.block.converses { r.block.flavor } else { status.detail.agent }), state)
+}
+
+/// Every client of the person clears it, not only this one.
+priv fn seen_two(r: bphux.two.Row) -> bool { match r.live.unseen { .Some(u) => u.0 != "finished", .None => true } }
 
 priv fn ended_two(b: bphux.two.Block) -> Option<Ended> {
     let .Some(run) = b.run else { return .None }
@@ -22,7 +33,7 @@ priv fn ended_two(b: bphux.two.Block) -> Option<Ended> {
 }
 
 /// A word this client does not know still means that nobody looked.
-priv fn Core.mark_two(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
+pub fn Core.mark_two(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
     let at = c.marks.find_index { m => m.pane == id }
     let .Some(u) = unseen else { if at is .Some(_) { c.marks.retain { m => m.pane != id } }; return }
     let mark: UnseenMark = if u.0 == "finished" { .Finished } else if u.0 == "bell" { .Bell } else { .Output }
@@ -31,11 +42,15 @@ priv fn Core.mark_two(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
 
 /// Told like the notes of 1.x, by the person's own settings.
 pub fn Core.note_two(mut c: Core, block: bphux.two.Key, n: bphux.two.Note) {
-    let .Some(i) = c.pane_of(block) else { return }
+    let (pane, session) = if c.pane_of(block) is .Some(i) { (c.client.panes[i].id.clone(), c.client.session.name.clone()) } else {
+        let .Some(o) = c.elsewhere.panes.find_index({ o => o.key == .Some(block) }) else { return }
+        let id = c.elsewhere.panes[o].id.clone()
+        (id, c.session_of(id) ?? "")
+    }
     let title = one_line(n.title)
     if title.is_empty() { return }
     let body = one_line(n.body)
-    c.notes.push(PaneNote { pane: c.client.panes[i].id.clone(), title, body: if body.is_empty() { c.client.session.name.clone() } else { body } })
+    c.notes.push(PaneNote { pane, title, body: if body.is_empty() { session } else { body } })
 }
 
 /// Runs `command` in a box over the panes, in `cwd` or where the focused pane is.
@@ -53,11 +68,13 @@ pub fn Core.open_box_two(mut c: Core, command: str, cwd: str, host: str) {
     c.open_two(bphux.two.run_in_box(s, us, bphux.Launch { argv: ["/bin/sh", "-c", command.clone()], cwd: dir }, command, true))
 }
 
-priv fn Core.is_here_two(c: Core, pane: PaneId) -> bool {
+/// Whether a pane, of this session or another, runs on the machine of the server.
+pub fn Core.is_here_two(c: Core, pane: PaneId) -> bool {
     let .Some(k) = c.block_of(pane) else { return true }
     let .Some(l) = c.two else { return true }
-    let .Some(v) = l.mirror.view else { return true }
-    match v.row(k) { .Some(r) => r.block.home is .Here, .None => true }
+    if l.mirror.view is .Some(v) { if v.row(k) is .Some(r) { return r.block.home is .Here } }
+    for o in l.others { if o.mirror.view is .Some(v) { if v.row(k) is .Some(r) { return r.block.home is .Here } } }
+    true
 }
 
 pub fn Core.close_box_two(mut c: Core) {

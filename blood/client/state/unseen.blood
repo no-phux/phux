@@ -47,7 +47,8 @@ pub fn Core.list_unseen(mut c: Core) {
     for m in c.marks {
         let session = if c.pane_at(m.pane) is .Some(_) { c.client.session.name.clone() } else {
             let .Some(p) = c.peers.find_index({ p => p.pane == m.pane }) else { continue }
-            let .Some(s) = c.client.sessions.find_index({ s => c.keys.any { k => k.0 == s.id && k.1 == c.peers[p].session } }) else { continue }
+            let .Some(id) = c.session_by_key(c.peers[p].session) else { continue }
+            let .Some(s) = c.client.sessions.find_index({ s => s.id == id }) else { continue }
             c.client.sessions[s].name.clone()
         }
         out.push(Unseen { pane: m.pane.clone(), session, mark: m.mark, since_ns: m.since_ns })

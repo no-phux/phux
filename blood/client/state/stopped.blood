@@ -52,7 +52,7 @@ pub fn Core.watch_stopped(mut c: Core) {
 priv fn Core.ask_proposal(mut c: Core, key: [u8], revision: u64) {
     let n = c.ask(.Proposal { key: key.to_vec() })
     let op = c.operation(n)
-    bphux.ask_agents(mut c.out, n, "{\"type\":\"prepare_relaunch\",\"operation\":\"${hex_of(op)}\",\"resource\":\"${key_text(key)}\",\"expected\":${revision}}")
+    bphux.ask_agents(mut c.out, n, "{\"type\":\"prepare_relaunch\",\"operation\":\"${std.enc.hex_str(op)}\",\"resource\":\"${bphux.key_text(key)}\",\"expected\":${revision}}")
 }
 
 pub fn Core.proposed(mut c: Core, key: [u8], text: str) {
@@ -134,13 +134,13 @@ pub fn Core.settle_stopped(mut c: Core) { for s in mut c.stopped { if c.now_ns >
 
 /// Whether the server has a pane of that lasting name and it is not lost: it may be about to be started again.
 pub fn Core.still_has(c: Core, key: str) -> bool {
-    c.members.any({ m => key_text(m.key) == key }) && !c.stopped.any({ s => s.stays && s.name() == key })
+    c.members.any({ m => bphux.key_text(m.key) == key }) && !c.stopped.any({ s => s.stays && s.name() == key })
 }
 
 /// Whether that pane may be about to have its place on screen again: the server is still to start its program,
 /// or has done so, and where the pane is comes with the layout, which is read after that.
 pub fn Core.brings_back(c: Core, key: str) -> bool {
-    c.still_has(key) && (c.is_reading() || c.members.any({ m => m.live is .None && key_text(m.key) == key }))
+    c.still_has(key) && (c.is_reading() || c.members.any({ m => m.live is .None && bphux.key_text(m.key) == key }))
 }
 
 pub fn Core.stopped_wake(c: Core) -> Option<u64> { for s in c.stopped { if !s.stays { return .Some(s.since_ns + RETURNS_NS) } }; .None }
@@ -152,10 +152,10 @@ pub fn Core.pane_keyed(c: Core, key: [u8]) -> Option<PaneId> {
 }
 
 /// Its lasting name, as `phux` writes it.
-pub fn Stopped.name(s: Stopped) -> str { key_text(s.key) }
+pub fn Stopped.name(s: Stopped) -> str { bphux.key_text(s.key) }
 
 /// The same for a pane of any session, or empty.
-pub fn Core.key_name(c: Core, id: PaneId) -> str { if c.member_of(id) is .Some(m) { key_text(m.key) } else { "" } }
+pub fn Core.key_name(c: Core, id: PaneId) -> str { if c.member_of(id) is .Some(m) { bphux.key_text(m.key) } else { "" } }
 
 /// Those of one session that did not come back.
 pub fn Core.stopped_in(c: Core, session: u32) -> Vec<Stopped> {
