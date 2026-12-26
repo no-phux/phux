@@ -144,6 +144,19 @@ fn a_server_starts_after_one_that_hangs_up() {
     assert!(person.sessions().contains(&"more".to_owned()));
 }
 
+/// An app connects next, and has to find a server that stays.
+#[test]
+fn ensure_does_not_count_one_that_hangs_up() {
+    let person = Person::new();
+    let socket = person.0.path().join("phux2.sock");
+    let dying = std::os::unix::net::UnixListener::bind(socket).unwrap();
+    let ends = std::thread::spawn(move || dying.incoming().take(4).for_each(drop));
+    let said = person.does(&["server", "--ensure", "--no-seed", "--json"]);
+    ends.join().unwrap();
+    assert!(said.contains("daemon_started"), "{said}");
+    person.sessions();
+}
+
 fn has(files: &[String], end: &str) -> bool {
     files
         .iter()

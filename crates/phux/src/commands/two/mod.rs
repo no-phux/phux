@@ -45,7 +45,7 @@ mod search;
 mod send_keys;
 mod snapshot;
 mod start;
-mod started;
+pub(crate) mod started;
 mod tag;
 mod turn;
 mod upload;
