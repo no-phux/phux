@@ -51,7 +51,7 @@ sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 
 commit="$(jq -r .products.phux.sha "$ROOT/packaging/release-manifest/blood.json")"
 app_commit="$(jq -r '.products["phux-blood"].sha' "$ROOT/packaging/release-manifest/blood.json")"
 mkdir -p "$TMP/build"
-for binary in phux phux-mcp; do printf '#!/bin/sh\n# blood\n' > "$TMP/build/$binary"; done
+printf '#!/bin/sh\n# blood\n' > "$TMP/build/phux"
 chmod 755 "$TMP/build/"*
 bash "$ROOT/packaging/pack-release.sh" --id "blood.$commit" --target "$TARGET" --bin-dir "$TMP/build" \
   --out-dir "$SERVED" >/dev/null 2>&1

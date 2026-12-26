@@ -14,7 +14,7 @@ use usage::ValueEnum;
 
 use crate::commands::agent::shim::{atomic_write, installed_shim_path};
 use crate::commands::json_err::{self, codes};
-use crate::companion::is_executable;
+use phux_config::is_executable;
 
 mod hook;
 mod integrations;

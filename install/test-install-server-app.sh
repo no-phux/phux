@@ -36,7 +36,7 @@ sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 
 
 # A v9.8.7 CLI release on the stable manifest.
 mkdir -p "$TMP/build"
-for binary in phux phux-mcp; do printf '%s v9.8.7\n' "$binary" > "$TMP/build/$binary"; done
+printf 'phux v9.8.7\n' > "$TMP/build/phux"
 chmod 755 "$TMP/build/"*
 bash "$ROOT/packaging/pack-release.sh" --id v9.8.7 --target "$TARGET" --bin-dir "$TMP/build" \
   --out-dir "$SERVED" >/dev/null 2>&1
@@ -45,7 +45,7 @@ jq --indent 2 --arg digest "$(sha "$SERVED/phux-v9.8.7-$TARGET.tar.gz")" \
   "$ROOT/packaging/release-manifest/stable.json" > "$SERVED/stable.json"
 # A next build of the commit the next fixture names.
 sha="$(jq -r .products.phux.sha "$ROOT/packaging/release-manifest/next.json")"
-for binary in phux phux-mcp; do printf '%s next\n' "$binary" > "$TMP/build/$binary"; done
+printf 'phux next\n' > "$TMP/build/phux"
 bash "$ROOT/packaging/pack-release.sh" --id "next.$sha" --target "$TARGET" --bin-dir "$TMP/build" \
   --out-dir "$SERVED" >/dev/null 2>&1
 jq --indent 2 --arg digest "$(sha "$SERVED/phux-next.$sha-$TARGET.tar.gz")" \

@@ -1,19 +1,15 @@
 //! The generated CLI/MCP parity reference, rendered from the MCP tool table
-//! (`crates/phux-mcp/src/tool_table/`), compiled in here with `#[path]` so
-//! the `phux` binary renders the page without linking the MCP stack.
+//! (`crates/phux-mcp/src/tool_table/`).
 //!
 //! The same table annotates the adapter's catalog and is held to the live
 //! catalog, the CLI grammar, and the kind table by the parity gate
-//! (`crates/phux-mcp/tests/parity.rs`); this page is its human rendering.
+//! (`crates/phux/tests/mcp/parity.rs`); this page is its human rendering.
 
 use std::fmt::Write as _;
 
 use super::Page;
 
-#[path = "../../../phux-mcp/src/tool_table/mod.rs"]
-pub(super) mod tool_table;
-
-use tool_table::{CLI_ONLY, DESTRUCTIVE_SOURCE, Exec, Surface, TOOLS};
+use phux_mcp::tool_table::{self, CLI_ONLY, DESTRUCTIVE_SOURCE, Exec, Surface, TOOLS};
 
 /// Render `docs/reference/parity.md`.
 pub(crate) fn page() -> Page {
@@ -108,8 +104,8 @@ fn push_cli_only(body: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::page;
-    use super::tool_table::{CLI_ONLY, Surface, TOOLS};
     use crate::Cli;
+    use phux_mcp::tool_table::{CLI_ONLY, Surface, TOOLS};
 
     fn collect(meta: &usage::spec::CommandMeta<'_>, path: &str, out: &mut Vec<String>) {
         out.push(path.to_owned());
