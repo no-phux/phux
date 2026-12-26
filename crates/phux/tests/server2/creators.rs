@@ -13,6 +13,7 @@ use crate::page::{look, pixels};
 use crate::server::{SOON, Server};
 
 mod flood;
+mod leaves;
 mod lines;
 
 pub fn declaration(name: &str) -> Value {

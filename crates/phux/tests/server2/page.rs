@@ -29,6 +29,7 @@ use crate::life::{made, session, state};
 use crate::person::configure;
 use crate::server::{Server, built, until};
 
+mod ends;
 mod film;
 mod guest;
 mod moves;
@@ -60,6 +61,7 @@ fn answer(mut stream: std::net::TcpStream) {
     let is_for = |path: &str| asked.starts_with(format!("GET /{path}").as_bytes());
     let page = match () {
         () if is_for("moves") => moves::PAGE,
+        () if is_for("long") => ends::LONG,
         () if is_for("frames") => guest::FRAMES,
         () if is_for("inner") => guest::INNER,
         () => FORM,
@@ -357,7 +359,7 @@ impl Here {
 }
 
 /// Typed into, scrolled, hidden, asked while hidden, and still there when the
-/// server was started again and when a new program took its place.
+/// server was killed and when a new program took its place.
 #[test]
 #[ignore = "needs a browser, named by CHROME"]
 fn a_page_is_a_tile_like_any_other() {
@@ -399,7 +401,7 @@ fn a_page_is_a_tile_like_any_other() {
     let tree = String::from_utf8(read(client, page, "tree")).unwrap();
     assert!(tree.contains("hello") && tree.contains("backendDOMNodeId"));
 
-    here.server.restart();
+    here.server.crash();
     here.join();
     let client = &mut here.client;
     says(client, page, "hello at 150");

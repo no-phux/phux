@@ -50,6 +50,7 @@ mod commit;
 mod conn;
 #[cfg(feature = "line2")]
 mod edge;
+mod leave;
 mod live;
 mod log;
 mod pace;

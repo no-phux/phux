@@ -12,7 +12,7 @@ use phux_resource::proc_query::is_there;
 use tokio_util::sync::CancellationToken;
 
 use super::again::{self, Ended};
-use super::host::Host;
+use super::host::{Host, Server};
 
 /// How long a program that lost its terminal gets to be gone.
 const GOING: Duration = Duration::from_millis(500);
@@ -87,6 +87,24 @@ impl Left {
             }
         }))
         .await;
+    }
+}
+
+/// End what creators of their own have in hand, because this server stops for
+/// good. What does not end in time is on record as ended all the same: its
+/// creator hears so if it ever comes back.
+pub(super) async fn leave(host: &Host, within: Duration) {
+    let runs = host.with(|server, _| server.registry.leave());
+    let is_open = |server: &Server| {
+        let mut runs = runs.iter();
+        runs.any(|(block, run)| server.known.is_open(*block, *run))
+    };
+    host.until(within, |server| !is_open(server)).await;
+    for (block, run) in runs {
+        if host.with(|server, _| server.known.is_open(block, run)) {
+            tracing::warn!(%block, "it was still running when the server ended");
+            report(host, &ended(block, run));
+        }
     }
 }
 

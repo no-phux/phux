@@ -349,7 +349,11 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.about(id, at)?;
         match report {
             Report::BlockEnded { outcome } => {
-                let outcome = known(outcome);
+                let outcome = if self.leaves.contains(&(block, run)) {
+                    Outcome::Unobserved
+                } else {
+                    known(outcome)
+                };
                 let op = Op::RunEnded {
                     block,
                     run,

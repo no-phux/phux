@@ -168,9 +168,13 @@ pub enum ToCreator {
         #[serde(flatten)]
         at: RunAt,
     },
-    /// Stop. Answered with `block_ended` when it has. Also sent when the
-    /// server stops for good; one that only replaces itself says nothing and
-    /// the connection drops.
+    /// Stop. Answered with `block_ended` when it has.
+    ///
+    /// Also sent when the server stops for good, for every run that does not
+    /// live elsewhere ([`EndsWith`](phux_core::block::EndsWith)). One that is
+    /// replaced, or killed, says nothing and the connection drops. Another may
+    /// follow it at once, so such a run is kept for 30 seconds and ends after
+    /// them.
     BlockStop {
         /// The run.
         #[serde(flatten)]

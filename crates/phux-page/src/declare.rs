@@ -152,7 +152,7 @@ pub(crate) fn declaration() -> Value {
             "methods": methods().iter().map(method).collect::<Vec<_>>(),
             "facts": {
                 "placeable": true, "needs_binding": false, "can_be_bound_to": true,
-                "can_run_again": true, "controllable": true, "ends_with": "itself",
+                "can_run_again": true, "controllable": true, "ends_with": "creator",
                 "holds_server": true, "converses": false,
             },
         }],

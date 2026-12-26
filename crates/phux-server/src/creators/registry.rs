@@ -130,6 +130,8 @@ pub struct Registry<K, A> {
     pub(super) answering: Option<BlockKey>,
     /// Stops that wait for that answer, or for the start before them.
     pub(super) late_stops: BTreeMap<BlockKey, Effect>,
+    /// Runs that end because the server does.
+    pub(super) leaves: BTreeSet<(BlockKey, RunId)>,
     /// Where programs reach the ssh keys that clients lend, if they may.
     pub(super) ssh_agent: Option<PathBuf>,
     /// How many ids of its own each creator has used.
@@ -212,6 +214,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             saved,
             answering: None,
             late_stops: BTreeMap::new(),
+            leaves: BTreeSet::new(),
             ssh_agent: None,
             ids,
         })

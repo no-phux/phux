@@ -368,8 +368,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         () = config.stop.cancelled() => {}
         () = handover::stay(upgrade, asks, &open) => {}
     }
-    // Nothing is stored from here on: a program that ends because the server
-    // does has not ended for its block.
+    // From here on a program that ends because the server does has not ended
+    // for its block.
     for task in [accept, watch, wakes, pump, stops, sums]
         .into_iter()
         .chain(others)
@@ -380,6 +380,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     open.send_replace(false);
     tokio::join!(
         terminals.shut(&host, LAST_WORDS),
+        before::leave(&host, LAST_WORDS),
         handover::part(&host),
         end_plugins(beside)
     );
