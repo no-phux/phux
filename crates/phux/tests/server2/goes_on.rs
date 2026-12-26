@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::fs;
 use std::io::{Read as _, Write as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
@@ -23,9 +24,11 @@ use tempfile::TempDir;
 use crate::cli::{Said, phux_at, phux_command};
 use crate::client::{Client, rand_bytes, same};
 use crate::desk::cells;
-use crate::life::{command, made, session, state};
+use crate::life::{command, made, session, shell, state};
 use crate::person::configure;
 use crate::server::{built, tell, until};
+
+mod meanwhile;
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -71,7 +74,7 @@ impl Home {
             plugin.join("agent.sh"),
             "echo \"agent $*\" >> ran\nexec sleep 600\n",
         )?;
-        let manifest = plugin.join("phux-plugin.toml");
+        let manifest = plugin.join("phux-plugin.toml").display().to_string();
         let plugins = format!("[[plugins]]\nmanifest = {manifest:?}\n");
         configure(home.path(), &format!("{config}\n{plugins}"))?;
         let child = Self::start(&home)?;
@@ -449,7 +452,6 @@ fn has_said(dir: &Path) -> std::io::Result<bool> {
 
 #[test]
 fn a_program_that_said_how_is_tried_once_in_its_shell() -> Tested {
-    use std::os::unix::fs::PermissionsExt as _;
     if nix::unistd::geteuid().is_root() {
         return Ok(());
     }
