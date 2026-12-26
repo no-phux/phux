@@ -188,7 +188,7 @@ impl Store {
 }
 
 /// One counter for all of the store.
-fn next_revision(shape: &Shape, tx: &Transaction<'_>) -> Result<u64, Error> {
+pub(super) fn next_revision(shape: &Shape, tx: &Transaction<'_>) -> Result<u64, Error> {
     let next = shape.number(tx, REVISION)?.unwrap_or(0).saturating_add(1);
     let value = rusqlite::types::Value::Blob(next.to_be_bytes().to_vec());
     let key = rusqlite::types::Value::Text(REVISION.to_owned());
@@ -237,7 +237,12 @@ pub(super) fn put(
     Ok(())
 }
 
-fn drop_key(tx: &Transaction<'_>, kind: &str, at: &[u8], key: &str) -> Result<(), Refuse> {
+pub(super) fn drop_key(
+    tx: &Transaction<'_>,
+    kind: &str,
+    at: &[u8],
+    key: &str,
+) -> Result<(), Refuse> {
     tx.prepare_cached("DELETE FROM data WHERE at_kind = ?1 AND at_key = ?2 AND key = ?3")?
         .execute(params![kind, at, key])?;
     Ok(())

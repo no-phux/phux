@@ -33,7 +33,9 @@ use crate::server2::watch::judge;
 use crate::transport::peer_identity_from_uds;
 use crate::workload::{WorkloadPaths, WorkloadRegistry, init_authority};
 
+mod absent;
 mod asks;
+mod beside;
 mod linked;
 mod site;
 

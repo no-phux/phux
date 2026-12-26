@@ -121,6 +121,7 @@ pub(super) fn remote_listeners_check(
                 .map_or_else(String::new, |addr| format!(" at {addr}"));
             format!("{}{at} {}", slot.transport, slot.unbound_label())
         })
+        .chain(report.stand_ins())
         .collect::<Vec<_>>()
         .join("; ");
     let headline = format!("remote surface down: {detail}");

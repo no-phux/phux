@@ -84,8 +84,8 @@ async fn closed_gate_never_calls_detect() {
     let token = CancellationToken::new();
     token.cancel();
     let ports = AutoOverlayPorts {
-        ws: true,
-        quic: true,
+        ws: Some(8787),
+        quic: Some(8788),
     };
     let state = SharedState::new();
     serve_auto_overlay_listeners(false, ports, detect_records_the_call, &home(&state, &token))
@@ -105,8 +105,8 @@ async fn a_missing_overlay_address_is_reported_as_waiting_for_it() {
     let state = SharedState::new();
     let token = CancellationToken::new();
     let ports = AutoOverlayPorts {
-        ws: true,
-        quic: false,
+        ws: Some(8787),
+        quic: None,
     };
     let home = home(&state, &token);
     let serve = serve_auto_overlay_listeners(true, ports, Vec::new, &home);

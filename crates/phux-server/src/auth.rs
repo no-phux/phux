@@ -25,6 +25,8 @@ pub use self::reloading::*;
 pub use self::share_link::*;
 pub use self::store::*;
 pub(crate) use self::tailnet_owner::admit as admit_tailnet_owner;
+#[cfg(feature = "line2")]
+pub(crate) use self::tailnet_owner::is_id as is_tailnet_owner_id;
 pub(crate) use self::tailnet_owner::is_tailnet_owner;
 #[cfg(test)]
 pub(crate) use self::tailnet_owner::test_credential as tailnet_owner_test_credential;

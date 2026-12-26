@@ -52,7 +52,13 @@ fn credential(login: &str) -> AuthenticatedCredential {
 /// Whether `credential` is one the tailnet owner admission minted.
 #[must_use]
 pub(crate) fn is_tailnet_owner(credential: &AuthenticatedCredential) -> bool {
-    credential.principal == TAILNET_OWNER_PRINCIPAL && credential.id.starts_with(ID_PREFIX)
+    credential.principal == TAILNET_OWNER_PRINCIPAL && is_id(&credential.id)
+}
+
+/// Whether a credential of this id is.
+#[must_use]
+pub(crate) fn is_id(id: &str) -> bool {
+    id.starts_with(ID_PREFIX)
 }
 
 #[cfg(test)]

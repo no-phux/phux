@@ -28,6 +28,9 @@ pub const VERSION: Version = Version {
 /// and type, so it is not to be sent there.
 pub const FOR_READER: &str = "for_reader";
 
+/// Of `HELLO_OK`'s `features`: the same for the `run` that input is for.
+pub const FOR_RUN: &str = "for_run";
+
 /// Of `HELLO_OK`'s `features`: a terminal on this server takes
 /// [`Asked::link`](super::terminal::Asked::link). One that does not say so
 /// would pass over the link and ask a plain question.

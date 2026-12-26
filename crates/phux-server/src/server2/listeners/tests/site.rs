@@ -54,7 +54,7 @@ pub(super) struct Site {
     pub(super) web: SocketAddr,
     /// Whether whoever comes is let in now.
     pub(super) open: watch::Sender<bool>,
-    outside: Outside,
+    pub(super) outside: Outside,
     dir: tempfile::TempDir,
     pub(super) entry: Entry,
     tasks: Vec<JoinHandle<()>>,
@@ -182,6 +182,14 @@ impl Site {
         Ok(())
     }
 
+    /// Give that up.
+    pub(super) async fn stops_waiting(&mut self) {
+        if let Some(waits) = self.tasks.pop() {
+            waits.abort();
+            drop(waits.await);
+        }
+    }
+
     /// Until it listens there. The clock of a test does not wait.
     pub(super) async fn has_bound(&self) -> Tested<SocketAddr> {
         tokio::time::pause();
@@ -246,7 +254,7 @@ async fn bound(place: &Place, transport: RemoteListenerTransport) -> Tested<Sock
 }
 
 /// What became of a listener, once `is` is true of it.
-async fn listens(
+pub(super) async fn listens(
     place: &Place,
     transport: RemoteListenerTransport,
     is: impl Fn(&RemoteListenerSlot) -> bool,
