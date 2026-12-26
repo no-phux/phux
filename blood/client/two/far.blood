@@ -15,8 +15,10 @@ pub fn Link.call(mut l: Link, mut out: std.bytes.Bytes, computer: str) {
     put_uint(mut body, 1, l.number().to_u64(), 4)
     bphux.put_field(mut body, 4, std.bytes.of_str(computer))
     bphux.put_frame(mut out, TO, body)
-    hello(mut out, "bphux/0.1.0", l.watches)
+    hello(mut out, "bphux/0.1.0", l.person())
 }
+
+pub fn Link.person(l: Link) -> Person { if l.watches { .Looks } else if l.opens { .OpensPages } else { .Acts } }
 
 pub fn Link.begin_looking(mut l: Link, mut out: std.bytes.Bytes) {
     l.stage = .Watching

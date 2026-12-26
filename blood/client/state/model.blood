@@ -412,7 +412,7 @@ pub enum Action {
     /// Asks the person for that answer in words, and gives it.
     TypeReply { to: bphux.two.Asked, custom: bool, title: str },
     TypedReply { text: str },
-    /// Shows the page that a question asks to open.
+    /// Shows the page that a question is about.
     ShowPage { to: bphux.two.Asked },
     /// Opens a pane in a tab of its own, or on that side of another. Without `argv` it runs the shell.
     NewPaneIn { cwd: str, argv: Vec<str> },

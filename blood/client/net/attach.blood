@@ -88,6 +88,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     core.client.sidebar = ui.look.sidebar()
     core.client.sidebar_from = ui.look.screen.look.sidebar_from()
     core.role = way.role
+    core.opens = opens_here()
     core.locked = way.locked
     core.client.recorded = way.recorded
     core.client.linked = way.linked.clone()
