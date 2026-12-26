@@ -90,30 +90,17 @@ impl Work<'_> {
         Ok(())
     }
 
-    /// Every block a close takes with it: what it names, what is in what it
-    /// names, and what is bound to any of those. Never what one of them
-    /// started.
+    /// [`Model::closed_by`], for what is there and may be closed.
     fn closed_by(&self, target: CloseTarget) -> Result<Vec<BlockKey>, Refusal> {
-        let named: Vec<_> = match target {
-            CloseTarget::Block(key) => vec![self.block(key)?.key],
-            CloseTarget::Tab(key) => self.tab(key)?.blocks().collect(),
+        match target {
+            CloseTarget::Block(key) => drop(self.block(key)?),
+            CloseTarget::Tab(key) => drop(self.tab(key)?),
             CloseTarget::Session(key) if key == self.model.intake => {
                 return Err(Refusal::Intake);
             }
-            CloseTarget::Session(key) => {
-                self.session(key)?;
-                self.model.members_of(key).map(|(_, block)| block).collect()
-            }
-        };
-        let (mut all, mut seen) = (Vec::new(), BTreeSet::new());
-        for key in named {
-            if seen.contains(&key) {
-                continue;
-            }
-            let bound = self.model.with_bound(key).into_iter();
-            all.extend(bound.filter(|key| seen.insert(*key)));
+            CloseTarget::Session(key) => drop(self.session(key)?),
         }
-        Ok(all)
+        Ok(self.model.closed_by(target))
     }
 
     /// Refuse unless the caller may end all of it.
