@@ -206,6 +206,9 @@ pub struct Core {
     /// Questions of a 2.0 session that the person put away here, and the answer being typed.
     priv put_away: Vec<bphux.two.Asked> = [],
     priv typing: Option<Typing> = .None,
+    priv agreed: Vec<Agreed> = [],
+    /// Whether a page opened by this client reaches the person.
+    pub opens: bool = false,
     /// The server does not speak the version it was greeted with.
     pub other_version: bool = false,
     priv ahead: Option<Ahead> = .None,

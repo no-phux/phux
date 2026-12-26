@@ -1,0 +1,57 @@
+/// A block of a 2.0 session asks to open a page on the person's own machine. The question is the one of
+/// `link.blood`; the page opens once the server took the yes, so that two clients never both open it.
+namespace bphux.state
+
+pub const OPEN: str = "Open the link…"
+
+/// What the person agreed to, until the server says that their yes counts.
+priv struct Agreed { to: bphux.two.Asked, opening: Opening }
+
+/// The page that a question is about and its host, with what that needs of the machine it is on. None when it
+/// can't be opened from here: `localhost` on a linked computer is out of a forward's reach.
+pub fn Core.page_of(c: Core, l: bphux.two.Link, block: bphux.two.Key, q: bphux.two.Ask) -> Option<(str, str, Option<WayBack>)> {
+    if !c.opens && !(c.kind is .App) { return .None }
+    let (url, host) = web_link(q.open_in)?
+    let back = way_back(url)
+    let is_here = c.far_of(block) is .None && l.runs_here(block)
+    if back is .Some(_) && !is_here { return .None }
+    .Some((url, host, if c.client.away.is_empty() { .None } else { back }))
+}
+
+/// Shows the whole address, over whatever chose to.
+pub fn Core.show_page(mut c: Core, to: bphux.two.Asked) {
+    let .Some(pane) = c.shown_as(to.block) else { return }
+    let found: Option<(str, str, Option<WayBack>)> = if c.link_of(to.block) is .Some(l) {
+        if l.asked(to) is .Some(q) { c.page_of(l, to.block, q) } else { .None }
+    } else { .None }
+    let .Some((url, host, back)) = found else { c.say(.Warning, "It no longer asks that"); return }
+    let note = if back is .Some(w) { w.note(c.client.away) } else { "" }
+    let who = c.who_asks(pane)
+    c.client.overlay = .Some(.Link { link: LinkAsk { pane, id: 0, url, host, who, back, note, quiet_ns: c.now_ns, to: .Some(to.clone()) } })
+}
+
+pub fn Core.agree_two(mut c: Core, to: bphux.two.Asked, move opening: Opening) {
+    c.reply_two(to, bphux.two.reply_yes(true))
+    c.agreed.push(Agreed { to: to.clone(), opening: move opening })
+}
+
+/// The server took that answer.
+pub fn Core.took_answer(mut c: Core, to: bphux.two.Asked) {
+    let i = c.agreed.find_index({ a => a.to == to }) ?? { return }
+    let a = c.agreed.remove(i) ?? { return }
+    c.opening = .Some(a.opening)
+}
+
+/// The answers on their way go out again on the next connection, so what they agree to goes along.
+pub fn Core.keep_agreed(mut c: Core, mut old: Core) { c.agreed = std.mem.take(mut old.agreed) }
+
+/// Closes the question once nobody asks it, and forgets a yes that did not count.
+pub fn Core.settle_pages(mut c: Core) {
+    if c.client.overlay is .Some(.Link { link }) && link.to is .Some(to) {
+        let asks = if c.link_of(to.block) is .Some(l) { l.asked(to) is .Some(_) } else { false }
+        if !asks { c.client.overlay = .None }
+    }
+    if c.agreed.is_empty() { return }
+    let sent: Vec<bphux.two.Asked> = [a.to.clone() for a in c.agreed if if c.link_of(a.to.block) is .Some(l) { l.is_answering(a.to) } else { false }]
+    c.agreed.retain { a => sent.contains(a.to) }
+}
