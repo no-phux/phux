@@ -145,6 +145,24 @@ test "a window with the keyboard in a picture goes on to what a change became" {
     }
 }
 
+test "the server is told of a picture once it was drawn, and pictures rest while nobody can see them" {
+    let m = moving(1)
+    m.comes(1)
+    m.d.app.lines[0].core.out.clear()
+    assert !m.d.app.tell_seen() && m.d.app.lines[0].core.out.is_empty()
+    let _ = m.hangs()
+    // This turn draws it, so there has to be another.
+    assert m.d.app.tell_seen() && m.d.app.lines[0].core.out.is_empty()
+    assert !m.d.app.tell_seen() && !m.d.app.lines[0].core.out.is_empty()
+    m.d.app.lines[0].core.out.clear()
+    assert !m.d.app.tell_seen() && m.d.app.lines[0].core.out.is_empty()
+    m.comes(1)
+    m.d.app.windows[0].seen = false
+    assert m.d.app.to_paint() is .None && !m.d.app.tell_seen()
+    m.d.app.windows[0].seen = true
+    assert m.d.app.to_paint() is .Some(_)
+}
+
 /// The next picture of a tile, from the server's word to the window, without its pixels.
 pub fn bench_picture_next(mut b: std.perf.Bencher) -> u64 {
     let m = moving(1)
