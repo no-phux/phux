@@ -204,7 +204,7 @@ priv fn decide(id: str, approve: bool) -> bphux.state.Action {
     .RunPhux { args, starting: "", failed: "", then: .Decided { id: id.clone(), approve } }
 }
 
-priv fn told(title: str, lines: Vec<str>) -> bphux.state.Overlay { .Card { title: title.clone(), lines: lines.clone() } }
+priv fn told(title: str, lines: Vec<str>) -> bphux.state.Overlay { .Toast { title: title.clone(), lines: lines.clone() } }
 
 /// What to show for the list phux printed: a row for each, or with `review` that one in full.
 pub fn approvals_shown(json: str, review: Option<str>) -> bphux.state.Overlay {

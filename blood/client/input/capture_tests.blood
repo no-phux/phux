@@ -58,7 +58,7 @@ test "the palette offers what only Input does, and nothing that is still to come
     let r = Rig.new("")
     r.send("\x01:")
     let menu = r.menu()
-    for want in ["Restore sessions", "Toggle mouse capture", "Navigate back", "Back where you were", "Fork agent", "Approvals"] { std.test.assert_eq("${want} in ${menu}", menu.contains(want), true) }
+    for want in ["Next waiting pane", "Restore sessions", "Toggle mouse capture", "Navigate back", "Back where you were", "Fork agent", "Approvals"] { std.test.assert_eq("${want} in ${menu}", menu.contains(want), true) }
     for not in ["Switch host", "Insert selected path"] { std.test.assert_eq("${not} in ${menu}", menu.contains(not), false) }
     r.send("toggle mouse\r")
     std.test.assert_eq(r.told(), r.told(), " 1003l 1002l 1006l")

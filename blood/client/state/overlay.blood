@@ -22,7 +22,7 @@ pub enum Overlay {
     PaneNumbers,
     /// The keyboard is in the sidebar, on this row of it.
     SidebarCursor { row: u64 },
-    /// Something to read once. Any key closes it and still does what it does.
+    /// Something to read once. Any key closes it, and all but Escape and Enter still do what they do.
     Card { title: str, lines: Vec<str> },
     /// The same, but that key does nothing else: it may have been meant for the pane.
     Toast { title: str, lines: Vec<str> },

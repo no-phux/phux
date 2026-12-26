@@ -121,7 +121,7 @@ test "what a requester says cannot steer the terminal" {
 
 test "one that is gone, or a list that is none, approves nothing" {
     for shown in [approvals_shown(listed(), .Some("cc")), approvals_shown("phux: no", .None), approvals_shown("{\"approvals\":[{}]}", .Some("aa"))] {
-        let .Card { title, .. } = shown else { assert false; return }
+        let .Toast { title, .. } = shown else { assert false; return }
         assert title == "Approval not confirmed"
     }
     let .Menu { rows, foot, .. } = approvals_shown("{\"approvals\":[]}", .None) else { assert false; return }

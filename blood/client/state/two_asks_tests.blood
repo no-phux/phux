@@ -18,7 +18,7 @@ test "an answer names the revision that was read, and the first row agrees to no
     asks_two(mut c, 1, 2, ",\"answerable\":true,\"form\":\"confirm\"")?
     let rows = answers_of(c)
     assert rows.len() == 3 && rows[2].label == "Yes"
-    assert rows[0].action is .Show { overlay } && overlay is .Card { lines, .. } && lines == ["rm x", "rm y"]
+    assert rows[0].action is .Show { overlay } && overlay is .Sheet { lines, .. } && lines == ["Delete it?", "", "rm x", "rm y"]
     // It changes while the person reads.
     asks_two(mut c, 2, 3, ",\"answerable\":true,\"form\":\"confirm\"")?
     let _ = gone_out(mut c)
@@ -56,7 +56,7 @@ test "what cannot be answered here is only shown" {
     asks_two(mut c, 1, 1, ",\"answerable\":false,\"form\":\"confirm\",\"open_in\":\"https://x.dev/1\"")?
     let rows = answers_of(c)
     assert rows.len() == 1
-    assert rows[0].action is .Show { overlay } && overlay is .Card { lines, .. } && lines[2].contains("https://x.dev/1")
+    assert rows[0].action is .Show { overlay } && overlay is .Sheet { lines, .. } && lines[4].contains("https://x.dev/1")
     asks_two(mut c, 2, 2, ",\"answerable\":true,\"form\":{\"choice\":{\"options\":[],\"many\":true,\"custom\":false}}")?
     assert answers_of(c).len() == 1
     asks_two(mut c, 3, 3, ",\"answerable\":true,\"form\":{\"dance\":{}}")?
