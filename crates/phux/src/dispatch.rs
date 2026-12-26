@@ -43,7 +43,7 @@ fn alone(
     rec: &commands::RecOpts,
     remote: Option<&str>,
 ) -> Option<ExitCode> {
-    remote.map_or_else(|| commands::two::alone(socket, rec.rec.is_some()), |_| None)
+    remote.map_or_else(|| commands::two::alone(socket, rec), |_| None)
 }
 
 /// The verb table: one arm per subcommand. `socket` is the shared root
