@@ -1,10 +1,9 @@
 /// One screenful of cells, and drawing text into it.
 ///
-/// This is built on `vt`'s style and color types and not on Blood's `tui` package. `tui` lays out
-/// widgets by its own rules, and this client has to put every cell where the Rust client puts it;
-/// most of the screen is terminal cells that already carry `vt` styles, which `tui` would need
-/// converted, and it brings its own input loop. What is left of it is a cell grid and a diff, and
-/// those are this file and `paint.blood`.
+/// Blood has a cell grid and an encoder too, in `terminal`, which `tui` draws with. Compared on 25 December 2026:
+/// its cell has no room for a double, dotted or dashed underline or for an underline's own color, which programs in
+/// panes use, and its encoder scrolls whole rows only, so a line in one of two panes took 2,284 bytes there and 126
+/// here. Most of the screen is cells that already carry `vt` styles, which it would need converted.
 namespace bphux.screen
 
 /// The right half of a double-width character. The cell before it holds the character.
@@ -39,9 +38,15 @@ pub struct Frame {
     priv plain: bool = false,
     priv stood: Vec<Stood> = [],
     priv keys: Vec<vt.RowKey> = [],
+    /// Of the same rows, for `find_slide`.
+    priv marks: Vec<u64> = [],
     priv still: Vec<Still> = [],
     /// The number of each row's first span in `still`, 0 for none.
     priv first_still: Vec<u64> = [],
+    /// What the terminal can do to bring most of a scrolled pane to its place.
+    priv slides: Vec<Slide> = [],
+    /// The terminal can move rows between two columns.
+    priv sides: bool = false,
 }
 
 pub fn Frame.new(cols: u64, rows: u64) -> Frame {
@@ -60,8 +65,10 @@ pub fn Frame.clear(mut f: Frame, cols: u64, rows: u64) {
     f.plain = false
     f.stood.clear()
     f.keys.clear()
+    f.marks.clear()
     f.still.clear()
     f.first_still.clear()
+    f.slides.clear()
     for _ in 0..rows { f.first_still.push(0) }
 }
 

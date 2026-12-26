@@ -14,6 +14,8 @@ pub struct Screen {
     priv fresh: bool = true,
     /// The cursor takes the shape its program chose. Without, it keeps the one the terminal gave it.
     pub shapes: bool = true,
+    /// The terminal has margins at the sides, so a pane scrolls without what stands beside it.
+    pub margins: bool = false,
     pub pictures: Pictures = Pictures.new(),
 }
 
@@ -53,12 +55,12 @@ pub fn Screen.draw(mut s: Screen, c: bphux.state.Client, local_secs: i64, mut ou
     s.compose(c, local_secs)
     if !s.shapes { if s.next.cursor is .Some(at) { s.next.cursor = .Some(Cursor { x: at.x, y: at.y, code: 0 }) } }
     let from = out.len()
-    paint(s.shown, s.next, s.fresh, mut out)
+    paint(mut s.shown, mut s.next, s.fresh, mut out)
     if s.pictures.ties && !s.fresh && out.len() > from && s.pictures.shows_any() {
         // Text took the pictures with it.
         out.truncate(from)
         s.fresh = true
-        paint(s.shown, s.next, true, mut out)
+        paint(mut s.shown, mut s.next, true, mut out)
     }
     if s.fresh { s.pictures.forget() }
     s.fresh = false
@@ -79,6 +81,7 @@ pub fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
     s.next.clear(c.cols, c.rows)
     let pictures = s.pictures.any_in(c, tiling)
     s.next.plain = plain(c) && !pictures
+    s.next.sides = s.margins
     draw_tab(mut s.next, s.shown, t, c, tiling, a, s.look.dim_unfocused)
     if c.tabs.is_empty() && c.connection is .Attached { draw_empty(mut s.next, t, a.content) }
     if a.strip is .Some(r) { draw_side(mut s.next, t, s.look, side_data(c), r, tees(tiling, a, s.look.side)) }

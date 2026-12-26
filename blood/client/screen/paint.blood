@@ -2,8 +2,11 @@
 namespace bphux.screen
 
 @inline(always)
-priv fn same(a: Frame, b: Frame, at: u64) -> bool {
-    let was = a.cells[at]
+priv fn same(a: Frame, b: Frame, at: u64) -> bool { same_at(a, at, b, at) }
+
+@inline(always)
+priv fn same_at(a: Frame, from: u64, b: Frame, at: u64) -> bool {
+    let was = a.cells[from]
     let now = b.cells[at]
     if was.style != now.style { return false }
     if was.glyph & now.glyph & CLUSTER != 0 {
@@ -291,8 +294,8 @@ priv fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut p
 }
 
 /// Appends what turns `was` into `now`; nothing when they are the same. With `fresh`, or after a
-/// change of size, it clears the terminal and draws all of `now`.
-pub fn paint(was: Frame, now: Frame, fresh: bool, mut out: std.bytes.Bytes) {
+/// change of size, it clears the terminal and draws all of `now`. `was` is of no use after.
+pub fn paint(mut was: Frame, mut now: Frame, fresh: bool, mut out: std.bytes.Bytes) {
     let blank = fresh || was.cols != now.cols || was.rows != now.rows
     let start = out.len()
     // One transaction, so a terminal that knows about them never shows half a frame.
@@ -306,6 +309,13 @@ pub fn paint(was: Frame, now: Frame, fresh: bool, mut out: std.bytes.Bytes) {
         for y in 0..now.rows { push_row(mut out, empty, now, y, mut pen) }
     } else {
         pen.skips = !now.still.is_empty()
+        for i in 0..now.slides.len() {
+            let s = now.slides[i]
+            if !s.pays(was, now) { continue }
+            s.carry(mut was, mut out)
+            s.stir(mut now)
+            pen.styled = true
+        }
         for y in 0..now.rows { push_row(mut out, was, now, y, mut pen) }
     }
     if out.len() == body {

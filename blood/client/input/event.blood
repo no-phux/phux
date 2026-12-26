@@ -90,6 +90,8 @@ pub enum Event {
     HostColor { background: bool, value: Vec<u8> },
     /// The answer to what shape the cursor has, as DECSCUSR numbers it.
     CursorShape { code: u8 },
+    /// The terminal knows margins at the sides (DECLRMM).
+    Margins,
     /// The terminal changed between light and dark.
     SchemeChanged,
 }
