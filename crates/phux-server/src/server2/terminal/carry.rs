@@ -17,6 +17,7 @@ use phux_terminal_api::handoff::{ProcessHandoff, UpgradeHandleRequest};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
+use super::asks::{Calls, Done};
 use super::last::Last;
 use super::left::{self, Left};
 use super::question::Question;
@@ -48,6 +49,8 @@ struct Head {
     question: Question,
     #[serde(default)]
     directory: Option<String>,
+    #[serde(default)]
+    calls: Vec<Done>,
     #[serde(default)]
     signals: Vec<Sent>,
 }
@@ -84,6 +87,7 @@ pub(super) async fn carry(
     terminal: TerminalHandle,
     question: Arc<Mutex<Question>>,
     told: Arc<Mutex<Told>>,
+    calls: Calls,
     signals: Signals,
 ) -> Result<Option<Carried>, Refused> {
     let gone = || Refused::new("its program just ended");
@@ -111,6 +115,7 @@ pub(super) async fn carry(
         detail: told.detail,
         question: lock(&question).clone(),
         directory: told.last.directory(),
+        calls: calls.all(),
         signals,
     };
     let state = write(&head, &handoff).map_err(|why| Refused::new(why.to_string()))?;
@@ -162,6 +167,7 @@ impl Terminals {
             Before {
                 told,
                 question,
+                calls: Calls::of(head.calls),
                 signals: Signals::of(head.signals),
             },
         );

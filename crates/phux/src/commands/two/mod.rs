@@ -12,8 +12,10 @@
 
 mod about;
 mod aim;
+mod asks;
 mod attach;
 mod change;
+mod look;
 mod ls;
 mod named;
 mod open;
@@ -22,6 +24,7 @@ mod place;
 mod send_keys;
 mod snapshot;
 mod wait;
+mod watch;
 mod wheel;
 
 pub(crate) use named::{names, session_of};
@@ -209,6 +212,22 @@ async fn in_a_block(two: Two, command: Command) -> Done {
         Command::Snapshot(args) => snapshot::run(two, args).await,
         Command::Take(args) => wheel::take(two, args).await,
         Command::Wait(args) => wait::wait(two, args).await,
+        other => for_a_person(two, other).await,
+    }
+}
+
+/// The verbs that ask a person, tell one, or wait for either.
+async fn for_a_person(two: Two, command: Command) -> Done {
+    match command {
+        Command::Agent(args) => asks::agent(two, args).await,
+        Command::Approvals(args) => look::approvals(two, args).await,
+        Command::Approve(args) => look::approve(two, args).await,
+        Command::Ask(args) => asks::ask(two, args).await,
+        Command::Deny(args) => look::deny(two, args).await,
+        Command::Notify(args) => asks::notify(two, args).await,
+        Command::On(args) => watch::on(two, args).await,
+        Command::Seen(args) => look::seen(two, args).await,
+        Command::Watch(args) => watch::watch(two, args).await,
         _ => Err(not_yet("this command")),
     }
 }

@@ -11,6 +11,7 @@
 //! encodes for the modes the program is in, or the colors of a viewer
 //! ([`COLORS`]). All go in as they came, one after the other.
 
+mod asks;
 mod branch;
 mod carry;
 mod found;
@@ -156,7 +157,12 @@ impl Terminals {
                 watch: Need::of(&[Verb::Observe]),
             }],
             input: [TYPED, EVENT, EVENTS, COLORS].map(named).into(),
-            methods: [signals::methods(), vec![screen::method(), text::method()]].concat(),
+            methods: [
+                signals::methods(),
+                asks::methods(),
+                vec![screen::method(), text::method()],
+            ]
+            .concat(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
             uses_ssh_keys: true,

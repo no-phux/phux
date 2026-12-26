@@ -21,7 +21,7 @@ use crate::commands::{OnArgs, cli_runtime, json_err, parse_selector, resolve_tar
 
 mod handler;
 
-const HANDLER_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const HANDLER_TIMEOUT: Duration = Duration::from_secs(30);
 const GAPS: [&str; 2] = ["journal_gap", "source_gap"];
 
 /// Only journal events can fire handlers. Gaps stop the subscription and
@@ -167,7 +167,12 @@ async fn react(item: &WatchEvent, event: &str, argv: &[OsString]) -> Result<(), 
     Ok(())
 }
 
-async fn handle(argv: &[OsString], mut line: String, timeout: Duration) -> Result<(), String> {
+/// Run it with one line on its standard input.
+pub(crate) async fn handle(
+    argv: &[OsString],
+    mut line: String,
+    timeout: Duration,
+) -> Result<(), String> {
     let Some((program, arguments)) = argv.split_first() else {
         return Err("missing handler executable".to_owned());
     };

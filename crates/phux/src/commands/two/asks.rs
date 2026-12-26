@@ -1,0 +1,323 @@
+//! Questions, notes and what a person has looked at, on a 2.0 server.
+//!
+//! `ask` and `notify` are methods the block's creator declares. A block whose
+//! creator has neither refuses the call itself: this does not ask whether the
+//! block is a terminal.
+
+use std::process::ExitCode;
+
+use phux_client::blocks::{LinkError, same};
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::AskAnswer;
+use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::terminal::{ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, Notify};
+use phux_protocol::v2::{AskForm, Private, Reply, Verdict};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, not_yet, without};
+use crate::commands::agent::AgentAction;
+use crate::commands::{AgentArgs, AskArgs, NoteLevelArg, NotifyArgs};
+use crate::output::quoted;
+
+/// `phux ask`. `--elapsed-seconds` and `--surface` are not on this server.
+pub(super) async fn ask(mut two: Two, args: AskArgs) -> Done {
+    without(&[
+        ("--elapsed-seconds", args.elapsed_seconds.is_some()),
+        ("--surface", args.surface.is_some()),
+    ])?;
+    let found = two.block(&args.target).await?;
+    let id = args
+        .id
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| format!("ask-{}", std::process::id()));
+    let asked = Asked {
+        id: id.clone(),
+        question: args.question.clone(),
+        suggestions: args.suggestions.clone(),
+    };
+    call(&mut two, &found, ASK, ASK_ARGS, &asked).await?;
+    let at = at_of(found.alias.0);
+    if two.json {
+        return Ok(crate::output::json(&json!({
+            "schema_version": 1,
+            "event": "asked",
+            "terminal": at,
+            "id": id,
+            "question": args.question,
+            "suggestions": args.suggestions,
+        })));
+    }
+    outln!("reported ask {id} to {at}");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// `phux notify`. A level other than info, and an id, are not a [`Notify`].
+pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
+    without(&[
+        ("--level", args.level != NoteLevelArg::Info),
+        ("--id", args.id.is_some()),
+    ])?;
+    let target = args.pane.unwrap_or_else(|| ".".to_owned());
+    let found = two.block(&target).await?;
+    let note = Notify {
+        title: args.title.clone(),
+        body: args.body.clone(),
+    };
+    call(&mut two, &found, NOTIFY, NOTIFY_BODY, &note).await?;
+    if !two.json {
+        return Ok(ExitCode::SUCCESS);
+    }
+    Ok(crate::output::json(&json!({
+        "schema_version": 1,
+        "terminal": at_of(found.alias.0),
+        "note": { "title": args.title, "body": args.body },
+    })))
+}
+
+/// `phux agent questions` and `phux agent answer`. Other agent verbs are not
+/// here yet.
+pub(super) async fn agent(two: Two, args: AgentArgs) -> Done {
+    match args.action {
+        AgentAction::Questions { target } => questions(two, &target).await,
+        AgentAction::Answer { target, flags } => {
+            answer(
+                two,
+                &target,
+                &flags.id,
+                flags.choice,
+                flags.text.as_deref(),
+                flags.allow_unlisted,
+                flags.json,
+            )
+            .await
+        }
+        _ => Err(not_yet("this command")),
+    }
+}
+
+async fn questions(mut two: Two, target: &str) -> Done {
+    let (at, asks) = open_asks(&mut two, target).await?;
+    let questions: Vec<_> = asks.iter().map(question_json).collect();
+    Ok(crate::output::json(&json!({
+        "schema_version": 1,
+        "terminal": at,
+        "questions": questions,
+    })))
+}
+
+async fn answer(
+    mut two: Two,
+    target: &str,
+    id: &str,
+    choice: Option<usize>,
+    text: Option<&str>,
+    allow_unlisted: bool,
+    json: bool,
+) -> Done {
+    if choice.is_none() && text.is_none() {
+        return Err(Refusal::new(
+            codes::ANSWER_REFUSED,
+            "say which answer, with --choice or --text",
+            "nothing was typed",
+            EXIT_USAGE,
+        ));
+    }
+    let (at, asks) = open_asks(&mut two, target).await?;
+    let ask = asks.iter().find(|ask| ask.id.as_str() == id);
+    let Some(ask) = ask else {
+        let message = format!("{at} is not asking {}", quoted(id));
+        return Err(Refusal::new(
+            codes::NO_ACTIVE_ASK,
+            message,
+            "nothing was typed",
+            EXIT_USAGE,
+        ));
+    };
+    let reply = reply_for(ask, choice, text, allow_unlisted)?;
+    let found = two.block(target).await?;
+    let operation = wire::OperationId::from_bytes(*Uuid::new_v4().as_bytes());
+    let request_id = two.link.number();
+    let message = AskAnswer {
+        request_id,
+        caller: None,
+        block: found.block,
+        ask: ask.id.clone(),
+        revision: ask.revision,
+        operation,
+        reply: Box::new(Private(wire::Open::Known(reply))),
+        asked_by: None,
+    };
+    two.link.send(message).await?;
+    let answered = two
+        .link
+        .answer(request_id, |message| match message {
+            ToClient::Answered(answered) if answered.request_id == request_id => Some(answered),
+            _ => None,
+        })
+        .await?;
+    let said = shown(ask, choice, text);
+    verdict(
+        &at,
+        ask,
+        &said,
+        &operation,
+        answered.verdict,
+        answered.why,
+        json,
+    )
+}
+
+fn shown(ask: &wire::Ask, choice: Option<usize>, text: Option<&str>) -> String {
+    if let Some(text) = text {
+        return text.to_owned();
+    }
+    let Some(n) = choice else {
+        return String::new();
+    };
+    let Some(AskForm::Choice { options, .. }) = ask.form.known() else {
+        return n.to_string();
+    };
+    options
+        .get(n.saturating_sub(1))
+        .map_or_else(|| n.to_string(), |option| option.label.clone())
+}
+
+fn verdict(
+    at: &str,
+    ask: &wire::Ask,
+    said: &str,
+    operation: &wire::OperationId,
+    verdict: Verdict,
+    why: Option<String>,
+    json: bool,
+) -> Done {
+    if verdict != Verdict::Taken {
+        let message = match verdict {
+            Verdict::TooLate => format!("{at}: somebody else was first"),
+            Verdict::Refused => why.unwrap_or_else(|| format!("{at} refused the answer")),
+            Verdict::Unknown | Verdict::Other(_) => {
+                format!("{at}: nobody can say whether the answer was taken")
+            }
+            Verdict::Taken => String::new(),
+        };
+        return Err(Refusal::new(
+            codes::ANSWER_REFUSED,
+            message,
+            "",
+            EXIT_FAILURE,
+        ));
+    }
+    if !json {
+        outln!("answered {} on {at}: {said}", ask.id);
+        return Ok(ExitCode::SUCCESS);
+    }
+    Ok(crate::output::json(&json!({
+        "schema_version": 1,
+        "terminal": at,
+        "ask": question_json(ask),
+        "answer": said,
+        "verdict": "taken",
+        "operation_id": operation.to_string(),
+    })))
+}
+
+fn reply_for(
+    ask: &wire::Ask,
+    choice: Option<usize>,
+    text: Option<&str>,
+    allow_unlisted: bool,
+) -> Result<Reply, Refusal> {
+    let options = match ask.form.known() {
+        Some(AskForm::Choice { options, .. }) => options.as_slice(),
+        _ => &[],
+    };
+    if let Some(n) = choice {
+        let option = n.checked_sub(1).and_then(|n| options.get(n));
+        let Some(option) = option else {
+            return Err(no_such_choice(n, options.len()));
+        };
+        return Ok(chosen(&option.id));
+    }
+    let text = text.unwrap_or_default();
+    if let Some(option) = options.iter().find(|option| option.label == text) {
+        return Ok(chosen(&option.id));
+    }
+    if !options.is_empty() && !allow_unlisted {
+        return Err(Refusal::new(
+            codes::ANSWER_REFUSED,
+            format!("{} is not one of the suggestions", quoted(text)),
+            "pass --allow-unlisted to send it anyway",
+            EXIT_USAGE,
+        ));
+    }
+    Ok(Reply::Text(text.to_owned()))
+}
+
+fn chosen(id: &str) -> Reply {
+    Reply::Choice {
+        chosen: [id.to_owned()].into(),
+        custom: None,
+    }
+}
+
+fn no_such_choice(n: usize, len: usize) -> Refusal {
+    Refusal::new(
+        codes::ANSWER_REFUSED,
+        format!("--choice {n} is not one of the {len} suggestions"),
+        "suggestions are numbered from 1",
+        EXIT_USAGE,
+    )
+}
+
+async fn open_asks(two: &mut Two, target: &str) -> Result<(String, Vec<wire::Ask>), Refusal> {
+    let found = two.block(target).await?;
+    let session = same(&found.session).map_err(LinkError::from)?;
+    let blocks = two.link.blocks_of(session).await?;
+    let view = blocks.iter().find(|one| one.block.key == found.block.block);
+    let Some(view) = view else {
+        return Err(gone());
+    };
+    Ok((at_of(found.alias.0), view.asks.clone()))
+}
+
+fn question_json(ask: &wire::Ask) -> Value {
+    json!({
+        "id": ask.id.as_str(),
+        "revision": ask.revision,
+        "question": ask.title,
+        "suggestions": labels(ask),
+    })
+}
+
+fn labels(ask: &wire::Ask) -> Vec<String> {
+    match ask.form.known() {
+        Some(AskForm::Choice { options, .. }) => {
+            options.iter().map(|option| option.label.clone()).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+async fn call(
+    two: &mut Two,
+    found: &wire::Match,
+    method: &str,
+    format: &str,
+    args: &impl serde::Serialize,
+) -> Result<wire::Opaque, Refusal> {
+    let bytes = serde_json::to_vec(args)
+        .map_err(|why| Refusal::new(codes::CLI_ERROR, why.to_string(), "", EXIT_FAILURE))?;
+    two.link
+        .call_block(found.block, method, wire::Opaque::new(format, bytes), false)
+        .await
+        .map_err(Refusal::from)
+}
+
+pub(super) fn at_of(alias: u32) -> String {
+    format!("@{alias}")
+}
+
+pub(super) fn gone() -> Refusal {
+    Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE)
+}
