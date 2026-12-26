@@ -90,7 +90,7 @@ fn approval() -> Approval {
         sent: None,
         credential: None,
         requested_at_ms: now,
-        // Created anew for every frame case; remains "5m" during its export.
+        // Stays "5m" while a frame is exported.
         expires_at_ms: now + 330_000,
     }
 }
