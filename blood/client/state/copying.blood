@@ -1,0 +1,23 @@
+/// Copy mode: what is selected on a pane, and how.
+namespace bphux.state
+
+/// A row counts from the oldest history line, so it stays put while output arrives.
+@derive(Copy, Eq, Show)
+pub struct Pos { pub row: u64 = 0, pub col: u64 = 0 }
+
+@derive(Copy, Eq, Show)
+pub enum Shape { Char, Line, Block }
+
+/// Copy mode on `pane`. The selection runs from `anchor` to `cursor`.
+pub struct Copy {
+    pub pane: PaneId,
+    pub cursor: Pos,
+    pub anchor: Option<Pos> = .None,
+    pub shape: Shape = .Char,
+    pub search: str = "",
+    /// Still typing `search`.
+    pub typing: bool = false,
+    pub search_back: bool = true,
+    /// The last search found nothing.
+    pub missed: bool = false,
+}
