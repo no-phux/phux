@@ -275,6 +275,27 @@ fn only_a_linked_computer_is_reached_and_that_by_its_name() {
     }
 }
 
+/// ssh may end before the first message is written to it. It still said why.
+#[test]
+fn why_ssh_ended_is_told_though_nothing_could_be_said_to_it() -> std::io::Result<()> {
+    let (near, _far) = pair();
+    let closed = near.home().join("closed");
+    let refuses = format!(
+        "#!/bin/sh\nexec <&-\n: > '{}'\necho 'box: Permission denied (publickey).' >&2\nexit 255\n",
+        closed.display()
+    );
+    std::fs::write(near.home().join("ssh"), refuses)?;
+    let mut client = Client::silent(&near.socket());
+    client.send(to("box"));
+    let said = client.hear();
+    assert!(matches!(said, ToClient::Done(_)), "{said:?}");
+    until("ssh reads no more", || closed.exists().then_some(()));
+    client.send(Hello::new("a test"));
+    let why = client.last_words();
+    assert!(why.contains("Permission denied"), "{why}");
+    Ok(())
+}
+
 #[test]
 fn both_ends_of_a_way_close_when_one_goes() {
     let (near, far) = pair();

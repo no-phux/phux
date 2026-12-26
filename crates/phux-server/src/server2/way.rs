@@ -328,11 +328,15 @@ async fn pass_on<R: FrameReader, W: FrameWriter>(
         .await;
     }
     let greeted = async {
-        to_there.send(&pass.stamp(hello)?).await?;
-        // ssh may still be signing in.
-        tokio::time::timeout(DIAL_WITHIN, from_there.next())
-            .await
-            .map_err(|_| format!("'{}' did not answer", ask.computer))?
+        let sent = to_there.send(&pass.stamp(hello)?).await;
+        // ssh may still be signing in. Where it has ended, this has the reason,
+        // and the write failed only for that.
+        let first = tokio::time::timeout(DIAL_WITHIN, from_there.next()).await;
+        match (first, sent) {
+            (Err(_) | Ok(Ok(None)), Err(why)) => Err(why),
+            (Err(_), Ok(())) => Err(format!("'{}' did not answer", ask.computer)),
+            (Ok(first), _) => first,
+        }
     };
     let first = match greeted.await {
         Ok(Some(first)) => first,
