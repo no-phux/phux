@@ -270,7 +270,7 @@ test "a plugin's action is told that it cannot reach a tile of another computer"
     answers(mut c, YONDER, RUNS)?
     shows_there(mut c, "$")?
     let there = PaneId { host: "box", id: 3 }
-    assert c.held_run(there) is .Some(_)
+    assert c.held_run(there) is .Some(_) && c.run_of(there) is .Some(_)
     let _ = gone_out(mut c)
     let _ = sent_there(mut c)
     c.ask_screen_two(there)

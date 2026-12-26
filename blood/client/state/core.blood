@@ -289,9 +289,10 @@ pub fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
 /// Which run of its program a pane holds: a name and a number. Both stay the same over an upgrade in place, and
 /// one changes when the program is started again. A 2.0 server never gives a block the same number twice.
 pub fn Core.run_of(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
-    if c.two is .Some(l) {
+    if c.two is .Some(_) {
         let b = c.block_of(id)?
-        return .Some((b.bytes().view_of().to_vec(), l.mirror.view?.row(b)?.block.run.clone()?.id))
+        // One of a linked computer is known by the link to it.
+        return .Some((b.bytes().view_of().to_vec(), c.link_of(b)?.records(b)?.row(b)?.block.run.clone()?.id))
     }
     let .Some(m) = c.member_of(id) else { return .None }
     if m.instance.is_empty() { .None } else { .Some((m.instance.clone(), m.activation)) }
