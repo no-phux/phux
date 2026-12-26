@@ -11,6 +11,14 @@ use phux_protocol::wire::frame::OrgFilter;
 use crate::commands::json_err::{Refusal, codes};
 use crate::exit_codes::EXIT_FAILURE;
 
+/// Whether `there` is a pane's number, which no name on this computer is.
+pub(super) fn is_number(there: &str) -> bool {
+    matches!(
+        selector::parse(there),
+        Ok(Selector::ResourceId(_) | Selector::SatelliteResourceId { .. })
+    )
+}
+
 /// Whether a session, a tab or a label of this computer is called `text`. A
 /// server that is there and does not answer has not said no.
 pub(super) fn fits_here(text: &str, computer: &str, socket: &Path) -> Result<bool, Refusal> {

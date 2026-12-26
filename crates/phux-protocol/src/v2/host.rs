@@ -57,6 +57,10 @@ pub const SEARCH: &str = "host.search";
 /// in [`JSON`].
 pub const AGENTS: &str = "host.agents";
 
+/// Where the server is reached from elsewhere. Asked `{}`, it answers a
+/// [`RemoteListenersReport`](crate::wire::RemoteListenersReport) in [`JSON`].
+pub const LISTENERS: &str = "host.listeners";
+
 /// Whether the server keeps the computer awake. Asked `{}`, it answers in
 /// [`JSON`] what 1.x publishes as `phux.keep-awake/v1`, or `null` when it is
 /// off.
