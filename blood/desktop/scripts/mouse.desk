@@ -1,6 +1,7 @@
 # With the mouse alone: the list goes and comes back, and every command is in reach.
 focus
 size 1000 640
+wait $
 wait This computer
 click Hide
 gone This computer

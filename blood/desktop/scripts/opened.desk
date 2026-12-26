@@ -21,9 +21,10 @@ open /usr/bin/env
 type echo in-$PWD-$((1+2)); cat
 key enter
 wait in-/usr/bin-3
-sh phux new -s other --json
+sh phux new -s other --json -- sh -c 'echo hello $((40+2)); exec sh'
 wait ended 0
 open phux://session/other
+wait hello 42
 type echo in-$((3+4)); cat
 key enter
 wait in-7
