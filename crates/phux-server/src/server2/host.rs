@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +20,7 @@ use super::awake::Awake;
 use super::came::Came;
 use super::client::Client;
 use super::closing::Closing;
+use super::forwards::Forwards;
 use super::handover::{Door, Waits};
 use super::keep::Stored;
 use super::keys::Offer;
@@ -92,6 +94,10 @@ pub(super) struct Server {
     pub(super) passing: BTreeMap<u32, Passing>,
     /// Links with computers that one of the two has to open by itself.
     pub(super) links: Option<Rc<Links>>,
+    /// The ports that clients forward.
+    pub(super) forwards: Forwards,
+    /// Its socket.
+    pub(super) at: PathBuf,
     /// Who is paired, when anybody can be.
     pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
     /// Where others come in, and what became of each listener.
@@ -155,6 +161,8 @@ impl Host {
                 comes: Rc::default(),
                 passing: BTreeMap::new(),
                 links: None,
+                forwards: Forwards::default(),
+                at: PathBuf::new(),
                 records: None,
                 reached_at: ListenerReport::default(),
                 door,

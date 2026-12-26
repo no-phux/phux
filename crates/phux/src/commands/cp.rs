@@ -47,7 +47,7 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
             .transpose()
     };
     // The destination first: a pane that is not there is asked of it.
-    let ways = added(&dst, Takes::Targets).and_then(|to| Ok((to, added(&src, Takes::File)?)));
+    let ways = added(&dst, Takes::Targets).and_then(|to| Ok((to, added(&src, Takes::Nothing)?)));
     let (to, from) = match ways {
         Ok(ways) => ways,
         Err(refusal) => return refusal.emit(json),

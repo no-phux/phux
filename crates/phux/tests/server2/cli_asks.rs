@@ -25,6 +25,12 @@ fn a_question_is_asked_and_stays_open() {
     let asked = phux(&server, &[&ask[..], &[&at, "Go?"]].concat()).json();
     assert_eq!(asked["event"], "asked");
     assert_eq!(asked["id"], "deploy");
+    // Published integrations refuse an answer without it.
+    assert!(
+        asked
+            .get("elapsed_seconds")
+            .is_some_and(serde_json::Value::is_null)
+    );
     assert_eq!(asked["terminal"], at);
     let listed = open_in(&server, &at);
     assert_eq!(listed["id"], "deploy");
@@ -161,6 +167,8 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     assert_eq!(empty.0, "cli_error");
     let shared = refusal(&server, &["share", "--json", "ls", "notes"]);
     assert_eq!(shared, "unsupported_server");
+    let page = phux(&server, &["agent", "page", "mirror", "first"]);
+    assert!(page.err.contains("`phux open-url --help`"), "{page:?}");
     let noted = phux(
         &server,
         &[
@@ -232,6 +240,8 @@ fn agents_are_listed_and_named() {
         .map(|one| &one["agent"]["kind"])
         .collect();
     assert_eq!(kinds, ["unknown", "unknown"], "no shell is one");
+    let said = phux(&server, &["agent", "list"]).out;
+    assert_eq!(said.trim(), "No block says that it is an agent.");
 
     let named = phux(&server, &["agent", "set", &at, "--name", "critic"]);
     assert_eq!(named.code, Some(0), "{named:?}");

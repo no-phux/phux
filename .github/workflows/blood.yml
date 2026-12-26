@@ -246,6 +246,12 @@ jobs:
         with:
           name: phux-tests-${{ runner.arch }}
           path: ${{ runner.temp }}
+      # Ubuntu lets no program make one. Tests that need it pass without.
+      - name: a sandbox, as agents use it
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --dev-bind / / --unshare-user --unshare-pid --unshare-net --proc /proc true
       - name: just test
         env:
           NEXTEST_PROFILE: ci
@@ -268,26 +274,9 @@ jobs:
     steps: *tests
 
   client:
-    name: engine, terminal client and models, their own tests
     needs: [plan, engine]
     if: needs.plan.outputs.client == 'true'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - run: |
-          for part in engine client model dev; do
-            (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
-          done
-          cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
-      - name: Benchmarks
-        run: |
-          "$RUNNER_TEMP/pdev" bench blood/client
-          "$RUNNER_TEMP/pdev" bench blood/engine
+    uses: ./.github/workflows/blood-client.yml
 
   # Every probe, and the end-to-end tests that can judge it. The second is on a server of 2.0.
   terminal:

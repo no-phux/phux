@@ -7,7 +7,7 @@ use phux_client::attach::AttachError;
 use phux_client::blocks::Link;
 use tokio::runtime::Runtime;
 
-use super::{Two, WELCOME, attach, connect_within, done};
+use super::{Two, answers_within, attach, connect_within, done};
 use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::rec::RecordSpec;
@@ -62,7 +62,7 @@ fn enter(runtime: &Runtime, computer: &str, ends: Ends) -> Result<(Far, Link), R
         link.map(|link| (far, link))
     };
     let far = Far::open(computer, Takes::Targets, ends)?;
-    match greet(far, WELCOME) {
+    match greet(far, answers_within()) {
         Err(why) if why.err.code == codes::NO_SERVER && linked(computer).is_none() => {}
         greeted => return greeted,
     }

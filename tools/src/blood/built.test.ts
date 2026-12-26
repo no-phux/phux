@@ -20,7 +20,9 @@ const run = {
   head_repository: own,
   repository: own,
   head_commit: { tree_id: "files" },
-  run_started_at: "2026-01-01T10:00:00Z",
+  created_at: "2026-01-01T10:00:00Z",
+  // One job ran again, after the files came in.
+  run_started_at: "2026-01-01T11:00:00Z",
 };
 const digest = (bytes: Uint8Array | string): string =>
   new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -66,7 +68,7 @@ const artifact = {
   workflow_run: { id: 7, head_sha: SHA },
 };
 
-test("only the one artifact of the run's last attempt counts, with GitHub's digest", () => {
+test("only the one artifact of the run counts, with GitHub's digest", () => {
   expect(pick([{ name: "cli-y" }, artifact], "cli-x", run)).toEqual({
     id: 3,
     digest: digest("zip"),
@@ -74,8 +76,8 @@ test("only the one artifact of the run's last attempt counts, with GitHub's dige
   expect(() => pick([], "cli-x", run)).toThrow("not exactly one");
   expect(() => pick([artifact, artifact], "cli-x", run)).toThrow("not exactly one");
   for (const [other, why] of [
-    [{ created_at: "2026-01-01T09:59:59Z" }, "earlier attempt"],
-    [{ created_at: null }, "earlier attempt"],
+    [{ created_at: "2026-01-01T09:59:59Z" }, "older"],
+    [{ created_at: null }, "older"],
     [{ expired: true }, "gone"],
     [{ expired: null }, "gone"],
     [{ workflow_run: { id: 8, head_sha: SHA } }, "another run"],
@@ -85,7 +87,7 @@ test("only the one artifact of the run's last attempt counts, with GitHub's dige
   ] as const) {
     expect(() => pick([{ ...artifact, ...other }], "cli-x", run)).toThrow(why);
   }
-  expect(() => pick([artifact], "cli-x", { ...run, run_started_at: null })).toThrow("earlier");
+  expect(() => pick([artifact], "cli-x", { ...run, created_at: null })).toThrow("older");
 });
 
 const numbers = (...each: (readonly [bytes: 2 | 4, value: number])[]): Buffer =>

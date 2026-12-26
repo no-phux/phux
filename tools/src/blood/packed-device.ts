@@ -24,7 +24,7 @@ const DEEDS: Record<string, (way: string) => string[]> = {
   "open a session": (way) => ["new", "--json", "--remote", way, "-s", "taken"],
 };
 
-/** A port that nobody has, for TCP and for UDP. */
+/** A port on which nobody listens. */
 async function port(): Promise<number> {
   const listener = createServer();
   const { promise, resolve } = Promise.withResolvers<number>();
@@ -44,6 +44,7 @@ async function refused(home: Home, what: string, args: readonly string[]): Promi
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
+    timeout: 20_000,
   });
   const [out, err] = await Promise.all([ran.stdout.text(), ran.stderr.text()]);
   if ((await ran.exited) === 0) throw new Failure(`a device that may only look could ${what}`);
@@ -69,6 +70,14 @@ async function enrolled(home: Home): Promise<string[]> {
 
 export async function deviceCheck(program: string, say: (line: string) => void): Promise<void> {
   const home = new Home(mkdtempSync(join(tmpdir(), "bd.")), "phux2.sock");
+  try {
+    await looks(home, program, say);
+  } finally {
+    rmSync(home.folder, { recursive: true, force: true });
+  }
+}
+
+async function looks(home: Home, program: string, say: (line: string) => void): Promise<void> {
   for (const name of ["run", "bin"]) mkdirSync(join(home.folder, name), { mode: 0o700 });
   copyFileSync(program, home.phux);
   home.configure('[policy]\nmode = "paired"\n');
@@ -124,6 +133,5 @@ export async function deviceCheck(program: string, say: (line: string) => void):
     await phux("server", "stop", "--yes").catch(() => "");
     server.kill("SIGKILL");
     await server.exited;
-    rmSync(home.folder, { recursive: true, force: true });
   }
 }

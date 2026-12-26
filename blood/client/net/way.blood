@@ -42,4 +42,6 @@ pub struct Way {
     pub start: Option<Start> = .None,
     /// As in `Client.linked`.
     pub linked: Vec<str> = [],
+    /// Said on a card once it is attached. The first line is its title.
+    pub card: str = "",
 }

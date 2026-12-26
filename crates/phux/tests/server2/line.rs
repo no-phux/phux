@@ -123,11 +123,22 @@ fn it_starts_again_with_what_was_there() -> Tested {
     assert_eq!(blocks.len(), 1);
     here.stops()?;
     assert!(!here.socket().exists(), "nothing is left there");
-    here.does(&["server", "--ensure", "--no-seed"])?;
+    here.does(&["server", "--ensure"])?;
     assert_eq!(here.blocks()?, blocks);
     here.does(&["server", "restart"])?;
     assert_eq!(here.blocks()?, blocks);
     assert!(!here.old().exists(), "no 1.x one is ever started for it");
+    Ok(())
+}
+
+#[test]
+fn its_audit_log_is_found() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--session", "work"])?;
+    here.does(&["new", "--json", "-s", "other"])?;
+    here.does(&["audit", "verify"])?;
+    let told = here.phux(&["audit", "tail"])?;
+    assert_ne!(told.out, "", "{told:?}");
     Ok(())
 }
 
@@ -203,6 +214,7 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
     let said = here.phux(&["update", "--after"])?;
     assert!(said.out.contains("1 pane in 1 session"), "{said:?}");
     assert!(said.out.contains(&format!("phux --socket {old} attach")));
+    assert!(said.out.contains("phux channel stable"), "{said:?}");
 
     here.does(&["server", "--ensure"])?;
     assert_eq!(
@@ -220,7 +232,7 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
             .contains(&format!("phux --socket {old} server stop"))
     );
     let said = here.phux(&["status"])?.out;
-    assert!(said.contains("Sessions:  2\n"), "{said}");
+    assert!(said.contains("Sessions:  1\n"), "{said}");
     let listed = here.phux(&["status", "--json"])?.json();
     assert_eq!(listed["old_server"]["socket"], old);
     assert_eq!(listed["old_server"]["panes"], 1);
@@ -403,6 +415,45 @@ fn what_it_can_not_do_yet_is_said() -> Tested {
         .stderr(Stdio::null())
         .spawn()?;
     until("a server", || UnixStream::connect(here.socket()).ok());
+    here.stops()?;
+    assert!(service.wait()?.success());
+    Ok(())
+}
+
+/// The service that is installed for its socket starts one of 2.0, and an
+/// update leaves it the process that systemd watches.
+#[cfg(target_os = "linux")]
+#[test]
+fn its_service_starts_it_and_outlasts_an_update() -> Tested {
+    let here = Computer::new()?;
+    let unit = here.phux(&["service", "install", "--print"])?;
+    assert_eq!(unit.code, Some(0), "{unit:?}");
+    let says = |key: &'static str| {
+        unit.out
+            .lines()
+            .filter_map(move |line| line.strip_prefix(key))
+    };
+    let starts = says("ExecStart=").next().ok_or("no program")?;
+    let mut service = Command::new("/bin/sh");
+    let set = says("Environment=").filter_map(|set| set.trim_matches('"').split_once('='));
+    service
+        .env_clear()
+        .env("HOME", here.home.path())
+        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+        .envs(set)
+        .args(["-c", &format!("exec {starts}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut service = service.spawn()?;
+    until("a server", || UnixStream::connect(here.socket()).ok());
+
+    let status = || Ok::<_, Box<dyn Error>>(here.phux(&["status", "--json"])?.json());
+    assert_eq!(status()?["protocol"]["major"], 2);
+    here.does(&["new", "--json", "-s", "work", "--", "cat"])?;
+    let before = here.blocks()?;
+    here.does(&["upgrade"])?;
+    assert_eq!(status()?["pid"], service.id());
+    assert_eq!(here.blocks()?, before);
     here.stops()?;
     assert!(service.wait()?.success());
     Ok(())

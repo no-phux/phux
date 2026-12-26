@@ -3,6 +3,7 @@
 use std::io::IsTerminal as _;
 use std::process::ExitCode;
 
+use phux_client::blocks::Asker;
 use phux_client_core::blocks::Request;
 use phux_core::block::BlockKey;
 use phux_protocol::v2::host::Reviewed;
@@ -32,6 +33,12 @@ pub(super) async fn run(mut two: Two, args: RelaunchArgs) -> Done {
         let read = two.review(&block).await?;
         let read =
             read.map_err(|(code, why)| Refusal::new(code, format!("relaunch: {why}"), "", 2))?;
+        let is_refused = read.needs_owner && !read.may_agree;
+        if is_refused && *two.link.asker() == Asker::Unconfirmed {
+            let why = "only a person has it run again, and phux can't tell which program asks";
+            let hint = "run phux's server where it sees your processes: not in another container";
+            return Err(unread(why, hint));
+        }
         if let Err(code) = agree(key, target, &read, &args)? {
             return Ok(code);
         }

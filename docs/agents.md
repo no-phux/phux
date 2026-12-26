@@ -36,6 +36,8 @@ web      needs you (1 agent waiting)
 api      1 running
 ```
 
+On a phux 2.0 server the column `NEEDS YOU` counts them instead.
+
 Inside phux, `C-a q` jumps to the agent that needs you, and `C-a Q` takes you
 back to what you were doing.
 

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use phux_core::actor::PrincipalKind;
-use phux_core::block::{Block, BlockKey, CreatorName, Op, Opaque, RunId};
+use phux_core::block::{Block, BlockKey, CreatorName, Evidence, Op, Opaque, RunId};
 use phux_core::{Revision, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Apply;
@@ -151,9 +151,11 @@ pub(super) async fn read(
     Ok(answer)
 }
 
-/// Whether this is the owner, and not a program that runs in a block of theirs.
+/// Whether this is the owner, and not a program that runs in a block of theirs
+/// or may do so.
 fn is_the_owner(one: &Client) -> bool {
-    one.rights.is_owners() && one.caller.block.is_none() && one.kind == PrincipalKind::Human
+    let is_outside = one.caller.block.is_none() && one.caller.evidence == Evidence::Issued;
+    one.rights.is_owners() && is_outside && one.kind == PrincipalKind::Human
 }
 
 fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
@@ -161,10 +163,12 @@ fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
         return Ok(());
     }
     let at = block.alias.0;
-    let why = format!(
-        "@{at} would run a command again, and only a person may say so: press Enter in it, and \
-         not from inside of another block"
-    );
+    let how = if one.caller.evidence == Evidence::Unconfirmed {
+        "phux can't tell which program asks. Its server has to run where it sees your processes"
+    } else {
+        "press Enter in it, and not from inside of another block"
+    };
+    let why = format!("@{at} would run a command again, and only a person may say so: {how}");
     Err(No::new(ErrorCode::PreconditionFailed, "needs_owner", why))
 }
 
@@ -312,6 +316,23 @@ fn run_of(block: &Block) -> Option<RunId> {
 pub(super) async fn stopped(host: &Host, over: Over, ended: &[Ended]) {
     let all = over.into_iter();
     join_all(all.map(|(creator, blocks)| stopped_of(host, creator, blocks, ended))).await;
+}
+
+/// The same for one that ended only after others came in.
+pub(super) async fn late(host: &Host, block: BlockKey, run: RunId) {
+    let creator = host.with(|server, _| {
+        let block = server.known.block(block)?;
+        Some(block.made_by.creator.clone())
+    });
+    if let Some(creator) = creator {
+        stopped_of(
+            host,
+            creator,
+            vec![(block, Some(run))],
+            &[(block, Some(run))],
+        )
+        .await;
+    }
 }
 
 /// The same for the blocks of one creator. One that does not answer is asked

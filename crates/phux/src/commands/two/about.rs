@@ -4,16 +4,16 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::blocks::{Asker, LinkError};
-use phux_client::own_pane;
 use phux_protocol::Version;
 use phux_protocol::v2::VERSION;
-use phux_protocol::v2::host::AWAKE;
+use phux_protocol::v2::host::{AWAKE, LISTENERS};
+use phux_protocol::wire::RemoteListenersReport;
 use serde_json::{Value, json};
 
 use super::aim::SessionLine;
 use super::ls::in_order;
-use super::{Done, Refusal, Two, old};
-use crate::commands::status::keep_awake_value;
+use super::{Done, Two, old};
+use crate::commands::status::{keep_awake_value, remote_value};
 use crate::commands::update::handoff::command_at;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
 use crate::human::{Table, key_values, name_cell};
@@ -62,9 +62,10 @@ pub(super) fn version(two: &Two, _: &VersionArgs) -> ExitCode {
 }
 
 pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
-    let problem = pane_problem(&mut two).await?;
+    let problem = pane_problem(&two);
     let host = two.host().await?;
     let awake = two.link.read_host(AWAKE, &json!({})).await?;
+    let remote = two.listeners().await?;
     let here = in_order(&host)?;
     // This one is only asking.
     let clients: Vec<_> = host
@@ -103,6 +104,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "clients": clients.len(),
             "sessions": sessions,
             "keep_awake": awake,
+            "remote_listeners": remote.map_or_default(|report| report.listeners),
             "old_server": old::document(&two.socket),
             "came_along": old::came(&two.socket),
             "pane_problem": problem,
@@ -124,6 +126,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
         ("Socket", two.socket.display().to_string()),
         ("Protocol", dotted(two.link.protocol())),
         ("Version", beside_ours(two.link.version(), &two.socket)),
+        ("Remote", remote_value(remote.as_ref())),
         ("Clients", format!("{} attached", clients.len())),
         ("Sessions", here.len().to_string()),
     ];
@@ -151,14 +154,24 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Why this is not in the pane that its environment names, so that a hook does
-/// not report for it. A caller whom the server can't tell is not disproved.
-async fn pane_problem(two: &mut Two) -> Result<Option<String>, Refusal> {
-    let own = two.own_block().await?.map(|own| own.alias.0);
-    if matches!(two.link.asker(), Asker::Unconfirmed) {
-        return Ok(None);
+impl Two {
+    /// Where it is reached from elsewhere. `None` when it does not say: it may be
+    /// from before it could.
+    async fn listeners(&mut self) -> Result<Option<RemoteListenersReport>, LinkError> {
+        let report = match self.link.read_host(LISTENERS, &json!({})).await {
+            Err(LinkError::Refused(_)) => return Ok(None),
+            report => report?,
+        };
+        serde_json::from_value(report).map_err(|why| LinkError::Nonsense(why.to_string()))
     }
-    Ok(own_pane::disproved(&two.socket, own).map(|doubt| doubt.to_string()))
+}
+
+/// Why this is not in the pane that its environment names, so that a hook does
+/// not report for it. A caller of whom that is not sure is not disproved.
+fn pane_problem(two: &Two) -> Option<String> {
+    let own = crate::environment::own_pane_on(&two.socket);
+    let doubt = own.doubt().filter(|doubt| doubt.disproved());
+    doubt.map(ToString::to_string)
 }
 
 /// Who the server takes this caller for: that is what it told it, and not
@@ -171,6 +184,8 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
         Asker::NoBlock { name } => name.clone(),
         Asker::Block { .. } | Asker::Unconfirmed => None,
     };
+    let doubt = matches!(two.link.asker(), Asker::Unconfirmed)
+        .then_some("the server can't tell which program asks");
     let row = match &own {
         Some(own) => Some(two.row(own).await?),
         None => None,
@@ -183,6 +198,7 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
             "host": host.name,
             "server_version": two.link.version(),
             "pane": own.as_ref().map(|own| format!("@{}", own.alias.0)),
+            "pane_doubt": doubt,
             "block": row,
             "signs": signs,
         })));
@@ -192,7 +208,10 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
         ("Principal", name.unwrap_or_else(|| NONE.to_owned())),
         ("Host", host.name.clone()),
         ("Server version", two.link.version().to_owned()),
-        ("Block", pane.unwrap_or_else(|| NONE.to_owned())),
+        (
+            "Block",
+            pane.unwrap_or_else(|| doubt.unwrap_or(NONE).to_owned()),
+        ),
     ]);
     for line in lines {
         outln!("{line}");

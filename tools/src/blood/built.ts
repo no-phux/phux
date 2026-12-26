@@ -47,15 +47,17 @@ export interface Artifact {
   readonly digest: string;
 }
 
-/** The artifact NAME of RUN's last attempt, among all that GitHub lists for the run. */
+/** The artifact NAME, among all that GitHub lists for RUN. After a rerun of one job the others' files stay valid:
+ * a job that runs again puts its own in the place of the old ones, or the run is not green. One that is skipped the
+ * second time leaves the old ones, of the same commit, and the landing tries the app itself. */
 export function pick(artifacts: readonly unknown[], name: string, run: Table): Artifact {
   const [found, ...more] = artifacts.map(table).filter((each) => each["name"] === name);
   if (found === undefined || more.length > 0) throw new Failure(`not exactly one ${name}`);
-  const [began, made] = [run["run_started_at"], found["created_at"]].map((at) =>
+  const [began, made] = [run["created_at"], found["created_at"]].map((at) =>
     Date.parse(str(at) ?? ""),
   );
   // Also when one of them is no time.
-  if (!(Number(made) >= Number(began))) throw new Failure(`${name} is of an earlier attempt`);
+  if (!(Number(made) >= Number(began))) throw new Failure(`${name} is older than its run`);
   if (found["expired"] !== false) throw new Failure(`${name} is gone`);
   const from = table(found["workflow_run"]);
   if (from["id"] !== run["id"] || from["head_sha"] !== run["head_sha"]) {

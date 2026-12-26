@@ -3,6 +3,8 @@
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::commands::ForwardArgs;
+
 /// Which signals end the process where the way is carried.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ends {
@@ -14,6 +16,15 @@ pub(crate) enum Ends {
 }
 
 impl Ends {
+    /// The one that goes on ends itself, and the others only ask.
+    pub(super) const fn of_forward(args: &ForwardArgs) -> Self {
+        if args.action.is_none() {
+            Self::NotOnInterrupt
+        } else {
+            Self::OnEvery
+        }
+    }
+
     /// Wait for one, and give the exit code that says which.
     pub(super) async fn come(self) -> i32 {
         use tokio::signal::unix::{SignalKind, signal};

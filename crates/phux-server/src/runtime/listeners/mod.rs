@@ -3,6 +3,7 @@
 use crate::runtime::ServerEnv;
 use crate::runtime::config::ServerError;
 use crate::runtime::listeners::remote::{build_quic_listener_for, build_ws_listener};
+pub(crate) use crate::runtime::listeners::retry::Waits;
 use crate::transport::quic::QuicListener;
 use crate::transport::{Incoming, WsListener};
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport};
@@ -30,6 +31,8 @@ pub(crate) trait Home: Clone {
     fn record(&self, slot: RemoteListenerSlot);
     /// Add to a new QUIC listener what this server has.
     fn adopt(&self, listener: QuicListener) -> QuicListener;
+    /// How long it waits for a port that is held.
+    fn waits(&self) -> Waits;
     /// Fires when the server stops.
     fn stops(&self) -> &CancellationToken;
     /// Serve whoever comes in on it until the server stops.
@@ -191,6 +194,7 @@ async fn serve_when_bindable(
 ) -> Result<(), ServerError> {
     let outcome = retry::retry_until_bindable(
         first,
+        home.waits(),
         || retry::probe_bind(transport, addr),
         |err| {
             warn!(%transport, addr = %addr, error = %err, "remote listener still not bindable; retrying");

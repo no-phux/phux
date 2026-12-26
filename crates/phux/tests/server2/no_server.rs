@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::io::Read as _;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::{Duration, Instant};
 
 use crate::box_there::Any;
 use crate::line::Computer;
@@ -58,6 +59,17 @@ fn a_computer_still_in_1x_is_named_so() -> Tested {
     let _old = UnixListener::bind(old)?;
     let said = near.says(&["ls", "box"]);
     assert!(said.err.contains("but its 1.x one"), "{said:?}");
+    Ok(())
+}
+
+/// The server here is the way to a linked one.
+#[test]
+fn no_server_here_is_not_taken_for_a_lost_computer() -> Tested {
+    let here = Computer::new()?;
+    let links = "[[satellites]]\nname = \"box\"\nendpoint = \"ssh://box\"\n";
+    crate::person::configure(here.home.path(), links)?;
+    let said = here.phux(&["ls", "--remote", "box"])?;
+    assert!(said.err.contains("and none runs"), "{said:?}");
     Ok(())
 }
 
@@ -137,5 +149,28 @@ fn an_app_says_whether_a_person_goes_there() -> Tested {
     until("a server there", || UnixStream::connect(far.socket()).ok());
     drop(way);
     pipe.wait()?;
+    Ok(())
+}
+
+/// What an agent's hook waits for keeps a person waiting.
+#[test]
+fn a_server_that_hangs_costs_no_more_than_was_allowed() -> Tested {
+    let dir = tempfile::tempdir()?;
+    let socket = dir.path().join("phux2.sock");
+    // It takes the connection and says nothing.
+    let _hangs = UnixListener::bind(&socket)?;
+    let near = Any::start(2);
+    for verb in [
+        &["status", "--json"][..],
+        &["agent", "show", "--json", "@1"],
+    ] {
+        let mut asks = near.command(verb);
+        asks.env("PHUX_SOCKET", &socket).env("PHUX_TIMEOUT", "0.2");
+        let started = Instant::now();
+        assert_eq!(asks.output()?.status.code(), Some(4), "{verb:?}");
+        // Without it, a server has 10 s.
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(4), "{verb:?} took {took:?}");
+    }
     Ok(())
 }

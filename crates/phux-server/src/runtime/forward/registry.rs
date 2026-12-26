@@ -246,7 +246,7 @@ fn client_name(s: &crate::state::ServerState, client: ClientId) -> String {
 }
 
 /// The longest prefix of `text` within `max` bytes, on a character boundary.
-fn shorten(text: &str, max: usize) -> &str {
+pub(crate) fn shorten(text: &str, max: usize) -> &str {
     let mut end = text.len().min(max);
     while !text.is_char_boundary(end) {
         end -= 1;

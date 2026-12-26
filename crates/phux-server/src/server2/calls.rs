@@ -12,6 +12,7 @@ use phux_core::OperationId;
 use phux_core::block::{BlockKey, CreatorName, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
+use phux_protocol::v2::forward::{FORWARDS, READ};
 use phux_protocol::v2::server::{BlockResult, Failure};
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need, Refused};
@@ -20,6 +21,7 @@ use tokio::sync::oneshot::error::RecvError;
 use super::asks::{not_allowed, not_found};
 use super::audited::Deed;
 use super::client::Client;
+use super::forwards;
 use super::host::Server;
 use super::machine;
 use super::rights::{On, Rights};
@@ -160,7 +162,10 @@ impl Server {
         let Some(host) = self.host() else {
             return Ok(());
         };
-        if spec.effect != Effect::Read {
+        let is_host = matches!(whose, Whose::Host);
+        // Those keep records of their own, and one for each piece says nothing.
+        let is_forward = is_host && ask.method.starts_with(FORWARDS);
+        if spec.effect != Effect::Read && !is_forward {
             Deed::call(whose.recorded(), &ask.method, method.args.bytes.len()).keep(one);
         }
         let mut waiting: Waiting = match &whose {
@@ -181,7 +186,9 @@ impl Server {
         let Some(one) = self.clients.get_mut(&client) else {
             return Ok(());
         };
-        one.calls += 1;
+        let is_counted = !(is_host && forwards::is_bounded(&ask.method));
+        one.calls += usize::from(is_counted);
+        let is_carried = is_host && ask.method == READ;
         let (request_id, operation) = (ask.request_id, ask.operation);
         tokio::task::spawn_local(async move {
             let said = tokio::time::timeout(within, &mut waiting).await;
@@ -203,13 +210,20 @@ impl Server {
                 let Some(one) = server.clients.get_mut(&client) else {
                     return;
                 };
-                one.calls -= 1;
+                one.calls -= usize::from(is_counted);
                 match result {
-                    Ok(result) => one.out.say(BlockResult {
-                        request_id,
-                        result: wire::Opaque::new(&result.format, result.bytes),
-                        operation,
-                    }),
+                    Ok(result) => {
+                        let result = BlockResult {
+                            request_id,
+                            result: wire::Opaque::new(&result.format, result.bytes),
+                            operation,
+                        };
+                        if is_carried {
+                            one.out.say_last(result);
+                        } else {
+                            one.out.say(result);
+                        }
+                    }
                     Err(no) => one.out.say(no.failed(Some(request_id), operation)),
                 }
             });
@@ -235,7 +249,8 @@ impl Server {
             return Err(not_allowed("decide what waits for the owner"));
         }
         fits(spec, ask)?;
-        if one.calls >= MOST_CALLS {
+        let is_bounded = matches!(whose, Whose::Host) && forwards::is_bounded(&ask.method);
+        if one.calls >= MOST_CALLS && !is_bounded {
             let why = "this client waits for too many answers";
             return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
         }

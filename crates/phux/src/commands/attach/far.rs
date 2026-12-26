@@ -12,21 +12,22 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{OnceLock, PoisonError, mpsc};
+use std::sync::{OnceLock, mpsc};
 use std::thread::JoinHandle;
 
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
 use phux_client_runtime::{Target, session::Session};
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::default_socket_path;
 use tokio::sync::oneshot;
 
-use super::bridge::{Bridge, Ending};
+use super::bridge::Bridge;
 use crate::commands::agent::AgentAction;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::{Command, InsertPaneArgs, remote, satellite};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
+mod by_remote;
 mod ends;
 mod failed;
 mod here;
@@ -37,8 +38,12 @@ mod ways;
 use ends::Carried;
 pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
+#[cfg(feature = "line2")]
+pub(crate) use failed::given_up;
 pub(super) use failed::none_runs;
-use failed::{LOST, in_words, refused};
+#[cfg(feature = "line2")]
+pub(crate) use failed::why_alone;
+use failed::{lost, refused};
 use here::is_number;
 #[cfg(feature = "blood-tui")]
 pub(super) use linked::all_linked;
@@ -144,11 +149,7 @@ fn carry(
         }
         let stopped = tokio::select! {
             ended = bridge.ended() => {
-                if let Ending::NeverAttached(why) = ended {
-                    *LOST.0.lock().unwrap_or_else(PoisonError::into_inner) =
-                        Some((computer.to_owned(), in_words(&why)));
-                    LOST.1.notify_all();
-                }
+                lost(computer, ended);
                 None
             }
             _ = over => None,
@@ -301,7 +302,7 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
     if socket.is_some() {
         return Ok(None);
     }
-    if let Some(far) = by_remote(command)? {
+    if let Some(far) = by_remote::open(command)? {
         return Ok(Some(far));
     }
     if crate::commands::verb_remote(command).is_some() {
@@ -310,7 +311,8 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
     let ends = match command {
         Command::On(_) => Ends::Never,
         // `rec` then writes its file.
-        Command::Watch(_) | Command::Rec(_) | Command::Forward(_) => Ends::NotOnInterrupt,
+        Command::Watch(_) | Command::Rec(_) => Ends::NotOnInterrupt,
+        Command::Forward(args) => Ends::of_forward(args),
         Command::Agent(args) if matches!(args.action, AgentAction::Log { .. }) => {
             Ends::NotOnInterrupt
         }
@@ -336,44 +338,6 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
         }
     };
     far.map_err(|refusal| refusal.emit(json))
-}
-
-/// `--remote BOX`, when the way to that computer is ssh or the server here. The
-/// client of 2.0 dials nothing itself, so there it is every way.
-fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
-    // A UI that is shown over the way ends by itself.
-    let ends = match command {
-        Command::New(args) if !args.json => Ends::Never,
-        _ => Ends::OnEvery,
-    };
-    let Some((remote, json)) = targets::remote(command) else {
-        return Ok(None);
-    };
-    let is_two = is_line_two(&default_socket_path());
-    let over = |name: &String| {
-        is_two
-            || remote::find(name).map_or_else(
-                || linked(name).is_some(),
-                |entry| entry.endpoint.starts_with("ssh://"),
-            )
-    };
-    let Some(computer) = remote.take_if(|name| over(name)) else {
-        return Ok(None);
-    };
-    let far = match command {
-        Command::New(_) => begin(&computer, ends),
-        _ => Far::open(&computer, Takes::Targets, ends),
-    };
-    far.map(Some).map_err(|refusal| refusal.emit(json))
-}
-
-/// The way for a session that a person makes there.
-fn begin(computer: &str, ends: Ends) -> Result<Far, Refusal> {
-    #[cfg(feature = "line2")]
-    if phux_config::socket::is_line_two(&default_socket_path()) {
-        return crate::commands::two::begin_there(computer, ends);
-    }
-    Far::start(computer, Takes::Targets, ends)
 }
 
 fn is_shown_here(args: &InsertPaneArgs) -> bool {

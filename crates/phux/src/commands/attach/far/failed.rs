@@ -1,5 +1,7 @@
 //! What a verb says when the other computer does not answer, or refuses.
 
+#[cfg(feature = "line2")]
+use std::path::Path;
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -7,20 +9,54 @@ use phux_client::attach::AttachError;
 use phux_client_runtime::connection::{NO_SERVER, OLD_SERVER};
 
 use super::{computer_of, linked};
+use crate::commands::attach::bridge::Ending;
+use crate::commands::attach::reconnect::ReconnectOutcome;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::remote;
+#[cfg(feature = "line2")]
+use crate::exit_codes::EXIT_FAILURE;
 
-/// The computer that was lost before anything came from it, and why. The verb
-/// sees only its own connection close, and that a moment earlier.
-pub(super) static LOST: (Mutex<Option<(String, String)>>, Condvar) =
-    (Mutex::new(None), Condvar::new());
+/// The computer that can't be reached any more, and why. The verb sees only
+/// its own connection close, and that a moment earlier.
+static LOST: (Mutex<Option<(String, String)>>, Condvar) = (Mutex::new(None), Condvar::new());
 
 /// How long [`failed`] waits for [`LOST`].
 const WHY_TAKES: Duration = Duration::from_millis(500);
 
+/// The way to `computer` is over for good. Whoever used it hears why from
+/// [`failed`] or [`given_up`].
+pub(super) fn lost(computer: &str, ending: Ending) {
+    let why = match ending {
+        Ending::NeverAttached(why) | Ending::Over(ReconnectOutcome::Refused(why)) => in_words(&why),
+        Ending::Over(ReconnectOutcome::HostKey(why) | ReconnectOutcome::SignIn(why)) => why,
+        // Only who waits by a clock or a socket file has the others.
+        Ending::Over(_) => return,
+    };
+    *LOST.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((computer.to_owned(), why));
+    LOST.1.notify_all();
+}
+
+/// Why the way at `socket` comes back no more, when it does not.
+#[cfg(feature = "line2")]
+pub(crate) fn given_up(socket: &Path) -> Option<Refusal> {
+    let computer = super::asked_at(socket)?;
+    let mut lost = LOST.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let (_, why) = lost.take_if(|lost| lost.0 == computer)?;
+    drop(lost);
+    Some(refused(&computer, &why, EXIT_FAILURE))
+}
+
 /// The refusal for a `computer` that did not answer, or no longer does.
 pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
     let exit = crate::exit_codes::transport_exit(why);
+    if is_none_here(why) && linked(computer).is_some() {
+        return Refusal::new(
+            codes::NO_SERVER,
+            format!("the phux server here is the way to '{computer}', and none runs"),
+            "`phux server --ensure` starts one",
+            exit,
+        );
+    }
     // It is reached: it answered.
     if let AttachError::Refused(said) | AttachError::WrongResourceKind(said) = why {
         return Refusal::new(
@@ -49,8 +85,14 @@ pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
     )
 }
 
+/// Whether nobody listens on a socket of this computer.
+fn is_none_here(why: &AttachError) -> bool {
+    use std::io::ErrorKind::{ConnectionRefused, NotFound};
+    matches!(why, AttachError::Io(why) if matches!(why.kind(), NotFound | ConnectionRefused))
+}
+
 /// Why, for a person. When ssh said something, that is all there is to say.
-pub(super) fn in_words(why: &AttachError) -> String {
+fn in_words(why: &AttachError) -> String {
     let AttachError::Io(why) = why else {
         return why.to_string();
     };
@@ -82,10 +124,21 @@ pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
     }
     Refusal::new(
         codes::TRANSPORT,
-        format!("the computer '{computer}' is not reached: {why}"),
+        format!("{}{why}", not_reached(computer)),
         repairs(computer),
         exit,
     )
+}
+
+fn not_reached(computer: &str) -> String {
+    format!("the computer '{computer}' is not reached: ")
+}
+
+/// Only the reason of what [`refused`] says, for a list that names the computer.
+#[cfg(feature = "line2")]
+pub(crate) fn why_alone(computer: &str, said: String) -> String {
+    let why = said.strip_prefix(&not_reached(computer)).map(str::to_owned);
+    why.unwrap_or(said)
 }
 
 /// What a person does about it. The name of a computer here may be nothing to

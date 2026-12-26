@@ -3,6 +3,8 @@
 //! so the CLI and every client read one list built in one place
 //! (`docs/troubleshooting.md#what-works-here`).
 
+use std::io;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
@@ -17,16 +19,6 @@ const DOCTOR_TIMEOUT: Duration = Duration::from_secs(30);
 // ponytail: one doctor process per request; coalesce concurrent requests if
 // clients ever poll it.
 pub(super) async fn handle(state: &SharedState) -> CommandResult {
-    match run(state).await {
-        Ok(checklist) => CommandResult::OkWith(CommandValue::Json(checklist.to_string())),
-        Err(message) => CommandResult::Error {
-            code: ErrorCode::Unavailable,
-            message,
-        },
-    }
-}
-
-async fn run(state: &SharedState) -> Result<serde_json::Value, String> {
     let (exe, socket) = state.with(|s| {
         (
             s.config().native_host_executable(),
@@ -35,6 +27,20 @@ async fn run(state: &SharedState) -> Result<serde_json::Value, String> {
                 .map(std::path::Path::to_path_buf),
         )
     });
+    match run(exe, socket.as_deref()).await {
+        Ok(checklist) => CommandResult::OkWith(CommandValue::Json(checklist.to_string())),
+        Err(message) => CommandResult::Error {
+            code: ErrorCode::Unavailable,
+            message,
+        },
+    }
+}
+
+/// What `exe`, the installed phux, says of the server on `socket`.
+pub(crate) async fn run(
+    exe: io::Result<PathBuf>,
+    socket: Option<&Path>,
+) -> Result<serde_json::Value, String> {
     let exe = exe.map_err(|err| format!("could not find this host's phux: {err}"))?;
     let mut command = tokio::process::Command::new(exe);
     command.args(["doctor", "--json"]);

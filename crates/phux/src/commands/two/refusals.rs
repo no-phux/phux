@@ -6,6 +6,7 @@ use phux_protocol::v2::server::Failure;
 use phux_protocol::wire::frame::ErrorCode;
 
 use crate::commands::Command;
+use crate::commands::agent::AgentAction;
 use crate::commands::attach::far;
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
@@ -46,7 +47,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
         Command::Clipboard(_) => ("clipboard", "copy and paste with the keys of your client"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Fleet(_) => ("fleet", ""),
-        Command::Forward(_) => ("forward", "`ssh -L` and `ssh -R` do it"),
         Command::Native(_) => ("native", "`phux attach` shows a session in this terminal"),
         Command::NotifyMode(_) => ("notify-mode", ""),
         Command::Organize(_) => (
@@ -67,6 +67,30 @@ pub(super) fn no_command(command: &Command) -> Refusal {
         _ => return not_yet("this command", ""),
     };
     not_yet(&format!("`phux {name}`"), instead)
+}
+
+/// The same for a part of `phux agent`: those that show something other than a
+/// terminal.
+pub(super) fn no_agent_command(action: &AgentAction) -> Refusal {
+    let shows = "`phux spawn --help` says how to show a file in a program of your choice";
+    let opens = "`phux open-url --help` says how to ask the person to open a page in their browser";
+    let reads = "`phux snapshot --help` says how to read what a terminal shows";
+    let (name, instead) = match action {
+        AgentAction::Doc { .. } => ("doc", shows),
+        AgentAction::Page { .. } => ("page", opens),
+        AgentAction::App { .. } => (
+            "app",
+            "`phux spawn --help` says how to start the program; it opens its own window",
+        ),
+        AgentAction::Display { .. } => (
+            "display",
+            "`phux spawn --help` says how to start the program; its windows open on your screen",
+        ),
+        AgentAction::Tree { .. } => ("tree", reads),
+        AgentAction::Surface { .. } => ("surface", reads),
+        _ => return not_yet("this command", ""),
+    };
+    not_yet(&format!("`phux agent {name}`"), instead)
 }
 
 impl From<LinkError> for Refusal {

@@ -66,6 +66,8 @@ pub struct State {
     pub slides: bool = false,
     /// The session with the keyboard, by its computer and key.
     pub stood: Option<(str, str)> = .None,
+    /// The command for a session that no server has told of yet, and how often to look for it again.
+    pub awaits: Option<(bphux.input.Named, u64)> = .None,
 }
 
 pub enum Msg {
@@ -101,14 +103,40 @@ pub fn commands() -> Vec<desk.base.Command> {
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    let _ = s
     let _ = on
     if act.name == "fold-session" || act.name == "fold-others" { fold(f, act.name == "fold-others", mut out); return }
     if act.name == "list-wider" || act.name == "list-narrower" { width(f, if act.name == "list-wider" { 24.0 } else { -24.0 }, mut out); return }
+    let looks = s.awaits is .Some(_)
+    s.awaits = .None
+    if shows(f, act, mut out) { return }
+    s.awaits = .Some((act.clone(), LOOKS))
+    if !looks { out.asks.push(.After { area: "list", what: "awaited", ms: LOOK_MS }) }
+}
+
+/// A session that was just made is asked for before its server has told of it. For so long it is waited for.
+priv const LOOKS: u64 = 40
+priv const LOOK_MS: u64 = 50
+
+/// Shows the session that the command names. False when there is none.
+priv fn shows(f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out) -> bool {
     let name = desk.base.argument(act, "session")
     for c in f.computers { for x in c.sessions {
-        if x.name == name { out.asks.push(.Show { place: desk.base.Place { line: x.line, session: name }, put: if act.name == "show-beside" { .Right } else if act.name == "show-below" { .Below } else { .Here } }); return }
+        if x.name == name { out.asks.push(.Show { place: desk.base.Place { line: x.line, session: name }, put: if act.name == "show-beside" { .Right } else if act.name == "show-below" { .Below } else { .Here } }); return true }
     } }
+    false
+}
+
+/// Looks for it again, and says so when it does not come.
+priv fn look_again(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let (act, left) = std.mem.take(mut s.awaits) ?? { return }
+    if shows(f, act, mut out) { return }
+    if left > 1 {
+        s.awaits = .Some((act, left - 1))
+        out.asks.push(.After { area: "list", what: "awaited", ms: LOOK_MS })
+        return
+    }
+    let name = desk.base.argument(act, "session")
+    if f.at < f.frames.len() { out.asks.push(.Say { line: f.frames[f.at].line, text: if name.is_empty() { "${act.name} needs the name of a session" } else { "There is no session ${name}." } }) }
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -136,6 +164,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match news {
         .Due { what: "dropped" } => { if s.pull is .Some(p) && p.dropped { s.pull = .None } },
+        .Due { what: "awaited" } => look_again(mut s, f, mut out),
         .Due { what: "edge" } => at_edge(mut s, f, rows(f), mut out),
         _ => {},
     }

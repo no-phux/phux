@@ -42,14 +42,20 @@ fn said_by(installed: &Path, within: Duration) -> Option<String> {
 
 /// Say it as the build that was just installed.
 pub(super) fn say() -> ExitCode {
-    #[cfg(feature = "line2")]
-    let said = crate::commands::two::after_update();
-    #[cfg(not(feature = "line2"))]
-    let said: Option<String> = None;
-    if let Some(said) = said {
+    if let Some(said) = words() {
         outln!("{said}");
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(feature = "line2")]
+fn words() -> Option<String> {
+    crate::commands::two::after_update()
+}
+
+#[cfg(not(feature = "line2"))]
+const fn words() -> Option<String> {
+    None
 }
 
 #[cfg(test)]

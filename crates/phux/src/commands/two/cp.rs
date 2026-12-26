@@ -29,7 +29,7 @@ pub(super) async fn run(mut two: Two, args: CpArgs) -> Done {
             let pane = plain.map_or_else(|| pane.clone(), |(_, there)| there);
             taker.block(&pane).await?;
         }
-        let (mut giver, _way) = end(&two, from.as_deref(), &here, Takes::File).await?;
+        let (mut giver, _way) = end(&two, from.as_deref(), &here, Takes::Nothing).await?;
         copy(&mut giver, from.as_deref(), path, &mut taker).await
     };
     let late = |_| {

@@ -12,7 +12,7 @@ the rules for mail, claims and approvals.
 New here? Start with [your agent](./agents.md).
 
 ```sh
-phux agent list                                       # every pane's agent and state
+phux agent list                                       # agents and their state; --json has every pane
 phux agent list --state blocked --state done          # agents needing a look
 phux agent list --query 'mini backend'                # words across inventory fields
 phux agent wait --any --until blocked --timeout 600   # until any agent needs you
@@ -49,7 +49,7 @@ where it came from.
 
 `agent prompt` and `agent wait` require a published
 [agent record](./program-sequences.md#the-agent-record). A pane can appear in
-`agent list` without one. If `explain` shows `no_agent_record`, check
+`agent list --json` without one. If `explain` shows `no_agent_record`, check
 [agent setup](./agents.md#agent-setup) and start a new agent session.
 
 The server publishes the state; `explain` shows which screen rules match.
@@ -74,7 +74,8 @@ To override the screen rules, put your own in `~/.config/phux/agent-rules/`.
 
 Address an agent by `%name` or `@N`. Each agent pane is named after its kind,
 unique on the server: `%opencode`, then `%opencode-2`. Rename with
-`phux agent set @3 --name reviewer`.
+`phux agent set @3 --name reviewer`. On a 2.0 server that name stays when
+the agent leaves or another one comes, until `phux agent clear @3`.
 
 ```sh
 phux agent wait --until blocked --timeout 600 %reviewer
@@ -95,6 +96,8 @@ phux agent answer --id Q7 --choice 2 %reviewer
   for a numbered suggestion or `--text` for your answer. Add
   `--allow-unlisted` only when your text falls outside a nonempty list of
   suggestions.
+- **`phux ask` asks the person,** and
+  [on 2.0 prints the answer](./building.md#read-and-answer-asks).
 - `phux agent send-keys` refuses if the pane no longer runs the expected
   agent.
 - `phux agent questions @N` reads current questions from the server. For a
@@ -116,9 +119,9 @@ agent is ready.
 in the same directory and as its child; the palette's **Fork agent
 conversation** does the same for the focused pane. It works for agents whose
 integration declares `fork_args` (Claude Code, Codex, pi) and whose session id
-phux knows; otherwise it refuses and opens nothing. Claude Code and pi forks
-resume after a server restart; Codex forks do not, because Codex picks the new
-id and does not report it.
+phux knows, on 2.0 from its hooks; otherwise it refuses and opens nothing.
+Claude Code and pi forks resume after a server restart; Codex forks do not,
+because Codex picks the new id and does not report it.
 
 The pi plugin (and OpenCode, opt-in with `PHUX_CONTEXT_AWARENESS=1`) adds a
 fleet summary of other agents' names, folders and states to the
@@ -185,55 +188,14 @@ store, shared by every machine on it. See [remote](./remote.md).
 
 ## Which pane is yours
 
-On the `next` channel; not in a numbered release yet.
-
 A command run in a pane acts for that pane: mail and claims are signed with
-it, and `phux notify`, `phux resource show` or a spawn use it by default.
-`PHUX_TERMINAL_ID` only says which pane that is meant to be. Everything the
-pane starts inherits it, including a service that later leaves the pane, so
-phux checks: the pane's own process must be an ancestor of the command, or
-lead its session. `phux whoami` shows the result.
-
-| Where the command runs | Its pane |
-| --- | --- |
-| The pane's shell, an agent there, its tools, hooks and MCP servers | confirmed |
-| A background job (`&`, `nohup`) of the pane's own shell, even once its parent exits | confirmed while the pane's first process runs |
-| A background job of an agent's shell tool, once that tool's shell exits | not its pane |
-| `setsid` or `sudo` with its parent still running | confirmed |
-| tmux, while a tmux client in the pane shows it | confirmed |
-| A daemon (its own session, parent gone), a detached tmux, most other multiplexers | not its pane |
-| A Linux sandbox or container with its own process ids | what the server says |
-| Any of these while the server does not answer | unknown |
-
-phux says why when the pane is not confirmed.
-
-- **Not its pane:** it is not used. A message is signed `$USER`. Reading or
-  taking mail and claiming paths are refused, since those are a person's, and
-  a command that needs a target asks for one.
-- **Unknown:** nothing is done as anybody else. A message is sent as the pane,
-  with a warning; claims and anything that reads or changes mail fail with
-  `caller_unknown` (exit 4) and change nothing. Retry, or name yourself.
-
-Codex and Claude Code can run shell commands in a sandbox that hides the
-pane's processes. The server still sees the command, and confirms it. When it
-cannot (it is older than this check, or tmux is in between), the pane is
-trusted, and the doubt is printed and shown as `pane_doubt`.
-
-To speak as a pane or a name anyway, pass `--as` or set
-`PHUX_AGENT_ADDRESS`; to act on a pane, name it (`@7`). An agent's background
-job needs this: `--as "@$PHUX_TERMINAL_ID"`. In a
-[hook](./hooks.md), the variable is the pane the event is about: commands act
-on it by default, but do not speak as it.
-
-This catches mistakes, not misuse: any program running as you can name any
-pane. It also cannot tell apart programs in one pane. A service that runs many
-agents and is still a child of the pane speaks as that pane for all of them;
-give each its own `PHUX_AGENT_ADDRESS`.
+it. phux checks that it really runs there. [Which pane is yours](./which-pane.md)
+says how, and what happens in a sandbox, in a container and in tmux.
 
 ## Hand off through a share
 
 Agents on one hub pass files through a [share](./share.md) instead of typing
-into each other's panes:
+into each other's panes. A phux 2.0 server has no shares yet: mail the path.
 
 1. `phux_claim_take` the path; `phux_share_read` the file and keep `rev`.
 2. Create with `phux_share_write` + `if_absent: true`, or edit with

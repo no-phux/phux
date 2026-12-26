@@ -25,7 +25,7 @@ use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinSet};
 
 use self::announce::Announced;
-use self::bind::bind_loopback;
+pub use self::bind::bind_loopback;
 #[cfg(test)]
 use self::bind::{Reuse, bind_both};
 pub use self::link::LoopbackLink;

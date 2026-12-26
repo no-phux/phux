@@ -167,6 +167,20 @@ fn it_leaves_when_nothing_is_left() {
     assert!(desk.is_cooked());
 }
 
+/// Someone else ends the whole session, and it does not stay on a picture
+/// that nothing changes any more.
+#[test]
+fn it_leaves_when_the_session_is_killed() {
+    let server = Server::new();
+    with_sh(&server);
+    let mut desk = Desk::new(&server, "work");
+    desk.runs("echo $((40+2))", "42");
+    phux(&server, &["kill", "--yes", "work"]).ok();
+    let status = until("it ends", || desk.child.try_wait().unwrap());
+    assert!(status.success(), "{status:?}");
+    assert!(desk.is_cooked());
+}
+
 /// Who names no session comes to the one shown last, also after a crash.
 #[test]
 fn the_session_shown_last_is_known() {

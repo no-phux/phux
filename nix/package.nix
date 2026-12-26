@@ -102,7 +102,8 @@ let
     pname = "phux";
     inherit (cargoToml.workspace.package) version;
     strictDeps = true;
-    cargoExtraArgs = "--locked --bin phux";
+    # This branch is the blood channel, whose releases have 2.0 in them.
+    cargoExtraArgs = "--locked --bin phux --features phux/line2";
     # .cargo/config.toml links Linux targets with mold.
     nativeBuildInputs = lib.optional stdenv.hostPlatform.isLinux mold;
     env.GHOSTTY_DIR = "${engine}";

@@ -4,7 +4,9 @@ use super::Asks;
 use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
 use crate::commands::agent::tree::{DocAction, PageAction, SurfaceAction, TreeAction};
-use crate::commands::{Command as C, GitAction, PaneAction, ResourceAction, SlotAction, TagAction};
+use crate::commands::{
+    Command as C, ForwardAction, GitAction, PaneAction, ResourceAction, SlotAction, TagAction,
+};
 
 /// The targets of `command`, and whether it answers in JSON.
 pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
@@ -83,6 +85,15 @@ pub(super) const fn remote(command: &mut C) -> Option<(&mut Option<String>, bool
         C::Upload(args) => (&mut args.remote, args.json),
         C::Download(args) => (&mut args.remote, args.json),
         C::Cp(args) => (&mut args.remote, args.json),
+        C::Forward(args) => match &mut args.action {
+            Some(
+                ForwardAction::Ls { json, remote } | ForwardAction::Close { json, remote, .. },
+            ) => {
+                let is_its_own = remote.remote.is_some();
+                (if is_its_own { remote } else { &mut args.remote }, *json)
+            }
+            None => (&mut args.remote, false),
+        },
         _ => return None,
     };
     Some((&mut remote.remote, json))

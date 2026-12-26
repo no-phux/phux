@@ -20,18 +20,19 @@ use phux_protocol::v2::Match;
 use phux_protocol::v2::terminal::Detail;
 
 use super::agent_log::{is_session, session_in};
-use super::declared::Declared;
+use super::declared::{Declared, speaker};
 use super::{Done, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::agent::action_flags::{ListFlags, SetFlags};
 
-/// Every pane with the agent in it, or with none: whoever looks for a pane to
-/// drive starts here.
+/// The agents. `--json` has every pane, also with none in it: a script that
+/// looks for a pane to drive starts there.
 pub(super) async fn list(mut two: Two, flags: &ListFlags) -> Done {
     let mut agents = all(&mut two).await?;
     agents.retain(|one| {
         let state = one.report.state.as_str();
         let fits = flags.state.is_empty() || flags.state.iter().any(|wanted| wanted == state);
         !one.is_session
+            && (two.json || one.is_agent)
             && fits
             && flags
                 .query
@@ -39,6 +40,15 @@ pub(super) async fn list(mut two: Two, flags: &ListFlags) -> Done {
                 .is_none_or(|query| one.report.matches_query(query))
     });
     let agents: Vec<_> = agents.into_iter().map(|one| one.report).collect();
+    if agents.is_empty() && !two.json {
+        let is_filtered = !flags.state.is_empty() || flags.query.is_some();
+        let none = if is_filtered {
+            "No agent is like that."
+        } else {
+            "No block says that it is an agent."
+        };
+        outln!("{none}");
+    }
     Ok(print(two.json, &agents))
 }
 
@@ -62,10 +72,25 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
     let found = two.block_to_change(target).await?;
     let (at, key) = at_of(&mut two, &found).await?;
     let had = two.said_of(key).await?.unwrap_or_default();
+    // An integration says the kind twice: nobody chose this name.
+    let is_plain = flags.kind.as_ref().or(had.kind.as_ref());
+    let is_plain = is_plain.is_some_and(|kind| kind.eq_ignore_ascii_case(&name));
+    // A wrapper may give its agent another name, for as long as it is there.
+    let by_an_agent = is_plain || speaker().as_ref() == Some(flags.kind.as_ref().unwrap_or(&name));
+    let kept = had.clone().chosen().filter(|_| by_an_agent);
+    let name = kept
+        .as_ref()
+        .and_then(|kept| kept.name.clone())
+        .unwrap_or(name);
     let mut declared = Declared {
         name: Some(name.clone()),
+        is_chosen: kept.is_some() || !by_an_agent,
         kind: flags.kind.clone().or(had.kind),
-        attention: flags.attention.clone().map(AgentAttention::from),
+        attention: flags
+            .attention
+            .clone()
+            .map(AgentAttention::from)
+            .or_else(|| kept.as_ref()?.attention),
         session: flags.session.clone(),
     };
     let mut record = AgentRecord {
@@ -82,9 +107,9 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
         let hint = "see `phux agent set --help`";
         return Err(Refusal::new(codes::USAGE_ERROR, message, hint, EXIT_USAGE));
     }
-    // Nobody chose this name: an integration says the kind twice.
-    let kind = record.kind.as_ref();
-    if kind.is_some_and(|kind| kind.eq_ignore_ascii_case(&record.name)) {
+    if kept.is_some() {
+        // The block has that name.
+    } else if is_plain {
         record.name = name_apart(&mut two, key, record.name, had.name).await?;
         declared.name = Some(record.name.clone());
     } else {
@@ -133,8 +158,14 @@ async fn name_apart(
 pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
     let found = two.block_to_change(target).await?;
     let (at, key) = at_of(&mut two, &found).await?;
+    let had = two.said_of(key).await?;
+    let kept = had
+        .clone()
+        .and_then(Declared::chosen)
+        .filter(|_| speaker().is_some());
     // A name that somebody else gave it is not this one's to take away.
-    if let Some(name) = two.said_of(key).await?.and_then(|had| had.name)
+    if kept.is_none()
+        && let Some(name) = had.and_then(|had| had.name)
         && all(&mut two)
             .await?
             .iter()
@@ -142,7 +173,11 @@ pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
     {
         name_block(&mut two, key, None).await?;
     }
-    two.declare(key, None).await?;
+    two.declare(key, kept.as_ref()).await?;
+    if let Some(name) = kept.and_then(|kept| kept.name) {
+        warn!("the name {name} stays: PHUX_AGENT_KIND says that an agent clears it");
+        hint!("run `env -u PHUX_AGENT_KIND phux agent clear {at}` to take it away");
+    }
     if two.json {
         return Ok(crate::output::json(&AgentClearDocument::new(at)));
     }

@@ -10,7 +10,6 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Act;
 use phux_protocol::v2::terminal::{EVENTS, events_bytes};
-use phux_protocol::v2::words::Target;
 use tokio::time::Instant;
 
 use super::agents::{read_all, watched};
@@ -30,15 +29,7 @@ pub(super) type Quiet = (Duration, Duration);
 pub(super) async fn run(mut two: Two, args: SendKeysArgs) -> Done {
     check_send_keys(&args.keys).map_err(|why| key_spec_refusal(&why))?;
     let quiet = quiet(args.when_quiet, args.timeout);
-    // A `#tag` reaches every block that has it, as it does on 1.x.
-    let found = if matches!(
-        super::aim::read(&args.target).map(|said| said.target),
-        Ok(Target::Tag(_))
-    ) {
-        two.tagged(&args.target).await?
-    } else {
-        vec![two.block(&args.target).await?]
-    };
+    let found = two.tagged(&args.target).await?;
     let mut events = 0;
     for one in &found {
         let typed = two.keys_for(one, &args.keys).await?;

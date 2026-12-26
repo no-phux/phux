@@ -26,7 +26,7 @@ use tokio::net::UnixStream;
 
 use super::outcome::AttachError;
 use super::reply_deadline;
-pub use super::reply_deadline::install_deadline;
+pub use super::reply_deadline::{install_deadline, installed as installed_deadline};
 
 /// A connection that has completed `HELLO` negotiation.
 ///

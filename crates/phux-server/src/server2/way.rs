@@ -47,7 +47,7 @@ use crate::transport::{FrameReader, FrameWriter};
 
 /// How long a computer may take to be reached: less than a client waits, so
 /// that it hears why.
-const DIAL_WITHIN: Duration = Duration::from_secs(12);
+pub(super) const DIAL_WITHIN: Duration = Duration::from_secs(12);
 
 /// Most ways that are open at once: of one program, and of all.
 const MOST_OF_ONE: usize = 32;
@@ -97,7 +97,7 @@ impl Ways {
         self.inbound.clone()
     }
 
-    fn linked(&self) -> Result<HubTable, String> {
+    pub(super) fn linked(&self) -> Result<HubTable, String> {
         HubTable::from_registry(&self.linked.read()?).map_err(|why| why.to_string())
     }
 
@@ -128,7 +128,7 @@ impl Ways {
 
     /// Reach the computer of that name. The registry is read each time, so one
     /// that was linked a moment ago is found.
-    async fn dial(&self, computer: &str) -> Result<(RawReader, RawWriter), String> {
+    pub(super) async fn dial(&self, computer: &str) -> Result<(RawReader, RawWriter), String> {
         let linked = self.linked()?;
         let host = SatelliteHost::new(computer);
         let entry = linked.get(&host).ok_or_else(|| not_linked(computer))?;

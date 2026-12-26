@@ -498,6 +498,7 @@ impl super::host::Server {
     pub(super) fn leave(&mut self, id: u32) {
         self.withdraw_approvals_of(id);
         self.shows_no_more(id);
+        self.forward_no_more(id);
         let Some(one) = self.clients.remove(&id) else {
             // It was made to leave.
             return;

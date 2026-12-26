@@ -24,10 +24,6 @@ use super::reconnect::{ReconnectOutcome, verdict};
 const LAST_FRAMES: Duration = Duration::from_secs(2);
 
 /// Why no connection to the server can be had any more.
-#[cfg_attr(
-    not(feature = "blood-tui"),
-    expect(dead_code, reason = "a verb learns it from its own connection")
-)]
 pub(super) enum Ending {
     /// Nothing ever came from it: the attach failed as it would have for the
     /// built-in TUI, whose callers know what to say and what to repair.

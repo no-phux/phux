@@ -1,17 +1,26 @@
 //! `phux ls` on a 2.0 server.
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use phux_client::blocks::{BlockRow, row, same};
 use phux_core::activation::SessionLifetime;
 use phux_protocol::v2 as wire;
+use phux_protocol::v2::host::{COMPUTERS, Computer};
+use phux_protocol::wire::frame::ErrorCode;
 use serde::Serialize;
+use serde_json::json;
 
 use super::aim::SessionLine;
-use super::{Done, LinkError, Two, not_yet, old, without};
+use super::{Done, EXIT_FAILURE, LinkError, Refusal, Two, codes, connect, old, without};
 use crate::commands::LsArgs;
+use crate::commands::attach::far::{Ends, Far, Takes, why_alone};
 use crate::commands::ls::home_relative;
-use crate::human::{Table, name_cell};
+use crate::commands::remote::load_registry;
+use crate::human::{Table, name_cell, printable};
+
+/// How long `--all` waits for a computer that was added.
+const WITHIN: Duration = Duration::from_secs(3);
 
 /// Of `phux ls --json`. Up to 4 it is a 1.x server's
 /// ([`phux_core::session_list::SessionListJson`]).
@@ -23,6 +32,20 @@ struct Listing {
     sessions: Vec<SessionRow>,
     /// What is in them, whatever it is.
     blocks: Vec<BlockRow>,
+    /// The computers that are linked here, unless one session is asked for.
+    computers: Vec<ComputerRow>,
+}
+
+/// A linked computer, or with `--all` one that was added. The names are those of
+/// `phux ls --all` on 1.x.
+#[derive(Debug, Serialize)]
+struct ComputerRow {
+    name: String,
+    reachable: bool,
+    /// Why it is not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    sessions: Vec<SessionRow>,
 }
 
 /// A session. The names are those of a 1.x server where the fact is the same.
@@ -43,11 +66,6 @@ struct SessionRow {
 }
 
 pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
-    if args.all {
-        let instead = "`phux host ls` lists the computers, and `phux ls` with the name of one \
-                       what is there";
-        return Err(not_yet("`--all`", instead));
-    }
     let instead = "`phux ls --json` has the program of each block without it";
     without(&[("--process", args.process, instead)])?;
     let host = two.host().await?;
@@ -55,17 +73,7 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
         Some(name) => vec![two.known_session(name).await?],
         None => in_order(&host)?,
     };
-    let shown = |line: &SessionLine| {
-        let shows = |client: &&_| -> bool {
-            let client: &wire::Kept<wire::ClientLine> = client;
-            client.session == Some(line.session.key)
-        };
-        host.clients.iter().filter(shows).count()
-    };
-    let mut sessions: Vec<_> = lines
-        .iter()
-        .map(|line| session_row(line, shown(line)))
-        .collect::<Result<_, _>>()?;
+    let mut sessions = session_rows(&host, &lines)?;
     let with_blocks = two.json || args.detail || args.session.is_some();
     let mut blocks = Vec::new();
     if with_blocks {
@@ -82,22 +90,28 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
             }));
         }
     }
+    let mut computers = Vec::new();
+    if args.session.is_none() && !args.quiet {
+        computers = elsewhere(&mut two).await?;
+        if args.all {
+            computers.extend(added(&computers).await?);
+        }
+    }
     if two.json {
         return Ok(crate::output::json(&Listing {
             schema_version: SCHEMA_VERSION,
             sessions,
             blocks,
+            computers,
         }));
     }
     if args.session.is_none() {
-        // The intake is there before anyone made a session.
-        let intake = host.intake.to_string();
-        sessions.retain(|session| !session.empty || session.key != intake);
+        leave_out_empty_intake(&mut sessions, &host);
     }
     if args.quiet {
         print_names(args.session.is_some(), &sessions, &blocks);
     } else {
-        print_tables(args.session.is_some(), &sessions, &blocks);
+        print_tables(args.session.is_some(), &sessions, &computers, &blocks);
         old::say(&two.socket);
     }
     Ok(ExitCode::SUCCESS)
@@ -113,6 +127,106 @@ pub(super) fn in_order(host: &wire::HostView) -> Result<Vec<SessionLine>, LinkEr
     }
     ranked.sort_by_key(|(standing, _)| *standing);
     Ok(ranked.into_iter().map(|(_, line)| line.clone()).collect())
+}
+
+fn session_rows(
+    host: &wire::HostView,
+    lines: &[SessionLine],
+) -> Result<Vec<SessionRow>, LinkError> {
+    let shown = |line: &SessionLine| {
+        let shown = host.clients.iter().map(|client| client.session);
+        shown.filter(|at| *at == Some(line.session.key)).count()
+    };
+    let rows = lines.iter().map(|line| session_row(line, shown(line)));
+    rows.collect()
+}
+
+/// It is there before anyone made a session.
+fn leave_out_empty_intake(sessions: &mut Vec<SessionRow>, host: &wire::HostView) {
+    let intake = host.intake.to_string();
+    sessions.retain(|session| !session.empty || session.key != intake);
+}
+
+/// What runs on the linked computers.
+async fn elsewhere(two: &mut Two) -> Result<Vec<ComputerRow>, Refusal> {
+    let list = match two.link.read_host(COMPUTERS, &json!({})).await {
+        Ok(list) => list,
+        // A guest sees only this computer, and an older server lists no other.
+        Err(LinkError::Refused(no))
+            if matches!(no.code, ErrorCode::PermissionDenied | ErrorCode::NotFound) =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(LinkError::Refused(no)) => {
+            warn!("the linked computers are not listed: {}", no.message);
+            return Ok(Vec::new());
+        }
+        Err(why) => return Err(why.into()),
+    };
+    let list: Vec<Computer> =
+        serde_json::from_value(list).map_err(|why| LinkError::Nonsense(why.to_string()))?;
+    let rows = list.into_iter().map(ComputerRow::of);
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+impl ComputerRow {
+    fn of(one: Computer) -> Result<Self, LinkError> {
+        let mut sessions = Vec::new();
+        if let Some(view) = &one.view {
+            sessions = session_rows(view, &in_order(view)?)?;
+            leave_out_empty_intake(&mut sessions, view);
+        }
+        Ok(Self {
+            name: one.name,
+            reachable: one.view.is_some(),
+            error: one.why,
+            sessions,
+        })
+    }
+}
+
+/// What runs on the computers that a person added. All are asked at once, and
+/// one that is away takes [`WITHIN`]. One that is linked too is listed already.
+async fn added(linked: &[ComputerRow]) -> Result<Vec<ComputerRow>, Refusal> {
+    let known = load_registry().map_err(|why| {
+        let message = format!("could not read which computers were added: {why}");
+        let remedy = "fix the config (`phux config check`), then retry";
+        Refusal::new(codes::REMOTE_UNRESOLVED, message, remedy, EXIT_FAILURE)
+    })?;
+    let known = known.into_iter().map(|one| one.name);
+    let known = known.filter(|name| linked.iter().all(|one| one.name != *name));
+    let asked: Vec<_> = known.map(|name| tokio::spawn(there(name))).collect();
+    let mut rows = Vec::new();
+    for one in asked {
+        let one = one
+            .await
+            .map_err(|why| LinkError::Nonsense(why.to_string()))?;
+        rows.push(ComputerRow::of(one)?);
+    }
+    Ok(rows)
+}
+
+async fn there(name: String) -> Computer {
+    let view = async {
+        let of = name.clone();
+        let way = move || Far::open(&of, Takes::Nothing, Ends::OnEvery);
+        let way = tokio::task::spawn_blocking(way).await;
+        let way = way.map_err(|why| LinkError::Nonsense(why.to_string()))??;
+        let mut link = connect(way.socket()).await?;
+        Ok::<_, Refusal>(link.host().await?)
+    };
+    let (view, why) = match tokio::time::timeout(WITHIN, view).await {
+        Ok(Ok(view)) => (Some(view), None),
+        Ok(Err(no)) if no.err.code == codes::UNSUPPORTED_SERVER => {
+            (None, Some(format!("{}: {}", no.err.message, no.err.remedy)))
+        }
+        Ok(Err(no)) => (None, Some(why_alone(&name, no.err.message))),
+        Err(_) => (
+            None,
+            Some(format!("it did not answer within {} s", WITHIN.as_secs())),
+        ),
+    };
+    Computer { name, view, why }
 }
 
 fn session_row(line: &SessionLine, clients: usize) -> Result<SessionRow, LinkError> {
@@ -143,17 +257,31 @@ fn print_names(of_one: bool, sessions: &[SessionRow], blocks: &[BlockRow]) {
     }
 }
 
-fn print_tables(of_one: bool, sessions: &[SessionRow], blocks: &[BlockRow]) {
+fn print_tables(
+    of_one: bool,
+    sessions: &[SessionRow],
+    computers: &[ComputerRow],
+    blocks: &[BlockRow],
+) {
     if !of_one {
         let mut table = Table::new(&["SESSION", "TABS", "BLOCKS", "CLIENTS", "NEEDS YOU"]);
         for session in sessions {
-            table.row([
-                name_cell(&session.name),
-                session.windows.to_string(),
-                session.members.to_string(),
-                some(session.attached_clients.to_string()),
-                some(session.needs_you.to_string()),
-            ]);
+            table.row(cells(session, name_cell(&session.name)));
+        }
+        for computer in computers {
+            let name = name_cell(&computer.name);
+            // As every other command names them.
+            for session in &computer.sessions {
+                table.row(cells(
+                    session,
+                    format!("{name}/{}", name_cell(&session.name)),
+                ));
+            }
+            if let Some(why) = &computer.error {
+                table.line(format!("{name} can't be listed: {}", printable(why)));
+            } else if computer.sessions.is_empty() {
+                table.line(format!("{name} has no sessions"));
+            }
         }
         table.print();
     }
@@ -181,6 +309,16 @@ fn print_tables(of_one: bool, sessions: &[SessionRow], blocks: &[BlockRow]) {
         ]);
     }
     table.print();
+}
+
+fn cells(session: &SessionRow, name: String) -> [String; 5] {
+    [
+        name,
+        session.windows.to_string(),
+        session.members.to_string(),
+        some(session.attached_clients.to_string()),
+        some(session.needs_you.to_string()),
+    ]
 }
 
 /// A count, or nothing for none.

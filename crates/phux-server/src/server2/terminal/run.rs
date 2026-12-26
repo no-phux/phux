@@ -143,7 +143,7 @@ impl Run {
             events: engine.events,
             found: engine.agent_state,
             branch: Branch::default(),
-            own: Own::new(engine.program_status),
+            own: Own::new(engine.program_status, run.session.clone()),
             speaker,
             says: Says::new(settings.notes.then_some(engine.program_note)),
             wants: Wants::new(engine.resume, engine.program_resume, &settings.restore),
@@ -372,6 +372,7 @@ impl Follow {
             return self.branch.settled(folder);
         }
         let mut told = lock(&self.run.told);
+        let had = told.detail.clone();
         let activity = found::tell(&mut told.detail, found);
         // What it said counts no more once it is gone.
         told.says = self.own.activity(&told.detail);
@@ -381,6 +382,9 @@ impl Follow {
                 let over = lock(&self.run.question).agent_is(activity);
                 self.withdraw(over);
             }
+        }
+        if let Some(agent) = &self.run.agent {
+            found::mark_start(&had, &told.detail, agent);
         }
         self.tell_detail(told);
     }
