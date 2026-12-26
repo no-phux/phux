@@ -95,10 +95,8 @@ phux agent answer --id Q7 --choice 2 %reviewer
   for a numbered suggestion or `--text` for your answer. Add
   `--allow-unlisted` only when your text falls outside a nonempty list of
   suggestions.
-- **`phux ask` asks the person.** On a phux 2.0 server
-  `phux ask --wait --timeout 5m @3 'Deploy?'` prints the answer. If the time runs
-  out (exit 124), `phux ask --result ID @3` prints it later. A 1.x server
-  refuses both flags and types the answer into the pane.
+- **`phux ask` asks the person,** and
+  [on 2.0 prints the answer](./building.md#read-and-answer-asks).
 - `phux agent send-keys` refuses if the pane no longer runs the expected
   agent.
 - `phux agent questions @N` reads current questions from the server. For a
