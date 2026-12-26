@@ -98,7 +98,10 @@ priv fn moving(n: u64) -> Moving {
 priv fn Moving.comes(mut m: Moving, i: u64) {
     m.sent += 1
     m.d.app.now += 1000
-    m.d.app.lines[0].core.newest(picture_block(i), frame([(6, [137, 80, 78, 71]), (7, std.bytes.of_str("image/png"))]))
+    let block = picture_block(i)
+    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_BEGIN, frame([(4, num(m.sent, 4)), (7, std.bytes.of_str("image/png"))]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_CHUNK, frame([(4, num(m.sent, 4)), (6, [137, 80, 78, 71])]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_READY, frame([(4, num(m.sent, 4))]))
     let _ = m.d.app.catch_up(true)
 }
 

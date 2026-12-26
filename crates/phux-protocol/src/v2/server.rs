@@ -195,8 +195,8 @@ messages! {
             stream: StreamId = 2,
             /// How the output comes.
             delivery: DeliveryKind = 4,
-            /// The format it comes in at first. `CUT_BEGIN` and `SNAPSHOT`
-            /// each name their own.
+            /// The format it comes in at first. Each `CUT_BEGIN` names its
+            /// own.
             format: String = 5,
             /// The run that is shown.
             run: RunId = 6,
@@ -220,14 +220,16 @@ messages! {
             /// What to tell a person.
             message: String = 6,
         }
-        /// A starting picture begins. What was shown before stays until it
-        /// is complete.
+        /// A picture begins: where a stream starts, or the newest of a
+        /// snapshot, of which those between may be skipped. What was shown
+        /// before stays until it is complete.
         CutBegin = 0xDE "CUT_BEGIN" {
             /// The view.
             stream: StreamId = 2,
             /// Its number, rising within the view.
             cut: u32 = 4,
-            /// The output it includes: `OUTPUT` goes on after this.
+            /// The output it includes: `OUTPUT` goes on after this. Of a
+            /// snapshot, its number, rising within the run.
             after: u64 = 5,
             /// The size it is for.
             size: Option<Size> = 6,
@@ -238,7 +240,7 @@ messages! {
             /// Absent: nothing is left out.
             leaves_out: Option<bool> = 8,
         }
-        /// Part of a starting picture.
+        /// Part of a picture.
         CutChunk = 0xDF "CUT_CHUNK" {
             /// The view.
             stream: StreamId = 2,
@@ -249,7 +251,7 @@ messages! {
             /// The bytes.
             bytes: Data = 6,
         }
-        /// A starting picture is complete. Show it.
+        /// A picture is complete. Show it.
         CutReady = 0xE0 "CUT_READY" {
             /// The view.
             stream: StreamId = 2,
@@ -299,19 +301,6 @@ messages! {
             from: u64 = 5,
             /// The last one missing.
             to: u64 = 6,
-        }
-        /// The newest value of a snapshot. Those between may be skipped.
-        Snapshot = 0xE4 "SNAPSHOT" {
-            /// The view.
-            stream: StreamId = 2,
-            /// Its number, rising within the run.
-            version: u64 = 4,
-            /// How large it is.
-            size: Option<Size> = 5,
-            /// The format it is in.
-            format: Text = 7,
-            /// The value.
-            body: Data = 6,
         }
         /// Bytes from whoever serves the view, in the terms of its format.
         ViewDown = 0xE5 "VIEW_DOWN" {
