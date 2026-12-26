@@ -223,7 +223,12 @@ trusted, and the doubt is printed and shown as `pane_doubt`. A 2.0 server
 cannot when it runs in a container and the command does not, or when `/proc`
 hides the processes of others (`hidepid`). Such a command does not count as
 you: it can't answer what only a person may, or have a command run again that
-needs your yes.
+needs your yes. If that happens to you, run the server where it sees your
+processes.
+
+A program that leaves its pane (a daemon, a tmux of its own) is outside of
+every pane, as you are at a terminal without phux. A 2.0 server takes it for
+you, so your yes is no protection against a program that runs as you.
 
 The sandbox has to let the command open phux's socket (`$PHUX_SOCKET`). One
 that does not makes every command fail with `transport`. phux puts no secret
