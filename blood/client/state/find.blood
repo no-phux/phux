@@ -1,4 +1,4 @@
-/// Looks for text in everything that panes still hold. The server looks and says some at a time.
+/// Looks for text in everything that panes still hold, of any kind. The server looks and says some at a time.
 namespace bphux.state
 
 /// A text to look for, and what was found so far.
@@ -27,7 +27,9 @@ pub struct FindFrom { pub pane: u16, pub up: u32, pub rows: u32, pub hits: u16 }
 @derive(std.Json)
 priv struct FindHit { pane: u64, up: u64, text: str, at: u64, count: u64 }
 @derive(std.Json)
-priv struct FindPage { hits: Vec<FindHit> = [], next: Option<FindFrom> = .None }
+priv struct FindPage { hits: Vec<FindHit> = [], next: Option<FindFrom> = .None, skipped: Vec<FindSkip> = [] }
+@derive(std.Json)
+priv struct FindSkip { pane: u64, why: str }
 
 /// The most panes that the server takes at once.
 priv const MOST_PANES: u64 = 1024
@@ -79,6 +81,7 @@ pub fn Core.hunted(mut c: Core, run: u64, json: str, refused: str) {
     }
     h.after = page.next
     if page.next is .None { h.todo.drop_front(1) }
+    for x in page.skipped { h.refused = if x.why == "silent" { "A pane gave no answer. Look again in a moment." } else { "Not every pane has text to look in." } }
     if !refused.is_empty() { h.refused = refused.clone() }
     c.hunt = .Some(move h)
     c.hunt_on()
@@ -95,7 +98,8 @@ pub fn Core.find_panes(mut c: Core, text: str, s: bphux.Snapshot) {
     let panes: Vec<PaneId> = []
     c.find_in.clear()
     for p in s.panes {
-        if p.kind != 0 { continue }
+        // What is part of another pane is no pane.
+        if p.parent is .Some(_) { continue }
         let i = if p.session is .Some(id) { s.sessions.find_index({ x => x.id == id }) } else { Option<u64>.None }
         c.find_in.push((p.id.clone(), if i is .Some(i) { s.sessions[i].name.clone() } else { "" }))
         panes.push(p.id.clone())
