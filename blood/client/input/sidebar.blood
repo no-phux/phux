@@ -11,7 +11,7 @@ priv fn in_sidebar(row: u64) -> bphux.state.Action { .Show { overlay: .SidebarCu
 pub fn Input.keep_cursor(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen) {
     let .Some(o) = c.overlay else { return }
     let .SidebarCursor { row } = o else { return }
-    if row == FIRST_ROW && !c.sidebar && s.side_fits(c) { i.out.push(.ToggleSidebar); return }
+    if row == FIRST_ROW && !c.sidebar_open() && s.side_fits(c) { i.out.push(.ToggleSidebar); return }
     let stops = s.side_stops(c)
     if stops.is_empty() {
         i.out.push(.Dismiss)

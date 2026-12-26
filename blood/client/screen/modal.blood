@@ -21,9 +21,9 @@ priv fn centered_panel(outer: bphux.state.Rect, look: Look, tenths: u64, w: u64,
     r
 }
 
-/// A list's box: half the screen, but no taller than its rows need.
+/// A list's box: half the screen, more of a low one, but no taller than its rows need.
 priv fn list_panel(outer: bphux.state.Rect, look: Look, rows: u64, chrome: u64) -> bphux.state.Rect {
-    let r = centered_panel(outer, look, 5, 30, 10)
+    let r = centered_panel(outer, look, 5, 30, std.num.clamp(outer.h - std.num.min(outer.h, 4), 10, 24))
     if outer.h > look.compact_rows { r.h = std.num.min(std.num.max(rows, 1) + chrome, r.h) }
     r
 }

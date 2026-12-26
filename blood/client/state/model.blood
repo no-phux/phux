@@ -214,6 +214,8 @@ pub struct Client {
     /// Keys pressed so far in an unfinished binding, as the config writes them.
     pub pending: str = "",
     pub sidebar: bool = false,
+    /// The columns it takes for the sidebar to open by itself, 0 once a person has said open or closed.
+    pub sidebar_from: u64 = 0,
     pub agents_shown: AgentScope = .All,
     /// The machine whose agents are listed: empty for all, `here`, or a linked one's name.
     pub agents_on: str = "",
@@ -455,6 +457,9 @@ pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
     for p in c.panes { if p.id == id { return .Some(p) } }
     .None
 }
+
+/// Whether the sidebar is to show, room allowing.
+pub fn Client.sidebar_open(c: Client) -> bool { c.sidebar && c.cols >= c.sidebar_from }
 
 pub fn Client.tab(c: Client) -> Option<view Tab> { c.tabs.get_view(c.active) }
 

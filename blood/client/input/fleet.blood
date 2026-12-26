@@ -39,7 +39,8 @@ priv fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
             let mark = fleet_mark(if waits_here(p) { .NeedsYou } else { bphux.screen.pane_state(p) ?? .Unknown })
             let title = bphux.screen.pane_name(p)
             let who = if !p.agent.is_empty() { p.agent.clone() } else if title.is_empty() { "no agent" } else { title }
-            let folder = if p.cwd.is_empty() { "" } else { bphux.screen.folder(p.cwd) }
+            // What an agent does not say, a name of ours does.
+            let folder = if p.cwd.is_empty() || p.agent.is_empty() { "" } else { bphux.screen.folder(p.cwd) }
             rows.push(bphux.state.Choice { label: "${mark.0} ${place} ${who}", detail: listed_words([id.host.clone(), mark.1.clone(), folder]), action: .FocusPane { pane: id.to_owned() } })
         }
     }

@@ -86,6 +86,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     wake_on_resize()
     let core = fresh(size.cols.to_u64(), size.rows.to_u64())
     core.client.sidebar = ui.look.sidebar()
+    core.client.sidebar_from = ui.look.screen.look.sidebar_from()
     core.role = way.role
     core.locked = way.locked
     core.client.recorded = way.recorded

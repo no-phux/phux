@@ -14,12 +14,12 @@ test "a pane is named after its task, else what runs and where" {
     assert named("", "OC | Reduce unnecessary code and docs", "opencode", at) == "Reduce unnecessary code and docs"
     assert named("api", "✳ Fix it", "claude", at) == "api"
     assert named("", "✳ Claude Code", "claude", at) == "claude · phux"
-    assert named("", "admin@mini: ~", "zsh", at) == "zsh · phux"
-    assert named("", "cargo test", "-zsh", at) == "-zsh · phux"
+    assert named("", "admin@mini: ~", "zsh", at) == "phux"
+    assert named("", "cargo test", "-zsh", at) == "phux"
     assert named("", "~/src/phux", "vim", at) == "vim · phux"
     assert named("", "phux", "node", at) == "node · phux"
     assert named("", "admin@mini: ~", "", at) == "admin@mini: ~"
-    assert named(" ", "", "zsh", "/Users/me") == "zsh · ~"
+    assert named(" ", "", "zsh", "/Users/me") == "~"
     assert named("", "", "", "/srv/app") == "app"
 }
 
@@ -44,7 +44,7 @@ test "a tab nobody named is called by what runs in it" {
     c.panes.push(p)
     for name in ["", "0", "12"] {
         c.tabs = [tab_of(name, leaf_of(1), 1)]
-        assert tab_name(c, c.tabs[0]) == "sh · app"
+        assert tab_name(c, c.tabs[0]) == "app"
     }
     c.tabs = [tab_of("logs", leaf_of(1), 1)]
     assert tab_name(c, c.tabs[0]) == "logs"

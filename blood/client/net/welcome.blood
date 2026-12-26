@@ -94,7 +94,7 @@ priv fn greet(mut m: Moment, dir: str, look: Look, mut core: bphux.state.Core) n
 }
 
 priv fn welcome(look: Look, mut core: bphux.state.Core) {
-    core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: look.screen.welcome(core.client.sidebar) } })
+    core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: look.screen.welcome(core.client.sidebar_open()) } })
 }
 
 /// The person left a session running for the first time.

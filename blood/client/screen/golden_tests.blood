@@ -1,5 +1,4 @@
-/// The same states as `crates/phux-tui/src/attach/driver/golden.rs`, drawn here and compared cell
-/// for cell with what the Rust client drew.
+/// Screens of one state each, drawn and compared cell for cell with how they were recorded.
 namespace bphux.screen
 
 priv const GOLDEN_CONFIG: str = """
@@ -94,7 +93,7 @@ priv fn differences(name: str, ours: Vec<str>, theirs: Vec<str>) -> str {
     if ours.len() != theirs.len() { out.push("${name}: ${ours.len()} lines, not ${theirs.len()}\n") }
     for i in 0..std.num.min(ours.len(), theirs.len()) {
         if ours[i] == theirs[i] { continue }
-        out.push("${name} row ${(i + 1) / 2 - std.num.min((i + 1) / 2, 1)}\n rust  ${theirs[i]}\n blood ${ours[i]}\n")
+        out.push("${name} row ${(i + 1) / 2 - std.num.min((i + 1) / 2, 1)}\n then  ${theirs[i]}\n now   ${ours[i]}\n")
     }
     out
 }
@@ -119,7 +118,7 @@ priv fn in_project(id: u32, name: str, project: str, linked: bool) -> bphux.stat
     bphux.state.SessionRow { id, name: name.clone(), project: .Some(bphux.state.Project { key: project.clone(), name: project.clone(), linked }) }
 }
 
-/// Every color a program can ask for, as `golden/colors.rs` has it.
+/// Every color a program can ask for.
 priv const COLOR_OUTPUTS: [str; 3] = [
     "\x1b[30ma\x1b[31mb\x1b[32mc\x1b[33md\x1b[34me\x1b[35mf\x1b[36mg\x1b[37mh\x1b[90mi\x1b[91mj\x1b[92mk\x1b[93ml\x1b[94mm\x1b[95mn\x1b[96mo\x1b[97mp\x1b[0m\r\n\x1b[1;30ma\x1b[31mb\x1b[32mc\x1b[33md\x1b[34me\x1b[35mf\x1b[36mg\x1b[37mh\x1b[90mi\x1b[97mp\x1b[0m\r\n\x1b[40ma\x1b[41mb\x1b[42mc\x1b[43md\x1b[44me\x1b[45mf\x1b[46mg\x1b[47mh\x1b[100mi\x1b[101mj\x1b[107mp\x1b[0m\r\n\x1b[38;5;1ma\x1b[38;5;16mb\x1b[38;5;21mc\x1b[38;5;67md\x1b[38;5;208me\x1b[38;5;231mf\x1b[38;5;232mg\x1b[38;5;255mh\x1b[48;5;130mi\x1b[0m\r\n\x1b[4;58;5;1mline\x1b[0m \x1b[7;31mflip\x1b[0m \x1b[7;38;5;30;42mboth\x1b[0m",
     "\x1b]4;1;#102030;208;#405060\x07\x1b]4;2;#ffffff\x07\x1b]104;2\x07\x1b]10;#aabbcc\x07\x1b]11;#223344\x07plain \x1b[31mone \x1b[32mtwo \x1b[38;5;208mfar \x1b[41mbed\x1b[0m\r\n\x1b[41m\x1b[K",
@@ -231,7 +230,7 @@ priv fn staged(s: Scene) -> Vec<str> {
     lines_of(screen.frame(c, NOON))
 }
 
-test "whole screens match the Rust client's" {
+test "whole screens are drawn as recorded" {
     let bad = ""
     bad.push(differences("sidebar", staged(Scene { strip: 20 }), golden_sidebar()))
     bad.push(differences("rail", staged(Scene { strip: 3, third: true }), golden_rail()))
@@ -243,7 +242,7 @@ test "whole screens match the Rust client's" {
     assert bad == ""
 }
 
-test "a light theme, the mirrored layout and copy mode match the Rust client's" {
+test "a light theme, the mirrored layout and copy mode are drawn as recorded" {
     let bad = ""
     bad.push(differences("light", staged(Scene { strip: 20, light: true }), golden_light()))
     bad.push(differences("themed", staged(Scene { strip: 20, themed: true }), golden_themed()))

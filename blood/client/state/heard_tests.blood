@@ -179,3 +179,8 @@ test "a question older than the attach is known" {
     let q = c.client.panes[i].ask.clone() ?? { assert false; return }
     assert q.id == "q" && q.text == "Paint it?" && q.answers == ["yes", "no"]
 }
+
+test "copying says how much" {
+    assert copied_words("one two\n") == "copied one two" && copied_words("a\nb\nc\n") == "copied 3 lines"
+    assert copied_words("x".repeat(33)) == "copied 1 line"
+}
