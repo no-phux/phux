@@ -132,6 +132,10 @@ impl Server {
         self.home.path().join("two")
     }
 
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     pub fn socket(&self) -> PathBuf {
         self.dir().join(SOCKET)
     }
