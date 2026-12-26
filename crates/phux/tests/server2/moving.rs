@@ -1,11 +1,12 @@
 //! A block that shows 30 pictures a second, over lines of several kinds.
 
+use std::collections::VecDeque;
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -51,9 +52,29 @@ struct Film {
     watched: AtomicBool,
     over: AtomicBool,
     told: Mutex<Vec<bool>>,
+    /// How often its clock went on, whoever looks.
+    ticks: Mutex<u64>,
+    ticked: Condvar,
 }
 
 impl Film {
+    /// Wait until its clock went on so often.
+    fn passes(&self, times: u64) {
+        let mut ticks = self.ticks.lock().unwrap();
+        let until = *ticks + times;
+        while *ticks < until {
+            ticks = self.ticked.wait(ticks).unwrap();
+        }
+        drop(ticks);
+    }
+
+    /// Wait until it was told that somebody looks, or that nobody does.
+    fn hears(&self, watched: bool) {
+        while self.told.lock().unwrap().last() != Some(&watched) {
+            self.passes(1);
+        }
+    }
+
     /// The time, at the start of a picture's body.
     fn frame(&self) -> Vec<u8> {
         let ms = u64::try_from(self.began.elapsed().as_millis()).unwrap();
@@ -130,6 +151,8 @@ impl Creator for Films {
             let mut ticks = tokio::time::interval(APART);
             while !film.over.load(SeqCst) {
                 ticks.tick().await;
+                *film.ticks.lock().unwrap() += 1;
+                film.ticked.notify_all();
                 if film.watched.load(SeqCst) {
                     film.drew.fetch_add(1, SeqCst);
                     shows.snapshot("picture").unwrap().set(NewSnapshot {
@@ -238,6 +261,8 @@ impl Here {
             watched: AtomicBool::new(false),
             over: AtomicBool::new(false),
             told: Mutex::default(),
+            ticks: Mutex::default(),
+            ticked: Condvar::new(),
         });
         let home = tempfile::tempdir().unwrap();
         let stop = CancellationToken::new();
@@ -394,13 +419,33 @@ impl Line {
         });
         std::thread::spawn(move || {
             let mut free = Instant::now();
-            for (due, bytes) in recv {
-                let long = f64::from(u32::try_from(bytes.len()).unwrap()) / self.per_second;
-                free = free.max(due) + Duration::from_secs_f64(long);
-                std::thread::sleep(free.saturating_duration_since(Instant::now()));
-                if to.write_all(&bytes).is_err() {
-                    return;
+            let mut waiting = VecDeque::new();
+            loop {
+                let wait = waiting.front().map(|(at, _): &(Instant, Vec<u8>)| {
+                    at.saturating_duration_since(Instant::now())
+                });
+                let came = match wait {
+                    Some(Duration::ZERO) => Err(RecvTimeoutError::Timeout),
+                    Some(wait) => recv.recv_timeout(wait),
+                    None => recv.recv().map_err(RecvTimeoutError::from),
+                };
+                match came {
+                    Ok((due, bytes)) => {
+                        let long = f64::from(u32::try_from(bytes.len()).unwrap()) / self.per_second;
+                        free = free.max(due) + Duration::from_secs_f64(long);
+                        waiting.push_back((free, bytes));
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        let (_, bytes) = waiting.pop_front().unwrap();
+                        if to.write_all(&bytes).is_err() {
+                            return;
+                        }
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
                 }
+            }
+            for (_, bytes) in waiting {
+                drop(to.write_all(&bytes));
             }
             drop(to.shutdown(std::net::Shutdown::Write));
         });
@@ -468,15 +513,15 @@ fn nothing_is_drawn_for_nobody() {
     let here = Here::new();
     let mut client = here.joined(HERE);
     let second = Duration::from_secs(1);
-    std::thread::sleep(second / 4);
+    here.film.passes(8);
     assert_eq!(here.film.drew.load(SeqCst), 0);
     let stream = here.look(&mut client);
     assert!(here.plays(&mut client, second).len() > 10);
     client.send(ViewClose { stream });
     client.until("the end", |client| client.views[&stream].end.is_some());
-    std::thread::sleep(second / 4);
+    here.film.hears(false);
     let (drew, read) = (here.film.drew.load(SeqCst), client.read);
-    std::thread::sleep(second);
+    here.film.passes(30);
     assert_eq!(here.film.drew.load(SeqCst), drew);
 
     let block = here.at(&client);
