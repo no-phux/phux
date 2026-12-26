@@ -24,6 +24,13 @@ blood-tui-build: worktree-claim
 blood-unpack:
     tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux target/debug/phux2-server target/debug/phux2-attach
 
+# Clippy as phux is built: with all there is, without the Blood client, and without 2.0 too. What only
+# one of them compiles, no other sees.
+[private]
+blood-lint: lint
+    cargo clippy -p phux --features line2 --all-targets -- -D warnings
+    cargo clippy -p phux -p phux-server --all-targets -- -D warnings
+
 # Run phux with the Blood client in place of its terminal UI: `just blood-tui
 # attach`. It is a developer build, so it has a server of its own.
 [group('build')]
