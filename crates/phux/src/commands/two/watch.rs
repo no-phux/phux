@@ -4,12 +4,14 @@
 mod lines;
 mod reading;
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use phux_client::blocks::LinkError;
 use phux_client::wait::FIRST_READ_FLOOR;
+use phux_protocol::v2::Match;
 use phux_protocol::v2::server::ToClient;
 use serde_json::Value;
 
@@ -20,9 +22,10 @@ use crate::commands::watch::on::{HANDLER_TIMEOUT, handle};
 use crate::commands::{OnArgs, WatchArgs};
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
-pub(super) async fn watch(two: Two, args: WatchArgs) -> Done {
+pub(super) async fn watch(mut two: Two, args: WatchArgs) -> Done {
     without(&[("--after", args.after.is_some())])?;
-    known(&args.until, args.all)?;
+    let found = watched(&mut two, args.session.as_deref(), args.all).await?;
+    known(&mut two, &args.until, found.as_ref()).await?;
     let timeout = args
         .timeout
         .map(|time| Duration::from_secs(time.secs_ceil()));
@@ -31,17 +34,26 @@ pub(super) async fn watch(two: Two, args: WatchArgs) -> Done {
         timeout,
         deadline: timeout.map(|timeout| Instant::now() + timeout.max(FIRST_READ_FLOOR)),
     };
-    follow(two, args.session.as_deref(), args.all, &until, None).await
+    follow(two, found, &until, None).await
 }
 
-pub(super) async fn on(two: Two, args: OnArgs) -> Done {
-    known(std::slice::from_ref(&args.event), false)?;
+pub(super) async fn on(mut two: Two, args: OnArgs) -> Done {
+    let found = watched(&mut two, args.target.as_deref(), false).await?;
+    known(&mut two, std::slice::from_ref(&args.event), found.as_ref()).await?;
     let handler = Handler {
         event: args.event,
         command: args.command,
     };
     let forever = Until::default();
-    follow(two, args.target.as_deref(), false, &forever, Some(&handler)).await
+    follow(two, found, &forever, Some(&handler)).await
+}
+
+/// The one block to follow, or `None` for all there are.
+async fn watched(two: &mut Two, target: Option<&str>, all: bool) -> Result<Option<Match>, Refusal> {
+    if all {
+        return Ok(None);
+    }
+    Ok(Some(two.block_or_shown(target).await?))
 }
 
 #[derive(Default)]
@@ -57,10 +69,15 @@ struct Handler {
 }
 
 /// An event that never comes is refused with those that do.
-fn known(until: &[String], all: bool) -> Result<(), Refusal> {
-    let more: &[&str] = if all { OF_SESSION } else { &[] };
+async fn known(two: &mut Two, until: &[String], of: Option<&Match>) -> Result<(), Refusal> {
+    let more: &[&str] = if of.is_none() { OF_SESSION } else { &[] };
     let words = [OF_BLOCK, more].concat();
-    let Some(word) = until.iter().find(|word| !words.contains(&word.as_str())) else {
+    if until.iter().all(|word| words.contains(&word.as_str())) {
+        return Ok(());
+    }
+    let mut words: Vec<_> = words.into_iter().map(str::to_owned).collect();
+    words.extend(declared(two, of).await?);
+    let Some(word) = until.iter().find(|word| !words.contains(word)) else {
         return Ok(());
     };
     let only_of_all = OF_SESSION.contains(&word.as_str());
@@ -75,18 +92,27 @@ fn known(until: &[String], all: bool) -> Result<(), Refusal> {
     Err(Refusal::new(code, why, remedy, EXIT_USAGE))
 }
 
+/// The events that a creator says its blocks have, of whatever kind they are.
+async fn declared(two: &mut Two, of: Option<&Match>) -> Result<BTreeSet<String>, Refusal> {
+    let flavors: Vec<_> = match of {
+        Some(found) => two.declared(found).await?.into_iter().collect(),
+        None => {
+            let creators = two.link.creators().await?;
+            let declared = creators.into_iter().filter_map(|one| one.declared.clone());
+            declared.flat_map(|one| one.flavors.clone()).collect()
+        }
+    };
+    let events = flavors.iter().flat_map(|flavor| &flavor.events);
+    Ok(events.map(|event| event.name.clone()).collect())
+}
+
 async fn follow(
     mut two: Two,
-    target: Option<&str>,
-    all: bool,
+    found: Option<Match>,
     until: &Until,
     handler: Option<&Handler>,
 ) -> Done {
-    let found = if all {
-        None
-    } else {
-        Some(two.block_or_shown(target).await?)
-    };
+    let all = found.is_none();
     let mut reading = Reading::start(&mut two.link, found.as_ref()).await?;
     let mut closed = false;
     loop {

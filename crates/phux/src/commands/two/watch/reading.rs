@@ -14,7 +14,7 @@ use super::lines::{Known, Line};
 
 pub(super) struct Reading {
     /// Read this session alone.
-    only: Option<SessionKey>,
+    only: Option<wire::SessionOn>,
     pub(super) known: Known,
     listed: BTreeSet<SessionKey>,
     is_listed: bool,
@@ -28,13 +28,25 @@ impl Reading {
         link: &mut Link,
         block: Option<&wire::Match>,
     ) -> Result<Self, LinkError> {
-        let only = block.map(|found| found.session);
-        let to = wire::Subscription {
-            every_session: only.is_none(),
-            sessions: block.map_or_default(|found| {
-                let (host, session) = (found.block.host, found.session);
-                vec![wire::SessionOn { host, session }]
+        let mut reading = Self {
+            only: block.map(|found| wire::SessionOn {
+                host: found.block.host,
+                session: found.session,
             }),
+            known: Known::new(block.map(|found| found.block.block)),
+            listed: BTreeSet::new(),
+            is_listed: false,
+            waits: BTreeMap::new(),
+            has_begun: false,
+        };
+        reading.listen(link).await?;
+        Ok(reading)
+    }
+
+    async fn listen(&mut self, link: &mut Link) -> Result<(), LinkError> {
+        let to = wire::Subscription {
+            every_session: self.only.is_none(),
+            sessions: self.only.iter().cloned().collect(),
             ..wire::Subscription::default()
         };
         let subscribe = ask::Subscribe {
@@ -44,24 +56,15 @@ impl Reading {
             asked_by: None,
         };
         link.send(subscribe).await?;
-        let mut reading = Self {
-            only,
-            known: Known::new(block.map(|found| found.block.block)),
-            listed: BTreeSet::new(),
-            is_listed: false,
-            waits: BTreeMap::new(),
-            has_begun: false,
-        };
-        reading.all(link).await?;
-        Ok(reading)
+        self.all(link).await
     }
 
     async fn all(&mut self, link: &mut Link) -> Result<(), LinkError> {
         self.listed.clear();
         self.waits.clear();
         self.is_listed = self.only.is_some();
-        if let Some(session) = self.only {
-            return self.session(link, session).await;
+        if let Some(only) = &self.only {
+            return self.session(link, only.session).await;
         }
         let read = ask::HostRead {
             request_id: link.number(),
@@ -98,7 +101,16 @@ impl Reading {
                 self.all(link).await?;
                 Vec::new()
             }
-            ToClient::EventSent(event) => self.known.hear(&event),
+            ToClient::EventSent(event) => {
+                let lines = self.known.hear(&event);
+                if let Some(session) = self.known.moved_to(&event)
+                    && let Some(only) = &mut self.only
+                {
+                    only.session = session;
+                    self.listen(link).await?;
+                }
+                lines
+            }
             _ => Vec::new(),
         };
         let had_begun = self.has_begun;

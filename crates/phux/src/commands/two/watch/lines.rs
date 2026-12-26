@@ -143,6 +143,8 @@ impl Known {
             Change::Session(session) => self.session(session).into_iter().collect(),
             Change::SessionGone => event.session.map_or_default(|key| self.session_gone(key)),
             Change::Block(block) => self.block(block),
+            // It comes to another session as it was.
+            Change::BlockGone { left, .. } if is_moved(left.as_deref()) => Vec::new(),
             Change::BlockGone { block, left } => {
                 let had = self.blocks.remove(block);
                 let code = left.as_deref().and_then(|left| left_with(left.why.known()));
@@ -151,7 +153,6 @@ impl Known {
                     .collect()
             }
             Change::Status { block, status } => self.status(*block, status),
-            Change::Finished { block, .. } => self.told(*block, "done"),
             Change::Ask { block, ask } => {
                 let had = self.blocks.get(block);
                 had.map(|had| asked(&had.at, ask)).into_iter().collect()
@@ -166,11 +167,15 @@ impl Known {
         }
     }
 
-    fn told(&self, block: BlockKey, word: &str) -> Vec<Line> {
-        let had = self.blocks.get(&block);
-        had.map(|had| Line::block(&had.at, word))
-            .into_iter()
-            .collect()
+    /// The session that the one block goes on in.
+    pub(super) fn moved_to(&self, event: &EventSent) -> Option<SessionKey> {
+        let Some(Change::BlockGone { block, left }) = event.event.change.known() else {
+            return None;
+        };
+        let Some(wire::LeftWhy::Moved { to }) = left.as_deref()?.why.known() else {
+            return None;
+        };
+        to.filter(|_| self.only == Some(*block))
     }
 
     fn session(&mut self, session: &wire::Session) -> Option<Line> {
@@ -292,6 +297,11 @@ const fn over(outcome: &Outcome) -> Option<(&'static str, Option<i32>)> {
         Outcome::Signaled { .. } => Some(("killed", None)),
         _ => None,
     }
+}
+
+fn is_moved(left: Option<&wire::Left>) -> bool {
+    let why = left.and_then(|left| left.why.known());
+    matches!(why, Some(wire::LeftWhy::Moved { .. }))
 }
 
 fn left_with(why: Option<&wire::LeftWhy>) -> Option<i32> {
