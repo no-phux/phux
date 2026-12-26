@@ -27,6 +27,9 @@ use super::{COMMAND, OPTIONS, Terminals, lock};
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
 
+/// What a person should know of an agent that can't go on.
+const ANEW: &str = "Its conversation can't be taken up, so it would begin a new one.";
+
 /// Events of the engine that may wait. It says of itself what it dropped.
 const EVENTS: usize = 64;
 
@@ -133,6 +136,7 @@ impl Terminals {
             config: &loader::config_path(),
         };
         let (next, needs_owner) = ways.next(&launch, &saved);
+        let is_new = needs_owner && ways.is_agent(&launch, &saved);
         let options = if next == launch {
             options.clone()
         } else {
@@ -151,6 +155,7 @@ impl Terminals {
                 directory: folder(&next, &saved),
                 argv: next.argv,
                 env_names: next.env.into_iter().map(|(name, _)| name).collect(),
+                note: is_new.then(|| ANEW.to_owned()),
             },
         })
     }

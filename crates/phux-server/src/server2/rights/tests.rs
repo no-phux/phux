@@ -19,6 +19,7 @@ use crate::state::OsKeys;
 
 mod guest;
 mod moves;
+mod stopped;
 
 /// The verbs of a session but one, as a grant names them.
 fn all_but(lacks: Verb, session: SessionKey) -> String {

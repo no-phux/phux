@@ -20,10 +20,7 @@ pub(super) async fn run(mut two: Two, args: RelaunchArgs) -> Done {
     let target = &args.target;
     if args.approve_raw && !std::io::stdin().is_terminal() {
         let hint = "nothing was started; run it from an interactive terminal (there is no --yes)";
-        return Err(unread(
-            "running a command again needs a typed yes".into(),
-            hint,
-        ));
+        return Err(unread("running a command again needs a typed yes", hint));
     }
     let key = two.block_in_view(target).await?;
     let gone = || Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE);
@@ -57,7 +54,7 @@ pub(super) async fn run(mut two: Two, args: RelaunchArgs) -> Done {
     Ok(ExitCode::SUCCESS)
 }
 
-fn unread(why: String, hint: &str) -> Refusal {
+fn unread(why: &str, hint: &str) -> Refusal {
     let why = format!("relaunch: {why}");
     Refusal::new(codes::CONFIRMATION_REQUIRED, why, hint, NOT_CONFIRMED)
 }
@@ -73,11 +70,16 @@ fn agree(
     if !read.needs_owner {
         return Ok(Ok(()));
     }
+    if !read.may_agree {
+        let why = format!("only a person has {target} run again, and not from inside of a block");
+        let hint = "press Enter in it, or relaunch it from a terminal outside of phux";
+        return Err(unread(&why, hint));
+    }
     if !args.approve_raw {
         let why = format!("only a person has {target} run again");
         let how = how_to_agree(&format!("^{key}"));
         let hint = format!("see what it runs and approve it at a terminal: `{how}`");
-        return Err(unread(why, &hint));
+        return Err(unread(&why, &hint));
     }
     eprintln!("This runs again on this computer:");
     for line in lines(read) {
@@ -97,6 +99,7 @@ fn lines(read: &Reviewed) -> Vec<String> {
         let names = phux_core::escape_command(&read.env_names);
         lines.push(format!("with these set in its environment: {names}"));
     }
+    lines.extend(read.note.as_ref().map(shown));
     lines
 }
 
@@ -112,12 +115,14 @@ mod tests {
             argv: vec!["make".into(), "\u{1b}[2J".into()],
             directory: Some("/a b".into()),
             env_names: vec!["TOKEN".into()],
+            note: Some("it\nbegins".into()),
             needs_owner: true,
+            may_agree: true,
             revision: Revision(1),
             options_digest: [0; 32],
         };
         let lines = lines(&read);
-        assert_eq!(lines.len(), 3);
+        assert_eq!(lines.len(), 4);
         assert!(lines[0].starts_with("make ") && lines[0].contains("[2J"));
         assert!(!lines.concat().contains(char::is_control), "{lines:?}");
         assert!(lines[1].contains("/a b") && lines[2].ends_with("TOKEN"));

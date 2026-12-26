@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::FlavorRef;
+use phux_core::block::{BlockRef, FlavorRef};
 use phux_core::{FreshKeys as _, SessionLifetime};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::ids::StreamId;
@@ -18,6 +18,7 @@ use phux_resource::creator::{
     BlockPort, Call, CallFailed, Creator, CreatorPort, Declaration, Local, Refused, Resume, Review,
     Start, StartFailed, Started,
 };
+use tokio::task::JoinHandle;
 
 use super::super::super::client::{Out, Written};
 use super::super::super::fixture::a_host;
@@ -63,7 +64,11 @@ impl Creator for Line {
         saved: &phux_core::block::Opaque,
         kept: Option<&phux_core::block::Opaque>,
     ) -> Result<Review, Refused> {
-        self.0.review(flavor, saved, kept)
+        let mut review = self.0.review(flavor, saved, kept)?;
+        review.needs_owner = saved.bytes.starts_with(b"ask");
+        // It calls itself what it says.
+        review.summary.argv = vec![String::from_utf8_lossy(&saved.bytes).into_owned()];
+        Ok(review)
     }
 
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {
@@ -83,6 +88,8 @@ pub(super) struct Place {
     /// The session guests are let into, and another one.
     pub(super) ours: SessionKey,
     pub(super) theirs: SessionKey,
+    /// What each creator says comes in through its own.
+    pub(super) pumps: Vec<JoinHandle<()>>,
     _dir: tempfile::TempDir,
 }
 
@@ -133,12 +140,10 @@ pub(super) const fn is_answer(one: &ToClient) -> bool {
 impl Place {
     pub(super) async fn new() -> Tested<Self> {
         let (dir, host) = a_host()?;
+        let mut pumps = Vec::new();
         for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
-            drop(hold(
-                &host,
-                Arc::new(Line(Echo::default(), name, class)),
-                None,
-            ));
+            let (_, pump) = hold(&host, Arc::new(Line(Echo::default(), name, class)), None);
+            pumps.push(pump);
             let name = name.parse()?;
             while host.with(|server, _| server.registry.declared_by(&name).is_none()) {
                 tokio::task::yield_now().await;
@@ -149,6 +154,7 @@ impl Place {
             host,
             ours: nothing,
             theirs: nothing,
+            pumps,
             _dir: dir,
         };
         let mut owner = place.join(&ConnectionGrant::owner());
@@ -193,8 +199,12 @@ impl Place {
 
     /// A block that the owner opens, once it runs.
     pub(super) async fn block(&self, creator: &str, session: SessionKey) -> Tested<BlockKey> {
+        self.open(opening(creator)?, session).await
+    }
+
+    pub(super) async fn open(&self, opening: Opening, session: SessionKey) -> Tested<BlockKey> {
         let mut owner = self.join(&ConnectionGrant::owner());
-        let opens = Request::open_tab(session, None, &OpenTab::of(opening(creator)?));
+        let opens = Request::open_tab(session, None, &OpenTab::of(opening));
         let made = owner.apply(&opens).await?.map_err(|no| no.message)?;
         let block = same(&made.blocks.first().ok_or("no block")?.block.block)?;
         let started = self.host.with(|server, _| {
@@ -212,6 +222,16 @@ impl Guest {
         let message = message.into();
         self.host
             .with(|server, now| server.hear(self.id, message, now));
+    }
+
+    /// From now on it is a program in that block.
+    pub(super) fn sits_in(&self, block: BlockKey) {
+        self.host.with(|server, _| {
+            let host = server.known.host();
+            if let Some(one) = server.clients.get_mut(&self.id) {
+                one.caller.block = Some(BlockRef { host, block });
+            }
+        });
     }
 
     pub(super) fn leave(self) {

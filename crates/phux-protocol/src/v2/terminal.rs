@@ -64,7 +64,8 @@ pub const REPORT: &str = "report";
 pub const REPORT_ARGS: &str = "terminal.report/1";
 /// The method by which an agent, or its hook, says which conversation it has.
 ///
-/// It goes on with that one after the server was stopped or killed. It is asked a [`Conversation`] as [`CONVERSATION_ARGS`] and returns [`SENT`].
+/// It goes on with that one after the server was stopped or killed. It is asked
+/// a [`Conversation`] as [`CONVERSATION_ARGS`] and returns [`SENT`].
 pub const CONVERSATION: &str = "conversation";
 /// How a [`Conversation`] is written: JSON.
 pub const CONVERSATION_ARGS: &str = "terminal.conversation/1";

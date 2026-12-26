@@ -137,38 +137,23 @@ impl Ways<'_> {
         (is_shell && launch.env.is_empty()).then(|| launch.clone())
     }
 
-    /// The agent goes on with the conversation it said it has. One that never
-    /// said so begins anew, if an integration still starts it like this.
+    /// The agent goes on with the conversation it said it has.
     fn agent(&self, launch: &TerminalLaunch, saved: &Saved) -> Option<TerminalLaunch> {
+        let had = saved.conversation.as_ref()?;
         let folder = there(launch, saved)?;
         let mode = LaunchMode::Terminal;
-        if let Some(had) = &saved.conversation {
-            let resolved = phux_plugin::resolve_launch_for_kind(
-                self.config,
-                None,
-                &had.provider,
-                &[],
-                &folder,
-                mode,
-            );
-            // One that can't go on is not to begin another by itself.
-            return resumed(launch, resolved.ok()?, &had.native_id);
-        }
-        let all = phux_plugin::list_launchable(self.config, mode).ok()?;
-        let resolved = all.iter().filter_map(|one| {
-            phux_plugin::resolve_launch(self.config, &one.integration_id, &[], &folder, mode).ok()
-        });
-        let own = resolved
-            .filter(|one| !one.argv.is_empty() && launch.argv.starts_with(&one.argv))
-            .max_by_key(|one| one.argv.len())?;
-        Some(TerminalLaunch {
-            argv: own.argv,
-            cwd: Some(own.cwd),
-            env: Vec::new(),
-            last_cwd: None,
-            resume: None,
-            ..launch.clone()
-        })
+        let config = self.config;
+        let resolved =
+            phux_plugin::resolve_launch_for_kind(config, None, &had.provider, &[], &folder, mode);
+        resumed(launch, resolved.ok()?, &had.native_id)
+    }
+
+    /// Whether it is an agent. One that can't go on is not to begin another
+    /// conversation by itself, or without a word.
+    pub(super) fn is_agent(&self, launch: &TerminalLaunch, saved: &Saved) -> bool {
+        launch.restore.is_some()
+            || saved.conversation.is_some()
+            || phux_plugin::is_launched(self.config, &launch.argv)
     }
 }
 

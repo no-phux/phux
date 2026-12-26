@@ -199,8 +199,17 @@ impl Two {
         }))
     }
 
-    /// Start a block again, unless it is for a person to say so.
+    /// Start a block again. The server that has just started may have done so.
     async fn start(&mut self, block: &Block) -> Result<Said<()>, Refusal> {
+        let started = self.try_start(block).await?;
+        let row = self.view()?.block(block.key);
+        let run = row.and_then(|row| row.run.as_ref());
+        let runs = run.is_some_and(|run| run.state.may_be_running());
+        Ok(if runs { Ok(()) } else { started })
+    }
+
+    /// Start a block again, unless it is for a person to say so.
+    async fn try_start(&mut self, block: &Block) -> Result<Said<()>, Refusal> {
         let review = match self.review(block).await? {
             Ok(review) => review,
             Err(why) => return Ok(Err(why)),

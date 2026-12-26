@@ -583,7 +583,8 @@ you agree to it: its flavor has `"can_run_again": true`, and you answer the
 the run before left with `block_keep`. Answer `start_review` with:
 
 - `options`: what to start. phux starts exactly these, so put in how to go on;
-- `summary`: `argv`, `directory` and `env_names`, for a person to read;
+- `summary`: `argv`, `directory` and `env_names`, for a person to read, and in
+  `note` one line that they should know first;
 - `needs_owner`: `true` when the owner has to say yes first. Say so for
   anything they would not want to run a second time without being asked.
 
