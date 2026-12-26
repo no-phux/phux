@@ -31,7 +31,13 @@ fn main() {
     identity::emit();
 }
 
-/// The Blood terminal client to carry (`commands/attach/blood/client.rs`).
+/// What the carried client begins with. tools/src/blood/carried.ts looks for it in the built phux.
+const MARK: &[u8; 32] = b"phux carries its Blood UI here:\n";
+/// Apple's signature goes into the client only after phux is built, and it needs room.
+const ROOM: usize = 256 * 1024;
+
+/// The Blood terminal client to carry (`commands/attach/blood/client.rs`): the mark, the client's id,
+/// its length and the length of its place, each eight bytes, then the place.
 fn bundle_blood_client() {
     println!("cargo::rustc-check-cfg=cfg(blood_client)");
     println!("cargo::rerun-if-env-changed=PHUX_BLOOD_CLIENT");
@@ -54,16 +60,24 @@ fn bundle_blood_client() {
             return;
         }
     };
-    println!("cargo::rustc-env=PHUX_BLOOD_CLIENT={}", client.display());
-    println!("cargo::rustc-env=PHUX_BLOOD_CLIENT_ID={}", id_of(&bytes));
-    println!("cargo::rustc-cfg=blood_client");
-}
-
-/// Tells one client from another. Made here, as an attach would wait for it.
-fn id_of(bytes: &[u8]) -> String {
     let mut hasher = std::hash::DefaultHasher::new();
     bytes.hash(&mut hasher);
-    format!("{:016x}", hasher.finish())
+    let room = bytes.len() + ROOM;
+    let mut carried = MARK.to_vec();
+    for number in [hasher.finish(), bytes.len() as u64, room as u64] {
+        carried.extend(number.to_le_bytes());
+    }
+    carried.extend(&bytes);
+    carried.resize(carried.len() + ROOM, 0);
+    let Some(out) = std::env::var_os("OUT_DIR").map(|out| PathBuf::from(out).join("carried"))
+    else {
+        return;
+    };
+    if let Err(error) = std::fs::write(&out, carried) {
+        println!("cargo::error=writing {}: {error}", out.display());
+        return;
+    }
+    println!("cargo::rustc-cfg=blood_client");
 }
 
 /// Write `$OUT_DIR/bundled_files.rs`: every shipped file under

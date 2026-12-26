@@ -7,6 +7,8 @@ import { deskRun } from "./desk-run.ts";
 import { echoCheck, overLimits, summary } from "./echo.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
+import { built } from "./built.ts";
+import { put, take } from "./carried.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -143,6 +145,24 @@ export const commands: Record<string, Command> = {
       if (verb !== "sum") throw new UsageError(`unknown verb ${verb ?? ""}`);
       console.log(sum(what));
       return 0;
+    },
+  },
+  "blood-built": {
+    summary: "Take the archives of an earlier run of blood.yml on the same commit (CI).",
+    usage: "SHA DIRECTORY cli|desk...",
+    help: "cli is phux and desk its app; one run must have them all. Output `run` names the run. It is empty when there is none whose archives a publish may have, and the log says why.",
+    run([sha, into, ...products]) {
+      const known = products.filter((each) => each === "cli" || each === "desk");
+      if (known.length === 0 || known.length < products.length) throw new UsageError("cli or desk");
+      return built(required(sha, "SHA"), required(into, "DIRECTORY"), known);
+    },
+  },
+  "blood-carried": {
+    summary: "Take the terminal client out of a built phux to sign it, or put it back",
+    usage: "take|put PHUX FILE",
+    run([verb, phux, file]) {
+      if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
+      return (verb === "take" ? take : put)(required(phux, "PHUX"), required(file, "FILE"));
     },
   },
   "blood-packed": {
