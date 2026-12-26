@@ -15,7 +15,7 @@ fn query(panes: Vec<ResourceId>) -> SearchQuery {
 
 /// A grant on one pane finds nothing in another, and nothing says that the
 /// other is there.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_search_leaves_out_panes_the_grant_does_not_cover() {
     local(async {
         let state = terminal_state();
@@ -84,11 +84,11 @@ fn places_are_translated_for_a_satellite_and_back() {
     );
     assert_eq!(narrowed(asked, &[0]), None);
 
-    let answered = |pane, at| {
+    let answered = |pane, at, text: &str| {
         let hit = phux_protocol::search::SearchHit {
             pane,
             up: 0,
-            text: "\u{e9}".to_owned(),
+            text: text.to_owned(),
             at,
             count: 1,
         };
@@ -96,10 +96,20 @@ fn places_are_translated_for_a_satellite_and_back() {
             hits: vec![hit],
             ..SearchPage::default()
         };
-        widened(&serde_json::to_string(&page).unwrap(), &kept, 1)
+        widened(&serde_json::to_string(&page).unwrap(), &kept, (1, 1))
     };
-    assert_eq!(answered(1, 0).unwrap().hits[0].pane, 2);
-    assert_eq!(answered(3, 0), None, "a pane nobody asked about");
-    assert_eq!(answered(1, 1), None, "inside a letter");
-    assert_eq!(widened("[]", &kept, 1), None);
+    assert_eq!(answered(1, 0, "\u{e9}").unwrap().hits[0].pane, 2);
+    assert_eq!(answered(3, 0, "a"), None, "a pane nobody asked about");
+    assert_eq!(answered(1, 1, "\u{e9}"), None, "inside a letter");
+    assert_eq!(answered(1, 0, "a\nb"), None, "more than a line");
+    let widened = |json: &str| widened(json, &kept, (1, 1));
+    assert_eq!(widened("[]"), None);
+    let next = |pane| {
+        format!(
+            r#"{{"hits":[],"rows":0,"next":{{"pane":{pane},"up":1,"rows":1,"hits":0}},"skipped":[{{"pane":{pane},"why":"no_text"}}]}}"#
+        )
+    };
+    let page = widened(&next(1)).unwrap();
+    assert_eq!((page.next.unwrap().pane, page.skipped[0].pane), (2, 2));
+    assert_eq!(widened(&next(0)), None, "back to a pane before");
 }

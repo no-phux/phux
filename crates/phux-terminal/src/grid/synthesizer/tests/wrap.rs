@@ -2,6 +2,7 @@
 //! the pane, so copying a wrapped line joins it, as on the native stream.
 
 use super::*;
+use phux_terminal_api::actor::TextBlock;
 
 /// Rows and the rows that continue onto the next. Read through the pane's
 /// own synthesizer: a fresh one would drain the dirty bits its ticks use.
@@ -73,16 +74,18 @@ fn text_blocks_join_wraps_and_meet_between_lines() -> Result<(), SynthesisError>
     let mut source = GhosttyTerminal::new(10, 4)?;
     source.vt_write(b"pad  \x1b[Ktext \r\n\r\n");
     source.vt_write(WRAPPING);
-    let block = text_block(&source, 0, 0)?;
+    let block = text_block(&source, &mut RowCount::default(), 0, 0)?;
     assert_eq!(
         block.text,
         "pad  text\n\nabcdefghijklmnopqrstuvwxy\nshort\nabcdefghi\u{4f60}z\nabcdefgh\u{4f60}z\n"
     );
     assert_eq!(block.starts, [0, 10, 11, 21, 31, 37, 43, 52, 57, 68]);
-    assert_eq!((block.up, block.rows), (0, 10));
-    // Two more rows printed since `up` was counted.
-    assert_eq!(text_block(&source, 1, 8)?.up, 3);
-    assert!(text_block(&source, 10, 0)?.text.is_empty());
+    assert_eq!(block.up, 0);
+    assert!(
+        text_block(&source, &mut RowCount::default(), 10, 0)?
+            .text
+            .is_empty()
+    );
 
     let mut long = GhosttyTerminal::new(10, 4)?;
     for n in 0..300 {
@@ -90,7 +93,7 @@ fn text_blocks_join_wraps_and_meet_between_lines() -> Result<(), SynthesisError>
     }
     let (mut up, mut seen) = (0, String::new());
     loop {
-        let block = text_block(&long, up, 0)?;
+        let block = text_block(&long, &mut RowCount::default(), up, 0)?;
         if block.starts.is_empty() {
             break;
         }
@@ -100,5 +103,38 @@ fn text_blocks_join_wraps_and_meet_between_lines() -> Result<(), SynthesisError>
     let lines: Vec<&str> = seen.trim_end().split('\n').collect();
     assert_eq!(lines.len(), 300);
     assert_eq!(lines[299], "line 299 is longer than a row");
+    Ok(())
+}
+
+/// A block begins where the one before ended, though rows were printed in
+/// between and a full history lost as many. Once it lost all there were, there
+/// is nothing older to read.
+#[test]
+fn rows_printed_into_a_full_history_are_not_read_twice() -> Result<(), SynthesisError> {
+    const KEPT: u32 = 2_000;
+    let mut source = GhosttyTerminal::new(20, 4)?;
+    source.set_scrollback_max_lines(Some(KEPT as usize))?;
+    let print = |source: &mut GhosttyTerminal<'static>, rows: std::ops::Range<u32>| {
+        for n in rows {
+            source.vt_write(format!("\r\nline {n}").as_bytes());
+        }
+    };
+    let newest = |block: &TextBlock| block.text.lines().last().map(str::to_owned);
+    let mut count = RowCount::default();
+    print(&mut source, 0..10_000);
+    let first = text_block(&source, &mut count, 0, 0)?;
+    assert_eq!(newest(&first), Some("line 9999".to_owned()));
+    let up = u32::try_from(first.starts.len()).unwrap_or(u32::MAX);
+
+    // Another reader numbers the rows in between.
+    print(&mut source, 10_000..10_100);
+    text_block(&source, &mut count, 0, 0)?;
+    print(&mut source, 10_100..10_300);
+    let second = text_block(&source, &mut count, up, first.last)?;
+    assert_eq!(newest(&second), Some(format!("line {}", 9_999 - up)));
+
+    print(&mut source, 10_300..20_000);
+    let gone = text_block(&source, &mut count, up, first.last)?;
+    assert!(gone.text.is_empty(), "{:?}", newest(&gone));
     Ok(())
 }

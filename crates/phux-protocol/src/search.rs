@@ -1,4 +1,4 @@
-//! Text in all that Terminals still hold (`SEARCH`, `features_ext2.SEARCH`,
+//! Text in all that resources still hold (`SEARCH`, `features_ext2.SEARCH`,
 //! `docs/protocol.md#searching-what-panes-hold`).
 //!
 //! The server keeps nothing between two answers: a client that wants more
@@ -12,7 +12,7 @@ use crate::wire::decode::Decoder;
 use crate::wire::encode::Encoder;
 use crate::wire::error::DecodeError;
 
-/// Most Terminals one `SEARCH` names.
+/// Most resources one `SEARCH` names.
 pub const MAX_SEARCH_PANES: usize = 1024;
 /// Most bytes of the text a `SEARCH` looks for.
 pub const MAX_SEARCH_TEXT: usize = 512;
@@ -24,14 +24,14 @@ pub const MAX_SEARCH_LINE: usize = 512;
 /// What a `SEARCH` looks for, and where.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchQuery {
-    /// The Terminals, all on one server, in the order they are looked
-    /// through; at most [`MAX_SEARCH_PANES`].
+    /// What to look through, all on one server and in this order; at most
+    /// [`MAX_SEARCH_PANES`]. Of any kind: see [`SearchPage::skipped`].
     pub panes: Vec<ResourceId>,
     /// Plain text on one line, of 1 to [`MAX_SEARCH_TEXT`] bytes.
     pub text: String,
     /// Tell capitals from small letters.
     pub exact: bool,
-    /// Most hits from one Terminal before the next one is looked through.
+    /// Most hits from one resource before the next one is looked through.
     pub each: u16,
     /// Most hits in this answer, at most [`MAX_SEARCH_HITS`].
     pub limit: u16,
@@ -42,11 +42,12 @@ pub struct SearchQuery {
 /// Where a search goes on. Only its server reads more than `pane` from it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchAt {
-    /// The Terminal, as its place in [`SearchQuery::panes`].
+    /// The resource, as its place in [`SearchQuery::panes`].
     pub pane: u16,
     /// Rows looked through, from its newest.
     pub up: u32,
-    /// Rows it had then, so that what it prints since moves `up`.
+    /// The number that its last row had then. Rows printed since have higher
+    /// ones, so that none is looked through twice.
     pub rows: u32,
     /// Hits it had already, which count toward [`SearchQuery::each`].
     pub hits: u16,
@@ -55,9 +56,10 @@ pub struct SearchAt {
 /// A line that has the text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchHit {
-    /// The Terminal, as its place in [`SearchQuery::panes`].
+    /// The resource, as its place in [`SearchQuery::panes`].
     pub pane: u16,
-    /// Rows from the last row of the screen (`0`) up to the match.
+    /// How far the match is from the end, as this answer was made: in a
+    /// Terminal, rows up from the last row of the screen (`0`).
     pub up: u32,
     /// The line, its soft wraps joined, cut to [`MAX_SEARCH_LINE`] bytes
     /// around the first match.
@@ -71,13 +73,39 @@ pub struct SearchHit {
 /// The answer, as JSON.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchPage {
-    /// Terminal by Terminal, the newest line first.
+    /// Resource by resource, the newest line first.
     pub hits: Vec<SearchHit>,
     /// Rows looked through for this answer.
     pub rows: u32,
-    /// Where to go on; `None` once every Terminal was looked through. An
+    /// Where to go on; `None` once everything was looked through. An
     /// answer comes after a set time, so it may have no hits and this.
     pub next: Option<SearchAt>,
+    /// What was not looked through, wholly or from some row on. One that is
+    /// gone, or that the grant may not observe, is not told of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<SearchSkip>,
+}
+
+/// A resource that was left at that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchSkip {
+    /// Its place in [`SearchQuery::panes`].
+    pub pane: u16,
+    /// Why.
+    pub why: SearchSkipReason,
+}
+
+/// Why a resource was not looked through.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchSkipReason {
+    /// It did not answer in time; a later search may find it.
+    Silent,
+    /// This server knows no text of its kind to look in.
+    NoText,
+    /// A value this build does not know.
+    #[serde(other)]
+    Unknown,
 }
 
 impl SearchQuery {
