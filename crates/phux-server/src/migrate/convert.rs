@@ -21,6 +21,7 @@ use crate::legacy1::{block_key, give_tags, tab_key, take};
 use crate::org_store::v1::Stored as _;
 use crate::org_store::v2::Seed;
 
+mod called;
 mod compare;
 mod known;
 
@@ -69,6 +70,7 @@ pub fn convert(old: &Old, standing: &Standing) -> Result<Converted, Error> {
             ..Report::default()
         },
     };
+    work.call_sessions();
     work.say_what_was_read(renumbered);
     work.leave_standing_out(standing);
     work.join_apps();

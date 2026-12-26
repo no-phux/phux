@@ -322,10 +322,10 @@ fn names_and_places_are_checked_before_anything_changes() {
         name: name.to_owned(),
     };
     assert_eq!(host.refused(named("intake")), Refusal::NameTaken(INTAKE));
-    assert_eq!(
-        host.refused(named("right")),
-        Refusal::NameReserved("right".to_owned())
-    );
+    for name in ["right", "a:b", "@7", "#x", "%claude", "=", "box/@7"] {
+        let no = Refusal::NameReserved(name.to_owned());
+        assert_eq!(host.refused(named(name)), no);
+    }
     assert!(matches!(host.refused(named(" ")), Refusal::Breaks(_)));
     let at = beside(loose, Side::Left);
     assert_eq!(

@@ -70,7 +70,7 @@ pub use names::{CreatorName, ExternalId, FlavorName, FlavorRef, NameError, Plugi
 pub use open::{Extra, Kept, Opaque, Open};
 pub use ops::{
     Applied, Caller, Closing, Command, Delta, Effect, Event, Fate, Given, Gone, Opened, RESERVED,
-    Receipt, Refusal, Registered, Reply, Transition, Undo, answered, apply,
+    Receipt, Refusal, Registered, Reply, Transition, Undo, answered, apply, means_something_else,
 };
 pub use party::{ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, Reach, Role};
 pub use record::{

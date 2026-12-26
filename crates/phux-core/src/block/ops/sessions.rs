@@ -14,10 +14,17 @@ use crate::block::run::CloseTarget;
 use crate::block::session::{RANK_STEP, Session, rank_between};
 use crate::keys::{Revision, SessionKey};
 use crate::session::Attrs;
+use crate::session_name::check_is_no_selector;
 
 /// Words that mean a block by where it is, or by who started what. A session
 /// with one of these names could never be told from them.
 pub const RESERVED: [&str; 6] = ["self", "right", "left", "above", "below", "starter"];
+
+/// Whether a command would take that name for something else than a session.
+#[must_use]
+pub fn means_something_else(name: &str) -> bool {
+    RESERVED.contains(&name) || check_is_no_selector(name).is_err()
+}
 
 impl Work<'_> {
     pub(super) fn session_op(&mut self, op: &Op) -> Result<(), Refusal> {
@@ -138,7 +145,7 @@ impl Work<'_> {
         if own.is_some_and(|own| self.named(name) == Some(own)) {
             return Ok(());
         }
-        if RESERVED.contains(&name) && !self.given.line1 {
+        if means_something_else(name) && !self.given.line1 {
             return Err(Refusal::NameReserved(name.to_owned()));
         }
         let taken = self.named(name);

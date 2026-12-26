@@ -33,6 +33,7 @@ pub mod resource;
 pub mod screen;
 pub mod session;
 pub mod session_list;
+pub mod session_name;
 pub mod terminal;
 
 pub use activation::{
