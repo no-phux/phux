@@ -365,7 +365,13 @@ mod tests {
     /// its own, a password or 2FA host still opens it.
     #[test]
     fn a_lane_with_askpass_prompts_through_it_and_never_the_terminal() {
-        let lane = command("me@box", "phux", NoServer::Say, Some(Path::new("/app/askpass"))).expect("valid");
+        let lane = command(
+            "me@box",
+            "phux",
+            NoServer::Say,
+            Some(Path::new("/app/askpass")),
+        )
+        .expect("valid");
         let lane = lane.as_std();
         let args: Vec<_> = lane.get_args().map(OsString::from).collect();
         assert!(!args.contains(&OsString::from("BatchMode=yes")), "{args:?}");

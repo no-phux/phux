@@ -219,7 +219,8 @@ impl Target {
 
     /// Plan this target's dial under the CLI's trust rules (see
     /// [`crate::dial`]): a routable host needs its pin, and its token is
-    /// read now, from [`Self::token`] or else the token file.
+    /// read now, from [`Self::token`] or else the token file. It starts no
+    /// server there; see [`Dial::without_a_server`].
     ///
     /// # Errors
     ///
@@ -241,7 +242,7 @@ impl Target {
             } => Ok(Dial::Ssh {
                 destination: destination.clone(),
                 remote_phux: remote_phux.clone(),
-                no_server: NoServer::Start,
+                no_server: NoServer::Say,
                 askpass: self.ssh_askpass.clone(),
             }),
             #[cfg(all(unix, feature = "line2"))]
