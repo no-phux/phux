@@ -113,7 +113,7 @@ pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
     let first = if k.pressed.is_empty() { [k.prefix].to_vec() } else { k.pressed.clone() }
     let found: Vec<(str, Named)> = []
     for b in k.root {
-        if b.keys.len() <= first.len() || !starts_with(b.keys, first) || !k.offers_this(b.act) { continue }
+        if b.keys.len() <= first.len() || !starts_with(b.keys, first) || !k.offers(b.act.name) { continue }
         let names = [c.name() for c in b.keys[first.len()..]]
         found.push((std.text.join(names, " "), b.act.clone()))
     }
