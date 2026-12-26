@@ -186,16 +186,20 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-upgrades": {
-    summary:
-      "Upgrade a 2.0 server from one packed build of the blood channel to another, ten times",
-    usage: "OLDER NEWER",
-    help: "Both are what packaging/pack-release.sh makes for this machine.",
+    summary: "Upgrade a server from one phux to a later one, and that one nine times to itself",
+    usage: "1.x|2.0 OLDER NEWER",
+    help: "OLDER and NEWER are programs of the blood channel, as its archives have them.",
     async run(args) {
-      const [older, newer, ...rest] = args;
+      const [line, older, newer, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      await upgradesCheck([required(older, "OLDER"), required(newer, "NEWER")], (line) => {
-        console.log(line);
-      });
+      await upgradesCheck(
+        required(line, "1.x or 2.0"),
+        required(older, "OLDER"),
+        required(newer, "NEWER"),
+        (said) => {
+          console.log(said);
+        },
+      );
       return 0;
     },
   },
