@@ -157,6 +157,8 @@ pub(crate) mod theme;
 pub(crate) mod toml_registry;
 #[cfg(feature = "decision-inbox")]
 mod triage;
+#[cfg(feature = "line2")]
+pub(crate) mod two;
 pub(crate) mod update;
 pub(crate) mod upgrade;
 pub(crate) mod upload;

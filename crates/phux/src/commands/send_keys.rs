@@ -74,7 +74,7 @@ pub(crate) fn not_quiet(outcome: QuietSend, pane: &ResourceId, delivered: usize)
 
 /// Refuse `keys` before anything is sent: a flag typed after TARGET, or an
 /// argument that looks like a key but is none.
-fn check_send_keys(keys: &[String]) -> Result<(), phux_client::send_keys::KeySpecError> {
+pub(crate) fn check_send_keys(keys: &[String]) -> Result<(), phux_client::send_keys::KeySpecError> {
     trailing_flag(keys).map_or_else(|| phux_client::send_keys::check_keys(keys), Err)
 }
 

@@ -34,17 +34,21 @@ pub(crate) fn run_request(
         return run_kill_server_spec(server);
     }
     let Some(target) = target else {
-        return crate::commands::json_err::Refusal::new(
-            crate::commands::json_err::codes::USAGE_ERROR,
-            "kill needs a target: a session name, a pane like @3, or --server",
-            "`phux ls` lists the sessions and panes",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(json);
+        return nothing_to_kill().emit(json);
     };
     run_kill(&target, key, json, server, |action| {
         confirm::confirmed_for(json, yes, action)
     })
+}
+
+/// The refusal of a kill that names nothing.
+pub(crate) fn nothing_to_kill() -> json_err::Refusal {
+    json_err::Refusal::new(
+        codes::USAGE_ERROR,
+        "kill needs a target: a session name, a pane like @3, or --server",
+        "`phux ls` lists the sessions and panes",
+        crate::exit_codes::EXIT_USAGE,
+    )
 }
 
 /// `--server` against the local socket; a `--remote` is refused before any
