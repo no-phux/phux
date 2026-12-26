@@ -67,6 +67,17 @@ pub fn encode_base32(bytes: &[u8]) -> String {
     out
 }
 
+/// The same text for a key, which is written many hundred times in one read of
+/// a session, without a `String`.
+fn key_text(bytes: [u8; 16]) -> [u8; KEY_TEXT_LEN] {
+    let mut rest = u128::from_be_bytes(bytes);
+    std::array::from_fn(|_| {
+        let [first, ..] = rest.to_be_bytes();
+        rest <<= 5;
+        ALPHABET[usize::from(first >> 3)]
+    })
+}
+
 fn symbol_value(c: char) -> Option<u16> {
     let b = u8::try_from(c).ok()?;
     match b {
@@ -224,7 +235,8 @@ macro_rules! key16 {
 
         impl Serialize for $name {
             fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                s.serialize_str(&encode_base32(&self.0))
+                let text = key_text(self.0);
+                s.serialize_str(std::str::from_utf8(&text).map_err(serde::ser::Error::custom)?)
             }
         }
 
@@ -382,7 +394,7 @@ mod tests {
     fn base32_round_trips_and_is_canonical() {
         for bytes in [[0_u8; 16], [0xff; 16], *b"0123456789abcdef"] {
             let text = encode_base32(&bytes);
-            assert_eq!(text.len(), KEY_TEXT_LEN);
+            assert_eq!(text.as_bytes(), key_text(bytes));
             assert_eq!(decode_base32::<16>(&text), Ok(bytes));
             assert_eq!(decode_base32::<16>(&text.to_uppercase()), Ok(bytes));
         }
