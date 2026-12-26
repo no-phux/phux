@@ -12,6 +12,8 @@ pub enum AskForm {
     /// One of these, by id and label, or with `custom` a text instead.
     Choice { options: Vec<(str, str)>, custom: bool },
     Text,
+    /// May the page in `open_in` be opened on the person's own machine?
+    OpenLink,
     Other,
 }
 
@@ -46,6 +48,7 @@ priv fn read_form(f: std.json.Cursor) -> AskForm fails { std.json.Bad } {
     let word = word_of(f)?
     if word == "confirm" { return .Confirm }
     if word == "text" { return .Text }
+    if word == "open_link" { return .OpenLink }
     if word != "choice" { return .Other }
     let .Some(x) = carried(f, word)? else { return .Other }
     // Picking one of several that belong together would be another answer than the person meant.
@@ -119,7 +122,7 @@ pub fn Link.take_reply(mut l: Link, request: u32) -> Option<Answering> {
 pub fn Link.answered(mut l: Link, body: [u8]) -> News {
     let .Some(a) = l.take_reply(bphux.uint(body, 1).to_u32()) else { return .Nothing }
     let verdict = bphux.uint(body, 4)
-    if verdict == 1 { return .Changed }
+    if verdict == 1 { return .Taken { to: a.to.clone() } }
     if verdict == 2 {
         let why = std.text.from_utf8_lossy(bphux.field(body, 5) ?? b"")
         return .Say { text: if why.is_empty() { "Your answer was refused" } else { "Your answer was refused: ${why}" } }

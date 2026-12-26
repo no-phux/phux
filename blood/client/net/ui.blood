@@ -162,6 +162,7 @@ pub fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.client.agents_shown = ui.filter.scope
     core.client.agents_on = ui.filter.on.clone()
     core.state_dir = ui.state.clone()
+    core.opens = opens_here()
     core.copies = may(config_word(ui.look.config, "defaults", "clipboard-write") ?? "allow")
     core.reads = may(config_word(ui.look.config, "defaults", "clipboard-read") ?? "deny")
 }

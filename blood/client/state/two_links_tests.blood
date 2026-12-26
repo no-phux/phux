@@ -1,0 +1,87 @@
+namespace bphux.state
+
+/// The block asks to open `page`, and this client can or can't.
+priv fn asks_page(opens: bool, page: str) -> Core fails { std.Malformed } {
+    let c = met()?
+    c.opens = opens
+    c.now_ns = 5000000000
+    asks_two(mut c, 1, 1, ",\"answerable\":true,\"form\":\"open_link\",\"open_in\":\"${page}\"")?
+    c
+}
+
+/// The server says what became of the answer in `sent`.
+priv fn verdict(mut c: Core, sent: [u8], verdict: u64) fails { std.Malformed } {
+    c.apply(bphux.two.ANSWERED, frame([(1, (bphux.field(sent, 1) ?? b"").to_vec()), (4, num(verdict, 1))]))?
+    c.settle()
+}
+
+test "a page opens once the server took the yes, and not when somebody else was first" {
+    for (word, opens) in [(1u64, true), (3, false), (4, false)] {
+        let c = asks_page(true, "https://id.example/a?b=c")?
+        let rows = answers_of(c)
+        assert [r.label.clone() for r in rows] == ["Read all of it", "No", "Open the link…"]
+        c.act(rows[2].action)
+        assert c.client.overlay is .Some(.Link { link }) && link.url == "https://id.example/a?b=c" && link.host == "id.example"
+        // Pressed ahead, it agrees to nothing.
+        c.act(.LinkOpen)
+        c.settle()
+        assert sent_reply(mut c).is_empty()
+        c.now_ns += 2000000000
+        c.act(.LinkOpen)
+        c.settle()
+        let out = sent_reply(mut c)
+        assert out.len() == 1 && text_of(out[0], 8) == "{\"confirm\":true}"
+        assert c.opening is .None && c.client.overlay is .None
+        verdict(mut c, out[0], word)?
+        assert (c.opening is .Some(o) && o.url == "https://id.example/a?b=c" && o.port is .None) == opens
+        c.answer_link(PaneId.local(1), 0, true)
+        assert gone_out(mut c).all({ f => f.0 != bphux.two.ASK_ANSWER })
+    }
+}
+
+test "a page is refused by a no, and its question stays when it is put away" {
+    let c = asks_page(true, "https://id.example/")?
+    c.act(answers_of(c)[2].action)
+    c.act(.LinkDecline)
+    c.settle()
+    assert sent_reply(mut c).is_empty() && answers_of(c).len() == 3
+    c.act(answers_of(c)[2].action)
+    c.now_ns += 2000000000
+    c.act(.LinkNo)
+    let out = sent_reply(mut c)
+    assert out.len() == 1 && text_of(out[0], 8) == "{\"confirm\":false}"
+    verdict(mut c, out[0], 1)?
+    assert c.opening is .None
+}
+
+test "a question about a page that changes takes its card along" {
+    let c = asks_page(true, "https://id.example/")?
+    c.act(answers_of(c)[2].action)
+    asks_two(mut c, 2, 2, ",\"answerable\":true,\"form\":\"open_link\",\"open_in\":\"https://other.example/\"")?
+    c.settle()
+    assert c.client.overlay is .None && sent_reply(mut c).is_empty()
+}
+
+test "what can't be opened here can only be refused, and no word opens it" {
+    for (opens, page) in [(false, "https://id.example/"), (true, "file:///etc/passwd"), (true, "https://me@id.example/"), (true, "")] {
+        let c = asks_page(opens, page)?
+        assert [r.label.clone() for r in answers_of(c)] == ["Read all of it", "No"]
+        for word in ["Yes", "Open the link…"] {
+            c.act(.Answer { pane: PaneId.local(1), id: "1:q", text: .Some(word.clone()) })
+            assert !(c.client.overlay is .Some(.Link { .. })) && sent_reply(mut c).is_empty()
+        }
+    }
+}
+
+test "a page of the server's machine needs its port here" {
+    let c = met()?
+    c.opens = true
+    c.client.away = "mini"
+    asks_two(mut c, 1, 1, ",\"answerable\":true,\"form\":\"open_link\",\"open_in\":\"http://localhost:5173/\"")?
+    c.act(answers_of(c)[2].action)
+    assert c.client.overlay is .Some(.Link { link }) && link.note.contains("port 5173")
+    c.now_ns += 2000000000
+    c.act(.LinkOpen)
+    verdict(mut c, sent_reply(mut c)[0], 1)?
+    assert c.opening is .Some(o) && o.port == .Some(5173)
+}
