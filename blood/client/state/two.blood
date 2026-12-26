@@ -277,6 +277,7 @@ priv fn Core.color_two(mut c: Core, pane: PaneId) {
 
 /// After any change: which program has the focus, and what the person sees.
 pub fn Core.settle_two(mut c: Core) {
+    c.settle_reading()
     c.settle_older()
     c.draw_contents()
     c.pack_history()

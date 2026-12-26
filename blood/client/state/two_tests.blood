@@ -198,6 +198,23 @@ test "a program reads the clipboard once the person says yes, in the bytes of a 
     assert (bphux.field(out[0].1, 7) ?? b"") == b"\x1b]52;c;aGk=\x1b\\"
 }
 
+test "a program that was refused the clipboard may ask for it again later" {
+    let c = met()?
+    open_first(mut c)?
+    c.reads = .Ask
+    c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(0, 4))]))?
+    for n in 8..10u64 {
+        c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(n, 8)), (6, b"\x1b]52;c;?\x07".to_vec())]))?
+        assert c.client.overlay is .Some(.Confirm { .. })
+        c.client.overlay = .None
+        c.declined()
+        c.settle()
+        c.now_ns += PESTER_NS
+    }
+    // Nor does it get an answer.
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT && bphux.uint(f.1, 5) == 5 })
+}
+
 test "a program is stopped where it is, and only an end that a person asked for is confirmed" {
     let c = met()?
     let _ = gone_out(mut c)
