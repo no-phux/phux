@@ -157,6 +157,8 @@ impl Two {
             .view()
             .into_iter()
             .flat_map(SessionView::blocks)
+            // What has no view is never what a session stands for.
+            .filter(|block| block.facts.placeable)
         {
             all.push(found(self.link.block(block.key)?, block)?);
         }

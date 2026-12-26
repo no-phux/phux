@@ -3,7 +3,7 @@
 use super::*;
 
 /// `--data`: inline JSON, `-` for stdin, `{}` when omitted.
-pub(super) fn read_data(data: Option<&str>) -> Result<serde_json::Value, AgentSessionError> {
+pub(crate) fn read_data(data: Option<&str>) -> Result<serde_json::Value, AgentSessionError> {
     let text = match data {
         None => return Ok(serde_json::json!({})),
         Some("-") => {
@@ -20,7 +20,7 @@ pub(super) fn read_data(data: Option<&str>) -> Result<serde_json::Value, AgentSe
 }
 
 /// Map a library failure onto the closed error-code vocabulary and exit.
-pub(super) fn report_session_error(
+pub(crate) fn report_session_error(
     json: bool,
     err: &AgentSessionError,
     socket_path: &Path,

@@ -17,6 +17,7 @@ mod crossing;
 mod runner;
 
 mod again;
+mod agent_log;
 mod agents;
 mod asks;
 mod attach;
