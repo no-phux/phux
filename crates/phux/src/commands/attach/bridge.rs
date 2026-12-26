@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use phux_client::attach::{AttachError, Dial};
 use phux_client_runtime::session::{Relayed, Session};
+use phux_config::socket::{LINE_TWO_SOCKET, default_socket_path, is_line_two};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 
@@ -146,8 +147,11 @@ impl Place {
         let dir = std::env::temp_dir().join(format!("phux-{}", uuid::Uuid::new_v4().simple()));
         // Fails on one that exists, so nobody can have prepared it.
         std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        // The client greets first what the name says, and a refusal costs a
+        // far line a whole connection.
+        let is_two = is_line_two(&default_socket_path());
         let place = Self {
-            socket: dir.join("s"),
+            socket: dir.join(if is_two { LINE_TWO_SOCKET } else { "s" }),
             dir,
         };
         let listener = UnixListener::bind(&place.socket)?;
