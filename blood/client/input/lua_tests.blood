@@ -75,10 +75,9 @@ test "a line is sent as it is, empty too, and a paste goes into it" {
     std.test.assert_eq("typed and pasted", lua_told(r), "'Ada'")
 }
 
-test "a 2.0 session has the actions of the person's Lua, and not those of other plugins" {
+test "a 2.0 session has the actions of the plugins and of the person's Lua" {
     let map = Keymap.over(LUA_KEYS, [])
     map.two = true
     let plugins = [bphux.state.Plugin { id: id.clone(), name: id.clone(), root: "", actions: [bphux.state.PluginAction { id: "greet", title: "Greet" }] } for id in ["other", bphux.state.LUA]]
-    std.test.assert_eq("the palette", [c.label.clone() for c in plugin_choices(plugins, map)], ["plugin: lua: Greet"])
-    assert map.offers_this(plugin_action(bphux.state.LUA, "greet")) && !map.offers_this(plugin_action("other", "greet"))
+    std.test.assert_eq("the palette", [c.label.clone() for c in plugin_choices(plugins, map)], ["plugin: other: Greet", "plugin: lua: Greet"])
 }
