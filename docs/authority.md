@@ -67,6 +67,19 @@ and the satellite refuses input outside them. A satellite older than
 control classes ignores the stamp, so there the hub's check is the only
 gate.
 
+## Approval on a 2.0 server
+
+`?` holds the same verbs there, on any kind of block: closing one, input sent
+with `phux send-keys` or `phux paste`, answers, and every method of a creator
+that takes them. What is about this moment, such as typing in an open view, is
+refused.
+
+- Only the owner decides, on the local socket or from a device paired with a
+  whole grant. Holding the permission is not enough.
+- The owner is shown what would happen and what was sent with it. If that has
+  changed by the time of the yes, nothing is done.
+- An upgrade of the server refuses all that waits. Ask again after it.
+
 ## Handing off
 
 A person can take over an app from an agent, say to finish a sign-in from

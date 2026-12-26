@@ -120,8 +120,8 @@ fn approvals_are_listed_and_an_unknown_id_is_refused() {
     let bad = refusal(&server, &["approve", "--json", "nope"]);
     assert_eq!(bad, "usage_error");
     let missing = "0123456789abcdef0123456789abcdef";
-    let gone = phux(&server, &["deny", "--json", missing]).refusal();
-    assert_eq!(gone.0, "no_such_target");
+    let gone = phux(&server, &["deny", "--json", missing]);
+    assert!(gone.err.contains("no longer pending"), "{gone:?}");
 }
 
 #[test]

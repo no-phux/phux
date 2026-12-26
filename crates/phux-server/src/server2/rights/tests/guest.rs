@@ -233,10 +233,6 @@ impl Guest {
             .with(|server, now| server.hear(self.id, message, now));
     }
 
-    pub(super) fn leave(self) {
-        self.host.with(|server, _| server.leave(self.id));
-    }
-
     /// Read what was written to it.
     fn sort(&mut self) -> Tested {
         while let Some(frame) = split_frame(&mut self.bytes)? {

@@ -2,6 +2,7 @@
 //! `approve` and `deny`.
 
 use phux_client::approvals::Decision;
+use phux_client::blocks::LinkError;
 use phux_protocol::ids::ApprovalId;
 use phux_resource::now_unix_ms;
 
@@ -37,6 +38,12 @@ pub(super) async fn deny(two: Two, args: DenyArgs) -> Done {
 }
 
 async fn decide(mut two: Two, id: ApprovalId, decision: Decision) -> Done {
-    two.link.approve(id, decision == Decision::Approve).await?;
+    let done = two.link.approve(id, decision == Decision::Approve).await;
+    done.map_err(|why| match why {
+        LinkError::Refused(no) if no.refusal.as_ref().is_some_and(|no| no.reason == "refused") => {
+            not_pending()
+        }
+        why => why.into(),
+    })?;
     Ok(print_decided(two.json, id, decision))
 }
