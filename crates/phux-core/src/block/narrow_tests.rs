@@ -64,6 +64,7 @@ fn a_run(id: u64) -> Run {
         outcome: None,
         proc: None,
         stop: None,
+        why: None,
     }
 }
 

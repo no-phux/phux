@@ -409,6 +409,7 @@ pub fn report(
             block,
             run,
             outcome: outcome(n),
+            why: None,
         },
         Word::Proved => Op::HandOver {
             block,

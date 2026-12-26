@@ -6,7 +6,7 @@ use phux_core::block::{
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
     AnswerVerdict, Flavor, FromCreator, MAX_EVENT_BYTES, Report, RunAt, StartFailed, ToCore,
-    ToCreator,
+    ToCreator, status_line,
 };
 use sha2::{Digest as _, Sha256};
 
@@ -289,6 +289,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             block: at.block,
             run: at.run,
             outcome: failed.outcome(),
+            why: status_line(&failed.why),
         };
         self.report(id, op, Beside::default(), now)?;
         self.waits.started(id, at, Err(failed.clone()));
@@ -353,6 +354,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                     block,
                     run,
                     outcome,
+                    why: None,
                 };
                 self.report(id, op, Beside::default(), now)
             }

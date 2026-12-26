@@ -309,6 +309,7 @@ const fn lost_run(now: Stamp) -> Run {
         outcome: None,
         proc: None,
         stop: None,
+        why: None,
     }
 }
 

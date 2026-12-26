@@ -425,6 +425,7 @@ impl<'a> Work<'a> {
             block: block_key(key),
             run: run_id(run),
             outcome,
+            why: None,
         })
     }
 }
