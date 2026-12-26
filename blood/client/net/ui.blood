@@ -62,11 +62,16 @@ pub linear struct Ui {
 @derive(Copy)
 priv enum Renew { No, First, Asked, Due }
 
-/// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
-pub fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+/// `$XDG_CONFIG_HOME/phux/config.toml`.
+pub fn config_path() -> str needs { std.sys.Env } {
     let home = var("HOME")
     let dir = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home}/.config"
-    bphux.input.read_layers("${dir}/phux/config.toml", mut problems)
+    "${dir}/phux/config.toml"
+}
+
+/// The texts of the config and the files it extends, oldest first.
+pub fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    [l.text.clone() for l in bphux.input.read_layers(config_path(), mut problems)]
 }
 
 pub fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {

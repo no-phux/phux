@@ -1,6 +1,6 @@
 namespace desk.settings
 
-priv fn key_shown(config: str, desk: str) -> str { value_of("quick", read_of(config, desk), false) }
+priv fn key_shown(config: str, desk: str) -> str { value_of("quick", read_of(alone(config), desk), false) }
 
 test "the quick terminal has no key until the person chooses one" {
     assert key_shown("", "") == "Off"

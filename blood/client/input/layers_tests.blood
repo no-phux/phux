@@ -4,7 +4,9 @@ namespace bphux.input
 test "a config's layers are read oldest first and lie over each other" {
     provide { std.sys.Host } {
         let problems: Vec<str> = []
-        let layers = read_layers(bphux.in_repo("blood/client/input/golden/config/config.toml"), mut problems)
+        let read = read_layers(bphux.in_repo("blood/client/input/golden/config/config.toml"), mut problems)
+        assert read[0].path.ends_with("golden/config/shared.toml")
+        let layers = [l.text.clone() for l in read]
         // shared, work, loop, config: shared keeps the place work gave it.
         assert layers.len() == 4 && layers[0].contains("C-s") && layers[1].contains("C-b") && layers[2].starts_with("extends")
         assert problems.len() == 2

@@ -67,7 +67,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                 }
                 s.config.path = path.clone()
                 s.own.path = beside(path, "desktop.toml")
-                out.asks.push(.Watch { area: "settings", what: "file", path: s.config.path.clone() })
+                out.asks.push(.WatchConfig { area: "settings", what: "file", path: s.config.path.clone() })
                 out.asks.push(.Watch { area: "settings", what: "desk", path: s.own.path.clone() })
                 out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
             } else if what == "themes" { ask_themes(text, mut out) }
@@ -78,6 +78,11 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             else if what.starts_with("theme:") { got_theme(mut s, what[6..].clone(), text ?? "", mut out) }
             else if what == "old" { if fault.is_empty() { s.old = .Read { text } } else { s.old = .Done; tell_soon(mut s, f, "Could not read what the old phux app kept. ${fault} The app looks again when it starts.", mut out) } }
             take_over(mut s, f, mut out)
+        },
+        .Under { layers, problems } => {
+            s.under = layers
+            s.astray = std.text.join(problems, " ")
+            if s.config.how is .Held { show(mut s, f, mut out) }
         },
         .Saved { what, text, fault } => got_save(mut s, f, what, text, fault, mut out),
         .Copied { .. } | .Shut { .. } => {},

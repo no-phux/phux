@@ -39,5 +39,5 @@ test "only a Mac has the rows about its menu bar and about opening at login" {
 }
 
 test "the icon in the menu bar goes by the key that the file has for it" {
-    assert read_of("[rune]\nmenu-bar-icon = true\n", "").manner.icon && !read_of("", "").manner.icon
+    assert read_of(alone("[rune]\nmenu-bar-icon = true\n"), "").manner.icon && !read_of([], "").manner.icon
 }
