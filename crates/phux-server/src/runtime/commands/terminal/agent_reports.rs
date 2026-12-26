@@ -1,11 +1,13 @@
 //! Agent state and asked reports into an instrumented Terminal.
 
 use phux_agent_session::asked::{AskedPayload, AskedSource};
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 use phux_terminal_api::actor::TerminalResource as _;
 use tokio::sync::oneshot;
 
 use crate::resource::ResourceHandle;
+use crate::runtime::apps::terminal::agent_state::withdraw_asks;
 use crate::runtime::commands::actor_reply;
 use crate::runtime::commands::terminal::signal::local_terminal;
 use crate::state::{ResolvedOwned, SharedState};
@@ -131,13 +133,7 @@ pub(crate) async fn handle_report_asked(
         );
     }
     if is_at_prompt(&handle).await {
-        return CommandResult::error(
-            ErrorCode::InvalidCommand,
-            format!(
-                "the shell in {terminal_id} is at its prompt, so nothing there would read \
-                 the answer; ask while a program there waits for one"
-            ),
-        );
+        return nobody_reads(terminal_id);
     }
     let payload = AskedPayload {
         id,
@@ -158,7 +154,22 @@ pub(crate) async fn handle_report_asked(
             &payload.into_event(),
         );
     }
+    // The program may have ended since, before there was a question to take back.
+    if is_at_prompt(&handle).await {
+        state.with_mut(|s| withdraw_asks(s, terminal_id));
+        return nobody_reads(terminal_id);
+    }
     CommandResult::Ok
+}
+
+fn nobody_reads(terminal_id: &ResourceId) -> CommandResult {
+    CommandResult::error(
+        ErrorCode::InvalidCommand,
+        format!(
+            "the shell in {terminal_id} is at its prompt, so nothing there would read \
+             the answer; ask while a program there waits for one"
+        ),
+    )
 }
 
 async fn is_at_prompt(handle: &ResourceHandle) -> bool {
