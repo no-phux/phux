@@ -58,12 +58,12 @@ test "the config and the person decide about it, and the program hears each no" 
     let at = clip_waits(mut c)
     c.copies = .Deny
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(1, ",\"copy\":\"hi\"")))?
-    at = c.next_number()?
+    at = c.next_number()
     assert clip_replied(mut c) == "{\"id\":1,\"refused\":\"disabled\"}"
     c.copies = .Ask
     c.tty.clear()
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(2, ",\"copy\":\"hi\"")))?
-    at = c.next_number()?
+    at = c.next_number()
     assert clip_replied(mut c) == "0 replies" && c.tty.is_empty()
     assert c.client.overlay is .Some(.Confirm { yes: .CopyText { text }, .. }) && text == "hi"
     c.act(.Dismiss)
@@ -71,17 +71,17 @@ test "the config and the person decide about it, and the program hears each no" 
     c.settle()
     assert clip_replied(mut c) == "{\"id\":2}" && c.tty.view_of() == b"\x1b]52;c;aGk=\x07"
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(3, ",\"copy\":\"hi\"")))?
-    at = c.next_number()?
+    at = c.next_number()
     c.act(.Dismiss)
     c.settle()
     assert clip_replied(mut c) == "{\"id\":3,\"refused\":\"declined\"}"
     // Not again at once after a no.
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(4, ",\"copy\":\"hi\"")))?
-    at = c.next_number()?
+    at = c.next_number()
     assert clip_replied(mut c) == "{\"id\":4,\"refused\":\"declined\"}" && c.client.overlay is .None
     c.now_ns += 3000000000
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(5, ",\"copy\":\"hi\"")))?
-    at = c.next_number()?
+    at = c.next_number()
     assert c.client.overlay is .Some(_)
     c.act(.Dismiss)
     c.settle()
@@ -96,7 +96,7 @@ test "what is read goes to the program that asked, and to none that is not in fr
     let at = clip_waits(mut c)
     c.tty.clear()
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(5, "")))?
-    at = c.next_number()?
+    at = c.next_number()
     assert c.client.overlay is .Some(.Confirm { yes: .ReadClipboard { .. }, .. })
     c.act(.Dismiss)
     c.act(.ReadClipboard { pane: PaneId.local(1) })
@@ -107,7 +107,7 @@ test "what is read goes to the program that asked, and to none that is not in fr
     c.reads = .Allow
     c.reads_here = false
     c.apply(bphux.two.BLOCK_RESULT, clip_asked(at, clip_wanted(6, "")))?
-    at = c.next_number()?
+    at = c.next_number()
     assert clip_replied(mut c) == "{\"id\":6,\"refused\":\"unavailable\"}"
     c.reads_here = true
     assert c.focus_two(PaneId.local(2))
@@ -116,7 +116,7 @@ test "what is read goes to the program that asked, and to none that is not in fr
 }
 
 /// The number of the question that went out, which stays there to be looked at.
-priv fn Core.next_number(mut c: Core) -> u32 fails { std.Malformed } {
+priv fn Core.next_number(mut c: Core) -> u32 {
     let kept = std.bytes.Bytes.new()
     kept.push_bytes(c.out.view_of())
     let n = clip_waits(mut c)
