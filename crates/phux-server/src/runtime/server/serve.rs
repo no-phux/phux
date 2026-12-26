@@ -197,29 +197,25 @@ impl ServerRuntime {
                 revocation::spawn_revocation_watcher(&state, &root_token);
                 // Before any pane exists, so each is told the broker socket.
                 crate::runtime::forward::agent::start(&state, &root_token);
-                spawn_connector_supervisors(
-                    connector_specs,
-                    connector_consumer_tokens.as_ref(),
-                    &state,
-                    Some(&input_lane_handle),
-                    &root_token,
-                );
-
-                // Configured listeners bind before the session tree exists, and
-                // nothing slow may run between "a pane exists" and "the accept
-                // loop runs": a live pane must never race an unreachable server.
                 let home = One {
                     state: state.clone(),
                     root_token: root_token.clone(),
                     input_lane: Some(input_lane_handle.clone()),
                 };
+                spawn_connector_supervisors(
+                    connector_specs,
+                    connector_consumer_tokens.as_ref(),
+                    &home,
+                );
+
+                // Configured listeners bind before the session tree exists, and
+                // nothing slow may run between "a pane exists" and "the accept
+                // loop runs": a live pane must never race an unreachable server.
                 let configured = ConfiguredListeners::bind(ws_addr, quic_addr, &home).await;
                 let iroh_task = crate::runtime::services::spawn_iroh_listener(
                     iroh,
                     iroh_consumer_tokens.as_ref(),
-                    &state,
-                    Some(&input_lane_handle),
-                    &root_token,
+                    &home,
                 )
                 .await;
                 if let ListeningHook(Some(hook)) = on_listening {
