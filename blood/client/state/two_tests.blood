@@ -201,7 +201,7 @@ test "a server that refuses the version is greeted with the other" {
     assert new.other_version
 }
 
-test "a program reads the clipboard once the person says yes, in the bytes of a terminal" {
+test "a program reads the clipboard once the person says yes" {
     let c = met()?
     open_first(mut c)?
     c.reads = .Ask
@@ -212,8 +212,8 @@ test "a program reads the clipboard once the person says yes, in the bytes of a 
     c.act(yes)
     c.clipboard(b"aGk=")
     let out = gone_out(mut c)
-    assert out.len() == 1 && out[0].0 == bphux.two.INPUT && bphux.uint(out[0].1, 5) == 5
-    assert (bphux.field(out[0].1, 7) ?? b"") == b"\x1b]52;c;aGk=\x1b\\"
+    assert out.len() == 1 && out[0].0 == bphux.two.BLOCK_CALL && text_of(out[0].1, 5) == "clipboard"
+    assert text_of(out[0].1, 6).ends_with("terminal.clipboard/1{\"text\":\"hi\"}")
 }
 
 test "a program that was refused the clipboard may ask for it again later" {
@@ -230,7 +230,7 @@ test "a program that was refused the clipboard may ask for it again later" {
         c.now_ns += PESTER_NS
     }
     // Nor does it get an answer.
-    assert !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT && bphux.uint(f.1, 5) == 5 })
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.BLOCK_CALL })
 }
 
 test "a program is stopped where it is, and only an end that a person asked for is confirmed" {

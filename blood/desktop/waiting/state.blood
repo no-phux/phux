@@ -40,7 +40,7 @@ priv const QUIET_MS: u64 = 500
 pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
 /// Typed before a crash, and for what question.
 pub struct Brought { pub id: str, pub name: str, pub ask: str, pub text: str }
-pub struct Held { pub id: str, pub title: str, priv who: str, priv credential: bool }
+pub struct Held { pub id: str, pub title: str, priv who: str, priv sent: str = "", priv credential: bool }
 pub struct Left { pub id: str, pub name: str, pub text: str }
 
 pub enum Msg {
@@ -191,7 +191,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         }
         let before = held_ids(s)
         s.unread = false
-        s.held = [Held { id: a.id.clone(), title: a.title.clone(), who: a.who.clone(), credential: a.credential } for a in all]
+        s.held = [Held { id: a.id.clone(), title: a.title.clone(), who: a.who.clone(), sent: a.sent.clone(), credential: a.credential } for a in all]
         if open(f) && !s.held.is_empty() && held_ids(s) != before { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
         for h in s.held {
             if s.told.any({ x => x == h.id }) { continue }
@@ -210,51 +210,6 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
     }
 }
 
-/// What a row of the waiting list is about.
-@derive(Copy, Eq)
-pub enum About { Question, Approval, Moved }
-
-/// One row of the waiting list. Questions lead, oldest first. An approval is not sent by Return.
-pub struct Card {
-    pub about: About,
-    pub name: str,
-    pub text: str,
-    pub choices: Vec<str> = [],
-    pub id: str = "",
-    /// What the program calls its question.
-    pub asked: str = "",
-    pub line: desk.base.LineId = desk.base.LineId { n: 0, gen: 0 },
-    pub pane: Option<bphux.state.PaneId> = .None,
-    pub note: str = "",
-    /// Who asks for an approval.
-    pub who: str = "",
-    /// Can be denied here, and approved only in the terminal client.
-    pub credential: bool = false,
-}
-
-
-pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
-    let out: Vec<Card> = []
-    let questions = f.waiting.clone()
-    questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id ?? "").cmp(age(s, b.id ?? "")) }
-    for w in questions {
-        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", choices: w.answers.clone(), id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
-    }
-    for h in s.held {
-        let note = if s.stale == h.id { "The list changed. Nothing was sent." } else { "" }
-        out.push(Card { about: .Approval, name: "Approval", text: with_names(f, h.title), id: h.id.clone(), who: h.who.clone(), credential: h.credential, note })
-    }
-    for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
-    out
-}
-
-/// Which pane asks. Two sessions often have panes of the same name.
-priv fn whose(w: desk.base.Waiting) -> str {
-    let session = if w.place.session.is_empty() { "" } else { ", in ${w.place.session}" }
-    let computer = if w.computer.is_empty() { "" } else { " on ${w.computer}" }
-    "${w.name}${session}${computer}"
-}
-
 /// What becomes of an open list after a change.
 @derive(Copy, Eq, Show)
 pub enum Next { Stays, Closes }
@@ -270,20 +225,6 @@ pub fn tend(mut s: State, f: desk.base.Facts) -> Next {
     s.listed = []
     s.done = []
     .Closes
-}
-
-/// What an approval is about, with the name of each pane that this computer has: "Close pane build (@4)".
-priv fn with_names(f: desk.base.Facts, title: str) -> str {
-    std.text.join([if name_of(f, w) is .Some(name) { "${name} (${w})" } else { w.clone() } for w in title.split(" ")], " ")
-}
-
-priv fn name_of(f: desk.base.Facts, word: str) -> Option<str> {
-    if !word.starts_with("@") { return .None }
-    for c in f.computers {
-        if !c.name.is_empty() { continue }
-        for s in c.sessions { for t in s.tabs { for p in t.panes { if "@${p.pane.pane.id}" == word && p.pane.pane.host.is_empty() { return .Some(p.name.clone()) } } } }
-    }
-    .None
 }
 
 /// A question that left is a row only when the person had typed or chosen something for it.
@@ -311,8 +252,6 @@ priv fn settle(mut s: State, waiting: [desk.base.Waiting]) {
     // `told` is not cut here: `withdraw_gone` needs it to take a notice back.
     s.answered.retain { id => waiting.any({ w => w.is(id) }) }
 }
-
-priv fn age(s: State, id: str) -> u64 { s.order.find_index({ x => x == id }) ?? 0xFFFFFFFF }
 
 priv fn open(f: desk.base.Facts) -> bool {
     if f.over.is_empty() { return false }

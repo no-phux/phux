@@ -140,7 +140,16 @@ pub fn Link.call_host(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], method:
 
 pub fn Link.signal(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, signal: str, ends: bool) {
     let n = l.number()
-    send_signal(mut out, n, operation(seed, n), l.host, block, signal, ends)
+    call_block(mut out, n, operation(seed, n), (l.host, block), if ends { "end" } else { "signal" }, SIGNAL_ARGS, "{\"signal\":\"${signal}\"}", ends)
+}
+
+@derive(std.Json)
+priv struct Clip { text: str }
+
+/// Answers a program that asked for the clipboard, when its person lets it.
+pub fn Link.give_clipboard(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, text: str) {
+    let n = l.number()
+    call_block(mut out, n, operation(seed, n), (l.host, block), "clipboard", "terminal.clipboard/1", std.json.encode(Clip { text: text.clone() }), false)
 }
 
 /// Applies one frame. `seed` is random and this process's own.

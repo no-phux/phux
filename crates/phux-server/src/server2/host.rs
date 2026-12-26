@@ -10,6 +10,7 @@ use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::{Notify, watch};
 
 use super::answers::Answers;
+use super::approvals::Approvals;
 use super::awake::Awake;
 use super::client::Client;
 use super::closing::Closing;
@@ -65,6 +66,7 @@ pub(super) struct Server {
     pub(super) claimed: BTreeSet<OperationId>,
     pub(super) answers: Answers,
     pub(super) sent: Sent,
+    pub(super) approvals: Approvals,
     pub(super) last_client: u32,
     pub(super) door: Door,
     /// What clients say while the server is about to be replaced.
@@ -114,6 +116,7 @@ impl Host {
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
                 answers: Answers::new(judges_within),
                 sent: Sent::default(),
+                approvals: Approvals::default(),
                 last_client: 0,
                 door,
                 waiting: None,

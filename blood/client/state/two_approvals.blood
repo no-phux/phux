@@ -1,0 +1,20 @@
+/// Hearing that something waits for the owner's yes. A 2.0 server is asked for its list, and answers
+/// once that is another than the one that was seen. What is on it, `phux approvals` reads.
+namespace bphux.state
+
+/// Whoever follows every session is told of approvals too. One that is not the owner's is refused,
+/// and does not ask again.
+pub fn Core.hear_approvals(mut c: Core, seen: Option<u64>) {
+    if !c.elsewhere.on || c.two is .None || c.role == bphux.VIEWER { return }
+    bphux.two.ask_host(mut c.out, c.ask(.Approvals { seen }), "host.approvals", if seen is .Some(n) { "{\"seen\":${n}}" } else { "{}" })
+}
+
+pub fn Core.approvals_two(mut c: Core, before: Option<u64>, json: [u8]) {
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? return
+    let .Some(n) = v.get_view("seen") else { return }
+    let seen = (n.as_i64() ?? 0).to_u64()
+    // The first list is only news when there is something on it.
+    let none = if v.get_view("approvals") is .Some(all) { all.at_view(0) is .None } else { true }
+    if before != .Some(seen) && !(before is .None && none) { c.approvals_due = true }
+    c.hear_approvals(.Some(seen))
+}

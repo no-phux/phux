@@ -56,11 +56,14 @@
 //! [`edge2`]: crate::edge2
 
 mod answers;
+mod approvals;
 mod asker;
 mod asks;
+mod audited;
 mod awake;
 mod before;
 mod calls;
+mod changes;
 mod client;
 mod closing;
 mod data;

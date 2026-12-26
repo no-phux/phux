@@ -13,6 +13,7 @@
 mod about;
 mod agents;
 mod aim;
+mod approvals;
 mod archive;
 mod asks;
 mod attach;
@@ -286,10 +287,10 @@ async fn in_a_block(two: Two, command: Command) -> Done {
 async fn for_a_person(two: Two, command: Command) -> Done {
     match command {
         Command::Agent(args) => asks::agent(two, args).await,
-        Command::Approvals(args) => look::approvals(two, args).await,
-        Command::Approve(args) => look::approve(two, args).await,
+        Command::Approvals(_) => approvals::list(two).await,
+        Command::Approve(args) => approvals::approve(two, args).await,
         Command::Ask(args) => asks::ask(two, args).await,
-        Command::Deny(args) => look::deny(two, args).await,
+        Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
         Command::On(args) => watch::on(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
