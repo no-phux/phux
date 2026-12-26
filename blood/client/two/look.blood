@@ -57,6 +57,9 @@ pub fn Link.unopened(l: Link) -> u64 {
 pub fn Link.end(mut l: Link, block: Key) {
     let .Some(i) = l.look_at(block) else { return }
     l.looks[i].view = .Over
+    // It ended with its creator, which was there when this was asked for: its return is news.
+    let there = if l.records(block) is .Some(v) { run_of(v, block).2 } else { false }
+    if !there { l.looks[i].of.2 = false }
     // One that was only starting is asked for again, and what was typed waits for that.
     if !l.looks[i].of.1 && l.looks[i].starts is .None { l.looks[i].held.clear() }
 }
