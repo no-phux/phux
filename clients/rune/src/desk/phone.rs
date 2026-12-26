@@ -288,21 +288,16 @@ impl Phone {
 
 impl Desk {
     /// Whether a computer over protocol 2 is on the phone.
+    #[cfg(feature = "line2")]
     pub(crate) fn shows_two(&self) -> bool {
-        #[cfg(feature = "line2")]
-        let shows = self.on_two().is_some();
-        #[cfg(not(feature = "line2"))]
-        let shows = false;
-        shows
+        self.on_two().is_some()
     }
 
-    /// What is new from a computer over protocol 2.
-    pub(in crate::desk) fn poll_newer(&mut self, tx: &mut Tx) -> bool {
-        #[cfg(feature = "line2")]
-        let changed = self.poll_two(tx);
-        #[cfg(not(feature = "line2"))]
-        let (_, changed) = (tx, false);
-        changed
+    /// Never: this build speaks only 1.x.
+    #[cfg(not(feature = "line2"))]
+    #[expect(clippy::unused_self, reason = "the same as in the other build")]
+    pub(crate) const fn shows_two(&self) -> bool {
+        false
     }
 
     #[must_use]

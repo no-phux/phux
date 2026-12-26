@@ -265,6 +265,9 @@ pub struct Desk {
     /// one (`src/two`).
     #[cfg(feature = "line2")]
     pub(crate) two: Option<Box<phone::two::OnPhone>>,
+    /// What such computers were given and is still on its way.
+    #[cfg(feature = "line2")]
+    pub(crate) given: crate::two::given::Given,
     /// The bare window: one pane, the terminal UI in it, no chrome.
     pub bare: Option<bare::Bare>,
     /// The quick terminal's own part, when this window is it.
@@ -390,6 +393,8 @@ impl Desk {
             phone: None,
             #[cfg(feature = "line2")]
             two: None,
+            #[cfg(feature = "line2")]
+            given: crate::two::given::Given::default(),
             bare: None,
             quick: None,
             quick_chord: quick::Chord::default(),

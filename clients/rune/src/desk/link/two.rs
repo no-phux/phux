@@ -45,6 +45,7 @@ impl Desk {
                 live.forget();
             }
         }
+        self.leave_two();
         self.two = Some(Box::new(on));
         true
     }
@@ -69,6 +70,8 @@ impl Desk {
 
     /// Show the 1.x server of this computer.
     pub(crate) fn show_old(&mut self, why: Aside) {
+        // What was asked is about blocks that go off the screen.
+        self.retire_pending();
         let Some(on) = &mut self.two else { return };
         on.aside = Some(why);
         if let Some(target) = on.target.clone() {

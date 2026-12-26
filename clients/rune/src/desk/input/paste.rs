@@ -46,10 +46,6 @@ impl Desk {
 
     /// To the terminal it was meant for, wherever the keyboard went since.
     pub(in crate::desk) fn send_paste(&mut self, terminal: &ResourceId, text: &str) {
-        #[cfg(feature = "line2")]
-        if self.paste_into_two(text) {
-            return;
-        }
         if self.refuse_paste_while_switching() {
             return;
         }
