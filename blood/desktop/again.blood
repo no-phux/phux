@@ -1,4 +1,4 @@
-/// The app begins again by itself when a signal ends it: the same process starts the program once more, which opens
+/// The app begins again by itself when a signal ends it: it starts the program once more, which opens
 /// what `keep` wrote down. What happens at the crash itself is in `native/crash.c`. After a trap of Blood the next
 /// start by the person does the same.
 namespace desk

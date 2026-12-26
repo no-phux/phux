@@ -1,6 +1,9 @@
 /* The app begins again when a signal ends it. The same process does it, so the Dock, systemd and whoever waits for the
  * app see no end, and it costs nothing until then. Quit, log out and force quit never get here.
  *
+ * A bundle of macOS is the exception: a process that becomes another program is lost to the system, which then gives
+ * its number as -1 to window managers and to who reads the screen. A new process takes its place there.
+ *
  * Nor does a trap of Blood, which tells the program nothing: it leaves with `_exit(101)`. The next start sees that and
  * brings back the same. Once Blood has a hook for traps, its issue 3904, that goes the way of the signals. */
 #ifndef _GNU_SOURCE
@@ -18,8 +21,10 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
+#include <crt_externs.h>
 #include <mach-o/dyld.h>
 #include <mach-o/ldsyms.h>
+#include <spawn.h>
 /* Where the program lies in memory. The addresses in a report count from here. */
 #define PROGRAM (&_mh_execute_header)
 #else
@@ -45,6 +50,8 @@ static char *arguments[MOST_ARGS + 3];
 /* The last argument, which says how often. */
 static char **how_often;
 static bool is_second;
+/* Whether the system knows this process as an app. */
+static bool is_bundle;
 static struct timespec since;
 static char *report;
 static char *build;
@@ -113,6 +120,17 @@ static void close_later(void) {
     for (int fd = 3, end = getdtablesize(); fd < end; fd++) (void)fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
 
+/* Comes back when it cannot be done. `posix_spawn` without attributes is no more than a call of the kernel. */
+static void take_over(void) {
+#ifdef __APPLE__
+    if (!is_bundle) return;
+    /* The lock too, so that the new one finds it free. */
+    for (int fd = 3, end = getdtablesize(); fd < end; fd++) (void)close(fd);
+    pid_t next;
+    if (posix_spawn(&next, program, NULL, NULL, arguments, *_NSGetEnviron()) == 0) _exit(0);
+#endif
+}
+
 /* Comes back when it cannot be done. */
 static void begin_again(void) {
     struct timespec now;
@@ -123,6 +141,7 @@ static void begin_again(void) {
     sigset_t none;
     sigemptyset(&none);
     (void)pthread_sigmask(SIG_SETMASK, &none, NULL);
+    take_over();
     (void)execv(program, arguments);
     atomic_store(&whose, 0);
 }
@@ -176,6 +195,7 @@ int32_t phux_native_begin_again(const uint8_t *words, uint64_t len, uint32_t sec
         free(kept);
         return NATIVE_ERR_FAILED;
     }
+    is_bundle = strstr(program, ".app/Contents/MacOS/") != NULL;
     memcpy(kept, words, len);
     char *at = kept;
     size_t n = 0;
