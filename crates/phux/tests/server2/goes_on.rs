@@ -188,9 +188,16 @@ fn an_agent_goes_on_with_its_conversation() -> Tested {
     all.push("agent --resume three");
     home.ran(&all);
 
+    // It has none any more. It says so, and does not quietly begin another.
     talks(&home, block, "three", true)?;
     home.again(libc::SIGKILL)?;
-    all.push("agent");
+    until("it says so", || {
+        let shown = home.phux(&["snapshot", "--rendered", "work"]).out;
+        let shown = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+        shown
+            .contains("so it would begin a new one. Press Enter")
+            .then_some(())
+    });
     home.ran(&all);
     Ok(())
 }
@@ -268,9 +275,7 @@ fn nobody_says_yes_from_inside_of_a_block() -> Tested {
         "{} relaunch {block} --approve-raw",
         built("phux").display()
     ));
-    shows("[y/N]");
-    types("y");
-    shows("only a person may say so");
+    shows("only a person has");
     home.ran(&["ran"]);
     Ok(())
 }

@@ -1,16 +1,14 @@
-//! What a server does once when it starts: it starts again what ended with
-//! the one before, does what it is asked for first, and ends itself when
-//! nobody comes.
+//! What a server does once when it starts: it does what it is asked for first,
+//! and ends itself when nobody comes.
 
 use std::path::PathBuf;
 use std::time::Duration;
 
-use phux_core::block::{BlockKey, Op, Opaque};
+use phux_core::block::{Op, Opaque};
 use tokio::net::UnixListener;
 use tokio_util::sync::CancellationToken;
 
 use super::Error;
-use super::again::stopped;
 use super::handover::until;
 use super::host::Host;
 use super::place::Address;
@@ -38,32 +36,22 @@ pub struct Start {
     pub alone_for: Option<Duration>,
 }
 
-/// Do what `start` says, and only then listen. `ended` are the blocks whose run
-/// ended with the server before.
+/// Do what is to be done first, and only then listen.
 pub(super) async fn cold(
     host: &Host,
-    start: Start,
-    ended: Vec<BlockKey>,
+    first: Option<(Op, Vec<Opaque>)>,
     address: &Address,
 ) -> Result<UnixListener, Error> {
-    let ended = if start.again { ended } else { Vec::new() };
-    begin(host, start.first, ended).await;
-    address.listen().await
-}
-
-async fn begin(host: &Host, first: Option<(Op, Vec<Opaque>)>, ended: Vec<BlockKey>) {
     let terminals = Terminals::name();
     let is_there = || host.with(|server, _| server.registry.is_ready(&terminals));
     if !until(THERE_WITHIN, is_there).await {
         tracing::error!("the creator of terminals is not there");
-        return;
-    }
-    stopped(host, &ended).await;
-    if let Some((op, options)) = first
+    } else if let Some((op, options)) = first
         && let Err(why) = host.with(|server, now| server.settle(&op, options, now))
     {
         tracing::warn!(%why, "what was to be there first is not");
     }
+    address.listen().await
 }
 
 /// End the server once no client was there for `within`, whatever runs in it.

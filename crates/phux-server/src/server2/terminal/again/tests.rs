@@ -92,10 +92,9 @@ fn an_agent_goes_on_with_its_conversation() -> std::io::Result<()> {
     assert!(!asks);
     assert_eq!(then.argv, ["/bin/acme", "--go", "--resume", "two"]);
 
-    // One that never said so begins anew, and one that nobody knows waits.
-    let (anew, asks) = next(&root, &restore, &was, &Saved::default());
-    assert!(!asks);
-    assert_eq!(anew.argv, was.argv);
+    // One that never said so, and one that nobody knows, wait.
+    let (_, asks) = next(&root, &restore, &was, &Saved::default());
+    assert!(asks);
     let (_, asks) = next(&root, &restore, &was, &talks("other", "one"));
     assert!(asks);
 

@@ -11016,6 +11016,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "note": {
+          "description": "What else they should know first, in one line.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

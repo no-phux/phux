@@ -160,6 +160,9 @@ pub struct StartSummary {
     /// The names of the environment variables it gets.
     #[serde(default)]
     pub env_names: Vec<String>,
+    /// What else they should know first, in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// `claim` as core records it, vouched for by the creator `by`. A creator

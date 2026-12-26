@@ -295,13 +295,19 @@ pub async fn serve(config: Config) -> Result<(), Error> {
 
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
-    let listener = Rc::new(if let Some(before) = before {
-        let listener = before.went_on(&host, &go_on).await;
-        again::stopped(&host, &[]).await;
-        listener
+    // What went on in this process did not end with the one before.
+    let ended = if before.is_none() && start.again {
+        ended
     } else {
-        start::cold(&host, start, ended, &address).await?
+        Vec::new()
+    };
+    let listener = Rc::new(match before {
+        Some(before) => before.went_on(&host, &go_on).await,
+        None => start::cold(&host, start.first, &address).await?,
     });
+    // Clients come in meanwhile: with many blocks it takes a while.
+    let stops = host.clone();
+    let stops = tokio::task::spawn_local(async move { again::stopped(&stops, &ended).await });
     // Before anyone can do what a hook waits for.
     let beside = config.plugins;
     let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));
@@ -337,7 +343,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     };
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
-    for task in [accepts, wakes, pump].into_iter().chain(others) {
+    for task in [accepts, wakes, pump, stops].into_iter().chain(others) {
         task.abort();
     }
     tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {

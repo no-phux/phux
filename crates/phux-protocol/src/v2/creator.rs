@@ -318,6 +318,9 @@ pub struct StartSummary {
     /// The names of the variables it sets, never their values.
     #[serde(default)]
     pub env_names: Vec<String>,
+    /// What else they should know first, in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,

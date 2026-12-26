@@ -6,11 +6,13 @@
 //! read is kept here with the block as it was, and their yes starts these
 //! bytes, whatever the creator would say by then.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use phux_core::actor::PrincipalKind;
-use phux_core::block::{Block, BlockKey, Op, Opaque};
+use phux_core::block::{Block, BlockKey, CreatorName, Op, Opaque};
 use phux_core::{Revision, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Apply;
@@ -18,6 +20,7 @@ use phux_protocol::v2::host::{ReviewAsked, Reviewed};
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{Refused, Review, StartSummary, Status};
 use sha2::{Digest, Sha256};
+use tokio::time::error::Elapsed;
 
 use super::asks::{Answer, not_found};
 use super::calls::MOST_CALLS;
@@ -78,16 +81,28 @@ fn is_over(block: &Block) -> bool {
 
 /// Ask its creator what a block would run now.
 async fn ask(host: &Host, block: BlockKey) -> Result<(Revision, Review), Refused> {
-    let gone = || Refused::new("it has just gone");
-    let (revision, says) = host.with(|server, _| {
-        let revision = server.registry.model().block(block).map(|of| of.revision);
-        let says = server.registry.review_block(block)?;
-        Ok((revision.ok_or_else(gone)?, says))
-    })?;
-    let said = tokio::time::timeout(SAYS_WITHIN, says).await;
-    let said = said.map_err(|_| Refused::new("its creator did not say in time what would run"))?;
-    let review = said.map_err(|_| Refused::new("its creator went away"))??;
-    Ok((revision, review))
+    let late = |_| Refused::new("its creator did not say in time what would run");
+    ask_soon(host, block).await.map_err(late)?
+}
+
+/// The same, or that its creator says nothing.
+async fn ask_soon(
+    host: &Host,
+    block: BlockKey,
+) -> Result<Result<(Revision, Review), Refused>, Elapsed> {
+    let asked = host.with(|server, _| {
+        let of = server.registry.model().block(block);
+        let revision = of.map(|of| of.revision);
+        let revision = revision.ok_or_else(|| Refused::new("it has just gone"))?;
+        Ok((revision, server.registry.review_block(block)?))
+    });
+    let (revision, says) = match asked {
+        Ok(asked) => asked,
+        Err(why) => return Ok(Err(why)),
+    };
+    let said = tokio::time::timeout(SAYS_WITHIN, says).await?;
+    let review = said.unwrap_or_else(|_| Err(Refused::new("its creator went away")));
+    Ok(review.map(|review| (revision, review)))
 }
 
 /// Answer what a block would run. The client may do everything, but it is not
@@ -103,16 +118,17 @@ pub(super) async fn read(
         let row = one.and_then(|one| server.known_to(one, block));
         let row = row.ok_or_else(|| not_found("that block"))?;
         if is_over(row) {
-            Ok(())
+            Ok(one.is_some_and(is_the_owner))
         } else {
             let why = "it is still running";
             Err(No::new(ErrorCode::PreconditionFailed, "still_running", why))
         }
     });
-    may.map_err(|no| Refused::new(no.message))?;
+    let may_agree = may.map_err(|no| Refused::new(no.message))?;
     let (revision, review) = ask(host, block).await?;
     let said = &review.summary;
-    let texts = said.argv.iter().chain(&said.env_names).map(String::len);
+    let texts = said.argv.iter().chain(&said.env_names).chain(&said.note);
+    let texts = texts.map(String::len);
     let folder = said.directory.as_deref().map(Path::to_string_lossy);
     let length = texts.sum::<usize>() + folder.as_ref().map_or(0, |folder| folder.len());
     if length > MOST_READ {
@@ -122,7 +138,9 @@ pub(super) async fn read(
         argv: said.argv.clone(),
         directory: folder.map(Into::into),
         env_names: said.env_names.clone(),
+        note: said.note.clone(),
         needs_owner: review.needs_owner,
+        may_agree,
         revision: wire::Revision(revision.0),
         options_digest: digest(&review.options),
     };
@@ -265,19 +283,36 @@ impl Server {
 
 /// After a start of the server: start `ended` again where nobody has to agree
 /// to that, once. Every other block that is over says what it would run,
-/// without the arguments, as these may hold a secret.
+/// without the arguments, as these may hold a secret. No creator waits for
+/// another one.
 pub(super) async fn stopped(host: &Host, ended: &[BlockKey]) {
-    let over: Vec<_> = host.with(|server, _| {
-        let over = server.known.blocks().filter(|block| is_over(block));
-        over.map(|block| block.key).collect()
+    let mut over = BTreeMap::<_, Vec<_>>::new();
+    host.with(|server, _| {
+        for block in server.known.blocks().filter(|block| is_over(block)) {
+            let of = over.entry(block.made_by.creator.clone()).or_default();
+            of.push(block.key);
+        }
     });
-    for block in over {
-        match ask(host, block).await {
-            Ok((_, review)) if review.needs_owner || !ended.contains(&block) => {
-                host.with(|server, now| server.name_stopped(block, review.summary, now));
+    let all = over.into_iter();
+    join_all(all.map(|(creator, blocks)| stopped_of(host, creator, blocks, ended))).await;
+}
+
+/// The same for the blocks of one creator. One that does not answer is asked
+/// once.
+async fn stopped_of(host: &Host, creator: CreatorName, blocks: Vec<BlockKey>, ended: &[BlockKey]) {
+    for block in blocks {
+        match ask_soon(host, block).await {
+            Ok(Ok((seen, review))) if review.needs_owner || !ended.contains(&block) => {
+                host.with(|server, now| server.name_stopped((block, seen), review.summary, now));
             }
-            Ok((expected, review)) => by_itself(host, block, expected, review.options),
-            Err(why) => tracing::info!(%block, why = why.why, "a block stays as it ended"),
+            Ok(Ok((expected, review))) => by_itself(host, block, expected, review.options),
+            Ok(Err(why)) => {
+                tracing::info!(%block, why = why.why, "a block stays as it ended");
+            }
+            Err(_) => {
+                tracing::warn!(%creator, "it does not say what would run: its blocks stay as they ended");
+                return;
+            }
         }
     }
 }
@@ -296,13 +331,38 @@ fn by_itself(host: &Host, block: BlockKey, expected: Revision, options: Opaque) 
 
 impl Server {
     /// The program itself said this while it ran, and nobody else does now.
-    fn name_stopped(&mut self, block: BlockKey, said: StartSummary, now: Stamp) {
+    fn name_stopped(
+        &mut self,
+        (block, seen): (BlockKey, Revision),
+        said: StartSummary,
+        now: Stamp,
+    ) {
+        // It may have been started meanwhile, and speaks for itself.
+        let row = self.known.block(block);
+        if row.is_none_or(|row| row.revision != seen) {
+            return;
+        }
         let program = said.argv.first().map(Path::new);
         let name = program.and_then(Path::file_name);
-        let status = Status {
+        let title = Status {
             title: name.map(|name| name.to_string_lossy().into_owned()),
+            ..Status::default()
+        };
+        let note = Status {
+            note: said.note,
+            ..Status::default()
+        };
+        let directory = Status {
             directory: said.directory,
             ..Status::default()
+        };
+        // Everyone in the session gets this, so it is held to what a creator
+        // may say of a block that runs.
+        let within = |status: Status| status.check().map_or_default(|()| status);
+        let status = Status {
+            title: within(title).title,
+            note: within(note).note,
+            ..within(directory)
         };
         let status = same::status(&status).into();
         let news = self.live.status(&self.known, block, status, now);

@@ -284,8 +284,13 @@ pub struct Reviewed {
     /// The names of the variables it gets, never their values.
     #[serde(default)]
     pub env_names: Vec<String>,
+    /// What else to know first, in one line.
+    #[serde(default)]
+    pub note: Option<String>,
     /// It only runs again when the owner says so.
     pub needs_owner: bool,
+    /// Whether whoever asked may say so. A program in a block may not.
+    pub may_agree: bool,
     /// The revision of the block that was looked at.
     pub revision: Revision,
     /// SHA-256 of the options that would be started. `run_again` with it and
