@@ -89,7 +89,11 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return resumed.map(|_| ());
         }
         let answer = resumed.as_ref().map_or(RunAnswer::Over, Clone::clone);
+        let is_kept = matches!(answer, RunAnswer::Kept { .. });
         self.say(id, ToCreator::RunAnswered { at, answer });
+        if is_kept {
+            self.around.news(super::News::Resumed(at));
+        }
         self.answered(at.block);
         self.deliver_stops(id);
         resumed.map(|_| ())

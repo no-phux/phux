@@ -25,6 +25,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let name = self.conns.get(&id).map(|conn| conn.name.clone());
         let row = name.and_then(|name| self.model.external(&name, &announce.external));
         let block = row.map(|row| row.block);
+        let was_held = self.holds(id, announce).is_some();
         let announced = self.answering(block, |this| this.announced(id, announce, now));
         let answer = match announced {
             Err(Failed::Store(why)) => return Err(Failed::Store(why)),
@@ -34,10 +35,30 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let external = announce.external.clone();
         let answer = Answered::from(answer);
         self.say(id, ToCreator::BlockAnnounced { external, answer });
+        if let Some(at) = self.holds(id, announce).filter(|_| !was_held) {
+            self.around.news(super::News::Resumed(at));
+        }
         if let Some(block) = block {
             self.answered(block);
         }
         Ok(())
+    }
+
+    /// The run of what is announced, if this registration has it.
+    fn holds(&self, id: ConnId, announce: &Announce) -> Option<RunAt> {
+        let conn = self.conns.get(&id)?;
+        let generation = conn.registered.as_ref()?.generation;
+        let block = self.model.external(&conn.name, &announce.external)?.block;
+        let run = self.model.block(block)?.run.as_ref()?;
+        let is_held = run.generation == generation
+            && is_open(run.state)
+            && run.state != phux_core::block::RunState::Starting;
+        let run = run.id;
+        is_held.then_some(RunAt {
+            block,
+            run,
+            generation,
+        })
     }
 
     fn announced(
@@ -208,12 +229,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             acts_for: Some(whose_work(block, announce)?),
             ..new_block(name, announce)
         };
-        let run = block.run.as_ref();
-        let is_held = run.is_some_and(|run| {
-            run.generation == generation
-                && is_open(run.state)
-                && run.state != phux_core::block::RunState::Starting
-        });
+        let is_held = self.holds(id, announce).is_some();
         let is_same = (block.chosen.name || block.name == wanted.name)
             && (block.chosen.reach || block.reach == wanted.reach)
             && role_of(&block.acts_for).as_ref() == wanted.acts_for.as_ref();
