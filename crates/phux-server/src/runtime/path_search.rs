@@ -90,7 +90,7 @@ pub(super) fn handle_path_query(
     });
 }
 
-/// What matches on this host, for a client of 2.0.
+/// What matches on this host.
 #[cfg(feature = "line2")]
 pub(crate) async fn search(root: String, query: String, recursive: bool) -> PathQueryResult {
     answer(PathRoute::Local, root, query, recursive).await
