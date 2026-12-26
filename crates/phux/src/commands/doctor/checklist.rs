@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use phux_config::socket::is_line_two;
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenersReport};
 
 use super::{Check, Status, cli_runtime, render};
@@ -89,6 +90,8 @@ pub(super) struct Inputs {
     pub(super) reachable: Option<Check>,
     /// `None` when no server answered.
     pub(super) server: Option<ServerInputs>,
+    /// A 2.0 server answered. It is not asked what the items need.
+    pub(super) is_two: bool,
     pub(super) supervision: Supervision,
 }
 
@@ -127,6 +130,8 @@ pub(super) fn gather(socket_path: &Path, checks: &[Check]) -> Inputs {
         skill: find("skill"),
         reachable: find("remote-reachable"),
         server,
+        is_two: is_line_two(socket_path)
+            && find("server").is_some_and(|check| check.status == Status::Pass),
         supervision: crate::commands::service::supervision::supervision(socket_path),
     }
 }
@@ -153,12 +158,24 @@ pub(super) fn respect_policy(
 pub(super) fn items(inputs: &Inputs) -> Vec<Item> {
     vec![
         agent_status(&inputs.integrations, inputs.shim.as_ref()),
-        notifications(inputs.server.as_ref()),
-        remote_reach(inputs.server.as_ref(), inputs.reachable.as_ref()),
-        file_transfer(inputs.server.as_ref()),
-        restore(inputs.supervision, inputs.server.is_some()),
+        of_server(notifications(inputs.server.as_ref()), inputs.is_two),
+        of_server(
+            remote_reach(inputs.server.as_ref(), inputs.reachable.as_ref()),
+            inputs.is_two,
+        ),
+        of_server(file_transfer(inputs.server.as_ref()), inputs.is_two),
+        restore(inputs.supervision, inputs.server.is_some() || inputs.is_two),
         skill(inputs.skill.as_ref()),
     ]
+}
+
+/// Only a server that was asked can be missing.
+fn of_server(item: Item, is_two: bool) -> Item {
+    if !is_two {
+        return item;
+    }
+    let reason = "phux doctor cannot ask a 2.0 server for this yet";
+    Item::new(item.id, item.title, Verdict::Unknown, reason)
 }
 
 const NO_SERVER: &str = "no server is running on this host";

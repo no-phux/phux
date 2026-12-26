@@ -113,7 +113,7 @@ pub(super) fn member_cells(
 }
 
 /// `dir` with the home directory spelled `~`.
-pub(super) fn home_relative(dir: &str) -> String {
+pub(crate) fn home_relative(dir: &str) -> String {
     let dir = printable(dir);
     let home = std::env::var("HOME").unwrap_or_default();
     if home.is_empty() {
