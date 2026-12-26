@@ -37,9 +37,6 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const dir = mkdtempSync(join(tmpdir(), "bphux2-"));
   const home = join(dir, "server");
   mkdirSync(home, { mode: 0o700 });
-  // A first shell opens where its client is, and is called after that folder: a short name on any machine.
-  const folder = join(dir, "home");
-  mkdirSync(folder);
   const boot = (): Bun.Subprocess =>
     Bun.spawn([resolve(two.server), "--dir", home, "--name", "here"], {
       env: desk.env,
@@ -75,7 +72,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const pidFile = join(dir, "client.pid");
   const start = (...way: string[]): void =>
     keys(
-      `clear; cd ${folder}; sh -c 'echo $$ >${pidFile}; exec env PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} ${way.join(" ")}'; echo rc=$?`,
+      `clear; sh -c 'echo $$ >${pidFile}; exec env PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} ${way.join(" ")}'; echo rc=$?`,
       "Enter",
     );
   const left = (status: number): boolean =>
