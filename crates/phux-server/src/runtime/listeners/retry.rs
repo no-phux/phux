@@ -26,6 +26,10 @@ pub(crate) enum Waits {
     /// [`IN_USE_WINDOW`].
     Briefly,
     /// Without an end, and behind the server of phux 1.x, if that lives.
+    #[cfg_attr(
+        not(any(test, feature = "line2")),
+        expect(dead_code, reason = "only a 2.0 server waits this way")
+    )]
     Behind(Box<dyn Fn() -> bool>),
 }
 
