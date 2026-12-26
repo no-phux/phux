@@ -29,7 +29,8 @@ test("Blood's window tests run for another Blood and a changed patch, and for no
 
 test("the engine, an unknown path and no known base run everything", () => {
   const all = "pool pool_x86 client desktop windows browser rune engine";
-  expect(chosen(undefined)).toBe(all);
+  // The counts do not hold back a push.
+  expect(chosen(undefined)).toBe(all.replace("rune", "rune counts"));
   expect(chosen(["blood/engine/grid/grid.blood"])).toBe(all.replace(" windows", ""));
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
   expect(chosen(["nobody/knows.this"])).toBe("pool client browser rune engine");
@@ -54,7 +55,7 @@ test("the client's jobs get their programs without the whole workspace", () => {
 test("a person can ask for one job, and such a run is no proof of the others", () => {
   const one = only(lanes(undefined, false), ["desktop"]);
   expect(one).toMatchObject({ desktop: true, client: false, pool: false, pool_x86: false });
-  expect(one).toMatchObject({ rune: false, engine: true, unit_mode: "narrow" });
+  expect(one).toMatchObject({ rune: false, counts: false, engine: true, unit_mode: "narrow" });
   const workflow = readFileSync(repoPath(".github/workflows/blood.yml"), "utf8");
   expect(workflow).toContain(
     `run-name: \${{ inputs.only && format('${PARTIAL}{0}', inputs.only) || '' }}`,
