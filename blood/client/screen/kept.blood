@@ -49,15 +49,21 @@ priv fn draw_again(mut f: Frame, last: Frame, p: bphux.state.Pane, r: bphux.stat
         if found is .Some(from) && was is .Some(w) {
             moved = from - std.num.min(from, y)
             f.take_row(last, w.inner, from, inner, y)
+            f.marks.push(last.marks[w.first + from])
         } else {
             let texts = f.clusters.len()
             draw_line(mut f, t, inner, y, y, Marks { dim })
             // Its glyphs are numbers in this frame's own list.
             if f.clusters.len() != texts { key = no_key() }
+            let at = (inner.y + y) * f.cols + inner.x
+            f.marks.push(row_mark(f.cells[at..at + inner.w]))
         }
         f.keys.push(if own_colors { no_key() } else { key })
     }
     f.stood.push(now)
+    let .Some(w) = was else { return }
+    if !f.plain || w.inner != inner { return }
+    if find_slide(last.marks[w.first..w.first + inner.h], f.marks[now.first..now.first + inner.h], inner) is .Some(s) { f.keep_slide(s) }
 }
 
 /// Copies row `from` of `there` in `last` to row `y` of `here`.
