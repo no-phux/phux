@@ -249,12 +249,12 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
     let active_ns = core.now_ns
     loop {
         if ui.asked.keep(core.now_ns) { ui.look.screen.shapes = true; ui.dirty = true }
-        let held = !(ui.renew is .No) || ui.lua.loading
+        let held = !(ui.renew is .No) || ui.lua.reads(core.now_ns) is .Some(_)
         ui.handle(mut core)
         ui.tend(mut core)
         ui.take_config(output, mut core)?
         // What was typed ahead of the plugins and the Lua can be carried out now.
-        if held && ui.renew is .No && !ui.lua.loading { continue }
+        if held && ui.renew is .No && ui.lua.reads(core.now_ns) is .None { continue }
         // Send and draw what the last round came to.
         core.settle()
         if core.placed && !ui.typing.said.is_empty() { core.say(.Warning, std.mem.take(mut ui.typing.said)); ui.dirty = true }

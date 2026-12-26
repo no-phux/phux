@@ -155,7 +155,10 @@ The Blood terminal client runs the file in a process beside it, and the same
 keys, questions and actions work there. It differs in these ways:
 
 - Reload the file with `reload-config`. If it has a mistake, the last good
-  keys and actions stay.
+  keys and actions stay. A script that is still running two seconds later is
+  stopped, unless it waits for your answer.
+- Attached to another machine, server calls work there too. On a 2.0 server
+  they fail for now; keys, questions and moves work.
 - After three questions in a row that you close without an answer, further
   ones are answered with `cancelled` at once until you run an action or key.
 - One layer is open at a time; a new one takes the place of the popup.

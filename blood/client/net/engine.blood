@@ -7,7 +7,13 @@ pub struct Engine {
     /// while it waits for the person.
     priv open: u64 = 0,
     priv heard: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Since when it is to read the file, and whether something ran before that: it does one thing at a time.
+    priv loads: Option<u64> = .None,
+    priv behind: bool = false,
 }
+
+/// How long keys wait for the file to be read, and a file for what ran before it.
+priv const READS_NS: u64 = 2000000000
 
 /// Starts one. `argv` is phux and the options that name the server.
 pub fn Engine.start(tag: u64, argv: [str], mut jobs: Jobs, now_ns: u64) -> Option<Engine> needs { std.sys.Process } {
@@ -20,10 +26,26 @@ pub fn Engine.tell(mut e: Engine, line: str, mut jobs: Jobs) needs { std.sys.Pro
     jobs.rest(e.tag, false)
 }
 
+/// Has it read the file, or read it again.
+pub fn Engine.load(mut e: Engine, mut jobs: Jobs, now_ns: u64) needs { std.sys.Process } {
+    e.behind = e.open > 0
+    e.loads = .Some(now_ns)
+    e.tell(bphux.lua.LOAD, mut jobs)
+}
+
+/// When it has had the time to read the file, while it still has some of it.
+pub fn Engine.reads_until(e: Engine, now_ns: u64) -> Option<u64> {
+    match e.loads { .Some(t) if now_ns <= t + READS_NS => .Some(t + READS_NS + 1), _ => .None }
+}
+
+/// Whether something that does not end keeps it from the file.
+pub fn Engine.stuck(e: Engine, now_ns: u64) -> bool { e.behind && e.loads is .Some(t) && now_ns > t + READS_NS }
+
 /// The lines it said since the last time.
 pub fn Engine.hear(mut e: Engine, mut jobs: Jobs) -> Vec<str> {
     let lines = lines_of(mut e.heard, jobs.hear(e.tag))
     for line in lines {
+        if line.starts_with("{\"loaded\"") { e.loads = .None }
         if (line.starts_with("{\"done\"") || line.starts_with("{\"loaded\"")) && e.open > 0 { e.open -= 1 }
         jobs.rest(e.tag, e.open == 0 || line.starts_with("{\"ask\""))
     }

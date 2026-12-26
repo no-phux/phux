@@ -10,8 +10,6 @@ priv const COMES_NS: u64 = 2000000000
 
 pub struct LuaSide {
     priv engine: Option<Engine> = .None,
-    /// The file is being read, so its keys are not known yet.
-    priv loading: bool = false,
     /// What the last file without a mistake declares.
     priv plugin: Option<bphux.state.Plugin> = .None,
     priv asks: bphux.lua.Asks = bphux.lua.Asks.new(),
@@ -27,8 +25,12 @@ pub struct LuaSide {
 /// A box that was asked for. `before` is the one that was there.
 priv struct Floating { id: i64, until: u64, types: str, before: Option<bphux.state.PaneId> }
 
-pub fn LuaSide.wake(l: LuaSide) -> Option<u64> {
+/// Until when the file is being read, so that its keys are not known yet.
+pub fn LuaSide.reads(l: LuaSide, now_ns: u64) -> Option<u64> { match l.engine { .Some(e) => e.reads_until(now_ns), .None => .None } }
+
+pub fn LuaSide.wake(l: LuaSide, now_ns: u64) -> Option<u64> {
     let at = l.asks.wake()
+    if l.reads(now_ns) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     for x in l.late { at = .Some(std.num.min(at ?? x.1, x.1)) }
     if l.float is .Some(f) { at = .Some(std.num.min(at ?? f.until, f.until)) }
     at
@@ -51,8 +53,21 @@ pub fn Ui.load_lua(mut ui: Ui, now_ns: u64) needs { std.sys.Env, std.sys.Fs, std
         ui.lua.engine = Engine.start(LUA_HOST, phux_at(phux, ui.path, ["lua", "serve"]), mut ui.jobs, now_ns)
         if ui.lua.engine is .None { return }
     }
-    ui.lua.loading = true
-    ui.tell_lua(bphux.lua.LOAD)
+    let e = std.mem.take(mut ui.lua.engine) ?? { return }
+    e.load(mut ui.jobs, now_ns)
+    ui.lua.engine = .Some(e)
+}
+
+/// Something ran and did not end when the file was to be read again. What waits for the person may take its time.
+priv fn Ui.free_lua(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let stuck = match ui.lua.engine { .Some(e) => e.stuck(core.now_ns), .None => false }
+    if !stuck || !ui.lua.asks.all.is_empty() || ui.lua.float is .Some(_) { return }
+    ui.jobs.stop(LUA_HOST)
+    ui.lua.engine = .None
+    ui.lua.late.clear()
+    ui.load_lua(core.now_ns)
+    core.say(.Warning, "lua: what still ran was stopped, to read init.lua again")
+    ui.dirty = true
 }
 
 priv fn Ui.tell_lua(mut ui: Ui, line: str) needs { std.sys.Process } {
@@ -72,10 +87,12 @@ pub fn Ui.run_lua(mut ui: Ui, r: bphux.state.PluginRun, mut core: bphux.state.Co
 }
 
 /// Takes in what it said, and answers what it waits for.
-pub fn Ui.tend_lua(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
+pub fn Ui.tend_lua(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let e = std.mem.take(mut ui.lua.engine) ?? { return }
     let lines = e.hear(mut ui.jobs)
     ui.lua.engine = .Some(e)
+    // The bar shows one line: the last of them.
+    let warned = ""
     for line in lines {
         ui.dirty = true
         match bphux.lua.heard("", line, core.now_ns) ?? { continue } {
@@ -87,10 +104,12 @@ pub fn Ui.tend_lua(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Proce
                     ui.tell_lua(bphux.lua.answer_line(ask.id, [], .None))
                 }
             },
-            .Warns { text } => core.say(.Warning, "lua: ${first_line(text)}"),
-            .Done { name, why, .. } => { if !why.is_empty() { core.say(.Failure, "lua: ${name}: ${first_line(why)}") } },
+            .Warns { text } => { warned = first_line(text) },
+            .Done { name, why, .. } => { if !why.is_empty() { warned = "" }; if !why.is_empty() { core.say(.Failure, "lua: ${name}: ${first_line(why)}") } },
         }
     }
+    if !warned.is_empty() { core.say(.Warning, "lua: ${warned}") }
+    ui.free_lua(mut core)
     for x in std.mem.take(mut ui.lua.late) { ui.wished(x.0, x.1, mut core) }
     ui.tend_float(mut core)
     ui.tend_asks(mut core)
@@ -100,7 +119,6 @@ priv fn first_line(text: str) -> str { bphux.state.one_line(text.trim().split("\
 
 /// With a mistake that stops the file, what the last good one declared stays.
 priv fn Ui.lua_loaded(mut ui: Ui, f: bphux.lua.File, mut core: bphux.state.Core) needs { std.sys.Process } {
-    ui.lua.loading = false
     for n in f.notes { core.say(.Warning, "lua: ${first_line(n)}") }
     if !f.error.is_empty() { core.say(.Failure, "lua: ${first_line(f.error)}"); if ui.lua.plugin is .Some(_) { return } }
     ui.lua.plugin = if f.path.is_empty() { .None } else { .Some(bphux.state.lua_plugin(f)) }

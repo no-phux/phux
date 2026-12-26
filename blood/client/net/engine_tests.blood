@@ -1,0 +1,14 @@
+namespace bphux.net
+
+test "a file that is read again waits for what ran before it, and not for ever" {
+    let at = 5000000000
+    let late = at + READS_NS + 1
+    let e = Engine { tag: 4 }
+    assert e.reads_until(at) is .None && !e.stuck(late)
+    e.loads = .Some(at)
+    assert e.reads_until(at) == .Some(late) && e.reads_until(late) is .None
+    // The file itself takes long: another process would be no quicker.
+    assert !e.stuck(late)
+    e.behind = true
+    assert !e.stuck(late - 1) && e.stuck(late)
+}
