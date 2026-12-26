@@ -46,6 +46,7 @@ mod open;
 mod person;
 mod pictures;
 mod place;
+mod plugins;
 mod read;
 mod resource;
 mod retry;

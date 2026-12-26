@@ -220,6 +220,7 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
         settings: Settings::fixed(&theirs),
         creators: vec![more],
         judges_within,
+        plugins: None,
         linked: SatelliteSource::new(|| Ok(Vec::new())),
         ssh: "ssh".into(),
         stop,
