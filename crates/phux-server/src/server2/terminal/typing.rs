@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use phux_core::OperationId;
 use phux_protocol::caps::TerminalDefaultColors;
 use phux_protocol::input::InputEvent;
+use phux_protocol::input::paste::ClipboardData;
 use phux_protocol::v2::terminal::{read_colors, read_event, read_events};
 use phux_resource::creator::{BlockPort, Input, InputAct, InputVerdict};
 use phux_terminal_api::TerminalInput;
@@ -93,18 +94,30 @@ impl Queue {
         if !self.is_quiet(input) {
             return Some(InputVerdict::NotTaken);
         }
-        let bytes = input.body.len().clamp(LEAST, ROOM);
-        let Some(room) = Room::take(&self.left, bytes) else {
-            return Some(InputVerdict::NotTaken);
+        let is_queued = self.put(what, input.body.len(), input.operation);
+        (!is_queued).then_some(InputVerdict::NotTaken)
+    }
+
+    /// Queue the text that a program asked the clipboard for. `false`: there
+    /// is no room.
+    pub(super) fn answer(&self, text: ClipboardData) -> bool {
+        let bytes = text.0.len();
+        let selection = b'c';
+        let reply = TerminalInput::ClipboardReply { selection, text };
+        self.put(What::Event(reply), bytes, None)
+    }
+
+    fn put(&self, what: What, bytes: usize, operation: Option<OperationId>) -> bool {
+        let Some(room) = Room::take(&self.left, bytes.clamp(LEAST, ROOM)) else {
+            return false;
         };
         let typed = Typed {
             what,
-            operation: input.operation,
+            operation,
             turn: Turn::now(),
             _room: room,
         };
-        let is_gone = self.typed.send(typed).is_err();
-        is_gone.then_some(InputVerdict::NotTaken)
+        self.typed.send(typed).is_ok()
     }
 
     /// Until the terminal has everything that is queued now, or is gone.
