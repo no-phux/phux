@@ -13,6 +13,15 @@ use crate::host::{ApiError, Args};
 
 /// What Rex calls whoever makes terminals, and the kind it makes.
 pub(crate) const CREATOR: &str = "com.superlogical.terminal";
+
+/// Whether a flavor is one of a terminal: `CREATOR.shell` as Rex says it, or
+/// `CREATOR/shell`. Another creator's name may begin the same.
+pub(crate) fn makes(flavor: &str) -> bool {
+    let Some(rest) = flavor.strip_prefix(CREATOR) else {
+        return false;
+    };
+    rest.is_empty() || rest.starts_with('/') || (rest.starts_with('.') && !rest.contains('/'))
+}
 pub(crate) const FLAVOR: &str = "com.superlogical.terminal.shell";
 /// The prefix of a terminal block method.
 pub(crate) const PREFIX: &str = "com.superlogical.terminal.";
@@ -177,6 +186,16 @@ fn last_exit(code: i32) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flavor_of_another_creator_is_no_terminal() {
+        for one in ["", ".shell", "/shell"] {
+            assert!(makes(&format!("{CREATOR}{one}")), "{one}");
+        }
+        for other in ["box/shell", ".app/x", "box"] {
+            assert!(!makes(&format!("{CREATOR}{other}")), "{other}");
+        }
+    }
 
     #[test]
     fn formats_parse_with_plain_as_text() {

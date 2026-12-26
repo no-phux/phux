@@ -29,6 +29,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::host::Args;
+use crate::rex::terminal::makes;
 
 /// Some of a kind of thing, or all of it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -133,9 +134,6 @@ const TYPES: &[&str] = &["pane.send_key", "com.superlogical.terminal.write"];
 /// Methods that reach whatever a block's creator offers, so no single grant says
 /// what they do.
 const REACHES_ANYTHING: &[&str] = &["block.call"];
-
-/// How the flavors of a terminal begin. What one starts is checked by name.
-const TERMINALS: &str = "com.superlogical.terminal";
 
 /// Client actions that open a URL.
 const OPENS_URL: &[&str] = &["client.url.open"];
@@ -295,7 +293,7 @@ impl Capabilities {
     /// `command`, `shell`, and `initial_input` in one table of options.
     fn check_launch(&self, name: &str, options: &Args) -> Result<(), Denied> {
         let flavor = options.get("flavor").and_then(Value::as_str);
-        if flavor.is_some_and(|flavor| !flavor.starts_with(TERMINALS)) {
+        if flavor.is_some_and(|flavor| !makes(flavor)) {
             return Err(unknown_reach(&format!("{name} with another flavor")));
         }
         match options.get("command") {

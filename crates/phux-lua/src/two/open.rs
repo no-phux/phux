@@ -19,7 +19,7 @@ use super::line::{Line, Which, core, internal, refused, sessions};
 use crate::host::{ApiError, Args};
 use crate::rex::args;
 use crate::rex::launch::{self, Launch};
-use crate::rex::terminal::CREATOR;
+use crate::rex::terminal::makes;
 
 /// A block to make.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -288,7 +288,7 @@ pub(super) fn share(args: &Args) -> Result<Share, ApiError> {
 /// `flavor`, `options` and `label` of one block.
 fn block_to_make(block: &Args) -> Result<New, ApiError> {
     let flavor = args::optional(block, "flavor")?;
-    let foreign = flavor.filter(|flavor| !flavor.starts_with(CREATOR));
+    let foreign = flavor.filter(|flavor| !makes(flavor));
     let mut new = match foreign {
         Some(kind) => made_by(kind, block)?,
         None => terminal_to_make(launch::parse_options(block.get("options"))?)?,
