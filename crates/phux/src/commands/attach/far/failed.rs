@@ -49,6 +49,14 @@ pub(crate) fn given_up(socket: &Path) -> Option<Refusal> {
 /// The refusal for a `computer` that did not answer, or no longer does.
 pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
     let exit = crate::exit_codes::transport_exit(why);
+    if is_none_here(why) && linked(computer).is_some() {
+        return Refusal::new(
+            codes::NO_SERVER,
+            format!("the phux server here is the way to '{computer}', and none runs"),
+            "`phux server --ensure` starts one",
+            exit,
+        );
+    }
     // It is reached: it answered.
     if let AttachError::Refused(said) | AttachError::WrongResourceKind(said) = why {
         return Refusal::new(
@@ -75,6 +83,12 @@ pub(crate) fn failed(computer: &str, why: &AttachError) -> Refusal {
         &known.map_or_else(|| in_words(why), |(_, why)| why),
         exit,
     )
+}
+
+/// Whether nobody listens on a socket of this computer.
+fn is_none_here(why: &AttachError) -> bool {
+    use std::io::ErrorKind::{ConnectionRefused, NotFound};
+    matches!(why, AttachError::Io(why) if matches!(why.kind(), NotFound | ConnectionRefused))
 }
 
 /// Why, for a person. When ssh said something, that is all there is to say.

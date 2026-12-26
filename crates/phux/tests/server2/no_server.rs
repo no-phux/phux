@@ -61,6 +61,17 @@ fn a_computer_still_in_1x_is_named_so() -> Tested {
     Ok(())
 }
 
+/// The server here is the way to a linked one.
+#[test]
+fn no_server_here_is_not_taken_for_a_lost_computer() -> Tested {
+    let here = Computer::new()?;
+    let links = "[[satellites]]\nname = \"box\"\nendpoint = \"ssh://box\"\n";
+    crate::person::configure(here.home.path(), links)?;
+    let said = here.phux(&["ls", "--remote", "box"])?;
+    assert!(said.err.contains("and none runs"), "{said:?}");
+    Ok(())
+}
+
 #[test]
 fn a_script_reads_whether_it_was_started() -> Tested {
     let (near, far) = (Any::start(2), Computer::new()?);
