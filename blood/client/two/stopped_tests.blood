@@ -25,8 +25,10 @@ test "a block that does not run says why, and Enter starts it where it can" {
     assert now.stopped(shell) is .Some(noted) && noted.text == "This ended when the server was restarted. It would begin anew."
     row.block.run = .Some(Run { id: 2, state: "failed", how: "not_started", server: ONES })
     row.block.can_run_again = true
+    row.live.status = .Some(Status { note: "no such browser" })
     now.put_row(row)
     let .Some(s) = now.stopped(shell) else { assert false; return }
+    assert s.text.starts_with("This could not be started: no such browser. ")
     assert s.text.ends_with(" Press Enter to start it again.")
     assert s.then is .Some(r) && r.op == "{\"run_again\":{\"block\":\"${shell.text()}\",\"expected\":5}}"
     row.block.run = .Some(Run { id: 2, state: "lost" })

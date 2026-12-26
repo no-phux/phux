@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, VecDeque};
 
 use phux_core::block::{BlockKey, CreatorName};
 use phux_resource::creator::{
-    Ask, AskId, MAX_BLOCKS, MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, Refused, Status,
+    Ask, AskId, MAX_BLOCKS, MAX_OPEN_ASKS, MAX_OPEN_ASKS_BYTES, Refused, Status, status_line,
 };
 
 use super::registry::{Failed, Registry};
-use super::{Around, Keep};
+use super::{Around, Keep, News};
 
 /// Most ids of its own one creator may ever use. Each leaves a record for
 /// good, because it may be of something a person closed, and forgetting that
@@ -77,6 +77,21 @@ impl Live {
 }
 
 impl<K: Keep, A: Around> Registry<K, A> {
+    /// Let whoever looks at a block read why it did not start. Its creator has
+    /// no run there to say it in.
+    pub(super) fn says_why(&mut self, block: BlockKey, why: &str) {
+        self.live.entry(block).or_default().status.note = status_line(why);
+        self.around.news(News::Live(block));
+    }
+
+    /// What was said of an earlier run is not of this one.
+    pub(super) fn says_nothing(&mut self, block: BlockKey) {
+        let live = self.live.get_mut(&block);
+        if live.is_some_and(|live| live.status.note.take().is_some()) {
+            self.around.news(News::Live(block));
+        }
+    }
+
     /// What a block says it is doing.
     #[must_use]
     pub fn status(&self, block: BlockKey) -> Status {

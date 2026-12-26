@@ -288,6 +288,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             outcome: failed.outcome(),
         };
         self.report(id, op, Beside::default(), now)?;
+        self.says_why(at.block, &failed.why);
         self.waits.started(id, at, Err(failed.clone()));
         Ok(())
     }

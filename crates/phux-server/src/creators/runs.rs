@@ -22,6 +22,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return;
         };
         let opening = self.openings.remove(&key);
+        self.says_nothing(key);
         match self.start_of(id, at, opening.unwrap_or_default()) {
             Ok(start) => {
                 let generation = at.generation;
@@ -42,6 +43,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                     outcome,
                 };
                 drop(self.change(&Caller::server(), op, &[], Beside::default(), now));
+                self.says_why(key, &failed.why);
                 self.waits.started(id, at, Err(failed));
             }
         }

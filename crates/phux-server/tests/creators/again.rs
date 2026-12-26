@@ -313,6 +313,8 @@ fn a_start_of_an_earlier_run_is_not_sent() {
         let model = Core::model(&server);
         let expected = model.block(block).unwrap().revision;
         assert_eq!(state(&server, block), Some(RunState::Failed));
+        let note = |server: &Server| server.see(|registry| registry.status(block).note);
+        assert_eq!(note(&server).as_deref(), Some("no"));
         let again = Op::RunAgain {
             block,
             expected,
@@ -329,5 +331,6 @@ fn a_start_of_an_earlier_run_is_not_sent() {
             server.with(phux_server::creators::Registry::retry);
         }
         assert_eq!(starts, [json!(2)]);
+        assert_eq!(note(&server), None);
     });
 }
