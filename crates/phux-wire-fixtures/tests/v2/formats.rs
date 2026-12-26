@@ -3,12 +3,15 @@
 
 use std::fmt::Write as _;
 
+use phux_protocol::caps::{TerminalColor, TerminalDefaultColors};
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::focus::FocusEvent;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
-use phux_protocol::v2::terminal::{EVENT, VT, event_bytes, older_bytes, read_event};
+use phux_protocol::v2::terminal::{
+    COLORS, EVENT, VT, colors_bytes, event_bytes, older_bytes, read_colors, read_event,
+};
 use serde_json::{Map, Value, json};
 
 /// Every choice of a number from 0, with its number.
@@ -36,6 +39,12 @@ pub fn schema() -> Value {
             "keys": numbered(|n| PhysicalKey::try_from(n).ok()),
             "pointer actions": numbered(|n| MouseAction::try_from(n).ok()),
             "buttons": numbered(|n| MouseButton::try_from(n).ok()),
+        },
+        COLORS: {
+            "doc": [
+                "What a viewer draws text in that has no color of its own, for programs that ask, in INPUT with the act of focus: red, green and blue of the text, then of what is behind it, a byte each.",
+                "Whoever said it last is believed. Send it when the view opens, when they change, and when the view gets the keyboard."
+            ],
         },
         VT: {
             "doc": [
@@ -112,6 +121,18 @@ pub fn vectors() -> String {
         assert_eq!(read_event(&bytes), Some(event), "{name}");
         put(EVENT, name, &bytes);
     }
+    let colors = TerminalDefaultColors {
+        foreground: TerminalColor { r: 1, g: 2, b: 3 },
+        background: TerminalColor {
+            r: 250,
+            g: 251,
+            b: 252,
+        },
+    };
+    let bytes = colors_bytes(colors);
+    assert_eq!(read_colors(&bytes), Some(colors));
+    assert_eq!(read_colors(&bytes[1..]), None);
+    put(COLORS, "colors", &bytes);
     put(VT, "older", &older_bytes(20_000));
     out
 }

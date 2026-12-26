@@ -23,6 +23,7 @@ mod bar;
 mod change;
 mod cli;
 mod client;
+mod colors;
 mod commands;
 mod copy;
 mod desk;

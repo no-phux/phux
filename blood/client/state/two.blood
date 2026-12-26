@@ -14,6 +14,7 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     c.can.list = true
     c.can.paths = true
     c.can.search = true
+    c.tell_colors()
 }
 
 /// The number a pane goes by here. A block that this client may not see has none of its own.
@@ -282,6 +283,14 @@ pub fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
     c.two = .Some(move l)
 }
 
+/// The programs of a pane that is used here see the colours of this client, whoever else shows it.
+priv fn Core.color_two(mut c: Core, pane: PaneId) {
+    let .Some(k) = c.block_of(pane) else { return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.color(mut c.out, k)
+    c.two = .Some(move l)
+}
+
 /// After any change: which program has the focus, and what the person sees.
 pub fn Core.settle_two(mut c: Core) {
     c.settle_older()
@@ -293,7 +302,7 @@ pub fn Core.settle_two(mut c: Core) {
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
     if focus != c.told {
         if c.told.clone() is .Some(p) { c.put_two(p, .Focus { gained: false }) }
-        if focus is .Some(p) { c.put_two(p, .Focus { gained: true }) }
+        if focus is .Some(p) { c.color_two(p); c.put_two(p, .Focus { gained: true }) }
         c.told = move focus
     }
     let .Some(l) = std.mem.take(mut c.two) else { return }

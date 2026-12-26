@@ -17,7 +17,7 @@ use crate::state::OsKeys;
 
 impl Server {
     /// What a client typed, as the creator of the block gets it. `None`: it
-    /// crossed the end of the view.
+    /// crossed the end of the view, or nobody misses it.
     pub(super) fn typed(
         &self,
         id: ViewId,
@@ -29,7 +29,8 @@ impl Server {
             return Some(Err(No::new(ErrorCode::InvalidCommand, "no_input", why)));
         };
         if let Some(no) = self.held_from(view.block, id.0) {
-            return Some(Err(no));
+            // The pointer and the focus are no loss, so nobody is told.
+            return input.act.is_typing().then_some(Err(no));
         }
         let sent = creator::Input {
             format,

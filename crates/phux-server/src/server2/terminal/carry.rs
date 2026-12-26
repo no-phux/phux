@@ -143,15 +143,7 @@ impl Terminals {
             last: Last::goes_on(resume.start.saved.as_ref(), head.directory),
         };
         let question = head.question.goes_on();
-        let run = Run::begin(
-            key,
-            engine,
-            port,
-            told,
-            question,
-            self.notes,
-            self.runs.clone(),
-        );
+        let run = Run::begin(self, key, engine, port, told, question);
         let run = run.map_err(failed)?;
         if head.cell.is_some() {
             let size = Size {

@@ -6,8 +6,9 @@ priv enum Way {
     /// Not asked for on this connection.
     None,
     Asked { request: u32 },
-    /// Only one of `cells` has a size here. `events` and `plain` are the numbers of the event form and of plain bytes, if it takes any.
-    Open { stream: u64, cells: bool, events: Option<u64>, plain: Option<u64> },
+    /// Only one of `cells` has a size here. `events`, `plain` and `colors` are the numbers of the event form, of plain
+    /// bytes and of the form of its viewer's colours, if it takes any.
+    Open { stream: u64, cells: bool, events: Option<u64>, plain: Option<u64>, colors: Option<u64> },
     /// Refused, or over. It is asked for again once the block has another run.
     Over,
 }
@@ -138,9 +139,10 @@ priv fn Link.resize(mut l: Link, mut out: std.bytes.Bytes, i: u64, stream: u64) 
 /// The block it is of, and whether what was typed for it is thrown away.
 pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) -> Option<(Key, bool)> {
     let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return .None }
-    l.looks[i].view = .Open { stream: o.stream, cells: o.cells, events: o.events, plain: o.plain }
+    l.looks[i].view = .Open { stream: o.stream, cells: o.cells, events: o.events, plain: o.plain, colors: o.colors }
     l.resize(mut out, i, o.stream)
     let block = l.looks[i].block
+    l.color(mut out, block)
     // One that is only here for what was typed into it does not hold the size.
     if l.locked && o.cells && l.drawn().contains(block) { l.claim(mut out, block) }
     if l.takes && o.events is .Some(_) && l.drawn().contains(block) { l.take_keyboard(mut out, block, true) }
@@ -176,6 +178,19 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
         return
     }
     if l.looks[i].view is .Open { stream, events: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, act, format, event) }
+}
+
+/// Tells every view what text is drawn in here from now on.
+pub fn Link.recolor(mut l: Link, mut out: std.bytes.Bytes, colors: [u8]) {
+    l.colors = colors.to_vec()
+    for block in [x.block for x in l.looks] { l.color(mut out, block) }
+}
+
+/// Tells a block's view what text is drawn in here. The last one to say so is who its program believes.
+pub fn Link.color(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
+    if l.watches || l.colors.is_empty() { return }
+    let .Some(i) = l.look_at(block) else { return }
+    if l.looks[i].view is .Open { stream, colors: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, FOCUS, format, l.colors) }
 }
 
 /// Answers a program of a block that asked the terminal something, in the bytes a terminal answers with.

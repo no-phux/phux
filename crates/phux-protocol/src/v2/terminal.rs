@@ -8,6 +8,7 @@ use bytes::{BufMut as _, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use super::client::Act;
+use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
 
@@ -34,6 +35,13 @@ pub const EVENT: &str = "terminal.event/1";
 /// Input as several events that go in with nothing between them: before each,
 /// its length as 4 bytes, big endian ([`events_bytes`]).
 pub const EVENTS: &str = "terminal.events/1";
+/// Input that says what this viewer draws text in that has no color of its own,
+/// for programs that ask ([`colors_bytes`]).
+///
+/// Whoever said it last is believed, so a viewer says it when it opens the
+/// view, when they change, and when it gets the keyboard. It is not typing: its
+/// act is [`Act::Focus`].
+pub const COLORS: &str = "terminal.colors/1";
 /// The event of a program that asks for a notification (OSC 9 or 777). Its body
 /// is a [`Notify`]. Who listens later does not hear of it.
 pub const NOTIFY: &str = "notify";
@@ -230,6 +238,30 @@ pub fn read_events(mut bytes: &[u8]) -> Option<Vec<InputEvent>> {
         bytes = rest;
     }
     (!events.is_empty()).then_some(events)
+}
+
+/// Colors as [`COLORS`] has them: red, green and blue of the text, then of what
+/// is behind it, a byte each.
+#[must_use]
+pub fn colors_bytes(colors: TerminalDefaultColors) -> Bytes {
+    let (text, behind) = (colors.foreground, colors.background);
+    Bytes::from(vec![text.r, text.g, text.b, behind.r, behind.g, behind.b])
+}
+
+/// The colors in these bytes, if they are that and nothing more.
+#[must_use]
+pub const fn read_colors(bytes: &[u8]) -> Option<TerminalDefaultColors> {
+    let &[r, g, b, behind_r, behind_g, behind_b] = bytes else {
+        return None;
+    };
+    Some(TerminalDefaultColors {
+        foreground: TerminalColor { r, g, b },
+        background: TerminalColor {
+            r: behind_r,
+            g: behind_g,
+            b: behind_b,
+        },
+    })
 }
 
 /// What a viewer of [`VT`] sends up (`VIEW_UP`) for more history: 1, then

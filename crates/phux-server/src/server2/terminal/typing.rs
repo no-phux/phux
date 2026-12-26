@@ -5,15 +5,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use phux_core::OperationId;
+use phux_protocol::caps::TerminalDefaultColors;
 use phux_protocol::input::InputEvent;
-use phux_protocol::v2::terminal::{read_event, read_events};
+use phux_protocol::v2::terminal::{read_colors, read_event, read_events};
 use phux_resource::creator::{BlockPort, Input, InputAct, InputVerdict};
 use phux_terminal_api::TerminalInput;
-use phux_terminal_api::actor::{EncodedInputRequest, Turn, WriteCompletion, WriteCompletionSink};
+use phux_terminal_api::actor::{
+    EncodedInputRequest, SetDefaultColorsRequest, TerminalHandle, Turn, WriteCompletion,
+    WriteCompletionSink,
+};
 use phux_terminal_api::input::{InputError, InputPort, LaneEncoder, PreparedInput};
 use tokio::sync::{mpsc, oneshot};
 
-use super::{EVENT, EVENTS, TYPED, lock};
+use super::{COLORS, EVENT, EVENTS, LastColors, TYPED, lock};
 
 /// Most bytes that wait for a program to read them.
 const ROOM: usize = 4 * 1024 * 1024;
@@ -144,6 +148,7 @@ enum What {
     Events(Vec<TerminalInput>),
     /// Nothing to type. Whoever waits hears that it was its turn.
     Mark(oneshot::Sender<()>),
+    Colors(TerminalDefaultColors),
 }
 
 fn refused(why: impl Into<String>) -> InputVerdict {
@@ -159,9 +164,15 @@ fn read(input: &Input) -> Result<What, InputVerdict> {
         let events = events.into_iter().map(known).collect::<Result<_, _>>()?;
         return Ok(What::Events(events));
     }
+    if input.format == *COLORS {
+        let colors = read_colors(&input.body);
+        return colors
+            .map(What::Colors)
+            .ok_or_else(|| refused("those are no colors"));
+    }
     if input.format != *EVENT {
         return Err(refused(format!(
-            "a terminal takes {TYPED}, {EVENT} and {EVENTS}"
+            "a terminal takes {TYPED}, {EVENT}, {EVENTS} and {COLORS}"
         )));
     }
     let event = read_event(&input.body).ok_or_else(|| refused("that is no event"))?;
@@ -180,30 +191,42 @@ fn known(event: InputEvent) -> Result<TerminalInput, InputVerdict> {
 
 /// Write what is queued until the terminal is gone. The engine's encoder
 /// stays on one thread, so it is in here.
-pub(super) async fn write(input: InputPort, port: BlockPort, mut queue: Waiting) {
+pub(super) async fn write(
+    terminal: TerminalHandle,
+    last: LastColors,
+    port: BlockPort,
+    mut queue: Waiting,
+) {
+    let input = &terminal.ordered_input;
     let mut encoder = None;
     while let Some(typed) = queue.0.recv().await {
-        let credit = input.credits().take().await.since(typed.turn);
-        let request = match typed.what {
-            What::Bytes(bytes) => Ok(Some(EncodedInputRequest::legacy(bytes))),
-            What::Event(event) => encoder_of(&input, &mut encoder)
-                .and_then(|encoder| encoder.prepare(&event))
-                .map(|event| event.map(PreparedInput::into_request)),
-            What::Events(events) => encoder_of(&input, &mut encoder)
-                .and_then(|encoder| encoder.prepare_batch(&events, ROOM))
-                .map(|events| Some(events.into_request())),
-            What::Mark(seen) => {
-                let _ = seen.send(());
-                Ok(None)
-            }
-        };
         let say = |verdict| {
             if let Some(operation) = typed.operation {
                 port.input_taken(operation, verdict);
             }
         };
+        let credit = input.credits().take().await.since(typed.turn);
+        let request = match typed.what {
+            What::Bytes(bytes) => Ok(Some(EncodedInputRequest::legacy(bytes))),
+            What::Colors(colors) => {
+                *lock(&last) = Some(colors);
+                recolor(&terminal, colors).await;
+                Ok(None)
+            }
+            What::Mark(seen) => {
+                let _ = seen.send(());
+                Ok(None)
+            }
+            What::Event(event) => encoder_of(input, &mut encoder)
+                .and_then(|encoder| encoder.prepare(&event))
+                .map(|event| event.map(PreparedInput::into_request)),
+            What::Events(events) => encoder_of(input, &mut encoder)
+                .and_then(|encoder| encoder.prepare_batch(&events, ROOM))
+                .map(|events| Some(events.into_request())),
+        };
         match request {
-            // The program did not ask for it, such as for the mouse.
+            // There is nothing to write: the program did not ask for it, such
+            // as for the mouse.
             Ok(None) => say(InputVerdict::Taken),
             Err(why) => say(refused(why.to_string())),
             Ok(Some(mut request)) => {
@@ -218,6 +241,16 @@ pub(super) async fn write(input: InputPort, port: BlockPort, mut queue: Waiting)
                 drop(input.submit(request.with_credit(credit)));
             }
         }
+    }
+}
+
+/// Answer programs with these colors from now on, those too that go on.
+async fn recolor(terminal: &TerminalHandle, colors: TerminalDefaultColors) {
+    let (reply, done) = oneshot::channel();
+    let asked = SetDefaultColorsRequest { colors, reply };
+    // When it is gone, nobody asks any more.
+    if terminal.set_default_colors.send(asked).await.is_ok() {
+        drop(done.await);
     }
 }
 

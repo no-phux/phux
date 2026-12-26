@@ -142,6 +142,7 @@ impl Terminals {
         };
         let engine = self.engine(cols, rows, source)?;
         let run = Run::begin(
+            self,
             key,
             engine,
             port,
@@ -154,8 +155,6 @@ impl Terminals {
                 ..Told::default()
             },
             Question::default(),
-            self.notes,
-            self.runs.clone(),
         )
         .map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
@@ -175,7 +174,7 @@ impl Terminals {
             source,
             scrollback: self.history,
             token: CancellationToken::new(),
-            default_colors: None,
+            default_colors: *lock(&self.colors),
             reports: EngineReports {
                 event_capacity: EVENTS,
                 agent_capacity: EVENTS,
