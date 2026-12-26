@@ -161,6 +161,27 @@ fn several_matches_name_no_hidden_block() {
     assert!(told.contains(&above.to_string()) && !told.contains(&below.to_string()));
 }
 
+/// A number behind a name would tell a guest that a hidden block has it.
+#[test]
+fn a_name_apart_counts_no_hidden_block() {
+    let mut desk = desk();
+    let (above, below) = (desk.above, desk.below);
+    let guest = Viewer::only(&|_| true, &is_shared);
+    let mut called = |block, viewer: &Viewer<'_>, apart| {
+        let name = Some("claude".to_owned());
+        let op = Op::BlockRename { block, name, apart };
+        let op = serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap();
+        let operation = desk.host.operation();
+        let done = desk.host.send(operation, &op, viewer, &|_, _| true);
+        done.unwrap();
+        desk.host.model.block(block).unwrap().name.clone().unwrap()
+    };
+    assert_eq!(called(below, &Viewer::owner(), false), "claude");
+    assert_eq!(called(above, &guest, true), "claude");
+    // The owner sees both.
+    assert_eq!(called(above, &Viewer::owner(), true), "claude-2");
+}
+
 /// A session is never turned into one of its blocks.
 #[test]
 fn what_is_no_block_is_said_and_not_guessed() {

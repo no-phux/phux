@@ -272,13 +272,12 @@ impl Model {
             .map(|((_, session), ())| *session)
     }
 
-    /// Whether a block that is not `own` has this name, in any case.
-    pub(super) fn is_another_called(&self, name: &str, own: BlockKey) -> bool {
-        let name = name.to_ascii_lowercase();
-        let pairs = self.index.called.starting(|(key, _)| **key < *name);
+    /// Blocks with this name in any case, which is given in lowercase.
+    pub(super) fn blocks_called(&self, name: &str) -> impl Iterator<Item = BlockKey> {
+        let pairs = self.index.called.starting(move |(key, _)| **key < *name);
         pairs
-            .take_while(|((key, _), ())| **key == *name)
-            .any(|((_, block), ())| *block != own)
+            .take_while(move |((key, _), ())| **key == *name)
+            .map(|((_, block), ())| *block)
     }
 
     pub(super) fn tabs_of(&self, session: SessionKey) -> impl Iterator<Item = TabKey> + '_ {

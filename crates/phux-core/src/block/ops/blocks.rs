@@ -66,9 +66,15 @@ impl Work<'_> {
     }
 
     /// `name`, or that with the first number that gives a name no other block
-    /// has. What the block is called already stays if it is one of these.
+    /// has. What the block is called already stays if it is one of these. One
+    /// that the caller can't see does not count, or the number would tell of it.
     fn name_apart(&self, key: BlockKey, name: &str) -> Result<String, Refusal> {
-        let is_free = |name: &str| !self.model.is_another_called(name, key);
+        let is_seen = |other| self.may(Verb::Observe, Record::Block(other)).is_ok();
+        let is_free = |name: &str| {
+            let name = name.to_ascii_lowercase();
+            let mut called = self.model.blocks_called(&name);
+            !called.any(|other| other != key && is_seen(other))
+        };
         let held = self.block(key)?.name.as_deref();
         if let Some(held) = held.filter(|held| is_numbered(held, name) && is_free(held)) {
             return Ok(held.to_owned());

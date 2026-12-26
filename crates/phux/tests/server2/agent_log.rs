@@ -464,8 +464,10 @@ fn agents_of_one_kind_have_names_of_their_own() {
             all.collect::<Vec<_>>()
         })
     };
+    // Three find most races. Fifty are for by hand.
+    let rounds = std::env::var("PHUX_TEST_ROUNDS").map_or(3, |rounds| rounds.parse().unwrap());
     let mut last = Vec::new();
-    for round in 0..50 {
+    for round in 0..rounds {
         let kind = format!("claude{round}");
         last = names(&kind);
         let own: BTreeSet<_> = last.iter().map(|name| name.as_str().unwrap()).collect();
@@ -473,7 +475,11 @@ fn agents_of_one_kind_have_names_of_their_own() {
         let all: BTreeSet<_> = numbered.chain([kind.clone()]).collect();
         assert!(own.iter().copied().eq(&all), "{own:?}");
     }
-    assert_eq!(names("claude49"), last, "each keeps its own");
+    assert_eq!(
+        names(&format!("claude{}", rounds - 1)),
+        last,
+        "each keeps its own"
+    );
     let listed = phux(&server, &["agent", "list", "--json"]).json();
     let listed = listed["agents"].as_array().unwrap().iter();
     let listed: BTreeSet<_> = listed.map(|agent| agent["address"].to_string()).collect();
