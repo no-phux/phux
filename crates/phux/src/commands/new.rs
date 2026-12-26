@@ -51,6 +51,8 @@ mod tests;
 #[cfg(test)]
 pub(crate) mod workflow_tests;
 
+#[cfg(feature = "line2")]
+pub(crate) use create::name_taken;
 pub(crate) use create::{
     committed_session_error, create_seeded_session, report_create_session_error,
 };
