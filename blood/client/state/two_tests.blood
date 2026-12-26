@@ -175,6 +175,7 @@ test "a server that refuses the version is greeted with the other" {
     let refusal = frame([(2, num(1, 2)), (3, std.bytes.of_str("incompatible protocol: client offered 1.1.0"))])
     let old = Core.new(80, 24, [])
     old.apply(bphux.ERROR, refusal)?
+    old.apply(bphux.DETACHED, frame([(1, num(5, 1))]))?
     assert old.other_version && !(old.client.connection is .Ended { .. })
     let new = Core.new(80, 24, [])
     new.meet(bphux.two.Link.new("work", .Makes { what: bphux.Launch {} }))
