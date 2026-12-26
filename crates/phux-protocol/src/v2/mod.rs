@@ -30,7 +30,7 @@
 //! | Where | Then |
 //! | --- | --- |
 //! | A message | `UNSUPPORTED`: as an `ERROR` with its request number, or as a message of that name when it had none |
-//! | A field of a message | Skipped; kept when a hub passes the message on ([`relay`]) |
+//! | A field of a message | Skipped |
 //! | A creator, flavor, format, method, reason or feature name | It is text, so it is ordinary data |
 //! | A field or choice in any other record | Kept and written back ([`Extra`], [`Kept`], [`Open`]) |
 //! | A field or choice in a request | Refused, because doing half of what was asked is worse. The exception is what goes into a row as it is ([`Split`], [`ActsFor::One`]), which the row then keeps |
@@ -64,7 +64,6 @@ mod names;
 mod open;
 mod party;
 mod record;
-pub mod relay;
 mod request;
 pub mod rules;
 mod run;

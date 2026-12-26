@@ -8,7 +8,7 @@ use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::client::{FromClient, Hello};
+use phux_protocol::v2::client::{FromClient, Hello, To};
 use phux_protocol::v2::server::{Detached, HelloOk};
 use phux_protocol::wire::framing::split_frame;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -21,6 +21,7 @@ use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
 use super::same;
+use super::way::{self, Ways};
 use crate::edge2::Viewer;
 
 /// Most bytes of a picture in one message.
@@ -37,11 +38,11 @@ pub(super) const HELLO_WITHIN: Duration = Duration::from_secs(10);
 pub(super) const LAST_WITHIN: Duration = Duration::from_secs(2);
 
 /// Take connections until the task is stopped.
-pub(super) async fn accept(host: Host, listener: Rc<UnixListener>) {
+pub(super) async fn accept(host: Host, ways: Rc<Ways>, listener: Rc<UnixListener>) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) if is_mine(&stream) => {
-                tokio::task::spawn_local(serve(host.clone(), stream));
+                tokio::task::spawn_local(serve(host.clone(), ways.clone(), stream));
             }
             Ok(_) => tracing::warn!("someone else tried to connect"),
             Err(error) => {
@@ -81,7 +82,7 @@ impl Reader {
 
     /// The next one, or `None` at the end. Nothing is lost when this is
     /// dropped.
-    async fn next(&mut self) -> io::Result<Option<Bytes>> {
+    pub(super) async fn next(&mut self) -> io::Result<Option<Bytes>> {
         loop {
             if let Some(frame) = split_frame(&mut self.bytes).map_err(io::Error::other)? {
                 return Ok(Some(frame.freeze()));
@@ -93,7 +94,7 @@ impl Reader {
     }
 }
 
-async fn serve(host: Host, stream: UnixStream) {
+async fn serve(host: Host, ways: Rc<Ways>, stream: UnixStream) {
     let pid = stream.peer_cred().ok().and_then(|peer| peer.pid());
     let (from, to) = stream.into_split();
     let mut reader = Reader {
@@ -114,23 +115,28 @@ async fn serve(host: Host, stream: UnixStream) {
         }
         return;
     }
-    serve_client(host, reader, to, deadline).await;
+    serve_client(host, ways, pid, reader, to, deadline).await;
 }
 
 async fn serve_client(
     host: Host,
+    ways: Rc<Ways>,
+    pid: Option<i32>,
     mut reader: Reader,
     to: OwnedWriteHalf,
     deadline: tokio::time::Instant,
 ) {
-    let (out, written) = Out::new();
     let hello = tokio::time::timeout_at(deadline, greet(&mut reader)).await;
-    let Ok(Ok(Some(hello))) = hello else {
-        if let Ok(Err(last)) = hello {
+    let hello = match hello {
+        Ok(Ok(Some(First::Hello(hello)))) => hello,
+        Ok(Ok(Some(First::To(ask)))) => return way::carry(ways, pid, ask, reader, to).await,
+        Ok(Err(last)) => {
             drop(tokio::time::timeout(LAST_WITHIN, write_last(to, last)).await);
+            return;
         }
-        return;
+        Ok(Ok(None)) | Err(_) => return,
     };
+    let (out, written) = Out::new();
     let id = host.with(|server, _| server.join(&hello, pid, out.clone()));
     let mut writer = tokio::task::spawn_local(write(host.clone(), id, to, written));
     let last = tokio::select! {
@@ -154,12 +160,22 @@ async fn serve_client(
     }
 }
 
+/// What a connection may begin with.
+enum First {
+    Hello(Hello),
+    /// It is for a computer that is linked.
+    To(To),
+}
+
 /// The first message. `Err` has what to say before the connection ends.
-async fn greet(reader: &mut Reader) -> Result<Option<Hello>, BytesMut> {
+async fn greet(reader: &mut Reader) -> Result<Option<First>, BytesMut> {
     let none = |_| BytesMut::new();
     let Some(frame) = reader.next().await.map_err(none)? else {
         return Ok(None);
     };
+    if let Ok(wire::ToServer::Client(FromClient::To(ask))) = wire::ToServer::decode(&frame) {
+        return Ok(Some(First::To(ask)));
+    }
     let offered = wire::offered_version(&frame).map_err(|_| BytesMut::new())?;
     // Whoever says something else first speaks another protocol.
     let offered = offered.ok_or_else(BytesMut::new)?;
@@ -169,7 +185,7 @@ async fn greet(reader: &mut Reader) -> Result<Option<Hello>, BytesMut> {
         return Err(last);
     }
     match wire::ToServer::decode(&frame) {
-        Ok(wire::ToServer::Client(FromClient::Hello(hello))) => Ok(Some(hello)),
+        Ok(wire::ToServer::Client(FromClient::Hello(hello))) => Ok(Some(First::Hello(hello))),
         _ => Err(BytesMut::new()),
     }
 }
@@ -187,7 +203,7 @@ async fn listen(host: &Host, id: u32, reader: &mut Reader, out: &Out) -> Option<
             Err(error) => return Some(bye(Some(error.to_string()))),
         };
         match wire::ToServer::decode(&frame) {
-            Ok(wire::ToServer::Client(FromClient::Hello(_))) => {
+            Ok(wire::ToServer::Client(FromClient::Hello(_) | FromClient::To(_))) => {
                 return Some(bye(Some("you said hello before".to_owned())));
             }
             Ok(wire::ToServer::Client(message)) => {

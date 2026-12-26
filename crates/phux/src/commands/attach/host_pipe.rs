@@ -86,7 +86,7 @@ async fn sign_in(host: &str) -> ExitCode {
 /// The name may have been typed in a window, where no shell has read it.
 fn resolve(host: &str) -> Result<Target, String> {
     plain(host)?;
-    Target::resolve(host, None)
+    super::far::target(host)
 }
 
 async fn plan(target: &Target) -> Result<Dial, String> {

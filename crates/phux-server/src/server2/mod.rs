@@ -83,8 +83,10 @@ mod tell;
 mod terminal;
 mod typing;
 mod views;
+mod way;
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -102,6 +104,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::creators::{Linked, Registry};
+use crate::hub::SatelliteSource;
 use crate::keep_awake;
 use crate::org_store::v2::{self, Seed, Store};
 use crate::ssh_agent::{self, Brokers as _};
@@ -147,6 +150,10 @@ pub struct Config {
     /// How long a creator gets to judge an answer before its sender hears
     /// that nobody knows.
     pub judges_within: Duration,
+    /// Reads which computers are linked, each time one is asked for.
+    pub linked: SatelliteSource,
+    /// The program that reaches those behind ssh.
+    pub ssh: OsString,
     /// Ends the server.
     pub stop: CancellationToken,
     /// How the program that takes its place is started. Without it, nothing
@@ -227,7 +234,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         // The store's lock is held, so whatever socket is there is a dead one.
         None => place::listen(&config.dir)?,
     });
-    let accept = || tokio::task::spawn_local(socket::accept(host.clone(), listener.clone()));
+    let ways = way::Ways::new(config.linked, config.ssh);
+    let accept = || {
+        let taken = socket::accept(host.clone(), ways.clone(), listener.clone());
+        tokio::task::spawn_local(taken)
+    };
     let mut accepts = accept();
     let ended = loop {
         let asked = tokio::select! {
@@ -383,6 +394,11 @@ pub fn run(
         history: theirs.defaults.scrollback_limits(),
         creators: Vec::new(),
         judges_within: JUDGES_WITHIN,
+        linked: SatelliteSource::new(|| {
+            let config = loader::load().map_err(|why| why.to_string())?;
+            Ok(config.satellites)
+        }),
+        ssh: std::env::var_os("PHUX_SSH").unwrap_or_else(|| "ssh".into()),
         stop: stop.clone(),
         again: Some(again),
     };

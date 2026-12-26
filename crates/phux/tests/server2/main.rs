@@ -51,3 +51,4 @@ mod tiles;
 mod upgrade;
 mod verbs;
 mod watch;
+mod ways;
