@@ -9,7 +9,7 @@ priv enum Way {
     /// Only one of `cells` has a size here. `events`, `plain` and `colors` are the numbers of the event form, of plain
     /// bytes and of the form of its viewer's colours, if it takes any.
     Open { stream: u64, cells: bool, events: Option<u64>, plain: Option<u64>, colors: Option<u64> },
-    /// Refused, or over. It is asked for again once the block has another run.
+    /// Refused, or over. It is asked for again once the block has another run, or its creator is back.
     Over,
 }
 
@@ -19,8 +19,8 @@ pub struct Look {
     /// The size it is drawn at, and the one the server was told.
     priv size: (u64, u64),
     priv told: (u64, u64, Option<(u64, u64)>),
-    /// The run when it was asked for, and whether that was only starting.
-    priv of: (u64, bool),
+    /// The run when it was asked for, whether that was only starting, and whether its creator was there.
+    priv of: (u64, bool, bool),
     /// What was typed before it was open.
     priv held: Vec<(u8, Vec<u8>)> = [],
     /// Its picture was asked for with older lines. Once is enough when nothing new can come.
@@ -84,10 +84,10 @@ pub fn Link.trim(mut l: Link, mut out: std.bytes.Bytes) {
     for w in late { let (cols, rows) = if w.1.0 == 0 { (80u64, 24u64) } else { w.1 }; l.open_at(mut out, w.0, cols, rows) }
 }
 
-priv fn run_of(v: View, block: Key) -> (u64, bool) {
-    let .Some(r) = v.row(block) else { return (0, true) }
+priv fn run_of(v: View, block: Key) -> (u64, bool, bool) {
+    let .Some(r) = v.row(block) else { return (0, true, false) }
     // One that only starts has nothing to look at yet.
-    match r.block.run { .Some(run) => (run.id, run.state == "starting"), .None => (0, true) }
+    match r.block.run { .Some(run) => (run.id, run.state == "starting", run.state != "lost" && r.live.down is .None), .None => (0, true, false) }
 }
 
 /// Sees that a block that is drawn has a view of this size.
@@ -100,7 +100,7 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
     if !(l.stage is .Watching) || !l.mirror.current { return }
     let .Some(v) = l.mirror.view else { return }
     let of = run_of(v, block)
-    let i = l.look_at(block) ?? { l.looks.push(Look { block, size: (cols, rows), told: (0, 0, .None), of: (0, false) }); l.looks.len() - 1 }
+    let i = l.look_at(block) ?? { l.looks.push(Look { block, size: (cols, rows), told: (0, 0, .None), of: (0, false, false) }); l.looks.len() - 1 }
     l.looks[i].size = (cols, rows)
     let ask = match l.looks[i].view {
         .None => true,
@@ -169,7 +169,7 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
     let i = l.look_at(block) ?? {
         // One that has just come is typed into before it has a size.
         if !l.drawn().contains(block) { return }
-        l.looks.push(Look { block, size: (0, 0), told: (0, 0, .None), of: (0, true) })
+        l.looks.push(Look { block, size: (0, 0), told: (0, 0, .None), of: (0, true, false) })
         l.looks.len() - 1
     }
     let waits = l.looks[i].starts is .Some(_) || match l.looks[i].view { .None | .Asked { .. } => true, .Over => l.looks[i].of.1, .Open { .. } => false }
@@ -204,7 +204,7 @@ pub fn Link.give(mut l: Link, mut out: std.bytes.Bytes, block: Key, bytes: [u8])
 pub fn Link.start(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, r: Request) {
     let request = l.ask(mut out, seed, r)
     let run: u64 = if l.mirror.view is .Some(v) { run_of(v, block).0 } else { 0 }
-    if l.look_at(block) is .None { l.looks.push(Look { block, size: (0, 0), told: (0, 0, .None), of: (0, false) }) }
+    if l.look_at(block) is .None { l.looks.push(Look { block, size: (0, 0), told: (0, 0, .None), of: (0, false, false) }) }
     if l.look_at(block) is .Some(i) { l.looks[i].starts = .Some((request, run)) }
 }
 
