@@ -549,7 +549,7 @@ mod identity;
 
 #[cfg(test)]
 use identity::parse_boot_id;
-pub use identity::{boot_id, proc_identity};
+pub use identity::{boot_id, is_there, proc_identity};
 
 mod exe;
 

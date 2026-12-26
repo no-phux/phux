@@ -29,7 +29,7 @@ fn enter(view: &SessionView, key: BlockKey) -> Option<(Enter, Option<&Run>)> {
 pub(super) fn note(view: &SessionView, key: BlockKey) -> Option<String> {
     let (does, run) = enter(view, key)?;
     let what = match run {
-        None => "This was not started yet.".to_owned(),
+        None => with_note("This was not started yet.", view, key),
         Some(run) if run.state == RunState::Lost => {
             "The server lost hold of this. It may still be running.".to_owned()
         }
@@ -38,10 +38,7 @@ pub(super) fn note(view: &SessionView, key: BlockKey) -> Option<String> {
             Some(Outcome::Signaled { signal }) => format!("This was ended by signal {signal}."),
             Some(Outcome::NotStarted { .. }) => "This could not be started.".to_owned(),
             Some(Outcome::Unobserved) if run.server != view.server() => {
-                let live = view.live_of(key);
-                let note = live.and_then(|live| live.status.as_ref()?.note.as_deref());
-                let note = note.map_or_default(|note| format!(" {note}"));
-                format!("This ended when the server was restarted.{note}")
+                with_note("This ended when the server was restarted.", view, key)
             }
             _ => "This ended.".to_owned(),
         },
@@ -53,6 +50,13 @@ pub(super) fn note(view: &SessionView, key: BlockKey) -> Option<String> {
         Enter::Nothing => "",
     };
     Some(what + how)
+}
+
+/// `what`, and what its creator says of starting it.
+fn with_note(what: &str, view: &SessionView, key: BlockKey) -> String {
+    let live = view.live_of(key);
+    let note = live.and_then(|live| live.status.as_ref()?.note.as_deref());
+    note.map_or_else(|| what.to_owned(), |note| format!("{what} {note}"))
 }
 
 /// What to ask for when enter is pressed there.

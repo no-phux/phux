@@ -240,9 +240,17 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         Some(crate::commands::ServerAction::Restore {
             from,
             empty,
+            from_1x,
             yes,
             json,
-        }) => return restore::run(socket, from, empty, yes, json.json),
+        }) => {
+            let wanted = restore::Wanted {
+                from,
+                empty,
+                from_1x,
+            };
+            return restore::run(socket, wanted, yes, json.json);
+        }
         #[cfg(not(feature = "line2"))]
         Some(crate::commands::ServerAction::Restore { .. }) => {
             error!("server restore: this phux has no 2.0 server");

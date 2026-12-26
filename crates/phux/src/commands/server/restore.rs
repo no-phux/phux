@@ -6,9 +6,16 @@ use std::process::ExitCode;
 
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_server::org_store::v2::Error as Store;
-use phux_server::server2::{Error, begin_anew, copies, dir_of, restore};
+use phux_server::server2::{Error, begin_anew, copies, dir_of, restore, restore_old};
 
 use crate::commands::ssh_bootstrap::shell_quote;
+
+/// What the person asked for. The newest backup, if nothing.
+pub(super) struct Wanted {
+    pub(super) from: Option<PathBuf>,
+    pub(super) empty: bool,
+    pub(super) from_1x: bool,
+}
 
 /// What takes the store's place.
 enum With {
@@ -18,18 +25,13 @@ enum With {
         is_named: bool,
     },
     Nothing,
+    Old,
 }
 
 /// See the module docs.
-pub(super) fn run(
-    socket: Option<PathBuf>,
-    from: Option<PathBuf>,
-    empty: bool,
-    yes: bool,
-    json: bool,
-) -> ExitCode {
+pub(super) fn run(socket: Option<PathBuf>, wanted: Wanted, yes: bool, json: bool) -> ExitCode {
     let socket = socket.unwrap_or_else(default_socket_path);
-    let with = match with(&socket, from, empty) {
+    let with = match with(&socket, wanted) {
         Ok(with) => with,
         Err(why) => return refuse(json, &why),
     };
@@ -41,6 +43,7 @@ pub(super) fn run(
         With::Nothing => "begin with no sessions, which computers linked to this one see as a \
                           new computer"
             .to_owned(),
+        With::Old => "put the sessions of phux 1.x in the place of those here".to_owned(),
     };
     if let Err(code) = crate::commands::confirm::confirmed_for(json, yes, &action) {
         return code;
@@ -70,16 +73,20 @@ fn refuse(json: bool, why: &str) -> ExitCode {
     })
 }
 
-fn with(socket: &Path, from: Option<PathBuf>, empty: bool) -> Result<With, String> {
+fn with(socket: &Path, wanted: Wanted) -> Result<With, String> {
     if !is_line_two(socket) {
         return Err(format!(
             "the server at {} is not a 2.0 one, and keeps no backups",
             socket.display()
         ));
     }
-    if empty {
+    if wanted.empty {
         return Ok(With::Nothing);
     }
+    if wanted.from_1x {
+        return Ok(With::Old);
+    }
+    let from = wanted.from;
     let is_named = from.is_some();
     let newest = || copies(&dir_of(socket).ok()?).into_iter().next();
     let copy = from.or_else(newest);
@@ -112,6 +119,10 @@ fn put(socket: &Path, with: &With) -> Result<Vec<String>, Error> {
         With::Nothing => (
             begin_anew(&dir)?,
             vec!["the next start begins with no sessions".to_owned()],
+        ),
+        With::Old => (
+            restore_old(&dir)?,
+            vec!["the next start begins with the sessions of phux 1.x".to_owned()],
         ),
     };
     let first = kept.first();

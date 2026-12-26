@@ -107,6 +107,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "sessions": sessions,
             "keep_awake": awake,
             "old_server": old::document(&two.socket),
+            "came_along": old::came(&two.socket),
             "pane_problem": problem,
         })));
     }

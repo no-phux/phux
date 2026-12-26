@@ -102,7 +102,10 @@ async fn ask_soon(
     };
     let said = tokio::time::timeout(SAYS_WITHIN, says).await?;
     let review = said.unwrap_or_else(|_| Err(Refused::new("its creator went away")));
-    Ok(review.map(|review| (revision, review)))
+    Ok(review.map(|mut review| {
+        host.with(|server, _| server.leave_to_person(block, &mut review));
+        (revision, review)
+    }))
 }
 
 /// Answer what a block would run. The client may do everything, but it is not
@@ -281,8 +284,11 @@ impl Server {
     }
 }
 
-/// Blocks that are over, with the run that ended, by who made them.
-pub(super) type Over = BTreeMap<CreatorName, Vec<(BlockKey, Option<RunId>)>>;
+/// A block that is over, with the run that ended. One that came along from
+/// 1.x had none here.
+pub(super) type Ended = (BlockKey, Option<RunId>);
+/// The same by who made them.
+pub(super) type Over = BTreeMap<CreatorName, Vec<Ended>>;
 
 pub(super) fn over(host: &Host) -> Over {
     let mut over = Over::new();
@@ -303,26 +309,21 @@ fn run_of(block: &Block) -> Option<RunId> {
 /// `ended` again where nobody has to agree to that, once. Every other one says
 /// what it would run, without the arguments, as these may hold a secret. No
 /// creator waits for another one.
-pub(super) async fn stopped(host: &Host, over: Over, ended: &[(BlockKey, RunId)]) {
+pub(super) async fn stopped(host: &Host, over: Over, ended: &[Ended]) {
     let all = over.into_iter();
     join_all(all.map(|(creator, blocks)| stopped_of(host, creator, blocks, ended))).await;
 }
 
 /// The same for the blocks of one creator. One that does not answer is asked
 /// once.
-async fn stopped_of(
-    host: &Host,
-    creator: CreatorName,
-    blocks: Vec<(BlockKey, Option<RunId>)>,
-    ended: &[(BlockKey, RunId)],
-) {
+async fn stopped_of(host: &Host, creator: CreatorName, blocks: Vec<Ended>, ended: &[Ended]) {
     for (block, run) in blocks {
         // Somebody may have started it meanwhile, and it may have ended again.
         let is_as_it_was = |row: &Block| run_of(row) == run;
         if !host.with(|server, _| server.known.block(block).is_some_and(is_as_it_was)) {
             continue;
         }
-        let goes_on = run.is_some_and(|run| ended.contains(&(block, run)));
+        let goes_on = ended.contains(&(block, run));
         match ask_soon(host, block).await {
             Ok(Ok((seen, review))) if review.needs_owner || !goes_on => {
                 host.with(|server, now| server.name_stopped((block, seen), review.summary, now));

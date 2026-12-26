@@ -88,11 +88,11 @@ impl Computer {
     }
 
     /// The one that a 1.x server has.
-    fn old(&self) -> PathBuf {
+    pub fn old(&self) -> PathBuf {
         self.socket().with_file_name("phux.sock")
     }
 
-    fn blocks(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub fn blocks(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let listed = self.phux(&["ls", "--json"])?.json();
         let blocks = listed["blocks"].as_array().ok_or("no blocks")?;
         Ok(blocks.iter().map(|block| block["id"].to_string()).collect())

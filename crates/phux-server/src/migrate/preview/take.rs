@@ -72,6 +72,8 @@ pub(in crate::migrate) fn take_with(
             Ok(copy) => return Ok(Taken { copy, in_use }),
             // Waiting makes no room.
             Err(full @ Failure::NoSpace { .. }) => return Err(full),
+            // Nobody has it open, and it was still while it was copied.
+            Err(bad @ Failure::Damaged(_)) if !in_use => return Err(bad),
             Err(error) => last = error,
         }
     }

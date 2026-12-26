@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use phux_config::instance;
 use tokio::net::UnixListener;
 
-use super::Error;
+use super::{Error, came};
 use crate::org_store::escape_socket;
 use crate::owner_dir;
 use crate::runtime::connections::socket::{
@@ -30,7 +30,12 @@ pub fn dir_of(socket: &Path) -> io::Result<PathBuf> {
     dir_in(&instance::state_dir(), socket)
 }
 
-/// The same for a client, which may have the socket of a `phux2-server`: that
+/// Whether `dir` is that of the server on the usual socket.
+pub(super) fn is_usual(dir: &Path) -> bool {
+    dir_of(&instance::runtime_dir().join(SOCKET)).is_ok_and(|usual| usual == dir)
+}
+
+/// As [`dir_of`] for a client, which may have the socket of a `phux2-server`: that
 /// one keeps everything beside its socket.
 ///
 /// # Errors
@@ -80,13 +85,24 @@ pub(super) fn prepare(dir: &Path) -> Result<PathBuf, Error> {
     }
     let store = real.join(STORE);
     let is_ours = store.try_exists()?;
-    if !is_ours && std::fs::read_dir(&real)?.next().is_some() {
+    if !is_ours && has_others(&real)? {
         return refuse(format!(
             "{} holds other files; a 2.0 server needs a directory of its own",
             real.display()
         ));
     }
     Ok(store)
+}
+
+/// Whether there is more in `dir` than what a first start that was cut short
+/// leaves.
+fn has_others(dir: &Path) -> io::Result<bool> {
+    for entry in std::fs::read_dir(dir)? {
+        if entry?.file_name() != came::FILE {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `dir` without links, as far as it is there.
@@ -218,6 +234,9 @@ mod tests {
         let store = prepare(&new)?;
         assert_eq!(store, new.canonicalize()?.join(STORE));
         assert!(!store.exists());
+        // One that was killed in its first moment left this.
+        std::fs::write(new.join(came::FILE), b"x")?;
+        prepare(&new)?;
         // Its own store is no stranger's file.
         std::fs::write(&store, b"x")?;
         std::fs::write(new.join("phux2.sock"), b"x")?;
