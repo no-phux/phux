@@ -3,7 +3,10 @@
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{BlockKey, CloseTarget};
 use phux_core::{OperationId, Revision, SessionKey, SessionLifetime};
-use phux_protocol::v2::client::{AskAnswer, DetachClients, FromClient, Hold, Seen, SendInput};
+use phux_protocol::v2::client::{
+    AskAnswer, BlockCall, DetachClients, FromClient, Hold, Seen, SendInput,
+};
+use phux_protocol::v2::host::{JSON, RELOAD};
 use phux_protocol::v2::server::Failed;
 use phux_protocol::v2::terminal::{END, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private};
@@ -76,6 +79,21 @@ pub fn dismissed(request_id: u32) -> FromClient {
     others.into()
 }
 
+fn reloaded(request_id: u32) -> FromClient {
+    let reload = BlockCall {
+        request_id,
+        caller: None,
+        to: Box::new(wire::Target::Host),
+        method: RELOAD.to_owned(),
+        args: wire::Opaque::new(JSON, "{}"),
+        operation: same(&fresh()),
+        confirm: None,
+        within_ms: None,
+        asked_by: None,
+    };
+    reload.into()
+}
+
 fn ensure(name: &str) -> Request {
     let attrs = same(&serde_json::json!({}));
     Request::ensure_session(name.to_owned(), SessionLifetime::Persistent, attrs, &[])
@@ -131,6 +149,7 @@ fn who_only_looks_changes_nothing() {
     not_allowed("a look", looker.ask(seen));
     not_allowed("input", looker.ask(|request| sent(at, request)));
     not_allowed("the others' leave", looker.ask(dismissed));
+    not_allowed("other plugins", looker.ask(reloaded));
     for (what, change) in changes(session, block) {
         not_allowed(what, looker.apply(fresh(), &change));
     }

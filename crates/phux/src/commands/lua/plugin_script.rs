@@ -55,8 +55,8 @@ fn run_inner(
     let socket = socket
         .or_else(phux_lua::default_socket)
         .ok_or_else(|| "no phux server socket".to_owned())?;
-    let server = phux_lua::PhuxHost::connect(&socket)
-        .map_err(|e| format!("connecting to {}: {e}", socket.display()))?;
+    let server =
+        connected(&socket).map_err(|e| format!("connecting to {}: {e}", socket.display()))?;
     let options = Options {
         listen_all: true,
         rex_bin: phux_lua::shim::install(),
@@ -79,6 +79,14 @@ fn run_inner(
     Ok(end.code)
 }
 
+/// The server, once it has answered: a script without one has nothing to do,
+/// and is started again.
+fn connected(socket: &Path) -> Result<Rc<dyn Host>, ApiError> {
+    let server = super::server(socket)?;
+    server.call("server.status", Args::new())?;
+    Ok(server)
+}
+
 /// The manifest's grant, plus reading the plugin's own folder, which the
 /// script runs in: its modules and data files are part of it.
 fn granted(json: Option<&str>, plugin_root: &Path) -> Result<Capabilities, String> {
@@ -93,9 +101,8 @@ fn granted(json: Option<&str>, plugin_root: &Path) -> Result<Capabilities, Strin
     Ok(capabilities)
 }
 
-/// The server, through [`phux_lua::PhuxHost`]. No client and no
-/// configuration actions: an event script reacts, it is not pressed.
-struct PluginHost(phux_lua::PhuxHost);
+/// The server. No client and no configuration actions: an event script reacts, it is not pressed.
+struct PluginHost(Rc<dyn Host>);
 
 impl Host for PluginHost {
     fn call(&self, method: &str, args: Args) -> Result<Value, ApiError> {
