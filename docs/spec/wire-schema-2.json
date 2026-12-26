@@ -541,7 +541,7 @@
           "type": "flag"
         },
         {
-          "doc": "Optional things it can do, and kinds of change it knows that are not in 2.0.0.",
+          "doc": "Optional things it can do, and changes it knows beyond 2.0.0.",
           "id": 18,
           "name": "features",
           "required": false,
