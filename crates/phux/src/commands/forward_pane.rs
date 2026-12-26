@@ -35,7 +35,7 @@ impl PaneForward {
     }
 
     fn label(&self) -> String {
-        format!("@{}", self.pane)
+        crate::commands::attach::far::address(&ResourceId::local(self.pane))
     }
 
     /// The ports to forward, read from the server on `conn`.

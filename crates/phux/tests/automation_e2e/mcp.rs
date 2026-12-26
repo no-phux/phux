@@ -28,8 +28,13 @@ impl Drop for Mcp {
 }
 
 impl Mcp {
-    /// Start `phux-mcp` against `socket` under `profile`, and initialize it.
-    pub(crate) fn start(socket: &Path, profile: &str) -> Self {
+    /// Start `phux-mcp` against `socket` under `profile`, with what
+    /// `configure` adds to the command, and initialize it.
+    pub(crate) fn start(
+        socket: &Path,
+        profile: &str,
+        configure: impl FnOnce(&mut Command),
+    ) -> Self {
         let mut command = Command::new(runner::mcp_bin());
         for key in common::ambient_phux_keys() {
             command.env_remove(key);
@@ -41,6 +46,7 @@ impl Mcp {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        configure(&mut command);
         let mut child = command.spawn().expect("spawn phux-mcp");
         let stdin = child.stdin.take().expect("mcp stdin");
         let stdout = child.stdout.take().expect("mcp stdout");

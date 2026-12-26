@@ -359,6 +359,15 @@ pub(crate) enum Command {
     #[usage(name = "host-pipe", hide)]
     HostPipe(HostPipeArgs),
 
+    /// Open the way to the computer that the targets are on.
+    ///
+    /// Prints one line of JSON: a socket for that computer's server and the
+    /// targets as they are there, or `null` for this computer. The socket
+    /// goes when standard input ends.
+    // Hidden: `phux mcp` runs one for a tool call that names another computer.
+    #[usage(name = "target-pipe", hide)]
+    TargetPipe(TargetPipeArgs),
+
     // Hidden: `phux attach --ssh` runs it over ssh.
     #[usage(name = "bootstrap", hide)]
     Bootstrap(BootstrapArgs),
