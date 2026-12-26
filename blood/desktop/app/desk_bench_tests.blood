@@ -125,6 +125,23 @@ test "a picture that moves leaves a turn for the one beside it" {
     assert seen == [bphux.state.PaneId.local(2), bphux.state.PaneId.local(3), bphux.state.PaneId.local(2), bphux.state.PaneId.local(3)]
 }
 
+test "a window with the keyboard in a picture goes on to what a change became" {
+    for (takes_ns, late) in [(STILL_NS / 2, false), (STILL_NS * 2, true)] {
+        let m = moving(1)
+        m.comes(1)
+        let id = bphux.state.PaneId.local(2)
+        m.d.app.lines[0].core.client.tabs[0].focus = id.clone()
+        let line = m.d.app.lines[0].id
+        m.d.app.going.push(Going { pane: id, from: line, to: line, until: m.d.app.now + takes_ns })
+        let _ = m.d.app.settle()
+        assert m.d.app.windows[0].between is .Still { .. }
+        m.d.app.now += std.num.min(takes_ns, STILL_NS)
+        // The window is told to draw, and draws what there is now.
+        assert m.d.app.catch_up(false)
+        assert !(m.d.app.windows[0].between is .Still { .. }) && m.d.app.windows[0].between is .Late == late
+    }
+}
+
 /// The next picture of a tile, from the server's word to the window, without its pixels.
 pub fn bench_picture_next(mut b: std.perf.Bencher) -> u64 {
     let m = moving(1)
