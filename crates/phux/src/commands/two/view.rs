@@ -31,14 +31,22 @@ pub(super) enum Seen {
     Ended(EndWhy),
 }
 
+/// The picture that output goes on from.
+#[derive(Debug)]
+struct Shown {
+    cut: u32,
+    size: Option<wire::Size>,
+    /// The number of the last output that came.
+    after: u64,
+}
+
 /// A view that only looks: it has no say in the size, and can't type.
 #[derive(Debug)]
 pub(super) struct View {
     stream: StreamId,
     /// A picture that is not all here, and its number.
     coming: Option<(u32, Picture)>,
-    /// The picture that output goes on from.
-    shown: Option<u32>,
+    shown: Option<Shown>,
 }
 
 impl View {
@@ -69,13 +77,21 @@ impl View {
             }
             ToClient::CutReady(ready) if ready.stream == self.stream => {
                 let (cut, picture) = self.coming.take_if(|(cut, _)| *cut == ready.cut)?;
-                self.shown = Some(cut);
-                return Some(Seen::Picture(picture));
+                let now = Shown {
+                    cut,
+                    size: picture.size.clone(),
+                    after: picture.after,
+                };
+                // The end of a run brings one more, of what was all seen.
+                let is_new = self.shown.replace(now).is_none_or(|before| {
+                    before.after != picture.after || before.size != picture.size
+                });
+                return is_new.then_some(Seen::Picture(picture));
             }
             // What goes on from another picture is out of date.
-            ToClient::Output(output)
-                if output.stream == self.stream && Some(output.cut) == self.shown =>
-            {
+            ToClient::Output(output) if output.stream == self.stream => {
+                let shown = self.shown.as_mut();
+                shown.filter(|shown| shown.cut == output.cut)?.after = output.seq;
                 return Some(Seen::Output(output.bytes.0));
             }
             ToClient::ViewEnd(end) if end.stream == self.stream => {

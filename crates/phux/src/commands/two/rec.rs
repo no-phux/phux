@@ -67,7 +67,7 @@ pub(super) async fn run(two: Two, args: RecArgs) -> Done {
 enum Source {
     Block {
         two: Box<Two>,
-        view: View,
+        view: Box<View>,
         block: BlockKey,
     },
     Session {
@@ -212,7 +212,7 @@ impl Two {
         Ok(Source::Block {
             block: same(&found.block.block).map_err(LinkError::from)?,
             two: Box::new(self),
-            view,
+            view: Box::new(view),
         })
     }
 

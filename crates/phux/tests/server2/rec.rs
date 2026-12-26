@@ -120,6 +120,12 @@ fn a_recording_goes_across_a_resize_to_the_end() {
     assert_eq!(of(&events, EventCode::Exit), ["3"]);
     assert_eq!(events.last().unwrap().code, EventCode::Exit);
     assert_eq!(of(&events, EventCode::Resize).last(), Some(&"60x12"));
+    let twice = |data: &&str| data.contains("\n200\r") && data.contains("then two");
+    let pictures = of(&events, EventCode::Output);
+    assert!(
+        !pictures.iter().any(twice),
+        "its end is there once: {pictures:?}"
+    );
     assert_eq!(said["format"], "cast", "{said}");
     let first = &events[0].data;
     assert!(
