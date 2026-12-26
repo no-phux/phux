@@ -14,20 +14,29 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+      # It hangs now and then. Then it is fetched again.
+      - id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        continue-on-error: true
+        with: &history
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.source.outcome != 'success'
+        timeout-minutes: 5
+        with: *history
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/setup-jdix
       - name: just guards
+        id: guards
         env:
           PHUX_TEST_REAL_MINISIGN: "1"
         run: |
           jdix x --no-build .#actionlint .#shellcheck .#just \
             .#nodejs_26 .#python3 .#jq .#minisign -- just guards
       - name: End the run
-        if: failure()
+        if: failure() && steps.guards.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
