@@ -81,6 +81,7 @@ mod others;
 mod place;
 mod put;
 mod rest;
+mod rights;
 mod same;
 mod search;
 mod send;
@@ -93,6 +94,7 @@ mod terminal;
 mod typing;
 mod views;
 mod way;
+mod withdraw;
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;

@@ -121,6 +121,7 @@ impl Creator for Films {
                     watch: Need::of(&[Verb::Observe]),
                 }],
                 input: Vec::new(),
+                input_need: Need::of(&[Verb::Input]),
                 methods: vec![MethodSpec {
                     name: tag("look"),
                     effect: Effect::Read,

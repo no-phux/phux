@@ -2,7 +2,6 @@
 
 use phux_core::actor::PrincipalKind;
 use phux_core::{FreshKeys as _, InstanceId};
-use phux_protocol::kinds::Verbs;
 use phux_protocol::v2 as wire;
 use tokio_util::sync::CancellationToken;
 
@@ -11,9 +10,10 @@ use super::handover::Door;
 use super::host::{Host, owner};
 use super::keep::Stored;
 use super::rest::Rest;
+use super::rights::{Rights, tests::a_model};
 use super::settings::{Current, Settings};
 use crate::creators::Registry;
-use crate::edge2::Viewer;
+use crate::policy::ConnectionGrant;
 use crate::state::{OsKeys, now_stamp};
 
 pub(super) fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
@@ -41,8 +41,7 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         id,
         name: "test".to_owned(),
         platform: None,
-        sees: Viewer::owner(),
-        may: Verbs::ALL,
+        rights: Rights::new(&ConnectionGrant::owner(), false, &a_model()),
         calls: 0,
         kind: PrincipalKind::Human,
         caller: owner(),

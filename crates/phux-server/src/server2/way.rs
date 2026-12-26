@@ -140,6 +140,7 @@ pub(super) async fn carry(
     if hello.get(LENGTH_PREFIX_LEN) != Some(&TYPE_HELLO) {
         return say(&mut to, failed(None, "HELLO comes first".to_owned())).await;
     }
+    reader.let_in();
     let stamped = restamp_hello(&hello, None);
     if let Err(why) = to_there.send(stamped.as_deref().unwrap_or(&hello)).await {
         return say(&mut to, failed(None, why)).await;

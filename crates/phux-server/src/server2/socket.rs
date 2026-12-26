@@ -5,12 +5,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use phux_core::actor::PrincipalKind;
-use phux_protocol::kinds::{Verb, Verbs};
+use phux_core::block::Caller;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
 use phux_protocol::v2::server::{Detached, HelloOk};
-use phux_protocol::wire::framing::split_frame;
+use phux_protocol::wire::frame::{MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN};
+use phux_protocol::wire::framing::split_frame_bounded;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
@@ -20,9 +20,10 @@ use tokio_util::sync::CancellationToken;
 use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
+use super::rights::Rights;
 use super::same;
 use super::way::{self, Ways};
-use crate::edge2::Viewer;
+use crate::policy::ConnectionGrant;
 
 /// Most bytes of a picture in one message.
 const CHUNK_BYTES: u32 = 256 * 1024;
@@ -63,6 +64,8 @@ fn is_mine(stream: &UnixStream) -> bool {
 pub(super) struct Reader {
     from: OwnedReadHalf,
     bytes: BytesMut,
+    /// Most bytes in one: few until it is known who is there.
+    most: u32,
 }
 
 impl Reader {
@@ -74,6 +77,11 @@ impl Reader {
             }
         }
         Ok(self.bytes.first().copied())
+    }
+
+    /// It said who it is, so its messages may be large.
+    pub(super) const fn let_in(&mut self) {
+        self.most = MAX_FRAME_LEN;
     }
 
     /// Take nothing more that is not here yet: from now on the client fails to
@@ -94,7 +102,9 @@ impl Reader {
     /// dropped.
     pub(super) async fn next(&mut self) -> io::Result<Option<Bytes>> {
         loop {
-            if let Some(frame) = split_frame(&mut self.bytes).map_err(io::Error::other)? {
+            if let Some(frame) =
+                split_frame_bounded(&mut self.bytes, self.most).map_err(io::Error::other)?
+            {
                 return Ok(Some(frame.freeze()));
             }
             if self.from.read_buf(&mut self.bytes).await? == 0 {
@@ -110,6 +120,7 @@ async fn serve(host: Host, ways: Rc<Ways>, stream: UnixStream) {
     let mut reader = Reader {
         from,
         bytes: BytesMut::new(),
+        most: MAX_PRE_HELLO_FRAME_LEN,
     };
     let deadline = tokio::time::Instant::now() + HELLO_WITHIN;
     let first = tokio::time::timeout_at(deadline, reader.first()).await;
@@ -147,7 +158,11 @@ async fn serve_client(
         Ok(Ok(None)) | Err(_) => return,
     };
     let (out, written) = Out::new();
-    let id = host.with(|server, _| server.join(&hello, pid, out.clone()));
+    reader.let_in();
+    let id = host.with(|server, _| {
+        let caller = server.caller(pid);
+        server.join(&hello, &ConnectionGrant::owner(), caller, out.clone())
+    });
     let mut writer = tokio::task::spawn_local(write(host.clone(), id, to, written));
     let last = tokio::select! {
         last = listen(&host, id, &mut reader, &out) => last,
@@ -275,9 +290,14 @@ async fn write(host: Host, id: u32, mut to: OwnedWriteHalf, mut from: Written) -
 }
 
 impl super::host::Server {
-    /// A client said hello.
-    fn join(&mut self, hello: &Hello, pid: Option<i32>, out: Out) -> u32 {
-        let caller = self.caller(pid);
+    /// A client said hello. `grant` is what it may do, and `caller` who it is.
+    pub(super) fn join(
+        &mut self,
+        hello: &Hello,
+        grant: &ConnectionGrant,
+        caller: Caller,
+        out: Out,
+    ) -> u32 {
         self.last_client += 1;
         let id = self.last_client;
         let chunk = hello.max_chunk_bytes.unwrap_or(CHUNK_BYTES);
@@ -301,16 +321,10 @@ impl super::host::Server {
             id,
             name: hello.client_name.clone(),
             platform: hello.platform.clone(),
-            // Everyone here is the owner, until there are others.
-            sees: Viewer::owner(),
             caller,
-            may: if hello.only_looks == Some(true) {
-                Verbs::of(&[Verb::Inventory, Verb::Observe])
-            } else {
-                Verbs::ALL
-            },
+            rights: Rights::new(grant, hello.only_looks == Some(true), &self.known),
             calls: 0,
-            kind: PrincipalKind::Human,
+            kind: grant.kind(),
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             streams: 0,
@@ -333,7 +347,7 @@ impl super::host::Server {
     }
 
     /// A client is gone, and so is all it had open.
-    fn leave(&mut self, id: u32) {
+    pub(super) fn leave(&mut self, id: u32) {
         self.end_leases_of(id);
         self.keys.withdraw(id);
         if let Some(one) = self.clients.remove(&id) {

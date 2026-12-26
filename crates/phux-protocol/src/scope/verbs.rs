@@ -11,12 +11,6 @@ use std::fmt;
 // -----------------------------------------------------------------------------
 
 /// The verbs whose bits are set in `bits`, or `None` when `bits` carries a
-/// bit outside the current schema.
-const fn verbs_from_bits(bits: u8) -> Option<Verbs> {
-    verbs_from_schema_bits(bits, ScopeSchema::CURRENT)
-}
-
-/// The verbs whose bits are set in `bits`, or `None` when `bits` carries a
 /// bit `schema` does not know.
 const fn verbs_from_schema_bits(bits: u8, schema: ScopeSchema) -> Option<Verbs> {
     if bits & !schema.known_bits() != 0 {
@@ -32,11 +26,6 @@ const fn verbs_from_schema_bits(bits: u8, schema: ScopeSchema) -> Option<Verbs> 
         i += 1;
     }
     Some(verbs)
-}
-
-/// Every verb in both sets.
-pub(super) fn intersect_verbs(a: Verbs, b: Verbs) -> Verbs {
-    verbs_from_bits(a.bits() & b.bits()).unwrap_or(Verbs::EMPTY)
 }
 
 /// Every verb of the current schema (all eight).
@@ -159,15 +148,10 @@ pub(super) fn write_verbs(f: &mut fmt::Formatter<'_>, verbs: Verbs, held: Verbs)
     f.write_str(&names.join(","))
 }
 
-/// The verbs of `verbs` that are not held.
-pub(super) fn unheld(verbs: Verbs, held: Verbs) -> Verbs {
-    verbs_from_bits(verbs.bits() & !held.bits()).unwrap_or(Verbs::EMPTY)
-}
-
 /// The holds of two merged grants or clauses. A verb one of them carries
 /// un-held stays un-held: merging is a union of authority, and a hold only
 /// ever restricts.
-pub(super) fn merged_held(a: (Verbs, Verbs), b: (Verbs, Verbs)) -> Verbs {
-    let free = unheld(a.0, a.1).union(unheld(b.0, b.1));
-    unheld(a.0.union(b.0), free)
+pub(super) const fn merged_held(a: (Verbs, Verbs), b: (Verbs, Verbs)) -> Verbs {
+    let free = a.0.without(a.1).union(b.0.without(b.1));
+    a.0.union(b.0).without(free)
 }
