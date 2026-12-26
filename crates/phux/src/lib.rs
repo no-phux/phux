@@ -29,6 +29,7 @@ use refusals::{emit_usage_error, usage_refusal};
 #[macro_use]
 mod output;
 
+mod argv;
 mod capabilities;
 mod commands;
 mod dispatch;
@@ -175,8 +176,9 @@ const fn is_interactive_client(cli: &Cli) -> bool {
 pub(crate) fn json_output_requested() -> bool {
     // usage-rs treats attached values as the same presence flag, even false
     // or an empty value. Match that grammar before parser/preflight errors.
-    std::env::args_os()
-        .take_while(|arg| arg != "--")
+    argv::argv()
+        .iter()
+        .take_while(|arg| *arg != "--")
         .any(|arg| {
             let bytes = arg.as_encoded_bytes();
             bytes == b"--json" || bytes.starts_with(b"--json=")
@@ -292,7 +294,7 @@ fn run_cli() -> ExitCode {
             2,
         );
     }
-    let raw: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let raw: Vec<std::ffi::OsString> = argv::argv().to_vec();
     // Key material never belongs on a `phux workload` command line, and argv is
     // echoed in too many places to scrub, so that verb is refused before parsing
     // (`docs/remote.md#who-can-connect`).

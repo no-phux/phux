@@ -2,27 +2,29 @@
 //!
 //! The residue tools (rows marked [`Exec::Cli`] in [`crate::tool_table`]) run
 //! here, and on a 2.0 server every other that asks it ([`crate::line_two`]). The
-//! child runs with argv (never a shell), under a deadline, is killed on cancel,
-//! and its output is drained under fixed memory caps.
+//! child gets its words on standard input (never through a shell), runs under a
+//! deadline, is killed on cancel, and its output is drained under fixed memory
+//! caps.
 
 #![allow(
     clippy::similar_names,
     reason = "argv and parsed args are deliberately adjacent at the adapter boundary"
 )]
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
-use serde_json::Value;
-use tokio::io::{AsyncRead, AsyncReadExt};
+use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt as _};
 use tokio::process::{Child, ChildStderr, ChildStdout, Command};
 
 use crate::tool_table::{self, Exec};
 use crate::tools::ToolError;
 #[cfg(test)]
 use crate::tools::strict_object;
+use crate::words;
 
 /// A screen with the style of every cell, or a picture, may take some of it.
 const STDOUT_LIMIT: usize = 16 * 1024 * 1024;
@@ -87,7 +89,7 @@ impl CliAdapter {
     ) -> Result<Value, ToolError>
     where
         I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
+        S: Into<String>,
     {
         let output = self.run(args, timeout).await?;
         serde_json::from_str(&output.stdout).map_err(|err| {
@@ -109,7 +111,7 @@ impl CliAdapter {
     ) -> Result<Value, ToolError>
     where
         I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
+        S: Into<String>,
     {
         let (status, output) = self.execute(args, timeout).await?;
         serde_json::from_str(&output.stdout).map_err(|err| {
@@ -127,7 +129,7 @@ impl CliAdapter {
     pub(crate) async fn run<I, S>(&self, args: I, timeout: Duration) -> Result<CliOutput, ToolError>
     where
         I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
+        S: Into<String>,
     {
         self.run_allowing(args, timeout, &[]).await
     }
@@ -142,7 +144,7 @@ impl CliAdapter {
     ) -> Result<CliOutput, ToolError>
     where
         I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
+        S: Into<String>,
     {
         let (status, output) = self.execute(args, timeout).await?;
         check_exit(status, &output.stderr, allowed)?;
@@ -158,25 +160,26 @@ impl CliAdapter {
     ) -> Result<(ExitStatus, CliOutput), ToolError>
     where
         I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
+        S: Into<String>,
     {
-        let (status, stdout, stderr) = self.execute_raw(args, timeout).await?;
+        let (status, stdout, stderr) = self.execute_raw(args, None, timeout).await?;
         let stdout = String::from_utf8_lossy(&stdout).into_owned();
         Ok((status, CliOutput { stdout, stderr }))
     }
 
-    /// [`Self::execute`] for a verb that prints no text: the bytes of its
-    /// standard output, and what it said on standard error.
+    /// [`Self::execute`] for a verb that reads `input`, or prints no text: the
+    /// bytes of its standard output, and what it said on standard error.
     pub(crate) async fn execute_raw<I, S>(
         &self,
         args: I,
+        input: Option<String>,
         timeout: Duration,
     ) -> Result<(ExitStatus, Vec<u8>, String), ToolError>
     where
         I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
+        S: Into<String>,
     {
-        let (mut child, stdout, stderr) = self.spawn_capturing(args)?;
+        let (mut child, stdout, stderr) = self.spawn_capturing(args, input)?;
         let (status, stdout, stderr) = drain_within(&mut child, stdout, stderr, timeout).await?;
         let stdout = whole(stdout, "stdout", STDOUT_LIMIT)?;
         let stderr = whole(stderr, "stderr", STDERR_LIMIT)?;
@@ -184,25 +187,45 @@ impl CliAdapter {
         Ok((status, stdout, stderr))
     }
 
-    /// Spawn the CLI with argv only — never through a shell — and take both
-    /// pipes so the caller can drain them under its own deadline.
-    pub(crate) fn spawn_capturing<I, S>(&self, args: I) -> Result<CapturedChild, ToolError>
+    /// Spawn the CLI with `args` and take both pipes so the caller can drain
+    /// them under its own deadline. No shell reads `args`, and nobody sees
+    /// them in `ps`: they go to its standard input ([`crate::words`]), and
+    /// `input` after them.
+    pub(crate) fn spawn_capturing<I, S>(
+        &self,
+        args: I,
+        input: Option<String>,
+    ) -> Result<CapturedChild, ToolError>
     where
         I: IntoIterator<Item = S>,
-        S: AsRef<OsStr>,
+        S: Into<String>,
     {
         #[cfg(test)]
         spawn_record::note(&self.program);
+        let words: Vec<String> = args.into_iter().map(Into::into).collect();
+        let mut line = json!(words).to_string();
+        line.push('\n');
+        if line.len() as u64 > words::LIMIT {
+            return Err(ToolError::new(format!(
+                "the arguments are over {} bytes",
+                words::LIMIT
+            )));
+        }
+        line.push_str(&input.unwrap_or_default());
         let mut child = Command::new(&self.program)
-            .args(args)
+            .arg(words::ON_STDIN)
             // From `packaging/phux-mcp`. A server started here would hand it to every agent in it.
             .env_remove("PHUX_MCP_PID")
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
             .map_err(|err| ToolError::new(format!("could not execute phux CLI: {err}")))?;
+        if let Some(mut pipe) = child.stdin.take() {
+            // It ends with the child, which may leave some unread.
+            tokio::spawn(async move { drop(pipe.write_all(line.as_bytes()).await) });
+        }
         let stdout = child
             .stdout
             .take()
@@ -398,15 +421,27 @@ pub(crate) mod fake {
     use tempfile::TempDir;
 
     use super::CliAdapter;
+    use crate::words::ON_STDIN;
 
-    /// A fake `phux` that logs its argv one entry per line to the returned
-    /// path, then runs `body`; `{dir}` in `body` is the temp directory.
+    /// A fake `phux` that logs its words to the returned path, then runs
+    /// `body`; `{dir}` in `body` is the temp directory. It fails when a word is
+    /// on its command line, where everybody would see it.
     pub(crate) fn cli(body: &str) -> (TempDir, CliAdapter, PathBuf) {
         let temp = tempfile::tempdir().unwrap();
         let log = temp.path().join("argv");
         let executable = temp.path().join("phux");
         let script = format!(
-            "#!/bin/sh\n: > '{log}'\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> '{log}'; done\n{body}",
+            r#"#!/bin/sh
+[ "$*" = '{ON_STDIN}' ] || exit 99
+IFS= read -r line
+printf '%s' "$line" > '{log}'
+IFS='
+'
+set -f
+set -- $(printf '%s' "$line" | sed 's/^\["//; s/"\]$//; s/","/\
+/g')
+unset IFS
+{body}"#,
             log = log.display(),
             body = body.replace("{dir}", &temp.path().display().to_string()),
         );
@@ -432,13 +467,9 @@ pub(crate) mod fake {
         made
     }
 
-    /// The argv the fake CLI logged on its last run.
+    /// The words the fake CLI logged on its last run.
     pub(crate) fn logged(log: &Path) -> Vec<String> {
-        std::fs::read_to_string(log)
-            .unwrap()
-            .lines()
-            .map(str::to_owned)
-            .collect()
+        serde_json::from_slice(&std::fs::read(log).unwrap()).unwrap()
     }
 
     /// Run the CLI-backed tool `name` through `adapter` and assert it
@@ -461,7 +492,6 @@ pub(crate) mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     /// Only a residue tool gets an adapter; an in-process tool is refused
     /// before anything could be spawned.
@@ -478,33 +508,26 @@ mod tests {
 
     #[tokio::test]
     async fn adapter_enforces_output_and_time_bounds() {
-        let adapter = CliAdapter::new("dd");
-        let err = adapter
-            .run(
-                [
-                    "if=/dev/zero",
-                    &format!("bs={}", STDOUT_LIMIT + 1),
-                    "count=1",
-                ],
-                DEFAULT_CALL_TIMEOUT,
-            )
-            .await
-            .unwrap_err();
+        let (_dir, adapter, _) = fake::cli(&format!(
+            "exec dd if=/dev/zero bs={} count=1\n",
+            STDOUT_LIMIT + 1
+        ));
+        let err = adapter.run(["ls"], DEFAULT_CALL_TIMEOUT).await.unwrap_err();
         assert!(err.0.contains("stdout exceeded"));
 
-        let sleeper = CliAdapter::new("sleep");
-        assert!(sleeper.run(["1"], Duration::from_millis(10)).await.is_err());
+        let (_dir, sleeper, _) = fake::cli("exec sleep 1\n");
+        let soon = Duration::from_millis(10);
+        assert!(sleeper.run(["ls"], soon).await.is_err());
+        let long = "x".repeat(usize::try_from(words::LIMIT).unwrap());
+        assert!(sleeper.run([long], DEFAULT_CALL_TIMEOUT).await.is_err());
     }
 
     /// A failing `phux run` command is a successful tool call carrying a
     /// nonzero `exit_code`; the document must not be replaced by stderr.
     #[tokio::test]
     async fn mirrored_exit_keeps_the_document_a_failing_command_printed() {
-        let adapter = CliAdapter::new("sh");
-        let argv = [
-            "-c",
-            r#"printf '{"schema_version":1,"exit_code":3}'; exit 3"#,
-        ];
+        let (_dir, adapter, _) = fake::scripted(r#"{"schema_version":1,"exit_code":3}"#, "", 3);
+        let argv = ["run"];
 
         let value = adapter
             .run_json_mirrored_exit(argv, DEFAULT_CALL_TIMEOUT)
@@ -519,12 +542,9 @@ mod tests {
     /// "malformed JSON" complaint.
     #[tokio::test]
     async fn mirrored_exit_still_reports_stderr_when_there_is_no_document() {
-        let adapter = CliAdapter::new("sh");
+        let (_dir, adapter, _) = fake::scripted("", "phux: no server at /tmp/x\n", 1);
         let err = adapter
-            .run_json_mirrored_exit(
-                ["-c", "echo 'phux: no server at /tmp/x' >&2; exit 1"],
-                DEFAULT_CALL_TIMEOUT,
-            )
+            .run_json_mirrored_exit(["run"], DEFAULT_CALL_TIMEOUT)
             .await
             .unwrap_err();
         assert_eq!(err.0, "phux: no server at /tmp/x");

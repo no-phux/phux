@@ -234,7 +234,7 @@ impl ColorWhen {
 /// parsed command line, so a usage error and `-h` honour it too.
 fn color_when() -> ColorWhen {
     static WHEN: std::sync::OnceLock<ColorWhen> = std::sync::OnceLock::new();
-    *WHEN.get_or_init(|| color_when_in(std::env::args_os().skip(1)))
+    *WHEN.get_or_init(|| color_when_in(crate::argv::argv().iter().skip(1).cloned()))
 }
 
 /// The last `--color WHEN` or `--color=WHEN` before `--`; `auto` when there
