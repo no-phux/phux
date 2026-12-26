@@ -250,3 +250,17 @@ pub fn Core.hidden_two(c: Core) -> Vec<bphux.two.Key> {
     let .Some(v) = l.mirror.view else { return [] }
     v.off_screen()
 }
+
+pub fn Core.signal_two(mut c: Core, s: Signal) {
+    let block = c.block_of(c.focused() ?? { return }) ?? { return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let (word, ends) = match s {
+        .Interrupt => ("interrupt", false),
+        .Freeze => ("freeze", false),
+        .Resume => ("resume", false),
+        .Terminate => ("terminate", true),
+        .Kill => ("kill", true),
+    }
+    l.signal(mut c.out, c.seed, block, word, ends)
+    c.two = .Some(move l)
+}

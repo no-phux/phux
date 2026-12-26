@@ -111,8 +111,8 @@ pub fn Core.show_two(mut c: Core) {
     if c.client.connection is .Ended { .. } { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     if l.mirror.view is .Some(v) {
-        c.client.connection = .Attached
-        c.placed = true
+        // What an old connection showed is no word of this one.
+        if l.mirror.current { c.client.connection = .Attached; c.placed = true }
         c.show_sessions(l, v)
         c.show_tabs(l, v)
         c.show_box(l, v)
@@ -263,6 +263,8 @@ pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
 }
 
 pub fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
+    // Until the session is read, nobody knows whether that is still the program that it was typed for.
+    if !c.placed && t is .Key { .. } | .Paste { .. } { c.say(.Warning, "Not sent: the session is not back yet."); return }
     let .Some(k) = c.block_of(pane) else { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.put(mut c.out, k, t.act(), t.bytes(c.cell))
@@ -383,31 +385,9 @@ priv fn Core.last_two(c: Core) -> Option<PaneId> {
     c.id_of(l.own.last_block(v))
 }
 
-priv fn Core.signal_two(mut c: Core, s: Signal) {
-    let block = c.block_of(c.focused() ?? { return }) ?? { return }
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    let (word, ends) = match s {
-        .Interrupt => ("interrupt", false),
-        .Freeze => ("freeze", false),
-        .Resume => ("resume", false),
-        .Terminate => ("terminate", true),
-        .Kill => ("kill", true),
-    }
-    l.signal(mut c.out, c.seed, block, word, ends)
-    c.two = .Some(move l)
-}
-
 priv fn Core.take_keyboard_two(mut c: Core, taken: bool) {
     let block = c.block_of(c.focused() ?? { return }) ?? { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.take_keyboard(mut c.out, block, taken)
     c.two = .Some(move l)
-}
-
-pub fn Core.zoom_two(mut c: Core) {
-    let on = match c.client.tab() { .Some(t) => !t.zoomed, .None => return }
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    if l.mirror.view is .Some(v) { let _ = l.own.zoom(v, on) }
-    c.two = .Some(move l)
-    c.show_two()
 }

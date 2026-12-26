@@ -339,3 +339,47 @@ test "a pane holds the same run after an upgrade in place, and another once it w
     c.two = .Some(move l)
     assert c.run_of(PaneId.local(1)) != before
 }
+
+/// What a person does between the greeting and the first read of a new connection.
+priv fn away_and_back(presses: bool, typed: bool) -> Core needs { std.sys.Random, std.sys.Clock } fails { std.Malformed } {
+    let c = met()?
+    open_first(mut c)?
+    let had = std.mem.take(mut c.two)
+    let next = bphux.net.renewed(mut c, move had, 0)
+    let _ = gone_out(mut next)
+    if presses { next.act(.FocusPane { pane: PaneId.local(2) }); next.act(.FocusPane { pane: PaneId.local(1) }) }
+    if typed { next.act(.Paste { text: std.bytes.of_str("rm -rf x") }) }
+    next
+}
+
+test "a click before the read does not say that the session is here" {
+    provide { std.sys.Host } {
+        let next = away_and_back(true, false)?
+        assert !next.placed && !(next.client.connection is .Attached)
+    }
+}
+
+test "what is typed before the read is not kept for another run" {
+    provide { std.sys.Host } {
+        let next = away_and_back(false, true)?
+        let l = std.mem.take(mut next.two) ?? { return }
+        assert l.unopened() == 0
+    }
+}
+
+test "what was typed before the read does not reach a run that was started since" {
+    provide { std.sys.Host } {
+        for presses in [false, true] {
+            let c = away_and_back(presses, true)?
+            c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+            let l = std.mem.take(mut c.two) ?? { return }
+            let n = l.arriving.reading.to_u64()
+            c.two = .Some(move l)
+            c.apply(bphux.two.SESSION_VIEW, frame([(1, num(n, 4)), (4, std.bytes.of_str(session_json().replace("\"id\":1", "\"id\":2")))]))?
+            assert c.placed
+            open_first(mut c)?
+            let all = gone_out(mut c)
+            assert !all.any({ f => f.0 == bphux.two.INPUT && bphux.two.is_typing(f.1) })
+        }
+    }
+}
