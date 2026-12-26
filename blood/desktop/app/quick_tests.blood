@@ -13,7 +13,7 @@ priv fn landed(quick: bool, name: str, all: [str]) -> App {
 /// Makes the connections that were asked for, with these sessions there.
 priv fn on_session(mut a: App, name: str, all: [str]) {
     for e in std.mem.take(mut a.effects) {
-        let .Dial { n, computer, target } = e else { continue }
+        let .Dial { n, computer, target, .. } = e else { continue }
         let l = desk.line.Line.with(n, computer, "", target.clone(), bphux.state.Core.new(80, 24, [1, 2]))
         l.core.client.session.name = name.clone()
         l.core.client.sessions = [bphux.state.SessionRow { id: 1, name: x.clone() } for x in all]

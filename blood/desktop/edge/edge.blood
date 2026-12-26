@@ -103,8 +103,9 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     let out: Vec<desk.app.Event> = []
     for x in std.mem.take(mut a.effects) {
         match x {
-            .Dial { n, computer, target } => {
+            .Dial { n, computer, target, starts } => {
                 let l = desk.line.Line.open(n, computer, e.socket, target.clone())
+                l.server.starts = starts
                 // A way to another computer is slow, so it does not begin with a version that was refused there.
                 if a.lines.any({ x => x.computer == computer && x.core.two is .Some(_) }) { l.core.two = .Some(l.server.link()) }
                 a.lines.push(move l)
@@ -145,9 +146,11 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     for t in e.timers { if t.0 <= now_ns { out.push(.Heard { to: t.1.clone(), news: .Due { what: t.1.what.clone() } }) } }
     e.timers.retain { t => t.0 > now_ns }
     for l in mut a.lines {
-        let .Some((host, door)) = std.mem.take(mut l.server.calls) else { continue }
+        let .Some(way) = std.mem.take(mut l.server.calls) else { continue }
+        let argv: Vec<str> = [e.phux.clone(), "host-pipe"]
+        argv.append_move(way)
         let tag = e.asked.len()
-        let task = bphux.net.Task { tag, argv: [e.phux.clone(), "host-pipe", "--", host, door], limit_ns: LIMIT_NS, errors: true, most: MOST }
+        let task = bphux.net.Task { tag, argv, limit_ns: LIMIT_NS, errors: true, most: MOST }
         if !e.jobs.start(task, now_ns) { l.never_called(""); continue }
         e.jobs.leave(tag)
         e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })

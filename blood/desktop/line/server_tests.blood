@@ -74,3 +74,19 @@ test "a server that took the connection and does not answer is waited for, and t
         std.os.close_quiet(move theirs)
     } }
 }
+
+test "a server is started on another computer only for a person who goes there, until it has answered" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "/tmp/x.sock", .Last)
+        let _ = l.turn()
+        let way = std.mem.take(mut l.server.calls) ?? []
+        assert way.len() == 3 && way[0] == "--" && way[1] == "box"
+        l.server.never_called(mut l.core, "lost")
+        l.server.starts = true
+        l.server.try_now()
+        let _ = l.turn()
+        let way = std.mem.take(mut l.server.calls) ?? []
+        assert way.len() == 4 && way[0] == "--start" && way[1] == "--"
+        l.server.close()
+    } }
+}
