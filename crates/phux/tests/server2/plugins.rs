@@ -277,6 +277,7 @@ path = "asks.lua"
 "#;
     std::fs::write(&manifest, text)?;
     let script = r#"
+rex.on("phux.data_changed", function(event) print("heard", event.key) end)
 local _, why = rex.call("block.call", { block_id = "block:1", method = "end" })
 print(why, #rex.call("session.list").sessions)
 local kept = rex.call("phux.data.set", { key = "test.asks/own", value = "mine" })
@@ -285,7 +286,6 @@ local _, all = rex.call("phux.data.list", {})
 local _, trick = rex.call("phux.data.list", { key = "test.asks/x", prefix = "" })
 local _, both = rex.call("phux.data.get", { key = "test.else/own", prefix = "test.asks/" })
 print(kept and "kept", other, all, trick, both)
-rex.stop(0)
 "#;
     std::fs::write(root.join("asks.lua"), script)?;
     let of = format!("[[plugins]]\nmanifest = '{}'\n", manifest.display());
@@ -297,6 +297,18 @@ rex.stop(0)
         (refused == 4 && said.contains("kept\t") && said.contains("capability denied"))
             .then_some(())
     });
+
+    // It does not even hear what others call theirs.
+    for key in ["test.else/new", "test.asks/new"] {
+        let set = format!("assert(rex.call('phux.data.set', {{ key = '{key}', value = 1 }}))");
+        let set = phux(&server, &["lua", "do", "-e", &set]);
+        assert_eq!(set.code, Some(0), "{set:?}");
+    }
+    let log = until("its own", || {
+        let said = phux(&server, &["plugin", "log", "--startup=asks"]).out;
+        said.contains("heard\ttest.asks/new").then_some(said)
+    });
+    assert!(!log.contains("test.else/new"), "{log}");
     Ok(())
 }
 

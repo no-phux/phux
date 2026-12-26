@@ -119,6 +119,10 @@ impl Host for PluginHost {
     }
 
     fn listen(&self, listen: &Listen, events: EventSink) -> Result<(), ApiError> {
+        let events = match &self.own {
+            Some(own) => events.with_values(own),
+            None => events,
+        };
         self.server.listen(listen, events)
     }
 

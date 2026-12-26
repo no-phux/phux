@@ -9,11 +9,9 @@ use phux_protocol::v2::{
 };
 use serde_json::{Value, json};
 
-use crate::host::HostEvent;
+use crate::host::{DATA_CHANGED as DATA, HostEvent};
 use crate::rex::events::{event, exited};
 use crate::two::view::unnamed;
-
-const DATA: &str = "phux.data_changed";
 
 /// Any value may be another than the one that was read.
 pub(super) fn any_data() -> HostEvent {
