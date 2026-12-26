@@ -152,8 +152,7 @@ fn assert_success(output: &Output) {
     assert!(!output.stderr.contains(&0x1b), "no terminal escapes");
 }
 
-/// Whoever reaches a computer over ssh finds its server, and no shell that
-/// was started for having come.
+/// Who comes over ssh finds a server, and no shell started for it.
 #[test]
 fn a_connection_from_elsewhere_starts_the_server_and_no_session() {
     let mut fixture = Fixture::new();
@@ -161,9 +160,7 @@ fn a_connection_from_elsewhere_starts_the_server_and_no_session() {
     let ssh = fixture.dir.path().join("ssh");
     let phux = std::path::Path::new(crate::runner::phux_bin());
     let bin = phux.parent().expect("a folder").display();
-    let script = format!(
-        "#!/bin/sh\nfor command; do :; done\nPATH='{bin}:/usr/bin:/bin' exec sh -c \"$command\"\n"
-    );
+    let script = format!("#!/bin/sh\nfor c; do :; done\nPATH='{bin}:/bin' exec sh -c \"$c\"\n");
     common::write_executable(&ssh, script);
     let mut look = fixture.command();
     look.env("PHUX_SSH", &ssh).args(["snapshot", "box/@1"]);
