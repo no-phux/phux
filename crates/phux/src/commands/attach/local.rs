@@ -16,7 +16,8 @@ use super::{
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::rec::RecordSpec;
 use crate::commands::remote as host_registry;
-use crate::commands::{parse_target, print_attach_error, resolve_target, server::ensure_server};
+use crate::commands::server::{EnsureDisposition, ensure_server};
+use crate::commands::{parse_target, print_attach_error, resolve_target};
 
 /// `phux attach [NAME]` without recording.
 pub(crate) fn run_attach(session: Option<String>, socket: Option<PathBuf>) -> ExitCode {
@@ -87,8 +88,14 @@ fn attach_local(
     config: super::AttachConfig,
 ) -> ExitCode {
     let dial = Dial::uds(socket_path);
-    let intent = LocalTarget::resolve(session, config.ok().map(|cfg| cfg.defaults));
-    let started = if let LocalTarget::Last { name, command, .. } = &intent {
+    let looks = phux_tui::attach::attach_role().is_viewer();
+    let mut intent = LocalTarget::resolve(session, config.ok().map(|cfg| cfg.defaults));
+    if looks {
+        intent = intent.without_beginning();
+    }
+    let started = if looks {
+        Ok(EnsureDisposition::Reused)
+    } else if let LocalTarget::Last { name, command, .. } = &intent {
         ensure_server(socket_path, name, command.as_deref(), false)
     } else {
         crate::commands::server::ensure_server_unseeded(socket_path, false)

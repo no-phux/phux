@@ -254,14 +254,14 @@ pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { 
         }
         s.refused = true
         let had = std.mem.take(mut core.two)
-        core.two = if had is .Some(_) { .None } else { .Some(bphux.net.link_to(s.target, .None)) }
+        core.two = if had is .Some(_) { .None } else { .Some(bphux.net.link_to(s.target, .None, if s.host.is_empty() { .Begins } else { .Joins })) }
         return s.again(mut core)
     }
     let go = std.mem.take(mut core.go)
     if go is .Some(to) {
         s.target = to.clone()
         let had = std.mem.take(mut core.two)
-        if had is .Some(_) { core.two = .Some(bphux.net.link_to(to, had)) }
+        if had is .Some(_) { core.two = .Some(bphux.net.link_to(to, had, .Begins)) }
         return s.again(mut core)
     }
     if core.retry { core.retry = false; s.forget_keys(mut core); return s.again(mut core) }

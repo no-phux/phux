@@ -126,3 +126,6 @@ priv fn Asked.hear_out(mut a: Asked, input: std.os.Fd) needs { std.os.Libc, std.
         heard.clear()
     }
 }
+
+/// The status of a program that a signal ended, as a shell gives it.
+pub fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }

@@ -125,15 +125,11 @@ pub fn Link.list(mut l: Link, mut out: std.bytes.Bytes) {
     ask_sessions(mut out, l.sessions.reading)
 }
 
-pub fn Link.listed(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News fails { std.Malformed } {
+pub fn Link.listed(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
     if bphux.uint(body, 1).to_u32() != l.sessions.reading { return .Nothing }
     let whole = try { l.sessions.read(body)? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
     if !whole { return .Nothing }
-    if l.stage is .Finding {
-        let session = l.sessions.named(l.name) ?? { return .NoSession }
-        l.watch(mut out, session)
-        return .Nothing
-    }
+    if l.stage is .Choosing { return l.choose(mut out, seed) }
     l.read_others(mut out)
     .Changed
 }
@@ -151,9 +147,9 @@ pub fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> New
 }
 
 /// A link to another session of the same server. One that the list has is not asked for by its name,
-/// which would make it anew if it ended meanwhile.
-pub fn Link.towards(l: Link, name: str, first: bphux.Launch) -> Link {
-    let to = Link.new(name, first)
+/// which another may have by then.
+pub fn Link.towards(l: Link, name: str, start: Start) -> Link {
+    let to = Link.new(name, start)
     to.locked = l.locked
     if l.sessions.named(name) is .Some(key) { to.host = l.host; to.session = .Some(key) }
     to

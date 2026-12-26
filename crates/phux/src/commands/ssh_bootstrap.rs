@@ -223,6 +223,10 @@ fn run_attach_over_ssh(host: &str, remote_phux: &str, session: Option<&str>) -> 
     let mut command = std::process::Command::new(&program);
     command.args(phux_client_runtime::connection::ssh_control_options());
     command.arg("-t").arg(host).arg(remote_phux).arg("attach");
+    // Who only looks does not type there because another way was taken.
+    if phux_tui::attach::attach_role().is_viewer() {
+        command.arg("--viewer");
+    }
     if let Some(session) = session {
         command.arg(session);
     }
