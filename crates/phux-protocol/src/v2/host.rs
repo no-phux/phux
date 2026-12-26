@@ -2,7 +2,8 @@
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
 //! block, but for [`SEARCH`]: one only tells which folder it is in, whatever kind
-//! it is. Each only reads, and is asked in [`JSON`]. All but [`SEARCH`] take
+//! it is. Each but [`KEEP_AWAKE`] and [`SSH_REPLY`] only reads, and is asked in
+//! [`JSON`]. All but [`SEARCH`] take
 //! `Input`, for they show what no pane does: a client that only looks gets none.
 
 use bytes::{Bytes, BytesMut};
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{BlockKey, BlockRef};
 use crate::checkout::CheckoutRequest;
+use crate::forward::MAX_AGENT_MESSAGE_BYTES;
 use crate::search::SearchQuery;
 use crate::wire::encode::Encoder;
 use crate::wire::frame::{FileChunk, FrameKind, write_file_chunk};
@@ -37,6 +39,25 @@ pub const SEARCH: &str = "host.search";
 /// in [`JSON`].
 pub const AGENTS: &str = "host.agents";
 
+/// Whether the server keeps the computer awake. Asked `{}`, it answers in
+/// [`JSON`] what 1.x publishes as `phux.keep-awake/v1`, or `null` when it is
+/// off.
+pub const AWAKE: &str = "host.awake";
+/// Changes that until the server restarts, when the person's config counts
+/// again. It is called, not read, with a [`KeepAwakeAsked`], and answers
+/// `null`.
+pub const KEEP_AWAKE: &str = "host.keep_awake";
+
+/// What a program here asks of the ssh-agent on the client's own machine.
+///
+/// Whoever reads it offers that agent until it leaves; the last to offer is asked.
+/// Asked `{}`, it answers in [`SSH_AGENT`] a request ([`ssh_asked_bytes`]), or no bytes
+/// when none came for a while, and is then asked again.
+pub const SSH_NEXT: &str = "host.ssh_next";
+/// The agent's answer to such a request, in [`SSH_AGENT`]
+/// ([`ssh_replied_bytes`]). It is called, and answers `null`.
+pub const SSH_REPLY: &str = "host.ssh_reply";
+
 /// The method of a block that [`SEARCH`] reads it with.
 ///
 /// A creator of any kind declares it on a flavor that has text. Asked a [`TextAsked`], it answers a
@@ -50,6 +71,56 @@ pub const JSON: &str = "host.json/1";
 pub const REPLY: &str = "host.reply/1";
 /// A piece of a file, as 1.x has it ([`piece_bytes`]).
 pub const PIECE: &str = "host.piece/1";
+
+/// A message of an ssh-agent, after what says to whom it belongs.
+pub const SSH_AGENT: &str = "host.ssh-agent/1";
+
+/// A request for an ssh-agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SshAsked {
+    /// The number that its answer names.
+    pub id: u64,
+    /// The key of the block it seems to come from.
+    pub block: Option<[u8; 16]>,
+    /// As ssh-agent has it, without its length.
+    pub message: Bytes,
+}
+
+/// The number, the key or zeros, and the message.
+#[must_use]
+pub fn ssh_asked_bytes(asked: &SshAsked) -> Bytes {
+    let block = asked.block.unwrap_or_default();
+    [&asked.id.to_be_bytes(), &block[..], &asked.message[..]]
+        .concat()
+        .into()
+}
+
+/// What [`ssh_asked_bytes`] wrote.
+#[must_use]
+pub fn read_ssh_asked(bytes: &Bytes) -> Option<SshAsked> {
+    let (id, rest) = bytes.split_first_chunk()?;
+    let (block, _) = rest.split_first_chunk()?;
+    Some(SshAsked {
+        id: u64::from_be_bytes(*id),
+        block: Some(*block).filter(|block| *block != [0; 16]),
+        message: bytes.slice(24..),
+    })
+}
+
+/// The number of the request, and what the agent answers to it.
+#[must_use]
+pub fn ssh_replied_bytes(id: u64, message: &[u8]) -> Bytes {
+    [&id.to_be_bytes(), message].concat().into()
+}
+
+/// What [`ssh_replied_bytes`] wrote. An answer is never longer than ssh-agent's
+/// own bound.
+#[must_use]
+pub fn read_ssh_replied(bytes: &[u8]) -> Option<(u64, Vec<u8>)> {
+    let (id, message) = bytes.split_first_chunk()?;
+    let fits = message.len() <= MAX_AGENT_MESSAGE_BYTES;
+    fits.then(|| (u64::from_be_bytes(*id), message.to_vec()))
+}
 
 /// What [`CHECKOUT`] is asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +193,13 @@ pub struct Ends {
 
 /// What [`SEARCH`] is asked. Its places are those of its `blocks`.
 pub type SearchAsked = SearchQuery<BlockRef>;
+
+/// What [`KEEP_AWAKE`] is asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeepAwakeAsked {
+    /// As `defaults.keep-awake` of the config has it.
+    pub mode: String,
+}
 
 /// What [`TEXT`] is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

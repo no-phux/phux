@@ -224,8 +224,7 @@ pub(super) async fn negotiate_hello(
 /// What this server advertises: everything implemented, less what its
 /// configuration turns off.
 fn server_features_ext(state: &SharedState) -> ServerFeatureExtSet {
-    let (tcp, agent) =
-        state.with(|s| (s.config().forward.tcp, s.forward_agent().socket().is_some()));
+    let (tcp, agent) = state.with(|s| (s.config().forward.tcp, s.forward_agent().socket.is_some()));
     let mut features = runtime_server_features_ext();
     if !tcp {
         features = features.without(ServerFeatureExt::ForwardTcp);

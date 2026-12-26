@@ -110,13 +110,26 @@ impl Client {
             block: same(&block),
         };
         let args = serde_json::to_vec(&SignalArgs { signal }).unwrap();
+        let args = wire::Opaque::new(SIGNAL_ARGS, args);
+        self.call(ask::Target::Block(block), method, args, operation, confirm)
+    }
+
+    /// Use a method that may change something.
+    pub fn call(
+        &mut self,
+        to: ask::Target,
+        method: &str,
+        args: wire::Opaque,
+        operation: OperationId,
+        confirm: bool,
+    ) -> Result<ToClient, wire::server::Failed> {
         self.ask(|request_id| {
             let call = ask::BlockCall {
                 request_id,
                 caller: None,
-                to: Box::new(ask::Target::Block(block)),
+                to: Box::new(to),
                 method: method.to_owned(),
-                args: wire::Opaque::new(SIGNAL_ARGS, args),
+                args,
                 operation: same(&operation),
                 confirm: confirm.then_some(true),
                 within_ms: None,

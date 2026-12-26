@@ -50,6 +50,7 @@ pub mod reconcile;
 pub mod runtime;
 pub(crate) mod secure_file;
 pub mod share;
+pub(crate) mod ssh_agent;
 pub mod state;
 pub mod stream_diagnostics;
 pub mod telemetry;

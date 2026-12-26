@@ -40,7 +40,9 @@ priv const TERMINAL_EVENT: str = "terminal.event/1"
 priv const TERMINAL_BYTES: str = "terminal.bytes/1"
 priv const TERMINAL_COLORS: str = "terminal.colors/1"
 /// How a method of the server's own machine is asked. Its answers are JSON too, or the fields of a 1.x message.
-priv const HOST_JSON: str = "host.json/1"
+pub const HOST_JSON: str = "host.json/1"
+/// A request to an ssh-agent, or its answer.
+pub const SSH_AGENT: str = "host.ssh-agent/1"
 priv const SIGNAL_ARGS: str = "terminal.signal/1"
 /// A piece of a file, as 1.x has it.
 pub const PIECE: str = "host.piece/1"
@@ -195,28 +197,35 @@ pub fn showing(mut out: std.bytes.Bytes, s: Showing) {
 
 /// Asks something of the machine that the server runs on.
 pub fn ask_host(mut out: std.bytes.Bytes, request: u32, method: str, args: str) {
-    bphux.put_frame(mut out, BLOCK_READ, method_body(request, b"\"host\"", method, HOST_JSON, args))
+    bphux.put_frame(mut out, BLOCK_READ, method_body(request, b"\"host\"", method, HOST_JSON, std.bytes.of_str(args)))
+}
+
+/// Has the server's own machine do something, once however often it arrives.
+pub fn call_host(mut out: std.bytes.Bytes, request: u32, operation: Key, method: str, form: str, args: [u8]) {
+    let body = method_body(request, b"\"host\"", method, form, args)
+    put_key(mut body, 8, operation)
+    bphux.put_frame(mut out, BLOCK_CALL, body)
 }
 
 /// Sends the program of a block a signal, once however often it arrives. One that `ends` it has been
 /// asked for by a person, which is what the server wants confirmed.
 pub fn send_signal(mut out: std.bytes.Bytes, request: u32, operation: Key, host: Key, block: Key, signal: str, ends: bool) {
     let whom = "{\"block\":{\"host\":\"${host.text()}\",\"block\":\"${block.text()}\"}}"
-    let body = method_body(request, std.bytes.of_str(whom), if ends { "end" } else { "signal" }, SIGNAL_ARGS, "{\"signal\":\"${signal}\"}")
+    let body = method_body(request, std.bytes.of_str(whom), if ends { "end" } else { "signal" }, SIGNAL_ARGS, std.bytes.of_str("{\"signal\":\"${signal}\"}"))
     put_key(mut body, 8, operation)
     if ends { bphux.put_field(mut body, 9, [1]) }
     bphux.put_frame(mut out, BLOCK_CALL, body)
 }
 
 /// `whom` is JSON.
-priv fn method_body(request: u32, whom: [u8], method: str, form: str, args: str) -> std.bytes.Bytes {
+priv fn method_body(request: u32, whom: [u8], method: str, form: str, args: [u8]) -> std.bytes.Bytes {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     bphux.put_field(mut body, 4, whom)
     bphux.put_field(mut body, 5, std.bytes.of_str(method))
     let asked = std.bytes.Bytes.new()
     put_word(mut asked, form)
-    asked.push_str(args)
+    asked.push_bytes(args)
     bphux.put_field(mut body, 6, asked)
     body
 }

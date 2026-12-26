@@ -134,11 +134,11 @@ priv fn Core.check_out_two(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
 /// Takes what the machine of a 2.0 server answered. False when nobody asked it that.
 pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
     let request = bphux.uint(body, 1).to_u32()
-    let .Some(i) = c.waiting.find_index({ w => w.request == request && (w.why is .Checkout | .Hunt { .. } | .Installed) }) else { return false }
+    let .Some(i) = c.waiting.find_index({ w => w.request == request && (w.why is .Checkout | .Hunt { .. } | .Installed | .Lent) }) else { return false }
     let w = c.waiting.remove(i) ?? { return false }
     if kind == bphux.ERROR {
         let why = text_of(body, 3)
-        match w.why { .Hunt { run } => c.hunted(run, "", one_line(why)), .Installed => {}, _ => c.not_checked_out(request, why) }
+        match w.why { .Hunt { run } => c.hunted(run, "", one_line(why)), .Installed => {}, .Lent => c.say(.Warning, "ssh-agent not forwarded: ${one_line(why)}"), _ => c.not_checked_out(request, why) }
         return true
     }
     let (form, bytes) = bphux.two.block_result(body)?
@@ -146,6 +146,7 @@ pub fn Core.host_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Mal
     match w.why {
         .Hunt { run } => c.hunted(run, std.text.from_utf8_lossy(bytes), ""),
         .Installed => c.agents_there(bytes),
+        .Lent => c.lent_two(bytes)?,
         _ => if form == bphux.two.PIECE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) },
     }
     true

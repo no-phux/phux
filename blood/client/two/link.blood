@@ -113,6 +113,12 @@ pub fn Link.ask(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request) -
     n
 }
 
+/// Has the server's machine do something. `args` is in `form`.
+pub fn Link.call_host(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], method: str, form: str, args: [u8]) {
+    let n = l.number()
+    call_host(mut out, n, operation(seed, n), method, form, args)
+}
+
 pub fn Link.signal(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, signal: str, ends: bool) {
     let n = l.number()
     send_signal(mut out, n, operation(seed, n), l.host, block, signal, ends)

@@ -81,7 +81,7 @@ pub fn Core.answer(mut c: Core, request: u32, r: [u8]) fails { std.Malformed } {
             }
             c.refresh()
         },
-        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Installed | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .Hunt { .. } | .Asked { .. } | .Proposal { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
+        .Record { .. } | .Machine | .ProjectTag | .SessionOrder | .Installed | .Lent | .Gone | .Talk | .Popup { .. } | .Plain { .. } | .FindPanes { .. } | .Hunt { .. } | .Asked { .. } | .Proposal { .. } | .Answered { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
     }
 }
 
@@ -167,7 +167,7 @@ pub fn Core.refused(mut c: Core, move why: Why, stale: bool, text: str) {
             c.say(.Failure, "Could not change the layout: ${text}")
         },
         .Create { .. } => { c.say(.Failure, "Could not open a pane: ${text}"); c.never_landed() },
-        .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Installed | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
+        .Record { .. } | .LayoutElsewhere { .. } | .Machine | .ProjectTag | .SessionOrder | .Installed | .Lent | .Gone | .Talk | .Popup { .. } | .Asked { .. } | .Machines | .Missed | .Spawn { .. } | .Open { .. } | .Send | .Checkout | .Drive { .. } => {},
         .Proposal { key } => c.not_proposed(key, text),
         .FindPanes { run, .. } => { if run == c.hunting { c.say(.Failure, "Find in all panes failed: ${text}") } },
         .Hunt { run } => c.hunted(run, "", text),

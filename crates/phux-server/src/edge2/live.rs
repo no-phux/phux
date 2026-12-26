@@ -63,6 +63,12 @@ pub(super) enum Departure {
 }
 
 impl Live {
+    /// How many blocks work now, whatever they are.
+    #[must_use]
+    pub fn working(&self) -> usize {
+        self.blocks.values().filter(|now| now.works()).count()
+    }
+
     /// The session's `live` number.
     pub(super) fn count(&self, session: SessionKey) -> u64 {
         self.sessions.get(&session).map_or(0, |live| live.count)

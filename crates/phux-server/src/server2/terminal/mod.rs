@@ -59,6 +59,7 @@ pub(super) struct Terminals {
     history: ScrollbackLimits,
     /// Where `phux` finds this server from inside.
     socket: PathBuf,
+    agent: Option<PathBuf>,
     runs: Runs,
     colors: LastColors,
 }
@@ -105,6 +106,7 @@ impl Terminals {
         notes: bool,
         history: ScrollbackLimits,
         socket: PathBuf,
+        agent: Option<PathBuf>,
     ) -> Self {
         Self {
             engine,
@@ -112,6 +114,7 @@ impl Terminals {
             notes,
             history,
             socket,
+            agent,
             runs: Runs::default(),
             colors: LastColors::default(),
         }

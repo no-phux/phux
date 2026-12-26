@@ -58,6 +58,7 @@
 mod answers;
 mod asker;
 mod asks;
+mod awake;
 mod before;
 mod calls;
 mod client;
@@ -66,6 +67,7 @@ mod first;
 pub(crate) mod handover;
 mod host;
 mod keep;
+mod keys;
 mod lease;
 mod machine;
 mod others;
@@ -88,7 +90,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use phux_config::shell::resolve_shell;
-use phux_config::{FirstSession, FromPrograms, ScrollbackLimits, loader};
+use phux_config::{FirstSession, FromPrograms, KeepAwake, ScrollbackLimits, loader};
 use phux_core::InstanceId;
 use phux_core::block::{CreatorName, HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
@@ -99,7 +101,9 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::creators::{Linked, Registry};
+use crate::keep_awake;
 use crate::org_store::v2::{self, Seed, Store};
+use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
 use first::First;
 use handover::{Before, Door, Upgrade};
@@ -129,6 +133,10 @@ pub struct Config {
     pub shell: String,
     /// The first session, for a client that leaves it to the server.
     pub first: FirstSession,
+    /// When the computer is kept awake, until a client says otherwise.
+    pub awake: KeepAwake,
+    /// Whether programs here may use the ssh keys of a client that offers them.
+    pub agent: bool,
     /// Whether what a program notifies of (OSC 9 and 777) is for the person.
     pub notes: bool,
     /// How much a terminal keeps of what it showed.
@@ -180,34 +188,8 @@ const LAST_WORDS: Duration = Duration::from_millis(1_500);
 ///
 /// [`enum@Error`].
 pub async fn serve(config: Config) -> Result<(), Error> {
-    let path = place::prepare(&config.dir)?;
-    let now = now_stamp();
-    let opened = open(&path, now)?;
-    for aside in &opened.unseen {
-        tracing::warn!(?aside, "a part of the store was set aside");
-    }
-    if !opened.claimed.is_empty() {
-        tracing::warn!(
-            store = %path.display(),
-            requests = opened.claimed.len(),
-            "the answers to some earlier requests can't be read; they stay carried out, and asking again is refused"
-        );
-    }
-    let mut keys = OsKeys;
-    let id = InstanceId::from_bytes(keys.fresh());
     let (door, mut asks) = Door::new(config.again.as_ref());
-    let stored = Stored::new(opened.store, opened.journal_seq);
-    let registry = Registry::new(opened.model, stored, Rest::new(id), id, Box::new(OsKeys));
-    let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
-    let host = Host::new(
-        registry,
-        id,
-        config.name,
-        First::new(config.first, config.shell.clone()),
-        opened.claimed,
-        config.judges_within,
-        door,
-    );
+    let host = host(&config, door)?;
 
     let mut before = take_over(config.again.as_ref());
     let names = config.creators.iter().map(|one| one.declare().name);
@@ -216,12 +198,17 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let go_on = go_on.unwrap_or_default();
     before::settle(&host, &go_on).await;
     let socket = std::path::absolute(config.dir.join(SOCKET))?;
+    if config.agent {
+        ssh_agent::start(&host, &socket, &config.stop);
+    }
+    let agent = host.broker(|broker| broker.socket.clone());
     let terminals = Terminals::new(
         config.engine,
         config.shell,
         config.notes,
         config.history,
         socket,
+        agent,
     );
     let terminals = Arc::new(terminals);
     let (first, mut pump) = hold(&host, terminals.clone(), before.as_mut());
@@ -232,6 +219,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
+    host.with(|server, _| server.awake.mode = config.awake);
+    keep_awake::spawn(host.clone(), &config.stop);
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,
         // The store's lock is held, so whatever socket is there is a dead one.
@@ -269,8 +258,40 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         task.abort();
     }
     terminals.shut(LAST_WORDS).await;
+    keep_awake::release();
     drop(std::fs::remove_file(config.dir.join(SOCKET)));
     ended
+}
+
+/// The server with what is on record, before anything happens in it.
+fn host(config: &Config, door: Door) -> Result<Host, Error> {
+    let path = place::prepare(&config.dir)?;
+    let now = now_stamp();
+    let opened = open(&path, now)?;
+    for aside in &opened.unseen {
+        tracing::warn!(?aside, "a part of the store was set aside");
+    }
+    if !opened.claimed.is_empty() {
+        tracing::warn!(
+            store = %path.display(),
+            requests = opened.claimed.len(),
+            "the answers to some earlier requests can't be read; they stay carried out, and asking again is refused"
+        );
+    }
+    let mut keys = OsKeys;
+    let id = InstanceId::from_bytes(keys.fresh());
+    let stored = Stored::new(opened.store, opened.journal_seq);
+    let registry = Registry::new(opened.model, stored, Rest::new(id), id, Box::new(OsKeys));
+    let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
+    Ok(Host::new(
+        registry,
+        id,
+        config.name.clone(),
+        First::new(config.first.clone(), config.shell.clone()),
+        opened.claimed,
+        config.judges_within,
+        door,
+    ))
 }
 
 /// A creator that is built in.
@@ -355,6 +376,8 @@ pub fn run(
         engine,
         shell: resolve_shell(theirs.defaults.shell.as_deref()),
         first: FirstSession::of(&theirs.defaults),
+        awake: theirs.defaults.keep_awake,
+        agent: theirs.forward.agent,
         notes: theirs.notifications.from_programs == FromPrograms::Notes,
         history: theirs.defaults.scrollback_limits(),
         creators: Vec::new(),

@@ -7,6 +7,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
+use phux_config::KeepAwake;
 use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
 use phux_core::{OperationId, PrincipalId, SessionKey};
 use phux_creator_kit::toy::Echo;
@@ -347,6 +348,8 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
         history: phux_config::ScrollbackLimits::default(),
         creators: vec![more],
         judges_within,
+        awake: KeepAwake::Off,
+        agent: false,
         stop,
         again: None,
     };
