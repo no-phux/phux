@@ -80,6 +80,7 @@ pub struct Link {
     client: u32,
     asker: Asker,
     host: wire::HostKey,
+    server: wire::InstanceId,
     protocol: Version,
     program: String,
     session: Option<SessionKey>,
@@ -105,6 +106,7 @@ impl Link {
             client: 0,
             asker: Asker::Unconfirmed,
             host: wire::HostKey::from_bytes([0; 16]),
+            server: wire::InstanceId::from_bytes([0; 16]),
             protocol: wire::VERSION,
             program: String::new(),
             session: None,
@@ -117,6 +119,7 @@ impl Link {
                 link.client = hello.client;
                 link.asker = Asker::new(hello.you.as_deref().map(|you| &**you));
                 link.host = hello.host;
+                link.server = hello.server;
                 link.protocol = Version {
                     major: hello.major,
                     minor: hello.minor,
@@ -146,6 +149,12 @@ impl Link {
     #[must_use]
     pub const fn protocol(&self) -> Version {
         self.protocol
+    }
+
+    /// The server process, which is another one after a restart or an upgrade.
+    #[must_use]
+    pub const fn server(&self) -> wire::InstanceId {
+        self.server
     }
 
     /// The server program and its version, to show.

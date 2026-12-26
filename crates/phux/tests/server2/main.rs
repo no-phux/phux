@@ -9,6 +9,13 @@
     reason = "integration tests"
 )]
 
+#[path = "../common/mod.rs"]
+mod common;
+#[path = "../common/crossing.rs"]
+mod crossing;
+#[path = "../common/runner.rs"]
+mod runner;
+
 mod asks;
 mod attach;
 mod away;
@@ -36,5 +43,6 @@ mod server;
 mod sessions;
 mod signals;
 mod tiles;
+mod upgrade;
 mod verbs;
 mod watch;

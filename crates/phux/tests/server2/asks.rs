@@ -344,9 +344,11 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
         shell: "/bin/sh".to_owned(),
         first: phux_config::FirstSession::default(),
         notes: false,
+        history: phux_config::ScrollbackLimits::default(),
         creators: vec![more],
         judges_within,
         stop,
+        again: None,
     };
     let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
     served.unwrap();

@@ -4,4 +4,7 @@
 
 pub mod blob;
 
+/// How the file of a 2.0 server begins. A 1.x one is JSON.
+pub(crate) const TWO: &[u8] = b"phux2 handover/1\n";
+
 pub(crate) use phux_resource::handoff_env::{HANDOFF_ENV_VARS, SNAPSHOT_DIR_ENV, SOURCE_EXE_ENV};

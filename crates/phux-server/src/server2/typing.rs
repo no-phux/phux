@@ -1,5 +1,6 @@
 //! What a client types into a view, and the size it gives it.
 
+use phux_core::block::BlockKey;
 use phux_core::{FreshKeys as _, OperationId};
 use phux_protocol::v2::client::{Input, Resize};
 use phux_protocol::v2::server::ViewRefused;
@@ -15,29 +16,40 @@ use crate::edge2::No;
 use crate::state::OsKeys;
 
 impl Server {
-    pub(super) fn input(&mut self, id: ViewId, input: Input) {
-        // It crossed the end of the view.
-        let Some(view) = self.views.all.get(&id) else {
-            return;
-        };
-        let block = view.block;
+    /// What a client typed, as the creator of the block gets it. `None`: it
+    /// crossed the end of the view.
+    pub(super) fn typed(
+        &self,
+        id: ViewId,
+        input: &Input,
+    ) -> Option<Result<(BlockKey, creator::Input), No>> {
+        let view = self.views.all.get(&id)?;
         let Some(format) = view.input.get(usize::from(input.format)).cloned() else {
             let why = "this view takes no such input";
-            return self.refuse_input(id, input.seq, "no_input", why);
+            return Some(Err(No::new(ErrorCode::InvalidCommand, "no_input", why)));
         };
-        if let Some(no) = self.held_from(block, id.0) {
-            return self.refuse_with(id, input.seq, no);
-        }
-        if input.act.is_typing() {
-            self.typed_in(block, id);
+        if let Some(no) = self.held_from(view.block, id.0) {
+            return Some(Err(no));
         }
         let sent = creator::Input {
             format,
-            body: input.bytes.0.into(),
+            body: input.bytes.0.clone().into(),
             act: same::act(input.act),
             operation: Some(OperationId::from_bytes(OsKeys.fresh())),
             quiet_ms: None,
         };
+        Some(Ok((view.block, sent)))
+    }
+
+    pub(super) fn input(&mut self, id: ViewId, input: &Input) {
+        let (block, sent) = match self.typed(id, input) {
+            None => return,
+            Some(Err(no)) => return self.refuse_with(id, input.seq, no),
+            Some(Ok(typed)) => typed,
+        };
+        if input.act.is_typing() {
+            self.typed_in(block, id);
+        }
         let waiting = match self.registry.input(block, sent) {
             Ok(waiting) => waiting,
             Err(why) => return self.refuse_input(id, input.seq, "not_taken", &why.why),
@@ -45,6 +57,7 @@ impl Server {
         let (Some(waiting), Some(host)) = (waiting, self.host()) else {
             return;
         };
+        let seq = input.seq;
         tokio::task::spawn_local(async move {
             let (reason, why) = match waiting.await {
                 Ok(InputVerdict::Taken) => return,
@@ -55,7 +68,7 @@ impl Server {
                     ("unknown", why.to_owned())
                 }
             };
-            host.with(|server, _| server.refuse_input(id, input.seq, reason, &why));
+            host.with(|server, _| server.refuse_input(id, seq, reason, &why));
         });
     }
 

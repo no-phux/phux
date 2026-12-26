@@ -1,0 +1,192 @@
+//! A server is replaced by the program that is installed now, and what runs
+//! in it goes on.
+
+use std::error::Error;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+
+use phux_client_core::blocks::{Ask, OpenTab, Request};
+use phux_core::block::BlockKey;
+
+use crate::cli::{phux, shows, with};
+use crate::client::Client;
+use crate::crossing::{Crossing, asks, counts, listens, nothing_is_lost};
+use crate::life::{command, made, session};
+use crate::person::configure;
+use crate::server::{Server, built, runs, until};
+
+type Tested = Result<(), Box<dyn Error>>;
+
+fn upgrade(server: &Server) {
+    let said = phux(server, &["upgrade", "--json"]);
+    assert_eq!(said.code, Some(0), "{said:?}");
+}
+
+/// Everything it wrote that is still there, without what is not a number.
+fn counted(server: &Server, at: &str) -> Vec<u64> {
+    let said = phux(server, &["snapshot", "--scrollback", at]);
+    let lines = said.out.lines().filter_map(|line| line.trim().parse().ok());
+    lines.collect()
+}
+
+/// It writes all the time, and not one line is missing or there twice.
+#[test]
+fn a_program_that_counts_does_not_notice() -> Tested {
+    let server = Server::new();
+    let counts = "echo $$ > pid; i=0; while :; do i=$((i+1)); echo $i; sleep 0.002; done";
+    let at = with(&server, "work", &["/bin/sh", "-c", counts]);
+    until("it counts", || {
+        (counted(&server, &at).len() > 50).then_some(())
+    });
+    let pid = std::fs::read_to_string(server.home.path().join("pid"))?;
+    let pid: u32 = pid.trim().parse()?;
+    for _ in 0..3 {
+        let before = counted(&server, &at).len();
+        upgrade(&server);
+        let after = until("it goes on", || {
+            let after = counted(&server, &at);
+            (after.len() > before + 50).then_some(after)
+        });
+        let first = *after.first().ok_or("nothing")?;
+        let all: Vec<_> = (first..).take(after.len()).collect();
+        assert_eq!(after, all);
+        assert!(runs(pid), "it is the same process");
+    }
+    Ok(())
+}
+
+/// What stood in the line is there, and the rest of it goes to the same
+/// program. So does what is typed while the server is being replaced.
+#[test]
+fn a_line_half_written_is_finished_after_it() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    phux(&server, &["send-keys", &at, "half"]);
+    shows(&server, &at, "half");
+    upgrade(&server);
+    phux(&server, &["send-keys", &at, " a line", "Enter"]);
+    shows(&server, &at, "half a line\nhalf a line");
+}
+
+/// Ten times over, with programs that write, listen and ask without a pause:
+/// the same as a 1.x server is held to.
+#[test]
+fn nothing_is_lost_over_ten_of_them() -> Tested {
+    let home = tempfile::tempdir()?;
+    let keeps = "[defaults]\nshell = \"/bin/sh\"\nhistory-bytes = 67108864\n";
+    configure(home.path(), keeps)?;
+    let server = Server::at(home);
+    let dir = tempfile::tempdir()?;
+    let sh = |name: &str, text: String| with(&server, name, &["bash", "-c", &text]);
+    let counting = sh("counts", counts(dir.path()));
+    let listening = sh("listens", listens(dir.path()));
+    sh("asks", asks(dir.path()));
+    let types = |text: &str| {
+        let args = if text.contains('\n') {
+            vec!["paste", "--submit", &listening, text]
+        } else {
+            vec!["send-keys", &listening, text, "Space", "Enter"]
+        };
+        phux(&server, &args).code == Some(0)
+    };
+    let crossing = Crossing {
+        upgrade: &|| upgrade(&server),
+        rows: &|| phux(&server, &["snapshot", &counting, "--scrollback"]).out,
+        types: &types,
+    };
+    nothing_is_lost(&crossing, dir.path());
+    Ok(())
+}
+
+fn asked(client: &Client, block: BlockKey) -> Option<Ask> {
+    let live = client.mirror.view()?.live_of(block)?;
+    live.asks.first().cloned()
+}
+
+/// It is still the same question, and is over when its program says so.
+#[test]
+fn an_open_question_stays_open() -> Tested {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let script = "printf '\\033]2;phux-ask[go]:Go on??s=yes|no\\033\\\\'; read go; \
+         printf '\\033]2;done\\033\\\\'; exec cat";
+    let opening = command(&["/bin/sh", "-c", script]);
+    let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
+    client.until("a question", |client| asked(client, block).is_some());
+    let before = asked(&client, block).ok_or("no question")?;
+    drop(client);
+
+    upgrade(&server);
+    let mut client = Client::new(&server.socket());
+    client.watch(work);
+    client.until("the question again", |client| {
+        asked(client, block).is_some()
+    });
+    let after = asked(&client, block).ok_or("no question")?;
+    assert_eq!((after.id, after.title), (before.id, before.title));
+    phux(&server, &["send-keys", "work", "Enter"]);
+    client.until("no question", |client| asked(client, block).is_none());
+    Ok(())
+}
+
+/// Put a program where the server's own is, as an update does.
+fn install(at: &Path, program: impl FnOnce(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
+    let new = at.with_extension("new");
+    program(&new)?;
+    std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::rename(new, at)
+}
+
+/// The server goes on as it was, and so does what runs in it.
+#[test]
+fn a_program_that_can_not_run_replaces_nothing() -> Tested {
+    let home = tempfile::tempdir()?;
+    let installed = home.path().join("phux2-server");
+    install(&installed, |at| {
+        std::fs::copy(built("phux2-server"), at).map(|_| ())
+    })?;
+    let server = Server::run_by(home, &installed);
+    let at = with(&server, "work", &["cat"]);
+    let bad = [
+        "exit 3",
+        // It says of itself what it should, and can't go on from anything.
+        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo dev; [ -z \"$PHUX_PROBE_UPGRADE_BLOB\" ]",
+    ];
+    for (bad, word) in bad.into_iter().zip(["first", "second"]) {
+        install(&installed, |at| {
+            std::fs::write(at, format!("#!/bin/sh\n{bad}\n"))
+        })?;
+        let said = phux(&server, &["upgrade"]);
+        assert_eq!(said.code, Some(2), "{said:?}");
+        phux(&server, &["send-keys", &at, word, "Enter"]);
+        shows(&server, &at, &format!("{word}\n{word}"));
+    }
+    Ok(())
+}
+
+/// What can't go on is named before anything happens, and goes on when that is
+/// not wanted.
+#[test]
+fn a_block_that_would_end_is_named_and_does_not() -> Tested {
+    let server = Server::new();
+    let script = "stty raw -echo; echo ready; until test -e go; do sleep 0.05; done; \
+         exec cat > got";
+    let at = with(&server, "work", &["/bin/sh", "-c", script]);
+    shows(&server, &at, "ready");
+    // Whoever pastes gives up waiting, and the server does not.
+    let many = "x".repeat(100_000);
+    phux(&server, &["paste", &at, &many]);
+    let said = phux(&server, &["upgrade"]);
+    assert_eq!(said.code, Some(2), "{said:?}");
+    let why = format!("it would end {at} (its program does not read what was typed)");
+    assert!(said.err.contains(&why), "{said:?}");
+    let at = |name: &str| server.home.path().join(name);
+    std::fs::write(at("go"), "")?;
+    until("all of it", || {
+        let got = std::fs::read(at("got")).ok()?;
+        (got.len() == many.len()).then_some(())
+    });
+    upgrade(&server);
+    Ok(())
+}

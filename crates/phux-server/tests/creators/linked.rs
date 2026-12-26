@@ -2,23 +2,33 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use phux_core::block::{BlockKey, CreatorName, FlavorName, OnEnd, Op, Opaque, RunId, RunState};
 use phux_creator_kit::toy::{Board, Echo};
 use phux_creator_kit::{Core, Restart, Use, owner};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Body, Call, CallFailed, Creator, Declaration, Gone,
-    Input, InputAct, InputVerdict, Local, OpenView, Refused, Resume, Review, Size, SizeUnit, Start,
-    StartFailed, Started, Stop, Tag, ViewFailed, ViewStart,
+    Hold, Input, InputAct, InputVerdict, Local, OpenView, Refused, Resume, Review, Size, SizeUnit,
+    Start, StartFailed, Started, Stop, Tag, ViewFailed, ViewStart,
 };
-use phux_server::creators::{Linked, QUEUED_MESSAGES, STREAM_CHUNKS};
+use phux_server::creators::{HandedOver, Linked, QUEUED_MESSAGES, STREAM_CHUNKS};
 use tokio::sync::Notify;
 
 use crate::core::{Server, new_block, nowhere, run};
 use crate::puppet::settle;
 
+const SOON: Duration = Duration::from_secs(1);
+
 fn tag(text: &str) -> Tag {
     text.parse().unwrap()
+}
+
+/// What the next server process gets, and this one gives up.
+fn taken(handed: HandedOver) -> BTreeMap<(BlockKey, RunId), Resume> {
+    assert!(handed.refused.is_empty());
+    handed.holds.into_iter().for_each(Hold::taken);
+    handed.carried
 }
 
 /// Link a creator in, as the server would.
@@ -101,6 +111,34 @@ fn a_linked_creator_announces_and_asks() {
     });
 }
 
+/// The next server process never came, twice, so the run goes on in this one.
+#[test]
+fn a_carried_run_that_nobody_takes_goes_on_here() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        let linked = hold(&server, echo, BTreeMap::new());
+        settle().await;
+        let opened = Core::open(&server, &name, &Echo::flavor(), Echo::options("hi "), None);
+        let Ok((block, _)) = opened.await else {
+            panic!("it did not open");
+        };
+        for typed in ["a", "b"] {
+            let handed = linked.hand_over(SOON).await;
+            assert_eq!(handed.carried.len(), 1);
+            let again = linked.hand_over(SOON).await;
+            assert_eq!(again.refused.len(), 1, "it is carried already");
+            drop(handed);
+            let verdict = Core::input(&server, block, text(typed)).await;
+            assert_eq!(verdict, Some(InputVerdict::Taken));
+        }
+        settle().await;
+        let (_, bytes) = Core::stream(&server, block, &tag("screen"));
+        assert!(String::from_utf8_lossy(&bytes).ends_with("ab"));
+    });
+}
+
 /// What an upgrade carried over goes on under the same run, and what could
 /// not be carried is lost.
 #[test]
@@ -116,7 +154,7 @@ fn a_carried_run_goes_on_in_the_next_server() {
             let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
             let (block, run) = opened.await.unwrap();
             Core::input(&server, block, text("a")).await;
-            let mut carried = linked.hand_over().await;
+            let mut carried = taken(linked.hand_over(SOON).await);
             assert_eq!(carried.len(), 1);
             if !is_carried {
                 carried.clear();
@@ -248,11 +286,11 @@ fn every_carried_run_comes_back_however_many_there_are() {
             let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
             opened.await.unwrap();
         }
-        let carried = linked.hand_over().await;
+        let carried = taken(linked.hand_over(SOON).await);
         assert_eq!(carried.len(), count);
         Core::restart(&server, Restart::Upgrade).await.unwrap();
         drop(hold(&server, Arc::new(Echo::default()), carried));
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        tokio::time::sleep(Duration::from_secs(30)).await;
         let model = Core::model(&server);
         let newest = model
             .blocks()

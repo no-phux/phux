@@ -6,16 +6,19 @@ use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
 use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
 use phux_resource::creator::{
     BlockPort, MAX_DIRECTORY_BYTES, Refused, Review, Size, SizeUnit, Start, StartFailed,
-    StartSummary, Started,
+    StartSummary, Started, Status,
 };
 use phux_terminal_api::launch::{
     DEFAULT_TERM, LaunchCommand, apply_server_socket, apply_term, default_shell_command,
 };
-use phux_terminal_api::{EngineBuild, EngineReports, EngineSource, TerminalActorError};
+use phux_terminal_api::{
+    EngineBuild, EngineBundle, EngineReports, EngineSource, TerminalActorError,
+};
 use tokio_util::sync::CancellationToken;
 
 use super::last::{self, Last};
-use super::run::Run;
+use super::question::Question;
+use super::run::{Run, Told};
 use super::{COMMAND, OPTIONS, Terminals, lock};
 
 /// The size until someone shows it.
@@ -133,14 +136,44 @@ impl Terminals {
         );
         let directory = command.get_cwd().map(PathBuf::from);
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
+        let source = EngineSource::Fresh {
+            command: Some(command),
+            seed: Vec::new(),
+        };
+        let engine = self.engine(cols, rows, source)?;
+        let run = Run::begin(
+            key,
+            engine,
+            port,
+            Told {
+                last: Last::of(saved),
+                status: Status {
+                    directory,
+                    ..Status::default()
+                },
+                ..Told::default()
+            },
+            Question::default(),
+            self.notes,
+            self.runs.clone(),
+        )
+        .map_err(|why| failed("engine", why))?;
+        lock(&self.runs).insert(key, run.clone());
+        Ok(Run::started(&run))
+    }
+
+    /// What draws a terminal, with the program in it.
+    pub(super) fn engine(
+        &self,
+        cols: u16,
+        rows: u16,
+        source: EngineSource,
+    ) -> Result<EngineBundle, StartFailed> {
         let engine = self.engine.build(EngineBuild {
             cols,
             rows,
-            source: EngineSource::Fresh {
-                command: Some(command),
-                seed: Vec::new(),
-            },
-            scrollback: phux_config::ScrollbackLimits::default(),
+            source,
+            scrollback: self.history,
             token: CancellationToken::new(),
             default_colors: None,
             reports: EngineReports {
@@ -152,19 +185,7 @@ impl Terminals {
                 program_resume_clock: None,
             },
         });
-        let engine = engine.map_err(|why| not_started(&why))?;
-        let run = Run::begin(
-            key,
-            engine,
-            port,
-            Last::of(saved),
-            directory,
-            self.notes,
-            self.runs.clone(),
-        )
-        .map_err(|why| failed("engine", why))?;
-        lock(&self.runs).insert(key, run.clone());
-        Ok(Run::started(&run))
+        engine.map_err(|why| not_started(&why))
     }
 }
 

@@ -11,6 +11,7 @@
 //! encodes for the modes the program is in. All go in as they came, one after
 //! the other.
 
+mod carry;
 mod found;
 mod last;
 mod question;
@@ -26,6 +27,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use phux_config::ScrollbackLimits;
 use phux_core::block::{BlockKey, CreatorName, EndsWith, Facts, FlavorName, Opaque, RunId};
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
@@ -50,6 +52,8 @@ pub(super) struct Terminals {
     shell: String,
     /// Whether their notifications are for the person.
     notes: bool,
+    /// How much each one keeps of what it showed.
+    history: ScrollbackLimits,
     /// Where `phux` finds this server from inside.
     socket: PathBuf,
     runs: Runs,
@@ -91,12 +95,14 @@ impl Terminals {
         engine: Arc<dyn TerminalEngineFactory>,
         shell: String,
         notes: bool,
+        history: ScrollbackLimits,
         socket: PathBuf,
     ) -> Self {
         Self {
             engine,
             shell,
             notes,
+            history,
             socket,
             runs: Runs::default(),
         }
@@ -188,13 +194,9 @@ impl Creator for Terminals {
         start::review(flavor, saved)
     }
 
-    /// No live upgrade carries a terminal yet.
-    fn resume(&self, _: Resume, _: BlockPort) -> Local<Result<Started, StartFailed>> {
-        ready(Err(StartFailed {
-            stage: "resume".to_owned(),
-            errno: None,
-            why: "a terminal can't be taken over yet".to_owned(),
-        }))
+    fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {
+        let key = (resume.start.block.block, resume.start.run);
+        ready(self.go_on(key, resume, core))
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {

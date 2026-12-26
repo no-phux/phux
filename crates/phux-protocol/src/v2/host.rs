@@ -9,6 +9,7 @@ use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use crate::checkout::CheckoutRequest;
+use crate::v2::BlockKey;
 use crate::wire::encode::Encoder;
 use crate::wire::frame::{FileChunk, FrameKind, write_file_chunk};
 
@@ -23,6 +24,10 @@ pub const FOLDER: &str = "host.folder";
 /// Paths that some letters fit. Asked a [`PathsAsked`], it answers the 1.x
 /// message `PATH_RESULTS` in [`REPLY`].
 pub const PATHS: &str = "host.paths";
+/// The program that is installed now takes the place of the server, and what
+/// runs goes on in it. Asked an [`UpgradeAsked`], it answers an
+/// [`UpgradeAnswer`] in [`JSON`].
+pub const UPGRADE: &str = "host.upgrade";
 
 /// How each is asked.
 pub const JSON: &str = "host.json/1";
@@ -67,6 +72,37 @@ pub struct PathsAsked {
     pub query: String,
     /// Look beneath it too.
     pub recursive: bool,
+}
+
+/// What [`UPGRADE`] is asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpgradeAsked {
+    /// What may end with it, as a person was told.
+    #[serde(default)]
+    pub may_end: Vec<BlockKey>,
+}
+
+/// What [`UPGRADE`] answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpgradeAnswer {
+    /// It happens now. The connection ends, and the next one is to the new
+    /// server, which has another `server` in its `HELLO_OK`. When it is
+    /// still the same one, the upgrade failed at its end and nothing changed.
+    pub began: bool,
+    /// Why it did not begin: these would end, and not all of them may.
+    #[serde(default)]
+    pub ends: Vec<Ends>,
+}
+
+/// A block whose run can't go on in another server process.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ends {
+    /// Which.
+    pub block: BlockKey,
+    /// What it is called.
+    pub name: String,
+    /// Why not, for a person.
+    pub why: String,
 }
 
 /// The fields of a 1.x message, as [`REPLY`] has them.

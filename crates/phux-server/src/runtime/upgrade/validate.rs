@@ -32,10 +32,11 @@ const MAX_PROBE_OUTPUT: u64 = 1024 * 1024;
 /// installed path cannot be swapped between copy and validation. Re-exec
 /// uses the installed path while it still matches: macOS Application
 /// Firewall allowlists by path, and a deleted tempfile never can be.
-pub(super) struct PinnedExecutable {
-    pub(super) path: PathBuf,
-    pub(super) source_path: PathBuf,
-    pub(super) dir: tempfile::TempDir,
+#[derive(Debug)]
+pub(crate) struct PinnedExecutable {
+    pub(crate) path: PathBuf,
+    pub(crate) source_path: PathBuf,
+    pub(crate) dir: tempfile::TempDir,
 }
 
 impl PinnedExecutable {
@@ -74,7 +75,7 @@ impl PinnedExecutable {
     /// Path to `execve`: the installed source, so the running image is a
     /// path operators can allowlist. The snapshot stays for validation; if
     /// the source no longer matches, refuse rather than exec the tempfile.
-    pub(super) fn exec_path(&self) -> std::io::Result<&Path> {
+    pub(crate) fn exec_path(&self) -> std::io::Result<&Path> {
         if files_have_same_bytes(&self.source_path, &self.path)? {
             Ok(self.source_path.as_path())
         } else {
@@ -134,7 +135,7 @@ pub(crate) fn cleanup_executable_snapshot(dir: Option<&Path>) {
 /// Pin and validate the replacement image before any descriptor flag changes.
 /// A broken replacement binary must leave the old process's descriptor policy
 /// untouched.
-pub(super) fn pin_validated_executable(
+pub(crate) fn pin_validated_executable(
     inherited_source: Option<&Path>,
 ) -> Result<PinnedExecutable, UpgradeError> {
     // An image upgraded from a pre-#1111 server inherited its
@@ -229,7 +230,7 @@ pub(super) fn validate_binary(exe: &Path) -> Result<(), UpgradeError> {
 /// the real resume. A resume failure kills every pane, so this is the check
 /// that matters most; a candidate that predates it ignores the variable,
 /// answers `--version`, and proceeds as upgrades always did.
-pub(super) fn preflight_blob(exe: &Path, blob: &mut File) -> Result<(), UpgradeError> {
+pub(crate) fn preflight_blob(exe: &Path, blob: &mut File) -> Result<(), UpgradeError> {
     let output = probe_output(
         Command::new(exe)
             .arg("--version")

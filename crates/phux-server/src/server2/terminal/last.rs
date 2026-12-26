@@ -45,7 +45,7 @@ fn read(saved: &Opaque) -> Option<String> {
 }
 
 /// Where one run is, and what of that is written.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct Last {
     now: Option<String>,
     written: Option<String>,
@@ -61,6 +61,18 @@ impl Last {
             written,
             at: None,
         }
+    }
+
+    /// A run that goes on, which was there last.
+    pub(super) fn goes_on(saved: Option<&Opaque>, now: Option<String>) -> Self {
+        Self {
+            now,
+            ..Self::of(saved)
+        }
+    }
+
+    pub(super) fn directory(&self) -> Option<String> {
+        self.now.clone()
     }
 
     pub(super) fn moved(&mut self, to: String) {

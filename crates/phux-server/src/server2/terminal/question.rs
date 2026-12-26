@@ -10,6 +10,7 @@ use phux_protocol::v2::terminal::{Occupant, event_bytes};
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Ask, AskForm, AskId, AskOption, Input, InputAct, Reply,
 };
+use serde::{Deserialize, Serialize};
 
 use super::found::line;
 use super::{EVENT, named, typing};
@@ -21,9 +22,16 @@ const MOST_TYPED: usize = 1000;
 const MOST_PROPOSED: usize = 16;
 
 /// What a program asks now, if anything.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub(super) struct Question {
     open: Option<Ask>,
+    /// How the program asked it.
+    said: Option<AskedPayload>,
+    /// The one that was open in the server process before, which the engine may
+    /// find once more.
+    #[serde(skip)]
+    before: Option<AskedPayload>,
     /// Names the next one. A program may use its own name again, and a
     /// question that was settled may not.
     asked: u64,
@@ -43,10 +51,28 @@ impl Question {
         self.has_shell = self.in_shell && !by.is_pane_shell;
     }
 
+    /// What was carried here from the server process before.
+    pub(super) fn goes_on(self) -> Self {
+        let before = self.said.clone().filter(|_| self.open.is_some());
+        Self { before, ..self }
+    }
+
+    pub(super) const fn open(&self) -> Option<&Ask> {
+        self.open.as_ref()
+    }
+
     /// The program asks this now, and nothing else any more. Gives what is over
     /// and what is open.
     pub(super) fn asks(&mut self, asked: Option<AskedPayload>) -> (Option<AskId>, Option<Ask>) {
+        if self
+            .before
+            .take()
+            .is_some_and(|before| asked == Some(before))
+        {
+            return (None, None);
+        }
         self.asked += 1;
+        self.said.clone_from(&asked);
         let ask = asked.and_then(|asked| ask_of(asked, self.asked));
         let had = std::mem::replace(&mut self.open, ask.clone());
         (had.map(|had| had.id), ask)
@@ -287,6 +313,24 @@ mod tests {
             let verdict = question.answer(&answer, &typed, is_back);
             assert_eq!(verdict == AnswerVerdict::Taken, is_typed, "{verdict:?}");
         }
+        Ok(())
+    }
+
+    /// The next engine finds the question that is still open.
+    #[test]
+    fn a_question_that_goes_on_is_the_same_one() -> serde_json::Result<()> {
+        let mut before = Question::default();
+        let open = before.asks(Some(asked(&["yes"]))).1;
+        let state = serde_json::to_vec(&before)?;
+        let next = || serde_json::from_slice(&state).map(Question::goes_on);
+        let mut same = next()?;
+        assert_eq!(same.asks(Some(asked(&["yes"]))), (None, None));
+        assert_eq!(same.open(), open.as_ref());
+        let (over, again) = same.asks(Some(asked(&["yes"])));
+        assert_eq!(over, open.clone().map(|open| open.id));
+        assert!(again.is_some(), "it was asked again");
+        let (over, _) = next()?.asks(None);
+        assert_eq!(over, open.map(|open| open.id));
         Ok(())
     }
 
