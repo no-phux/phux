@@ -25,7 +25,7 @@ const MAIN = {
   repository: "no-phux/phux",
 };
 
-test("the nightly dispatch can populate web caches even when main reuses a queue receipt", () => {
+test("the nightly dispatch can populate web caches even when main reuses a receipt", () => {
   const c = classifyEvent("workflow_dispatch", undefined);
   const outputs = planOutputs(reused(plan(c, "push")), c);
   for (const id of WEB) {
@@ -45,7 +45,6 @@ test("web cache dispatch saves require an explicit opt-in on this repository's m
     "push",
     "pull_request",
     "pull_request_target",
-    "merge_group",
     "schedule",
     "workflow_dispatch",
   ]) {
@@ -76,7 +75,6 @@ test("only trusted main dispatches run browser warms; CI callers never opt in", 
       { ...MAIN, ref: "refs/heads/topic" },
       { ...MAIN, repository: "contributor/phux" },
       { ...MAIN, event_name: "pull_request" },
-      { ...MAIN, event_name: "merge_group" },
       { ...MAIN, event_name: "schedule" },
       { ...MAIN, event_name: "push" },
     ]) {

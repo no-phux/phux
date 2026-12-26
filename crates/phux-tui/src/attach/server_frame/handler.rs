@@ -200,6 +200,7 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         agent_meta,
         leaves,
         kitty_heal: _,
+        kept_typing: _,
     } = mirror;
     let FrameEnv {
         status_bar,

@@ -57,20 +57,9 @@ test("the complete optimized timing runs in one place, apart from packaging, and
   expect(JSON.stringify(motion)).not.toContain("secrets.");
 });
 
-test("the job runs with the macOS hosts, and alone at night", () => {
-  const expression = job(workflow("rune-build.yml"), "macos-motion")["if"];
-  const cases = { all: true, macos: true, motion: true, linux: false };
-  for (const [hosts, runs] of Object.entries(cases)) {
-    const inputs = { hosts, ios: true, qualify: true };
-    expect(evaluate(expression, { inputs, cancelled: () => false })).toBe(runs);
-  }
-});
-
 test("only the nightly rune-macos run and one by hand measure the frames, and a failure is told", () => {
-  const motion = steps(job(workflow("rune-build.yml"), "macos-motion"));
-  const conditions = motion.map((step) => str(step["if"])).filter((text) => text !== undefined);
-  expect(conditions.length).toBe(1);
-  const bare = (text: string): string => text.replace(/^\$\{\{|\}\}$/g, "");
+  const motion = job(workflow("rune-build.yml"), "macos-motion");
+  expect(steps(motion).map((step) => step["if"])).toEqual([undefined, undefined, undefined]);
   const runs: [string, string, boolean][] = [
     ["rune-macos", "schedule", true],
     ["rune-macos", "workflow_dispatch", true],
@@ -81,8 +70,8 @@ test("only the nightly rune-macos run and one by hand measure the frames, and a 
   ];
   for (const [name, event, measured] of runs) {
     const github = { workflow: name, event_name: event };
-    const selected = conditions.map((text): unknown => runInNewContext(bare(text), { github }));
-    expect([name, event, ...selected]).toEqual([name, event, measured]);
+    const selected = evaluate(motion["if"], { github, cancelled: () => false });
+    expect([name, event, selected]).toEqual([name, event, measured]);
   }
   const alert = workflow("train-alert.yml");
   const told = str(job(alert, "alert")["if"]) ?? "";
