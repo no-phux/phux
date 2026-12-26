@@ -24,6 +24,7 @@ mod only;
 mod requests;
 mod row;
 mod same;
+pub mod search;
 mod upgrade;
 
 pub use asker::{Asker, AskerError};

@@ -123,6 +123,38 @@ fn a_block_has_the_size_it_was_given() {
     );
 }
 
+/// In every session, the newest first, and as `grep` ends.
+#[test]
+fn text_is_found_in_all_sessions() {
+    let server = Server::new();
+    let say = |name, script| with(&server, name, &["/bin/sh", "-c", script]);
+    let far = say("work", "echo needle; echo; echo; echo needle one; cat");
+    let near = say("play", "echo; echo; echo; echo; echo a needle; cat");
+    shows(&server, &far, "needle one");
+    shows(&server, &near, "a needle");
+    let found = phux(&server, &["search", "--json", "needle"]).json();
+    let hits = found["hits"].as_array().unwrap().iter();
+    let hits: Vec<_> = hits
+        .map(|hit| [&hit["pane"], &hit["session"], &hit["text"], &hit["nth"]].map(Value::to_string))
+        .collect();
+    let hit = |at: &str, session: &str, text: &str, nth: u32| {
+        [
+            format!("{at:?}"),
+            format!("{session:?}"),
+            format!("{text:?}"),
+            nth.to_string(),
+        ]
+    };
+    let wanted = [
+        hit(&near, "play", "a needle", 0),
+        hit(&far, "work", "needle one", 0),
+        hit(&far, "work", "needle", 1),
+    ];
+    assert_eq!(hits, wanted);
+    assert_eq!(phux(&server, &["search", "nowhere"]).code, Some(1));
+    assert_eq!(phux(&server, &["search", ""]).code, Some(1));
+}
+
 #[test]
 fn a_signal_reaches_the_program() {
     let server = Server::new();

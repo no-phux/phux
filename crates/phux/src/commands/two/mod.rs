@@ -27,6 +27,7 @@ mod open;
 mod paste;
 mod place;
 mod resource;
+mod search;
 mod send_keys;
 mod snapshot;
 mod tag;
@@ -235,6 +236,7 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::New(args) => open::new(two, args).await,
         Command::Rename(args) => change::rename(two, args).await,
         Command::Rm(args) => change::rm(two, args).await,
+        Command::Search(args) => search::run(two, args).await,
         Command::Slot(args) => place::slot(two, args).await,
         Command::Spawn(args) => open::spawn(two, args).await,
         Command::Status(args) => about::status(two, args).await,
