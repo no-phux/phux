@@ -26,7 +26,8 @@ impl Desk {
         if self.quick_idle() {
             return false;
         }
-        let link = self.tend_link_state(tx);
+        // The view of 1.x has nothing to connect while protocol 2 is shown.
+        let link = !self.shows_two() && self.tend_link_state(tx);
         // Also tended mid-poll (`animate_arrivals`): what changed there
         // redraws here.
         self.tend_stage(tx);
