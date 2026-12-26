@@ -9,7 +9,6 @@ set -euo pipefail
 # shellcheck source=dev/lib/output.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../dev/lib/output.sh"
 
-RELEASE_BINS=(phux phux-mcp)
 RELEASE_DOCS=(README.md LICENSE NOTICE THIRD-PARTY-NOTICES.md)
 
 usage() {
@@ -22,7 +21,7 @@ the curl installer, phux update, and Homebrew.
 Options:
   --id <id>           Artifact id (vX.Y.Z or <channel>.<sha>)
   --target <triple>   Rust target triple
-  --bin-dir <dir>     Directory containing phux and phux-mcp
+  --bin-dir <dir>     Directory containing phux
   --out-dir <dir>     Output directory (default: .)
   --docs-dir <dir>    Docs to copy (default: repository root)
   --smoke             Run the release-binary smoke checks (needs jq)
@@ -114,28 +113,23 @@ archive="${out_dir}/${stage}.tar.gz"
 rm -rf "$stage_dir"
 mkdir -p "$stage_dir"
 
-for bin in "${RELEASE_BINS[@]}"; do
-  [ -f "${bin_dir}/${bin}" ] || die "missing binary: ${bin_dir}/${bin}"
-  cp -f "${bin_dir}/${bin}" "${stage_dir}/${bin}"
-  [ -x "${stage_dir}/${bin}" ] || die "staged ${bin} is not executable"
-done
+[ -f "${bin_dir}/phux" ] || die "missing binary: ${bin_dir}/phux"
+cp -f "${bin_dir}/phux" "${stage_dir}/phux"
+cp -f "${root}/packaging/phux-mcp" "${stage_dir}/phux-mcp"
+[ -x "${stage_dir}/phux" ] || die "staged phux is not executable"
 
 for doc in "${RELEASE_DOCS[@]}"; do
   [ -f "${docs_dir}/${doc}" ] || die "missing release doc: ${docs_dir}/${doc}"
   cp -f "${docs_dir}/${doc}" "${stage_dir}/${doc}"
 done
 bash "${root}/packaging/check-engine-notice.sh" "${stage_dir}/THIRD-PARTY-NOTICES.md" \
-  "${RELEASE_BINS[@]/#/${stage_dir}/}" || die "the archive would ship the engine without its notice"
+  "${stage_dir}/phux" || die "the archive would ship the engine without its notice"
 
 if [ "$smoke" -eq 1 ]; then
   command -v jq >/dev/null 2>&1 || die "--smoke requires jq"
-  test -x "${stage_dir}/phux" || die "staged phux is not executable"
-  test -x "${stage_dir}/phux-mcp" || die "staged phux-mcp is not executable"
   "${stage_dir}/phux" --version
   "${stage_dir}/phux" --skill=quick >/dev/null
   "${stage_dir}/phux" --capabilities --json | jq -e '.schema_version == 1' >/dev/null
-  "${stage_dir}/phux" mcp --skill >/dev/null
-  "${stage_dir}/phux" mcp --schema | jq -e 'length > 0' >/dev/null
   "${stage_dir}/phux-mcp" --skill >/dev/null
   "${stage_dir}/phux-mcp" --schema | jq -e 'length > 0' >/dev/null
   "${stage_dir}/phux-mcp" </dev/null

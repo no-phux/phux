@@ -1,6 +1,5 @@
 //! Socketless, machine-readable installed-binary discovery.
 
-use std::path::Path;
 use std::process::ExitCode;
 
 use phux_protocol::kinds::{
@@ -178,9 +177,14 @@ fn schema_contracts() -> Value {
     ])
 }
 
-fn document(meta: &usage::spec::CommandMeta<'_>, mcp: Option<&Path>) -> Value {
+/// The `phux-mcp` beside this program, which runs `phux mcp`.
+fn older_mcp_name() -> Option<std::path::PathBuf> {
+    let path = std::env::current_exe().ok()?.with_file_name("phux-mcp");
+    phux_config::is_executable(&path).then_some(path)
+}
+
+fn document(meta: &usage::spec::CommandMeta<'_>) -> Value {
     let protocol = phux_protocol::PROTOCOL_VERSION;
-    let available = mcp.is_some();
     json!({
         "schema_version": CAPABILITIES_SCHEMA_VERSION,
         "binary": {
@@ -198,8 +202,8 @@ fn document(meta: &usage::spec::CommandMeta<'_>, mcp: Option<&Path>) -> Value {
         "error_codes": error_codes::catalogue(),
         "kinds": kinds_catalog(),
         "mcp": {
-            "available": available,
-            "command": mcp,
+            "available": true,
+            "command": older_mcp_name(),
             "launcher": ["phux", "mcp"],
             "skill_args": ["--skill"],
             "schema_args": ["--schema"],
@@ -209,8 +213,7 @@ fn document(meta: &usage::spec::CommandMeta<'_>, mcp: Option<&Path>) -> Value {
 }
 
 pub(crate) fn run() -> ExitCode {
-    let mcp = crate::companion::find_live_mcp();
-    match serde_json::to_vec_pretty(&document(crate::Cli::spec().root, mcp.as_deref())) {
+    match serde_json::to_vec_pretty(&document(crate::Cli::spec().root)) {
         Ok(mut rendered) => {
             rendered.push(b'\n');
             crate::output::bytes(&rendered);
@@ -290,7 +293,7 @@ mod tests {
 
     #[test]
     fn capabilities_json_lists_kinds_with_verbs() {
-        let doc = document(crate::Cli::spec().root, None);
+        let doc = document(crate::Cli::spec().root);
         let catalog = &doc["kinds"];
         let kinds = catalog["resource_kinds"].as_array().unwrap();
         let names: Vec<&str> = kinds
@@ -371,22 +374,12 @@ mod tests {
     }
 
     #[test]
-    fn companion_mcp_path_is_reported_as_available() {
-        let doc = document(
-            crate::Cli::spec().root,
-            Some(std::path::Path::new("/opt/phux/bin/phux-mcp")),
-        );
-        assert_eq!(doc["mcp"]["available"], true);
-        assert_eq!(doc["mcp"]["command"], "/opt/phux/bin/phux-mcp");
-    }
-
-    #[test]
     fn document_is_versioned_sorted_and_hides_plumbing() {
-        let doc = document(crate::Cli::spec().root, None);
+        let doc = document(crate::Cli::spec().root);
         assert_eq!(doc["schema_version"], 1);
         assert_eq!(doc["binary"]["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(doc["binary"]["wire_protocol"], "1.0.0");
-        assert_eq!(doc["mcp"]["available"], false);
+        assert_eq!(doc["mcp"]["available"], true);
         assert_eq!(doc["mcp"]["launcher"], json!(["phux", "mcp"]));
         let commands = doc["commands"].as_array().unwrap();
         assert!(

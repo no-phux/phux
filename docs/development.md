@@ -135,7 +135,7 @@ brew install leostera/cargo-gc/cargo-gc
 # Without Homebrew (Rust >= 1.89):
 # cargo install --git https://github.com/leostera/cargo-gc --locked
 cargo gc --version
-just gc build --locked -p phux -p phux-mcp
+just gc build --locked -p phux
 just gc test --locked -p phux-protocol
 just gc clippy --locked -p phux-protocol --all-targets -- -D warnings
 just gc --dry-run
@@ -244,8 +244,8 @@ a scheduled job; `git worktree lock` opts a worktree out.
 ### Running the result
 
 ```sh
-just build        # target/debug/phux and phux-mcp
-just install-dev  # install them to Cargo's bin dir
+just build        # target/debug/phux
+just install-dev  # install it to Cargo's bin dir
 just rebuild      # install, then hot-swap the dev server, keeping its sessions
 ```
 
@@ -253,9 +253,8 @@ A development build uses the `dev` profile, with its own socket, state and
 server. Never replace the installed `phux` or `phux upgrade` the production
 server.
 
-On macOS, `install-dev` signs the two binaries before it installs them
-(`packaging/sign-dev-macos.sh`), as `sh.phux.server.dev` and `sh.phux.mcp.dev`
-with the first "Apple Development" identity in your keychain, or the one
+On macOS, `install-dev` signs the binary before it installs it
+(`packaging/sign-dev-macos.sh`), as `sh.phux.server.dev` with the first "Apple Development" identity in your keychain, or the one
 `PHUX_DEV_CODESIGN_IDENTITY` names. macOS keys a privacy grant (Full Disk
 Access, Screen Recording, Accessibility) to that signature, so a grant given
 to the development server once survives every rebuild. Without an identity
@@ -357,7 +356,7 @@ keyboard protocol).
 
 Build observability: `just timings -p phux` (one package's Cargo timeline;
 compare like with like), `just dep-stats` (the whole lock graph;
-`cargo tree --locked -p phux-mcp -e normal,build` for one build),
+`cargo tree --locked -p phux -e normal,build` for one build),
 `just complexity`, `just llvm-lines`, `just bloat`. At run time: `phux perf`,
 `phux perf trace` and `phux perf alloc`
 ([CLI reference](./reference/cli.md)). A new hot path needs only a

@@ -18,7 +18,7 @@ export const E2E_BINARIES = [
 ] as const;
 
 export interface E2eSelection {
-  /** Cargo `--test` arguments, MCP's `discovery` first. */
+  /** Cargo `--test` arguments. */
   readonly targets: readonly string[];
   /** The nextest filterset naming every selected binary. */
   readonly filter: string;
@@ -46,10 +46,7 @@ export function selectE2e(unitTargets: string): E2eSelection {
     partitionExtra = [];
     chosen = E2E_BINARIES;
   }
-  // discovery is not executed here. It makes Cargo build phux-mcp for the
-  // smoke tests that launch the same-checkout executable.
-  const targets = ["--test", "discovery"];
-  for (const id of chosen) targets.push("--test", id.slice(id.indexOf("::") + 2));
+  const targets = chosen.flatMap((id) => ["--test", id.slice(id.indexOf("::") + 2)]);
   return {
     targets,
     filter: chosen.map((id) => `binary_id(${id})`).join(" + "),

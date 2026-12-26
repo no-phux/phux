@@ -36,9 +36,9 @@ cd "$source"
 # With its assertions phux takes itself for a developer's own, and leaves the app alone.
 export CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=false
 PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA="$first" PHUX_RELEASE_ARTIFACT=1 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$out/target}" \
-  CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --bin phux --bin phux-mcp
+  CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --bin phux
 built="${CARGO_TARGET_DIR:-$out/target}/debug"
 LC_ALL=C grep -aqF "$first" "$built/phux"
-cp "$built/phux" "$built/phux-mcp" "$out/"
+cp "$built/phux" "$out/"
 [ -n "${CARGO_TARGET_DIR:-}" ] || rm -rf "${out:?}/target"
 rm -rf "${source:?}"

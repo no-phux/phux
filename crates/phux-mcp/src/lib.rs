@@ -1,5 +1,5 @@
-//! `phux-mcp` — a minimal Model Context Protocol stdio adapter over the
-//! phux agent surface (ADR-0022 §5).
+//! `phux mcp` — a minimal Model Context Protocol stdio adapter over the
+//! phux agent surface (ADR-0022 §5). `packaging/phux-mcp` keeps its older name.
 //!
 //! Newline-delimited JSON-RPC 2.0 on stdin/stdout, hand-rolled over
 //! `serde_json`. Methods: `initialize`, `tools/list`, `tools/call` (tool
@@ -8,6 +8,7 @@
 //! loop continues until stdin EOF.
 
 #![forbid(unsafe_code)]
+#![deny(missing_docs)]
 #![allow(
     clippy::print_stdout,
     reason = "stdout is the MCP transport for JSON-RPC responses"
@@ -46,7 +47,7 @@ mod share_tools;
 mod stdio;
 mod successor;
 mod terminal_tools;
-mod tool_table;
+pub mod tool_table;
 mod tools;
 #[cfg(test)]
 mod vocabulary_tests;
@@ -143,12 +144,13 @@ fn write_schema() -> std::process::ExitCode {
     }
 }
 
-fn main() -> std::process::ExitCode {
+/// Run `phux mcp` with `args`, which are all that follows the verb.
+pub fn run(args: &[std::ffi::OsString]) -> std::process::ExitCode {
     if let Err(message) = share_tools::validate_share_key() {
         diagnostic("error", format_args!("{message}"));
         return std::process::ExitCode::from(2);
     }
-    match parse_mode(std::env::args_os().skip(1)) {
+    match parse_mode(args) {
         Ok(Mode::Skill) => return write_stdout(SKILL.as_bytes()),
         Ok(Mode::Schema) => return write_schema(),
         Ok(Mode::Help) => return write_stdout(HELP.as_bytes()),

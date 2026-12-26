@@ -1,4 +1,4 @@
-# Build and package phux + phux-mcp for every CLI target (ADR-0176).
+# Build and package phux for every CLI target (ADR-0176).
 # Called by release.yml for a stable tag and next.yml for a green commit on next
 # or blood.
 
@@ -246,7 +246,7 @@ jobs:
         run: bash packaging/build-release-binaries.sh "${{ matrix.target }}"
 
       - name: Check binary portability
-        run: bash packaging/check-binary-portability.sh target/release/phux target/release/phux-mcp
+        run: bash packaging/check-binary-portability.sh target/release/phux
 
       # A Developer ID signature is what the macOS firewall's
       # signed-software allowance trusts (phux-9lj9). The script fails on
@@ -259,7 +259,7 @@ jobs:
           APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
           APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
-        run: bash packaging/sign-macos-desktop.sh --binaries target/release/phux target/release/phux-mcp
+        run: bash packaging/sign-macos-desktop.sh --binaries target/release/phux
 
       - name: Package
         env:

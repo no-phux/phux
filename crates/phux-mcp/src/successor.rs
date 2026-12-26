@@ -25,10 +25,6 @@ const HANDSHAKE_ID: &str = "phux-successor";
 /// How long an installed phux may take to say what it is, or to start.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Set for a tool server started to take over. It never starts another: a
-/// `phux` that is new beside a `phux-mcp` that is not would do so for ever.
-pub(crate) const SUCCESSOR_ENV: &str = "PHUX_MCP_SUCCESSOR";
-
 /// Why no installed phux took over, and what to do about it.
 #[derive(Debug)]
 pub(crate) struct Unavailable {
@@ -41,8 +37,6 @@ pub(crate) struct Unavailable {
 pub(crate) struct Installed {
     pub(crate) programs: Vec<OsString>,
     pub(crate) socket: PathBuf,
-    /// Whether this program was itself started to take over.
-    pub(crate) successor: bool,
 }
 
 impl Installed {
@@ -54,7 +48,6 @@ impl Installed {
         Self {
             programs,
             socket: phux_config::socket::default_socket_path(),
-            successor: std::env::var_os(SUCCESSOR_ENV).is_some(),
         }
     }
 
@@ -87,17 +80,6 @@ impl Installed {
         major: u16,
         initialize: Option<&Value>,
     ) -> Result<Successor, Unavailable> {
-        if self.successor {
-            return Err(Unavailable {
-                message: format!(
-                    "the installed phux is incomplete: phux speaks protocol {major}, but the \
-                     phux-mcp it starts still speaks {}",
-                    phux_protocol::PROTOCOL_VERSION.major
-                ),
-                remedy: "reinstall phux on this computer, then start this agent again; the \
-                         server is fine, leave it running",
-            });
-        }
         let mut found = Vec::new();
         for program in &self.programs {
             let speaks = protocol_major(program).await;
@@ -155,7 +137,6 @@ impl Successor {
         let started = async {
             let mut child = Command::new(program)
                 .arg("mcp")
-                .env(SUCCESSOR_ENV, "1")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .kill_on_drop(true)
