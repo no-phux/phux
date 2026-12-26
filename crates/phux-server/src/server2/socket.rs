@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
-use super::listeners::{self, Guests, Visit, Who};
+use super::listeners::{self, Guests, SEATS, Visit, Who};
 use super::rights::{On, Rights};
 use super::same;
 use super::shown::Drawn;
@@ -164,6 +164,15 @@ impl Ear for Reader {
 }
 
 impl FrameReader for Reader {
+    async fn drain(&mut self) {
+        loop {
+            self.bytes.clear();
+            if !matches!(self.from.read_buf(&mut self.bytes).await, Ok(1..)) {
+                return;
+            }
+        }
+    }
+
     /// The next one, or `None` at the end. Nothing is lost when this is
     /// dropped.
     async fn read_frame_capped(&mut self, most: u32) -> io::Result<Option<BytesMut>> {
@@ -211,8 +220,12 @@ async fn serve_client<R: Ear, W: FrameWriter + 'static>(
     deadline: Instant,
 ) {
     let Entry { host, guests, ways } = entry;
-    let Some(_seat) = guests.seat(&identity) else {
+    let Some(_seat) = guests.seat(&identity, SEATS) else {
         listeners::refused(&identity, "connections");
+        // A few more hear why, and the rest nothing.
+        let Some(_seat) = guests.seat(&identity, SEATS + 4) else {
+            return;
+        };
         let last = over(None, "too many connections of one device");
         return say_last(to, &mut reader, last).await;
     };
@@ -286,8 +299,7 @@ async fn say_last<R: Ear, W: FrameWriter>(mut to: W, reader: &mut R, last: Bytes
 /// Wait for the other side to hang up. A network connection that ends before
 /// takes with it what was written last.
 pub(super) async fn linger<R: Ear>(reader: &mut R) {
-    let gone = async { while let Ok(Some(_)) = reader.read_frame_capped(MAX_FRAME_LEN).await {} };
-    drop(tokio::time::timeout(LAST_WITHIN, gone).await);
+    drop(tokio::time::timeout(LAST_WITHIN, reader.drain()).await);
 }
 
 /// What a connection may begin with.
