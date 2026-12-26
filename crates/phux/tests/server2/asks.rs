@@ -225,7 +225,18 @@ impl Here {
         let home = tempfile::tempdir().unwrap();
         let (heard, stop) = (Arc::new(Heard::default()), CancellationToken::new());
         let (theirs, dir, stops) = (heard.clone(), home.path().join("two"), stop.clone());
-        let thread = std::thread::spawn(move || run(dir, theirs, stops, within));
+        let thread = std::thread::spawn(move || {
+            let echo = Echo::default();
+            run(
+                dir,
+                Arc::new(Asker {
+                    echo,
+                    heard: theirs,
+                }),
+                stops,
+                within,
+            );
+        });
         let socket = home.path().join("two").join(SOCKET);
         let mut client = Client::new(&socket);
         let session = session(&mut client, "work");
@@ -320,19 +331,19 @@ impl Drop for Here {
     }
 }
 
-fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken, judges_within: Duration) {
+/// A 2.0 server in this thread, with one more creator.
+pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges_within: Duration) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let echo = Echo::default();
     let config = Config {
         dir,
         name: "here".to_owned(),
         engine: Arc::new(phux_terminal::TerminalEngine),
         shell: "/bin/sh".to_owned(),
         notes: false,
-        creators: vec![Arc::new(Asker { echo, heard })],
+        creators: vec![more],
         judges_within,
         stop,
     };
