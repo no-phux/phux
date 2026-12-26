@@ -9,7 +9,7 @@ const NOTHING: &str = "Pick one";
 fn said(state: DetectedState) -> Harness {
     let mut h = occupied("t", 100);
     let report = h.detector.report_hook_state(state, true, h.now);
-    assert_eq!(report.expect("a new edge").state, state);
+    assert_eq!(report.map(|edge| edge.state), Some(state));
     h
 }
 
@@ -29,9 +29,10 @@ fn a_screen_that_says_nothing_does_not_replace_it() {
 #[test]
 fn one_that_does_not_hold_is_replaced() {
     let mut h = Harness::new().past_grace();
-    h.detector
-        .report_hook_state(DetectedState::Blocked, false, h.now)
-        .expect("a new edge");
+    let report = h
+        .detector
+        .report_hook_state(DetectedState::Blocked, false, h.now);
+    assert_eq!(report.map(|edge| edge.state), Some(DetectedState::Blocked));
     assert_eq!(published(&h.tick(NOTHING)), DetectedState::Idle);
 }
 
@@ -81,7 +82,7 @@ fn the_next_hook_ends_it() {
     let next = h
         .detector
         .report_hook_state(DetectedState::Working, true, h.now);
-    assert_eq!(next.expect("a new edge").state, DetectedState::Working);
+    assert_eq!(next.map(|edge| edge.state), Some(DetectedState::Working));
     h.tick(NOTHING);
     h.now += Duration::from_secs(1);
     assert_eq!(published(&h.tick(NOTHING)), DetectedState::Idle);
