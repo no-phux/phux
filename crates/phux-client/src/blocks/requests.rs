@@ -5,7 +5,8 @@ use phux_protocol::ids::ApprovalId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::host::{
-    APPROVALS, APPROVE, ApprovalsAnswer, ApprovalsAsked, ApproveAsked, FILE, FileAsked, JSON, PUT, PUT_PIECE, Put, REPLY, put_bytes, read_piece, read_reply,
+    APPROVALS, APPROVE, ApprovalsAnswer, ApprovalsAsked, ApproveAsked, FILE, FileAsked, JSON, PUT,
+    PUT_PIECE, Put, REPLY, put_bytes, read_piece, read_reply,
 };
 use phux_protocol::v2::server::{Failed, Failure, ToClient};
 use phux_protocol::v2::words::Phrase;

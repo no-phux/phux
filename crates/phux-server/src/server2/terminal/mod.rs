@@ -14,6 +14,7 @@
 mod asks;
 mod branch;
 mod carry;
+mod clipboard;
 mod found;
 mod last;
 mod left;
@@ -164,7 +165,7 @@ impl Terminals {
             methods: [
                 signals::methods(),
                 asks::methods(),
-                vec![screen::method(), text::method()],
+                vec![clipboard::method(), screen::method(), text::method()],
             ]
             .concat(),
             events: [BELL, NOTIFY].map(event).into(),

@@ -75,8 +75,8 @@ impl Brokers for SharedState {
         });
     }
 
-    fn who(&self, client: ClientId) -> (crate::audit::AuditActor, u64) {
-        (self.with(|s| s.audit_actor(client)), client.0)
+    fn who(&self, client: ClientId) -> (crate::audit::AuditActor, u64, Option<String>) {
+        (self.with(|s| s.audit_actor(client)), client.0, None)
     }
 }
 
