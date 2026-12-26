@@ -113,7 +113,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
         APPROVALS => json(&approvals::list(&host, asked(&call)?).await),
         APPROVE => {
             let ask: ApproveAsked = asked(&call)?;
-            json(&approvals::decide(&host, client, &ask).map_err(refused)?)
+            json(&approvals::decide(&host, client, &ask)?)
         }
         SEARCH => {
             let ask: SearchAsked = asked(&call)?;
