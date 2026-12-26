@@ -29,7 +29,7 @@ const DRAWS_WITHIN: Duration = Duration::from_secs(10);
 const COMES_WITHIN: Duration = Duration::from_millis(250);
 
 /// Most bytes of what a client sends up that are kept.
-const UP_BYTES: usize = 4 * 1024;
+pub(super) const UP_BYTES: usize = 4 * 1024;
 
 /// Every open view.
 #[derive(Debug, Default)]

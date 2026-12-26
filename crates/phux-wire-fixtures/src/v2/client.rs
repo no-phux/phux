@@ -145,6 +145,7 @@ fn views() -> Vec<FromClient> {
             after_run: Some(RunId(2)),
             after: Some(30),
             only_looks: Some(true),
+            up: Some(data()),
             answers: Some(true),
             asked_by: Some(asked_by().into()),
         }

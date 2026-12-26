@@ -22,7 +22,7 @@ use super::client::Client;
 use super::handover::TooMany;
 use super::host::Server;
 use super::same;
-use super::views::{Pace, State, View};
+use super::views::{Pace, State, UP_BYTES, View};
 use crate::creators::{Apply, Opening};
 use crate::edge2::{Moment, No, applied};
 
@@ -356,6 +356,7 @@ impl Server {
         };
         let paced = delivery == DeliveryKind::Snapshot && ask.answers == Some(true);
         let looks = ask.only_looks == Some(true) || !one.may.contains(Verb::Input);
+        let up = ask.up.as_ref().filter(|up| up.0.len() <= UP_BYTES);
         let view = View {
             block: key,
             run,
@@ -372,7 +373,7 @@ impl Server {
             state,
             turn: 0,
             missed: false,
-            up: None,
+            up: up.map(|up| up.0.clone().into()),
             ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),
         };
         // A client learns only now what the block counts its size in.

@@ -2069,6 +2069,13 @@
           "type": "flag"
         },
         {
+          "doc": "What it would say in `VIEW_UP` at once, for the first picture. What ended has only that one.",
+          "id": 12,
+          "name": "up",
+          "required": false,
+          "type": "data"
+        },
+        {
           "doc": "For a snapshot: `VIEW_SHOWN` answers its pictures, so a few are on their way at most. Absent, only what is written counts.",
           "id": 13,
           "name": "answers",

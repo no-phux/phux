@@ -328,6 +328,7 @@ impl Here {
                 after_run: None,
                 after: None,
                 only_looks: None,
+                up: None,
                 answers: Some(true),
                 asked_by: None,
             };
