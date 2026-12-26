@@ -206,7 +206,7 @@ test "a session is read as the server has it" {
         assert r.blocks[1].block.home is .On { .. } && r.blocks[2].block.home is .Unmatched
         assert r.blocks[3].block.detached == .Some(Why.ShownWith { block: ONES })
         assert r.blocks[4].block.detached == .Some(Why.Popup { client: 4 })
-        assert r.closes.len() > 0 && r.left.len() > 0
+        assert r.closes.len() > 0 && r.left.len() > 0 && r.last == .Some((ONES, .Some(ONES)))
     }
 }
 
