@@ -91,10 +91,12 @@ export class OpenCodeLifecycle {
   /**
    * The person writes in this session, so the pane is for it now. Every other
    * event looks the same for the session of a subagent, which never gets it.
+   * `isOwn` is asked in its turn, so nobody has to wait for the answer.
    */
-  show(sessionId: string): Promise<void> {
+  show(sessionId: string, isOwn: () => Promise<boolean>): Promise<void> {
     if (this.disposed) return this.tail;
     return this.enqueue(async () => {
+      if (!await isOwn()) return;
       for (const other of new Set(this.openedPanes.values())) {
         if (other === sessionId) continue;
         await this.finishSession(other);
