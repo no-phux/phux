@@ -136,7 +136,8 @@ pub enum Ask {
     StartLost { computer: str, key: str },
     DismissLost { computer: str, key: str },
     /// Tries to reach a computer again, now.
-    Connect { computer: str },
+    /// `starts` when a person goes to that very computer.
+    Connect { computer: str, starts: bool },
     /// The registry of computers was changed.
     Computers,
     /// Another theme or text size, and other keys, for every window at once. No kind is the system's.
