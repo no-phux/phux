@@ -35,13 +35,14 @@ index 2093902ad22ed84c29689e7f2e094a9a9e59c22c..817cd08f40b1a8714b3f0b2c63c9916e
      bool                              ti_pending_commit;
      bool                              ti_commit_failed;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 69f2a163a0302c265d305becb4976c896d87186c..9bf69380f240f7b25648d5c7052adbc9a81b7f70 100644
+index 69f2a163a0302c265d305becb4976c896d87186c..44e382dcf259d95c0ad973435ac1ae90b6bb82f1 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -941,12 +941,40 @@ static bool ti_copy_str(UiImeBuf *dst, const char *src) {
-     return ui_ime_buf_set(dst, (const uint8_t *)src, strlen(src));
+@@ -932,6 +932,31 @@ static void surf_configure(void *d, struct xdg_surface *xs, uint32_t ser) {
  }
+ static const struct xdg_surface_listener surf_l = { .configure = surf_configure };
  
++#if UI_LINUX_HAS_TEXT_INPUT
 +static int32_t ti_coordinate(float pt, float scale, float least) {
 +    return isfinite(pt) ? (int32_t)lroundf(fminf(fmaxf(pt * scale, least), 1000000.0f)) : (int32_t)lroundf(fmaxf(least, 0.0f));
 +}
@@ -64,6 +65,15 @@ index 69f2a163a0302c265d305becb4976c896d87186c..9bf69380f240f7b25648d5c7052adbc9
 +    s->ti_enabled = on;
 +    zwp_text_input_v3_commit(s->ti);
 +}
++#endif
++
+ #if UI_LINUX_HAS_TEXT_INPUT
+ static bool ti_copy_str(UiImeBuf *dst, const char *src) {
+     if (!src) {
+@@ -941,12 +966,18 @@ static bool ti_copy_str(UiImeBuf *dst, const char *src) {
+     return ui_ime_buf_set(dst, (const uint8_t *)src, strlen(src));
+ }
+ 
 +// The compositor forgets the state of a text input that leaves.
  static void ti_enter(void *d, struct zwp_text_input_v3 *ti, struct wl_surface *surf) {
 -    (void)d; (void)ti; (void)surf;
@@ -80,7 +90,7 @@ index 69f2a163a0302c265d305becb4976c896d87186c..9bf69380f240f7b25648d5c7052adbc9
      pthread_mutex_lock(&s->mu);
      ui_linux_ti_clear_pending_locked(s);
      bool had = s->ime_preedit.len > 0u;
-@@ -1003,21 +1031,19 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
+@@ -1003,21 +1034,19 @@ static void ti_done(void *d, struct zwp_text_input_v3 *ti, uint32_t serial) {
      pthread_mutex_lock(&s->mu);
      bool commit_ok = !s->ti_commit_failed;
      if (commit_ok && s->ti_pending_commit && s->ti_commit_pend.len > 0u) {
@@ -115,7 +125,7 @@ index 69f2a163a0302c265d305becb4976c896d87186c..9bf69380f240f7b25648d5c7052adbc9
      }
      if (commit_ok && s->ti_pending_preedit) {
          // UiImeBuf has no self-pointers; swap so a committed batch cannot leave stale preedit
-@@ -1551,23 +1577,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+@@ -1551,23 +1580,8 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
  #if UI_LINUX_HAS_TEXT_INPUT
  UI_LINUX_INTERNAL uint64_t wayland_sync_ime_cursor(LinuxShell *s, UiImeCursor next) {
      if (!s->ti) return 0u;
