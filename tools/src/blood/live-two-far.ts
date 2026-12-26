@@ -81,7 +81,7 @@ export async function twoFarCheck(
     await until("the server of the other machine", () => existsSync(join(home, "phux2.sock")));
     desk.run("new", "--json", "-s", PANE, "--", "/bin/sh");
     const env = `PHUX_BLOOD_TUI='${resolve(two.client)}' PHUX_SSH='${script}'`;
-    keys(`clear; ${env} '${resolve(phux)}' attach --ssh far work; echo rc=$?`, "Enter");
+    keys(`clear; ${env} '${resolve(phux)}' attach --ssh far; echo rc=$?`, "Enter");
     await step("a session on another machine", () => text().includes("+ session"));
     keys("Enter");
     keys("kept=yes; echo fir''st", "Enter");
