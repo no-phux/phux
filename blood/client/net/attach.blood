@@ -347,6 +347,7 @@ priv fn Ui.fit_window(mut ui: Ui, s: std.sys.Winsize, mut core: bphux.state.Core
     // Another size of letters may leave the window as many cells as it had.
     let cell = bphux.state.cell_of_window(s.cols.to_u64(), s.rows.to_u64(), s.x_pixels.to_u64(), s.y_pixels.to_u64())
     if cell != core.cell { core.cell = cell; ui.dirty = true }
+    core.shows_pictures = ui.asked.pictures
     resized
 }
 

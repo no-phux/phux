@@ -23,10 +23,10 @@ pub fn Core.draw_contents(mut c: Core) {
         let k = c.content_at(c.client.panes[i].id)
         let p: view Pane = c.client.panes[i]
         let of = match k { .Some(n) => { let m: view Content = c.contents[n]; "${m.version} ${m.format} ${m.gone} ${m.name}" }, .None => "" }
-        let now = "${p.cols} ${p.rows} ${p.replica.cell_size().0} ${p.replica.cell_size().1} $of"
+        let now = "${p.cols} ${p.rows} ${p.replica.cell_size().0} ${p.replica.cell_size().1} ${c.shows_pictures} $of"
         if now == p.drawn { continue }
         let (cols, rows) = (p.cols, p.rows)
-        let sent = match k { .Some(n) => drawing(c.contents[n], p, cols, rows), .None => in_words("Waiting for what this shows.", cols) }
+        let sent = match k { .Some(n) => drawing(c.contents[n], p, c.shows_pictures), .None => in_words("Waiting for what this shows.", cols) }
         c.client.panes[i].drawn = move now
         c.client.panes[i].printed_ns = c.now_ns
         c.client.panes[i].replica.show(sent, cols, rows)
@@ -35,11 +35,12 @@ pub fn Core.draw_contents(mut c: Core) {
     }
 }
 
-priv fn drawing(m: Content, p: Pane, cols: u64, rows: u64) -> std.bytes.Bytes {
+priv fn drawing(m: Content, p: Pane, shows_pictures: bool) -> std.bytes.Bytes {
+    let (cols, rows) = (p.cols, p.rows)
     let body = m.body()
     if m.version == 0 && !(body is .Other) { return in_words(if m.gone { "Its program is gone." } else { "Waiting for what this shows." }, cols) }
     if body is .Paper { if paper(m.bytes, cols, rows) is .Some(b) { return b } }
-    if body is .Picture { if picture(m.bytes, cols, rows, p.replica.cell_size()) is .Some(b) { return b } }
+    if body is .Picture && shows_pictures { if picture(m.bytes, cols, rows, p.replica.cell_size()) is .Some(b) { return b } }
     let name = if !p.title.is_empty() { p.title.clone() } else if !m.name.is_empty() { m.name.clone() } else { "This" }
     in_words("${one_line(name)} is ${one_line(m.format)}, which cannot be drawn here.", cols)
 }

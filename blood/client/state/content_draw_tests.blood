@@ -54,6 +54,11 @@ test "a picture is laid into the cells of its pane, and one that is no picture s
     let store: view vt.KittyGraphicsStore = c.client.panes[i].replica.screen.sink.kitty
     assert store.images.len() == 1 && store.images[0].width == 768
     assert store.placements.len() == 1 && store.placements[0].req_rows == 0 && store.placements[0].req_cols == 20
+    // One line in words where no picture can be shown.
+    c.shows_pictures = false
+    c.settle()
+    assert seen(c).contains("image/png")
+    c.shows_pictures = true
     newest(mut c, "image/png", 2, b"\x89PNG and no more")?
     assert seen(c).contains("image/png") && c.client.panes[i].replica.screen.sink.kitty.images.is_empty()
 }
