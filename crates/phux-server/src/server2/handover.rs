@@ -271,6 +271,7 @@ impl Upgrade<'_> {
 
     /// Say goodbye and become the new program. Comes back with why not.
     async fn leave(&self, mut ready: Ready) -> io::Error {
+        self.host.with(|server, _| server.refuse_held());
         let is_answered = |server: &mut Server, _| server.owes_nothing();
         until(ANSWERS_WITHIN, || self.host.with(is_answered)).await;
         self.host.with(|server, _| {

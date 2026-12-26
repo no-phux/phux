@@ -63,8 +63,8 @@ pub(crate) trait Brokers: Clone + 'static {
     /// Tell those who watch `pane`, if it is still there and
     /// [`Broker::note_due`], that a request from it went unanswered.
     fn note(&self, pane: &Pane<Self>, title: &str, body: String);
-    /// Who that client is, and its number, for the audit log.
-    fn who(&self, client: Client<Self>) -> (AuditActor, u64);
+    /// Who that client is, its number and what it calls itself, for the audit log.
+    fn who(&self, client: Client<Self>) -> (AuditActor, u64, Option<String>);
 }
 
 type Client<S> = <<S as Brokers>::Offer as Offers>::Client;
@@ -290,8 +290,8 @@ pub(crate) fn offered<S: Brokers>(server: &S, client: Client<S>) {
     if !audit::enabled() {
         return;
     }
-    let (actor, number) = server.who(client);
-    let detail = json!({"client": number, "request": null, "reason": null});
+    let (actor, number, name) = server.who(client);
+    let detail = json!({"client": number, "name": name, "request": null, "reason": null});
     let kind = Kind::ForwardAgentOffer;
     audit::emit(kind, actor, "AGENT_OFFER", None, Outcome::Allowed, detail);
 }
@@ -310,13 +310,16 @@ fn signed<S: Brokers>(
         return;
     }
     let who = client.map(|client| server.who(client));
-    let (actor, number) = who.unzip();
-    let detail = json!({"client": number, "request": request, "reason": result.err()});
+    let (actor, number, name) = who.map_or_else(
+        || (AuditActor::server(), None, None),
+        |(actor, number, name)| (actor, Some(number), name),
+    );
+    let detail =
+        json!({"client": number, "name": name, "request": request, "reason": result.err()});
     let outcome = match result {
         Ok(()) => Outcome::Allowed,
         Err(_) => Outcome::Denied,
     };
-    let actor = actor.unwrap_or_else(AuditActor::server);
     let kind = Kind::ForwardAgentSign;
     audit::emit(kind, actor, "AGENT_SIGN", Some(key), outcome, detail);
 }

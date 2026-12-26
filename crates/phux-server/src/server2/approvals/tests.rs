@@ -237,6 +237,32 @@ async fn a_close_shows_what_is_bound_to_it() -> Tested {
     run(test).await
 }
 
+/// The next server knows nothing of what waits, so nobody goes on waiting.
+#[tokio::test]
+async fn an_upgrade_refuses_what_waits() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let block = place.block(LINE, place.ours).await?;
+        let mut owner = place.join(&ConnectionGrant::owner());
+        let mut guest = place.guest(&[WATCHES])?;
+        guest.tell_apply(&Request::close(CloseTarget::Block(block), 0))?;
+        let one = waits(&mut owner).await?.remove(0);
+        let seen = place.host.with(|server, _| server.approvals.times);
+        owner.tell(reads(Some(seen), 5)?);
+        place.host.with(|server, _| server.refuse_held());
+        assert_eq!(answers(&mut guest)?, ["withdrawn"]);
+        let list = match owner.until(is_answer).await?.pop() {
+            Some(ToClient::BlockResult(done)) => listed(&done.result.bytes)?,
+            other => return Err(format!("no list: {other:?}").into()),
+        };
+        assert_eq!(list, []);
+        assert_eq!(reason(decides(&mut owner, &one, true).await?), "refused");
+        assert_eq!(blocks(&place), 1);
+        Ok(())
+    };
+    run(test).await
+}
+
 /// Who may undo with an approval does not hear that there is nothing to undo.
 #[tokio::test]
 async fn an_undo_says_what_comes_back() -> Tested {
