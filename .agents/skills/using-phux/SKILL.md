@@ -63,8 +63,8 @@ lost.
 
 On a phux 2.0 server (its socket ends in `phux2.sock`) all this is the same,
 but `ls --json` lists `blocks[]`, whose `at` is the `@N`, and `name:W` takes a
-tab's name, not its number. `ports` and shares are not there yet. A command or
-flag that is missing is refused with `unsupported_server`, exit 2, and does
+tab's name, not its number. Shares are not there yet. A command
+or flag that is missing is refused with `unsupported_server`, exit 2, and does
 nothing.
 
 ## Safety
