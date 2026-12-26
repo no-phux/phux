@@ -40,7 +40,7 @@ use super::host::{Host, Server};
 use super::terminal::Terminals;
 use crate::creators::{HandedOver, Linked};
 use crate::runtime::upgrade::{
-    FdFlagsGuard, InheritedUpgradeEnv, PinnedExecutable, UpgradeError, cleanup_executable_snapshot,
+    FdFlagsGuard, InheritedUpgradeEnv, UpgradeError, cleanup_executable_snapshot,
     pin_validated_executable, preflight_blob,
 };
 use crate::state::OsKeys;
@@ -68,7 +68,7 @@ type Key = (BlockKey, RunId);
 
 /// Someone asked for it, and the new program can run here.
 pub(super) struct Asked {
-    program: PinnedExecutable,
+    program: Checked,
     may_end: Vec<wire::BlockKey>,
     answer: oneshot::Sender<Result<UpgradeAnswer, String>>,
 }
@@ -97,8 +97,12 @@ impl Door {
     pub(super) async fn ask(self, asked: UpgradeAsked) -> Result<UpgradeAnswer, String> {
         let Self { asks, installed } = self;
         let asks = asks.ok_or("this server can't be replaced while it runs")?;
-        let program =
-            tokio::task::spawn_blocking(move || pin_validated_executable(installed.as_deref()));
+        let program = tokio::task::spawn_blocking(move || {
+            // It reads all of the program.
+            Ok::<_, UpgradeError>(Checked::of(pin_validated_executable(
+                installed.as_deref(),
+            )?)?)
+        });
         let program = program.await.map_err(|why| why.to_string())?;
         let program = program.map_err(|why| why.to_string())?;
         let (answer, answered) = oneshot::channel();
@@ -182,14 +186,14 @@ type Runs = BTreeMap<CreatorName, HandedOver>;
 
 /// What the new program says of the file.
 struct Tried {
-    program: PinnedExecutable,
+    program: Checked,
     file: File,
     answer: Result<(), UpgradeError>,
 }
 
-async fn tried(program: PinnedExecutable, mut file: File) -> Result<Tried, Not> {
+async fn tried(program: Checked, mut file: File) -> Result<Tried, Not> {
     let asked = tokio::task::spawn_blocking(move || {
-        let answer = preflight_blob(&program.path, &mut file);
+        let answer = preflight_blob(program.tried(), &mut file);
         Tried {
             program,
             file,
@@ -242,11 +246,7 @@ impl Upgrade<'_> {
         drop(asked.answer.send(refused));
     }
 
-    async fn prepare(
-        &self,
-        program: PinnedExecutable,
-        may_end: &[wire::BlockKey],
-    ) -> Result<Ready, Not> {
+    async fn prepare(&self, program: Checked, may_end: &[wire::BlockKey]) -> Result<Ready, Not> {
         self.terminals.carry_as(Wants::Engine).await;
         let mut carried = self.carry(may_end).await?;
         let mut read = tried(program, carried.1).await?;
@@ -260,10 +260,6 @@ impl Upgrade<'_> {
             read.answer.map_err(failed)?;
         }
         let (runs, file) = (carried.0, read.file);
-        // It reads all of the program, so it is not done at the very end,
-        // where somebody may be typing.
-        let program = tokio::task::spawn_blocking(move || Checked::of(read.program));
-        let program = program.await.map_err(failed)?.map_err(failed)?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));
@@ -271,7 +267,7 @@ impl Upgrade<'_> {
             open.clear_cloexec(fd).map_err(failed)?;
         }
         Ok(Ready {
-            program,
+            program: read.program,
             file,
             _open: open,
             _runs: runs,
