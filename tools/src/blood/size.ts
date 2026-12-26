@@ -9,13 +9,15 @@ const RELEASES = "https://api.github.com/repos/no-phux/phux/releases/tags/";
 export const MOST = 1.15;
 const mib = (bytes: number): string => (bytes / 2 ** 20).toFixed(1);
 
-/** The newest archive like `archive` in the release, of another commit. */
+/** The newest whole archive like `archive` in the release, of another commit. */
 export function published(release: unknown, archive: string): { name: string; size: number } {
   const like = /^(phux-[a-z]+\.)[0-9a-f]{40}(-.+)$/.exec(archive);
   if (like === null) throw new Failure(`${archive} is not named by its commit`);
   const [, before = "", after = ""] = like;
   const found = list(table(release)["assets"])
     .map(table)
+    // Another run may be putting one there now.
+    .filter((it) => it["state"] === "uploaded")
     .map((it) => ({
       name: str(it["name"]) ?? "",
       size: Number(it["size"]),
@@ -24,7 +26,7 @@ export function published(release: unknown, archive: string): { name: string; si
     .filter(({ name }) => name !== archive && name.startsWith(before) && name.endsWith(after))
     .filter(({ name }) => name.length === archive.length)
     .sort((a, b) => b.at.localeCompare(a.at))[0];
-  if (found === undefined || !(found.size > 0)) {
+  if (found === undefined) {
     throw new Failure(`the channel has no other archive like ${archive}`);
   }
   return found;
@@ -33,7 +35,7 @@ export function published(release: unknown, archive: string): { name: string; si
 export function compared(size: number, before: { name: string; size: number }): string {
   const share = size / before.size;
   const by = `${((share - 1) * 100).toFixed(1)} %`;
-  const said = `${mib(size)} MiB, ${by} more than the ${mib(before.size)} of ${before.name}`;
+  const said = `${mib(size)} MiB, ${by} against the ${mib(before.size)} of ${before.name}`;
   if (share > MOST) throw new Failure(`the archive is too large: ${said}`);
   return said;
 }
