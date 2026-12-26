@@ -38,6 +38,7 @@ mod restore;
 mod search;
 mod send_keys;
 mod snapshot;
+mod start;
 mod tag;
 mod turn;
 mod upload;
@@ -60,13 +61,13 @@ use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::v2::server::Failure;
 use phux_protocol::wire::frame::ErrorCode;
 use tokio::runtime::Runtime;
+use tokio::time::error::Elapsed;
 
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::rec::RecordSpec;
-use crate::commands::server::ensure_server_unseeded;
 use crate::commands::{
     AgentArgs, Command, LaunchArgs, LuaAction, LuaArgs, RecOpts, socketless_verb, verb_remote,
 };
@@ -177,17 +178,15 @@ fn there(socket: PathBuf, starts: bool) -> Option<(Runtime, Result<Two, Refusal>
     // The verb says so itself when there is none.
     let runtime = super::build_cli_runtime().ok()?;
     let is_here = is_line_two(&socket) && super::attach::far::asked_at(&socket).is_none();
-    if starts && is_here {
-        if let Err(why) = ensure_server_unseeded(&socket, json) {
-            let message = format!("the server at {} did not start: {why}", socket.display());
-            let no = Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE);
-            return Some((runtime, Err(no)));
-        }
-        if !json {
+    let link = if starts && is_here {
+        let link = start::started(&runtime, &socket, json);
+        if link.is_ok() && !json {
             old::say(&socket);
         }
-    }
-    let link = runtime.block_on(reach(&socket)).transpose()?;
+        link
+    } else {
+        runtime.block_on(reach(&socket)).transpose()?
+    };
     let two = link.map(|link| Two { link, json, socket });
     Some((runtime, two))
 }
@@ -320,7 +319,12 @@ pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
-    let why = match tokio::time::timeout(within, greeted(socket)).await {
+    judged(socket, tokio::time::timeout(within, greeted(socket)).await)
+}
+
+/// What a person is told when a server was not met.
+fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Result<Link, Refusal> {
+    let why = match met {
         Ok(Ok(link)) => return Ok(link),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
             old(super::attach::far::asked().as_deref())

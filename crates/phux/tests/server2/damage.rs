@@ -132,6 +132,18 @@ fn a_server_starts_beside_the_lock_of_one_that_is_dying() {
     assert!(person.sessions().contains(&"more".to_owned()));
 }
 
+/// A server that is dying may still accept, and then hangs up.
+#[test]
+fn a_server_starts_after_one_that_hangs_up() {
+    let person = Person::new();
+    let socket = person.0.path().join("phux2.sock");
+    let dying = std::os::unix::net::UnixListener::bind(socket).unwrap();
+    let ends = std::thread::spawn(move || dying.incoming().take(4).for_each(drop));
+    person.does(&["new", "--json", "-s", "more"]);
+    ends.join().unwrap();
+    assert!(person.sessions().contains(&"more".to_owned()));
+}
+
 fn has(files: &[String], end: &str) -> bool {
     files
         .iter()
