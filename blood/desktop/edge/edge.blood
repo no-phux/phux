@@ -67,9 +67,8 @@ pub linear struct Edge {
 /// `window` is `ui`'s handle, and the point is in it.
 pub struct Drop { pub window: u64, pub x: f32, pub y: f32, pub text: str }
 
-/// `open` counts what it was told to do and has not said the end of. It is looked at often only then, and
-/// not while it waits for the person.
-priv struct Engine { tag: u64, computer: str, open: u64 = 0, heard: std.bytes.Bytes = std.bytes.Bytes.new() }
+/// The person's Lua for one computer.
+priv struct Engine { computer: str, host: bphux.net.Engine }
 
 pub struct Watched {
     pub to: desk.app.Asker,
@@ -157,7 +156,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     e.tend_ports(mut a)
     e.tend_sign_in(mut out)
     for d in done {
-        if e.engines.find_index({ x => x.tag == d.tag }) is .Some(i) {
+        if e.engines.find_index({ x => x.host.tag == d.tag }) is .Some(i) {
             let gone = e.engines.remove(i) ?? { continue }
             out.push(.Heard { to: desk.app.Asker { win: 0, area: desk.app.LUA, what: gone.computer }, news: .Ran { what: "", status: d.status, out: "", err: d.err.clone() } })
             continue
@@ -203,28 +202,24 @@ priv fn Edge.act(mut e: Edge, mut a: desk.app.App, line: desk.base.LineId, run: 
 priv fn Edge.tell_lua(mut e: Edge, computer: str, text: str, now_ns: u64) needs { std.sys.Process } {
     let at = e.engines.find_index({ x => x.computer == computer })
     if text.is_empty() {
-        if at is .Some(i) { let gone = e.engines.remove(i) ?? { return }; e.jobs.stop(gone.tag) }
+        if at is .Some(i) { let gone = e.engines.remove(i) ?? { return }; e.jobs.stop(gone.host.tag) }
         return
     }
     if at is .None {
         let tag = e.asked.len()
         let argv: Vec<str> = if computer.is_empty() { [e.phux.clone(), "--socket", e.socket.clone(), "lua", "serve"] } else { [e.phux.clone(), "lua", "serve", "--host", computer.clone()] }
-        if !e.jobs.start(bphux.net.Task { tag, argv, limit_ns: 1 << 62, errors: true, listens: true }, now_ns) { return }
+        let host = bphux.net.Engine.start(tag, argv, mut e.jobs, now_ns) ?? { return }
         e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
-        e.engines.push(Engine { tag, computer: computer.clone() })
+        e.engines.push(Engine { computer: computer.clone(), host })
         at = .Some(e.engines.len() - 1)
     }
     let i = at ?? { return }
-    if !text.starts_with("{\"did\"") && !text.starts_with("{\"answer\"") { e.engines[i].open += 1 }
-    e.jobs.tell(e.engines[i].tag, "${text}\n", false)
-    e.jobs.rest(e.engines[i].tag, false)
+    e.engines[i].host.tell(text, mut e.jobs)
 }
 
 priv fn Edge.hear_lua(mut e: Edge, mut out: Vec<desk.app.Event>) {
     for x in mut e.engines {
-        for line in bphux.net.lines_of(mut x.heard, e.jobs.hear(x.tag)) {
-            if (line.starts_with("{\"done\"") || line.starts_with("{\"loaded\"")) && x.open > 0 { x.open -= 1 }
-            e.jobs.rest(x.tag, x.open == 0 || line.starts_with("{\"ask\""))
+        for line in x.host.hear(mut e.jobs) {
             out.push(.Heard { to: desk.app.Asker { win: 0, area: desk.app.LUA, what: x.computer.clone() }, news: .Loaded { what: "said", text: .Some(line.clone()), fault: "" } })
         }
     }
