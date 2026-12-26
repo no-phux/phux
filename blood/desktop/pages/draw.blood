@@ -104,7 +104,7 @@ priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui
     let size = fitted(room, p.w, p.h)
     let scale = p.w.to_f32() / size.w
     let uses = may_use(x)
-    v.row("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: size.h }, justify: .Center }) { mut v =>
+    v.row("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, align: .Center, justify: .Center }) { mut v =>
         v.image("picture", size, p.image)
         v.describe(0, "${if x.name.is_empty() { "Page" } else { x.name }}, a picture")
         v.on_input { move e => match e.kind {

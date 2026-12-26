@@ -104,6 +104,18 @@ priv fn App.give(mut a: App, from: u64, to: u64, pane: bphux.state.PaneId, by: O
     a.lines[to].core.act(.TakePane { pane: pane.clone(), key, beside, side })
 }
 
+/// What no session has yet comes into the one in view: beside the pane with the keyboard, or in a tab of its own.
+pub fn App.take_in(mut a: App, w: u64, from: u64, session: str, place: desk.base.Place, put: desk.base.Put) -> bool {
+    let .Some(pane) = place.pane else { return false }
+    if a.lines[from].intake() != .Some(session.clone()) { return false }
+    let to = a.showing(w) ?? { return false }
+    let key = a.lines[from].core.block_of(pane) ?? { return false }
+    if a.lines[to].computer != a.lines[from].computer || !a.lines[to].is_up() || a.lines[to].intake() == .Some(a.lines[to].session()) { return false }
+    let beside: Option<bphux.state.PaneId> = if !(put is .Here) && a.windows[w].facts.focus is .Some(on) { .Some(on.pane.clone()) } else { .None }
+    a.lines[to].core.act(.TakePane { pane: pane.clone(), key: key.bytes().view_of().to_vec(), beside, side: if put is .Below { .Down } else { .Right } })
+    true
+}
+
 /// No server has panes of two computers, so the pane gets a frame of its own in this window. It leaves
 /// its tab for that when it shares one.
 priv fn App.move_frame(mut a: App, w: u64, on: desk.base.PaneRef, beside: desk.base.PaneRef, side: bphux.state.Direction) {

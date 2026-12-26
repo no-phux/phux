@@ -126,6 +126,13 @@ priv fn started_again(n: u64) -> str {
 /// Whether it shows that session.
 pub fn Line.is_to(l: Line, computer: str, session: str) -> bool { l.computer == computer && l.session() == session }
 
+/// The session of a 2.0 server for what no session was named for.
+pub fn Line.intake(l: Line) -> Option<str> {
+    let .Some(two) = l.core.two else { return .None }
+    for s in two.sessions.lines { if s.key == two.sessions.intake { return .Some(s.name.clone()) } }
+    .None
+}
+
 /// It shows its session, and what is sent now gets there.
 pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection is .Attached }
 

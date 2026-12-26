@@ -1,6 +1,14 @@
 /// Where a window goes when what it shows has ended.
 namespace desk.app
 
+/// The card of questions lies beside the panes and has the keyboard. Who goes to a pane types there, and what they
+/// type is no answer. What was written so far is kept with the question.
+pub fn App.leave_card(mut a: App, w: u64, mut out: desk.base.Out) {
+    let i = a.windows[w].facts.over.find_index({ o => o.area == "waiting" }) ?? { return }
+    let shut = a.windows[w].facts.over.remove(i) ?? { return }
+    a.windows[w].heard("waiting", .Shut { what: shut.what }, mut out)
+}
+
 /// The last session of a window has no pane any more: to the pane before, or else to any that there is. An
 /// empty session with nothing beside it stays, and offers a new pane. One that is gone gives way to another.
 pub fn App.leave_ended(mut a: App, w: u64) {
