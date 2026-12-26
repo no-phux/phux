@@ -194,12 +194,36 @@ priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     }
 }
 
-/// The waiting list stands over the panes, so that it hides no row and moves none.
-priv fn card(w: Window, o: desk.base.Over, mut v: ui.View<Msg>) {
+/// Where the pane is that the card asks for. The one with the keyboard when that is out of view.
+priv fn read_now(w: Window) -> Option<ui.Rect> {
+    for x in w.facts.waiting {
+        if !x.is(w.areas.waiting.chosen) { continue }
+        let pane = x.place.pane.clone() ?? { continue }
+        if w.facts.tile(desk.base.PaneRef { line: x.place.line, pane }) is .Some(t) { return .Some(t.at) }
+    }
+    let on = w.facts.focus.clone()?
+    w.facts.tile(on).map({ move t => t.at })
+}
+
+/// Where the card of what waits begins, and how wide it is. It stands over the panes, so that it hides no row
+/// and moves none. It keeps off the pane that the person reads before they answer. Where that leaves no room
+/// it covers the end of its lines.
+priv fn card_at(w: Window) -> (f32, f32) {
     let f: view desk.base.Facts = w.facts
     let left = if f.list is .Some(at) { at.x + at.w + EDGE } else { EDGE }
     let wide = std.num.min(CARD, std.num.max(f.window.w - left - EDGE, 0.0))
-    v.stack("card", ui.Box { w: .Fixed { pt: left + wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left, top: std.num.max(HEAD, w.corner.h), right: 0.0, bottom: 0.0 }, ..desk.base.comes(6.0) }) }) { mut v =>
+    if read_now(w) is .Some(at) && left + wide > at.x {
+        let end = at.x + at.w
+        left = if end + EDGE + wide <= f.window.w - EDGE { end + EDGE } else { std.num.max(left, end - EDGE - wide) }
+    }
+    (left, wide)
+}
+
+priv fn card(w: Window, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.facts
+    let (left, wide) = card_at(w)
+    let top = std.num.max(HEAD, w.corner.h)
+    v.stack("card", ui.Box { w: .Fixed { pt: left + wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 }, ..desk.base.comes(6.0) }) }) { mut v =>
         v.scope("over", |move m: Msg| -> Msg { move m }, |mut v: ui.View<Msg>| draw_over(w.areas, f, o, mut v))
     }
 }
@@ -269,7 +293,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         // `ui` would move the keyboard to a button that nothing marks, or to the panes behind this.
         for shift in [false, true] { v.key(.Tab, ui.Mods { shift }, .Stay) }
         if w.top() is .Some(o) && o.is_panel() {
-            for k in f.keys { if k.1 == "find" || k.1 == "settings" || k.1 == "waiting" { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } }
+            for k in f.keys { if k.1 == "find" || k.1 == "settings" || k.1 == "waiting" || o.area == "waiting" && desk.base.leaves_card(k.1) { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } }
         }
         return
     }

@@ -28,9 +28,10 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
         } else if !out[at].up && !(l.server.stands is .Trying) { out[at].stands = l.server.stands; out[at].why = l.why() }
         if out[at].home is .None { out[at].home = desk.base.if_any(l.core.client.home) }
         if l.id == out[at].line { out[at].folder = l.core.browsed.clone(); out[at].agents = l.core.installed.clone() }
+        let intake = l.intake()
         for s in l.core.client.sessions {
             let i = out[at].sessions.find_index({ x => x.name == s.name }) ?? {
-                out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, key: desk.base.if_any(l.core.order_key(s.id)), place: s.place })
+                out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, intake: intake == .Some(s.name.clone()), key: desk.base.if_any(l.core.order_key(s.id)), place: s.place })
                 out[at].sessions.len() - 1
             }
             if out[at].sessions[i].key is .None { out[at].sessions[i].key = desk.base.if_any(l.core.order_key(s.id)); out[at].sessions[i].place = s.place }
@@ -175,6 +176,13 @@ priv fn add_waiting(mut out: Vec<desk.base.Waiting>, l: desk.line.Line, session:
     }
 }
 
+/// The same as one window goes to it: of several connections to a session, by its own.
+pub fn waiting_from(waiting: [desk.base.Waiting], frames: [desk.base.Frame]) -> Vec<desk.base.Waiting> {
+    let out = waiting.to_vec()
+    for x in mut out { for f in frames { if f.computer == x.computer && f.session == x.place.session { x.place.line = f.line } } }
+    out
+}
+
 /// A question outranks a finish; a plain shell says nothing.
 priv fn mark_of(p: view bphux.state.Pane) -> desk.base.Mark {
     if asks(p) { return .Asks }
@@ -193,12 +201,12 @@ priv fn mark_from(asks: bool, state: str) -> desk.base.Mark {
     match state { "working" => .Working, "done" => .Finished, "failed" => .Failed, _ => .Quiet }
 }
 
-/// The stored order, first on top. One it does not name keeps the place the server gave it.
+/// The stored order, first on top, and what has no place yet below all. One it does not name keeps the place the server gave it.
 priv fn place_sessions(mut sessions: Vec<desk.base.Session>) {
-    if !sessions.any({ s => s.place != desk.base.UNPLACED }) { return }
+    if !sessions.any({ s => s.place != desk.base.UNPLACED || s.intake }) { return }
     let order: Vec<u64> = []
     for i in 0..sessions.len() { order.push(i) }
-    order.sort_by { (a: u64, b: u64) -> std.Ordering => sessions[a].place.cmp(sessions[b].place).then(a.cmp(b)) }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => sessions[a].intake.cmp(sessions[b].intake).then(sessions[a].place.cmp(sessions[b].place)).then(a.cmp(b)) }
     let next: Vec<desk.base.Session> = []
     for i in order { next.push(sessions[i].clone()) }
     sessions.clear()

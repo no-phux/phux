@@ -63,15 +63,28 @@ priv fn keep_numbers(all: [Called], numbers: [Number]) -> Vec<Number> {
 }
 
 /// One of which nothing is known yet gets no number, since it is called something else in a moment.
-priv fn called_of(computer: str, session: str, p: desk.base.PaneRow) -> Called {
+priv fn called_of(computer: str, session: str, near: str, p: desk.base.PaneRow) -> Called {
     let known = p.idle || !p.name.is_empty() || !p.path.is_empty()
-    Called { pane: key_of(computer, p.pane.pane), name: if p.given { p.name.clone() } else { placed_name(p.name, p.path, session) }, given: p.given || !known }
+    Called { pane: key_of(computer, p.pane.pane), name: if p.given { p.name.clone() } else { placed_name(p.name, if p.path == near { "" } else { p.path.clone() }, session) }, given: p.given || !known }
 }
 
-priv fn panes_of(computer: str, s: desk.base.Session) -> Vec<Called> {
+/// Where more than half of the panes are, of several. It is said once, beside the session.
+priv fn near_of(s: desk.base.Session) -> str {
+    let all: Vec<(str, u64)> = []
+    let n: u64 = 0
+    for t in s.tabs { for p in t.panes {
+        n += 1
+        if p.path.is_empty() { continue }
+        if all.find_index({ a => a.0 == p.path }) is .Some(i) { all[i].1 += 1 } else { all.push((p.path.clone(), 1)) }
+    } }
+    for a in all { if n > 1 && a.1 * 2 > n { return a.0.clone() } }
+    ""
+}
+
+priv fn panes_of(computer: str, near: str, s: desk.base.Session) -> Vec<Called> {
     let out: Vec<Called> = []
-    for t in s.tabs { for p in t.panes { out.push(called_of(computer, s.name, p)) } }
-    for p in s.hidden { out.push(called_of(computer, s.name, p)) }
+    for t in s.tabs { for p in t.panes { out.push(called_of(computer, s.name, near, p)) } }
+    for p in s.hidden { out.push(called_of(computer, s.name, near, p)) }
     out
 }
 
@@ -80,7 +93,10 @@ pub fn App.name_panes(mut a: App, mut all: Vec<desk.base.Computer>) {
     let numbers: Vec<Number> = []
     for c in mut all {
         for s in mut c.sessions {
-            let rows = panes_of(c.name, s)
+            let near = near_of(s)
+            let folder = if near.is_empty() { "" } else { bphux.screen.folder(near) }
+            s.folder = if folder == s.name { "" } else { folder }
+            let rows = panes_of(c.name, near, s)
             tell_apart(mut rows, a.numbers, mut numbers)
             let at: u64 = 0
             for t in mut s.tabs {
@@ -89,7 +105,8 @@ pub fn App.name_panes(mut a: App, mut all: Vec<desk.base.Computer>) {
                 for i in 0..had { let p = t.panes[i].clone(); called.push(if p.name.is_empty() || p.idle && !p.given { SHELL.clone() } else { p.name.clone() }) }
                 for p in mut t.panes { p.name = rows[at].name.clone(); at += 1 }
                 // A split is called by what runs in it.
-                if t.name.is_empty() { t.name = if had == 1 { t.panes[0].name.clone() } else { counted(called) } }
+                t.unnamed = t.name.is_empty()
+                if t.unnamed { t.name = if had == 1 { t.panes[0].name.clone() } else { counted(called) } }
             }
             for p in mut s.hidden { p.name = rows[at].name.clone(); at += 1 }
         }

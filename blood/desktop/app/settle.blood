@@ -94,11 +94,11 @@ priv fn App.settle_once(mut a: App) -> bool {
     for w in mut a.windows {
         w.facts.look = a.look.clone()
         w.facts.system = a.shade.system
-        w.facts.waiting = waiting.clone()
         w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()
         w.facts.undo = undo.clone()
         w.facts.search = found.clone()
         let seen = seen_from(computers, w.facts.frames)
+        w.facts.waiting = waiting_from(waiting, w.facts.frames)
         w.facts.computers = if quick { without_quick(seen) } else { move seen }
         w.facts.sign = .None
         w.facts.newer = a.updates.newer.clone()
