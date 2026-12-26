@@ -39,4 +39,5 @@ run undo
 wait Drawing, a picture
 gone Not all that was typed
 shot tiles-back.png
-sh kill $(cat "$HOME/creator")
+sh kill $(cat "$HOME/creator"); echo let go
+wait let go
