@@ -233,6 +233,9 @@ pub const UNLISTED_ANSWER: &str = "unlisted_answer";
 pub const INVALID_ANSWER: &str = "invalid_answer";
 /// Neither a numbered choice nor answer text was supplied.
 pub const NO_ANSWER: &str = "no_answer";
+/// `phux ask --wait` or `--result`: the question was taken back, or nobody has
+/// answered it yet. Exit 1.
+pub const NOT_ANSWERED: &str = "not_answered";
 /// Answer delivery is indeterminate after handoff.
 pub const ANSWER_DELIVERY_UNKNOWN: &str = "answer_delivery_unknown";
 /// The server refused an answer batch for another typed reason.
