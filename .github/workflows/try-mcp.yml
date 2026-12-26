@@ -1,0 +1,29 @@
+# Throwaway: phux-mcp across an update and a rollback on a Mac, with a key made here. Never lands.
+name: try-mcp
+on:
+  push:
+    branches: ["bloodtui/try-mcp*"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  update:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          brew install -q minisign
+          for one in old:51869228513 new:51873830807; do
+            gh run download "${one#*:}" -R "$GITHUB_REPOSITORY" -n cli-aarch64-apple-darwin -D "$RUNNER_TEMP/${one%:*}"
+            find "$RUNNER_TEMP/${one%:*}" -name '*.tar.gz' ! -name 'phux-server*' -exec tar -xzf {} -C "$RUNNER_TEMP/${one%:*}" --strip-components 1 \;
+            ls -l "$RUNNER_TEMP/${one%:*}"
+          done
+          bash .github/try/mcp-update.sh "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$(printf '%040d' 1)" "$PWD" 2>&1 | tee said.txt
+          ! grep -q '^FAIL' said.txt
+          [ "$(grep -c '^ok' said.txt)" -ge 14 ]
