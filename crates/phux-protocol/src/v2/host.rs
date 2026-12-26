@@ -10,6 +10,7 @@ use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use super::{BlockKey, BlockRef};
+use crate::approvals::Approval;
 use crate::checkout::CheckoutRequest;
 use crate::forward::MAX_AGENT_MESSAGE_BYTES;
 use crate::search::SearchQuery;
@@ -62,6 +63,14 @@ pub const SSH_NEXT: &str = "host.ssh_next";
 /// The agent's answer to such a request, in [`SSH_AGENT`]
 /// ([`ssh_replied_bytes`]). It is called, and answers `null`.
 pub const SSH_REPLY: &str = "host.ssh_reply";
+
+/// What waits until the owner says yes. Asked an [`ApprovalsAsked`], it answers
+/// an [`ApprovalsAnswer`] in [`JSON`]. Only for the owner, here or on a device
+/// of their own, as is [`APPROVE`].
+pub const APPROVALS: &str = "host.approvals";
+/// The owner decides one of them. Called with an [`ApproveAsked`], it answers
+/// `null` once that is decided. Whoever asked hears what came of it.
+pub const APPROVE: &str = "host.approve";
 
 /// The method of a block that [`SEARCH`] reads it with.
 ///
@@ -143,6 +152,33 @@ pub struct CheckoutAsked {
     pub folder: String,
     /// What to say of it. One that changes the checkout is refused.
     pub request: CheckoutRequest,
+}
+
+/// What [`APPROVALS`] is asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalsAsked {
+    /// The last [`ApprovalsAnswer::seen`]. The answer comes when the list is
+    /// another, or after a minute. Without it, it comes at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seen: Option<u64>,
+}
+
+/// What [`APPROVALS`] answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalsAnswer {
+    /// Which list this is, until the server ends.
+    pub seen: u64,
+    /// The oldest first.
+    pub approvals: Vec<Approval>,
+}
+
+/// What [`APPROVE`] is asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApproveAsked {
+    /// [`Approval::id`].
+    pub id: String,
+    /// Whether it may be done, once.
+    pub approve: bool,
 }
 
 /// What [`FILE`] is asked.
