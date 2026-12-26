@@ -262,3 +262,19 @@ test "without a name it is a session that somebody made, shown ones first" {
     s.lines = [line_of(1, 1), line_of(2, 0)]
     assert s.liveliest() == .Some(Key { hi: 0, lo: 1 })
 }
+
+test "what waits in a session gets its tabs, and an empty one gets a shell" {
+    for waits in [true, false] {
+        let out = std.bytes.Bytes.new()
+        let h = Host.new()
+        if waits { let _ = h.open(.Nowhere) }
+        let l = Link.new("work", .Begins {})
+        let _ = l.mirror.read(h.now.clone())
+        l.session = .Some(h.now.session.key)
+        assert l.fill(mut out, SEED) is .Changed
+        let asked = sent(mut out)
+        assert kinds(asked) == [APPLY]
+        let said = std.text.from_utf8(asked[0].1) ?? ""
+        assert said.contains("\"place\"") == waits
+    }
+}
