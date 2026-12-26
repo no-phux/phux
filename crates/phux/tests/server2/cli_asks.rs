@@ -66,6 +66,93 @@ fn a_question_is_asked_answered_and_not_twice() {
     assert!(once >= 1);
 }
 
+/// The shells people use, as far as they are here, without what is set up for
+/// them.
+fn shells() -> Vec<Vec<String>> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let found = |name: &str| {
+        let mut dirs = std::env::split_paths(&path);
+        dirs.find_map(|dir| Some(dir.join(name)).filter(|at| at.is_file()))
+    };
+    let all: [&[&str]; 6] = [
+        &["sh", "-i"],
+        &["dash", "-i"],
+        &["busybox", "sh", "-i"],
+        &["bash", "--norc", "-i"],
+        &["zsh", "-f", "-i"],
+        &["fish", "--no-config", "-i"],
+    ];
+    let here = all.iter().filter_map(|shell| {
+        let program = found(shell[0])?.display().to_string();
+        let args = shell[1..].iter().map(|arg| (*arg).to_owned());
+        Some(std::iter::once(program).chain(args).collect())
+    });
+    here.collect()
+}
+
+/// Some of them read whole lines at their prompt, and then nothing tells it
+/// from a `read` of theirs.
+#[test]
+fn an_answer_is_no_command_for_the_shell_it_was_asked_in() {
+    let server = Server::new();
+    let shells = shells();
+    assert!(!shells.is_empty());
+    let each = shells
+        .iter()
+        .flat_map(|shell| [(shell, false), (shell, true)]);
+    for (n, (shell, in_bash)) in each.enumerate() {
+        let program: Vec<_> = shell.iter().map(String::as_str).collect();
+        let name = format!("work-{n}");
+        let at = if in_bash {
+            let at = with(&server, &name, &["bash", "--norc", "-i"]);
+            phux(&server, &["send-keys", &at, &program.join(" "), "Enter"]).ok();
+            at
+        } else {
+            with(&server, &name, &program)
+        };
+        let ran = server.home.path().join(format!("ran-{n}"));
+        let answer = format!("touch {}", ran.display());
+        let ask = asks(&answer, "Deploy?");
+        phux(&server, &["send-keys", &at, &ask, "Enter"]).ok();
+        shows(&server, &at, "reported ask go");
+        let answers = ["agent", "answer", "--id", "go", "--text", &answer, &at];
+        // `phux ask` ends a moment after the question is there.
+        let said = until("a refusal by the shell", || {
+            let said = phux(&server, &answers);
+            let has_ended = !said.err.contains("not ended yet");
+            has_ended.then_some(said)
+        });
+        assert_ne!(said.code, Some(0), "{shell:?}: {said:?}");
+        phux(&server, &["send-keys", &at, "echo aft''er", "Enter"]).ok();
+        shows(&server, &at, "after");
+        assert!(!ran.exists(), "{shell:?} ran the answer");
+    }
+}
+
+#[test]
+fn an_answer_gets_to_the_read_after_the_question() {
+    let server = Server::new();
+    let at = with(&server, "work", &["bash", "--norc", "-i"]);
+    let ask = asks("yes", "Deploy?");
+    let line = format!("{ask}; read -r a; echo \"got-$a\"");
+    phux(&server, &["send-keys", &at, &line, "Enter"]).ok();
+    shows(&server, &at, "reported ask go");
+    let own = ["agent", "answer", "--id", "go", "--allow-unlisted"];
+    // `read` begins a moment after the question is there.
+    until("the answer is taken", || {
+        let said = phux(&server, &[&own[..], &["--text", "later", &at]].concat());
+        (said.code == Some(0)).then_some(())
+    });
+    shows(&server, &at, "got-later");
+}
+
+/// A command line that asks `question` where it is typed.
+fn asks(suggestion: &str, question: &str) -> String {
+    let phux = built("phux");
+    let phux = phux.display();
+    format!("'{phux}' ask --id go --suggest '{suggestion}' . '{question}'")
+}
+
 /// The answer would run there as a command.
 #[test]
 fn a_shell_at_its_prompt_is_asked_nothing() {

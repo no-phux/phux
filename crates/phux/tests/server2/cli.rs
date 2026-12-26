@@ -17,6 +17,11 @@ pub struct Said {
 
 impl Said {
     #[track_caller]
+    pub fn ok(&self) {
+        assert_eq!(self.code, Some(0), "{self:?}");
+    }
+
+    #[track_caller]
     pub fn json(&self) -> Value {
         assert_eq!(self.code, Some(0), "{self:?}");
         serde_json::from_str(&self.out).unwrap()
