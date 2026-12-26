@@ -272,6 +272,8 @@ pub struct Client {
     pub icons: Vec<IconRule> = [],
     /// The machines this server is linked to.
     pub machines: Vec<Machine> = [],
+    /// The computers one can attach to.
+    pub linked: Vec<str> = [],
 }
 
 @derive(Copy, Eq, Show)

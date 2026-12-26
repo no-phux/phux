@@ -104,6 +104,7 @@ priv fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
         names.sort()
         for n in names { rows.push(bphux.state.Choice { label: n.clone(), detail: "on ${m.host}", action: far_session(c, m.host, n) }) }
     }
+    for host in c.linked { rows.push(bphux.state.Choice { label: host.clone(), detail: if host == "local" { "this computer" } else { "another computer" }, action: .SwitchHost { host: host.clone(), name: "" } }) }
     menu("Go to session", move rows, 0)
 }
 

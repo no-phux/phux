@@ -37,6 +37,8 @@ use ends::Carried;
 pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
 use failed::{LOST, refused};
+#[cfg(feature = "blood-tui")]
+pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
 
 /// A way that is open: its socket, the computer, and what goes over it.

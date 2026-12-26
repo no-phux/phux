@@ -201,6 +201,7 @@ async fn attached(
     if tap.is_some() {
         args.push("--recorded".into());
     }
+    args.extend(others(&host));
     args.extend(host);
     let handoff = phux_config::instance::state_dir()
         .join(format!("switch-{}", uuid::Uuid::new_v4().simple()));
@@ -276,6 +277,19 @@ fn go_to(elsewhere: &str) -> ! {
         .exec();
     error!("could not go to {session} on {host}: {error}");
     std::process::exit(1)
+}
+
+/// The computers that the person can go to from this one, by a way through the
+/// server here, and back.
+fn others(host: &[OsString]) -> Vec<OsString> {
+    let mut names = super::far::all_linked();
+    if let Some(at) = host.get(1).filter(|_| !names.is_empty()) {
+        names.retain(|name| at != name.as_str());
+        names.push(hosts::LOCAL_HOST.to_owned());
+    }
+    let each = names.into_iter();
+    each.flat_map(|name| ["--linked".into(), name.into()])
+        .collect()
 }
 
 /// What the client is told of a server on another machine: its name, how it
