@@ -161,6 +161,34 @@ fn says(record: ProgramResume) -> Saved {
 }
 
 #[test]
+fn an_agent_can_say_in_its_own_report_which_conversation_it_has() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    install(root.path())?;
+    let on = RestoreCfg {
+        program_resume: true,
+        ..RestoreCfg::default()
+    };
+    let goes_on = |restore: &RestoreCfg, argv: &[&str]| {
+        let argv = argv.iter().map(|&arg| arg.to_owned()).collect();
+        let report = ProgramResume {
+            argv,
+            trusted: false,
+            ..record()
+        };
+        next(&root, restore, &runs(&["acme"]), &says(report))
+    };
+    let said = ["/opt/9/acme", "--resume", "four", "--more"];
+    let (go, asks) = goes_on(&on, &said);
+    assert!(!asks);
+    assert_eq!(go.argv, ["/bin/acme", "--go", "--resume", "four"]);
+    assert!(goes_on(&RestoreCfg::default(), &said).1, "it is off");
+    // Of another program, and one that names no conversation.
+    assert!(goes_on(&on, &["/opt/9/other", "--resume", "four"]).1);
+    assert!(goes_on(&on, &["/opt/9/acme", "--more", "four"]).1);
+    Ok(())
+}
+
+#[test]
 fn a_program_that_is_listed_is_tried_once_and_leaves_the_shell() -> std::io::Result<()> {
     if rustix::process::geteuid().is_root() {
         return Ok(());
