@@ -133,7 +133,7 @@ fn pane_hits(rows: &[String], pattern: &str) -> Vec<(u32, u32, String)> {
 
 /// `row` trimmed, keeping [`CONTEXT_CHARS`] on each side of the match at
 /// byte `at`, with `…` where it was cut.
-fn clip(row: &str, at: usize, len: usize) -> String {
+pub(crate) fn clip(row: &str, at: usize, len: usize) -> String {
     let before: Vec<char> = row[..at].chars().collect();
     let after: Vec<char> = row[at + len..].chars().collect();
     let head = before.len().saturating_sub(CONTEXT_CHARS);
