@@ -60,6 +60,26 @@ export function elsewhere(
   return only === system || only === server ? "" : `only for ${only}: ${why}`;
 }
 
+/**
+ * The waits of a script that the line typed before them ends at once, as the pane shows it before the command
+ * has run. A `gone` between them, such as `gone clear`, says that the line is off the screen.
+ */
+export function idleWaits(text: string): string[] {
+  const found: string[] = [];
+  let [typed, sent] = ["", ""];
+  for (const [at, whole] of text.split("\n").entries()) {
+    const [, verb = "", rest = ""] = /^(?:(?:mac|linux) )?(\S+) ?(.*)$/.exec(whole.trim()) ?? [];
+    if (["", "sleep", "shot"].includes(verb) || verb.startsWith("#")) continue;
+    if (verb === "wait") {
+      if (sent.includes(rest)) found.push(`line ${at + 1}: ${whole.trim()}`);
+      continue;
+    }
+    sent = verb === "key" && rest === "enter" ? typed : "";
+    typed = verb === "type" ? typed + rest : "";
+  }
+  return found;
+}
+
 /** An ssh-agent of this run with one key, `id` in the home of the run. */
 function startAgent(server: Server, socket: string): Bun.Subprocess {
   const agent = Bun.spawn(["ssh-agent", "-D", "-a", socket], {
@@ -197,11 +217,12 @@ function keep(name: string, folder: string, out: string | undefined): void {
 /** Runs one script against a server of its own. */
 async function runOne(path: string, options: Options): Promise<Ending> {
   const name = basename(path, ".desk");
-  const only = elsewhere(
-    await Bun.file(path).text(),
-    process.platform,
-    options.two === undefined ? "1.x" : "2.0",
-  );
+  const text = await Bun.file(path).text();
+  const [idle] = idleWaits(text);
+  if (idle !== undefined) {
+    return { name, status: "failed", why: `${idle}: the line typed before it shows that already` };
+  }
+  const only = elsewhere(text, process.platform, options.two === undefined ? "1.x" : "2.0");
   if (only !== "") return { name, status: "elsewhere", why: only };
   const lacks = await lacking(options.phux, path);
   if (lacks !== "") return { name, status: "skipped", why: `${options.phux} has no \`${lacks}\`` };
