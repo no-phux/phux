@@ -18,13 +18,14 @@ interface Binding {
 }
 const declaration = (id: string): AgentRecord => ({ name: "omp", kind: "omp", session: `omp:${id}` });
 
-function owns(pane: AgentPane, id: string): boolean {
+// Its name may be one that a person gave. Whoever does that while OMP `isThere` says
+// nothing of its session, and another owner would.
+function owns(pane: AgentPane, id: string, isThere = false): boolean {
   const sources = pane.sources.filter(source => source.kind === "agent_record");
   if (sources.length !== 1) return false;
   try {
     const record = JSON.parse(sources[0]!.observed);
-    // Its name may be one that a person gave.
-    return record.kind === "omp" && record.session === `omp:${id}`;
+    return record.kind === "omp" && ((isThere && record.session === undefined) || record.session === `omp:${id}`);
   } catch { return false; }
 }
 
@@ -191,7 +192,7 @@ export class OmpLifecycle {
 
   private async verify(binding: Binding): Promise<AgentPane> {
     const pane = await this.show();
-    if (!samePlace(pane, binding.pane) || !owns(pane, binding.id)) throw new Error("OMP owner changed");
+    if (!samePlace(pane, binding.pane) || !owns(pane, binding.id, true)) throw new Error("OMP owner changed");
     const child = pane.agent_session;
     if (binding.child === null) {
       if (child !== null) throw new Error("Unexpected OMP child");
