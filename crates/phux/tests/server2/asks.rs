@@ -342,6 +342,7 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
         name: "here".to_owned(),
         engine: Arc::new(phux_terminal::TerminalEngine),
         shell: "/bin/sh".to_owned(),
+        first: phux_config::FirstSession::default(),
         notes: false,
         creators: vec![more],
         judges_within,

@@ -34,7 +34,7 @@ priv fn reads_the_list(mut c: Core, sessions: str) -> (Vec<u8>, Vec<u8>) fails {
 /// The next connection, with `target` when the person goes there. The number is that of what reads the session.
 priv fn goes_on(mut c: Core, target: Option<bphux.Target>) -> (Core, Vec<u8>) needs { std.sys.Random, std.sys.Clock } fails { std.Malformed } {
     let had = std.mem.take(mut c.two)
-    if target is .Some(to) { had = .Some(bphux.net.link_to(to, had, .Begins)) }
+    if target is .Some(to) { had = .Some(bphux.net.link_to(to, had, .Begins {})) }
     let next = bphux.net.renewed(mut c, move had, 0)
     let _ = gone_out(mut next)
     let host = S.bytes().view_of().to_vec()
@@ -63,33 +63,40 @@ test "an app that is opened starts nothing on another computer" {
 
 test "the session with something in it is the one that is there" {
     let all = "${session_line(S, "empty", "")},${session_line(OTHER, "work", "\"${S.text()}\"")}"
-    for start in [bphux.two.Start.Begins, bphux.two.Start.Joins] {
+    for start in [bphux.two.Start.Begins {}, bphux.two.Start.Joins] {
         let (_, asked, _) = arrives(.Last, start, 0, all)?
         assert asked == [bphux.two.SUBSCRIBE, bphux.two.SESSION_READ, bphux.two.HOST_READ]
     }
 }
 
 test "who goes to a server has a shell there, unless they only look or name a session that is gone" {
-    let (_, asked, body) = arrives(.Last, .Begins, 0, "")?
-    assert asked == [bphux.two.APPLY] && std.text.from_utf8_lossy(body).contains("\"main\"")
-    let (looks, asked, _) = arrives(.Last, .Begins, bphux.VIEWER, "")?
+    let (_, asked, body) = arrives(.Last, .Begins { cwd: "/srv" }, 0, "")?
+    let said = std.text.from_utf8_lossy(body)
+    // The server gives it its name.
+    assert asked == [bphux.two.APPLY] && said.contains("\"name\":\"\"") && said.contains("/srv")
+    let (looks, asked, _) = arrives(.Last, .Begins {}, bphux.VIEWER, "")?
     assert asked.is_empty() && looks.no_session
-    let (named, asked, _) = arrives(.Name { name: "gone" }, .Begins, 0, session_line(OTHER, "work", ""))?
+    let (named, asked, _) = arrives(.Name { name: "gone" }, .Begins {}, 0, session_line(OTHER, "work", ""))?
     assert asked.is_empty() && named.no_session
 }
 
 test "a 1.x server with no session gets one for who went there, and none for who only looks" {
     let c = Core.new(80, 24, [])
     c.no_session = true
-    assert bphux.net.first_session(c, .Last) is .Some(.Create { name, .. }) && name == "main"
-    assert bphux.net.first_session(c, .Name { name: "work" }) is .None
+    let .Some(first) = bphux.net.first_session(c, .Last, "/srv") else { assert false; return }
+    assert first is .Create { name, cwd, .. } && name == "" && cwd == "/srv"
+    // An older server wants a name, and is asked once.
+    let .Some(named) = bphux.net.first_session(c, first, "/srv") else { assert false; return }
+    assert named is .Create { name, cwd, .. } && name == "main" && cwd == "/srv"
+    assert bphux.net.first_session(c, named, "") is .None
+    assert bphux.net.first_session(c, .Name { name: "work" }, "") is .None
     c.role = bphux.VIEWER
-    assert bphux.net.first_session(c, .Last) is .None
+    assert bphux.net.first_session(c, .Last, "") is .None
 }
 
 test "a connection that comes back starts nothing in a session that is empty by now" {
     provide { std.sys.Host } {
-        let (c, _, _) = arrives(.Last, .Begins, 0, session_line(S, "work", "\"${T.text()}\""))?
+        let (c, _, _) = arrives(.Last, .Begins {}, 0, session_line(S, "work", "\"${T.text()}\""))?
         c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
         assert c.placed
         let (back, number) = goes_on(mut c, .None)?
@@ -100,7 +107,7 @@ test "a connection that comes back starts nothing in a session that is empty by 
 test "a person who goes to an empty session of the same server has a shell in it" {
     provide { std.sys.Host } {
         let all = "${session_line(S, "work", "\"${T.text()}\"")},${session_line(OTHER, "side", "")}"
-        let (c, _, _) = arrives(.Last, .Begins, 0, all)?
+        let (c, _, _) = arrives(.Last, .Begins {}, 0, all)?
         c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
         let (side, number) = goes_on(mut c, .Some(bphux.Target.Name { name: "side" }))?
         assert comes_empty(mut side, OTHER, move number)? == [bphux.two.APPLY] && !side.no_session

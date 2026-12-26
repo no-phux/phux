@@ -37,6 +37,7 @@ pub(in crate::commands::server) fn build_server_config(
         .map(|command| phux_terminal_api::launch::shell_command(&shell, command, login_shell));
 
     let mut cfg = ServerConfig {
+        first: phux_config::FirstSession::of(&defaults),
         socket_path: socket_path.to_path_buf(),
         native_host_executable: None,
         // `None` under `--no-seed`.

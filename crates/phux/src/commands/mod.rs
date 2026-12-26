@@ -176,7 +176,7 @@ pub(crate) mod worktree;
 /// the `phux attach` auto-spawn path requests when the user doesn't
 /// provide one. Keeping both halves on a single constant means
 /// "`phux` with no arguments after a fresh boot" Just Works.
-pub(crate) const DEFAULT_SESSION_NAME: &str = "default";
+pub(crate) use phux_config::DEFAULT_SESSION_NAME;
 
 pub(crate) fn unix_time_ms() -> i64 {
     std::time::UNIX_EPOCH

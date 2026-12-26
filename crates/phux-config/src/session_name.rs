@@ -119,6 +119,91 @@ pub fn render_session_name_template_with(template: &str, cwd: &Path, rng: &mut N
     expanded.replace("${cwd-basename}", &basename)
 }
 
+/// The most bytes of a session's name.
+const MAX_SESSION_NAME_BYTES: usize = 256;
+
+/// The name when a template gives none.
+pub const DEFAULT_SESSION_NAME: &str = "default";
+
+/// Render `template` against `cwd`, so that a selector can address it.
+///
+/// A directory named `@proj` must not name a session every verb reads as a
+/// pane id. An empty name becomes [`DEFAULT_SESSION_NAME`].
+#[must_use]
+pub fn render_default_session_name(template: &str, cwd: &Path, rng: &mut NameRng) -> String {
+    let name = addressable_session_name(&render_session_name_template_with(template, cwd, rng));
+    if name.trim().is_empty() {
+        DEFAULT_SESSION_NAME.to_owned()
+    } else {
+        name
+    }
+}
+
+/// What a server's first session is called and what runs in it, when nobody
+/// said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstSession {
+    /// `defaults.session-name-template`.
+    pub template: String,
+    /// `defaults.spawn-on-attach`, for `<shell> -c`. `None` is the shell.
+    pub command: Option<String>,
+}
+
+impl Default for FirstSession {
+    fn default() -> Self {
+        Self::of(&crate::DefaultsCfg::default())
+    }
+}
+
+impl FirstSession {
+    /// As the config has it.
+    #[must_use]
+    pub fn of(defaults: &crate::DefaultsCfg) -> Self {
+        Self {
+            template: defaults.session_name_template.clone(),
+            command: defaults.spawn_on_attach.clone(),
+        }
+    }
+
+    /// Its name when it starts in `cwd`, else at home.
+    #[must_use]
+    pub fn name(&self, cwd: Option<&Path>, rng: &mut NameRng) -> String {
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+        let dir = cwd.or(home.as_deref()).unwrap_or_else(|| Path::new("/"));
+        render_default_session_name(&self.template, dir, rng)
+    }
+}
+
+/// Rewrite a generated name into one a selector accepts.
+///
+/// For a template render or a directory basename: each control character
+/// and each `:` becomes `_`, `/@` becomes `/_`, a leading `@`, `#`, `%`, or
+/// `^` becomes `_`, a bare `.` or `=` becomes `_`, and the result is cut to
+/// [`MAX_SESSION_NAME_BYTES`] on a character boundary. A blank name stays
+/// blank so the caller picks its fallback. An explicit name is refused, never rewritten: only a name
+/// nobody typed may be changed behind the user's back.
+fn addressable_session_name(name: &str) -> String {
+    if name.trim().is_empty() {
+        return name.to_owned();
+    }
+    let mut out: String = name
+        .chars()
+        .map(|c| if c == ':' || c.is_control() { '_' } else { c })
+        .collect();
+    out = out.replace("/@", "/_");
+    if out == "." || out == "=" || out.starts_with(['@', '#', '%', '^']) {
+        out.replace_range(..1, "_");
+    }
+    if out.len() > MAX_SESSION_NAME_BYTES {
+        let mut end = MAX_SESSION_NAME_BYTES;
+        while !out.is_char_boundary(end) {
+            end -= 1;
+        }
+        out.truncate(end);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

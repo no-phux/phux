@@ -134,7 +134,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         // Both ends can have more to say than fits between them, and one that waited to be heard would never listen.
         std.os.set_nonblocking(server) ?? {}
         ask_for(mut core, target, ui.typing.resumes(), bphux.Offer { opens: opens_here(), packs: !ui.far.name.is_empty() })
-        // Taking the wheel is one deliberate act: a later attach does not seize it again.
+        // Taking the wheel is one deliberate act, not repeated.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
         let next = try { run(.Some(server), input, output, signals, .None, mut core, mut ui)? } catch {
             std.sys.IoError { .. } => Next.Lost { why: "the connection failed" },
@@ -142,7 +142,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             std.Malformed { .. } => Next.Over { why: "the server sent something this client cannot read" },
         }
         std.os.close_quiet(move server)
-        // A server that takes the connection and drops it is not hurried.
+        // One that drops each is not hurried.
         let at_once = core.placed
         came = came || !core.client.session.name.is_empty()
         if core.placed { tries = 0; refused = 0; patience = usual; lost_ns = std.sys.Clock.now() }
@@ -150,7 +150,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         let two = std.mem.take(mut core.two)
         match move next {
             .Over { why } => {
-                let first: Option<bphux.Target> = if came { .None } else { first_session(core, target) }
+                let first: Option<bphux.Target> = if came { .None } else { first_session(core, target, here(ui.far.name)) }
                 let .Some(to) = first else { core.two = move two; return why }
                 target = to.clone()
                 at_once = true
@@ -160,14 +160,14 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 target = move to
                 at_once = true
                 ui.typing.anew()
-                if two is .Some(_) { two = .Some(link_to(target, two, .Begins)) }
+                if two is .Some(_) { two = .Some(link_to(target, two, .Begins {})) }
             },
             .Other => {
                 refused += 1
                 if refused > 1 { return "the server speaks no version of phux's protocol that this client does" }
                 at_once = true
                 ui.typing.anew()
-                two = if two is .Some(_) { .None } else { .Some(link_to(target, .None, if came { .Joins } else { .Begins })) }
+                two = if two is .Some(_) { .None } else { .Some(link_to(target, .None, if came { .Joins } else { .Begins { cwd: here(ui.far.name) } })) }
             },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
@@ -204,7 +204,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    if two is .Some(_) { two = .Some(link_to(target, two, .Begins)) }
+                    if two is .Some(_) { two = .Some(link_to(target, two, .Begins {})) }
                 },
                 .Lost { .. } | .Other => {},
             }

@@ -75,8 +75,8 @@ pub use schema::{
     resolve_share_root, valid_share_name,
 };
 pub use session_name::{
-    NameRng, RANDOM_NAME_PLACEHOLDER, random_name, render_session_name_template_with,
-    template_has_random_name,
+    DEFAULT_SESSION_NAME, FirstSession, NameRng, RANDOM_NAME_PLACEHOLDER, random_name,
+    render_default_session_name, render_session_name_template_with, template_has_random_name,
 };
 pub use settings::{
     Applies, CATALOG, Edit, EditOutcome, SettingKind, SettingSection, SettingSpec, SettingsSnapshot,

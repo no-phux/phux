@@ -210,9 +210,7 @@ pub(crate) mod native;
 mod reconnect;
 pub(crate) mod remote;
 mod stdio;
-pub(crate) use home::{
-    configured_seed, configured_session_name_template, render_default_session_name,
-};
+pub(crate) use home::{configured_seed, configured_session_name_template};
 #[cfg(test)]
 use local::{missing_session_lines, session_is_missing};
 pub(crate) use local::{
