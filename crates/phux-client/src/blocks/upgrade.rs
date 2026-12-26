@@ -72,7 +72,9 @@ pub async fn upgrade(socket: &Path, may_end: &[wire::BlockKey]) -> Result<Upgrad
 pub async fn reload(socket: &Path) -> Result<(), LinkError> {
     let mut link = Link::connect(socket, "phux").await?;
     let args = wire::Opaque::new(JSON, b"null".to_vec());
-    link.call(wire::Target::Host, RELOAD, args, false).await.map(drop)
+    link.call(wire::Target::Host, RELOAD, args, false)
+        .await
+        .map(drop)
 }
 
 fn nonsense(why: &serde_json::Error) -> LinkError {
