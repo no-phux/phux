@@ -61,6 +61,10 @@ impl Installed {
         failure: &str,
         initialize: Option<&Value>,
     ) -> Option<Result<Successor, Unavailable>> {
+        // The verb that a tool runs there is the installed phux already.
+        if phux_config::socket::is_line_two(&self.socket) {
+            return None;
+        }
         let Older::Client(_) = older_side(failure) else {
             return None;
         };

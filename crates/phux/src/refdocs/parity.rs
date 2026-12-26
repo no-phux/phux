@@ -19,7 +19,8 @@ pub(crate) fn page() -> Page {
          and return the document the CLI verb prints, built by the same \
          `phux-client` function. A `CLI` tool runs the \
          canonical `phux` binary with argv, never a shell, for the reason \
-         listed. The parity gate holds this table to the live tool catalog, \
+         listed. On a phux 2.0 server every tool that asks the server runs \
+         its verb that way. The parity gate holds this table to the live tool catalog, \
          the CLI grammar, and the kind table, so it cannot drift from the \
          adapter.\n\n\
          | Tool | CLI verb | Runs | Read-only | Destructive |\n\

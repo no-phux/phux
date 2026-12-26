@@ -41,6 +41,7 @@ mod lease;
 mod life;
 mod line;
 mod looks;
+mod mcp;
 mod moving;
 mod open;
 mod person;
