@@ -52,16 +52,17 @@ fn one_that_left_its_block_is_not_taken_for_it() -> Tested {
 
 /// A sandbox that gives a program process numbers of its own, as agents run
 /// their commands in. `None` where this machine allows none.
+#[expect(clippy::print_stderr, reason = "a test that did not run says so")]
 fn sandbox() -> Option<&'static str> {
     const BOX: &str = "bwrap --dev-bind / / --unshare-user --unshare-pid --unshare-net \
                        --new-session --die-with-parent --proc /proc";
     let mut words = BOX.split(' ').filter(|word| !word.is_empty());
     let tried = Command::new(words.next()?).args(words).arg("true").output();
-    let works = tried.is_ok_and(|tried| tried.status.success());
-    if !works {
+    let is_allowed = tried.is_ok_and(|tried| tried.status.success());
+    if !is_allowed {
         eprintln!("not run, without a bwrap that works");
     }
-    works.then_some(BOX)
+    is_allowed.then_some(BOX)
 }
 
 #[test]
