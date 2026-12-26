@@ -10,6 +10,10 @@ wait box
 run computers
 wait wants you to sign in
 wait not reached
+# Only who goes there starts a server on it.
+sh [ -e "$HOME/box/$SOCK" ] || echo none there
+wait none there
+run reconnect-one name=box
 run remove-computer name=gone
 gone not reached
 run pause-computer name=box

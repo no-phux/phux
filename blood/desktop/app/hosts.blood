@@ -73,12 +73,12 @@ priv fn App.unreached(a: App, name: str) -> bool {
     more
 }
 
-/// The person goes there: tries again, now. One whose session has ended goes to another session.
-pub fn App.connect(mut a: App, computer: str) {
+/// Tries again, now. With `starts` a server is started there when none runs. One whose session has ended goes to another session.
+pub fn App.connect(mut a: App, computer: str, starts: bool) {
     let live = false
-    for l in mut a.lines { if l.computer == computer && !l.server.left { l.server.starts = true; l.server.try_now(); live = true } }
+    for l in mut a.lines { if l.computer == computer && !l.server.left { l.server.starts = starts || l.server.starts; l.server.try_now(); live = true } }
     if live { return }
-    a.effects.push(.Dial { n: a.next, computer: computer.clone(), target: .Last, starts: true })
+    a.effects.push(.Dial { n: a.next, computer: computer.clone(), target: .Last, starts })
     a.next += 1
 }
 

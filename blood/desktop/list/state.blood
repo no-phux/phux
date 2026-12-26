@@ -116,7 +116,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Rename { row } => name_pane(s, f, all, row, mut out),
         .Sign { computer } => sign_in(computer, mut out),
-        .Again { computer } => out.asks.push(.Connect { computer }),
+        .Again { computer } => out.asks.push(.Connect { computer, starts: true }),
         .Drop { from, to } => drop_session(all, from, to, mut s, mut out),
     }
 }
