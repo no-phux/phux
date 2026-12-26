@@ -298,13 +298,16 @@ print(kept and "kept", other, all, trick, both)
             .then_some(())
     });
 
-    // It does not even hear what others call theirs.
-    for key in ["test.else/new", "test.asks/new"] {
-        let set = format!("assert(rex.call('phux.data.set', {{ key = '{key}', value = 1 }}))");
-        let set = phux(&server, &["lua", "do", "-e", &set]);
-        assert_eq!(set.code, Some(0), "{set:?}");
-    }
+    // It does not even hear what others call theirs. It listens once its body
+    // is over, so each is said until it hears.
+    let mut n = 0;
     let log = until("its own", || {
+        n += 1;
+        for key in ["test.else/new", "test.asks/new"] {
+            let set =
+                format!("assert(rex.call('phux.data.set', {{ key = '{key}', value = {n} }}))");
+            phux(&server, &["lua", "do", "-e", &set]).ok();
+        }
         let said = phux(&server, &["plugin", "log", "--startup=asks"]).out;
         said.contains("heard\ttest.asks/new").then_some(said)
     });
