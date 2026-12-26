@@ -425,6 +425,33 @@ fn answers(phone: &Phone, block: Block, asked: &Ask) -> Result<OperationId, Box<
     }))
 }
 
+/// As a person does from the inbox.
+#[test]
+fn a_question_is_answered_once_though_the_network_goes() -> Tested {
+    let mut paired = Paired::new()?;
+    an_agent_asks(&paired.here)?;
+    let between = Between::udp(paired.quic)?;
+    let mut phone = Phone::new(paired.target(&format!("quic://{}", between.at))?)?;
+    let session = phone.shows();
+    phone.is_back();
+    let (key, asked) = phone.is_asked(session);
+    let block = phone.opens_block(key)?;
+    // It arrives, and the phone never hears so.
+    between.loses_answers();
+    let answer = answers(&phone, block, &asked)?;
+    paired.here.has("go yes\n");
+    between.changes();
+    phone.computer.look();
+    phone.is_back();
+    phone.are_done(vec![answer]);
+    let keys = phone.types(block, "a line");
+    phone.are_done(keys);
+    paired.here.has("go yes\na line\n");
+    paired.here.stops()?;
+    paired.server.wait()?;
+    Ok(())
+}
+
 /// It is not the person whom the agent asks.
 #[test]
 fn a_guest_types_in_its_session_alone_and_does_not_answer() -> Tested {
