@@ -1,6 +1,6 @@
 //! Lookup-only attachment and durable-key recovery; creation is a separate intent.
 
-use super::super::{AttachTarget, ControlError, ControlPlane, FrameKind, Status};
+use super::super::{AttachTarget, ControlError, ControlPlane, FrameKind, SessionRecovery, Status};
 
 pub(super) const CREATION_IS_NOT_ATTACH: &str = "attach does not create a session; submit create_session or ensure_session and select its exact committed key";
 
@@ -53,6 +53,13 @@ impl ControlPlane {
             .as_ref()
             .is_none_or(|previous| previous.id == server_id)
         {
+            return Ok(());
+        }
+        if self.options.session_recovery == SessionRecovery::CallerValidated {
+            // Another incarnation may reuse the id: the caller validates the
+            // new inventory and selects again.
+            self.attach_target = None;
+            self.attach_size = None;
             return Ok(());
         }
         let key = self

@@ -35,6 +35,21 @@ fn resizes(frames: &[FrameKind]) -> usize {
         .count()
 }
 
+fn sizes(frames: &[FrameKind]) -> Vec<(u16, u16)> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::ResizeTerminal {
+                terminal_id,
+                cols,
+                rows,
+                ..
+            } if *terminal_id == terminal() => Some((*cols, *rows)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// A phone launched cold, then reconnected, to a server with or without
 /// `ATTACH_SIZE`; per connection, the frames up to its `ATTACH` and those
 /// after the server's screen (at the size sent, else the server's 80x24).
@@ -64,18 +79,19 @@ fn connect_twice(sized: bool) -> Vec<(Vec<FrameKind>, Vec<FrameKind>)> {
         let _ = outbound(&client);
         let hello = HelloOk::new(vec![1; 16], ServerCapabilities::new()).features_ext2(ext2);
         client.feed(hello.build()).unwrap();
-        let inventory = outbound(&client)
-            .iter()
-            .find_map(|frame| match frame {
-                FrameKind::Command {
-                    request_id,
-                    command: Command::GetState { .. },
-                } => Some(*request_id),
-                _ => None,
-            })
-            .expect("an inventory");
-        answer(&client, inventory, CommandValue::State(snapshot()));
+        let first = outbound(&client);
         let mut opening = Vec::new();
+        match first.iter().find_map(|frame| match frame {
+            FrameKind::Command {
+                request_id,
+                command: Command::GetState { .. },
+            } => Some(*request_id),
+            _ => None,
+        }) {
+            Some(inventory) => answer(&client, inventory, CommandValue::State(snapshot())),
+            // The same incarnation re-attached the session straight away.
+            None => opening.extend(first),
+        }
         for _ in 0..3 {
             poll_at(&mut rt, 0.1);
             opening.extend(outbound(&client));
@@ -115,9 +131,12 @@ fn the_first_pane_on_a_connection_sends_its_size_ahead_of_the_session_attach() {
             "connection {round}: the size goes ahead of the ATTACH: {opening:?}"
         );
         assert_eq!(resizes(opening), 1, "connection {round}: {opening:?}");
-        assert_eq!(
-            resizes(after),
-            0,
+        // A re-ATTACH queued by the runtime itself is no longer pending
+        // when the phone first fits the pane, so the phone may repeat the
+        // size: never another one.
+        let sent = sizes(opening);
+        assert!(
+            sizes(after).iter().all(|size| sent.contains(size)),
             "connection {round}: the screen came at that size: {after:?}"
         );
     }
