@@ -68,7 +68,7 @@ async fn finds_it_changed(owner: &mut Guest, one: &Approval, why: &str) -> Teste
 }
 
 /// What waits, as the owner reads it.
-async fn waits(owner: &mut Guest) -> Tested<Vec<Approval>> {
+pub(in crate::server2) async fn waits(owner: &mut Guest) -> Tested<Vec<Approval>> {
     let read = reads(None, 9)?;
     match owner.ask(|_| read).await? {
         Ok(ToClient::BlockResult(done)) => listed(&done.result.bytes),
@@ -76,7 +76,11 @@ async fn waits(owner: &mut Guest) -> Tested<Vec<Approval>> {
     }
 }
 
-async fn decides(by: &mut Guest, one: &Approval, approve: bool) -> Tested<Result<(), Failed>> {
+pub(in crate::server2) async fn decides(
+    by: &mut Guest,
+    one: &Approval,
+    approve: bool,
+) -> Tested<Result<(), Failed>> {
     let id = one.id.clone();
     let call = call(Target::Host, APPROVE, args(&ApproveAsked { id, approve })?);
     Ok(by.ask(|_| call).await?.map(|_| ()))

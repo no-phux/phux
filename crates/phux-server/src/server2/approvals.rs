@@ -494,4 +494,4 @@ pub(super) fn decide(host: &Host, by: u32, ask: &ApproveAsked) -> Result<(), Cal
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
