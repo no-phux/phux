@@ -43,10 +43,9 @@ const LISTENS: Duration = Duration::from_secs(60);
 const MOST_BYTES: usize = 64 * 1024;
 
 /// What waits, the oldest first.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Approvals {
     held: Vec<Held>,
-    limits: ApprovalLimits,
     /// How often the list was another.
     times: u64,
     changed: Rc<Notify>,
@@ -195,21 +194,12 @@ fn too_many(why: &str) -> No {
 }
 
 impl Approvals {
-    pub(super) fn new(limits: ApprovalLimits) -> Self {
-        Self {
-            held: Vec::new(),
-            limits,
-            times: 0,
-            changed: Rc::default(),
-        }
-    }
-
     fn changed(&mut self) {
         self.times += 1;
         self.changed.notify_waiters();
     }
 
-    fn check_room(&self, client: u32, message: &FromClient) -> Answer {
+    fn check_room(&self, limits: &ApprovalLimits, client: u32, message: &FromClient) -> Answer {
         if bytes(message) > MOST_BYTES {
             return Err(too_many("that is too much for the owner to look through"));
         }
@@ -220,10 +210,10 @@ impl Approvals {
             return Err(denied("waits", "the owner was asked for that already"));
         }
         let most = |most: u32| usize::try_from(most).unwrap_or(usize::MAX);
-        if theirs().count() >= most(self.limits.max_pending) {
+        if theirs().count() >= most(limits.max_pending) {
             return Err(too_many("too much of this client waits for the owner"));
         }
-        if held.len() >= most(self.limits.max_total) {
+        if held.len() >= most(limits.max_total) {
             return Err(too_many("too much waits for the owner"));
         }
         Ok(())
@@ -248,13 +238,14 @@ impl Server {
     /// Keep what a client asked until the owner decided. It hears nothing
     /// before that.
     pub(super) fn hold(&mut self, client: u32, message: FromClient, now: Stamp) -> Answer {
-        self.approvals.check_room(client, &message)?;
+        let limits = self.settings.now().approvals;
+        self.approvals.check_room(&limits, client, &message)?;
         let would = self.as_approved(client, |server| server.would(client, &message, now))?;
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
         let id = fresh()?;
-        let within = self.approvals.limits.ttl;
+        let within = limits.ttl;
         let shown = Approval {
             id: id.to_string(),
             requester: requester(one),
@@ -397,6 +388,18 @@ impl Server {
             let no = denied("expired", "the owner did not answer in time");
             self.refuse(held.client, &held.head, no);
         }
+    }
+
+    /// The server is about to be replaced, and the next one can't know what the
+    /// owner was shown. Whoever waits hears that it may ask again.
+    pub(super) fn refuse_held(&mut self) {
+        for held in std::mem::take(&mut self.approvals.held) {
+            record_decided(&held, None, "withdrawn", None);
+            let no = denied("withdrawn", "the server was upgraded meanwhile; ask again");
+            self.refuse(held.client, &held.head, no);
+        }
+        // Who listens for more hears of it now, and is not waited for.
+        self.approvals.changed();
     }
 
     /// A client left, and with it what it asked.
