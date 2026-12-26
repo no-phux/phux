@@ -6,6 +6,8 @@ namespace bphux.two
 @derive(Copy, Eq, Show)
 priv enum Stage {
     Greeting,
+    /// The list is read, to find the session by its name: it is not made.
+    Finding,
     /// The session is asked for by name, in that request.
     Naming { request: u32 },
     /// It is followed. Its first read may not have come.
@@ -16,6 +18,8 @@ pub struct Link {
     /// The session's name, as asked for, and what its first pane runs when it is made for that.
     pub name: str,
     priv first: bphux.Launch = bphux.Launch {},
+    /// Only one that is there already is meant.
+    pub finds: bool = false,
     pub host: Key = Key {},
     /// The server process. Every event of this connection is from it.
     priv server: Key = Key {},
@@ -60,8 +64,12 @@ pub enum News {
     Gone,
     /// Before the session is there, nothing can go on without what was refused.
     Refused { why: str },
+    /// No session has the name that was meant.
+    NoSession,
     /// Part of what a block shows.
     Picture { block: Key },
+    /// A view is open. `lost`: something was typed for it that it does not take.
+    Shows { block: Key, format: str, lost: bool },
     /// Nothing more comes of a block, or it never came.
     Over { block: Key, why: str, ended: bool = false },
     /// Something for the person to read.
@@ -118,11 +126,16 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == HOST_VIEW { return l.listed(mut out, body)? }
     if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
     if kind == EVENT { return l.event(mut out, body) }
-    if kind == VIEW_OPENED { l.opened(mut out, opened(body)?); return .Nothing }
+    if kind == VIEW_OPENED {
+        let .Some((block, lost)) = l.opened(mut out, opened(body)?) else { return .Nothing }
+        return .Shows { block, format: std.text.from_utf8_lossy(bphux.field(body, 5) ?? b""), lost }
+    }
     let block = l.block_of(bphux.uint(body, 2)) ?? { return .Nothing }
-    if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT { return .Picture { block } }
+    if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT || kind == SNAPSHOT { return .Picture { block } }
     if kind == VIEW_REFUSED { return .Say { text: "Not all that was typed arrived: ${std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")}" } }
     if kind == VIEW_END {
+        // The session says that it left. It may come back.
+        if bphux.uint(body, 4) == BLOCK_GONE { l.looks.retain { x => x.block != block }; return .Nothing }
         l.end(block)
         let why = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
         let end = bphux.uint(body, 4)
@@ -132,10 +145,10 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
 }
 
 priv const RUN_ENDED: u64 = 2
+priv const BLOCK_GONE: u64 = 3
 
 priv fn end_of(why: u64) -> str {
     if why == RUN_ENDED { "it ended" }
-    else if why == 3 { "it is gone" }
     else if why == 4 { "what runs it is away" }
     else if why == 5 { "its host cannot be reached" }
     else if why == 6 { "you may no longer see it" }
@@ -150,6 +163,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     l.server = w.server
     l.own.us = .Some(w.client)
     if l.session is .Some(s) { l.watch(mut out, s); l.reply_again(mut out); return }
+    if l.finds { l.stage = .Finding; l.list(mut out); return }
     l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, l.first)) }
 }
 
@@ -175,7 +189,7 @@ pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: 
             return .Over { block, why: why.clone() }
         }
     }
-    if l.mirror.view is .None || l.stage is .Greeting { return .Refused { why: why.clone() } }
+    if l.mirror.view is .None || l.stage is .Greeting | .Finding { return .Refused { why: why.clone() } }
     // It was there before this connection, and is not now.
     if l.other_refused(request) { return .Nothing }
     if request != 0 && request == l.arriving.reading { let _ = l.mirror.end(); return .Gone }

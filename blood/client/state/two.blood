@@ -48,9 +48,11 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         .Nothing => {},
         .Changed => c.show_two(),
         .Gone => c.finish(detach_reason(2)),
+        .NoSession => { c.no_session = true; c.client.connection = .Ended { why: "there is no such session" } },
         .Refused { why } => { c.no_session = kind == bphux.ERROR && bphux.uint(body, 2) == SESSION_NOT_FOUND; c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
-        .Picture { block } => c.picture(block, kind, body),
+        .Picture { block } => if kind == bphux.two.SNAPSHOT { c.newest(block, body) } else { c.picture(block, kind, body) },
+        .Shows { block, format, lost } => c.shows(block, format, lost),
         .Note { block, note } => { c.show_two(); c.note_two(block, note) },
         .Over { block, why, ended } => c.view_over(block, one_line(why), ended),
     }
@@ -99,8 +101,9 @@ priv fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str, ended: bool)
     if c.client.panes[i].replica.drawable() { c.say(.Warning, "${c.client.panes[i].title}: ${why}") } else { c.client.panes[i].replica.note(why) }
 }
 
-/// Makes tabs and panes of the session as it is now.
+/// Makes tabs and panes of the session as it is now. One that is gone stays gone, whatever else comes.
 pub fn Core.show_two(mut c: Core) {
+    if c.client.connection is .Ended { .. } { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     if l.mirror.view is .Some(v) {
         c.client.connection = .Attached
@@ -110,6 +113,8 @@ pub fn Core.show_two(mut c: Core) {
         c.show_box(l, v)
         c.show_elsewhere(l)
         c.show_panes(l, v)
+        // One that left may come back, and is then drawn from nothing.
+        l.trim(mut c.out)
     }
     c.two = .Some(move l)
     c.count_elsewhere()
@@ -186,6 +191,7 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
     for r in v.blocks { if !here.contains(r.block.key) { here.push(r.block.key) } }
     let old = std.mem.take(mut c.client.panes)
     old.retain { p => here.any({ k => k.bytes() == p.key }) }
+    c.contents.retain { m => old.any({ p => p.is_content && p.id == m.id }) }
     c.client.panes = move old
     let known: Vec<PaneId> = [p.id.clone() for p in c.client.panes]
     for p in c.elsewhere.panes { known.push(p.id.clone()) }
@@ -250,6 +256,7 @@ pub fn Core.fit_two(mut c: Core, spots: [Spot]) {
     // Their pictures are the last to go.
     c.in_view.clear()
     for s in spots {
+        let _ = c.keep_room(s)
         c.in_view.push(s.pane.clone())
         if c.cell is .Some(cell) { if c.pane_at(s.pane) is .Some(i) { c.client.panes[i].replica.set_cell(cell) } }
     }
@@ -261,6 +268,7 @@ pub fn Core.fit_two(mut c: Core, spots: [Spot]) {
 }
 
 pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
+    if c.use_content(pane, .SendKey { key: key.clone() }) { return }
     let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
     if !(enter && c.enter_two(pane)) { c.put_two(pane, .Key { key: key.clone() }) }
 }
@@ -275,6 +283,7 @@ pub fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
 /// After any change: which program has the focus, and what the person sees.
 pub fn Core.settle_two(mut c: Core) {
     c.settle_older()
+    c.draw_contents()
     c.pack_history()
     c.trim_pictures(MOST_PICTURES)
     c.fit_popup()
@@ -316,12 +325,15 @@ pub fn Core.select_two(mut c: Core, index: u64) {
 pub fn Core.act_two(mut c: Core, a: Action) -> bool {
     match a {
         .SendKey { key } => {
-            if c.role == bphux.VIEWER { if key.press is .Down { c.say(.Warning, "You only watch here, so nothing is typed") }; return true }
-            if !(key.press is .Release) { c.scroll_to(.Bottom) }
+            if c.role == bphux.VIEWER {
+                for p in c.typed_into() { if !c.use_content(p, a) && key.press is .Down { c.only_watches() } }
+                return true
+            }
+            if !(key.press is .Release) { c.scroll_down() }
             for p in c.typed_into() { c.key_two(p, key) }
         },
-        .Paste { text } => { for p in c.typed_into() { c.put_two(p, .Paste { text: text.clone(), trusted: true }) } },
-        .PasteTo { pane, text } => c.put_two(pane, .Paste { text: std.bytes.of_str(text), trusted: false }),
+        .Paste { text } => { for p in c.typed_into() { if !c.use_content(p, a) { c.put_two(p, .Paste { text: text.clone(), trusted: true }) } } },
+        .PasteTo { pane, text } => if !c.use_content(pane, .Paste { text: std.bytes.of_str(text) }) { c.put_two(pane, .Paste { text: std.bytes.of_str(text), trusted: false }) },
         .SendMouse { pane, mouse } => c.put_two(pane, .Mouse { mouse }),
         .FocusDirection { to } => { if c.beside_two(to) is .Some(p) { let _ = c.focus_two(p) } },
         .LastPane => { if c.last_two() is .Some(p) { let _ = c.focus_two(p) } },

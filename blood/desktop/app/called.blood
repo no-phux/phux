@@ -27,8 +27,8 @@ priv fn called_elsewhere(p: bphux.state.OtherPane, agent: str) -> str {
 priv fn program(script: str, name: str) -> str { if script.is_empty() { name.clone() } else { script.clone() } }
 
 /// What closing the pane would end, or nothing at an idle prompt.
-pub fn runs_of(p: view bphux.state.Pane) -> Option<str> {
-    let runs = p.runs()
+pub fn runs_of(c: bphux.state.Core, p: view bphux.state.Pane) -> Option<str> {
+    let runs = c.ends(p)
     if runs.is_empty() { return .None }
     .Some(if p.agent.is_empty() { program(p.script, runs) } else { runs })
 }

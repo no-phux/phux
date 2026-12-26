@@ -6,8 +6,8 @@ priv enum Way {
     /// Not asked for on this connection.
     None,
     Asked { request: u32 },
-    /// `events` and `plain` are the numbers of the event form and of plain bytes, if it takes any.
-    Open { stream: u64, events: Option<u64>, plain: Option<u64> },
+    /// Only one of `cells` has a size here. `events` and `plain` are the numbers of the event form and of plain bytes, if it takes any.
+    Open { stream: u64, cells: bool, events: Option<u64>, plain: Option<u64> },
     /// Refused, or over. It is asked for again once the block has another run.
     Over,
 }
@@ -109,34 +109,44 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
         },
     }
     if !ask { return }
+    l.looks[i].of = of
+    l.open_view(mut out, i, b"")
+    if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
+}
+
+/// Asks for a view, and with `up` for a picture that is not the usual one.
+pub fn Link.open_view(mut l: Link, mut out: std.bytes.Bytes, i: u64, up: [u8]) {
     let request = l.number()
-    open_view(mut out, request, l.host, block, cols, rows, l.cell)
+    let (cols, rows) = l.looks[i].size
+    open_view(mut out, request, l.host, l.looks[i].block, (cols, rows), l.cell, up)
     l.looks[i].view = .Asked { request }
     l.looks[i].told = (cols, rows, l.cell)
-    l.looks[i].of = of
-    if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
 }
 
 /// Tells the server the size that a view has here now. That of a client which only looks counts for nothing there.
 priv fn Link.resize(mut l: Link, mut out: std.bytes.Bytes, i: u64, stream: u64) {
     let (cols, rows) = l.looks[i].size
-    if l.watches || l.looks[i].told == (cols, rows, l.cell) { return }
+    let cells = if l.looks[i].view is .Open { cells, .. } { cells } else { false }
+    if !cells || l.watches || l.looks[i].told == (cols, rows, l.cell) { return }
     resize_view(mut out, stream, cols, rows, l.cell)
     l.looks[i].told = (cols, rows, l.cell)
 }
 
-pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
-    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return }
-    l.looks[i].view = .Open { stream: o.stream, events: o.events, plain: o.plain }
+/// The block it is of, and whether what was typed for it is thrown away.
+pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) -> Option<(Key, bool)> {
+    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return .None }
+    l.looks[i].view = .Open { stream: o.stream, cells: o.cells, events: o.events, plain: o.plain }
     l.resize(mut out, i, o.stream)
     let block = l.looks[i].block
     // One that is only here for what was typed into it does not hold the size.
-    if l.locked && l.drawn().contains(block) { l.claim(mut out, block) }
+    if l.locked && o.cells && l.drawn().contains(block) { l.claim(mut out, block) }
     if l.takes && l.drawn().contains(block) { l.take_keyboard(mut out, block, true) }
-    if l.looks[i].starts is .Some(_) { return }
+    if l.looks[i].starts is .Some(_) { return .Some((block, false)) }
+    let lost = o.events is .None && !l.watches && l.looks[i].waits()
     for h in std.mem.take(mut l.looks[i].held) { l.put(mut out, block, h.0, h.1) }
     // The person has gone elsewhere since.
     if !l.drawn().contains(block) { l.trim(mut out) }
+    .Some((block, lost))
 }
 
 /// Starts a view over: something of it was lost.

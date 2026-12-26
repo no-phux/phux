@@ -234,7 +234,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         bar(w, mut v)
         // The header of a lower pane lies on the divider above it, and is pressed first.
         v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
-        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, mut v))
+        v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v))
         side(w, mut v)
         if f.show is .Some(at) { back(f, at, mut v) }
         if f.dock is .Some(at) {
@@ -262,7 +262,7 @@ priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
         // It has no title bar, and what is behind it may look the same.
         if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }
     }
-    v.on_input { move e => match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } }
+    v.on_input { move e => if desk.pages.key(w.areas.pages, f, e) is .Some(m) && f.focus is .Some(on) { .Send(.Pane(.Page { on: on.clone(), does: .Read(move m) })) } else { match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass } } }
     // The changes stay beside the panes, so every command goes on working there.
     if !f.over.is_empty() && !f.beside_has_keys() {
         v.key(.Escape, ui.Mods {}, .Away)
