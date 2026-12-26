@@ -3,7 +3,15 @@
 // A client runs in a pane of a second server, the glass. That pane is its
 // terminal: phux's engine reads what the client draws, and `phux snapshot`
 // says what is on the screen.
-import { chmodSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { list, str, strings, table, type Table } from "../lib/value.ts";
 
