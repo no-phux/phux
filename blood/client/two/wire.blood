@@ -38,6 +38,7 @@ priv const SCREEN: str = "screen"
 priv const VT: str = "terminal.vt/1"
 priv const TERMINAL_EVENT: str = "terminal.event/1"
 priv const TERMINAL_BYTES: str = "terminal.bytes/1"
+priv const TERMINAL_COLORS: str = "terminal.colors/1"
 /// How a method of the server's own machine is asked. Its answers are JSON too, or the fields of a 1.x message.
 priv const HOST_JSON: str = "host.json/1"
 priv const SIGNAL_ARGS: str = "terminal.signal/1"
@@ -245,7 +246,7 @@ pub fn welcome(body: [u8]) -> Welcome fails { std.Malformed } {
 /// The key, stream and numbers of the event form and of plain bytes in VIEW_OPENED. A view that takes none is only
 /// looked at.
 @derive(Copy, Eq, Show)
-pub struct Opened { pub request: u32, pub stream: u64, pub events: Option<u64> = .None, pub plain: Option<u64> = .None }
+pub struct Opened { pub request: u32, pub stream: u64, pub events: Option<u64> = .None, pub plain: Option<u64> = .None, pub colors: Option<u64> = .None }
 
 pub fn opened(body: [u8]) -> Opened fails { std.Malformed } {
     let got = Opened { request: bphux.uint(body, 1).to_u32(), stream: bphux.uint(body, 2) }
@@ -255,7 +256,9 @@ pub fn opened(body: [u8]) -> Opened fails { std.Malformed } {
     while at < list.len() {
         let n = bphux.read_uint(list, mut at, 2)?
         let form = bphux.read_raw(list, mut at, n)?
-        if form == std.bytes.of_str(TERMINAL_EVENT) { got.events = .Some(i) } else if form == std.bytes.of_str(TERMINAL_BYTES) { got.plain = .Some(i) }
+        if form == std.bytes.of_str(TERMINAL_EVENT) { got.events = .Some(i) }
+        else if form == std.bytes.of_str(TERMINAL_BYTES) { got.plain = .Some(i) }
+        else if form == std.bytes.of_str(TERMINAL_COLORS) { got.colors = .Some(i) }
         i += 1
     }
     got

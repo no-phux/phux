@@ -4,12 +4,15 @@
 use bytes::Bytes;
 use phux_core::OperationId;
 use phux_core::block::BlockKey;
+use phux_protocol::caps::{TerminalColor, TerminalDefaultColors};
 use phux_protocol::ids::StreamId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::server::ToClient;
-use phux_protocol::v2::terminal::{SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes};
+use phux_protocol::v2::terminal::{
+    SIGNAL_ARGS, Signal, SignalArgs, act_of, colors_bytes, event_bytes,
+};
 
 use super::{Client, cells, same};
 
@@ -23,6 +26,16 @@ impl Client {
     /// program wants it.
     pub fn event_in(&mut self, stream: StreamId, event: &InputEvent) {
         self.put_in(stream, act_of(event), 1, event_bytes(event));
+    }
+
+    /// What it draws text in, and what is behind that: a gray each.
+    pub fn colors_in(&mut self, stream: StreamId, text: u8, behind: u8) {
+        let gray = |n| TerminalColor { r: n, g: n, b: n };
+        let colors = colors_bytes(TerminalDefaultColors {
+            foreground: gray(text),
+            background: gray(behind),
+        });
+        self.put_in(stream, wire::Act::Focus, 3, colors);
     }
 
     fn put_in(&mut self, stream: StreamId, act: wire::Act, format: u16, bytes: Bytes) {

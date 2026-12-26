@@ -8,8 +8,8 @@
 //! picture is the bytes that draw the screen and the history above it. Its
 //! input is bytes for the program ([`TYPED`]), or keys, pastes and the pointer
 //! as events ([`EVENT`], or several at once as [`EVENTS`]), which the engine
-//! encodes for the modes the program is in. All go in as they came, one after
-//! the other.
+//! encodes for the modes the program is in, or the colors of a viewer
+//! ([`COLORS`]). All go in as they came, one after the other.
 
 mod branch;
 mod found;
@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use phux_core::block::{BlockKey, CreatorName, EndsWith, Facts, FlavorName, Opaque, RunId};
+use phux_protocol::caps::TerminalDefaultColors;
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
     BlockPort, CONTRACT, Call, CallFailed, Creator, CreatorPort, Declaration, Delivery, EventSpec,
@@ -40,8 +41,8 @@ use phux_terminal_api::TerminalEngineFactory;
 use run::Run;
 
 pub use phux_protocol::v2::terminal::{
-    BELL, COMMAND, CREATOR, EVENT, EVENTS, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL,
-    TYPED, VT,
+    BELL, COLORS, COMMAND, CREATOR, EVENT, EVENTS, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN,
+    SHELL, TYPED, VT,
 };
 
 /// See the [module](self).
@@ -55,7 +56,12 @@ pub(super) struct Terminals {
     /// Where `phux` finds this server from inside.
     socket: PathBuf,
     runs: Runs,
+    colors: LastColors,
 }
+
+/// The colors that any viewer said last. A program that just starts gets
+/// them, for it may ask before its own first viewer is there.
+type LastColors = Arc<Mutex<Option<TerminalDefaultColors>>>;
 
 /// Every run that is not over.
 type Runs = Arc<Mutex<BTreeMap<(BlockKey, RunId), Arc<Run>>>>;
@@ -101,6 +107,7 @@ impl Terminals {
             notes,
             socket,
             runs: Runs::default(),
+            colors: LastColors::default(),
         }
     }
 
@@ -140,7 +147,7 @@ impl Terminals {
                 formats: vec![named(VT)],
                 watch: Need::of(&[Verb::Observe]),
             }],
-            input: vec![named(TYPED), named(EVENT), named(EVENTS)],
+            input: [TYPED, EVENT, EVENTS, COLORS].map(named).into(),
             methods: [signals::methods(), vec![screen::method(), text::method()]].concat(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,

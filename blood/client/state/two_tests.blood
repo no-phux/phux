@@ -63,6 +63,8 @@ priv fn open_first(mut c: Core) fails { std.Malformed } {
     input.push_str("terminal.event/1")
     input.push_u16_be(16)
     input.push_str("terminal.bytes/1")
+    input.push_u16_be(17)
+    input.push_str("terminal.colors/1")
     c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (7, input.view_of().to_vec())]))?
     let size = std.bytes.Bytes.new()
     size.push_u32_be(40)
@@ -71,6 +73,28 @@ priv fn open_first(mut c: Core) fails { std.Malformed } {
     size.push_str("cells")
     c.apply(bphux.two.CUT_BEGIN, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(7, 8)), (6, size.view_of().to_vec())]))?
     c.apply(bphux.two.CUT_CHUNK, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str("$ hel"))]))?
+}
+
+/// The colours that went out for programs.
+priv fn colors_told(mut c: Core) -> Vec<Vec<u8>> {
+    let all: Vec<Vec<u8>> = []
+    for f in gone_out(mut c) { if f.0 == bphux.two.INPUT && bphux.uint(f.1, 6) == 2 { all.push((bphux.field(f.1, 7) ?? b"").to_vec()) } }
+    all
+}
+
+test "a program hears this client's colours: when its view opens, when they change and when it is used" {
+    let c = met()?
+    c.host_colors([1, 2, 3, 4, 5, 6])
+    open_first(mut c)?
+    assert colors_told(mut c) == [b"\x01\x02\x03\x04\x05\x06".to_vec()]
+    c.host_colors([9, 9, 9, 7, 7, 7])
+    assert colors_told(mut c) == [b"\x09\x09\x09\x07\x07\x07".to_vec()]
+    c.client.focused = false
+    c.settle_two()
+    assert colors_told(mut c).is_empty()
+    c.client.focused = true
+    c.settle_two()
+    assert colors_told(mut c) == [b"\x09\x09\x09\x07\x07\x07".to_vec()]
 }
 
 test "a 2.0 session is tabs and panes like any other" {

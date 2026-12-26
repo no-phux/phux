@@ -33,6 +33,8 @@ pub struct Link {
     priv looks: Vec<Look> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
+    /// Red, green and blue of text and of what is behind it, for programs that ask. Empty while nobody knows.
+    priv colors: Vec<u8> = [],
     /// Every terminal keeps the size it has here.
     priv locked: bool = false,
     /// Nothing this client does reaches a program, so it only watches.

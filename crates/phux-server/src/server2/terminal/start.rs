@@ -139,7 +139,7 @@ impl Terminals {
             },
             scrollback: phux_config::ScrollbackLimits::default(),
             token: CancellationToken::new(),
-            default_colors: None,
+            default_colors: *lock(&self.colors),
             reports: EngineReports {
                 event_capacity: EVENTS,
                 agent_capacity: EVENTS,
@@ -150,15 +150,8 @@ impl Terminals {
             },
         });
         let engine = engine.map_err(|why| not_started(&why))?;
-        let run = Run::begin(
-            key,
-            engine,
-            port,
-            Last::of(saved),
-            self.notes,
-            self.runs.clone(),
-        )
-        .map_err(|why| failed("engine", why))?;
+        let run = Run::begin(self, key, engine, port, Last::of(saved))
+            .map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
         Ok(Run::started(&run))
     }

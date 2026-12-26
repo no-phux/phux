@@ -619,5 +619,7 @@ terminal.event/1 focus
   0201
 terminal.event/1 paste
   03010000000974776f0a6c696e6573
+terminal.colors/1 colors
+  010203fafbfc
 terminal.vt/1 older
   0100004e20

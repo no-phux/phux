@@ -26,7 +26,11 @@ impl Server {
             return self.refuse_input(id, input.seq, "no_input", why);
         };
         if let Some(no) = self.held_from(block, id.0) {
-            return self.refuse_with(id, input.seq, no);
+            // The pointer and the focus are no loss, so nobody is told.
+            if input.act.is_typing() {
+                self.refuse_with(id, input.seq, no);
+            }
+            return;
         }
         if input.act.is_typing() {
             self.typed_in(block, id);

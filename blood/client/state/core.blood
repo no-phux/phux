@@ -236,7 +236,15 @@ pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
     c.tell_colors()
 }
 
-pub fn Core.tell_colors(mut c: Core) { if c.client.connection is .Attached && c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
+pub fn Core.tell_colors(mut c: Core) {
+    if std.mem.take(mut c.two) is .Some(had) {
+        let l = move had
+        l.recolor(mut c.out, c.colors)
+        c.two = .Some(move l)
+        return
+    }
+    if c.client.connection is .Attached && c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) }
+}
 
 /// What to say when the server does not know `what`, and what brings a newer one without losing panes.
 pub fn Core.needs_newer(c: Core, what: str) -> str {
