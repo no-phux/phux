@@ -37,7 +37,7 @@ mod ways;
 use ends::Carried;
 pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
-use failed::{LOST, refused};
+use failed::{LOST, in_words, refused};
 #[cfg(feature = "blood-tui")]
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
@@ -124,7 +124,7 @@ fn carry(
             ended = bridge.ended() => {
                 if let Ending::NeverAttached(why) = ended {
                     *LOST.0.lock().unwrap_or_else(PoisonError::into_inner) =
-                        Some((computer.to_owned(), why.to_string()));
+                        Some((computer.to_owned(), in_words(&why)));
                     LOST.1.notify_all();
                 }
                 None
