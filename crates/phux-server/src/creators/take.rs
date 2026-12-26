@@ -69,6 +69,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
             .is_some_and(|conn| conn.inbox.is_empty())
     }
 
+    /// How many events a creator has told since it connected. Each goes to
+    /// everybody who follows, so whoever reads its line keeps it to a pace.
+    #[must_use]
+    pub fn events_of(&self, id: ConnId) -> u64 {
+        self.conns.get(&id).map_or(0, |conn| conn.events)
+    }
+
     /// Whether anything a creator said waits to be stored.
     #[must_use]
     pub fn is_stalled(&self) -> bool {
@@ -395,6 +402,9 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 }
                 if body.bytes.len() > MAX_EVENT_BYTES {
                     return Err(Failed::Not(format!("event {name} is too large")));
+                }
+                if let Some(conn) = self.conns.get_mut(&id) {
+                    conn.events += 1;
                 }
                 self.around.news(News::Event {
                     at,

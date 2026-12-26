@@ -63,6 +63,8 @@ pub(super) struct Conn {
     pub(super) inbox: VecDeque<(ToCore, u64)>,
     /// Lines that were no message.
     pub(super) bad_lines: u32,
+    /// How many events it has told ([`super::Registry::events_of`]).
+    pub(super) events: u64,
     /// What it says, when it is built into the server.
     pub(super) said: Option<Said>,
     /// What piled up for it and is not sent yet.
@@ -305,6 +307,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             registered: None,
             inbox: VecDeque::new(),
             bad_lines: 0,
+            events: 0,
             said: None,
             unsent: Unsent::default(),
         };

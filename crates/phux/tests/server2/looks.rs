@@ -16,7 +16,7 @@ use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session, sh};
 use crate::server::Server;
 
-fn fresh() -> OperationId {
+pub fn fresh() -> OperationId {
     OperationId::from_bytes(rand_bytes())
 }
 
