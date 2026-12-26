@@ -58,24 +58,25 @@ pub(super) async fn there(
     two.present(target, rec, false).await
 }
 
+fn not_found(name: &str, there: Option<String>) -> Refusal {
+    let code = codes::NO_SUCH_TARGET;
+    let Some(computer) = there else {
+        let message = format!("there is no session or computer called `{name}`");
+        let hint = "`phux ls` lists the sessions, `phux host ls` the computers";
+        return Refusal::new(code, message, hint, EXIT_FAILURE);
+    };
+    let message = format!("there is no session called `{name}` on '{computer}'");
+    let hint = format!("`phux ls {computer}` lists them");
+    Refusal::new(code, message, hint, EXIT_FAILURE)
+}
+
 impl Two {
     async fn target(&mut self, session: Option<String>) -> Result<AttachTarget, Refusal> {
         let Some(name) = session else {
             return Ok(AttachTarget::Last);
         };
         let Some(known) = self.session(&name).await? else {
-            let (message, hint) = match asked_at(&self.socket) {
-                Some(computer) => (
-                    format!("there is no session called `{name}` on '{computer}'"),
-                    format!("`phux ls {computer}` lists them"),
-                ),
-                None => (
-                    format!("there is no session or computer called `{name}`"),
-                    "`phux ls` lists the sessions, `phux host ls` the computers".to_owned(),
-                ),
-            };
-            let no = codes::NO_SUCH_TARGET;
-            return Err(Refusal::new(no, message, hint, EXIT_FAILURE));
+            return Err(not_found(&name, asked_at(&self.socket)));
         };
         Ok(AttachTarget::ByName(known.session.name.clone()))
     }
