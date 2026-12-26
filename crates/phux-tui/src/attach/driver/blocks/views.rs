@@ -183,6 +183,7 @@ impl Face {
                 act,
                 format,
                 bytes,
+                ..
             } = typed;
             self.link.input(stream, act, format, bytes.0).await?;
         }

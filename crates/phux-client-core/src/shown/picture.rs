@@ -35,6 +35,9 @@ pub struct Picture {
     /// What its program copied since it is all here.
     copied: Copied,
     extent: (u16, u16),
+    /// How many lines the person moved down in all, in this picture and those
+    /// before it.
+    pub(super) scrolled: i64,
 }
 
 impl std::fmt::Debug for Picture {
@@ -59,6 +62,7 @@ impl Picture {
             is_deep: false,
             copied: Copied::default(),
             extent: (cols, rows),
+            scrolled: 0,
         })
     }
 
@@ -90,6 +94,13 @@ impl Picture {
 
     pub(super) fn copied(&self) -> Option<ClipboardText> {
         self.copied.take()
+    }
+
+    /// How many lines the person moved down in all. What arrives or goes above
+    /// the screen does not count, nor does another picture.
+    #[must_use]
+    pub const fn scrolled(&self) -> i64 {
+        self.scrolled
     }
 
     /// How many columns and rows it has.
@@ -173,8 +184,10 @@ impl Picture {
     }
 
     fn go(&mut self, to: ScrollViewport) {
-        // Then it stays where it is.
+        let before = self.first();
+        // Refused, it stays where it is.
         let _ = self.terminal.scroll_viewport(to);
+        self.scrolled += self.first() - before;
     }
 
     pub(super) fn scroll(&mut self, lines: isize) {
