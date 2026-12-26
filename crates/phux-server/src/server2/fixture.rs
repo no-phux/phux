@@ -18,6 +18,7 @@ pub(super) fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::
 
 pub(super) fn a_client(id: u32, out: Out) -> Client {
     Client {
+        features: Vec::new(),
         id,
         name: "test".to_owned(),
         platform: None,
