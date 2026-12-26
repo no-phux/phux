@@ -4,10 +4,21 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::process::ExitCode;
 
+use crate::commands::json_err::{Refusal, codes};
 use crate::commands::server_target::ServerTarget;
 use phux_client::session::{CreateOutcome, CreateSessionError, CreateSessionRequest};
 use phux_protocol::ids::IdempotencyKey;
 use phux_protocol::wire::frame::SessionLifetime;
+
+/// The refusal of a new session whose name another has.
+pub(crate) fn name_taken(name: &str) -> Refusal {
+    Refusal::new(
+        codes::SESSION_EXISTS,
+        format!("session '{name}' already exists"),
+        format!("attach it with `phux attach {name}`, or pick another name"),
+        1,
+    )
+}
 
 /// The server refused the typed `SESSION_CREATE`; nothing was created.
 pub(super) fn report_create_refused(
@@ -15,15 +26,8 @@ pub(super) fn report_create_refused(
     name: &str,
     refusal: &phux_protocol::wire::frame::Refusal,
 ) -> ExitCode {
-    use crate::commands::json_err::{Refusal, codes};
     if matches!(refusal, phux_protocol::wire::frame::Refusal::NameTaken) {
-        return Refusal::new(
-            codes::SESSION_EXISTS,
-            format!("session '{name}' already exists"),
-            format!("attach it with `phux attach {name}`, or pick another name"),
-            1,
-        )
-        .emit(json);
+        return name_taken(name).emit(json);
     }
     if matches!(
         refusal,
@@ -56,7 +60,6 @@ pub(super) fn report_create_failed_with(
     detail: impl std::fmt::Display,
     remedy: &str,
 ) -> ExitCode {
-    use crate::commands::json_err::{Refusal, codes};
     Refusal::new(
         codes::SESSION_CREATE_FAILED,
         format!("create-session failed: {detail}"),
@@ -180,7 +183,6 @@ pub(super) fn launch_failed_error(
     diagnostic: Option<&phux_protocol::api::LaunchDiagnostic>,
     receipt: &phux_protocol::wire::frame::Committed,
 ) -> crate::commands::json_err::CliError {
-    use crate::commands::json_err::codes;
     let program = command
         .and_then(<[String]>::first)
         .map_or_else(|| "a shell".to_owned(), |program| format!("`{program}`"));
@@ -241,7 +243,7 @@ pub(crate) fn report_create_session_error(
     match err {
         CreateSessionError::Attach(err) => server.report_unreachable(json, &err, "new"),
         CreateSessionError::Org(err) => {
-            use crate::commands::json_err::{CliError, codes, emit};
+            use crate::commands::json_err::{CliError, emit};
             let error = CliError::new(
                 codes::SESSION_CREATE_FAILED,
                 format!("create-session failed: {err}"),
@@ -280,7 +282,7 @@ pub(crate) fn committed_session_error(
     name: &str,
     receipt: &phux_protocol::wire::frame::Committed,
 ) -> crate::commands::json_err::CliError {
-    use crate::commands::json_err::{CliError, codes};
+    use crate::commands::json_err::CliError;
     use phux_client::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
     let authority = receipt.authority.map(|id| id.to_string());
     let session = receipt.session.map(|id| id.to_string());
