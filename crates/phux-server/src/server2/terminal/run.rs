@@ -346,16 +346,9 @@ impl Follow {
         }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
-            let was = std::mem::replace(&mut told.status.activity, activity);
-            // At a prompt it may still wait for an answer, unless its session
-            // knows of a dialog that is gone.
-            let is_left = was == Activity::NeedsYou && self.run.session.load(Ordering::Relaxed);
-            let goes_on = match activity {
-                Activity::NeedsYou => false,
-                Activity::Idle => is_left,
-                _ => was != activity,
-            };
-            if goes_on {
+            let is_new = told.status.activity != activity;
+            told.status.activity = activity;
+            if is_new && !matches!(activity, Activity::NeedsYou | Activity::Idle) {
                 went_on(&self.run.question, &self.run.port);
             }
         }

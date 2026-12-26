@@ -78,7 +78,6 @@ impl AgentDetector {
         self.published = None;
         self.pending_idle = None;
         self.current = None;
-        (self.dialog, self.dialog_seen) = (false, false);
 
         // Acquiring an empty pane is not a correction.
         if !replaced {
@@ -90,13 +89,13 @@ impl AgentDetector {
 
     /// The `working -> idle` hold. Returns whether `Idle` may be published now.
     pub(super) fn settle_idle(&mut self, now: Instant, visible_idle: bool) -> bool {
-        let releasing_work = self.published.as_ref().is_some_and(|r| {
-            r.state == DetectedState::Working
-                || (self.dialog_seen && r.state == DetectedState::Blocked)
-        });
+        let releasing_work = self
+            .published
+            .as_ref()
+            .is_some_and(|r| r.state == DetectedState::Working);
 
-        // Positive idle evidence, or we were not holding a badge that it takes
-        // away: nothing to debounce.
+        // Positive idle evidence, or we were not holding a `working` badge in
+        // the first place: nothing to debounce.
         if visible_idle || !releasing_work {
             self.pending_idle = None;
             return true;

@@ -97,54 +97,6 @@ fn a_positive_idle_does_not_overwrite_a_stream_still_working() {
     assert_eq!(h.state(), Some(DetectedState::Blocked));
 }
 
-/// No hook says that a person gave a permission, and the tool may run for long.
-#[test]
-fn a_dialog_that_left_the_screen_was_answered() {
-    let next = [
-        ("WORKING", DetectedState::Working),
-        ("IDLE", DetectedState::Idle),
-        ("a screen no rule matches", DetectedState::Working),
-    ];
-    for (screen, wanted) in next {
-        for is_first_on_the_screen in [true, false] {
-            let mut h = Harness::new().past_grace();
-            h.session_open();
-            h.stream_says(DetectedState::Working);
-            if is_first_on_the_screen {
-                assert_eq!(h.tick("BLOCKED"), DetectOutcome::Quiet);
-            }
-            h.stream_says(DetectedState::Blocked);
-            for _ in 0..3 {
-                assert_eq!(h.tick("BLOCKED"), DetectOutcome::Quiet, "still there");
-            }
-            let mut ticks = (0..5).map(|_| h.tick(screen));
-            let went = ticks.find(|tick| *tick != DetectOutcome::Quiet);
-            let went = went.unwrap_or(DetectOutcome::Quiet);
-            assert_eq!(published(&went), wanted, "{screen}");
-            assert_eq!(h.tick(screen), DetectOutcome::Quiet, "told once");
-            assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet, "and it stays");
-
-            // The next dialog, which its hook may be slow to tell.
-            assert_eq!(published(&h.tick("BLOCKED")), DetectedState::Blocked);
-            h.stream_says(DetectedState::Working);
-            assert_eq!(h.tick("BLOCKED"), DetectOutcome::Quiet, "it goes first");
-            assert_eq!(h.state(), Some(DetectedState::Working));
-        }
-    }
-}
-
-/// A frame between two of a dialog is no answer.
-#[test]
-fn a_dialog_that_is_drawn_again_stays() {
-    let mut h = Harness::new().past_grace();
-    h.session_open();
-    h.stream_says(DetectedState::Blocked);
-    assert_eq!(h.tick("BLOCKED"), DetectOutcome::Quiet);
-    assert_eq!(h.tick("half a frame"), DetectOutcome::Quiet);
-    assert_eq!(h.tick("BLOCKED"), DetectOutcome::Quiet);
-    assert_eq!(h.state(), Some(DetectedState::Blocked));
-}
-
 /// After the stream says `stop`, a positive idle publishes.
 #[test]
 fn a_positive_idle_publishes_once_the_stream_has_stopped() {
