@@ -15,7 +15,7 @@ use phux_terminal_api::EngineSource;
 use phux_terminal_api::actor::TerminalHandle;
 use phux_terminal_api::handoff::{ProcessHandoff, UpgradeHandleRequest};
 use serde::{Deserialize, Serialize};
-use tokio::sync::oneshot;
+use tokio::sync::{RwLock, oneshot};
 
 use super::asks::{Calls, Done};
 use super::last::Last;
@@ -81,8 +81,15 @@ fn read(state: &Opaque) -> Result<(Head, Vec<u8>), String> {
     Ok((head, state.bytes[end + 1..].to_vec()))
 }
 
+/// Who may go on while terminals are carried. Drawing one with a long history
+/// takes the server's thread for a while, and that is no time in which a
+/// program could read. So they share it while programs read what was typed,
+/// and one at a time has it to be drawn.
+pub(super) type Turns = Arc<RwLock<()>>;
+
 /// Stop reading what the program says, and give everything there is of it.
 pub(super) async fn carry(
+    turns: Turns,
     typed: typing::Queue,
     terminal: TerminalHandle,
     question: Arc<Mutex<Question>>,
@@ -92,16 +99,19 @@ pub(super) async fn carry(
 ) -> Result<Option<Carried>, Refused> {
     let gone = || Refused::new("its program just ended");
     let unread = |_| Refused::new("its program does not read what was typed");
-    let handed = tokio::time::timeout(READS_WITHIN, async {
+    let reads = turns.read().await;
+    let signals = tokio::time::timeout(READS_WITHIN, async {
         let signals = signals.all().await;
-        typed.all_in().await;
-        let (reply, handed) = oneshot::channel();
-        let asked = terminal.upgrade.send(UpgradeHandleRequest { reply });
-        asked.await.map_err(|_| gone())?;
-        // It writes all that was typed before it answers.
-        Ok::<_, Refused>((handed.await.map_err(|_| gone())?, signals))
+        typed.all_written().await;
+        signals
     });
-    let (mut handoff, signals) = handed.await.map_err(unread)??;
+    let signals = signals.await.map_err(unread)?;
+    drop(reads);
+    let _turn = turns.write().await;
+    let (reply, handed) = oneshot::channel();
+    let asked = terminal.upgrade.send(UpgradeHandleRequest { reply });
+    asked.await.map_err(|_| gone())?;
+    let mut handoff = handed.await.map_err(|_| gone())?;
     let (Some(master), Some(child)) = (handoff.master_fd.take(), handoff.child_pid) else {
         return Err(gone());
     };

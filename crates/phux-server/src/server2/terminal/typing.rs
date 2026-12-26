@@ -107,11 +107,12 @@ impl Queue {
         is_gone.then_some(InputVerdict::NotTaken)
     }
 
-    /// Until the terminal has everything that is queued now, or is gone.
-    pub(super) async fn all_in(&self) {
-        let (seen, is_seen) = oneshot::channel();
+    /// Until everything that is queued now is written, or nobody is left to
+    /// write it.
+    pub(super) async fn all_written(&self) {
+        let (written, is_written) = oneshot::channel();
         let mark = Typed {
-            what: What::Mark(seen),
+            what: What::Mark(written),
             operation: None,
             turn: Turn::now(),
             _room: Room {
@@ -120,7 +121,7 @@ impl Queue {
             },
         };
         if self.typed.send(mark).is_ok() {
-            drop(is_seen.await);
+            drop(is_written.await);
         }
     }
 
@@ -146,7 +147,7 @@ enum What {
     Bytes(Vec<u8>),
     Event(TerminalInput),
     Events(Vec<TerminalInput>),
-    /// Nothing to type. Whoever waits hears that it was its turn.
+    /// Nothing to type. Whoever waits hears when that is written.
     Mark(oneshot::Sender<()>),
     Colors(TerminalDefaultColors),
 }
@@ -213,9 +214,13 @@ pub(super) async fn write(
                 recolor(&terminal, colors).await;
                 Ok(None)
             }
-            What::Mark(seen) => {
-                let _ = seen.send(());
-                Ok(None)
+            What::Mark(written) => {
+                let says = WriteCompletionSink::new(move |_| {
+                    let _ = written.send(());
+                });
+                let nothing = EncodedInputRequest::acknowledged(Vec::new(), says);
+                drop(input.submit(nothing.with_credit(credit)));
+                continue;
             }
             What::Event(event) => encoder_of(input, &mut encoder)
                 .and_then(|encoder| encoder.prepare(&event))

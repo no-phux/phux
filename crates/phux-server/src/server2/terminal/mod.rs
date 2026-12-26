@@ -64,6 +64,7 @@ pub(super) struct Terminals {
     /// Where `phux` finds this server from inside.
     socket: PathBuf,
     runs: Runs,
+    turns: carry::Turns,
     colors: LastColors,
 }
 
@@ -122,6 +123,7 @@ impl Terminals {
             login,
             socket,
             runs: Runs::default(),
+            turns: carry::Turns::default(),
             colors: LastColors::default(),
         }
     }

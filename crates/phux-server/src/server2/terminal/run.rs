@@ -27,6 +27,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::asks::Calls;
 use super::branch::Branch;
+use super::carry::Turns;
 use super::last::Last;
 use super::left::Left;
 use super::own::Own;
@@ -71,6 +72,7 @@ pub(super) struct Run {
     signals: Signals,
     /// Takes what is said of the agent in it.
     agent: Option<AgentParent>,
+    turns: Turns,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -111,6 +113,7 @@ impl Run {
             calls,
             signals,
             agent: engine.handle.companion::<AgentParent>().cloned(),
+            turns: of.turns.clone(),
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -488,8 +491,9 @@ impl BlockIo for Run {
         let (typed, terminal) = (self.typed.clone(), self.terminal.clone());
         let (question, told) = (self.question.clone(), self.told.clone());
         let (calls, signals) = (self.calls.clone(), self.signals.clone());
+        let turns = self.turns.clone();
         Box::pin(carry::carry(
-            typed, terminal, question, told, calls, signals,
+            turns, typed, terminal, question, told, calls, signals,
         ))
     }
 
