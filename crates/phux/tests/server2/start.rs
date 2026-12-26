@@ -200,6 +200,10 @@ fn a_worktree_gets_a_session() {
     assert_eq!(made["branch"], "side");
     assert!(made["terminal_id"].is_number(), "{made}");
 
+    let new = ["worktree", "new", "--json", "--repo", "repo"];
+    let none = phux(&server, &[&new[..], &["none", "--", "/no/such"]].concat());
+    assert_eq!(none.refusal().0, "spawn_failed");
+
     let empty = server.home.path().join("empty");
     fs::create_dir(&empty).unwrap();
     let refused = phux(

@@ -27,11 +27,7 @@ pub(super) async fn ask(socket: &Path, id: u32) -> Result<Seen, AttachError> {
     let server = link.server_pid();
     let pane = pane(&mut link, id).await?;
     let hidden = matches!(pane, Pane::Runs(Some(root)) if out_of_sight(server, root));
-    let says = if hidden {
-        Some(own(&mut link).await?)
-    } else {
-        None
-    };
+    let says = if hidden { own(&mut link).await? } else { None };
     Ok(Seen {
         server,
         pane,
@@ -56,13 +52,17 @@ async fn pane(link: &mut Link, id: u32) -> Result<Pane, LinkError> {
     Ok(Pane::Runs(proc.map(|proc| proc.pid)))
 }
 
-/// The pane the server sees this process in, as a 1.x one says it.
-async fn own(link: &mut Link) -> Result<Value, LinkError> {
-    if !matches!(link.asker(), Asker::Block { .. }) {
-        return Ok(Value::Null);
+/// The pane the server sees this process in, as a 1.x one says it. `None` when
+/// it does not say who this is.
+async fn own(link: &mut Link) -> Result<Option<Value>, LinkError> {
+    match link.asker() {
+        Asker::Unconfirmed => return Ok(None),
+        Asker::NoBlock { .. } => return Ok(Some(Value::Null)),
+        Asker::Block { .. } => {}
     }
     let own = find(link, "self").await?;
-    Ok(own.map_or(Value::Null, |(alias, ..)| format!("@{alias}").into()))
+    let said = own.map_or(Value::Null, |(alias, ..)| format!("@{alias}").into());
+    Ok(Some(said))
 }
 
 /// The one block these words mean: its number, session and key.
