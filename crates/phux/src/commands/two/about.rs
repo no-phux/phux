@@ -3,7 +3,6 @@
 use std::process::ExitCode;
 
 use phux_client::blocks::{Asker, LinkError};
-use phux_client::own_pane;
 use phux_protocol::Version;
 use phux_protocol::v2::VERSION;
 use phux_protocol::v2::host::AWAKE;
@@ -58,7 +57,7 @@ pub(super) fn version(two: &Two, _: &VersionArgs) -> ExitCode {
 }
 
 pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
-    let problem = pane_problem(&mut two).await?;
+    let problem = pane_problem(&two);
     let host = two.host().await?;
     let awake = two.link.read_host(AWAKE, &json!({})).await?;
     let here: Vec<_> = host
@@ -153,13 +152,11 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
 }
 
 /// Why this is not in the pane that its environment names, so that a hook does
-/// not report for it. A caller whom the server can't tell is not disproved.
-async fn pane_problem(two: &mut Two) -> Result<Option<String>, Refusal> {
-    let own = two.own_block().await?.map(|own| own.alias.0);
-    if matches!(two.link.asker(), Asker::Unconfirmed) {
-        return Ok(None);
-    }
-    Ok(own_pane::disproved(&two.socket, own).map(|doubt| doubt.to_string()))
+/// not report for it. A caller of whom that is not sure is not disproved.
+fn pane_problem(two: &Two) -> Option<String> {
+    let own = crate::environment::own_pane_on(&two.socket);
+    let doubt = own.doubt().filter(|doubt| doubt.disproved());
+    doubt.map(ToString::to_string)
 }
 
 /// Who the server takes this caller for: that is what it told it, and not
