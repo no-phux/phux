@@ -2318,6 +2318,7 @@ dependencies = [
  "int-enum",
  "libghostty-vt-sys",
  "png 0.18.1",
+ "tracing",
 ]
 
 [[package]]
@@ -3717,6 +3718,7 @@ dependencies = [
  "phux-core",
  "phux-protocol",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
