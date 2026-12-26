@@ -147,8 +147,6 @@ pub fn Replica.apply(mut r: Replica, kind: u8, body: [u8]) {
 
 /// A whole screen is there.
 pub fn Replica.published(mut r: Replica) {
-    // Packed at once, so that the next pane to arrive can use the pages.
-    if !r.shown { let _ = r.screen.compress_cold_scrollback(1000) }
     r.again = r.shown
     r.shown = true
     r.drop_replies()
