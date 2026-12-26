@@ -10,7 +10,7 @@ type phux ask --id crash-q . "Which way?" && read answer && echo heard:$answer
 key enter
 wait Waiting 1
 run split-right
-wait $
+wait 5 of 5
 click Answer
 wait send the answer
 type to-the-left
