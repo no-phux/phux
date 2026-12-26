@@ -27,7 +27,7 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
             out[at].up = true; out[at].stands = .Here; out[at].why = .None
         } else if !out[at].up && !(l.server.stands is .Trying) { out[at].stands = l.server.stands; out[at].why = l.why() }
         if out[at].home is .None { out[at].home = desk.base.if_any(l.core.client.home) }
-        if l.id == out[at].line { out[at].folder = l.core.browsed.clone() }
+        if l.id == out[at].line { out[at].folder = l.core.browsed.clone(); out[at].agents = l.core.installed.clone() }
         for s in l.core.client.sessions {
             let i = out[at].sessions.find_index({ x => x.name == s.name }) ?? {
                 out[at].sessions.push(desk.base.Session { name: s.name.clone(), line: l.id, key: desk.base.if_any(l.core.order_key(s.id)), place: s.place })

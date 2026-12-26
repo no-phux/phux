@@ -19,6 +19,7 @@ impl FrameDispatch<'_> {
                 scope,
                 key,
             } => {
+                crate::runtime::installed_agents::look_if_asked(state, &scope, &key);
                 handle_get_metadata(state, client_id, request_id, &scope, &key, out_tx).await;
             }
             FrameKind::SetMetadata {

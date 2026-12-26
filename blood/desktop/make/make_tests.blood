@@ -150,10 +150,6 @@ test "a pane is not opened on a computer that is not there, or in a session with
     assert say(mut s, f, .Enter).asks.is_empty()
 }
 
-test "installed agents are found by their paths and as aliases" {
-    assert found_agents("/usr/bin/claude\nalias codex='codex -a'\nwelcome to goose land\n") == ["claude", "codex"]
-}
-
 test "the name of a file is never read by a shell" {
     let s = State {}
     let f = one_pane("")

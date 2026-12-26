@@ -326,6 +326,13 @@ The server-owned `phux.pane-occupant/v1` Terminal key says it, and
 - `password` and `line_mode` are the tty's, `icon` what a program
   [set](./program-sequences.md). Absent keys are not known; skip unknown ones.
 
+## Which agents are installed
+
+The server-owned global key `phux.agents.installed/v1` is a JSON array of names to
+start them with, such as `["claude", "codex"]`. `GET_METADATA` answers with what is
+known and makes the server ask your shell again, which takes a moment; subscribe
+first to be told when the list is another one. Absent means not looked yet.
+
 ## Host checklist
 
 `phux doctor --json` ends with `checklist`, which clients also get by asking

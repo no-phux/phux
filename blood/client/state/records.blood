@@ -8,6 +8,7 @@ pub fn Core.metadata_value(mut c: Core, body: [u8]) {
     if w.why is .Record { pane, key } { c.record(pane, key, bphux.field(body, 2) ?? b"") }
     if w.why is .ProjectTag { c.project_tag(bphux.field(body, 2) ?? b"") }
     if w.why is .SessionOrder { c.session_order(bphux.field(body, 2) ?? b"") }
+    if w.why is .Installed { c.agents_there(bphux.field(body, 2) ?? b"") }
     if w.why is .Machine { c.machine = machine_name(bphux.field(body, 2) ?? b""); c.client.here = c.machine.clone() }
 }
 
@@ -18,6 +19,7 @@ pub fn Core.metadata_changed(mut c: Core, body: [u8]) fails { std.Malformed } {
     if key == RELOAD_KEY { if scope == b"\x02" && bphux.field(body, 3) is .Some(_) { c.reload = true; c.machines_known = false }; return }
     if key == RESTART_KEY { if scope == b"\x02" && bphux.field(body, 3) is .Some(_) { c.restarts = true }; return }
     if key == ORDER_KEY { if scope == b"\x02" { c.session_order(bphux.field(body, 3) ?? b"") }; return }
+    if key == INSTALLED_KEY { if scope == b"\x02" { c.agents_there(bphux.field(body, 3) ?? b"") }; return }
     if key == PROJECT_KEY { if scope == b"\x02" { c.project_tag(bphux.field(body, 3) ?? b"") }; return }
     if (key != AGENT_KEY && key != ASKED_KEY && key != OCCUPANT_KEY && key != UNSEEN_KEY && key != NOTE_KEY && key != NOTIFY_KEY) || scope.len() < 1 || scope[0] != 0 { return }
     let at: u64 = 1

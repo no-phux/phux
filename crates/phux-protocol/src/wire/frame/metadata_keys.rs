@@ -243,6 +243,15 @@ pub const RESOURCE_PORTS_KEY: &str = "phux.ports/v1";
 /// oldest first, one per `id`: UTF-8 JSON `{ "notes": [...] }`.
 pub const RESOURCE_NOTE_HISTORY_KEY: &str = "phux.note-history/v1";
 
+/// Server-owned global list of the agents that are installed on this computer:
+/// a UTF-8 JSON array of the names to start them with, sorted
+/// (`docs/building.md#which-agents-are-installed`).
+///
+/// `GET_METADATA` answers with what was found before and makes the server look
+/// again; subscribers are told when it found another list. Absent until the
+/// first look is done. Clients must not set or delete it.
+pub const INSTALLED_AGENTS_KEY: &str = "phux.agents.installed/v1";
+
 /// Server-owned global index of OSC 7577 program-resume records.
 ///
 /// JSON object keyed by the resource key's text form. Each value is

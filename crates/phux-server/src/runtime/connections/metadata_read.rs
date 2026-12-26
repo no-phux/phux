@@ -107,6 +107,7 @@ fn is_server_owned_key(key: &str) -> bool {
         || key == RESOURCE_ASKED_KEY
         || key == phux_protocol::wire::frame::RESOURCE_PROGRAM_STATUS_KEY
         || key.starts_with(phux_protocol::wire::frame::RESOURCE_PROGRAM_STATUS_RECORD_PREFIX)
+        || key == phux_protocol::wire::frame::INSTALLED_AGENTS_KEY
         || key == WHOAMI_KEY
         || key == phux_protocol::wire::frame::RESTORE_PLAN_KEY
         || key == phux_protocol::wire::frame::REBOOT_PLAN_KEY
