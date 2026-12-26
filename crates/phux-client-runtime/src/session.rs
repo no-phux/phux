@@ -153,6 +153,8 @@ impl Session {
                 crate::dial::PlanError::Refused(message) => SessionError::Connect(message),
                 crate::dial::PlanError::Unresolved(message) => SessionError::Unreachable(message),
             })?;
+        // As 1.x clients expect.
+        let dial = dial.without_a_server(NoServer::Start);
         Self::connect(&dial, client_name, client_caps).await
     }
 
