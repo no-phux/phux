@@ -1,6 +1,6 @@
 //! What is to be done once, until it is known what became of it.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, SystemTime};
 
 use phux_client_core::blocks::Request;
@@ -47,21 +47,31 @@ struct One {
 impl One {
     /// Whether another connection may not take it along, and what became of it.
     fn is_over(&self, hello: &HelloOk) -> Option<Became> {
-        // A clock that was set back says as little as one that went on.
-        let age = self.since.elapsed().unwrap_or_else(|back| back.duration());
-        if !matches!(self.what, Once::Input { .. }) {
-            let is_old = age > ASKED_FOR;
-            return is_old.then(|| self.given_up("it was asked for too long ago"));
-        }
+        self.typed_into()?;
         // One that doesn't would type it into whatever is there now.
         let features = hello.features.iter().flatten();
         let minds_the_run = features.into_iter().any(|name| name == wire::FOR_RUN);
-        let why = match (age > TYPED_FOR, minds_the_run) {
-            (true, _) => "it was typed too long ago for what is there now",
-            (_, false) => "the connection broke, and another program may be there now",
-            (false, true) => return None,
+        let why = "the connection broke, and another program may be there now";
+        (!minds_the_run).then(|| self.given_up(why))
+    }
+
+    /// Whether nobody waits for it any more, and what became of it.
+    fn is_old(&self) -> Option<Became> {
+        let (good_for, why) = match self.typed_into() {
+            Some(_) => (TYPED_FOR, "it was typed too long ago for what is there now"),
+            None => (ASKED_FOR, "it was asked for too long ago"),
         };
-        Some(self.given_up(why))
+        // A clock that was set back says as little as one that went on.
+        let age = self.since.elapsed().unwrap_or_else(|back| back.duration());
+        (age > good_for).then(|| self.given_up(why))
+    }
+
+    /// The block, if this is input.
+    const fn typed_into(&self) -> Option<wire::BlockRef> {
+        match &self.what {
+            Once::Input { block, .. } => Some(*block),
+            _ => None,
+        }
     }
 
     /// What became of it if it is not sent any more.
@@ -164,6 +174,11 @@ impl Owed {
         });
     }
 
+    #[cfg(test)]
+    pub(super) fn typed_at(&mut self, since: SystemTime) {
+        self.0.iter_mut().for_each(|one| one.since = since);
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -171,13 +186,39 @@ impl Owed {
     /// Another connection is there: everything is to be asked for again on it,
     /// but for what is over with the one before.
     pub(super) fn again(&mut self, hello: &HelloOk) -> Vec<Settled> {
-        let mut over = Vec::new();
-        self.0.retain_mut(|one| {
+        for one in &mut self.0 {
             one.request = None;
-            let became = one.is_over(hello);
-            let stays = became.is_none();
-            over.extend(became.map(|became| (one.operation, became)));
-            stays
+        }
+        self.gives_up(|one| one.is_old().or_else(|| one.is_over(hello)))
+    }
+
+    /// No connection is there: what nobody waits for any more is over.
+    pub(super) fn runs_out(&mut self) -> Vec<Settled> {
+        self.gives_up(One::is_old)
+    }
+
+    /// No connection is to come: everything is over.
+    pub(super) fn ends(&mut self, why: &str) -> Vec<Settled> {
+        self.gives_up(|one| Some(one.given_up(why)))
+    }
+
+    /// Forget each one that something became of, and what was typed into the
+    /// same block after it: without that it may mean something else.
+    fn gives_up(&mut self, what: impl Fn(&One) -> Option<Became>) -> Vec<Settled> {
+        let mut stopped = BTreeSet::new();
+        let mut over = Vec::new();
+        self.0.retain(|one| {
+            let into = one.typed_into();
+            let is_behind = into.is_some_and(|block| stopped.contains(&block));
+            let became = what(one).or_else(|| {
+                is_behind.then(|| one.given_up("what was typed before it did not go in"))
+            });
+            let Some(became) = became else {
+                return true;
+            };
+            stopped.extend(into);
+            over.push((one.operation, became));
+            false
         });
         over
     }

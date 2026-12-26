@@ -62,9 +62,10 @@ impl<'a> Serve<'a> {
     }
 
     pub(super) async fn run(mut self, welcome: Welcome) -> Ended {
-        for (operation, how) in self.owed.again(&self.line.hello) {
-            self.inner.happened(News::Became { operation, how }, |_| {});
+        for (operation, what) in self.inner.once() {
+            self.owed.add(operation, what);
         }
+        self.inner.settled(self.owed.again(&self.line.hello));
         self.inner.comes(welcome);
         let inner = self.inner;
         let ended = tokio::select! {
