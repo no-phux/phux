@@ -8,7 +8,7 @@ import { Server, until } from "./live.ts";
 const DESK = "desk";
 const WORK = "work";
 
-/** A creator with a text, which counts how often somebody began to look, and a picture. */
+/** A creator with a picture and a text, which says who it is and how often somebody began to look. */
 async function creator(): Promise<void> {
   const say = (message: object): void => console.log(JSON.stringify(message));
   const flavor = (name: string, format: string): object => ({
@@ -50,14 +50,15 @@ async function creator(): Promise<void> {
       say({ type: "list_done", generation });
     }
     if (heard.type === "block_announced" && heard.external === "text") {
-      const block = heard.answer?.ok?.new.block.block;
+      const made = heard.answer?.ok;
+      const block = (made?.new ?? made?.known)?.block.block;
       if (block !== undefined) text.add(block);
     }
     if (heard.type !== "block_watched" || !heard.watched) continue;
     const { block, run, output } = heard;
     const snapshot =
       block !== undefined && text.has(block)
-        ? { format: "text/plain", body: btoa(`looked at ${++looks}\n`) }
+        ? { format: "text/plain", body: btoa(`${process.argv[2]} looked at ${++looks}\n`) }
         : { format: "image/png", body: picture() };
     say({ type: "block_output", block, run, generation, output, item: { snapshot } });
   }
@@ -69,12 +70,17 @@ interface Heard {
   readonly generation?: number;
   readonly external?: string;
   readonly answer?: {
-    readonly ok?: { readonly new: { readonly block: { readonly block: string } } };
+    /** One that it had when it was here before is known. */
+    readonly ok?: { readonly new?: Announced; readonly known?: Announced };
   };
   readonly watched?: boolean;
   readonly block?: string;
   readonly run?: unknown;
   readonly output?: unknown;
+}
+
+interface Announced {
+  readonly block: { readonly block: string };
 }
 
 /** A grey PNG. */
@@ -128,10 +134,14 @@ export async function showsCheck(
     desk.run("new", "--json", "-s", DESK, "--", "/bin/sh");
     server.run("new", "--json", "-s", WORK, "--", "/bin/sh");
     const program = [process.execPath, join(import.meta.dir, "live-shows.ts")];
-    shows = Bun.spawn(
-      [resolve(phux), "--socket", server.socket, "creator", "run", "--", ...program],
-      { env: server.env, stdio: ["ignore", "ignore", "ignore"] },
-    );
+    const begin = (name: string): Bun.Subprocess => {
+      const door = [resolve(phux), "--socket", server.socket, "creator", "run", "--"];
+      return Bun.spawn([...door, ...program, name], {
+        env: server.env,
+        stdio: ["ignore", "ignore", "ignore"],
+      });
+    };
+    shows = begin("first");
     await until("what it has", () => block("picture") !== "");
     const [here, words, grey] = [server.panes(WORK)[0] ?? "none", block("text"), block("picture")];
     keys(`clear; ${resolve(client)} attach ${server.socket} --name ${WORK}`, "Enter");
@@ -139,7 +149,7 @@ export async function showsCheck(
     keys("Enter");
 
     server.run("insert-pane", here, words);
-    await step("a text has a tile", () => /─ A text ─[^]*looked at 1/.test(text()));
+    await step("a text has a tile", () => /─ A text ─[^]*first looked at 1/.test(text()));
     server.run("insert-pane", words, grey);
     await step("and a picture", () => text().includes("─ A picture ─"));
     keys("C-a", "j");
@@ -159,7 +169,11 @@ export async function showsCheck(
     await shows.exited;
     await step(
       "what it showed stays when it goes away",
-      () => text().includes("is away") && text().includes("looked at 1"),
+      () => text().includes("is away") && text().includes("first looked at 1"),
+    );
+    shows = begin("second");
+    await step("it goes on in its tile when it comes back", () =>
+      text().includes("second looked at 1"),
     );
     keys("C-a", "j");
     keys("C-a", "x");
