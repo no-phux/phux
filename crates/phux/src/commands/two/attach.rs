@@ -6,11 +6,12 @@ use std::time::Duration;
 
 #[cfg(feature = "blood-tui")]
 use phux_client::attach::{AttachEnd, AttachError, Dial};
+use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use phux_tui::attach::driver::blocks::{Left, run as show};
 use phux_tui::attach::{attach_role, set_attach_role};
 
-use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
+use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Two, codes, without};
 #[cfg(feature = "blood-tui")]
 use crate::commands::attach::{attach_in_blood, finalize_recording, report_attach_end};
 use crate::commands::attach_cli::{declare_size_lock, declared_attach_role, plan_rec};
@@ -54,12 +55,8 @@ impl Two {
     /// The session for one who names none: the one they were shown last.
     pub(super) async fn last_session(&mut self) -> Result<String, Refusal> {
         let host = self.host().await?;
-        let here = host.sessions.iter().filter(|line| line.host == host.host);
-        // The intake is there before anyone made a session.
-        let here = here.filter(|line| line.session.key != host.intake || line.blocks > 0);
-        // Of those never shown, the oldest.
-        let last = here.max_by_key(|line| (line.shown_at, Reverse(line.session.created)));
-        Ok(last.map_or_else(|| FIRST.to_owned(), |line| line.session.name.clone()))
+        let last = shown_last(&host);
+        Ok(last.map_or_else(|| FIRST.to_owned(), |session| session.name.clone()))
     }
 
     /// Refuse to show a session inside a block of the same server.
@@ -143,8 +140,18 @@ fn over(end: Result<AttachEnd, AttachError>) -> Done {
         Err(why) => Err(Refusal::new(
             codes::CLI_ERROR,
             why.to_string(),
-            LIST,
+            super::LIST,
             EXIT_FAILURE,
         )),
     }
+}
+
+/// The session of this host that a person was shown last. Of those that nobody
+/// was shown it is the oldest.
+pub(super) fn shown_last(host: &wire::HostView) -> Option<&wire::Session> {
+    let here = host.sessions.iter().filter(|line| line.host == host.host);
+    // The intake is there before anyone made a session.
+    let here = here.filter(|line| line.session.key != host.intake || line.blocks > 0);
+    let last = here.max_by_key(|line| (line.shown_at, Reverse(line.session.created)));
+    last.map(|line| &line.session)
 }
