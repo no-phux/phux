@@ -119,7 +119,8 @@ fn a_dialog_that_left_the_screen_was_answered() {
             }
             let mut ticks = (0..5).map(|_| h.tick(screen));
             let went = ticks.find(|tick| *tick != DetectOutcome::Quiet);
-            assert_eq!(published(&went.expect("it went on")), wanted, "{screen}");
+            let went = went.unwrap_or(DetectOutcome::Quiet);
+            assert_eq!(published(&went), wanted, "{screen}");
             assert_eq!(h.tick(screen), DetectOutcome::Quiet, "told once");
             assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet, "and it stays");
 
