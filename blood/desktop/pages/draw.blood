@@ -103,7 +103,7 @@ priv fn turned(by: f32, precise: bool) -> f32 { if precise { by } else if by > 0
 
 priv fn document(p: Page, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
     if !p.note.is_empty() { said(f, "note", p.note, f.look.quiet, mut v); return }
-    if p.version == 0 { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
+    if !p.known { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
     v.scope("text", |move m: desk.paper.Reading| -> Msg { .Read(move m) }, |mut v: ui.View<desk.paper.Reading>| desk.paper.draw(p.reader, f, room, mut v))
 }
 

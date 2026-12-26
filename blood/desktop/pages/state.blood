@@ -13,8 +13,9 @@ pub enum Shows { Drawn, Source }
 /// One thing that a program publishes, as far as it was read. Wherever it is shown, this goes with it.
 pub struct Page {
     pub on: desk.base.PaneRef,
-    /// Which one of it is in the reader. 0: none yet.
+    /// Which one of it is in the reader. 0: none that the server sends now, and what was read before stays.
     pub version: u64 = 0,
+    pub known: bool = false,
     /// A large document is not read again before this, and one waits for it.
     pub rests_ns: u64 = 0,
     pub rests: bool = false,
@@ -128,7 +129,7 @@ pub fn may_use(x: desk.base.Share) -> bool { x.takes && !x.gone && !x.away && x.
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
-        .Published { on, version, media, text } => for p in mut s.pages { if p.on == on { p.version = version; p.read(f, media, text) } },
+        .Published { on, version, media, text } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.read(f, media, text) } },
         .Loaded { what: "paste", text: .Some(text), .. } => s.apply(.Paste { text }, mut out),
         _ => {},
     }
