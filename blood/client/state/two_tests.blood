@@ -41,9 +41,12 @@ priv fn gone_out(mut c: Core) -> Vec<(u8, Vec<u8>)> {
     all
 }
 
-priv fn met() -> Core fails { std.Malformed } {
+priv fn met() -> Core fails { std.Malformed } { met_as(0)? }
+
+priv fn met_as(role: u8) -> Core fails { std.Malformed } {
     let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    c.meet(bphux.two.Link.new("work"))
+    c.role = role
+    c.meet(bphux.two.Link.new("work", bphux.Launch {}))
     c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
@@ -58,6 +61,8 @@ priv fn open_first(mut c: Core) fails { std.Malformed } {
     let input = std.bytes.Bytes.new()
     input.push_u16_be(16)
     input.push_str("terminal.event/1")
+    input.push_u16_be(16)
+    input.push_str("terminal.bytes/1")
     c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (7, input.view_of().to_vec())]))?
     let size = std.bytes.Bytes.new()
     size.push_u32_be(40)
@@ -127,7 +132,7 @@ test "nothing of 1.x is ever sent to a 2.0 server" {
         c.act(a)
         c.settle()
     }
-    for f in gone_out(mut c) { assert f.0 == bphux.DETACH || f.0 >= bphux.two.APPLY && f.0 <= bphux.two.SHOWING }
+    for f in gone_out(mut c) { assert f.0 == bphux.DETACH || f.0 >= bphux.two.APPLY && f.0 <= bphux.two.BLOCK_CALL }
     c.apply(bphux.DETACHED, frame([(1, [0])]))?
     assert c.client.connection is .Ended { why } && why.is_empty() && c.clean
 }
@@ -148,9 +153,66 @@ test "a server that refuses the version is greeted with the other" {
     old.apply(bphux.ERROR, refusal)?
     assert old.other_version && !(old.client.connection is .Ended { .. })
     let new = Core.new(80, 24, [])
-    new.meet(bphux.two.Link.new("work"))
+    new.meet(bphux.two.Link.new("work", bphux.Launch {}))
     new.apply(bphux.ERROR, refusal)?
     assert new.other_version
+}
+
+test "a program reads the clipboard once the person says yes, in the bytes of a terminal" {
+    let c = met()?
+    open_first(mut c)?
+    c.reads = .Ask
+    c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (6, b"\x1b]52;c;?\x07".to_vec())]))?
+    let .Some(.Confirm { yes, .. }) = c.client.overlay.clone() else { assert false; return }
+    assert gone_out(mut c).is_empty()
+    c.client.overlay = .None
+    c.act(yes)
+    c.clipboard(b"aGk=")
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.INPUT && bphux.uint(out[0].1, 5) == 5
+    assert (bphux.field(out[0].1, 7) ?? b"") == b"\x1b]52;c;aGk=\x1b\\"
+}
+
+test "a program is stopped where it is, and only an end that a person asked for is confirmed" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    for signal in [Signal.Freeze, .Kill] { c.act(.Signal { signal }) }
+    let out = gone_out(mut c)
+    assert out.len() == 2 && out[0].0 == bphux.two.BLOCK_CALL && out[1].0 == bphux.two.BLOCK_CALL
+    assert text_of(out[0].1, 5) == "signal" && bphux.field(out[0].1, 9) is .None
+    assert text_of(out[1].1, 5) == "end" && bphux.uint(out[1].1, 9) == 1 && text_of(out[1].1, 6).ends_with("{\"signal\":\"kill\"}")
+    // Each is done once, and they are not the same one.
+    assert bphux.field(out[0].1, 8) != bphux.field(out[1].1, 8)
+    said_two(mut c, 1, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"title\":null,\"activity\":\"unknown\",\"directory\":null,\"progress\":null,\"note\":\"frozen\"}}}")?
+    assert c.client.panes[0].frozen
+}
+
+test "who only watches says so to the server and types nothing, and who takes the panes has the keyboard of each" {
+    let watches = met_as(bphux.VIEWER)?
+    let hello = gone_out(mut watches)
+    assert hello[0].0 == bphux.HELLO && bphux.uint(hello[0].1, 20) == 1
+    open_first(mut watches)?
+    let _ = gone_out(mut watches)
+    watches.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 30, h: 9 } }])
+    assert gone_out(mut watches).is_empty()
+    watches.act(.SendKey { key: Key { code: 20, text: "a" } })
+    watches.act(.Paste { text: [104, 105] })
+    assert !gone_out(mut watches).any({ f => f.0 == bphux.two.INPUT }) && watches.client.notices.len() > 0
+    let takes = met_as(bphux.TAKE)?
+    let _ = gone_out(mut takes)
+    open_first(mut takes)?
+    assert gone_out(mut takes).filter({ f => f.0 == bphux.two.LEASE_CLAIM }).len() == 1
+}
+
+test "a session that is made begins with the folder and the program that were chosen" {
+    let l = bphux.net.link_to(.Create { name: "new", argv: ["cat"], cwd: "/srv" }, .None)
+    let c = Core.new(81, 24, [1])
+    c.meet(move l)
+    let _ = gone_out(mut c)
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    let out = gone_out(mut c)
+    let first = std.text.from_utf8_lossy(bphux.field(out[0].1, 6) ?? b"")
+    assert out[0].0 == bphux.two.APPLY && first.contains("cat") && first.contains("/srv")
 }
 
 priv fn last_words(mut c: Core) fails { std.Malformed } {

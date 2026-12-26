@@ -104,17 +104,10 @@ priv fn Look.colour_cursor(mut l: Look, c: bphux.state.Client, mut out: std.byte
     if c.focus() is .Some(id) { if c.pane(id) is .Some(p) { color = p.replica.screen.palette.cursor_override } }
     if color == l.cursor { return }
     match color {
-        .Some(x) => out.push_str("\x1b]12;#${hex2(x.r)}${hex2(x.g)}${hex2(x.b)}\x07"),
+        .Some(x) => out.push_str("\x1b]12;#${std.enc.hex_str([x.r, x.g, x.b])}\x07"),
         .None => out.push_str("\x1b]112\x07"),
     }
     l.cursor = color
-}
-
-priv fn hex2(n: u8) -> str {
-    let digits = "0123456789abcdef"
-    let hi = (n >> 4).to_u64()
-    let lo = (n & 15).to_u64()
-    "${digits[hi..hi + 1]}${digits[lo..lo + 1]}"
 }
 
 /// Fills in `{session}` and `{window}` once: a name that has one in it stays as it is. Names come from

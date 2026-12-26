@@ -11,7 +11,7 @@ priv fn listed_two() -> Core fails { std.Malformed } {
     let c = met()?
     let out = gone_out(mut c)
     let asked = out.find_index({ f => f.0 == bphux.two.HOST_READ }) ?? { return c }
-    let view = "{\"live\":5,\"sessions\":[${line_json(S, "work", 0)},${line_json(OTHER, "side", 2)}],\"clients\":[{\"client\":{\"id\":4,\"name\":\"ui\"},\"session\":\"${S.text()}\"},{\"client\":{\"id\":9,\"name\":\"ui\"},\"session\":\"${OTHER.text()}\"}]}"
+    let view = "{\"intake\":\"${OTHER.text()}\",\"live\":5,\"sessions\":[${line_json(S, "work", 0)},${line_json(OTHER, "side", 2)}],\"clients\":[{\"client\":{\"id\":4,\"name\":\"ui\"},\"session\":\"${S.text()}\"},{\"client\":{\"id\":9,\"name\":\"ui\"},\"session\":\"${OTHER.text()}\"}]}"
     c.apply(bphux.two.HOST_VIEW, frame([(1, (bphux.field(out[asked].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(view))]))?
     c
 }
@@ -35,6 +35,20 @@ test "the list of sessions follows the server's" {
     assert c.client.sessions[1].clients == 0
     of_list(mut c, 8, "{\"line_gone\":{\"host\":\"${S.text()}\",\"session\":\"${OTHER.text()}\"}}")?
     assert names_of(c) == ["work"]
+}
+
+priv fn intake_line(tabs: str, blocks: u64) -> str {
+    "{\"line\":{\"session\":{\"key\":\"${OTHER.text()}\",\"name\":\"intake\",\"tabs\":[${tabs}]},\"blocks\":${blocks}}}"
+}
+
+test "the session that takes in what names none shows when it has something" {
+    let c = listed_two()?
+    of_list(mut c, 6, intake_line("", 0))?
+    assert names_of(c) == ["work"]
+    of_list(mut c, 7, intake_line("", 1))?
+    assert names_of(c) == ["work", "intake"]
+    of_list(mut c, 8, intake_line("\"${T.text()}\"", 1))?
+    assert names_of(c) == ["work", "intake"]
 }
 
 test "a list that misses a change is read again, and stands until then" {
@@ -64,7 +78,7 @@ test "a session of the list is gone to by its key, and another by its name" {
     let l = std.mem.take(mut c.two) ?? { return }
     for name in ["side", "new"] {
         let to = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-        to.meet(l.towards(name))
+        to.meet(l.towards(name, bphux.Launch {}))
         let _ = gone_out(mut to)
         to.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
         let first = gone_out(mut to)[0]

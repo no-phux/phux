@@ -82,14 +82,6 @@ pub fn next_field(body: [u8], mut at: u64) -> Option<Field> {
 pub fn each_text(body: [u8], id: u64) -> Vec<str> {
     let out: Vec<str> = []
     let at: u64 = 0
-    while at < body.len() {
-        let got = varint_at(body, mut at) ?? { break }
-        if at >= body.len() || body[at] != 4 { break }
-        at += 1
-        let len = varint_at(body, mut at) ?? { break }
-        if len > body.len() - at { break }
-        if got == id { out.push(std.text.from_utf8_lossy(body[at..at + len])) }
-        at += len
-    }
+    while next_field(body, mut at) is .Some(f) { if f.id == id { out.push(std.text.from_utf8_lossy(body[f.from..f.to])) } }
     out
 }
