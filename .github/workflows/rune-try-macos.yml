@@ -1,0 +1,48 @@
+# On a branch for one trial only: what the motion gate sees on a Mac, with and without the mend.
+name: rune-try-macos
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gate:
+    if: github.repository == 'no-phux/phux'
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_DEV_OPT_LEVEL: 0
+      RUSTC_WORKSPACE_WRAPPER: clippy-driver
+      CARGO_BUILD_WARNINGS: deny
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: ./.github/actions/setup-bun
+      - run: |
+          bun tools/main.ts setup-rust core
+          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            clients/rune -> target
+            . -> target
+          cache-directories: "!~/.cargo/git"
+          cache-bin: "false"
+          shared-key: rune-macos-arm64
+          save-if: false
+      - name: All tests of the client, mended
+        working-directory: clients/rune
+        run: cargo test --locked --all-features --lib
+      - name: The cell, mended and before
+        if: ${{ !cancelled() }}
+        working-directory: clients/rune
+        run: |
+          export MOTION_GATE=panes/focus-moves MOTION_GATE_DUMP='panes/focus-moves|sidebar-member-@2|0|14'
+          MOTION_GATE_OUT="$RUNNER_TEMP/after" cargo test --locked --all-features --lib motion_gate::motion_gate || true
+          git checkout -q HEAD~2 -- src/motion_gate.rs src/motion_gate
+          MOTION_GATE_OUT="$RUNNER_TEMP/before" cargo test --locked --all-features --lib motion_gate::motion_gate || true
+          diff "$RUNNER_TEMP/before.dump" "$RUNNER_TEMP/after.dump" || true
+          cat "$RUNNER_TEMP/before.dump"
