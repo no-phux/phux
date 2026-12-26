@@ -33,8 +33,10 @@ pub const FOR_READER: &str = "for_reader";
 /// would pass over the link and ask a plain question.
 ///
 /// Of `HELLO`'s `features`: this client can open a web page for the person at
-/// it. [`ClientLine::features`](super::ClientLine::features) then says so to
-/// whoever wants to ask, unless nobody at it may answer.
+/// it, and shows them the questions of every session it may see. So it can be
+/// asked whichever session it shows.
+/// [`ClientLine::features`](super::ClientLine::features) then says so to whoever
+/// wants to ask, unless nobody at it may answer.
 pub const OPEN_LINK: &str = "open_link";
 
 const HELLO: u8 = 0x01;

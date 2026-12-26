@@ -1,10 +1,10 @@
 //! `phux open-url`: a program asks, and a person's client opens it.
 
 use phux_client_core::blocks::AskForm;
-use phux_protocol::v2::client::{Hello, Showing};
+use phux_protocol::v2::client::Hello;
 
 use crate::cli::{phux, shows};
-use crate::client::{Client, same};
+use crate::client::Client;
 use crate::desk::with_sh;
 use crate::server::{Server, built};
 
@@ -20,19 +20,11 @@ fn a_person_says_whether_a_link_is_opened() {
         let line = format!("{} open-url {link}; echo {word}$?", built("phux").display());
         phux(&server, &["send-keys", &at, &line, "Enter"]).ok();
     };
-    let session = client.session.unwrap();
     let comes = |features: &[&str], only_looks| {
         let mut hello = Hello::new("a browser");
         hello.features = Some(features.iter().map(|&word| word.to_owned()).collect());
         hello.only_looks = Some(only_looks);
         let mut client = Client::greets(&server.socket(), hello);
-        client.send(Showing {
-            session: Some(same(&session)),
-            tab: None,
-            block: None,
-            zoomed: None,
-            visible: None,
-        });
         let seen = client.host_view();
         (client, seen)
     };

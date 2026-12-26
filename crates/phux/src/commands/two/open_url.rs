@@ -38,10 +38,8 @@ pub(super) async fn run(mut two: Two, args: OpenUrlArgs) -> Done {
     if Sent::new(link.as_str()).is_err() {
         return Err(unopened("the link is over 2048 bytes", &link));
     }
-    // Whoever looks elsewhere would not see it in time.
-    let opens = |client: &ClientLine| {
-        client.session == Some(block.session) && client.features.iter().any(|one| one == OPEN_LINK)
-    };
+    // Such a client lists the questions of every session.
+    let opens = |client: &ClientLine| client.features.iter().any(|one| one == OPEN_LINK);
     if !two.host().await?.clients.iter().any(|one| opens(one)) {
         return Err(unopened("no client here can open links", &link));
     }
