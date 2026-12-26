@@ -2,6 +2,9 @@
 //! knows better than whoever looks at its screen, so while it says something,
 //! that is what is told.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use phux_protocol::v2::terminal::{Detail, Occupant};
 use phux_resource::creator::{Activity, Progress, Status};
 use phux_terminal_api::agent_detect::ProgramStatusRecord;
@@ -10,13 +13,16 @@ use tokio::sync::watch;
 use super::found::line;
 use super::run::Told;
 
-/// Its records, the one that counts first.
+/// Its records, the one that counts first, and whether its agent has a session.
 #[derive(Debug)]
-pub(super) struct Own(watch::Receiver<Vec<ProgramStatusRecord>>);
+pub(super) struct Own(watch::Receiver<Vec<ProgramStatusRecord>>, Arc<AtomicBool>);
 
 impl Own {
-    pub(super) const fn new(said: watch::Receiver<Vec<ProgramStatusRecord>>) -> Self {
-        Self(said)
+    pub(super) const fn new(
+        said: watch::Receiver<Vec<ProgramStatusRecord>>,
+        session: Arc<AtomicBool>,
+    ) -> Self {
+        Self(said, session)
     }
 
     /// Until it says something else.
@@ -34,10 +40,18 @@ impl Own {
     /// The status of its block: what was found out, and what it says over that.
     pub(super) fn over(&self, told: &Told) -> Status {
         let status = told.status.clone();
-        match self.0.borrow().first() {
+        let is_told = |said: &&ProgramStatusRecord| self.is_told(said);
+        match self.0.borrow().iter().find(is_told) {
             Some(said) if !is_over(said, &told.detail) => with(status, said, &told.detail),
             _ => status,
         }
+    }
+
+    /// A session says what goes on in the conversation that a person sees. What
+    /// the program says of the others then counts only if one needs somebody.
+    fn is_told(&self, said: &ProgramStatusRecord) -> bool {
+        let is_of_another = !said.id.is_empty() && said.state != "blocked";
+        !(is_of_another && self.1.load(Ordering::Relaxed))
     }
 }
 
@@ -81,7 +95,7 @@ mod tests {
 
     fn said(state: &'static str) -> ProgramStatusRecord {
         ProgramStatusRecord {
-            id: "main".to_owned(),
+            id: String::new(),
             state,
             kind: None,
             progress: None,
@@ -94,7 +108,7 @@ mod tests {
     #[test]
     fn its_own_word_is_told_while_it_has_one() {
         let (says, heard) = watch::channel(Vec::new());
-        let own = Own::new(heard);
+        let own = Own::new(heard, Arc::default());
         let mut told = Told::default();
         told.status.activity = Activity::Working;
         told.detail.agent = Some("claude".to_owned());
@@ -119,7 +133,7 @@ mod tests {
     #[test]
     fn a_program_that_is_gone_no_longer_asks() {
         let (says, heard) = watch::channel(vec![said("blocked")]);
-        let own = Own::new(heard);
+        let own = Own::new(heard, Arc::default());
         let mut told = Told::default();
         told.detail.occupant = Some(Occupant {
             is_pane_shell: true,
@@ -135,9 +149,28 @@ mod tests {
     }
 
     #[test]
+    fn a_session_counts_more_than_what_is_said_of_another_conversation() {
+        let of_another = |state| ProgramStatusRecord {
+            id: "s0".to_owned(),
+            ..said(state)
+        };
+        let (says, heard) = watch::channel(vec![of_another("done"), said("working")]);
+        let session = Arc::new(AtomicBool::new(false));
+        let own = Own::new(heard, session.clone());
+        let told = Told::default();
+        assert_eq!(own.over(&told).activity, Activity::Done);
+        session.store(true, Ordering::Relaxed);
+        assert_eq!(own.over(&told).activity, Activity::Working);
+        says.send_replace(vec![of_another("blocked"), said("working")]);
+        assert_eq!(own.over(&told).activity, Activity::NeedsYou);
+        says.send_replace(vec![of_another("done")]);
+        assert_eq!(own.over(&told), told.status);
+    }
+
+    #[test]
     fn a_failure_is_told_and_a_frozen_one_says_nothing_else() {
         let (_says, heard) = watch::channel(vec![said("error")]);
-        let own = Own::new(heard);
+        let own = Own::new(heard, Arc::default());
         let mut told = Told::default();
         let status = own.over(&told);
         assert_eq!(status.activity, Activity::Done);
