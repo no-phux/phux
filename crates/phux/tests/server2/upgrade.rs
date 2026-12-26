@@ -290,3 +290,21 @@ fn a_key_that_meets_an_upgrade_is_sent_again() -> Tested {
     assert_eq!(there.lines().collect::<Vec<_>>(), all);
     Ok(())
 }
+
+/// Its picture has one screen and few of the modes. The engine has all.
+#[test]
+fn an_editor_leaves_the_screen_that_was_beneath_it() {
+    let server = Server::new();
+    let script = "stty raw -echo; printf 'beneath\\033[?1049h\\033[Habove\\033[?2004h'; \
+                  read -r x; printf '\\033[?1049l'; cat -v";
+    let at = with(&server, "work", &["/usr/bin/env", "bash", "-c", script]);
+    shows(&server, &at, "above");
+    for _ in 0..2 {
+        upgrade(&server);
+        shows(&server, &at, "above");
+    }
+    phux(&server, &["send-keys", &at, "C-j"]).ok();
+    shows(&server, &at, "beneath");
+    phux(&server, &["send-keys", &at, "two\nlines", "Enter"]).ok();
+    shows(&server, &at, "^[[200~two");
+}
