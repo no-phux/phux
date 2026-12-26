@@ -8226,6 +8226,8 @@ Flags:
                        of.
       --empty          Begin with no sessions, not with a backup. Computers that
                        are linked to this one see it as a new computer.
+      --from-1x        Take the sessions of phux 1.x again, as the first start
+                       of a 2.0 server does.
   -y, --yes            Replace the store without asking.
       --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
