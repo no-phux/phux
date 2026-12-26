@@ -1,8 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { Failure, type Command } from "../lib/command.ts";
+import { Failure, required, type Command, UsageError } from "../lib/command.ts";
 import { report } from "../lib/expect.ts";
 import { repoPath } from "../lib/repo.ts";
+import { agents } from "./real/agents.ts";
+import { runInSandbox } from "./real/sandbox.ts";
 import { integrationViolations } from "./versions.ts";
 import { MCP_INPUTS, renderMcpInputs, renderWireTypes, WIRE_TYPES } from "./wire-types.ts";
 
@@ -37,6 +39,28 @@ export const commands: Record<string, Command> = {
         console.log(`${file} ${values.check ? "verified" : "written"}`);
       }
       return 0;
+    },
+  },
+  "agent-real": {
+    summary: "Run a real agent in phux against a scripted model: no login, no network.",
+    usage: "AGENT --phux PATH [--program PATH] [--server 1|2]",
+    help: "Checks which conversation phux knows at the start, after a new one, with another agent inside and (2) after kill -9; also its state, its question and its end.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: {
+          phux: { type: "string" },
+          program: { type: "string" },
+          server: { type: "string", default: "2" },
+        },
+      });
+      const name = required(positionals[0], "AGENT");
+      if (!(name in agents))
+        throw new UsageError(`AGENT is one of ${Object.keys(agents).join(", ")}`);
+      const sockets: Record<string, string> = { "1": "phux.sock", "2": "phux2.sock" };
+      const socket = required(sockets[values.server], "--server 1 or 2");
+      return runInSandbox(name, values.program ?? name, required(values.phux, "--phux"), socket);
     },
   },
 };
