@@ -21,6 +21,10 @@ const ON_THE_WAY: usize = 16;
 /// looked at something else then, and so may the program.
 const TYPED_FOR: Duration = Duration::from_mins(2);
 
+/// The same for everything else. The server is sure to remember for two hours
+/// what it did, and a day later nobody expects a pane to close.
+const ASKED_FOR: Duration = Duration::from_hours(1);
+
 /// See the [module](self).
 #[derive(Debug, Default)]
 pub(super) struct Owed(VecDeque<One>);
@@ -43,22 +47,27 @@ struct One {
 impl One {
     /// Whether another connection may not take it along, and what became of it.
     fn is_over(&self, hello: &HelloOk) -> Option<Became> {
+        // A clock that was set back says as little as one that went on.
+        let age = self.since.elapsed().unwrap_or_else(|back| back.duration());
         if !matches!(self.what, Once::Input { .. }) {
-            return None;
+            let is_old = age > ASKED_FOR;
+            return is_old.then(|| self.given_up("it was asked for too long ago"));
         }
-        let is_old = self.since.elapsed().is_ok_and(|age| age > TYPED_FOR);
         // One that doesn't would type it into whatever is there now.
         let features = hello.features.iter().flatten();
         let minds_the_run = features.into_iter().any(|name| name == wire::FOR_RUN);
-        let why = match (is_old, minds_the_run) {
+        let why = match (age > TYPED_FOR, minds_the_run) {
             (true, _) => "it was typed too long ago for what is there now",
             (_, false) => "the connection broke, and another program may be there now",
             (false, true) => return None,
         };
-        Some(
-            self.to
-                .map_or_else(|| Became::NotSent(why.to_owned()), |_| unknown()),
-        )
+        Some(self.given_up(why))
+    }
+
+    /// What became of it if it is not sent any more.
+    fn given_up(&self, why: &str) -> Became {
+        self.to
+            .map_or_else(|| Became::NotSent(why.to_owned()), |_| unknown())
     }
 
     /// What it means that it did not work. A server that took over from one

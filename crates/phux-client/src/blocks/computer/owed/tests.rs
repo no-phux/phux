@@ -130,3 +130,27 @@ fn a_server_that_does_not_mind_the_run_gets_no_key_after_a_break() -> Tested {
     assert!(kept.is_empty() && sent.is_empty());
     Ok(())
 }
+
+/// The server may have forgotten by then that it did it.
+#[test]
+fn what_was_asked_for_long_ago_is_not_done_a_second_time() -> Tested {
+    let hello = minds_the_run();
+    let changed = || {
+        let mut owed = Owed::default();
+        let session = phux_core::SessionKey::from_bytes([4; 16]);
+        let change = Request::rename_session(session, "work".to_owned());
+        owed.add(KEY, Once::Change(change));
+        owed
+    };
+    let mut sent = changed();
+    assert_eq!(sent.due(hello.server, &|| 7)?.len(), 1);
+    assert!(sent.again(&hello).is_empty());
+    sent.0[0].since -= ASKED_FOR * 2;
+    let over = sent.again(&hello);
+    assert!(matches!(over[..], [(KEY, Became::Unknown(_))]), "{over:?}");
+    let mut kept = changed();
+    kept.0[0].since -= ASKED_FOR * 2;
+    let over = kept.again(&hello);
+    assert!(matches!(over[..], [(KEY, Became::NotSent(_))]), "{over:?}");
+    Ok(())
+}
