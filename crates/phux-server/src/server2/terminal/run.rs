@@ -7,6 +7,7 @@ use std::time::Duration;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::caps::ImageProtocolSet;
+use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
@@ -24,11 +25,13 @@ use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use super::branch::Branch;
 use super::last::Last;
 use super::question::Question;
 use super::says::Says;
 use super::signals::Signals;
 use super::start::cells;
+use super::text;
 use super::typing;
 use super::{FROZEN, Runs, SCREEN, VT, found, lock, named, ready, screen};
 use crate::server2::before;
@@ -99,6 +102,7 @@ impl Run {
             found: engine.agent_state,
             status: Status::default(),
             detail: Detail::default(),
+            branch: Branch::default(),
             last,
             says: Says::new(notes.then_some(engine.program_note)),
             screen: Some(screen),
@@ -252,6 +256,7 @@ struct Follow {
     /// What was last said of it.
     status: Status,
     detail: Detail,
+    branch: Branch,
     last: Last,
     says: Says,
     /// Always there, but while it is moved past a picture.
@@ -326,6 +331,7 @@ impl Follow {
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
                 found = next(&mut self.found) => self.found(found),
+                name = self.branch.next() => self.is_on(name),
                 () = owed => self.keep(),
                 due = self.says.due() => self.says.tell(due, &self.run.port),
             }
@@ -376,9 +382,24 @@ impl Follow {
             }
             return;
         }
+        if let AgentDetectEvent::Settled(folder) = found {
+            return self.branch.settled(folder);
+        }
         if let Some(activity) = found::tell(&mut self.detail, found) {
             self.status.activity = activity;
         }
+        self.tell_detail();
+    }
+
+    fn is_on(&mut self, branch: Option<String>) {
+        let occupant = self.detail.occupant.get_or_insert_default();
+        if occupant.branch != branch {
+            occupant.branch = branch;
+            self.tell_detail();
+        }
+    }
+
+    fn tell_detail(&mut self) {
         self.status.detail = serde_json::to_value(&self.detail).ok();
         if let Some(occupant) = &self.detail.occupant {
             lock(&self.run.question).occupied(occupant);
@@ -472,6 +493,9 @@ impl BlockIo for Run {
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
         if call.method.as_str() == GET_SCREEN {
             return Box::pin(screen::answer(self.terminal.clone(), call));
+        }
+        if call.method.as_str() == TEXT {
+            return Box::pin(text::read(self.terminal.clone(), call));
         }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));

@@ -8,14 +8,8 @@ use phux_core::ids::ResourceId;
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, RESOURCE_PANE_OCCUPANT_KEY, Scope};
 use phux_terminal_api::agent_detect::PaneOccupant;
-use tokio::sync::Semaphore;
 
 use crate::state::{AppSlot, ServerState, SharedState};
-
-/// Branches read at once. A folder may be on a disk that does not answer.
-static READERS: Semaphore = Semaphore::const_new(4);
-/// Bytes of a branch's name that are told.
-const MAX_BRANCH: usize = 256;
 
 /// What the parts of a pane's record come from.
 #[derive(Debug, Default)]
@@ -108,19 +102,11 @@ pub(super) fn settled(s: &mut ServerState, pane: &WireResourceId, folder: PathBu
 }
 
 /// Read the branch of the folder `pane` settled in, and again while it settled
-/// meanwhile. Off the server's thread, as a disk may not answer.
+/// meanwhile.
 pub(super) async fn read_branch(state: SharedState, pane: WireResourceId) {
     while let Some(folder) = state.with_mut(|s| next_folder(s, &pane)) {
-        let Ok(permit) = READERS.acquire().await else {
-            return;
-        };
-        let read = tokio::task::spawn_blocking(move || {
-            // Held until the disk answers.
-            let _permit = permit;
-            phux_git::head(&folder)
-        });
-        let head = read.await.ok().flatten();
-        state.with_mut(|s| found_branch(s, &pane, head));
+        let head = crate::about::branch::of(folder).await;
+        state.with_mut(|s| found_branch(s, &pane, head.as_ref()));
     }
 }
 
@@ -133,21 +119,17 @@ fn next_folder(s: &mut ServerState, pane: &WireResourceId) -> Option<PathBuf> {
 }
 
 /// `pane` is on the branch in `head`, and so is every pane of that checkout.
-fn found_branch(s: &mut ServerState, pane: &WireResourceId, head: Option<(PathBuf, String)>) {
-    let head = head.map(|(file, mut name)| {
-        name.truncate(name.floor_char_boundary(MAX_BRANCH));
-        (file, name)
-    });
-    let beside = |seen: &Seen| matches!((&seen.branch, &head), (Some(a), Some(b)) if a.0 == b.0);
+fn found_branch(s: &mut ServerState, pane: &WireResourceId, head: Option<&(PathBuf, String)>) {
+    let beside = |seen: &Seen| matches!((&seen.branch, head), (Some(a), Some(b)) if a.0 == b.0);
     let panes: Vec<WireResourceId> = s
         .app_slot_mut::<Occupants>()
         .0
         .iter()
-        .filter(|(id, seen)| (*id == pane || beside(seen)) && seen.branch != head)
+        .filter(|(id, seen)| (*id == pane || beside(seen)) && seen.branch.as_ref() != head)
         .map(|(id, _)| id.clone())
         .collect();
     for pane in panes {
-        update(s, &pane, |seen| seen.branch.clone_from(&head));
+        update(s, &pane, |seen| seen.branch = head.cloned());
     }
 }
 

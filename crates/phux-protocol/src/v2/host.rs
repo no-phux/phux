@@ -1,14 +1,16 @@
 //! What a client can ask of the machine a server runs on.
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
-//! block: one only tells which folder it is in, whatever kind it is. Each only
-//! reads, and is asked in [`JSON`]. All of them take `Input`, for they show
-//! what no pane does: a client that only looks gets none.
+//! block, but for [`SEARCH`]: one only tells which folder it is in, whatever kind
+//! it is. Each only reads, and is asked in [`JSON`]. All but [`SEARCH`] take
+//! `Input`, for they show what no pane does: a client that only looks gets none.
 
 use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
+use super::BlockRef;
 use crate::checkout::CheckoutRequest;
+use crate::search::SearchQuery;
 use crate::wire::encode::Encoder;
 use crate::wire::frame::{FileChunk, FrameKind, write_file_chunk};
 
@@ -23,6 +25,20 @@ pub const FOLDER: &str = "host.folder";
 /// Paths that some letters fit. Asked a [`PathsAsked`], it answers the 1.x
 /// message `PATH_RESULTS` in [`REPLY`].
 pub const PATHS: &str = "host.paths";
+/// Text in all that blocks still hold. Asked a [`SearchAsked`], it answers a
+/// [`SearchPage`](crate::search::SearchPage) in [`JSON`]. What is no block, or
+/// one that this client may not see, is left out without a word.
+pub const SEARCH: &str = "host.search";
+/// Which agents the person's shell would run. Asked `{}`, it answers their names
+/// in [`JSON`].
+pub const AGENTS: &str = "host.agents";
+
+/// The method of a block that [`SEARCH`] reads it with.
+///
+/// A creator of any kind declares it on a flavor that has text. Asked a [`TextAsked`], it answers a
+/// [`TextBlock`](crate::search::TextBlock) in [`JSON`], one without rows once
+/// there are no older ones.
+pub const TEXT: &str = "text";
 
 /// How each is asked.
 pub const JSON: &str = "host.json/1";
@@ -67,6 +83,19 @@ pub struct PathsAsked {
     pub query: String,
     /// Look beneath it too.
     pub recursive: bool,
+}
+
+/// What [`SEARCH`] is asked. Its places are those of its `blocks`.
+pub type SearchAsked = SearchQuery<BlockRef>;
+
+/// What [`TEXT`] is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextAsked {
+    /// Rows to skip from the newest one.
+    pub up: u32,
+    /// [`TextBlock::last`](crate::search::TextBlock::last) when `up` was counted,
+    /// so that rows added since are skipped too; 0 when it is counted now.
+    pub then: u32,
 }
 
 /// The fields of a 1.x message, as [`REPLY`] has them.

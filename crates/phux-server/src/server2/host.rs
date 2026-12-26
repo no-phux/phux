@@ -41,6 +41,8 @@ pub(super) struct Server {
     pub(super) live: Live,
     pub(super) id: InstanceId,
     pub(super) name: String,
+    /// What runs in a terminal that was opened with nothing to run.
+    pub(super) shell: String,
     pub(super) clients: BTreeMap<u32, Client>,
     pub(super) views: Views,
     pub(super) sizes: Sizes,
@@ -65,6 +67,7 @@ impl Host {
         known: Model,
         id: InstanceId,
         name: String,
+        shell: String,
         claimed: Vec<Claimed>,
         judges_within: Duration,
     ) -> Self {
@@ -77,6 +80,7 @@ impl Host {
                 live: Live::default(),
                 id,
                 name,
+                shell,
                 clients: BTreeMap::new(),
                 views: Views::default(),
                 sizes: Sizes::default(),

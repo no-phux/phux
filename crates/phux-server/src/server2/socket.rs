@@ -13,6 +13,7 @@ use phux_protocol::wire::framing::split_frame;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
+use tokio_util::sync::CancellationToken;
 
 use super::client::{Client, Out, Written};
 use super::host::Host;
@@ -230,6 +231,7 @@ impl super::host::Server {
             wants: wire::Subscription::default(),
             streams: 0,
             out,
+            gone: CancellationToken::new(),
         };
         let line = wire::ClientLine {
             client: client.reference().into(),
@@ -248,7 +250,9 @@ impl super::host::Server {
     /// A client is gone, and so is all it had open.
     fn leave(&mut self, id: u32) {
         self.end_leases_of(id);
-        self.clients.remove(&id);
+        if let Some(one) = self.clients.remove(&id) {
+            one.gone.cancel();
+        }
         for view in self.views.of_client(id) {
             self.end_view(view, wire::EndWhy::Asked, None);
         }

@@ -1,0 +1,22 @@
+namespace bphux.state
+
+test "find-in-panes on a 2.0 server waits for every session, then looks in the blocks of all" {
+    let c = listed_two()?
+    let _ = gone_out(mut c)
+    c.act(.Find { text: "x\"y" })
+    let out = gone_out(mut c)
+    let read = out.find_index({ m => m.0 == bphux.two.SESSION_READ }) ?? { assert false; return }
+    assert c.hunt is .None
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, (bphux.field(out[read].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(side_json()))]))?
+    let sent = gone_out(mut c)
+    let i = sent.find_index({ m => m.0 == bphux.two.BLOCK_READ }) ?? { assert false; return }
+    let asked = std.text.from_utf8_lossy(sent[i].1)
+    assert asked.contains("host.search") && asked.contains(FAR_BLOCK.text()) && asked.contains("x\\\"y")
+    let far = c.find_in.find_index({ x => x.0 == PaneId.local(8) }) ?? { assert false; return }
+    assert c.find_in[far].1 == "side" && c.find_in.len() == 3
+    // What the server found, in its own words of the answer.
+    let page = "{\"hits\":[{\"pane\":${far},\"up\":4,\"text\":\"a x\",\"at\":2,\"count\":1}],\"rows\":9,\"next\":null}"
+    let said = "\0\u{b}host.json/1${page}"
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, (bphux.field(sent[i].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(said))]))?
+    assert c.newly_found() is .Some(h) && h.done() && h.lines[0].pane == PaneId.local(8) && h.lines[0].up == 4
+}

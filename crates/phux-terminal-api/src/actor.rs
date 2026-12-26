@@ -253,19 +253,7 @@ pub struct TextRequest {
     pub reply: oneshot::Sender<Option<TextBlock>>,
 }
 
-/// Whole lines that follow one another, as many as one turn of the actor reads.
-#[derive(Debug, Default)]
-pub struct TextBlock {
-    /// The rows, with a newline after each that does not wrap into the next.
-    pub text: String,
-    /// The byte of `text` where each row begins.
-    pub starts: Vec<u32>,
-    /// Rows below the block.
-    pub up: u32,
-    /// The number of the last row now. It grows with each row printed, also when
-    /// the history is full.
-    pub last: u32,
-}
+pub use phux_protocol::search::TextBlock;
 
 pub use crate::handoff::{ProcessHandoff, UpgradeHandleRequest};
 

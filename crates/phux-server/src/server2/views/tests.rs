@@ -11,6 +11,7 @@ use phux_protocol::v2::server::{EndWhy, ToClient};
 use phux_protocol::wire::framing::split_frame;
 use phux_resource::creator::{Body, Cut, Item, RunAt, Tag};
 use tokio::task::LocalSet;
+use tokio_util::sync::CancellationToken;
 
 use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
 use crate::creators::Registry;
@@ -103,6 +104,7 @@ fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
         known,
         server,
         "test".to_owned(),
+        "/bin/sh".to_owned(),
         Vec::new(),
         crate::server2::JUDGES_WITHIN,
     );
@@ -123,6 +125,7 @@ fn a_client(id: u32, out: Out) -> Client {
         wants: wire::Subscription::default(),
         streams: 1,
         out,
+        gone: CancellationToken::new(),
     }
 }
 

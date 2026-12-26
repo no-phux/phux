@@ -70,6 +70,7 @@ mod others;
 mod place;
 mod rest;
 mod same;
+mod search;
 mod send;
 mod sizes;
 mod socket;
@@ -189,6 +190,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         known,
         id,
         config.name,
+        config.shell.clone(),
         opened.claimed,
         config.judges_within,
     );
