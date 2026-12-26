@@ -8,7 +8,7 @@ jobs:
     name: ${{ matrix.jobs }} at once, round ${{ matrix.round }}
     strategy:
       fail-fast: false
-      matrix: { jobs: [2, 3, 4], round: [1, 2] }
+      matrix: { jobs: [1, 2, 3, 4], round: [1, 2] }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env: { TARGET: x86_64-unknown-linux-gnu, GH_TOKEN: "${{ github.token }}", RUN: "51877412738", REF: 18f4cdf2d }
@@ -20,6 +20,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils xvfb xdotool imagemagick sway grim wtype \
             mesa-vulkan-drivers fonts-dejavu-core at-spi2-core dbus-daemon libglib2.0-bin
       - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with: { github-token: "${{ github.token }}" }
+      - uses: ./.github/actions/desk-libs
       - run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
@@ -29,7 +32,9 @@ jobs:
           mkdir app; tar -xzf dist/*.tar.gz -C app --strip-components 1
       - name: Run them
         run: |
-          export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
+          export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/desk"
+          bun tools/main.ts desk build desk.main -o "$DESK"
+          [ "$(git show HEAD:blood/desktop/main.blood | grep -c Scale1x)" = 1 ]
           time bun tools/main.ts desk run --jobs ${{ matrix.jobs }} --out "$RUNNER_TEMP/proof" blood/desktop/scripts/*.desk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

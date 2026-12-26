@@ -52,7 +52,7 @@ pub fn main() -> u8 needs { Io } {
         // The system gives what the app was started with to the first window.
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
-        let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>() } else { ui.app.Runner.open<u32, desk.app.Event>() }
+        let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>(if mac { .Retina2x } else { .Scale1x }) } else { ui.app.Runner.open<u32, desk.app.Event>() }
         let a = desk.app.App.new(mac)
         // A script looks at what is there when a step is over, until it asks for `motion`.
         if scripted { a.motion = .Instant }
