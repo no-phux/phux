@@ -245,8 +245,13 @@ jobs:
         run: bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
 
       # As phux update does it, from the build that is out. It never goes back, so that one must be earlier.
-      - name: Upgrade the servers that people have
-        if: inputs.channel == 'blood' && matrix.target == 'x86_64-unknown-linux-gnu' && hashFiles('tools/src/blood/upgrades.ts') != ''
+      # On a Mac only where nothing is signed, so before a landing: it runs a downloaded program, and
+      # Apple's keys are in that job. What is published there is that same phux.
+      - &upgrades
+        name: Upgrade the servers that people have
+        if: >-
+          inputs.channel == 'blood' && env.TARGET != 'aarch64-unknown-linux-gnu' &&
+          !(inputs.sign && runner.os == 'macOS') && hashFiles('tools/src/blood/upgrades.ts') != ''
         run: |
           set -euo pipefail
           # The verb is only in a phux that has the 2.0 server.
@@ -256,6 +261,8 @@ jobs:
           mkdir .people
           HOME="$PWD/.people" sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
           build="$("$out" --version)"
+          git fetch -q --no-tags --depth=513 origin BLOOD
+          if ! git merge-base "${build##*.}" HEAD; then echo "::error::the history here does not reach back to $build"; exit 1; fi
           if ! git merge-base --is-ancestor "${build##*.}" HEAD~1; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
           bun tools/main.ts blood-upgrades 1.x "$out" "$own"
           if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade from one is shown"; exit 0; fi
@@ -357,6 +364,7 @@ jobs:
       - *pack
       - *size
       - *attach
+      - *upgrades
 
       # macOS installs on every channel keep privacy grants through one
       # signed Server.app identity (docs/install.md#macos-permissions).
