@@ -122,10 +122,11 @@ priv fn Core.is_ending(c: Core, block: bphux.two.Key) -> bool {
 }
 
 /// What a block showed last stays. One that never showed anything says why.
-priv fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str, how: bphux.two.ViewEnd) {
+pub fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str, how: bphux.two.ViewEnd) {
     let .Some(i) = c.pane_of(block) else { return }
     if !c.client.panes[i].stopped.is_empty() { c.write_stop(i); return }
-    if !c.client.panes[i].replica.drawable() && how == .Nothing { c.shows_nothing(block); return }
+    // A tile that says so already is asked for again whenever it comes back into sight.
+    if how == .Nothing && (c.client.panes[i].is_content || !c.client.panes[i].replica.drawable()) { c.shows_nothing(block); return }
     // The title of a box says it. Anything else that ended and does not say so runs again by now.
     if c.client.panes[i].replica.drawable() && (how == .Ended || c.is_popup(c.client.panes[i].id)) { return }
     if c.client.panes[i].replica.drawable() { c.say(.Warning, "${c.client.panes[i].title}: ${why}") } else { c.client.panes[i].replica.note(why) }
