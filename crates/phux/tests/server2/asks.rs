@@ -332,9 +332,11 @@ fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken, judges_within: 
         engine: Arc::new(phux_terminal::TerminalEngine),
         shell: "/bin/sh".to_owned(),
         notes: false,
+        history: phux_config::ScrollbackLimits::default(),
         creators: vec![Arc::new(Asker { echo, heard })],
         judges_within,
         stop,
+        again: None,
     };
     let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
     served.unwrap();

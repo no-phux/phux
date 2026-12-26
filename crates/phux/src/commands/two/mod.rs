@@ -97,6 +97,7 @@ const fn stays(command: &Command) -> bool {
             | Command::Play(_)
             | Command::Doctor(_)
             | Command::Update(_)
+            | Command::Upgrade(_)
             | Command::Channel(_)
             | Command::Service(_)
             | Command::Config(_)

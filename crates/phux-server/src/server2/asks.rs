@@ -19,6 +19,7 @@ use phux_resource::creator::{Delivery, Tag};
 
 use super::calls::has;
 use super::client::Client;
+use super::handover::TooMany;
 use super::host::Server;
 use super::same;
 use super::views::{State, View};
@@ -84,6 +85,11 @@ impl Server {
     /// Carry out one message of a client that said hello. `false`: it is
     /// done.
     pub(super) fn hear(&mut self, client: u32, message: FromClient, now: Stamp) -> bool {
+        let message = match self.heard_now(client, message) {
+            Ok(Some(message)) => message,
+            Ok(None) => return true,
+            Err(TooMany) => return false,
+        };
         let (request, is_for_another) = heading(&message);
         let operation = match &message {
             FromClient::Apply(ask) => Some(ask.operation),
@@ -143,7 +149,7 @@ impl Server {
                 Ok(())
             }
             FromClient::Input(input) => {
-                self.input((client, input.stream), input);
+                self.input((client, input.stream), &input);
                 Ok(())
             }
             FromClient::Resize(resize) => {

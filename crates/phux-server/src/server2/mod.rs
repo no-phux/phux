@@ -62,6 +62,7 @@ mod before;
 mod calls;
 mod client;
 mod closing;
+pub(crate) mod handover;
 mod host;
 mod keep;
 mod lease;
@@ -78,30 +79,34 @@ mod terminal;
 mod typing;
 mod views;
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use phux_config::shell::resolve_shell;
-use phux_config::{FromPrograms, loader};
+use phux_config::{FromPrograms, ScrollbackLimits, loader};
 use phux_core::InstanceId;
-use phux_core::block::{HostKey, Model};
+use phux_core::block::{CreatorName, HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
 use phux_resource::creator::Creator;
 use phux_terminal_api::TerminalEngineFactory;
 use thiserror::Error;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::creators::{Linked, Registry};
 use crate::org_store::v2::{self, Seed, Store};
 use crate::state::{OsKeys, now_stamp};
+use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
 use rest::Rest;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
+pub use handover::Again;
 pub use place::SOCKET;
 pub use terminal::{
     BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
@@ -121,6 +126,8 @@ pub struct Config {
     pub shell: String,
     /// Whether what a program notifies of (OSC 9 and 777) is for the person.
     pub notes: bool,
+    /// How much a terminal keeps of what it showed.
+    pub history: ScrollbackLimits,
     /// More creators that are built into it, beside the one of terminals.
     pub creators: Vec<Arc<dyn Creator>>,
     /// How long a creator gets to judge an answer before its sender hears
@@ -128,6 +135,9 @@ pub struct Config {
     pub judges_within: Duration,
     /// Ends the server.
     pub stop: CancellationToken,
+    /// How the program that takes its place is started. Without it, nothing
+    /// does.
+    pub again: Option<Again>,
 }
 
 /// Why the server did not start, or stopped.
@@ -181,6 +191,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let mut keys = OsKeys;
     let id = InstanceId::from_bytes(keys.fresh());
     let known = opened.model.clone();
+    let (door, mut asks) = Door::new(config.again.as_ref());
     let stored = Stored::new(opened.store, opened.journal_seq);
     let registry = Registry::new(opened.model, stored, Rest::default(), id, Box::new(OsKeys));
     let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
@@ -191,25 +202,62 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         config.name,
         opened.claimed,
         config.judges_within,
+        door,
     );
 
-    before::settle(&host).await;
-    // The store's lock is held, so whatever socket is there is a dead one.
-    let listener = place::listen(&config.dir)?;
+    let mut before = take_over(config.again.as_ref());
+    let names = config.creators.iter().map(|one| one.declare().name);
+    let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
+    let go_on = before.as_mut().map(|before| before.keys(&names));
+    let go_on = go_on.unwrap_or_default();
+    before::settle(&host, &go_on).await;
     let socket = std::path::absolute(config.dir.join(SOCKET))?;
-    let terminals = Terminals::new(config.engine, config.shell, config.notes, socket);
+    let terminals = Terminals::new(
+        config.engine,
+        config.shell,
+        config.notes,
+        config.history,
+        socket,
+    );
     let terminals = Arc::new(terminals);
-    let mut pump = hold(&host, terminals.clone());
+    let (first, mut pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = config.creators.into_iter();
-    let others: Vec<_> = others.map(|creator| hold(&host, creator)).collect();
+    let others = others.map(|creator| hold(&host, creator, before.as_mut()));
+    let (mut creators, others): (Vec<_>, Vec<_>) = others.unzip();
+    creators.push(first);
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
-    let accepts = tokio::task::spawn_local(socket::accept(host.clone(), listener));
-    let ended = tokio::select! {
-        () = config.stop.cancelled() => Ok(()),
-        // Without its one creator there is nothing left to serve.
-        _ = &mut pump => Err(Error::Records("the terminal creator fell silent".to_owned())),
+    let listener = Rc::new(match before {
+        Some(before) => before.went_on(&host, &go_on).await,
+        // The store's lock is held, so whatever socket is there is a dead one.
+        None => place::listen(&config.dir)?,
+    });
+    let accept = || tokio::task::spawn_local(socket::accept(host.clone(), listener.clone()));
+    let mut accepts = accept();
+    let ended = loop {
+        let asked = tokio::select! {
+            () = config.stop.cancelled() => break Ok(()),
+            // Without its one creator there is nothing left to serve.
+            _ = &mut pump => {
+                break Err(Error::Records("the terminal creator fell silent".to_owned()));
+            }
+            Some(asked) = asks.recv() => asked,
+        };
+        let Some(again) = &config.again else {
+            continue;
+        };
+        accepts.abort();
+        let upgrade = Upgrade {
+            host: &host,
+            creators: &creators,
+            listener: &listener,
+            again,
+        };
+        tokio::select! {
+            () = config.stop.cancelled() => break Ok(()),
+            () = upgrade.run(asked) => accepts = accept(),
+        }
     };
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
@@ -221,15 +269,34 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     ended
 }
 
-/// Take a creator that is built in, and all it says until it is over.
-fn hold(host: &Host, creator: Arc<dyn Creator>) -> tokio::task::JoinHandle<()> {
+/// A creator that is built in.
+type Held = (CreatorName, Linked);
+
+/// Take one, with what it had in the server process before, and all it says
+/// until it is over.
+fn hold(
+    host: &Host,
+    creator: Arc<dyn Creator>,
+    before: Option<&mut Before>,
+) -> (Held, JoinHandle<()>) {
     let name = creator.declare().name;
-    let (linked, said) = Linked::new(creator, BTreeMap::new(), None);
+    let runs = before.map(|before| before.runs_of(&name));
+    let (linked, said) = Linked::new(creator, runs.unwrap_or_default(), None);
     let id = host.with(|server, _| {
         let registry = &mut server.registry;
-        registry.connect_built_in(&name, linked, said.clone())
+        registry.connect_built_in(&name, linked.clone(), said.clone())
     });
-    tokio::task::spawn_local(host.clone().pump(id, said))
+    let pump = tokio::task::spawn_local(host.clone().pump(id, said));
+    ((name, linked), pump)
+}
+
+/// What the server process before left, if there was one. When that can't be
+/// read its programs are lost, and the records say so.
+fn take_over(again: Option<&Again>) -> Option<Before> {
+    let before = Before::take(again?.resume?);
+    before
+        .inspect_err(|why| tracing::error!(%why, "nothing goes on from the server before"))
+        .ok()
 }
 
 fn open(path: &std::path::Path, now: Stamp) -> Result<v2::Opened, v2::Error> {
@@ -259,6 +326,7 @@ pub fn run(
     dir: PathBuf,
     name: String,
     engine: Arc<dyn TerminalEngineFactory>,
+    again: Again,
 ) -> Result<(), Error> {
     use tokio::signal::unix::{SignalKind, signal};
 
@@ -283,9 +351,11 @@ pub fn run(
         engine,
         shell: resolve_shell(theirs.defaults.shell.as_deref()),
         notes: theirs.notifications.from_programs == FromPrograms::Notes,
+        history: theirs.defaults.scrollback_limits(),
         creators: Vec::new(),
         judges_within: JUDGES_WITHIN,
         stop: stop.clone(),
+        again: Some(again),
     };
     tokio::task::LocalSet::new().block_on(&runtime, async move {
         let (mut term, mut int) = (

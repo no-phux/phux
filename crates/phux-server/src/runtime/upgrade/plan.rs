@@ -17,18 +17,19 @@ use crate::state::SharedState;
 use crate::upgrade::blob::StateBlob;
 
 /// Restores the exact descriptor flags if preparation or `exec` returns.
-pub(super) struct FdFlagsGuard {
+#[derive(Debug)]
+pub(crate) struct FdFlagsGuard {
     originals: Vec<(RawFd, rustix::io::FdFlags)>,
 }
 
 impl FdFlagsGuard {
-    pub(super) const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             originals: Vec::new(),
         }
     }
 
-    pub(super) fn clear_cloexec(&mut self, fd: RawFd) -> std::io::Result<()> {
+    pub(crate) fn clear_cloexec(&mut self, fd: RawFd) -> std::io::Result<()> {
         use rustix::io::{FdFlags, fcntl_getfd, fcntl_setfd};
 
         // SAFETY: callers keep every descriptor open until this guard drops;

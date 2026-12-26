@@ -11,7 +11,7 @@ use phux_resource::creator::{BlockPort, Input, InputAct, InputVerdict};
 use phux_terminal_api::TerminalInput;
 use phux_terminal_api::actor::{EncodedInputRequest, Turn, WriteCompletion, WriteCompletionSink};
 use phux_terminal_api::input::{InputError, InputPort, LaneEncoder, PreparedInput};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::{EVENT, EVENTS, TYPED, lock};
 
@@ -103,6 +103,23 @@ impl Queue {
         is_gone.then_some(InputVerdict::NotTaken)
     }
 
+    /// Until the terminal has everything that is queued now, or is gone.
+    pub(super) async fn all_in(&self) {
+        let (seen, is_seen) = oneshot::channel();
+        let mark = Typed {
+            what: What::Mark(seen),
+            operation: None,
+            turn: Turn::now(),
+            _room: Room {
+                left: Arc::clone(&self.left),
+                bytes: 0,
+            },
+        };
+        if self.typed.send(mark).is_ok() {
+            drop(is_seen.await);
+        }
+    }
+
     /// Whether nobody typed for as long as this input asks for. What a person
     /// types is noted.
     fn is_quiet(&self, input: &Input) -> bool {
@@ -125,6 +142,8 @@ enum What {
     Bytes(Vec<u8>),
     Event(TerminalInput),
     Events(Vec<TerminalInput>),
+    /// Nothing to type. Whoever waits hears that it was its turn.
+    Mark(oneshot::Sender<()>),
 }
 
 fn refused(why: impl Into<String>) -> InputVerdict {
@@ -173,6 +192,10 @@ pub(super) async fn write(input: InputPort, port: BlockPort, mut queue: Waiting)
             What::Events(events) => encoder_of(&input, &mut encoder)
                 .and_then(|encoder| encoder.prepare_batch(&events, ROOM))
                 .map(|events| Some(events.into_request())),
+            What::Mark(seen) => {
+                let _ = seen.send(());
+                Ok(None)
+            }
         };
         let say = |verdict| {
             if let Some(operation) = typed.operation {

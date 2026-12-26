@@ -374,7 +374,7 @@ fn pane_seed(p: &PaneBlob) -> Vec<u8> {
 
 /// `OSC 2 ; title ST`, with control characters dropped so a title can
 /// neither terminate the sequence early nor smuggle another one in.
-fn osc_title_sequence(title: &str) -> Vec<u8> {
+pub(crate) fn osc_title_sequence(title: &str) -> Vec<u8> {
     let clean: String = title.chars().filter(|c| !c.is_control()).collect();
     let mut seq = Vec::with_capacity(clean.len() + 6);
     seq.extend_from_slice(b"\x1b]2;");

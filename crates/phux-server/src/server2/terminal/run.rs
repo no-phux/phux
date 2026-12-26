@@ -10,7 +10,7 @@ use phux_protocol::caps::ImageProtocolSet;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
+    Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, Cut, CutWhy, Gone, Input,
     InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, SizeUnit, Started, Status,
     Stop, StreamWriter, ViewFailed, ViewStart,
 };
@@ -30,7 +30,7 @@ use super::says::Says;
 use super::signals::Signals;
 use super::start::cells;
 use super::typing;
-use super::{FROZEN, Runs, SCREEN, VT, found, lock, named, ready, screen};
+use super::{FROZEN, Runs, SCREEN, VT, carry, found, lock, named, ready, screen};
 use crate::server2::before;
 
 /// A picture has a multiple of this many lines of history, so that few are
@@ -46,6 +46,14 @@ const CLOSER: u32 = 3;
 /// Most bytes in a picture.
 const PICTURE_BYTES: usize = 8 * 1024 * 1024;
 
+/// What was last said of a program.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Told {
+    pub(super) status: Status,
+    pub(super) detail: Detail,
+    pub(super) last: Last,
+}
+
 /// One program, and what draws it.
 #[derive(Debug)]
 pub(super) struct Run {
@@ -54,6 +62,7 @@ pub(super) struct Run {
     terminal: TerminalHandle,
     typed: typing::Queue,
     question: Arc<Mutex<Question>>,
+    told: Arc<Mutex<Told>>,
     signals: Signals,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
@@ -72,7 +81,8 @@ impl Run {
         key: (BlockKey, RunId),
         engine: EngineBundle,
         port: BlockPort,
-        last: Last,
+        told: Told,
+        question: Question,
         notes: bool,
         runs: Runs,
     ) -> Result<Arc<Self>, String> {
@@ -85,7 +95,8 @@ impl Run {
             port,
             terminal: terminal.clone(),
             typed,
-            question: Arc::default(),
+            question: Arc::new(Mutex::new(question)),
+            told: Arc::new(Mutex::new(told)),
             signals: Signals::default(),
             proc: engine.proc,
             token: engine.token.clone(),
@@ -97,18 +108,28 @@ impl Run {
             exit: engine.exit_notify,
             events: engine.events,
             found: engine.agent_state,
-            status: Status::default(),
-            detail: Detail::default(),
-            last,
             says: Says::new(notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
             runs,
         };
+        run.say_again();
         tokio::task::spawn_local(engine.run);
         tokio::task::spawn_local(typing);
         tokio::task::spawn_local(follow.all());
         Ok(run)
+    }
+
+    /// Tell what the server process before knew, when there was one.
+    fn say_again(&self) {
+        let status = lock(&self.told).status.clone();
+        if status != Status::default() {
+            self.port.status(status);
+        }
+        let open = lock(&self.question).open().cloned();
+        if let Some(ask) = open {
+            self.port.ask(ask);
+        }
     }
 
     /// What starting it gave.
@@ -249,10 +270,6 @@ struct Follow {
     events: EventSource,
     /// What the engine finds out about the program, while it does.
     found: Option<mpsc::Receiver<AgentDetectEvent>>,
-    /// What was last said of it.
-    status: Status,
-    detail: Detail,
-    last: Last,
     says: Says,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
@@ -303,7 +320,7 @@ impl Follow {
                     None => std::future::pending().await,
                 }
             };
-            let due = self.last.due();
+            let due = lock(&self.run.told).last.due();
             let owed = async {
                 match due {
                     Some(due) => tokio::time::sleep_until(due).await,
@@ -376,39 +393,50 @@ impl Follow {
             }
             return;
         }
-        if let Some(activity) = found::tell(&mut self.detail, found) {
-            self.status.activity = activity;
+        let mut told = lock(&self.run.told);
+        if let Some(activity) = found::tell(&mut told.detail, found) {
+            told.status.activity = activity;
         }
-        self.status.detail = serde_json::to_value(&self.detail).ok();
-        if let Some(occupant) = &self.detail.occupant {
+        told.status.detail = serde_json::to_value(&told.detail).ok();
+        if let Some(occupant) = &told.detail.occupant {
             lock(&self.run.question).occupied(occupant);
         }
-        self.run.port.status(self.status.clone());
+        self.run.port.status(told.status.clone());
     }
 
     fn event(&mut self, event: AgentEvent) {
+        let mut told = lock(&self.run.told);
         match event {
-            AgentEvent::TitleChanged { title } => self.status.title = found::line(&title),
+            AgentEvent::TitleChanged { title } => told.status.title = found::line(&title),
             AgentEvent::CwdChanged { cwd } => {
                 let fits = cwd.len() <= MAX_DIRECTORY_BYTES;
                 if fits {
-                    self.last.moved(cwd.clone());
+                    told.last.moved(cwd.clone());
                 }
-                self.status.directory = fits.then(|| cwd.into());
+                told.status.directory = fits.then(|| cwd.into());
             }
             AgentEvent::Bell => return self.says.ring(),
             AgentEvent::TerminalControl { lifecycle, .. } => {
                 let is_frozen = lifecycle == ResourceLifecycle::Frozen;
-                self.status.note = is_frozen.then(|| FROZEN.to_owned());
+                told.status.note = is_frozen.then(|| FROZEN.to_owned());
             }
             _ => return,
         }
-        self.run.port.status(self.status.clone());
+        self.run.port.status(told.status.clone());
+    }
+
+    /// What is gone is not frozen.
+    fn thawed(&self) {
+        let mut told = lock(&self.run.told);
+        if told.status.note.take().is_some() {
+            self.run.port.status(told.status.clone());
+        }
     }
 
     /// Write where it is, for its next run.
-    fn keep(&mut self) {
-        if let Some(saved) = self.last.write() {
+    fn keep(&self) {
+        let saved = lock(&self.run.told).last.write();
+        if let Some(saved) = saved {
             self.run.port.keep(saved);
         }
     }
@@ -419,9 +447,7 @@ impl Follow {
         while let Some(said) = self.events.try_recv() {
             self.event(said.event);
         }
-        if self.status.note.take().is_some() {
-            self.run.port.status(self.status.clone());
-        }
+        self.thawed();
         let asked = lock(&self.run.question).close();
         if let Some(ask) = asked {
             self.run.port.withdraw_ask(&ask);
@@ -489,6 +515,15 @@ impl BlockIo for Run {
             let is_back = is_child_in_front(&terminal).await;
             lock(&question).answer(&answer, &typed, is_back)
         })
+    }
+
+    fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
+        if self.is_over() {
+            return ready(Ok(None));
+        }
+        let (typed, terminal) = (self.typed.clone(), self.terminal.clone());
+        let (question, told) = (self.question.clone(), self.told.clone());
+        Box::pin(carry::carry(typed, terminal, question, told))
     }
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {

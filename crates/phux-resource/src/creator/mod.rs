@@ -124,7 +124,7 @@ pub use input::{
     InputEncoder, InputError, InputVerdict, LaneGuard, Line as TypedLine, NotQueued, Prepared,
     Receipt,
 };
-pub use linked::{BlockIo, Carried, Creator, Local, Resume, Review, Start, Started};
+pub use linked::{BlockIo, Carried, Creator, Hold, Local, Resume, Review, Start, Started};
 pub use message::{
     Answered, Asked, Bytes as OpaqueText, FromCreator, Limits, Line, LineError, MAX_LINE_BYTES,
     OnRecord, Ready, RefusedCode, Reported, ToCore, ToCreator,

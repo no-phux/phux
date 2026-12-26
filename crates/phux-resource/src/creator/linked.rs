@@ -114,6 +114,42 @@ pub struct Carried {
     pub state: Opaque,
     /// Open descriptors.
     pub fds: Vec<OwnedFd>,
+    /// What gives the run back.
+    pub hold: Hold,
+}
+
+/// Held from the moment a run is carried until the next server process has it.
+///
+/// That process may never come. Dropping this gives the run back then: it goes
+/// on where it was, for the same server, and nothing of it is lost.
+#[derive(Default)]
+pub struct Hold(Option<Box<dyn FnOnce() + Send>>);
+
+impl Hold {
+    /// One that calls `back` when it is dropped.
+    #[must_use]
+    pub fn new(back: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(back)))
+    }
+
+    /// The run is the next one's, and is never given back.
+    pub fn taken(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        if let Some(back) = self.0.take() {
+            back();
+        }
+    }
+}
+
+impl std::fmt::Debug for Hold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Hold").field(&self.0.is_some()).finish()
+    }
 }
 
 /// What saved options would run.
@@ -182,7 +218,9 @@ pub trait BlockIo: Send + Sync + Debug {
     fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>>;
 
     /// What must survive the server replacing itself. `None` when nothing
-    /// has to: it is announced again instead, or it ends.
+    /// has to: it is announced again instead, or it ends. From here on the
+    /// run takes no more of what its program says, or that would be lost, until
+    /// its [`Hold`] gives it back.
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
         Box::pin(std::future::ready(Ok(None)))
     }

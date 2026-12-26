@@ -12,6 +12,7 @@ use tokio::sync::Notify;
 use super::answers::Answers;
 use super::client::Client;
 use super::closing::Closing;
+use super::handover::{Door, Waits};
 use super::keep::Stored;
 use super::lease::Leases;
 use super::rest::Rest;
@@ -52,6 +53,9 @@ pub(super) struct Server {
     pub(super) answers: Answers,
     pub(super) sent: Sent,
     pub(super) last_client: u32,
+    pub(super) door: Door,
+    /// What clients say while the server is about to be replaced.
+    pub(super) waiting: Option<Vec<Waits>>,
     me: Weak<RefCell<Self>>,
     waits: Rc<Notify>,
 }
@@ -67,6 +71,7 @@ impl Host {
         name: String,
         claimed: Vec<Claimed>,
         judges_within: Duration,
+        door: Door,
     ) -> Self {
         let waits = Rc::new(Notify::new());
         let young = Young::of(&known, now_stamp());
@@ -87,6 +92,8 @@ impl Host {
                 answers: Answers::new(judges_within),
                 sent: Sent::default(),
                 last_client: 0,
+                door,
+                waiting: None,
                 me: me.clone(),
                 waits: waits.clone(),
             })

@@ -1,0 +1,171 @@
+//! What one server process leaves the next, as bytes.
+//!
+//! [`TWO`], one line of JSON, what each run carries, and at the very end what
+//! was typed last. A descriptor is named by its number: it is the same after
+//! the change.
+
+use std::collections::BTreeMap;
+use std::os::fd::{AsRawFd, RawFd};
+
+use bytes::Bytes;
+use phux_core::block::{BlockKey, CreatorName, Opaque};
+use phux_resource::creator::{Input, Start};
+use serde::{Deserialize, Serialize};
+
+use crate::creators::HandedOver;
+use crate::upgrade::TWO;
+
+/// The line at the start.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Head {
+    pub(super) listener: RawFd,
+    pub(super) runs: Vec<Line>,
+}
+
+/// One run that goes on. What it carries comes after the head, in the same
+/// order.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Line {
+    pub(super) creator: CreatorName,
+    pub(super) start: Start,
+    format: String,
+    bytes: usize,
+    pub(super) fds: Vec<RawFd>,
+}
+
+/// What was typed while nobody could take it.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Typed {
+    pub(super) block: BlockKey,
+    pub(super) input: Input,
+}
+
+/// Everything but what was typed.
+pub(super) fn write(
+    listener: RawFd,
+    runs: &BTreeMap<CreatorName, HandedOver>,
+) -> serde_json::Result<Vec<u8>> {
+    let carried = || {
+        let creators = runs.iter();
+        creators.flat_map(|(name, handed)| handed.carried.values().map(move |run| (name, run)))
+    };
+    let lines = carried().map(|(creator, run)| Line {
+        creator: creator.clone(),
+        start: run.start.clone(),
+        format: run.carried.state.format.to_string(),
+        bytes: run.carried.state.bytes.len(),
+        fds: run.carried.fds.iter().map(AsRawFd::as_raw_fd).collect(),
+    });
+    let head = Head {
+        listener,
+        runs: lines.collect(),
+    };
+    let mut file = TWO.to_vec();
+    file.extend(serde_json::to_vec(&head)?);
+    file.push(b'\n');
+    for (_, run) in carried() {
+        file.extend_from_slice(&run.carried.state.bytes);
+    }
+    Ok(file)
+}
+
+/// What comes after all else.
+pub(super) fn write_typed(typed: &[Typed]) -> serde_json::Result<Vec<u8>> {
+    if typed.is_empty() {
+        return Ok(Vec::new());
+    }
+    serde_json::to_vec(typed)
+}
+
+/// The head, what each run carries, and what was typed.
+pub(super) fn read(file: &Bytes) -> Result<(Head, Vec<Opaque>, Vec<Typed>), String> {
+    if !file.starts_with(TWO) {
+        return Err("it is of another kind".to_owned());
+    }
+    let mut rest = file.slice(TWO.len()..);
+    let end = rest.iter().position(|byte| *byte == b'\n');
+    let line = rest.split_to(end.ok_or("it is cut short")? + 1);
+    let head: Head = serde_json::from_slice(&line).map_err(|why| why.to_string())?;
+    let mut carried = Vec::new();
+    for line in &head.runs {
+        if line.bytes > rest.len() {
+            return Err("it is cut short".to_owned());
+        }
+        carried.push(Opaque {
+            format: line.format.as_str().into(),
+            bytes: rest.split_to(line.bytes),
+        });
+    }
+    let typed = if rest.is_empty() {
+        Ok(Vec::new())
+    } else {
+        serde_json::from_slice(&rest)
+    };
+    Ok((head, carried, typed.map_err(|why| why.to_string())?))
+}
+
+/// Whether this program could go on from such a file.
+pub(crate) fn preflight(file: &[u8]) -> Result<(), String> {
+    read(&Bytes::copy_from_slice(file)).map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use phux_core::block::{BlockKey, HostKey};
+    use phux_resource::creator::{Input, InputAct};
+
+    use super::{Typed, preflight, read, write_typed};
+    use crate::upgrade::TWO;
+
+    type Tested = Result<(), Box<dyn std::error::Error>>;
+
+    fn file(rest: &[&[u8]]) -> Bytes {
+        [TWO, &rest.concat()].concat().into()
+    }
+
+    #[test]
+    fn a_file_is_whole_or_refused() -> Tested {
+        let start = serde_json::json!({
+            "block": {
+                "host": HostKey::from_bytes([1; 16]), "block": BlockKey::from_bytes([2; 16]),
+            }, "run": 1, "flavor": "shell",
+            "options": {"format": "a/1", "bytes": ""},
+        });
+        let run = serde_json::json!({
+            "creator": "acme.app", "start": start, "format": "b/1", "bytes": 3, "fds": [9],
+        });
+        let head = serde_json::json!({"listener": 7, "runs": [run]}).to_string();
+        let head = head.as_bytes();
+
+        let typed = [Typed {
+            block: BlockKey::from_bytes([2; 16]),
+            input: Input {
+                format: "text/plain".parse()?,
+                body: Bytes::from_static(b"\xffz").into(),
+                act: InputAct::Typed,
+                operation: None,
+                quiet_ms: None,
+            },
+        }];
+        let last = write_typed(&typed)?;
+        let (read_head, carried, read_typed) = read(&file(&[head, b"\na\nc", &last]))?;
+        assert_eq!((read_head.listener, &read_head.runs[0].fds), (7, &vec![9]));
+        assert_eq!(carried[0].bytes, "a\nc");
+        assert_eq!(read_typed[0].input, typed[0].input);
+        preflight(&file(&[head, b"\na\nc"]))?;
+
+        let bad: [&[&[u8]]; 5] = [
+            &[],
+            &[head],
+            &[b"{}\n"],
+            &[head, b"\nab"],
+            &[head, b"\nabcd"],
+        ];
+        for bad in bad {
+            preflight(&file(bad)).unwrap_err();
+        }
+        preflight(&[head, b"\nabc"].concat()).unwrap_err();
+        Ok(())
+    }
+}

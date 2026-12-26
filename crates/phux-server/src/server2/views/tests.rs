@@ -105,6 +105,7 @@ fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
         "test".to_owned(),
         Vec::new(),
         crate::server2::JUDGES_WITHIN,
+        crate::server2::handover::Door::new(None).0,
     );
     Ok((dir, host))
 }
