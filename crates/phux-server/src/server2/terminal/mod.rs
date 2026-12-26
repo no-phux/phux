@@ -14,6 +14,7 @@
 mod branch;
 mod found;
 mod last;
+mod picture;
 mod question;
 mod run;
 mod says;

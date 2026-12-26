@@ -2069,7 +2069,7 @@
           "type": "flag"
         },
         {
-          "doc": "What it would say in `VIEW_UP` at once, for the first picture. What ended has only that one.",
+          "doc": "Its first `VIEW_UP`, for the first picture. What ended has no other.",
           "id": 12,
           "name": "up",
           "required": false,
