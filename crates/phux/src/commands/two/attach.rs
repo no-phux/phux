@@ -1,5 +1,6 @@
 //! `phux attach` and `phux new` with the terminal UI, on a 2.0 server.
 
+use std::cmp::Reverse;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -50,25 +51,15 @@ async fn look(mut two: Two, session: Option<String>, lock_size: bool, rec: &RecO
 }
 
 impl Two {
-    /// The session for one who names none.
-    async fn only_session(&mut self) -> Result<String, Refusal> {
+    /// The session for one who names none: the one they were shown last.
+    async fn last_session(&mut self) -> Result<String, Refusal> {
         let host = self.link.host().await?;
         let here = host.sessions.iter().filter(|line| line.host == host.host);
         // The intake is there before anyone made a session.
-        let mut here = here.filter(|line| line.session.key != host.intake || line.blocks > 0);
-        match (here.next(), here.next()) {
-            (None, _) => Ok(FIRST.to_owned()),
-            (Some(one), None) => Ok(one.session.name.clone()),
-            (Some(_), Some(_)) => {
-                let message = "there are several sessions; name one";
-                Err(Refusal::new(
-                    codes::AMBIGUOUS_TARGET,
-                    message,
-                    LIST,
-                    EXIT_USAGE,
-                ))
-            }
-        }
+        let here = here.filter(|line| line.session.key != host.intake || line.blocks > 0);
+        // Of those never shown, the oldest.
+        let last = here.max_by_key(|line| (line.shown_at, Reverse(line.session.created)));
+        Ok(last.map_or_else(|| FIRST.to_owned(), |line| line.session.name.clone()))
     }
 
     /// Refuse to show a session inside a block of the same server.
@@ -102,7 +93,7 @@ impl Two {
         ])?;
         let name = match target {
             AttachTarget::ByName(name) => name,
-            _ => self.only_session().await?,
+            _ => self.last_session().await?,
         };
         self.show_in_rust(&name).await
     }

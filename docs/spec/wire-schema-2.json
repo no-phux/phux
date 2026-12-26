@@ -10594,6 +10594,17 @@
           "$ref": "#/$defs/Session",
           "description": "The session."
         },
+        "shown_at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Stamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When this person was last shown it, on whichever client. The latest one\nis where they come back to when they name none. Absent: never. Only the\nanswer to `HOST_READ` says it, not a change."
+        },
         "unseen": {
           "default": 0,
           "description": "How many finished or asked for attention without the person at this\nclient having looked. Plain output does not count.",
