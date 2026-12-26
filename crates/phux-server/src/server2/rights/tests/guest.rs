@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::FlavorRef;
+use phux_core::block::{BlockRef, FlavorRef};
 use phux_core::{FreshKeys as _, SessionLifetime};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::ids::StreamId;
@@ -18,6 +18,7 @@ use phux_resource::creator::{
     BlockPort, Call, CallFailed, Creator, CreatorPort, Declaration, Effect, Local, MethodSpec,
     Need, Refused, Repeat, Resume, Review, Start, StartFailed, Started,
 };
+use tokio::task::JoinHandle;
 
 use super::super::super::client::{Out, Written};
 use super::super::super::fixture::a_host;
@@ -71,8 +72,13 @@ impl Creator for Line {
         &self,
         flavor: &phux_core::block::FlavorName,
         saved: &phux_core::block::Opaque,
+        kept: Option<&phux_core::block::Opaque>,
     ) -> Result<Review, Refused> {
-        self.0.review(flavor, saved)
+        let mut review = self.0.review(flavor, saved, kept)?;
+        review.needs_owner = saved.bytes.starts_with(b"ask");
+        // It calls itself what it says.
+        review.summary.argv = vec![String::from_utf8_lossy(&saved.bytes).into_owned()];
+        Ok(review)
     }
 
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {
@@ -94,6 +100,8 @@ pub(in crate::server2) struct Place {
     /// The session guests are let into, and another one.
     pub(in crate::server2) ours: SessionKey,
     pub(in crate::server2) theirs: SessionKey,
+    /// What each creator says comes in through its own.
+    pub(in crate::server2) pumps: Vec<JoinHandle<()>>,
     _dir: tempfile::TempDir,
 }
 
@@ -149,11 +157,13 @@ impl Place {
             host,
             ours: nothing,
             theirs: nothing,
+            pumps: Vec::new(),
             _dir: dir,
         };
         for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
             let line = Line(Echo::default(), name, class);
-            place.hold(name, Arc::new(line)).await?;
+            let pump = place.hold(name, Arc::new(line)).await?;
+            place.pumps.push(pump);
         }
         let mut owner = place.join(&ConnectionGrant::owner());
         for (name, at) in [("ours", 0), ("theirs", 1)] {
@@ -168,14 +178,18 @@ impl Place {
     }
 
     /// Take a creator in, which is called that.
-    pub(super) async fn hold(&self, name: &str, creator: Arc<dyn Creator>) -> Tested {
-        drop(hold(&self.host, creator, None));
+    pub(super) async fn hold(
+        &self,
+        name: &str,
+        creator: Arc<dyn Creator>,
+    ) -> Tested<JoinHandle<()>> {
+        let (_, pump) = hold(&self.host, creator, None);
         let name = name.parse()?;
         let is_here = |server: &Server| server.registry.declared_by(&name).is_some();
         while !self.host.with(|server, _| is_here(server)) {
             tokio::task::yield_now().await;
         }
-        Ok(())
+        Ok(pump)
     }
 
     pub(in crate::server2) fn join(&self, grant: &ConnectionGrant) -> Guest {
@@ -212,8 +226,16 @@ impl Place {
         creator: &str,
         session: SessionKey,
     ) -> Tested<BlockKey> {
+        self.open(opening(creator)?, session).await
+    }
+
+    pub(in crate::server2) async fn open(
+        &self,
+        opening: Opening,
+        session: SessionKey,
+    ) -> Tested<BlockKey> {
         let mut owner = self.join(&ConnectionGrant::owner());
-        let opens = Request::open_tab(session, None, &OpenTab::of(opening(creator)?));
+        let opens = Request::open_tab(session, None, &OpenTab::of(opening));
         let made = owner.apply(&opens).await?.map_err(|no| no.message)?;
         let block = same(&made.blocks.first().ok_or("no block")?.block.block)?;
         let started = self.host.with(|server, _| {
@@ -235,6 +257,16 @@ impl Guest {
         let message = message.into();
         self.host
             .with(|server, now| server.hear(self.id, message, now));
+    }
+
+    /// From now on it is a program in that block.
+    pub(in crate::server2) fn sits_in(&self, block: BlockKey) {
+        self.host.with(|server, _| {
+            let host = server.known.host();
+            if let Some(one) = server.clients.get_mut(&self.id) {
+                one.caller.block = Some(BlockRef { host, block });
+            }
+        });
     }
 
     /// Read what was written to it.
@@ -424,6 +456,7 @@ pub(in crate::server2) fn send(block: wire::BlockRef, request_id: u32) -> FromCl
         act: wire::Act::Program,
         input: wire::Opaque::new("text/plain", &b"sent"[..]),
         quiet_ms: None,
+        for_reader: None,
         asked_by: None,
     };
     send.into()

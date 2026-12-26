@@ -25,7 +25,8 @@ use super::{errors, ids, view};
 
 mod translate;
 
-use translate::{Filter, Windows, event, translate, window_events};
+use crate::rex::events::{Filter, event};
+use translate::{Windows, translate, window_events};
 
 /// Delay before redialling a lost server.
 const RETRY: Duration = Duration::from_secs(1);

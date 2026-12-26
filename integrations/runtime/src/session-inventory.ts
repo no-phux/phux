@@ -1,4 +1,4 @@
-import { parseResources, type ResourceEntry } from "./resources.js";
+import { parseBlocks, parseResources, type ResourceEntry } from "./resources.js";
 import { boolean, integer, nullableString, record, SchemaValidationError, string, strings } from "./validate.js";
 
 export interface SessionSummary {
@@ -10,7 +10,7 @@ export interface SessionSummary {
 }
 
 export interface SessionList {
-  readonly schema_version: 1 | 2 | 3 | 4;
+  readonly schema_version: 1 | 2 | 3 | 4 | 5;
   readonly sessions: readonly SessionSummary[];
   /** Canonical selectors for every addressable terminal (v2+; empty for v1). */
   readonly terminals: readonly string[];
@@ -23,13 +23,18 @@ export interface SessionList {
 export function parseSessionList(value: unknown): SessionList {
   const root = record(value, "$ (phux ls --json CLI shape)");
   const schema = root.schema_version;
-  if (schema !== 1 && schema !== 2 && schema !== 3 && schema !== 4) {
-    throw new SchemaValidationError("$.schema_version", "a supported value (1 through 4)");
+  if (schema !== 1 && schema !== 2 && schema !== 3 && schema !== 4 && schema !== 5) {
+    throw new SchemaValidationError("$.schema_version", "a supported value (1 through 5)");
   }
   if (!Array.isArray(root.sessions)) {
     throw new SchemaValidationError("$.sessions", "an array");
   }
   const sessions = root.sessions.map((item, index) => parseSession(item, index, schema));
+  if (schema === 5) {
+    const resources = parseBlocks(root.blocks);
+    const terminals = resources.filter(({ kind }) => kind === "terminal").map(({ id }) => id);
+    return { schema_version: schema, sessions, terminals, resources, unreachable: [] };
+  }
   // v3/v4 preserve these v2 fields; v4 also carries per-session keys, and the
   // resource inventory is additive (crates/phux-core/src/session_list.rs).
   const terminals = schema === 1 && root.terminals === undefined
@@ -49,6 +54,6 @@ function parseSession(item: unknown, index: number, schema: SessionList["schema_
     name,
     windows: integer(row.windows, `${path}.windows`, 0),
     attached: boolean(row.attached, `${path}.attached`),
-    ...(schema === 4 && row.key !== undefined ? { key: nullableString(row.key, `${path}.key`) } : {}),
+    ...(schema >= 4 && row.key !== undefined ? { key: nullableString(row.key, `${path}.key`) } : {}),
   };
 }

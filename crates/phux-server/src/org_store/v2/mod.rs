@@ -254,11 +254,7 @@ impl Store {
             shape,
             now,
         };
-        let last = shape.one(&tx, table::META, &[rows::text_value("journal_seq")])?;
-        let last = last.and_then(|raw| match raw.get("v") {
-            Value::Blob(bytes) => bytes.as_slice().try_into().ok().map(u64::from_be_bytes),
-            _ => None,
-        });
+        let last = shape.number(&tx, "journal_seq")?;
         let last = last.ok_or_else(|| Error::damaged("its journal_seq is missing".to_owned()))?;
         if journal_seq != last + 1 {
             return Err(Error::OutOfOrder {

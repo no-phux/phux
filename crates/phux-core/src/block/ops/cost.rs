@@ -21,7 +21,7 @@ use crate::block::model::Model;
 use crate::block::names::FlavorRef;
 use crate::block::party::Reach;
 use crate::block::record::{OnEnd, Why};
-use crate::block::request::{Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
+use crate::block::request::{Apart, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 use crate::block::run::{CloseTarget, Outcome};
 use crate::block::stored::{read_row, write_row};
 use crate::keys::{
@@ -268,7 +268,22 @@ fn costs(sessions: u32) -> Result<Vec<(&'static str, u64)>, Failed> {
     };
     let share = Share::new(3000)?;
     let requests = [
-        ("rename", Op::BlockRename { block: b, name }),
+        (
+            "rename",
+            Op::BlockRename {
+                block: b,
+                name,
+                apart: None,
+            },
+        ),
+        (
+            "name apart",
+            Op::BlockRename {
+                block: far,
+                name: Some("new".to_owned()),
+                apart: Some(Apart::default()),
+            },
+        ),
         ("open", open),
         (
             "place",

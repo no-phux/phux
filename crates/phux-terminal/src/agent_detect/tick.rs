@@ -77,6 +77,8 @@ impl AgentDetector {
             .as_ref()
             .map_or(self.started, |agent| agent.at);
         if now < anchor + startup_grace() {
+            // A screen that was read for this tick is read once more after it.
+            self.current = None;
             return DetectOutcome::Quiet;
         }
 

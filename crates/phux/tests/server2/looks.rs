@@ -3,7 +3,10 @@
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{BlockKey, CloseTarget};
 use phux_core::{OperationId, Revision, SessionKey, SessionLifetime};
-use phux_protocol::v2::client::{AskAnswer, DetachClients, FromClient, Hold, Seen, SendInput};
+use phux_protocol::v2::client::{
+    AskAnswer, BlockCall, DetachClients, FromClient, Hold, Seen, SendInput,
+};
+use phux_protocol::v2::host::{JSON, RELOAD};
 use phux_protocol::v2::server::Failed;
 use phux_protocol::v2::terminal::{END, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private};
@@ -13,7 +16,7 @@ use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session, sh};
 use crate::server::Server;
 
-fn fresh() -> OperationId {
+pub fn fresh() -> OperationId {
     OperationId::from_bytes(rand_bytes())
 }
 
@@ -61,6 +64,7 @@ fn sent(block: wire::BlockRef, request_id: u32) -> FromClient {
         act: wire::Act::Program,
         input: wire::Opaque::new(TYPED, &b"typed"[..]),
         quiet_ms: None,
+        for_reader: None,
         asked_by: None,
     };
     sent.into()
@@ -74,6 +78,21 @@ pub fn dismissed(request_id: u32) -> FromClient {
         asked_by: None,
     };
     others.into()
+}
+
+fn reloaded(request_id: u32) -> FromClient {
+    let reload = BlockCall {
+        request_id,
+        caller: None,
+        to: Box::new(wire::Target::Host),
+        method: RELOAD.to_owned(),
+        args: wire::Opaque::new(JSON, "{}"),
+        operation: same(&fresh()),
+        confirm: None,
+        within_ms: None,
+        asked_by: None,
+    };
+    reload.into()
 }
 
 fn ensure(name: &str) -> Request {
@@ -131,6 +150,7 @@ fn who_only_looks_changes_nothing() {
     not_allowed("a look", looker.ask(seen));
     not_allowed("input", looker.ask(|request| sent(at, request)));
     not_allowed("the others' leave", looker.ask(dismissed));
+    not_allowed("other plugins", looker.ask(reloaded));
     for (what, change) in changes(session, block) {
         not_allowed(what, looker.apply(fresh(), &change));
     }

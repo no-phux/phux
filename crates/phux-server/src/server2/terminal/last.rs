@@ -1,13 +1,16 @@
-//! The directory a terminal was last in, for its next run.
+//! What one run of a terminal leaves for the next: the directory it was last
+//! in, and how what runs in it can go on.
 //!
 //! Core forgets it when the program exited by itself: whoever ran it was done.
-//! The next run then starts where the first one did. After a signal, a crash or
-//! a restart of the server it goes on where it was.
+//! The next run then starts as the first one did. After a signal, a crash or
+//! a restart of the server it goes on where it was ([`super::again`]).
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use phux_core::block::Opaque;
+use phux_core::{ProgramResume, ProgramResumeUpdate, ResumeToken};
+use phux_protocol::v2::terminal::Conversation;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
@@ -19,64 +22,114 @@ const FORMAT: &str = "terminal.saved/1";
 const EVERY: Duration = Duration::from_secs(1);
 
 /// What one run leaves the next.
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Saved {
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Saved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    directory: Option<String>,
+    pub(super) directory: Option<String>,
+    /// The one that an agent, or its hook, said it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) conversation: Option<Conversation>,
+    /// What the program wants to be started with again (OSC 7577).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) program: Option<Box<ProgramResume>>,
+    /// The same in the older way (OSC 7501).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) token: Option<ResumeToken>,
 }
 
-/// The directory an earlier run was last in, while it still is one.
-pub(super) fn directory(saved: Option<&Opaque>) -> Option<PathBuf> {
-    read(saved?).map(PathBuf::from).filter(|path| path.is_dir())
-}
-
-fn read(saved: &Opaque) -> Option<String> {
-    if *saved.format != *FORMAT {
-        tracing::warn!(format = %saved.format, "what a terminal saved is of another kind");
-        return None;
-    }
-    match serde_json::from_slice::<Saved>(&saved.bytes) {
-        Ok(saved) => saved.directory,
-        Err(why) => {
-            tracing::warn!(%why, "what a terminal saved can't be read");
-            None
+impl Saved {
+    /// What an earlier run left, or nothing.
+    pub(super) fn of(saved: Option<&Opaque>) -> Self {
+        let Some(saved) = saved else {
+            return Self::default();
+        };
+        if *saved.format != *FORMAT {
+            tracing::warn!(format = %saved.format, "what a terminal saved is of another kind");
+            return Self::default();
         }
+        serde_json::from_slice(&saved.bytes).unwrap_or_else(|why| {
+            tracing::warn!(%why, "what a terminal saved can't be read");
+            Self::default()
+        })
+    }
+
+    /// The directory, while it still is one.
+    pub(super) fn directory(&self) -> Option<PathBuf> {
+        let path = self.directory.as_ref().map(PathBuf::from);
+        path.filter(|path| path.is_dir())
     }
 }
 
-/// Where one run is, and what of that is written.
+/// What one run would leave now, and what of that is written.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Last {
-    now: Option<String>,
-    written: Option<String>,
+    now: Saved,
+    written: Saved,
     at: Option<Instant>,
 }
 
 impl Last {
-    /// A run that starts with this.
-    pub(super) fn of(saved: Option<&Opaque>) -> Self {
-        let written = saved.and_then(read);
+    /// A run that starts with this. What the program before wanted is spent,
+    /// and this one says it anew. Its conversation is only known from there
+    /// until it does.
+    pub(super) fn of(written: Saved) -> Self {
+        let now = Saved {
+            program: None,
+            token: None,
+            ..written.clone()
+        };
         Self {
-            now: written.clone(),
+            now,
             written,
             at: None,
         }
     }
 
-    /// A run that goes on, which was there last.
-    pub(super) fn goes_on(saved: Option<&Opaque>, now: Option<String>) -> Self {
+    /// A run that goes on, which had this last.
+    pub(super) const fn goes_on(written: Saved, now: Saved) -> Self {
         Self {
             now,
-            ..Self::of(saved)
+            written,
+            at: None,
         }
     }
 
-    pub(super) fn directory(&self) -> Option<String> {
-        self.now.clone()
+    pub(super) const fn now(&self) -> &Saved {
+        &self.now
     }
 
     pub(super) fn moved(&mut self, to: String) {
-        self.now = Some(to);
+        self.now.directory = Some(to);
+    }
+
+    pub(super) fn asks(&mut self, token: Option<ResumeToken>) {
+        self.now.token = token;
+    }
+
+    /// The program says how to start it again, or that it is not to be.
+    pub(super) fn wants(&mut self, update: ProgramResumeUpdate) {
+        let had = &mut self.now.program;
+        match update {
+            ProgramResumeUpdate::Put(record) => {
+                let is_older =
+                    |had: &ProgramResume| had.pid == record.pid && record.time < had.time;
+                if !had.as_deref().is_some_and(is_older) {
+                    *had = Some(Box::new(record));
+                }
+            }
+            ProgramResumeUpdate::Clear { pid } => {
+                had.take_if(|had| had.pid == pid);
+            }
+        }
+    }
+
+    pub(super) fn talks(&mut self, said: Conversation) {
+        let had = &mut self.now.conversation;
+        if said.closed {
+            had.take_if(|had| (&had.provider, &had.native_id) == (&said.provider, &said.native_id));
+        } else {
+            *had = Some(said);
+        }
     }
 
     /// When it is to be written, if it is not yet.
@@ -88,12 +141,9 @@ impl Last {
     /// What is to be written now, if it is not yet.
     pub(super) fn write(&mut self) -> Option<Opaque> {
         self.due()?;
-        let saved = Saved {
-            directory: self.now.clone(),
-        };
         self.written.clone_from(&self.now);
         self.at = Some(Instant::now());
-        let bytes = serde_json::to_vec(&saved).ok()?;
+        let bytes = serde_json::to_vec(&self.now).ok()?;
         Some(Opaque {
             format: FORMAT.into(),
             bytes: bytes.into(),
@@ -104,9 +154,15 @@ impl Last {
 #[cfg(test)]
 mod tests {
     use phux_core::block::Opaque;
+    use phux_core::{ProgramResume, ProgramResumeUpdate, ResumeToken};
+    use phux_protocol::v2::terminal::Conversation;
     use tokio::time::Instant;
 
-    use super::{EVERY, FORMAT, Last, directory};
+    use super::{EVERY, FORMAT, Last, Saved};
+
+    fn directory(saved: Option<&Opaque>) -> Option<std::path::PathBuf> {
+        Saved::of(saved).directory()
+    }
 
     #[test]
     fn the_next_run_starts_where_the_last_one_was() {
@@ -117,7 +173,7 @@ mod tests {
         assert_eq!(directory(saved.as_ref()), Some("/".into()));
         assert_eq!(last.write(), None, "it is written");
 
-        let mut next = Last::of(saved.as_ref());
+        let mut next = Last::of(Saved::of(saved.as_ref()));
         next.moved("/".to_owned());
         assert_eq!(next.due(), None, "it is there already");
         next.moved("/not/there".to_owned());
@@ -150,5 +206,49 @@ mod tests {
         // A later one may know more.
         let more = of(FORMAT, "{\"directory\":\"/\",\"more\":1}");
         assert_eq!(directory(Some(&more)), Some("/".into()));
+    }
+
+    #[test]
+    fn what_a_program_wants_is_spent_by_the_next_run() {
+        let mut last = Last::default();
+        last.asks(ResumeToken::new("nvim", "a1"));
+        let record = |pid, time| ProgramResume {
+            argv: vec!["nvim".to_owned()],
+            cwd: None,
+            pid,
+            started: 1,
+            uid: 1,
+            time,
+            tried: false,
+            trusted: true,
+            env: Vec::new(),
+        };
+        last.wants(ProgramResumeUpdate::Put(record(7, 5)));
+        last.wants(ProgramResumeUpdate::Put(record(7, 4)));
+        last.wants(ProgramResumeUpdate::Clear { pid: 8 });
+        assert!(last.now().program.as_ref().is_some_and(|it| it.time == 5));
+        let next = Last::of(Saved::of(last.write().as_ref()));
+        assert_eq!(next.now(), &Saved::default());
+        assert!(next.due().is_some(), "that is written too");
+        last.wants(ProgramResumeUpdate::Clear { pid: 7 });
+        assert_eq!(last.now().program, None);
+    }
+
+    #[test]
+    fn only_the_conversation_it_has_is_forgotten() {
+        let said = |id: &str, closed| Conversation {
+            provider: "claude".to_owned(),
+            native_id: id.to_owned(),
+            closed,
+        };
+        let mut last = Last::default();
+        last.talks(said("one", false));
+        last.talks(said("two", false));
+        last.talks(said("one", true));
+        assert_eq!(last.now().conversation, Some(said("two", false)));
+        let next = Last::of(Saved::of(last.write().as_ref()));
+        assert_eq!(next.now().conversation, Some(said("two", false)));
+        last.talks(said("two", true));
+        assert_eq!(last.now().conversation, None);
     }
 }

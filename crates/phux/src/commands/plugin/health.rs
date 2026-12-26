@@ -49,7 +49,7 @@ fn load(socket: Option<PathBuf>) -> Result<Inspection, String> {
     let source = CatalogSnapshot::from_entries(&path, &config.plugins, 0);
     let packages = observe_packages(&source);
     let owner = packages.as_ref().ok().map(PackageEvidence::as_observation);
-    let observation = observe_local(&source, socket);
+    let observation = observe_local(&source, socket)?;
     let report =
         phux_plugin::health::project_health(&source, owner.as_ref(), None, Some(&observation))
             .map_err(|err| err.to_string())?;
@@ -60,22 +60,23 @@ fn load(socket: Option<PathBuf>) -> Result<Inspection, String> {
         report,
     })
 }
-fn observe_local(source: &CatalogSnapshot, socket: Option<PathBuf>) -> Observation {
-    let state = phux_config::instance::state_dir();
+fn observe_local(source: &CatalogSnapshot, socket: Option<PathBuf>) -> Result<Observation, String> {
     if socket.is_none() && remote_transport_selected() {
-        return activation::read_observation(&state, None);
+        let state = phux_config::instance::state_dir();
+        return Ok(activation::read_observation(&state, None));
     }
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
+    let state = super::state_beside(&socket)?;
     if phux_config::socket::refuse_dev_on_production(&socket).is_err() {
-        return activation::read_observation(&state, None);
+        return Ok(activation::read_observation(&state, None));
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build();
-    runtime.map_or_else(
+    Ok(runtime.map_or_else(
         |_| activation::read_observation(&state, None),
         |runtime| runtime.block_on(observe(&state, &socket, source)),
-    )
+    ))
 }
 fn remote_transport_selected() -> bool {
     ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR"]
@@ -90,6 +91,10 @@ pub(in crate::commands) async fn observe(
     socket: &Path,
     source: &CatalogSnapshot,
 ) -> Observation {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket) {
+        return observe_two(state, socket, source).await;
+    }
     let connection = tokio::time::timeout(
         Duration::from_secs(2),
         phux_client::attach::connection::Connection::connect(socket),
@@ -111,6 +116,23 @@ pub(in crate::commands) async fn observe(
             source,
         }),
     )
+}
+/// The same of a 2.0 server.
+#[cfg(feature = "line2")]
+async fn observe_two(state: &Path, socket: &Path, source: &CatalogSnapshot) -> Observation {
+    let link = phux_client::blocks::Link::connect(socket, "phux");
+    let Ok(Ok(link)) = tokio::time::timeout(Duration::from_secs(2), link).await else {
+        return activation::read_observation(state, None);
+    };
+    let server = link.server();
+    // It stays connected while the file is read.
+    let observer = LiveObserver {
+        socket,
+        server_incarnation: server.as_bytes(),
+        peer_pid: link.server_pid(),
+        source,
+    };
+    activation::read_observation(state, Some(&observer))
 }
 fn select(inspection: &mut Inspection, name: Option<&str>) -> Result<(), String> {
     let Some(name) = name else {

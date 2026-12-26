@@ -5,6 +5,8 @@
 //! [`BlockRow`] every other 2.0 command writes. What cannot be done yet is
 //! refused, never skipped.
 
+mod around;
+
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -13,11 +15,15 @@ use phux_client::deadline::Deadline;
 use phux_core::block::BlockKey;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::terminal::CREATOR;
 use phux_protocol::v2::{self as wire, Change, LeftWhy, Outcome};
 use phux_protocol::wire::frame::ErrorCode;
 use serde::Serialize;
 
+use around::Around;
+
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
+use crate::commands::resource::ports_line;
 use crate::commands::{ResourceAction, ResourceArgs};
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
@@ -83,11 +89,20 @@ fn listed(session_name: &str, key: wire::SessionKey, block: &BlockRow) -> serde_
         "resource": block.id,
         "session": key.to_string(),
         "name": block.name,
-        "kind": block.flavor,
+        "kind": kind(block),
         "terminal_id": alias_number(block.at.as_deref()),
         "session_name": session_name,
         "block": block,
     })
+}
+
+/// The word 1.x has for a terminal, whatever was started in it. Any other
+/// block is what its creator calls it.
+fn kind(block: &BlockRow) -> Option<&str> {
+    let is_terminal = block.creator.as_deref() == Some(CREATOR);
+    is_terminal
+        .then_some("terminal")
+        .or(block.flavor.as_deref())
 }
 
 fn alias_number(at: Option<&str>) -> Option<u32> {
@@ -97,11 +112,12 @@ fn alias_number(at: Option<&str>) -> Option<u32> {
 async fn show(two: &mut Two, target: Option<&str>) -> Done {
     let found = match (target, two.own_block().await?) {
         (None, Some(own)) => own,
-        (target, _) => two.block_or_shown(target).await?,
+        (target, _) => two.block_to_read(target).await?,
     };
     let block = two.row(&found).await?;
     let session = session_name(two, found.session).await?;
-    let doc = shown(&block, session.as_deref());
+    let around = around::read(two, &found).await?;
+    let doc = shown(&block, session.as_deref(), around);
     if two.json {
         return Ok(crate::output::json(&doc));
     }
@@ -122,20 +138,26 @@ struct Shown<'a> {
     kind: Option<&'a str>,
     session: Option<&'a str>,
     title: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cwd: Option<&'a str>,
     lifecycle: Option<&'static str>,
     exit: Option<ExitDoc>,
+    #[serde(flatten)]
+    around: Around,
     block: &'a BlockRow,
 }
 
-fn shown<'a>(block: &'a BlockRow, session: Option<&'a str>) -> Shown<'a> {
+fn shown<'a>(block: &'a BlockRow, session: Option<&'a str>, around: Around) -> Shown<'a> {
     Shown {
         schema_version: SCHEMA,
         resource: block.at.clone().unwrap_or_else(|| block.id.clone()),
-        kind: block.flavor.as_deref(),
+        kind: kind(block),
         session,
         title: &block.title,
+        cwd: block.directory.as_deref(),
         lifecycle: lifecycle(block.state),
         exit: exit_of(block),
+        around,
         block,
     }
 }
@@ -175,6 +197,9 @@ fn print_show(doc: &Shown<'_>) {
     if let Some(exit) = &doc.exit {
         outln!("exit: {}", describe_exit(exit));
     }
+    if let Some(line) = doc.around.ports.as_deref().and_then(ports_line) {
+        outln!("{line}");
+    }
 }
 
 fn describe_exit(exit: &ExitDoc) -> String {
@@ -201,7 +226,7 @@ async fn methods(two: &mut Two, target: &str) -> Done {
     let doc = serde_json::json!({
         "schema_version": SCHEMA,
         "resource": block.at.clone().unwrap_or_else(|| block.id.clone()),
-        "kind": block.flavor,
+        "kind": kind(&block),
         "block": block,
         "methods": methods,
     });
@@ -367,6 +392,11 @@ async fn await_end(two: &mut Two, key: BlockKey, deadline: Deadline) -> Result<E
         match deadline.run(next).await {
             None => return Ok(End::TimedOut),
             Some(Err(why)) if is_missing(&why) => return Ok(End::Gone),
+            // The next server has what still runs, or says how it ended.
+            Some(Err(why)) if why.is_lost() => match two.again().await {
+                Err(refusal) if refusal.err.code == codes::NO_SUCH_TARGET => return Ok(End::Gone),
+                again => again?,
+            },
             Some(Err(why)) => return Err(why.into()),
             Some(Ok(message)) => {
                 if let Some(exit) = end_of(&message, key) {

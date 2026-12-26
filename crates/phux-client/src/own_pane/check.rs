@@ -114,7 +114,7 @@ fn in_hook() -> bool {
     std::env::var_os("PHUX_EVENT").is_some_and(|event| !event.is_empty())
 }
 
-const NOT_HERE: &str = "this process is not running in it: it left the pane, inherited the \
+pub(super) const NOT_HERE: &str = "this process is not running in it: it left the pane, inherited the \
                         variable elsewhere, or is a hook told which pane its event is about";
 
 /// The finding for a process the pane's own is no ancestor of. `shown`: a
@@ -147,7 +147,7 @@ pub(super) enum Pane {
     /// The server has no such pane.
     Gone,
     /// Its process facts, unless the server did not give them.
-    Known(Option<TerminalProcessState>),
+    Known(Option<Box<TerminalProcessState>>),
 }
 
 /// The pid of pane `id`'s process, or what its absence says. `in_tmux`: the
@@ -208,7 +208,7 @@ async fn ask(socket: &Path, id: u32) -> Result<Seen, AttachError> {
     let (result, _) = conn.request(1, command).await?.into_parts();
     let pane = match result {
         CommandResult::OkWith(CommandValue::Json(json)) => {
-            Pane::Known(crate::resource::show::parse_process(&json))
+            Pane::Known(crate::resource::show::parse_process(&json).map(Box::new))
         }
         CommandResult::Error {
             code: ErrorCode::TerminalNotFound,

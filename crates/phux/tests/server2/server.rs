@@ -231,6 +231,7 @@ pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
         settings: Settings::fixed(&theirs),
         creators: Vec::new(),
         judges_within: JUDGES_WITHIN,
+        plugins: None,
         linked: SatelliteSource::new(|| Ok(Vec::new())),
         ssh: "ssh".into(),
         stop,

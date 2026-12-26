@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 
+use phux_client_core::blocks::{OpenTab, Request};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::v2::client::{CreatorsRead, FlavorsRead};
 use phux_protocol::v2::server::ToClient;
@@ -14,7 +15,48 @@ use tokio_util::sync::CancellationToken;
 
 use crate::cli::{phux, with};
 use crate::client::Client;
+use crate::life::{command, made, session};
 use crate::server::{Server, run, until};
+
+/// Whose window sizes it, who types alone, and what a program in it serves.
+#[test]
+fn a_block_says_who_is_at_it_and_what_listens_in_it() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let serve = "$s = IO::Socket::INET->new(Listen => 1, LocalAddr => '127.0.0.1') or die; \
+                 $| = 1; print 'port ' . $s->sockport . '.'; sleep 60";
+    // Not the program that phux started, but one that this one starts.
+    let script = "perl -MIO::Socket::INET -e \"$1\"; :";
+    let program = command(&["/bin/sh", "-c", script, "sh", serve]);
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(program))));
+    let shown = || phux(&server, &["resource", "show", "--json", "work"]).json();
+    let ports = until("it listens", || {
+        let ports = shown()["ports"].as_array().cloned();
+        ports.filter(|ports| !ports.is_empty())
+    });
+    assert_eq!(ports.len(), 1, "{ports:?}");
+    assert_eq!(ports[0]["address"], "127.0.0.1");
+    let printed = phux(&server, &["resource", "show", "work"]).out;
+    assert!(printed.contains("ports: 127.0.0.1:"), "{printed}");
+    assert!(shown()["sized_by"].is_null());
+
+    let view = client.open_view(block, Some((70, 20)));
+    client.shows(view, &format!("port {}.", ports[0]["port"]));
+    let sized = shown();
+    assert_eq!(sized["sized_by"]["client"], client.id);
+    assert!(sized["controller"].is_null(), "nobody took the keyboard");
+}
+
+/// As every client lists them, and not by name.
+#[test]
+fn sessions_are_listed_in_the_order_they_have() {
+    let server = Server::new();
+    for name in ["work", "play"] {
+        with(&server, name, &["cat"]);
+    }
+    assert_eq!(phux(&server, &["ls", "--quiet"]).out, "work\nplay\n");
+}
 
 #[test]
 fn a_block_can_be_listed_and_shown() {
@@ -28,13 +70,15 @@ fn a_block_can_be_listed_and_shown() {
     let resources = phux(&server, &["resource", "list", "--session", key]).json();
     let resources = resources.as_array().unwrap();
     assert!(resources.iter().any(|one| one["block"]["at"] == at));
-    assert_eq!(resources[0]["kind"], resources[0]["block"]["flavor"]);
+    assert_eq!(resources[0]["kind"], "terminal");
 
     let shown = phux(&server, &["resource", "show", "--json", &at]).json();
     assert_eq!(shown["resource"], at);
     assert_eq!(shown["block"]["at"], at);
     assert_eq!(shown["lifecycle"], "running");
-    assert_eq!(shown["kind"], shown["block"]["flavor"]);
+    assert_eq!(shown["kind"], "terminal");
+    assert_eq!(shown["ports"], serde_json::json!([]));
+    assert!(shown["controller"].is_null() && shown["sized_by"].is_null());
 
     let methods = phux(&server, &["resource", "methods", "--json", &at]).json();
     let screen = methods["methods"]

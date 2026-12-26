@@ -45,7 +45,7 @@ messages! {
             /// Who the server knows the caller to be. Absent: nobody it can
             /// confirm.
             you: Option<Box<Kept<Attribution>>> = 14,
-            /// Names of optional things that are on.
+            /// Names of optional things that are on: `for_reader`.
             features: Option<Vec<String>> = 15,
             /// The server program's version, to show.
             program: String = 16,

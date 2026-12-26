@@ -54,7 +54,7 @@ pub(super) fn declaration() -> Value {
             ],
             "methods": [method("read", "safe"), method("write", "once"), method("dangerous", "once")],
             "events": [{"name": "wiped", "need": need("page"), "schema": "{}"}],
-            "input": ["acme.stroke/1"], "input_need": need("page"), "size": unit, "uses_ssh_keys": true,
+            "input": ["acme.stroke/1"], "input_need": need("page"), "size": unit, "uses_ssh_keys": true, "knows_reader": true,
             "facts": facts("creator"),
         })
     };
@@ -139,7 +139,10 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
         ),
         (
             "StartSummary",
-            vec![json!({"argv": ["cat"], "directory": "/work", "env_names": ["PATH"]})],
+            vec![
+                json!({"argv": ["cat"], "directory": "/work", "env_names": ["PATH"]}),
+                json!({"argv": ["cat"], "directory": null, "env_names": [], "note": "Anew."}),
+            ],
         ),
     ]
 }
@@ -349,6 +352,7 @@ fn told() -> Vec<ToCreator> {
             bytes: data(),
             operation: Some(OPERATION),
             quiet_ms: Some(1000),
+            for_reader: Some("claude".to_owned()),
         }),
         about!(BlockResize { size: SIZE }),
         about!(OutputWatched {
@@ -434,6 +438,7 @@ fn asked() -> Vec<ToCreator> {
             generation: GENERATION,
             flavor: read("wide".into()),
             options: opaque(),
+            saved: Some(opaque().into()),
         }
         .into(),
     ]

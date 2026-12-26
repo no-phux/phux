@@ -213,8 +213,13 @@ impl Serve {
                 request,
                 flavor,
                 saved,
+                kept,
             } => {
-                let answer = self.linked.creator.review(&flavor, &saved).into();
+                let answer = self
+                    .linked
+                    .creator
+                    .review(&flavor, &saved, kept.as_ref())
+                    .into();
                 self.core.said(FromCreator::StartReview { request, answer });
             }
             ToCreator::BlockAnnounced { external, answer } => {

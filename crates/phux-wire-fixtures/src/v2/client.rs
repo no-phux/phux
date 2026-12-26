@@ -187,6 +187,7 @@ fn views() -> Vec<FromClient> {
             act: Act::Program,
             input: opaque(),
             quiet_ms: Some(1000),
+            for_reader: Some("claude".to_owned()),
             asked_by: Some(asked_by().into()),
         }
         .into(),
@@ -229,6 +230,11 @@ fn views() -> Vec<FromClient> {
             asked_by: Some(asked_by().into()),
         }
         .into(),
+    ]
+}
+
+fn calls() -> Vec<FromClient> {
+    vec![
         Show {
             request_id: 13,
             caller: Some(2),
@@ -237,11 +243,6 @@ fn views() -> Vec<FromClient> {
             asked_by: Some(asked_by().into()),
         }
         .into(),
-    ]
-}
-
-fn calls() -> Vec<FromClient> {
-    vec![
         BlockRead {
             request_id: 14,
             caller: Some(2),

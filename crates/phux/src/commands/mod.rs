@@ -123,6 +123,7 @@ pub(crate) mod process;
 pub(crate) mod program_resume;
 pub(crate) mod project;
 pub(crate) mod public_api;
+pub(crate) mod published;
 pub(crate) mod read_kind;
 pub(crate) mod rec;
 pub(crate) mod relay;

@@ -27,6 +27,8 @@ const FIRST_BLOCK: BlockKey = BlockKey::from_bytes([0; 16]);
 pub(super) struct Index {
     /// Sessions by name.
     names: Set<(Arc<str>, SessionKey)>,
+    /// Blocks by name, in lowercase.
+    called: Set<(Arc<str>, BlockKey)>,
     /// Tabs by session.
     tabs: Set<(SessionKey, TabKey)>,
     /// Tabs by a block they hold.
@@ -120,6 +122,13 @@ impl Index {
     }
 
     fn block(&mut self, old: Option<&Block>, new: Option<&Block>) {
+        let name = |b: Option<&Block>| {
+            let name = b?.name.as_ref()?.to_ascii_lowercase();
+            Some((Arc::from(name), b?.key))
+        };
+        if old.map(|b| &b.name) != new.map(|b| &b.name) {
+            enter(&mut self.called, name(old), name(new));
+        }
         let member = |b: &Block| (b.session, b.bound_to.is_some(), b.key);
         enter(&mut self.members, old.map(member), new.map(member));
         let child = |b: &Block| Some((b.bound_to?, b.key));
@@ -261,6 +270,14 @@ impl Model {
         pairs
             .take_while(move |((key, _), ())| **key == *name)
             .map(|((_, session), ())| *session)
+    }
+
+    /// Blocks with this name in any case, which is given in lowercase.
+    pub(super) fn blocks_called(&self, name: &str) -> impl Iterator<Item = BlockKey> {
+        let pairs = self.index.called.starting(move |(key, _)| **key < *name);
+        pairs
+            .take_while(move |((key, _), ())| **key == *name)
+            .map(|((_, block), ())| *block)
     }
 
     pub(super) fn tabs_of(&self, session: SessionKey) -> impl Iterator<Item = TabKey> + '_ {

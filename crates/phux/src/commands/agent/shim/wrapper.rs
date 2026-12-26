@@ -213,7 +213,7 @@ in_pane() {{
       major=${{major%%[!0-9]*}}
       ;;
   esac
-  [ "${{major:-{protocol}}}" = {protocol} ]
+  case "${{major:-1}}" in 1 | 2) ;; *) return 1 ;; esac
 }}
 
 set_state() {{
@@ -226,7 +226,10 @@ set_state() {{
   stream_state "$1"
   # The attention ladder and the record cleanup.
   case "$1" in
-    blocked) run_phux ask "$target" "Claude needs attention" ;;
+    blocked)
+      "$phux" ask --for-program "$target" "Claude needs attention" >/dev/null 2>&1 ||
+        run_phux notify --pane "$target" "Claude needs attention"
+      ;;
     clear) run_phux agent clear "$target" ;;
   esac
 }}
@@ -319,7 +322,6 @@ exec "$real" "$@"
 "#,
         marker = SCHEMA_MARKER,
         schema = SHIM_SCHEMA,
-        protocol = phux_protocol::PROTOCOL_VERSION.major,
         real = sh_quote(&real.to_string_lossy()),
         phux = sh_quote(&phux.to_string_lossy()),
         shim = sh_quote(&shim.to_string_lossy()),

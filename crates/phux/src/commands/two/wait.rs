@@ -17,7 +17,7 @@ use phux_client::wait::{DEFAULT_POLL_INTERVAL, MatchScope, Screens, has_semantic
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{Detail, ScreenAsked};
 
-use super::{Done, Refusal, Two};
+use super::{Done, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::duration::DurationArg;
 use crate::commands::run::{patience, report, run_nonce};
 use crate::commands::wait::{
@@ -31,7 +31,7 @@ pub(super) async fn wait(mut two: Two, args: WaitArgs) -> Done {
             .map(|time| Duration::from_secs(time.secs_ceil())),
     );
     let target = args.session.clone();
-    let found = two.block_or_shown(target.as_deref()).await?;
+    let found = two.block_to_read(target.as_deref()).await?;
     let target = target.unwrap_or_else(|| format!("@{}", found.alias.0));
     let scope = MatchScope {
         tail: args.tail,
@@ -73,6 +73,7 @@ pub(super) async fn run(mut two: Two, args: RunArgs) -> Done {
     let json = two.json;
     let ready = async {
         let found = two.block(&args.target).await?;
+        two.runs_lines(&found).await?;
         let shell = if args.force {
             (None, ShellAvailability::Available)
         } else {
@@ -102,7 +103,7 @@ pub(super) async fn run(mut two: Two, args: RunArgs) -> Done {
     let line = command_line(&command, &nonce, shell.as_deref());
     // The line and its Enter are one input: all of it is there or nothing.
     let events = events_for(&[line, "Enter".to_owned()]);
-    let typed = two.type_in(&found, &events, None, |_| Ok(()));
+    let typed = two.type_in(&found, &events, None, None);
     let Some(typed) = deadline.extended(SUBMIT_GRACE).run(typed).await else {
         let unknown = timed_out(
             &command,
@@ -133,6 +134,22 @@ impl Screens for Watched {
 }
 
 impl Two {
+    /// Refuse to run a line in what has no screen of text.
+    pub(super) async fn runs_lines(&mut self, of: &wire::Match) -> Result<(), Refusal> {
+        if self.without_screen(of).await?.is_none() {
+            return Ok(());
+        }
+        let at = of.alias.0;
+        let message = format!("@{at} has no screen of text, so nothing can be run in it");
+        let remedy = "name a terminal; `phux ls SESSION` lists what is there";
+        Err(Refusal::new(
+            codes::USAGE_ERROR,
+            message,
+            remedy,
+            EXIT_USAGE,
+        ))
+    }
+
     async fn read(
         &mut self,
         of: &wire::Match,
@@ -149,7 +166,7 @@ impl Two {
 
     /// What runs in front in a terminal, and whether that is its own shell at
     /// a prompt. A block that says nothing of it is not known to be one.
-    async fn shell_in(
+    pub(super) async fn shell_in(
         &mut self,
         of: &wire::Match,
     ) -> Result<(Option<PaneOccupantRecord>, ShellAvailability), Refusal> {

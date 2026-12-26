@@ -4,16 +4,22 @@
 //! bytes, like any other's: they go in [`Opaque`](super::Opaque),
 //! [`ViewOpen`](super::client::ViewOpen) and [`Input`](super::client::Input).
 
+mod ask;
+mod told;
+
+pub use told::{Commands, Conversation, Ended, NoteLevel, Notify, Report};
+
 use std::fmt;
 
 use bytes::{BufMut as _, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use super::client::Act;
-use super::{Activity, Open};
 use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
+
+pub use ask::{ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, UNASK};
 
 /// The creator. A converted 1.x terminal has it too.
 pub const CREATOR: &str = "phux.terminal";
@@ -21,14 +27,6 @@ pub const CREATOR: &str = "phux.terminal";
 pub const SHELL: &str = "shell";
 /// The flavor that starts one command.
 pub const COMMAND: &str = "command";
-/// Whether one is started again after the server before ended: a shell is, but
-/// nobody runs a command a second time without being asked. `flavor` is the
-/// creator's own.
-#[must_use]
-pub fn starts_by_itself(creator: &str, flavor: &str) -> bool {
-    creator == CREATOR && flavor == SHELL
-}
-
 /// How its options are written: a 1.x launch as JSON, as conversion writes
 /// them. No bytes at all is the shell, where the server runs.
 pub const OPTIONS: &str = "v1.launch/1";
@@ -61,19 +59,28 @@ pub const COLORS: &str = "terminal.colors/1";
 pub const NOTIFY: &str = "notify";
 /// How a [`Notify`] is written: JSON. The method and the event both use it.
 pub const NOTIFY_BODY: &str = "terminal.notify/1";
-/// The method that asks a person a question, as a program does with its title.
-/// It is asked an [`Asked`] as [`ASK_ARGS`]. Asking again under the same id
-/// while that question is open replaces it.
-pub const ASK: &str = "ask";
-/// How an [`Asked`] is written: JSON.
-pub const ASK_ARGS: &str = "terminal.ask/1";
+/// The event of a shell that starts a command (OSC 133 C). Its body is empty.
+pub const COMMAND_STARTED: &str = "command_started";
+/// The event of a shell whose command is over (OSC 133 D). Its body is
+/// [`Commands`], as [`COMMAND_BODY`]. A status can come before the event it
+/// counts, so the number tells which are known already.
+pub const COMMAND_FINISHED: &str = "command_finished";
+/// How [`Commands`] are written: JSON.
+pub const COMMAND_BODY: &str = "terminal.command/1";
 /// The method by which an integration's hook says what the agent in a terminal
 /// does. It is asked a [`Report`] as [`REPORT_ARGS`].
 pub const REPORT: &str = "report";
 /// How a [`Report`] is written: JSON.
 pub const REPORT_ARGS: &str = "terminal.report/1";
-/// The event of a program that rings. The server makes it
-/// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
+/// The method by which an agent, or its hook, says which conversation it has.
+///
+/// It goes on with that one after the server was stopped or killed. It is asked
+/// a [`Conversation`] as [`CONVERSATION_ARGS`] and returns [`SENT`].
+pub const CONVERSATION: &str = "conversation";
+/// How a [`Conversation`] is written: JSON.
+pub const CONVERSATION_ARGS: &str = "terminal.conversation/1";
+/// The event of a program that rings, without a body. Beside it, the server
+/// keeps [`UnseenWhat::Bell`](super::UnseenWhat::Bell) until someone looks.
 pub const BELL: &str = "bell";
 /// The method that says what a terminal shows, as text. It is asked a
 /// [`ScreenAsked`] and answers a `ScreenState` of phux-core, both in
@@ -81,6 +88,11 @@ pub const BELL: &str = "bell";
 pub const GET_SCREEN: &str = "GET_SCREEN";
 /// How [`GET_SCREEN`] is asked and answers.
 pub const SCREEN_JSON: &str = "terminal.screen/1";
+/// The method that says which TCP ports the programs in a terminal listen on.
+/// It is asked nothing and answers a `PortsRecord` of phux-core.
+pub const PORTS: &str = "ports";
+/// How that answer is written: JSON.
+pub const PORTS_JSON: &str = "terminal.ports/1";
 /// The method that sends a program a signal it can go on after. Its arguments
 /// are [`SIGNAL_ARGS`].
 pub const SIGNAL: &str = "signal";
@@ -116,9 +128,15 @@ pub struct Detail {
     /// The agent in it, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// And by its kind, which stays when it is called something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_kind: Option<String>,
     /// What runs in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occupant: Option<Occupant>,
+    /// The commands that are over in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Commands>,
 }
 
 /// What runs in a terminal, in the words of the 1.x record
@@ -174,14 +192,6 @@ pub struct ScreenAsked {
     pub format: u8,
 }
 
-/// What an agent does, as the hook that its integration installed says it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Report {
-    /// Working, waiting for a person, or done. Only the program and its screen
-    /// say that it is idle.
-    pub activity: Open<Activity>,
-}
-
 /// What to send a program, and what it started that is still in its process
 /// group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,30 +229,6 @@ pub enum Signal {
     Terminate,
     /// End it, for [`END`].
     Kill,
-}
-
-/// What a program wants a person to be told: plain text, one line each.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Notify {
-    /// At most 120 characters, and never none.
-    pub title: String,
-    /// At most 480 characters.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
-}
-
-/// What [`ASK`] is asked. The text is cleaned as a title question is: one
-/// plain line, and at most 16 suggestions that can be typed as one line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Asked {
-    /// Names it within the run. 1 to 128 bytes, and no control character.
-    /// Asking again under this id while it is open replaces that question.
-    pub id: String,
-    /// The question.
-    pub question: String,
-    /// Suggested answers, in the order they are offered.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub suggestions: Vec<String>,
 }
 
 /// An event as [`EVENT`] has it. The body is the 1.x input event, with no
@@ -492,23 +478,12 @@ mod tests {
         assert!(!act_of(&InputEvent::Focus(FocusEvent::Lost)).is_typing());
     }
 
-    /// The method arguments are JSON, and a question with no suggestions
-    /// leaves that field out.
     #[test]
-    fn an_ask_and_a_note_keep_their_words() -> serde_json::Result<()> {
-        let asked = super::Asked {
-            id: "q1".to_owned(),
-            question: "Go?".to_owned(),
-            suggestions: vec!["yes".to_owned(), "no".to_owned()],
-        };
-        let text = serde_json::to_string(&asked)?;
-        assert_eq!(serde_json::from_str::<super::Asked>(&text)?, asked);
-        let bare = r#"{"id":"q1","question":"Go?"}"#;
-        let bare: super::Asked = serde_json::from_str(bare)?;
-        assert!(bare.suggestions.is_empty());
+    fn a_note_keeps_its_words() -> serde_json::Result<()> {
         let note = super::Notify {
             title: "built".to_owned(),
             body: Some("all of it".to_owned()),
+            level: None,
         };
         let text = serde_json::to_string(&note)?;
         assert_eq!(serde_json::from_str::<super::Notify>(&text)?, note);

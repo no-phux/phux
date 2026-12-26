@@ -122,6 +122,25 @@ fn a_retracted_stream_hands_the_idle_confirmation_straight_back() {
     assert_eq!(published(&h.tick("IDLE")), DetectedState::Idle);
 }
 
+/// One that is retracted in the startup grace, as just after an upgrade, too:
+/// the screen may stand as it is for long.
+#[test]
+fn a_stream_retracted_in_the_startup_grace_hands_back_after_it() {
+    let mut h = Harness::unidentified();
+    h.launch_agent("t");
+    h.session_open();
+    h.stream_says(DetectedState::Working);
+    h.poll_identity_now();
+    assert_eq!(published(&h.actor_tick("BLOCKED")), DetectedState::Working);
+    let now = h.now;
+    h.detector.report_stream_state(None, now);
+    h.session_end();
+    h.dirty = true;
+    assert_eq!(h.actor_tick("BLOCKED"), DetectOutcome::Quiet, "in grace");
+    h.now += STARTUP_GRACE;
+    assert_eq!(published(&h.actor_tick("BLOCKED")), DetectedState::Blocked);
+}
+
 /// A stream retraction that drops an in-flight idle hold drops its fast
 /// cadence with it, rather than staying `Confirming`.
 #[test]

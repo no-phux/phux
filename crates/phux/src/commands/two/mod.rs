@@ -12,16 +12,20 @@
 
 mod about;
 mod again;
+mod agent_log;
+mod agent_read;
 mod agents;
 mod aim;
 mod approvals;
 mod archive;
+mod ask;
 mod asks;
 mod attach;
 mod change;
-pub(crate) mod data;
+mod declared;
 mod doctor;
 mod download;
+mod fork;
 mod git;
 mod launch;
 mod look;
@@ -38,6 +42,7 @@ mod restore;
 mod search;
 mod send_keys;
 mod snapshot;
+mod start;
 mod tag;
 mod turn;
 mod upload;
@@ -67,9 +72,7 @@ use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::rec::RecordSpec;
 use crate::commands::server::ensure_server_unseeded;
-use crate::commands::{
-    AgentArgs, Command, LaunchArgs, LuaAction, LuaArgs, RecOpts, socketless_verb, verb_remote,
-};
+use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
@@ -228,12 +231,13 @@ const fn stays(command: &Command) -> bool {
     matches!(
         command,
         Command::Server(_)
+            | Command::AgentStatsWorker { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
             // Read or kept here.
             | Command::Agent(AgentArgs {
                 action: AgentAction::Usage { .. }
-                    | AgentAction::Stats { publish: false }
+                    | AgentAction::Stats { .. }
                     | AgentAction::Explain { flags: ExplainFlags { file: Some(_), .. } }
             })
             // Read from the plugins here.
@@ -243,6 +247,9 @@ const fn stays(command: &Command) -> bool {
             // Tasks, mail and claims are in a store of their own.
             | Command::Mission(_)
             | Command::PreviewUpgrade(_)
+            // A script asks what server there is once it runs.
+            | Command::Lua(_)
+            | Command::Plugin(_)
             | Command::Pick(_)
             | Command::Play(_)
             | Command::Doctor(_)
@@ -257,10 +264,6 @@ const fn stays(command: &Command) -> bool {
             | Command::HostPipe(_)
             | Command::AgentPipe(_)
             | Command::Bootstrap(_)
-            // Its keys, questions and moves are the client's, whatever server this is.
-            | Command::Lua(LuaArgs {
-                action: LuaAction::Serve { .. },
-            })
     )
 }
 
@@ -302,7 +305,24 @@ async fn greeted(socket: &Path) -> Result<Link, LinkError> {
     }
 }
 
+/// How long a server that is started again may take.
+const BACK_WITHIN: Duration = Duration::from_secs(10);
+const LOOK_AGAIN: Duration = Duration::from_millis(100);
+
 impl Two {
+    /// Reach the server that takes the place of the one that has just gone.
+    async fn next_server(&self) -> Option<Link> {
+        let reach = async {
+            loop {
+                if let Ok(link) = connect(&self.socket).await {
+                    return link;
+                }
+                tokio::time::sleep(LOOK_AGAIN).await;
+            }
+        };
+        tokio::time::timeout(BACK_WITHIN, reach).await.ok()
+    }
+
     /// Connect once more, after the server was replaced, and watch what was
     /// watched.
     async fn again(&mut self) -> Result<(), Refusal> {
@@ -404,7 +424,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Agent(args) => asks::agent(two, args).await,
         Command::Approvals(_) => approvals::list(two).await,
         Command::Approve(args) => approvals::approve(two, args).await,
-        Command::Ask(args) => asks::ask(two, args).await,
+        Command::Ask(args) => ask::run(two, args).await,
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
         Command::On(args) => watch::on(two, args).await,
@@ -463,12 +483,16 @@ impl From<LinkError> for Refusal {
                 } else {
                     EXIT_USAGE
                 };
-                // Said when a change named something on another computer.
-                let remedy = (failed.code == ErrorCode::NotFound)
-                    .then(super::attach::far::by_number)
-                    .flatten();
-                let error = CliError::new(code, message, remedy.unwrap_or_default());
                 let reason = failed.refusal.map(|refusal| refusal.reason);
+                let remedy = if reason.as_deref() == Some("nothing_to_show") {
+                    Some("if it has ended, `phux relaunch @N` starts it again")
+                } else {
+                    // Said when a change named something on another computer.
+                    (failed.code == ErrorCode::NotFound)
+                        .then(super::attach::far::by_number)
+                        .flatten()
+                };
+                let error = CliError::new(code, message, remedy.unwrap_or_default());
                 Self::from_error(
                     match reason {
                         Some(reason) => error.with_cause_code(reason),

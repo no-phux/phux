@@ -1,19 +1,17 @@
 //! What a command asks a [`Link`]: a question, and the answer to it.
 
+mod files;
+
 use phux_protocol::approvals::Approval;
 use phux_protocol::ids::ApprovalId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::host::{
-    APPROVALS, APPROVE, ApprovalsAnswer, ApprovalsAsked, ApproveAsked, FILE, FileAsked, JSON, PUT,
-    PUT_PIECE, Put, REPLY, put_bytes, read_piece, read_reply,
+    APPROVALS, APPROVE, ApprovalsAnswer, ApprovalsAsked, ApproveAsked, JSON,
 };
-use phux_protocol::v2::server::{Failed, Failure, ToClient};
+use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::words::Phrase;
-use phux_protocol::wire::frame::{
-    CommandResult, CommandValue, ErrorCode, FileChunk, FileUploadAck, FrameKind,
-    TYPE_COMMAND_RESULT,
-};
+use phux_protocol::wire::frame::ErrorCode;
 
 use super::link::{Link, LinkError};
 
@@ -26,21 +24,6 @@ pub struct DataRow {
     pub value: Option<Vec<u8>>,
     /// Its revision.
     pub revision: Option<u64>,
-}
-
-/// Input for a block that the sender does not watch.
-#[derive(Debug, Clone)]
-pub struct Sending {
-    /// Names it. Sent again with the same one, nothing goes in twice.
-    pub operation: wire::OperationId,
-    /// The block.
-    pub block: wire::BlockRef,
-    /// Who or what typed it.
-    pub act: ask::Act,
-    /// The input, in a format the block takes.
-    pub input: wire::Opaque,
-    /// Only if nobody typed there for this long.
-    pub quiet_ms: Option<u32>,
 }
 
 fn json(ask: &impl serde::Serialize) -> Result<wire::Opaque, LinkError> {
@@ -123,6 +106,27 @@ impl Link {
         &mut self,
         session: wire::SessionKey,
     ) -> Result<Vec<wire::BlockView>, LinkError> {
+        let parts = self.parts_of(session).await?;
+        Ok(parts.into_iter().flat_map(|part| part.blocks).collect())
+    }
+
+    /// Where this person was last in a session, as far as that is still there.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn left_at(
+        &mut self,
+        session: wire::SessionKey,
+    ) -> Result<Option<wire::Shown>, LinkError> {
+        let parts = self.parts_of(session).await?;
+        Ok(parts.into_iter().find_map(|part| part.last_shown))
+    }
+
+    async fn parts_of(
+        &mut self,
+        session: wire::SessionKey,
+    ) -> Result<Vec<wire::SessionView>, LinkError> {
         let request_id = self.number();
         let read = ask::SessionRead {
             request_id,
@@ -132,7 +136,7 @@ impl Link {
             asked_by: None,
         };
         self.send(read).await?;
-        let mut blocks = Vec::new();
+        let mut parts = Vec::new();
         loop {
             let part = self.answer(request_id, |message| match message {
                 ToClient::SessionViewed(part) if part.request_id == request_id => Some(part),
@@ -141,9 +145,10 @@ impl Link {
             let part = part.await?;
             let view = part.view.read();
             let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
-            blocks.extend(view.blocks);
-            if part.more != Some(true) {
-                return Ok(blocks);
+            let is_last = part.more != Some(true);
+            parts.push(view);
+            if is_last {
+                return Ok(parts);
             }
         }
     }
@@ -284,30 +289,6 @@ impl Link {
         serde_json::from_slice(&answer.bytes).map_err(|why| LinkError::Nonsense(why.to_string()))
     }
 
-    /// One piece of a file on that machine.
-    ///
-    /// # Errors
-    ///
-    /// [`LinkError`].
-    pub async fn read_file(&mut self, asked: &FileAsked) -> Result<FileChunk, LinkError> {
-        let args = serde_json::json!(asked).to_string();
-        let args = wire::Opaque::new(JSON, args);
-        let answer = self.read_from(wire::Target::Host, FILE, args).await?;
-        read_piece(&answer.bytes).map_err(LinkError::Nonsense)
-    }
-
-    /// One piece of a file for the machine. The answer names the next offset,
-    /// and the path once the last piece's digest matches.
-    ///
-    /// # Errors
-    ///
-    /// [`LinkError`]. A refusal is what 1.x says.
-    pub async fn put_file(&mut self, put: &Put) -> Result<FileUploadAck, LinkError> {
-        let args = wire::Opaque::new(PUT_PIECE, put_bytes(put));
-        let answer = self.call(wire::Target::Host, PUT, args, false).await?;
-        upload_ack(&answer)
-    }
-
     async fn read_from(
         &mut self,
         to: wire::Target,
@@ -351,9 +332,38 @@ impl Link {
         self.call(to, method, args, confirm).await
     }
 
+    /// The same as an operation that has a name, so that it is not done twice
+    /// when it is asked again, also of the server that takes this one's place.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn call_block_as(
+        &mut self,
+        operation: wire::OperationId,
+        block: wire::BlockRef,
+        method: &str,
+        args: wire::Opaque,
+    ) -> Result<wire::Opaque, LinkError> {
+        let to = wire::Target::Block(block);
+        self.call_as(operation, to, method, args, false).await
+    }
+
     /// Have a block, a creator or the server's machine do something.
     pub(super) async fn call(
         &mut self,
+        to: wire::Target,
+        method: &str,
+        args: wire::Opaque,
+        confirm: bool,
+    ) -> Result<wire::Opaque, LinkError> {
+        let operation = wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes());
+        self.call_as(operation, to, method, args, confirm).await
+    }
+
+    async fn call_as(
+        &mut self,
+        operation: wire::OperationId,
         to: wire::Target,
         method: &str,
         args: wire::Opaque,
@@ -366,7 +376,7 @@ impl Link {
             to: Box::new(to),
             method: method.to_owned(),
             args,
-            operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
+            operation,
             confirm: confirm.then_some(true),
             within_ms: None,
             asked_by: None,
@@ -399,27 +409,6 @@ impl Link {
         let args = json(&ApproveAsked { id, approve })?;
         self.call(wire::Target::Host, APPROVE, args, false).await?;
         Ok(())
-    }
-
-    /// Put input into a block, and wait until it is there.
-    ///
-    /// # Errors
-    ///
-    /// [`LinkError`].
-    pub async fn send_input(&mut self, sending: &Sending) -> Result<(), LinkError> {
-        let request_id = self.number();
-        let input = ask::SendInput {
-            request_id,
-            caller: None,
-            operation: sending.operation,
-            block: sending.block,
-            act: sending.act,
-            input: sending.input.clone(),
-            quiet_ms: sending.quiet_ms,
-            asked_by: None,
-        };
-        self.send(input).await?;
-        self.finished(request_id).await
     }
 
     /// What a flavor name means here. `name` is a flavor, or `plugin/name`.
@@ -492,7 +481,7 @@ impl Link {
     }
 
     /// Values kept for a plugin under `at`, one key or every key that starts
-    /// with it. No event is sent for a change; this is the read.
+    /// with it. A change is told as [`wire::Change::Data`], without the value.
     ///
     /// # Errors
     ///
@@ -571,31 +560,5 @@ impl Link {
             _ => None,
         };
         self.answer(request, is_it).await
-    }
-}
-
-fn upload_ack(answer: &wire::Opaque) -> Result<FileUploadAck, LinkError> {
-    if answer.format.as_str() != REPLY {
-        return Err(LinkError::Nonsense(format!("{PUT} answers in {REPLY}")));
-    }
-    let message = read_reply(TYPE_COMMAND_RESULT, &answer.bytes).map_err(LinkError::Nonsense)?;
-    let FrameKind::CommandResult { result, .. } = message else {
-        return Err(LinkError::Nonsense(
-            "that is not an upload answer".to_owned(),
-        ));
-    };
-    match result {
-        CommandResult::OkWith(CommandValue::FileUpload(ack)) => Ok(ack),
-        CommandResult::Error { code, message } => Err(LinkError::Refused(Box::new(Failed {
-            request_id: None,
-            code,
-            message,
-            refusal: None,
-            outcome: Some(Failure::Refused),
-            operation: None,
-        }))),
-        _ => Err(LinkError::Nonsense(
-            "that is not an upload answer".to_owned(),
-        )),
     }
 }

@@ -171,7 +171,7 @@ impl Server {
             }
             Op::Open { .. } => "Open something new".to_owned(),
             Op::Place { block, .. } => format!("Move {}", self.block_called(*block)),
-            Op::BlockRename { block, name } => {
+            Op::BlockRename { block, name, .. } => {
                 format!("Rename {} {}", self.block_called(*block), to(name))
             }
             Op::Close { target, .. } => format!("Close {}", self.closes(*target, reach)),

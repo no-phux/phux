@@ -33,12 +33,14 @@ fn say(why: std::fmt::Arguments<'_>) {
 }
 
 fn main() -> ExitCode {
-    // What a server asks the program that is to take its place.
+    // What a server asks the program that is to take its place, and what stands
+    // in for a shell while a program goes on in it.
     let mut args = std::env::args_os();
-    if args
-        .nth(1)
-        .is_some_and(|arg| arg == "--version" || arg == "config")
-    {
+    if args.nth(1).is_some_and(|arg| {
+        ["--version", "config", "resume-then-shell"]
+            .iter()
+            .any(|own| arg == *own)
+    }) {
         return phux::run();
     }
     let again = match Again::of_this_process() {

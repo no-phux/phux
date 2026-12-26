@@ -147,6 +147,17 @@ pub struct NewStack {
     pub front: u16,
 }
 
+/// How a block gets a name that no other block has ([`Op::BlockRename`]):
+/// with `-2` or the next free number behind it. It keeps the one it has if
+/// that is one of these.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Apart {
+    /// The name that the sender gave it before. A block with any other one
+    /// keeps it: somebody chose that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub had: Option<String>,
+}
+
 /// One request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -297,6 +308,9 @@ pub enum Op {
         block: BlockKey,
         /// Its new name.
         name: Option<String>,
+        /// Name it apart from all others.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        apart: Option<Apart>,
     },
     /// Add tags to a block, and take tags off it. An unchanged set is no
     /// change. At most [`super::MAX_TAGS`] after it.
@@ -374,7 +388,9 @@ pub enum Op {
         block: BlockKey,
         /// The revision the caller saw.
         expected: Revision,
-        /// SHA-256 of new options; absent keeps the stored ones.
+        /// SHA-256 of new options, or of those that `host.review` said would
+        /// run, which then need not come with it. Absent runs what its creator
+        /// says now.
         #[serde(default, with = "super::digest")]
         #[schemars(with = "Option<String>", extend("pattern" = "^[a-z2-7]{52}$"))]
         options_digest: Option<[u8; 32]>,

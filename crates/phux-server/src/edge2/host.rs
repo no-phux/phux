@@ -136,7 +136,7 @@ impl Live {
         })
     }
 
-    fn own(&mut self, change: Change) -> News {
+    pub(super) fn own(&mut self, change: Change) -> News {
         News {
             sessions: Vec::new(),
             host: self.stir_host(vec![HostChange::Own(Box::new(change))]),

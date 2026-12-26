@@ -66,6 +66,14 @@ pub enum ToCreator {
         /// The options.
         #[serde(with = "crate::creator::text::opaque")]
         saved: Opaque,
+        /// What an earlier run of the block left with `block_keep`. It may say
+        /// how to go on.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "crate::creator::text::opaque_or_none"
+        )]
+        kept: Option<Opaque>,
     },
     /// An answer to `run_resumed`. Every one gets this.
     RunAnswered {

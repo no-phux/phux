@@ -107,7 +107,7 @@ impl Creator for Late {
         })
     }
 
-    fn review(&self, _: &FlavorName, _: &Opaque) -> Result<Review, Refused> {
+    fn review(&self, _: &FlavorName, _: &Opaque, _: Option<&Opaque>) -> Result<Review, Refused> {
         Err(Refused::new("no"))
     }
 

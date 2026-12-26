@@ -162,6 +162,11 @@
         "byte": 5,
         "doc": "Someone else alone may type there. Nothing happened.",
         "name": "Held"
+      },
+      {
+        "byte": 6,
+        "doc": "The program it was for does not read there now. Nothing happened.",
+        "name": "NoReader"
       }
     ],
     "Verdict": [
@@ -2199,7 +2204,7 @@
     },
     {
       "answer": "DONE",
-      "doc": "Puts input into a block without watching it, and says what became of it.",
+      "doc": "Puts input into a block, and says what became of it.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -2249,6 +2254,13 @@
           "name": "quiet_ms",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Only while the program of this name reads there. Else `no_reader`.",
+          "id": 9,
+          "name": "for_reader",
+          "required": false,
+          "type": "text"
         },
         {
           "doc": "Who asked another host for it.",
@@ -2694,7 +2706,7 @@
     },
     {
       "answer": "AGENT_REGISTERED",
-      "doc": "Gives an agent a block and an identity. The same conversation gets the same block.",
+      "doc": "Gives an agent a block and an identity, one per conversation.",
       "fields": [
         {
           "doc": "Echoed in the answer.",
@@ -2848,7 +2860,7 @@
           "type": "data"
         },
         {
-          "doc": "Only if this is its revision now; 0 is for one that is not there.",
+          "doc": "Only if this is its revision now; 0 is none.",
           "id": 7,
           "name": "expected",
           "required": false,
@@ -3082,7 +3094,7 @@
           "type": "Attribution"
         },
         {
-          "doc": "Names of optional things that are on.",
+          "doc": "Names of optional things that are on: `for_reader`.",
           "id": 15,
           "name": "features",
           "required": false,
@@ -3338,6 +3350,13 @@
           "name": "quiet_ms",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Only while the program of this name reads there.",
+          "id": 13,
+          "name": "for_reader",
+          "required": false,
+          "type": "text"
         }
       ],
       "from": "server, to a creator",
@@ -3812,10 +3831,17 @@
           "type": "text"
         },
         {
-          "doc": "The saved options.",
+          "doc": "How it is started.",
           "id": 8,
           "name": "options",
           "required": true,
+          "type": "opaque"
+        },
+        {
+          "doc": "What an earlier run of it left with `BLOCK_KEEP`. It may say how to go on.",
+          "id": 9,
+          "name": "saved",
+          "required": false,
           "type": "opaque"
         }
       ],
@@ -5266,6 +5292,19 @@
           "type": "string"
         }
       ]
+    },
+    "Apart": {
+      "description": "How a block gets a name that no other block has ([`Op::BlockRename`]):\nwith `-2` or the next free number behind it. It keeps the one it has if\nthat is one of these.",
+      "properties": {
+        "had": {
+          "description": "The name that the sender gave it before. A block with any other one\nkeeps it: somebody chose that.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "Applied": {
       "additionalProperties": true,
@@ -7465,6 +7504,11 @@
           },
           "description": "What typing into it needs, and holding its keyboard. [`Verb::Input`]\nis always part of it."
         },
+        "knows_reader": {
+          "default": false,
+          "description": "Whether its creator sees which program reads the input, so that input\ncan be for that program alone.",
+          "type": "boolean"
+        },
         "methods": {
           "default": [],
           "description": "What can be asked of a block of this flavor. The same name may need\nmore on another flavor.",
@@ -9084,6 +9128,17 @@
           "properties": {
             "block_rename": {
               "properties": {
+                "apart": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Apart"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Name it apart from all others."
+                },
                 "block": {
                   "$ref": "#/$defs/BlockKey",
                   "description": "The block."
@@ -9356,7 +9411,7 @@
                 },
                 "options_digest": {
                   "default": null,
-                  "description": "SHA-256 of new options; absent keeps the stored ones.",
+                  "description": "SHA-256 of new options, or of those that `host.review` said would\nrun, which then need not come with it. Absent runs what its creator\nsays now.",
                   "pattern": "^[a-z2-7]{52}$",
                   "type": [
                     "string",
@@ -11098,6 +11153,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "note": {
+          "description": "What else they should know first, in one line.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

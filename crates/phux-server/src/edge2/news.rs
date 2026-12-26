@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use phux_core::block::{BlockKey, Delta, Model, Owed, PendingStop};
+use phux_core::block::{BlockKey, Delta, Model, Owed, PendingStop, TabKey};
 use phux_core::{OperationId, SessionKey};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::Change;
@@ -27,7 +27,8 @@ pub struct News {
 pub(super) struct Stirred {
     session: SessionKey,
     live: u64,
-    changes: Vec<(BlockKey, Change)>,
+    /// Each with the block it is about, if it is about one.
+    changes: Vec<(Option<BlockKey>, Change)>,
     /// What comes beside a [`Change::Custom`], which is then the only one.
     body: Option<wire::Opaque>,
 }
@@ -56,7 +57,7 @@ pub(super) struct Gathered(BTreeMap<SessionKey, Changed>);
 
 #[derive(Debug, Default)]
 struct Changed {
-    changes: Vec<(BlockKey, Change)>,
+    changes: Vec<(Option<BlockKey>, Change)>,
     /// The session's line counts differently now.
     recount: bool,
 }
@@ -75,7 +76,7 @@ impl Gathered {
         let of = self.0.entry(session).or_default();
         of.recount |= recount;
         of.changes
-            .extend(changes.into_iter().map(|change| (block, change)));
+            .extend(changes.into_iter().map(|change| (Some(block), change)));
     }
 }
 
@@ -96,14 +97,54 @@ impl Live {
             block: convert::block(block),
             name: name.to_owned(),
         };
-        let said = Stirred {
+        self.one(session, Some(block), change, Some(body))
+    }
+
+    /// A value kept for a plugin changed, or went when it has no revision. It
+    /// does not say the value: who hears of it may read it.
+    pub fn data(
+        &mut self,
+        model: &Model,
+        at: wire::DataAt,
+        key: String,
+        revision: Option<u64>,
+    ) -> News {
+        let (session, block) = match at {
+            wire::DataAt::Host => (None, None),
+            wire::DataAt::Session(key) => (Some(SessionKey::from_bytes(*key.as_bytes())), None),
+            wire::DataAt::Tab(key) => {
+                let tab = model.tab(TabKey::from_bytes(*key.as_bytes()));
+                (tab.map(|tab| tab.session), None)
+            }
+            wire::DataAt::Block(key) => {
+                let key = BlockKey::from_bytes(*key.as_bytes());
+                (model.block(key).map(|block| block.session), Some(key))
+            }
+        };
+        let change = Change::Data { at, key, revision };
+        match session {
+            Some(session) => self.one(session, block, change, None),
+            None if at == wire::DataAt::Host => self.own(change),
+            None => News::default(),
+        }
+    }
+
+    /// One change in a session.
+    fn one(
+        &mut self,
+        session: SessionKey,
+        block: Option<BlockKey>,
+        change: Change,
+        body: Option<wire::Opaque>,
+    ) -> News {
+        let stirred = Stirred {
             session,
             live: self.raise(session),
             changes: vec![(block, change)],
-            body: Some(body),
+            body,
         };
         News {
-            sessions: vec![said],
+            sessions: vec![stirred],
             host: None,
         }
     }
@@ -200,7 +241,7 @@ impl News {
             }
             let mut changes = Vec::new();
             for (block, change) in &one.changes {
-                if seen.knows(*block) {
+                if block.is_none_or(|block| seen.knows(block)) {
                     changes.extend(told(change, &seen)?);
                 }
             }

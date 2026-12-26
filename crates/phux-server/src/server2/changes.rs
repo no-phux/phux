@@ -4,11 +4,12 @@ use std::cell::Cell;
 
 use phux_core::OperationId;
 use phux_core::Stamp;
-use phux_core::block::{Command, Op};
+use phux_core::block::{Command, Op, Opaque};
 use phux_protocol::v2::client::Apply as ApplyAsked;
 use phux_protocol::v2::server::AppliedOk;
 use phux_protocol::wire::frame::ErrorCode;
 
+use super::again::Again;
 use super::asks::{Answer, not_found};
 use super::host::Server;
 use super::keep::Stored;
@@ -22,8 +23,27 @@ pub(super) type Change = fn(&mut Registry<Stored, Rest>, Apply<'_>, Stamp) -> Re
 
 impl Server {
     pub(super) fn apply(&mut self, client: u32, ask: ApplyAsked, now: Stamp) -> Answer {
+        let operation = OperationId::from_bytes(*ask.operation.as_bytes());
+        // One sent before gets its first answer.
+        let is_new = self.registry.model().receipt(operation).is_none();
+        match Again::of(&ask).filter(|_| is_new) {
+            Some(again) => self.run_again(client, ask, again, now),
+            None => self.apply_with(client, ask, None, now),
+        }
+    }
+
+    /// Carry it out. `runs` is what a block that is started again runs, if its
+    /// creator was asked.
+    pub(super) fn apply_with(
+        &mut self,
+        client: u32,
+        ask: ApplyAsked,
+        runs: Option<Opaque>,
+        now: Stamp,
+    ) -> Answer {
         let request_id = ask.request_id;
-        let asked = self.change(client, ask, now, Registry::apply_for)?;
+        let apply: Change = Registry::apply_for;
+        let asked = self.change(client, (ask, runs), now, apply)?;
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
@@ -40,7 +60,7 @@ impl Server {
     pub(super) fn change(
         &mut self,
         client: u32,
-        mut ask: ApplyAsked,
+        (mut ask, runs): (ApplyAsked, Option<Opaque>),
         now: Stamp,
         what: Change,
     ) -> Result<Asked, No> {
@@ -73,6 +93,7 @@ impl Server {
             operation: ask.operation,
             op: &ask.op,
             options: ask.options.unwrap_or_default(),
+            runs,
             caller: &caller,
             viewer: &viewer,
             may: &|asks, record| {

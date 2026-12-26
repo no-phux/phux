@@ -163,6 +163,7 @@ impl Creator for Echo {
                 events: Vec::new(),
                 size: SizeUnit::Cells,
                 uses_ssh_keys: false,
+                knows_reader: false,
                 facts: Facts {
                     placeable: true,
                     needs_binding: false,
@@ -196,7 +197,12 @@ impl Creator for Echo {
         now(self.begin(&start, core, shown, None))
     }
 
-    fn review(&self, _: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
+    fn review(
+        &self,
+        _: &FlavorName,
+        saved: &Opaque,
+        _: Option<&Opaque>,
+    ) -> Result<Review, Refused> {
         if *saved.format != *OPTIONS {
             return Err(Refused::new("not a greeting"));
         }

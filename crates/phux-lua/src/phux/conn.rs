@@ -11,9 +11,10 @@ use phux_protocol::wire::frame::OrgFilter;
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 
 use crate::host::{ApiError, Args};
+use crate::rex::args;
 
 use super::view::Arranged;
-use super::{args, errors, ids};
+use super::{errors, ids};
 
 /// First request id of an arrangement read or edit.
 const LAYOUT_REQUEST: u32 = 0x5100;

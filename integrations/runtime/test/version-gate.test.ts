@@ -27,7 +27,7 @@ printf '%s\\n' "$*" >> '${dir}/asked'
 
 test("a phux with another protocol major is refused with an update message", async (t) => {
   setIntegrationUpdate("pi update npm:@phux/pi");
-  for (const [major, says] of [[2, /integration needs updating.*`pi update npm:@phux\/pi`/], [0, /phux needs updating.*`phux update`/]] as const) {
+  for (const [major, says] of [[3, /integration needs updating.*`pi update npm:@phux\/pi`/], [0, /phux needs updating.*`phux update`/]] as const) {
     const { executable, asked } = phux(t, major);
     const refused = (error: unknown) => {
       assert.match((error as Error).message, says);
@@ -41,6 +41,7 @@ test("a phux with another protocol major is refused with an update message", asy
   await new PhuxCli({ executable }).sendKeys("@1", ["x"]);
   await new PhuxCli({ executable }).sendKeys("@1", ["y"]);
   assert.deepEqual(asked(), ["runtime-info --json", "send-keys @1 x", "send-keys @1 y"]);
+  await new PhuxCli({ executable: phux(t, 2).executable }).sendKeys("@1", ["x"]);
 });
 
 test("a phux updated under a running agent is noticed", async () => {
@@ -55,13 +56,13 @@ test("a phux updated under a running agent is noticed", async () => {
   await assert.rejects(cli().ls(), expectCode("malformed_json"));
   const parsing = cli();
   await parsing.sendKeys("@1", ["x"]);
-  major = 2;
+  major = 3;
   await assert.rejects(parsing.ls(), expectCode("incompatible_version"));
 
   major = 1;
   const typing = cli();
   await typing.sendKeys("@1", ["x"]);
-  major = 2;
+  major = 3;
   now += 30_000;
   await assert.rejects(typing.sendKeys("@1", ["x"]), expectCode("incompatible_version"));
   major = 1;
@@ -70,7 +71,7 @@ test("a phux updated under a running agent is noticed", async () => {
 });
 
 test("reporting is off from the start under another major, and people are told once", (t) => {
-  const { executable } = phux(t, 2);
+  const { executable } = phux(t, 3);
   const problems: string[] = [];
   const env = confirmOwnPane({ PATH: "/usr/bin:/bin", PHUX_TERMINAL_ID: "7" }, { executable, onProblem: (problem) => problems.push(problem) });
   assert.equal(env.PHUX_AGENT_REPORTING, "0");
@@ -80,7 +81,7 @@ test("reporting is off from the start under another major, and people are told o
 });
 
 test("a refused phux is reported once and other errors every time", async () => {
-  const gate = new VersionGate(async () => completed('{"protocol":{"major":2}}'));
+  const gate = new VersionGate(async () => completed('{"protocol":{"major":3}}'));
   const refused = await gate.check({ executable: "phux" }).catch((error: unknown) => error);
   const seen: unknown[] = [];
   const report = reportOnce((error) => seen.push(error));

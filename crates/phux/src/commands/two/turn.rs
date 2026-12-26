@@ -19,6 +19,7 @@ use phux_protocol::ResourceId;
 use phux_protocol::input::InputEvent;
 
 use super::agents::{all, resolve, watched};
+use super::declared::Declared;
 use super::send_keys::{Quiet, quiet};
 use super::{Done, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::agent::action_flags::{PromptFlags, SendKeysFlags, WaitFlags};
@@ -38,7 +39,9 @@ pub(super) async fn wait(mut two: Two, target: Option<&str>, flags: &WaitFlags) 
         return any(two, &until, deadline).await;
     }
     let (at, key) = resolve(&mut two, target).await?;
-    let record = two.agent(key)?.ok_or_else(|| no_record(&at))?;
+    let declared = two.said_of(key).await?;
+    let record = two.agent(key, declared.as_ref())?;
+    let record = record.ok_or_else(|| no_record(&at))?;
     let waited = two.transition(key, record, &until, deadline).await?;
     let block = ResourceId::local(number(&at));
     let mut agents = all(&mut two).await?.into_iter();
@@ -185,27 +188,20 @@ impl Sent<'_> {
         let events = events.map_err(refuse)?;
         validate_batch(&events).map_err(refuse)?;
         let key = watched(two, &found).await?;
-        let expected = |two: &Two| {
-            let agent = two.agent(key)?;
-            let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
-            let other = identity_mismatch(&agent, self.expect_agent, self.expect_kind);
-            if let Some(other) = other {
-                return Err(refuse(Refused::AgentMismatch(other)));
-            }
-            Ok(agent)
+        let declared = two.said_of(key).await?;
+        let agent = two.agent(key, declared.as_ref())?;
+        let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
+        if let Some(other) = identity_mismatch(&agent, self.expect_agent, self.expect_kind) {
+            return Err(refuse(Refused::AgentMismatch(other)));
+        }
+        // The state that a program told of outlives it, so without a name
+        // nobody can tell whether it still reads there.
+        let Some(kind) = agent.kind.clone() else {
+            return Err(refuse(Refused::NoAgentRecord));
         };
-        let agent = expected(two)?;
         let started = Instant::now();
-        // It may end while this waits, and a shell would run what is typed.
-        let is_same = |two: &Two| {
-            let now = expected(two)?;
-            let is_same = now.name == agent.name && now.kind == agent.kind;
-            is_same.then_some(()).ok_or_else(|| {
-                let other = format!("{} now, and not {}", now.name, agent.name);
-                refuse(Refused::AgentMismatch(other))
-            })
-        };
-        let operation = two.type_in(&found, &events, self.quiet, is_same).await?;
+        let sent = two.type_in(&found, &events, self.quiet, Some(kind)).await;
+        let operation = sent?;
         let outcome = PromptOutcome {
             delivery: Delivery::Acked,
             operation_id: operation.to_string(),
@@ -221,12 +217,21 @@ impl Sent<'_> {
 }
 
 impl Two {
-    /// The agent in a block whose session is watched.
-    fn agent(&self, key: BlockKey) -> Result<Option<AgentRecord>, Refusal> {
+    /// The agent in a block whose session is watched, and what was said of it.
+    pub(super) fn agent(
+        &self,
+        key: BlockKey,
+        declared: Option<&Declared>,
+    ) -> Result<Option<AgentRecord>, Refusal> {
         let agents = super::agents::read_all(self.view()?);
-        let mut agents = agents.into_iter();
-        let one = agents.find(|one| one.key == key && one.is_agent);
-        Ok(one.map(|one| one.record))
+        let one = agents.into_iter().find(|one| one.key == key);
+        let one = one.map(|mut one| {
+            if let Some(declared) = declared {
+                one.tell(declared.clone());
+            }
+            one
+        });
+        Ok(one.filter(|one| one.is_agent).map(|one| one.record))
     }
 
     /// Wait until the agent in `key`, which was `before`, gets to one of
@@ -248,8 +253,9 @@ impl Two {
             polls: 0,
             pushes: 0,
         };
+        let declared = self.said_of(key).await?;
         loop {
-            let now = self.agent(key)?;
+            let now = self.agent(key, declared.as_ref())?;
             let verdict = tracker.observe(now.as_ref());
             waited.last = tracker.last();
             waited.edges = tracker.edges();

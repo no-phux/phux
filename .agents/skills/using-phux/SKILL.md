@@ -169,12 +169,17 @@ phux mission show phux/3 --json          # the alias add printed
 phux mission list --json
 ```
 
-When the human must decide, ask through phux; the answer arrives as your next
-input:
+When the human must decide, ask through phux and wait for the answer:
 
 ```sh
-phux ask --id merge-12 --suggest Yes --suggest No @$PHUX_TERMINAL_ID "Merge PR 12?"
+phux ask --wait --id merge-12 --suggest Yes --suggest No @$PHUX_TERMINAL_ID "Merge PR 12?"
 ```
+
+It prints the answer. Exit 1 is a question that was taken back, and 124 a
+`--timeout` that ran out: the question stays open, and
+`phux ask --wait --result merge-12 @$PHUX_TERMINAL_ID` waits on. A 1.x server
+refuses `--wait`; ask without it there, and the answer arrives as your next
+input.
 
 <!-- phux-skill-region: terminal -->
 ## Driving interactive terminals

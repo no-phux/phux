@@ -1,7 +1,11 @@
 //! What a terminal is started with.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use phux_config::loader;
 use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
 use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
 use phux_resource::creator::{
@@ -9,20 +13,25 @@ use phux_resource::creator::{
     StartSummary, Started, Status,
 };
 use phux_terminal_api::launch::{
-    DEFAULT_TERM, LaunchCommand, apply_server_socket, apply_term, default_shell_command,
+    DEFAULT_TERM, LaunchCommand, apply_program_resume_token, apply_server_socket, apply_term,
+    default_shell_command, mint_program_resume_token,
 };
 use phux_terminal_api::{
     EngineBuild, EngineBundle, EngineReports, EngineSource, TerminalActorError,
 };
 use tokio_util::sync::CancellationToken;
 
-use super::last::{self, Last};
+use super::again::{self, Ways, folder};
+use super::last::{Last, Saved};
 use super::run::{Before, Run, Told};
 use super::{COMMAND, OPTIONS, Terminals, lock};
 
 /// The size until someone shows it.
 const COLS: u16 = 80;
 const ROWS: u16 = 24;
+
+/// What a person should know of an agent that can't go on.
+const ANEW: &str = "Its conversation can't be taken up, so it would begin a new one.";
 
 /// Events of the engine that may wait. It says of itself what it dropped.
 const EVENTS: usize = 64;
@@ -41,41 +50,46 @@ fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, String> {
             Err(why) => return Err(format!("the options can't be read: {why}")),
         }
     };
-    if flavor == COMMAND && launch.argv.is_empty() {
+    // A program that was tried again leaves its place to the shell.
+    let leaves = launch.program_resume.is_some();
+    if flavor == COMMAND && launch.argv.is_empty() && !leaves {
         return Err("a command needs something to run".to_owned());
     }
     Ok(launch)
 }
 
-pub(super) fn review(flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
-    let launch = launch(flavor.as_str(), saved).map_err(Refused::new)?;
-    Ok(Review {
-        options: saved.clone(),
-        needs_owner: !launch.argv.is_empty() || !launch.env.is_empty(),
-        summary: StartSummary {
-            argv: launch.argv,
-            directory: launch.cwd,
-            env_names: launch.env.into_iter().map(|(name, _)| name).collect(),
-        },
-    })
+/// Whose reports of how to start it again an engine believes.
+#[derive(Default)]
+pub(super) struct Reports {
+    pub(super) token: Option<String>,
+    /// The program that reported last, and when.
+    pub(super) clock: Option<(u32, u64)>,
 }
 
-fn command(
-    launch: TerminalLaunch,
-    (shell, login): (&str, bool),
-    last: Option<PathBuf>,
-    near: Option<PathBuf>,
-    socket: &Path,
-    agent: Option<&Path>,
-) -> LaunchCommand {
+/// What a program meets, beside how it is launched.
+struct Around<'a> {
+    /// The shell, and whether it is a login shell.
+    shell: (&'a str, bool),
+    folder: Option<PathBuf>,
+    socket: &'a Path,
+    /// Where it finds an ssh-agent.
+    agent: Option<&'a Path>,
+}
+
+fn command(launch: TerminalLaunch, around: Around<'_>) -> LaunchCommand {
+    let then_shell = again::then_shell(&launch, around.shell);
+    let (shell, login) = around.shell;
     let mut argv = launch.argv.into_iter();
     let shell = || default_shell_command(shell, login);
-    let mut command = argv.next().map_or_else(shell, |program| {
-        let mut command = LaunchCommand::new(program);
-        command.args(argv);
-        apply_term(&mut command, DEFAULT_TERM);
-        command
-    });
+    let started = || {
+        argv.next().map_or_else(shell, |program| {
+            let mut command = LaunchCommand::new(program);
+            command.args(argv);
+            apply_term(&mut command, DEFAULT_TERM);
+            command
+        })
+    };
+    let mut command = then_shell.unwrap_or_else(started);
     // Where this server was started may be a pane of a 1.x phux. What runs
     // here belongs to this one.
     let names: Vec<_> = command.environment().keys().cloned().collect();
@@ -85,16 +99,14 @@ fn command(
             command.env_remove(name);
         }
     }
-    apply_server_socket(&mut command, Some(socket));
-    if let Some(agent) = agent {
+    apply_server_socket(&mut command, Some(around.socket));
+    if let Some(agent) = around.agent {
         command.env("SSH_AUTH_SOCK", agent);
     }
     for (name, value) in launch.env {
         command.env(name, value);
     }
-    // A terminal that was converted has it in its launch.
-    let before = launch.last_cwd.filter(|path| path.is_dir());
-    if let Some(cwd) = last.or(before).or(launch.cwd).or(near) {
+    if let Some(cwd) = around.folder {
         command.cwd(cwd);
     }
     command
@@ -110,6 +122,47 @@ pub(super) fn cells(size: Size) -> Result<(u16, u16), Refused> {
 }
 
 impl Terminals {
+    /// What a terminal that ran with these options and left `kept` runs when it
+    /// is started now. Nobody but the owner says that a command runs again.
+    pub(super) fn look(
+        &self,
+        flavor: &FlavorName,
+        options: &Opaque,
+        kept: Option<&Opaque>,
+    ) -> Result<Review, Refused> {
+        let launch = launch(flavor.as_str(), options).map_err(Refused::new)?;
+        let saved = Saved::of(kept);
+        let settings = self.settings.now();
+        let ways = Ways {
+            restore: &settings.restore,
+            shell: (&settings.shell, self.login),
+            config: &loader::config_path(),
+        };
+        let (next, needs_owner) = ways.next(&launch, &saved);
+        let is_new = needs_owner && ways.is_agent(&launch, &saved);
+        let options = if next == launch {
+            options.clone()
+        } else {
+            let spec = LaunchSpec::Terminal(next.clone());
+            let bytes = serde_json::to_vec(&spec);
+            let bytes = bytes.map_err(|why| Refused::new(why.to_string()))?;
+            Opaque {
+                format: OPTIONS.into(),
+                bytes: bytes.into(),
+            }
+        };
+        Ok(Review {
+            options,
+            needs_owner,
+            summary: StartSummary {
+                directory: folder(&next, &saved),
+                argv: next.argv,
+                env_names: next.env.into_iter().map(|(name, _)| name).collect(),
+                note: is_new.then(|| ANEW.to_owned()),
+            },
+        })
+    }
+
     /// Start a program and what draws it. Called where tasks can be spawned
     /// on this thread.
     pub(super) fn begin(
@@ -128,53 +181,61 @@ impl Terminals {
         let size = start.size.map(cells).transpose();
         let size = size.map_err(|why| failed("size", why.why))?;
         let (cols, rows) = size.unwrap_or((COLS, ROWS));
-        let saved = start.saved.as_ref();
-        let near = start.hints.directory.clone();
-        let shell = self.settings.now().shell;
-        let command = command(
+        let saved = Saved::of(start.saved.as_ref());
+        let settings = self.settings.now();
+        let hears = settings.restore.program_resume;
+        let token = hears.then(mint_program_resume_token);
+        let folder = folder(&launch, &saved).or_else(|| start.hints.directory.clone());
+        let mut command = command(
             launch,
-            (&shell, self.login),
-            last::directory(saved),
-            near,
-            &self.socket,
-            start.ssh_keys.as_deref(),
+            Around {
+                shell: (&settings.shell, self.login),
+                folder,
+                socket: &self.socket,
+                agent: start.ssh_keys.as_deref(),
+            },
         );
+        if let Some(alias) = start.alias {
+            command.env("PHUX_TERMINAL_ID", alias.0.to_string());
+        }
+        if let Some(token) = &token {
+            apply_program_resume_token(&mut command, token);
+        }
         let directory = command.get_cwd().map(PathBuf::from);
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
         let source = EngineSource::Fresh {
             command: Some(command),
             seed: Vec::new(),
         };
-        let engine = self.engine(cols, rows, source)?;
-        let run = Run::begin(
-            self,
-            key,
-            engine,
-            port,
-            Before {
-                told: Told {
-                    last: Last::of(saved),
-                    status: Status {
-                        directory,
-                        ..Status::default()
-                    },
-                    ..Told::default()
+        let reports = Reports { token, clock: None };
+        let before = Before {
+            told: Told {
+                last: Last::of(saved),
+                status: Status {
+                    directory,
+                    ..Status::default()
                 },
-                ..Before::default()
+                ..Told::default()
             },
-        )
-        .map_err(|why| failed("engine", why))?;
+            ..Before::default()
+        };
+        let engine = self.engine((cols, rows), source, reports, &before.session)?;
+        let run =
+            Run::begin(self, key, engine, port, before).map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
         Ok(Run::started(&run))
     }
 
-    /// What draws a terminal, with the program in it.
+    /// What draws a terminal, with the program in it. It goes by what it sees
+    /// of an agent only while that has no `session`.
     pub(super) fn engine(
         &self,
-        cols: u16,
-        rows: u16,
+        (cols, rows): (u16, u16),
         source: EngineSource,
+        heard: Reports,
+        session: &Arc<AtomicBool>,
     ) -> Result<EngineBundle, StartFailed> {
+        let session = session.clone();
         let engine = self.engine.build(EngineBuild {
             cols,
             rows,
@@ -185,10 +246,10 @@ impl Terminals {
             reports: EngineReports {
                 event_capacity: EVENTS,
                 agent_capacity: EVENTS,
-                live_session: None,
+                live_session: Some(Rc::new(move || session.load(Ordering::Relaxed))),
                 keep_scrollback: None,
-                program_resume_token: None,
-                program_resume_clock: None,
+                program_resume_token: heard.token,
+                program_resume_clock: heard.clock,
             },
         });
         engine.map_err(|why| not_started(&why))
@@ -215,7 +276,7 @@ mod tests {
     use phux_core::{LaunchSpec, TerminalLaunch};
 
     use super::super::{COMMAND, OPTIONS, SHELL};
-    use super::{command, launch};
+    use super::{Around, command, launch};
 
     fn options(bytes: impl Into<bytes::Bytes>) -> Opaque {
         Opaque {
@@ -255,11 +316,12 @@ mod tests {
                 env: vec![("PHUX_PANE".to_owned(), "mine".to_owned())],
                 ..TerminalLaunch::default()
             },
-            ("/bin/sh", false),
-            None,
-            Some("/tmp".into()),
-            "/run/this.sock".as_ref(),
-            None,
+            Around {
+                shell: ("/bin/sh", false),
+                folder: Some("/tmp".into()),
+                socket: "/run/this.sock".as_ref(),
+                agent: None,
+            },
         );
         assert_eq!(made.get_env("PHUX_SOCKET"), Some("/run/this.sock".as_ref()));
         assert_eq!(made.get_env("PHUX_PANE"), Some("mine".as_ref()));
@@ -269,23 +331,16 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_to_run_it_is_the_shell_where_it_was_last() {
-        let made = |last: Option<&str>| {
-            let launch = TerminalLaunch {
-                cwd: Some("/tmp".into()),
-                ..TerminalLaunch::default()
-            };
-            command(
-                launch,
-                ("/opt/fish", false),
-                last.map(Into::into),
-                None,
-                "/run/this.sock".as_ref(),
-                None,
-            )
-        };
-        assert_eq!(*made(None).get_argv(), ["/opt/fish"]);
-        assert_eq!(made(None).get_cwd(), Some(&"/tmp".into()));
-        assert_eq!(made(Some("/usr")).get_cwd(), Some(&"/usr".into()));
+    fn with_nothing_to_run_it_is_the_shell() {
+        let made = command(
+            TerminalLaunch::default(),
+            Around {
+                shell: ("/opt/fish", false),
+                folder: None,
+                socket: "/run/this.sock".as_ref(),
+                agent: None,
+            },
+        );
+        assert_eq!(*made.get_argv(), ["/opt/fish"]);
     }
 }
