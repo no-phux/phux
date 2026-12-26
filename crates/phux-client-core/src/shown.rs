@@ -21,7 +21,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::v2::client::{Act, Resize, ViewClose, ViewOpen, ViewUp};
 use phux_protocol::v2::server::{CutBegin, EndWhy, ToClient, ViewOpened};
 use phux_protocol::v2::terminal::{EVENT, SCREEN, VT, act_of, event_bytes, older_bytes};
-use phux_protocol::v2::{BlockRef, Data, Size};
+use phux_protocol::v2::{self as wire, BlockRef, Data, Size};
 
 use crate::blocks::SessionView;
 use crate::engine::ClipboardText;
@@ -49,6 +49,7 @@ enum View {
     Open {
         stream: StreamId,
         events: Option<u16>,
+        run: wire::RunId,
     },
     /// Refused, or over.
     Over,
@@ -57,7 +58,12 @@ enum View {
 /// What a view is of: a run of its block, and whether that only starts. A view
 /// that is over is asked for again once this changes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Of(Option<RunId>, bool);
+pub struct Of {
+    /// The run, if there is one.
+    pub run: Option<RunId>,
+    /// Whether it only starts.
+    pub starts: bool,
+}
 
 impl Of {
     /// What a view of the block would be of now.
@@ -66,7 +72,8 @@ impl Of {
         let run = view.block(block).and_then(|block| block.run.as_ref());
         // A block that is about to start has nothing to look at.
         let starts = run.is_none_or(|run| run.state == RunState::Starting);
-        Self(run.map(|run| run.id), starts)
+        let run = run.map(|run| run.id);
+        Self { run, starts }
     }
 }
 
@@ -108,11 +115,14 @@ pub enum Put {
     Nowhere,
 }
 
-/// What an `INPUT` says, but for its number.
+/// What an `INPUT` says, but for its number, and what a `SEND_INPUT` needs: the
+/// run, and the bytes in the format [`EVENT`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Typed {
     /// The view.
     pub stream: StreamId,
+    /// The run that the view shows, which it was typed for.
+    pub run: wire::RunId,
     /// What kind of input it is.
     pub act: Act,
     /// The place of its format in what the view takes.
@@ -153,6 +163,8 @@ pub struct Shown {
     lost: Option<String>,
     /// What was typed before the view was open.
     waiting: Vec<InputEvent>,
+    /// The run that this was typed for, if one was there.
+    typed_for: Option<RunId>,
 }
 
 impl Shown {
@@ -161,7 +173,10 @@ impl Shown {
     pub const fn new(size: Size) -> Self {
         Self {
             view: View::None,
-            of: Of(None, false),
+            of: Of {
+                run: None,
+                starts: false,
+            },
             size,
             theme: None,
             now: None,
@@ -172,6 +187,7 @@ impl Shown {
             why: None,
             lost: None,
             waiting: Vec::new(),
+            typed_for: None,
         }
     }
 
@@ -238,7 +254,8 @@ impl Shown {
     }
 
     /// Have no view any more: nobody looks, or the connection is gone. What is
-    /// seen stays, and what waits to be sent. What is returned closes the view
+    /// seen stays, and what waits to be sent, if the same run is still there
+    /// when the view opens again. What is returned closes the view
     /// if there is still a connection.
     pub fn leave(&mut self) -> Option<ViewClose> {
         let stream = self.stream();
@@ -326,7 +343,13 @@ impl Shown {
         self.view = View::Open {
             stream: answer.stream,
             events: events.and_then(|at| u16::try_from(at).ok()),
+            run: answer.run,
         };
+        let typed_for = self.typed_for.take();
+        if typed_for.is_some_and(|run| run.get() != answer.run.0) && !self.waiting.is_empty() {
+            self.waiting.clear();
+            self.lost = Some("What was typed did not arrive: its program ended.".to_owned());
+        }
     }
 
     fn over(&mut self, why: String) {
@@ -367,6 +390,7 @@ impl Shown {
                 Some(_) => new.go_where(&old),
                 // It has less history than the one they read in.
                 None if old.extent() == new.extent() => {
+                    new.scrolled = old.scrolled;
                     self.back = Some(old);
                     self.now = Some(new);
                     return Ok(());
@@ -374,6 +398,7 @@ impl Shown {
                 None => new.go_back(old.below()),
             }
             self.moved += new.first() - old.first();
+            new.scrolled = old.scrolled;
             if older == Some(Then::Top) && old.is_back() {
                 new.top();
             }
@@ -387,14 +412,19 @@ impl Shown {
         self.lost = None;
         match self.view {
             View::Asked(_) if self.waiting.len() < MOST_WAITING => {
+                if self.waiting.is_empty() {
+                    self.typed_for = self.of.run;
+                }
                 self.waiting.push(event);
                 Put::Waits
             }
             View::Open {
                 stream,
                 events: Some(format),
+                run,
             } => Put::Send(Typed {
                 stream,
+                run,
                 act: act_of(&event),
                 format,
                 bytes: Data(event_bytes(&event)),
@@ -461,7 +491,7 @@ impl Shown {
         go(seen);
         let is_at_top = is_up && seen.is_at_top();
         if !seen.is_back() {
-            self.back = None;
+            self.drop_back();
         }
         if then == Then::Top && self.older.is_some() {
             self.older = Some(Then::Top);
@@ -473,6 +503,13 @@ impl Shown {
     /// `None` when there are none, or they are on their way.
     pub fn ask_for_older(&mut self) -> Option<ViewUp> {
         self.want_older(Then::Stay)
+    }
+
+    /// What was read in is at its end: go on with what the block shows now.
+    fn drop_back(&mut self) {
+        if let Some((back, now)) = self.back.take().zip(self.now.as_mut()) {
+            now.scrolled = back.scrolled;
+        }
     }
 
     fn want_older(&mut self, then: Then) -> Option<ViewUp> {
@@ -496,7 +533,10 @@ impl Shown {
     /// Back to what it shows now. Whether it was elsewhere.
     pub fn come_back(&mut self) -> bool {
         let was_back = self.seen().is_some_and(Picture::is_back);
-        self.back = None;
+        if let Some(back) = &mut self.back {
+            back.bottom();
+        }
+        self.drop_back();
         // What is on its way may come. It is no longer read in.
         if let Some(now) = &mut self.now {
             now.bottom();
