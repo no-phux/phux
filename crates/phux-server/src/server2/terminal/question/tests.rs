@@ -205,7 +205,9 @@ fn a_dialog_that_was_refused_is_over_when_its_agent_says_it_is_idle() -> Result<
             agent: Some(AGENT),
             waits,
         };
-        let ask = question.open_named("go", asked(&["yes"]), None, dialog)?.ask;
+        let ask = question
+            .open_named("go", asked(&["yes"]), None, dialog)?
+            .ask;
         let ask = ask.map(|ask| ask.id).filter(|_| over);
         assert_eq!(question.agent_says(Activity::Idle), ask, "{waits}");
     }
