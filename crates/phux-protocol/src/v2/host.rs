@@ -36,6 +36,9 @@ pub const PATHS: &str = "host.paths";
 pub const UPGRADE: &str = "host.upgrade";
 /// The server reads the person's config again. Asked `{}`, it answers a
 /// [`Reloaded`] in [`JSON`], and starts and stops what plugins run beside it.
+/// Whoever sees all of the host hears of it as a changed
+/// [`Data`](super::Change::Data) of the host under `phux.config.reload/v1`,
+/// which nobody can read, and reads its own files again.
 /// A config that is wrong is refused, and the one
 /// before goes on.
 pub const RELOAD: &str = "host.reload";

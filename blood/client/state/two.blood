@@ -67,13 +67,16 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
     let news = l.hear(mut c.out, c.seed, kind, body)?
     c.two = .Some(move l)
     if kind == bphux.ERROR { c.lets_stay(bphux.uint(body, 1).to_u32()) }
+    // Someone ran `phux config reload`.
+    if news is .ReadConfig { c.reload = true; c.machines_known = false; return }
     c.take_news(news, kind, body)
 }
 
 /// What a frame came to, of the server here or of another computer.
 pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
     match news {
-        .Nothing => {},
+        // The config of another computer is not read here.
+        .Nothing | .ReadConfig => {},
         .Changed => c.show_two(),
         // The server says no more: somebody ended it, or its last program did.
         .Gone => c.finish("the session has ended"),
@@ -356,10 +359,8 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         // Plugins and Lua run beside this client, which knows what server this is.
         .RunPlugin { .. } | .TellPlugin { .. } | .TellLua { .. } => return false,
         .Welcome | .ReportBug { .. } | .ReadClipboard { .. } | .ListFolder { .. } | .FindPaths { .. } | .Browse { .. } | .Find { .. } | .FindAgents => return false,
-        // Recordings, plugins and the config file are this machine's, whatever server this is.
-        .RunPhux { args, .. } if args.len() > 0 && (args[0] == "rec" || args[0] == "plugin" || args[0] == "config") => return false,
-        // What waits for a yes, phux asks that server.
-        .RunPhux { args, .. } if args.len() > 0 && (args[0] == "approvals" || args[0] == "approve" || args[0] == "deny") => return false,
+        // phux knows itself what server this is.
+        .RunPhux { .. } => return false,
         .Signal { signal } => c.signal_two(signal),
         .LockSize { locked } => c.lock_size_two(locked),
         .TakeInput => c.take_keyboard_two(true),
