@@ -4,7 +4,7 @@
 focus
 size 1100 700
 wait $
-sh phux creator run -- sh "$REPO/blood/desktop/scripts/show.sh" "$REPO/docs/assets/logo.png" "$REPO/packaging/blood-desktop/icon.png" > "$HOME/made" 2>&1 &
+sh phux creator run -- sh "$REPO/blood/desktop/scripts/show.sh" "$REPO/docs/assets/logo.png" "$REPO/packaging/blood-desktop/icon.png" > "$HOME/made" 2>&1 & echo $! > "$HOME/creator"
 wait Plan hidden
 click Plan hidden
 gone Plan hidden
@@ -39,3 +39,4 @@ run undo
 wait Drawing, a picture
 gone Not all that was typed
 shot tiles-back.png
+sh kill $(cat "$HOME/creator")

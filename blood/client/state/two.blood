@@ -214,7 +214,7 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
         c.client.panes[i].program_title = if r.live.status is .Some(s) { s.title.clone() } else { "" }
         c.client.panes[i].cwd = if r.live.status is .Some(s) { s.directory.clone() } else { "" }
         c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(c.is_us(h.0)) } else { .None }
-        c.client.panes[i].down = r.live.down is .Some(_)
+        c.client.panes[i].down = r.live.down is .Some(d) && d.why == "host_unreachable"
         let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
         // The box says it in its title.
         c.note_stop(i, match move v.stopped(k) { .Some(s) if !boxed => s.text.clone(), _ => "" }, l.is_ending(v, k))
