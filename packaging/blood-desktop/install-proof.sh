@@ -222,7 +222,7 @@ check "the app of before starts" "$installed/$program" --version
 updates update-again.txt
 check "and both can be updated once more" is "$new"
 
-# As a person has it: nobody names a socket. A server of 2.0 is only for who does.
+# As a person has it: nobody names a socket.
 (
   unset PHUX_SOCKET
   export XDG_RUNTIME_DIR="$work/unnamed"
@@ -231,15 +231,15 @@ check "and both can be updated once more" is "$new"
   [ "$mac" -eq 1 ] || screen=(xvfb-run -a)
   # shellcheck disable=SC2016 # expands in the sh
   "${screen[@]}" sh -c 'echo $$ >"$1"; exec "$2"' _ "$work/unnamed.pid" "$installed/$program" >"$out/unnamed.log" 2>&1 &
-  for _ in $(seq 200); do [ ! -S "$XDG_RUNTIME_DIR/phux/phux.sock" ] || break; sleep 0.2; done
-  check "the app starts a server where a 1.x one is" phux --socket "$XDG_RUNTIME_DIR/phux/phux.sock" ls
+  for _ in $(seq 200); do [ ! -S "$XDG_RUNTIME_DIR/phux/phux2.sock" ] || break; sleep 0.2; done
+  check "the app starts a 2.0 server" phux --socket "$XDG_RUNTIME_DIR/phux/phux2.sock" ls
   updates unnamed-back.txt --rollback
   updates unnamed-update.txt
   kill "$(cat "$work/unnamed.pid")"
   wait
   phux server stop --yes >>"$out/unnamed.log" 2>&1
 )
-check "neither the app nor an update started one of 2.0" bash -c '! find "$1" \( -name "phux2*" -o -name "*.two" \) | grep .' _ "$work"
+check "neither the app nor an update started one of 1.x" bash -c '! find "$1" -name phux.sock | grep .' _ "$work/unnamed"
 check "and both are the new build" is "$new"
 publish "$new"
 updates taken-back.txt

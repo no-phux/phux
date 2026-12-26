@@ -70,7 +70,7 @@ const FILES: &[(&str, &[&str])] = &[
         &["The configuration (`phux config path`); ~/.config when unset."],
     ),
     (
-        "$XDG_RUNTIME_DIR/phux/phux.sock",
+        "$XDG_RUNTIME_DIR/phux/phux2.sock",
         &["The server socket, unless PHUX_SOCKET or --socket names another."],
     ),
     (

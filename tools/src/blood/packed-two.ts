@@ -37,11 +37,11 @@ async function second(home: Home, commit: string): Promise<void> {
   renameSync(next, home.phux);
 }
 
-/** Whoever does not name a 2.0 server gets a 1.x one, and nothing of the other. */
+/** Whoever names no server gets a 2.0 one, and nothing of 1.x. */
 async function ordinary(folder: string, say: (line: string) => void): Promise<void> {
   const home = new Home(folder);
   delete home.env["PHUX_SOCKET"];
-  const socket = join(home.folder, "run/phux/phux.sock");
+  const socket = join(home.folder, "run/phux", SOCKET);
   const ways: [string, () => Promise<unknown>][] = [
     [
       "phux",
@@ -70,9 +70,9 @@ async function ordinary(folder: string, say: (line: string) => void): Promise<vo
     }
     await stop();
     const files = readdirSync(home.folder, { recursive: true, encoding: "utf8" });
-    const two = files.filter((name) => /phux2|\.two(\/|$)/.test(name));
-    if (two.length > 0) throw new Failure(`${what} left something of 2.0: ${two.join(", ")}`);
-    say(`ok  ${what}: no 2.0 server`);
+    const one = files.filter((name) => /phux\.sock|v1\.sqlite3/.test(name));
+    if (one.length > 0) throw new Failure(`${what} left something of 1.x: ${one.join(", ")}`);
+    say(`ok  ${what}: a 2.0 server`);
   }
 }
 
