@@ -12,7 +12,7 @@ use phux_core::resource::TerminalLaunch;
 use phux_core::session::Attrs;
 use phux_core::{SessionKey, SessionLifetime};
 use phux_protocol::v2 as wire;
-use phux_protocol::wire::frame::SessionLifetime as Asked;
+use phux_protocol::wire::frame::{AttachTarget, SessionLifetime as Asked};
 use serde::Serialize;
 
 use super::{Done, Refusal, Two, codes, without};
@@ -166,7 +166,7 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
     let create = Request::create_session(name.clone(), lifetime, Attrs::default(), &tabs);
     let applied = two.make(operation, &create).await?;
     if !json {
-        return two.show_session(&name).await;
+        return two.present(AttachTarget::ByName(name), None, false).await;
     }
     let made = two.made(&applied).await?;
     Ok(crate::output::json(&made))
