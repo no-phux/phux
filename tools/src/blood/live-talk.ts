@@ -140,8 +140,7 @@ export async function talksTwo(
   writeFileSync(join(places, "a needle.txt"), "");
   keys(`cd ${places}; clear; echo here$((6*7))`, "Enter");
   await step("a pane to talk about", () => text().includes("here42"));
-  // The server says where the shell is once it has looked.
-  await Bun.sleep(1500);
+  await step("the client knows its folder", () => text().includes("sh · places"));
   keys("C-a", "F2");
   await step("an action of a plugin asks for a line", () => text().includes("Say what"));
   await step("it was told of the session's panes", () =>
@@ -168,6 +167,8 @@ export async function talksTwo(
   await step("and says that it is done", () => text().includes("the tour is over"));
   await step("what it pasted is in the pane", () => text().includes("echo said$((40+4))"));
   await step("nothing else of it is left", () => divided() && !text().includes("view55"));
+  // What was pasted still waits there for Enter.
+  keys("C-u");
   keys("C-a", "F3");
   await step("another opens a tab, with a question", () => {
     const now = text();
