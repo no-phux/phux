@@ -2,9 +2,9 @@
 
 use super::desktop::Desktop;
 use super::{
-    Asset, Build, Channel, DOCUMENT_SCHEMA_VERSION, Entry, Install, InstallSource, PathBuf, Plan,
-    ReleaseSource, UnknownReason, UpdateError, Version, VersionChange, codes, current_protocol,
-    shared,
+    Asset, Build, Channel, DOCUMENT_SCHEMA_VERSION, Entry, Handoff, Install, InstallSource,
+    PathBuf, Plan, ReleaseSource, Served, UnknownReason, UpdateError, Version, VersionChange,
+    Which, codes, current_protocol, shared,
 };
 
 /// Why `phux update` will not perform an update itself.
@@ -93,7 +93,7 @@ pub(crate) struct UpdateEnv<'a> {
     pub(crate) releases: &'a dyn ReleaseSource,
     /// The live-server handoff — `phux upgrade`'s primitive, injected so the
     /// install path can be exercised without a server.
-    pub(crate) handoff: &'a dyn Fn() -> Handoff,
+    pub(crate) handoff: &'a dyn Fn(Which) -> Vec<Served>,
     /// Told each [`Phase`](super::progress::Phase) as it starts.
     pub(crate) progress: &'a dyn Fn(super::progress::Phase),
     /// The install this run operates on.
@@ -106,42 +106,6 @@ pub(crate) struct UpdateEnv<'a> {
     pub(crate) server_bundle: Option<std::path::PathBuf>,
     /// The installed Phux Blood, which follows the CLI; `None` without one.
     pub(crate) desktop: Option<std::path::PathBuf>,
-}
-
-/// How the live-server handoff went.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Handoff {
-    /// The server acked and is re-execing; panes survive.
-    Upgrading,
-    /// No server was running, so there was nothing to hand off.
-    NoServer,
-    /// The server refused.
-    Refused(String),
-    /// The handoff was not attempted (`--no-restart`).
-    Skipped,
-    /// The handoff failed for a transport reason.
-    Failed(String),
-}
-
-impl Handoff {
-    /// The stable `--json` token.
-    pub(super) const fn as_str(&self) -> &'static str {
-        match self {
-            Self::Upgrading => "upgrading",
-            Self::NoServer => "no_server",
-            Self::Refused(_) => "refused",
-            Self::Skipped => "skipped",
-            Self::Failed(_) => "failed",
-        }
-    }
-
-    /// The human detail, when there is one.
-    pub(super) fn detail(&self) -> Option<&str> {
-        match self {
-            Self::Refused(message) | Self::Failed(message) => Some(message),
-            _ => None,
-        }
-    }
 }
 
 /// What actually happened, as reported.
@@ -187,13 +151,23 @@ pub(crate) struct Outcome {
     pub(crate) binaries: Vec<String>,
     /// Where the previous binaries were saved.
     pub(crate) backup: Option<PathBuf>,
-    /// How the live-server handoff went.
-    pub(crate) handoff: Option<Handoff>,
+    /// What became of each server.
+    pub(crate) servers: Vec<Served>,
     /// What became of the desktop app, when one is installed.
     pub(crate) desktop: Option<Desktop>,
 }
 
 impl Outcome {
+    /// The one server that was asked to go on with another phux, or would have
+    /// been: the usual one, or else the first that was.
+    pub(super) fn handoff(&self) -> Option<&Handoff> {
+        let mut went = self.servers.iter().map(|one| &one.went);
+        went.find(|went| {
+            use Handoff::{Behind, Current, Elsewhere};
+            !matches!(went, Current | Behind(_) | Elsewhere(_))
+        })
+    }
+
     /// The stable machine document.
     pub(crate) fn document(&self) -> serde_json::Value {
         let install = &self.plan.install;
@@ -233,10 +207,11 @@ impl Outcome {
             })),
             "binaries": self.binaries,
             "backup": self.backup.as_ref().map(|path| path.display().to_string()),
-            "server_handoff": self.handoff.as_ref().map(|handoff| serde_json::json!({
+            "server_handoff": self.handoff().map(|handoff| serde_json::json!({
                 "result": handoff.as_str(),
                 "detail": handoff.detail(),
             })),
+            "servers": self.servers.iter().map(Served::document).collect::<Vec<_>>(),
             "desktop": self.desktop.as_ref().map(Desktop::document),
         })
     }
@@ -255,9 +230,7 @@ impl Outcome {
             ),
         ];
         lines.extend(self.action_lines());
-        if let Some(handoff) = self.handoff.as_ref() {
-            lines.push(handoff_line(handoff));
-        }
+        lines.extend(self.servers.iter().filter_map(Served::line));
         lines.extend(self.desktop.as_ref().map(Desktop::line));
         lines
     }
@@ -399,37 +372,6 @@ pub(super) fn installed_lines(outcome: &Outcome) -> Vec<String> {
         ));
     }
     lines
-}
-
-pub(super) fn handoff_line(handoff: &Handoff) -> String {
-    match handoff {
-        Handoff::Upgrading => "server upgrading in place; sessions preserved".to_owned(),
-        Handoff::NoServer => {
-            "no server was running; the next `phux` starts the new binary".to_owned()
-        }
-        Handoff::Skipped => {
-            "server left alone (--no-restart); run `phux upgrade` when ready".to_owned()
-        }
-        Handoff::Refused(message) => {
-            let next = match super::super::upgrade::classify(message) {
-                super::super::upgrade::RefusalClass::Transient => "run `phux upgrade` to retry",
-                super::super::upgrade::RefusalClass::LegacyAgentSessions => {
-                    "`phux upgrade --close-agent-sessions` closes its agent sessions and retries"
-                }
-                super::super::upgrade::RefusalClass::Fatal => {
-                    "fix the cause, then run `phux upgrade`"
-                }
-            };
-            format!(
-                "the running server refused the handoff: {message}\n  \
-                 it keeps serving the old image; {next}"
-            )
-        }
-        Handoff::Failed(message) => format!(
-            "the handoff could not be delivered: {message}\n  \
-             the new binary is installed; run `phux upgrade` to retry"
-        ),
-    }
 }
 
 /// Only a `--version` pin moves a stable install to an older release. A

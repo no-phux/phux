@@ -1,6 +1,25 @@
-//! Whether a process still runs the binary installed at its path.
+//! Which binary a process runs, and whether that is still the one installed at
+//! its path.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// The program that `pid` runs, as the system says it. `None` when it does not
+/// say. Linux adds ` (deleted)` to one whose file has gone.
+#[must_use]
+pub fn process_executable(pid: i32) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStringExt as _;
+        let mut path = vec![0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let len = u32::try_from(path.len()).ok()?;
+        // SAFETY: `path` is writable for `len` bytes.
+        let written = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), len) };
+        path.truncate(usize::try_from(written).ok().filter(|&n| n > 0)?);
+        Some(std::ffi::OsString::from_vec(path).into())
+    }
+    #[cfg(not(target_os = "macos"))]
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
 
 /// Whether `pid` runs an older image than the file now at `installed`,
 /// because `phux update` or a package manager replaced that file after the
@@ -26,6 +45,18 @@ pub fn runs_replaced_executable(pid: i32, installed: &Path) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_system_knows_the_program_of_this_process() {
+        let own = i32::try_from(std::process::id()).ok();
+        let program = own.and_then(process_executable);
+        assert_eq!(
+            program.and_then(|path| path.canonicalize().ok()),
+            std::env::current_exe()
+                .and_then(|path| path.canonicalize())
+                .ok(),
+        );
+    }
 
     /// A process keeps its image when the file at its path is replaced by
     /// rename, as `phux update` does; until then it runs the installed one.
