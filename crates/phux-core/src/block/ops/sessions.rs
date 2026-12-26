@@ -17,7 +17,7 @@ use crate::session::Attrs;
 
 /// Words that mean a block by where it is, or by who started what. A session
 /// with one of these names could never be told from them.
-const RESERVED: [&str; 6] = ["self", "right", "left", "above", "below", "starter"];
+pub const RESERVED: [&str; 6] = ["self", "right", "left", "above", "below", "starter"];
 
 impl Work<'_> {
     pub(super) fn session_op(&mut self, op: &Op) -> Result<(), Refusal> {

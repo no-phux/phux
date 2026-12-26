@@ -5,9 +5,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::commands::server_target::ServerTarget;
-use crate::commands::{
-    attach::configured_session_name_template, attach::render_default_session_name, partial,
-};
+use crate::commands::{attach::configured_session_name_template, partial};
 
 /// How many generated names an omitted-name `phux new` tries before falling
 /// back to a numeric suffix.
@@ -110,7 +108,7 @@ pub(super) fn fresh_session_name(
     cwd: &Path,
     rng: &mut phux_config::NameRng,
 ) -> String {
-    let first = render_default_session_name(template, cwd, rng);
+    let first = phux_config::render_default_session_name(template, cwd, rng);
     if !is_taken(existing, &first) {
         return first;
     }
@@ -131,7 +129,7 @@ pub(super) fn retry_random_name(
     rng: &mut phux_config::NameRng,
 ) -> Option<String> {
     (1..RANDOM_NAME_ATTEMPTS)
-        .map(|_| render_default_session_name(template, cwd, rng))
+        .map(|_| phux_config::render_default_session_name(template, cwd, rng))
         .find(|candidate| !is_taken(existing, candidate))
 }
 

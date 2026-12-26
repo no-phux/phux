@@ -391,6 +391,8 @@ pub(crate) fn resolve_attach_session(
 ) -> Option<phux_core::ids::SessionId> {
     match target {
         AttachTarget::Last => last_session(s),
+        // The last one, and a first only when there is none.
+        AttachTarget::CreateIfMissing { name, .. } if name.is_empty() => last_session(s),
         AttachTarget::ById(wire) => s.idspace.resolve_session(*wire),
         AttachTarget::ByName(name) | AttachTarget::CreateIfMissing { name, .. } => {
             s.sessions().find_by_name(name)

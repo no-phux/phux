@@ -42,6 +42,8 @@ pub struct ServerConfig {
     /// Where new panes, the seed session and sessions created without a
     /// directory start under `cwd-inheritance = "fixed"`; `None` otherwise.
     pub fixed_cwd: Option<String>,
+    /// The first session, for a client that leaves it to the server.
+    pub first: phux_config::FirstSession,
     /// `TERM` baseline for every server-spawned pane (`defaults.term`); a
     /// per-spawn `env` entry overrides it.
     pub term: String,
@@ -171,6 +173,7 @@ impl ServerConfig {
             retain: crate::state::RetainPolicy::default(),
             cwd_inheritance: phux_config::CwdInheritance::default(),
             fixed_cwd: None,
+            first: phux_config::FirstSession::default(),
             term: phux_config::DefaultsCfg::default().term,
             shell: phux_config::shell::resolve_shell(None),
             login_shell: false,

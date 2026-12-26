@@ -197,7 +197,11 @@ pub(crate) fn configured_seed() -> (String, Option<String>) {
 
 fn resolve_template(template: &str) -> String {
     let cwd = std::env::current_dir().unwrap_or_default();
-    render_default_session_name(template, &cwd, &mut phux_config::NameRng::from_entropy())
+    phux_config::render_default_session_name(
+        template,
+        &cwd,
+        &mut phux_config::NameRng::from_entropy(),
+    )
 }
 
 /// The configured `defaults.session-name-template`, or
@@ -211,25 +215,6 @@ fn session_name_template(config: super::AttachConfig) -> String {
         |_| DEFAULT_SESSION_NAME.to_owned(),
         |cfg| cfg.defaults.session_name_template,
     )
-}
-
-/// Render `template` against `cwd` with `rng` for `${random-name}`,
-/// rewritten so a selector can address it (a directory named `@proj` must
-/// not name a session every verb reads as a pane id), falling back to
-/// [`DEFAULT_SESSION_NAME`] when it renders empty.
-pub(crate) fn render_default_session_name(
-    template: &str,
-    cwd: &std::path::Path,
-    rng: &mut phux_config::NameRng,
-) -> String {
-    let name = phux_client::rename::addressable_session_name(
-        &phux_config::render_session_name_template_with(template, cwd, rng),
-    );
-    if name.trim().is_empty() {
-        DEFAULT_SESSION_NAME.to_owned()
-    } else {
-        name
-    }
 }
 
 /// Build the sole attach target for an optional session selector.

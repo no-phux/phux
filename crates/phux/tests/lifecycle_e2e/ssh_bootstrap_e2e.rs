@@ -255,13 +255,27 @@ fn a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_o
     let seen = home.run_until(&["attach", "--viewer"], "no server at");
     assert!(seen.contains("no server at"), "{seen}");
 
+    // What the first session is, is said by the config over there.
+    let ran = home.dir.path().join("ran");
+    let config = home.dir.path().join("config/phux/config.toml");
+    let mut text = std::fs::read_to_string(&config).expect("config");
+    text.push_str("[defaults]\nsession-name-template = 'first'\n");
+    let command = format!(
+        "spawn-on-attach = 'echo ran > {}; exec cat'\n",
+        ran.display()
+    );
+    text.push_str(&command);
+    std::fs::write(&config, text).expect("config");
+
     let args = ["attach", "--viewer", "--ssh", "me@box"];
     home.run_until(&args, "FAKE SSH FALLBACK");
     assert_eq!(phux(&["ls", "--quiet"]), "");
+    assert!(!ran.exists());
 
     let seen = home.run_until(&["attach", "--ssh", "me@box"], "\u{1b}[?1049h");
     assert!(seen.contains("\u{1b}[?1049h"), "the local TUI drew: {seen}");
-    assert_ne!(phux(&["ls", "--quiet"]), "");
+    assert!(phux(&["ls"]).contains("first"));
+    assert_eq!(std::fs::read_to_string(&ran).expect("it ran"), "ran\n");
 }
 
 /// When UDP cannot reach the listener, the local client attaches through

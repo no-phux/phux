@@ -261,6 +261,9 @@ pub enum AttachTarget {
     /// Look up a session by name; create one if no such session exists.
     CreateIfMissing {
         /// Name for the new session (also used to match an existing one).
+        /// Empty asks for the session [`Self::Last`] joins, or when there is
+        /// none for a first one, with the name and command the server's config
+        /// gives. Older servers refuse it with `SESSION_NOT_FOUND`.
         name: String,
         /// Initial command to run in the seed pane, if creation occurs.
         command: Option<Vec<String>>,
