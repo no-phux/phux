@@ -228,7 +228,7 @@ pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, 
     c.client.panes[i].program_title = if status is .Some(s) { s.title.clone() } else { "" }
     c.client.panes[i].cwd = if status is .Some(s) { s.directory.clone() } else { "" }
     c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(l.own.us == .Some(h.0)) } else { .None }
-    c.client.panes[i].down = r.live.down is .Some(_)
+    c.client.panes[i].down = r.live.down is .Some(d) && d.why == "host_unreachable"
     let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
     // The box says it in its title.
     let key = r.block.key
