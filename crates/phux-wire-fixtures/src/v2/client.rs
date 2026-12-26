@@ -53,6 +53,7 @@ fn hello() -> Hello {
         features: Some(vec!["show".to_owned()]),
         max_chunk_bytes: Some(65536),
         only_looks: Some(true),
+        within: Some(vec!["observe@global".to_owned()]),
         ..Hello::new("tui")
     }
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use phux_client_core::blocks::Request;
-use phux_config::{PolicyCfg, PolicyMode};
+use phux_config::{PolicyCfg, PolicyMode, SatelliteConfigEntry};
 use phux_core::block::BlockKey;
 use phux_dial::quic::{QuicDial, dial};
 use phux_dial::{CertTrust, TlsClientIdentity};
@@ -116,7 +116,7 @@ impl Site {
         let entry = Entry {
             host: place.host.clone(),
             guests: Guests::new(policy),
-            ways: way::Ways::new(SatelliteSource::new(|| Ok(Vec::new())), "false".into()),
+            ways: way::Ways::new(SatelliteSource::new(|| Ok(linked())), at("ssh").into()),
             is_open,
         };
         let watch = judge::watch(place.host.clone(), entry.guests.clone());
@@ -166,6 +166,10 @@ impl Site {
         let mut far = Far::dial(&dial).await?;
         far.greet().await?;
         Ok((far, id))
+    }
+
+    pub(super) fn dir(&self) -> &Path {
+        self.dir.path()
     }
 
     /// Listen at another address too, which nothing can be bound to yet.
@@ -219,6 +223,21 @@ impl Site {
     pub(super) fn owner(&self) -> Guest {
         self.place.join(&crate::policy::ConnectionGrant::owner())
     }
+}
+
+/// The one computer that is linked. What is there is up to the test.
+fn linked() -> Vec<SatelliteConfigEntry> {
+    vec![SatelliteConfigEntry {
+        name: "box".to_owned(),
+        endpoint: "ssh://box".to_owned(),
+        enabled: true,
+        token_file: None,
+        cert_fingerprint: None,
+        client_cert: None,
+        client_key: None,
+        color: None,
+        link: None,
+    }]
 }
 
 /// The address of a listener, once it is open.

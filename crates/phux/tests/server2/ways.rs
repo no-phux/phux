@@ -79,6 +79,21 @@ fn who_only_looks_does_so_there_too_and_cannot_take_it_back() {
     assert!(looker.is_over());
 }
 
+/// What a server that passes a device on says of it, which only takes away.
+#[test]
+fn who_is_held_to_less_there_can_do_no_more() {
+    let (near, far) = pair();
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    let through = |words: &str| {
+        let mut hello = Hello::new("a test");
+        hello.within = Some(vec![words.to_owned()]);
+        Client::through(&near.socket(), "box", hello)
+    };
+    not_allowed("the others' leave", through("observe@host").ask(dismissed));
+    // One that it can't read gives nothing.
+    not_allowed("the others' leave", through("everything").ask(dismissed));
+}
+
 #[test]
 fn nothing_goes_over_a_way_before_hello() {
     let (near, _far) = pair();

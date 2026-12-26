@@ -26,6 +26,7 @@ use super::rights::Rights;
 use super::same;
 use super::shown::Drawn;
 use super::way::{self, Ways};
+use super::within;
 use crate::auth::ConnectionIdentity;
 use crate::policy::WatchedConnection;
 use crate::runtime::note_accept_error;
@@ -229,7 +230,7 @@ async fn serve_client<R: FrameReader, W: FrameWriter + 'static>(
     };
     let hello = match first {
         First::Hello(hello) => hello,
-        First::To(ask) => return way::carry(&host, ways, &identity, &who, ask, reader, to).await,
+        First::To(ask) => return way::carry(&host, ways, &identity, who, ask, reader, to).await,
     };
     let (out, written) = Out::new();
     let id = host.with(|server, _| server.join(&hello, who, out.clone()));
@@ -269,7 +270,11 @@ fn over(reason: Option<DetachReason>, message: &str) -> BytesMut {
 }
 
 /// Write the last that a connection hears, which may be nothing.
-async fn say_last<R: FrameReader, W: FrameWriter>(mut to: W, reader: &mut R, last: BytesMut) {
+pub(super) async fn say_last<R: FrameReader, W: FrameWriter>(
+    mut to: W,
+    reader: &mut R,
+    last: BytesMut,
+) {
     let say = async {
         if !last.is_empty() {
             to.write_frame(&last).await?;
@@ -284,7 +289,7 @@ async fn say_last<R: FrameReader, W: FrameWriter>(mut to: W, reader: &mut R, las
 
 /// Wait for the other side to hang up. A network connection that ends before
 /// takes with it what was written last.
-pub(super) async fn linger<R: FrameReader>(reader: &mut R) {
+async fn linger<R: FrameReader>(reader: &mut R) {
     drop(tokio::time::timeout(LAST_WITHIN, reader.drain()).await);
 }
 
@@ -429,16 +434,22 @@ impl super::host::Server {
             you: same::attribution(&caller).map(Box::new),
             features: None,
             program: concat!("phux ", env!("PHUX_VERSION_LABEL")).to_owned(),
+            within: hello.within.clone(),
         });
+        let rights = Rights::new(&grant, hello.only_looks == Some(true), &self.known);
+        let (rights, caller, kind) = match &hello.within {
+            Some(words) => (rights.within(words), within::caller(), within::KIND),
+            None => (rights, caller, grant.kind()),
+        };
         let client = Client {
             id,
             name: plain(&hello.client_name),
             platform: hello.platform.as_deref().map(plain),
             caller,
             actor,
-            rights: Rights::new(&grant, hello.only_looks == Some(true), &self.known),
+            rights,
             calls: 0,
-            kind: grant.kind(),
+            kind,
             proof: (!grant.is_owner() || bearer.is_some()).then(|| WatchedConnection {
                 client: ClientId(id.into()),
                 grant,
