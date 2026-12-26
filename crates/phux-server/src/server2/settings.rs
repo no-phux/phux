@@ -11,6 +11,9 @@ use phux_protocol::v2::DataAt;
 use phux_protocol::v2::host::Reloaded;
 use phux_protocol::wire::frame::CONFIG_RELOAD_KEY;
 
+use tokio::signal::unix::{SignalKind, signal};
+use tokio_util::sync::CancellationToken;
+
 use super::host::Host;
 use crate::keep_awake;
 use crate::runtime::ConfigSections;
@@ -89,6 +92,21 @@ impl Current {
     fn take(&self, settings: Settings) {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = settings;
     }
+}
+
+/// Read them again whenever the terminal that it was started from is closed, or
+/// a script asks with `kill -HUP`. Without this either would end the server.
+pub(super) fn at_hang_up(host: Host, stop: CancellationToken) -> std::io::Result<()> {
+    let mut hangs_up = signal(SignalKind::hangup())?;
+    tokio::task::spawn_local(stop.run_until_cancelled_owned(async move {
+        while hangs_up.recv().await.is_some() {
+            match reload(&host).await {
+                Ok(read) => tracing::info!(changed = ?read.changed, "read the config again"),
+                Err(why) => tracing::warn!(%why, "the config stays as it was"),
+            }
+        }
+    }));
+    Ok(())
 }
 
 /// Read the person's files again, and have the owner's clients do so too. While

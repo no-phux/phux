@@ -279,6 +279,7 @@ const HANGS_UP_WITHIN: Duration = Duration::from_secs(5);
 pub async fn serve(config: Config) -> Result<(), Error> {
     let (door, asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
+    settings::at_hang_up(host.clone(), config.stop.clone())?;
     let goes_on = config.again.as_ref().is_some_and(Again::goes_on);
     let (policy, listening) = listeners::asked(config.listen, goes_on)?;
     // The store is locked, so nobody else writes in this directory.
