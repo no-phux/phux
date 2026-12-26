@@ -116,18 +116,18 @@ impl Server {
     /// the owner and may observe it; a listener who may not has to be left out
     /// here once there are any.
     ///
-    /// That a terminal rang is something every list shows, so it is not told
-    /// as an event of its own.
+    /// That a terminal rang is something every list shows too, for as long as
+    /// nobody has looked.
     pub(super) fn reported(&mut self, block: BlockKey, name: &str, body: &Opaque, now: Stamp) {
         let of = self.known.block(block);
         let is_terminal = of.is_some_and(|block| block.made_by.creator == Terminals::name());
-        let news = if is_terminal && name == BELL {
+        if is_terminal && name == BELL {
             let what = wire::UnseenWhat::Bell;
-            self.live.happened(&self.known, block, what, now)
-        } else {
-            let body = wire::Opaque::new(&body.format, body.bytes.clone());
-            self.live.custom(&self.known, block, name, body)
-        };
+            let news = self.live.happened(&self.known, block, what, now);
+            self.announce(&news);
+        }
+        let body = wire::Opaque::new(&body.format, body.bytes.clone());
+        let news = self.live.custom(&self.known, block, name, body);
         self.announce(&news);
     }
 
