@@ -36,6 +36,7 @@ mod desk;
 mod files;
 mod history;
 mod input;
+mod keep;
 mod keys;
 mod lease;
 mod life;

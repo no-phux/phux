@@ -1,5 +1,6 @@
 //! `phux` on a 2.0 server, as a person or a script runs it.
 
+use std::path::Path;
 use std::process::{Command, Output};
 
 use serde_json::Value;
@@ -34,22 +35,31 @@ impl Said {
 
 /// Run `phux` with these arguments against a server.
 pub fn phux(server: &Server, args: &[&str]) -> Said {
-    let home = server.home.path();
-    let output: Output = Command::new(built("phux"))
-        .env_clear()
-        .env("HOME", home)
-        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
-        .env("SHELL", "/bin/sh")
-        .env("PHUX_SOCKET", server.socket())
-        .current_dir(home)
-        .args(args)
-        .output()
-        .unwrap();
+    phux_at(server.home.path(), &server.socket(), args)
+}
+
+/// The same against whatever serves there, for the person whose home that is.
+pub fn phux_at(home: &Path, socket: &Path, args: &[&str]) -> Said {
+    let output: Output = phux_command(home, socket).args(args).output().unwrap();
     Said {
         code: output.status.code(),
         out: String::from_utf8(output.stdout).unwrap(),
         err: String::from_utf8(output.stderr).unwrap(),
     }
+}
+
+/// It, with nothing of whoever runs the test.
+pub fn phux_command(home: &Path, socket: &Path) -> Command {
+    let mut command = Command::new(built("phux"));
+    command
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+        .env("SHELL", "/bin/sh")
+        .env("PHUX_SOCKET", socket)
+        .env("PHUX_REC_MARK_DIR", home.join("marks"))
+        .current_dir(home);
+    command
 }
 
 /// A session with one program in it, and that one's number.

@@ -1,5 +1,6 @@
 //! What a terminal shows, as text.
 
+use phux_core::screen::ScreenState;
 use phux_protocol::wire::frame::{ErrorCode, GET_SCREEN_FORMAT_SELECTOR_MASK};
 use phux_terminal_api::actor::{ScreenReply, ScreenRequest, TerminalHandle};
 use tokio::sync::oneshot;
@@ -32,8 +33,18 @@ pub(crate) async fn ask(
     answer.map_err(|_| internal(format!("pane actor dropped the {verb} reply")))
 }
 
-/// The answer as JSON, a [`phux_core::screen::ScreenState`].
+/// The answer as JSON, a [`ScreenState`].
 pub(crate) fn json(reply: ScreenReply) -> Result<String, Refused> {
+    serde_json::to_string(&projected(reply)?).map_err(|err| {
+        (
+            ErrorCode::InternalError,
+            format!("screen serialization failed: {err}"),
+        )
+    })
+}
+
+/// The screen in the answer, if there is one.
+pub(crate) fn projected(reply: ScreenReply) -> Result<ScreenState, Refused> {
     match reply {
         ScreenReply::TooLarge {
             required_bytes,
@@ -51,11 +62,6 @@ pub(crate) fn json(reply: ScreenReply) -> Result<String, Refused> {
              so it cannot tell the agent's output from what came before"
                 .to_owned(),
         )),
-        ScreenReply::Projection(screen) => serde_json::to_string(&screen).map_err(|err| {
-            (
-                ErrorCode::InternalError,
-                format!("screen serialization failed: {err}"),
-            )
-        }),
+        ScreenReply::Projection(screen) => Ok(*screen),
     }
 }

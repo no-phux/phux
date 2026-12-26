@@ -78,6 +78,9 @@ impl Face {
         match pane.view {
             View::Open { stream, .. } if pane.size != *size => {
                 pane.size = size.clone();
+                if self.only_looks {
+                    return Ok(());
+                }
                 let size = size.clone();
                 Ok(self.link.send(ask::Resize { stream, size }).await?)
             }
@@ -88,7 +91,7 @@ impl Face {
                 let request = self.link.number();
                 pane.asked(request, of, size.clone());
                 let block = self.link.block(key)?;
-                let open = pane::open(request, block, size.clone());
+                let open = pane::open(request, block, size.clone(), self.only_looks);
                 Ok(self.link.send(open).await?)
             }
         }

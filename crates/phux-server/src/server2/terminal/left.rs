@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use phux_core::block::Opaque;
-use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
+use phux_core::screen::ScreenState;
+use phux_protocol::v2::terminal::{GET_SCREEN, USUAL_HISTORY, read_older};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Cut, Gone, Hold, Input,
     InputVerdict, Local, OpenView, Refused, Size, Started, Stop, ViewFailed, ViewStart,
@@ -13,7 +14,7 @@ use phux_terminal_api::actor::TerminalHandle;
 use serde::{Deserialize, Serialize};
 
 use super::picture::draw;
-use super::{VT, named, ready};
+use super::{VT, named, ready, screen};
 
 /// How it goes to the next server process: JSON.
 pub(super) const FORMAT: &str = "terminal.left/1";
@@ -25,6 +26,10 @@ pub(super) struct Left {
     /// With all the history that fits, when the usual one leaves some out.
     #[serde(default)]
     pub(super) whole: Option<Cut>,
+    /// The same as text. Absent when it could not be read, or was kept by a
+    /// build that did not.
+    #[serde(default)]
+    pub(super) screen: Option<ScreenState>,
 }
 
 impl Left {
@@ -35,7 +40,12 @@ impl Left {
         } else {
             None
         };
-        Some(Self { usual, whole })
+        let screen = screen::last(terminal).await;
+        Some(Self {
+            usual,
+            whole,
+            screen,
+        })
     }
 
     /// The one that has so many lines of history, 0 for all.
@@ -69,8 +79,11 @@ impl BlockIo for Left {
         Err(gone())
     }
 
-    fn call(&self, _: Call) -> Local<Result<Opaque, CallFailed>> {
-        ready(Err(gone().into()))
+    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
+        let screen = self.screen.as_ref();
+        let screen = screen.filter(|_| call.method.as_str() == GET_SCREEN);
+        let answer = screen.map(|screen| screen::answer_from(screen, &call));
+        ready(answer.unwrap_or_else(|| Err(gone().into())))
     }
 
     fn answer(&self, _: Answer) -> Local<AnswerVerdict> {

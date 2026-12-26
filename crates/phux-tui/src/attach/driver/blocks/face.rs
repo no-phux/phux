@@ -106,22 +106,29 @@ pub(super) struct Face {
     /// Counts starting pictures.
     pub(super) pictures: u128,
     /// When the next frame may be drawn, if one is due.
-    due: Option<Instant>,
+    pub(super) due: Option<Instant>,
     drawn: Instant,
     /// Whether that frame may trust nothing on screen.
     whole: bool,
+    /// Nobody types here, and nobody is to notice that it looks.
+    pub(super) only_looks: bool,
 }
 
 impl Face {
-    pub(super) fn new(link: Link, place: Place, mut person: Person) -> Result<Self, AttachError> {
+    pub(super) fn new(
+        link: Link,
+        place: Place,
+        mut person: Person,
+        viewport: ViewportInfo,
+    ) -> Self {
         let own = Own::new(Some(link.client()));
-        Ok(Self {
+        Self {
             link,
             place,
             sessions: Sessions::default(),
             away: None,
             own,
-            viewport: current_viewport()?,
+            viewport,
             tiles: Tiles {
                 spots: Vec::new(),
                 dividers: Vec::new(),
@@ -141,7 +148,21 @@ impl Face {
             due: None,
             drawn: Instant::now(),
             whole: true,
-        })
+            only_looks: false,
+        }
+    }
+
+    /// Only look from now on, first at this block.
+    pub(super) fn look_at(&mut self, block: Option<BlockKey>) {
+        self.only_looks = true;
+        if let (Some(view), Some(block)) = (self.link.mirror().view(), block) {
+            self.own.focus(view, block);
+        }
+    }
+
+    /// Whether every block on screen has something to show.
+    pub(super) fn is_drawn(&self) -> bool {
+        self.focus.is_some() && self.panes.values().all(Pane::is_drawn)
     }
 
     pub(super) async fn attach(mut self) -> Result<Left, AttachError> {
@@ -281,7 +302,7 @@ impl Face {
         self.typed(events).await
     }
 
-    fn tick(&mut self) {
+    pub(super) fn tick(&mut self) {
         if let Some(bar) = &mut self.bar {
             bar.tick();
         }
@@ -293,13 +314,16 @@ impl Face {
         self.settled().await
     }
 
-    async fn settled(&mut self) -> Result<Option<Left>, Fault> {
+    pub(super) async fn settled(&mut self) -> Result<Option<Left>, Fault> {
         self.ask_to_copy();
         let is_over = !self.settle().await? && !self.sessions.is_going();
         Ok(is_over.then_some(Left::Empty))
     }
 
-    async fn heard(&mut self, message: Result<ToClient, LinkError>) -> Result<Option<Left>, Fault> {
+    pub(super) async fn heard(
+        &mut self,
+        message: Result<ToClient, LinkError>,
+    ) -> Result<Option<Left>, Fault> {
         let message = message?;
         // What is drawn of the rest says so itself. The bar shows the
         // records, and those change with this.
@@ -411,10 +435,20 @@ impl Face {
     }
 
     fn draw(&mut self) -> Result<(), Fault> {
+        if let Some(frame) = self.frame()? {
+            let mut host = io::stdout().lock();
+            host.write_all(&frame)?;
+            host.flush()?;
+        }
+        Ok(())
+    }
+
+    /// What brings the screen up to date, if there is anything to draw.
+    pub(super) fn frame(&mut self) -> Result<Option<Vec<u8>>, Fault> {
         self.due = None;
         self.drawn = Instant::now();
         let Some(focus) = self.focus else {
-            return Ok(());
+            return Ok(None);
         };
         self.follow_copy();
         self.feed_bar();
@@ -444,10 +478,7 @@ impl Face {
         };
         frame.write(&mut out)?;
         self.whole = false;
-        let mut host = io::stdout().lock();
-        host.write_all(&out)?;
-        host.flush()?;
-        Ok(())
+        Ok(Some(out))
     }
 
     pub(super) async fn typed(&mut self, events: Vec<InputEvent>) -> Result<Option<Left>, Fault> {

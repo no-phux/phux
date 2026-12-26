@@ -188,12 +188,7 @@ fn describe_exit(exit: &ExitDoc) -> String {
 async fn methods(two: &mut Two, target: &str) -> Done {
     let found = two.block(target).await?;
     let block = two.row(&found).await?;
-    let creators = two.link.creators().await?;
-    let declared = creators
-        .iter()
-        .find(|one| one.name.as_str() == found.made_by.creator.as_str());
-    let flavor = declared.and_then(|one| one.declared.as_ref());
-    let flavor = flavor.and_then(|declared| flavor_named(declared, found.made_by.flavor.as_str()));
+    let flavor = two.declared(&found).await?;
     let flavor = flavor.ok_or_else(|| {
         let message = "its creator has not said what it can do";
         Refusal::new(codes::NO_SUCH_TARGET, message, "", EXIT_FAILURE)
@@ -226,6 +221,22 @@ async fn methods(two: &mut Two, target: &str) -> Done {
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+impl Two {
+    /// What the creator of a block says its kind can do and shows. `None`: it
+    /// has not said.
+    pub(super) async fn declared(
+        &mut self,
+        of: &wire::Match,
+    ) -> Result<Option<wire::Kept<wire::Flavor>>, Refusal> {
+        let creators = self.link.creators().await?;
+        let mut creators = creators.iter();
+        let creator = creators.find(|one| one.name.as_str() == of.made_by.creator.as_str());
+        let declared = creator.and_then(|one| one.declared.as_ref());
+        let flavor = of.made_by.flavor.as_str();
+        Ok(declared.and_then(|declared| flavor_named(declared, flavor).cloned()))
+    }
 }
 
 fn flavor_named<'a>(

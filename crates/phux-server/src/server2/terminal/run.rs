@@ -427,6 +427,9 @@ impl BlockIo for Run {
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
         if call.method.as_str() == GET_SCREEN {
+            if let Some(left) = &*lock(&self.last) {
+                return left.call(call);
+            }
             return Box::pin(screen::answer(self.terminal.clone(), call));
         }
         if call.method.as_str() == TEXT {

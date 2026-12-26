@@ -46,6 +46,7 @@ impl Two {
 
     /// The one block a target means. Without one it is the block that has the
     /// keyboard of the client that came last, else the only block there is.
+    /// In a block, both are of its own session.
     pub(crate) async fn block_or_shown(
         &mut self,
         target: Option<&str>,
@@ -53,11 +54,15 @@ impl Two {
         if let Some(target) = target {
             return self.block(target).await;
         }
+        let own = self.own_block().await?.map(|own| own.session);
         let host = self.link.host().await?;
-        if let Some(shown) = last_shown(&host, None) {
+        if let Some(shown) = last_shown(&host, own) {
             return self.block(&format!("^{}", shown.block)).await;
         }
-        let mut filled = host.sessions.iter().filter(|line| line.blocks > 0);
+        let mut filled = host
+            .sessions
+            .iter()
+            .filter(|line| line.blocks > 0 && own.is_none_or(|own| line.session.key == own));
         match (filled.next(), filled.next()) {
             (Some(only), None) => self.block(&only.session.name).await,
             (None, _) => Err(Refusal::new(
@@ -73,6 +78,33 @@ impl Two {
                 EXIT_USAGE,
             )),
         }
+    }
+
+    /// The session a target means or is in, and the block to show it at. Without
+    /// a target it is the one this was typed in, else the one that the client
+    /// that came last shows, else the only one.
+    pub(crate) async fn session_or_shown(
+        &mut self,
+        target: Option<&str>,
+    ) -> Result<(wire::SessionKey, Option<wire::BlockRef>), Refusal> {
+        let host = self.link.host().await?;
+        let named = if let Some(target) = target {
+            let Some(line) = self.session(target).await? else {
+                let found = self.block(target).await?;
+                return Ok((found.session, Some(found.block)));
+            };
+            line.session.key
+        } else {
+            match (self.own_block().await?, last_shown(&host, None)) {
+                (Some(own), _) => own.session,
+                (None, Some(shown)) => self.block(&format!("^{}", shown.block)).await?.session,
+                (None, None) => {
+                    let only = self.only_session().await?;
+                    self.known_session(&only).await?.session.key
+                }
+            }
+        };
+        Ok((named, last_shown(&host, Some(named))))
     }
 
     /// `self`, when this was typed in a block that the server knows of.
