@@ -51,7 +51,8 @@ pub(super) async fn show(mut two: Two, target: Option<&str>) -> Done {
 
 /// The name is the block's. What the block does is for its creator to say.
 pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) -> Done {
-    without(&[("--state", flags.state.is_some())])?;
+    let instead = "`phux agent report-state --help` is for the hook of an agent that runs there";
+    without(&[("--state", flags.state.is_some(), instead)])?;
     let name = flags.name.trim().to_owned();
     if name.is_empty() {
         let message = "agent --name must not be empty";

@@ -234,7 +234,13 @@ async fn stop_server(two: Two) -> Done {
     if crate::commands::server::two::end(&two.link).is_none() {
         let message = "the server can't be ended from here: its process is not known, or another \
                        user's";
-        return Err(Refusal::new(codes::CLI_ERROR, message, "", EXIT_FAILURE));
+        let remedy = "`phux status` says which process it is";
+        return Err(Refusal::new(
+            codes::CLI_ERROR,
+            message,
+            remedy,
+            EXIT_FAILURE,
+        ));
     }
     Ok(crate::commands::kill::until_gone(&two.socket).await)
 }
@@ -263,7 +269,8 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
     let ends = two.view()?.takes_along(thing.close()).ends.len();
     if matches!(thing, Thing::Session(_)) && ends > 0 {
         let message = format!("there are still {ends} blocks in {}", quoted(target));
-        let remedy = "remove them first, or end all of it with `phux kill`";
+        let kill = phux_core::escape_command(&["phux", "kill", target].map(str::to_owned));
+        let remedy = format!("remove them first, or end all of it with `{kill}`");
         let refusal = Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE);
         return Err(refusal);
     }

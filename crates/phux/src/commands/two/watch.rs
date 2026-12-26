@@ -22,7 +22,8 @@ use crate::commands::{OnArgs, WatchArgs};
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
 pub(super) async fn watch(mut two: Two, args: WatchArgs) -> Done {
-    without(&[("--after", args.after.is_some())])?;
+    let instead = "leave it out, and it tells what happens from now on";
+    without(&[("--after", args.after.is_some(), instead)])?;
     let found = watched(&mut two, args.session.as_deref(), args.all).await?;
     known(&mut two, &args.until, found.as_ref()).await?;
     let timeout = args
@@ -76,13 +77,15 @@ async fn known(two: &mut Two, until: &[String], of: Option<&Match>) -> Result<()
     }
     let mut words: Vec<_> = words.into_iter().map(str::to_owned).collect();
     words.extend(declared(two, of).await?);
+    words.sort_unstable();
+    words.dedup();
     let Some(word) = until.iter().find(|word| !words.contains(word)) else {
         return Ok(());
     };
     let only_of_all = OF_SESSION.contains(&word.as_str());
     let (why, remedy) = if only_of_all {
         let why = format!("'{word}' is not of one pane");
-        (why, "add `--all` to `phux watch`".to_owned())
+        (why, "`phux watch --all` tells it".to_owned())
     } else {
         let why = format!("'{word}' is not an event this stream emits");
         (why, format!("use one of: {}", words.join(", ")))
@@ -199,7 +202,7 @@ fn timed_out(until: &Until) -> Refusal {
     Refusal::new(
         codes::TIMED_OUT,
         format!("watch timed out after {secs}s{gate}"),
-        "raise `--timeout`, or read the pane with `phux snapshot`",
+        "wait longer with `--timeout`, or see with `phux ls` what is there",
         EXIT_WAIT_TIMEOUT,
     )
 }

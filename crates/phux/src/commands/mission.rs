@@ -217,7 +217,8 @@ fn run_action(
             json,
             codes::UNSUPPORTED_SERVER,
             "a phux 2.0 server starts no worker for a mission yet; nothing was changed",
-            "add the task without `--start`, and `phux worktree new BRANCH -- claude`",
+            "add the task without `--start`; `phux worktree new --help` says how to start an agent \
+             on a branch of its own",
             1,
         ));
     }

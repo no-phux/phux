@@ -22,7 +22,7 @@ use serde::Serialize;
 
 use around::Around;
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes, replaced, without};
 use crate::commands::resource::ports_line;
 use crate::commands::{ResourceAction, ResourceArgs};
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
@@ -32,7 +32,7 @@ const SCHEMA: u32 = 1;
 pub(super) async fn run(mut two: Two, args: ResourceArgs) -> Done {
     match args.action {
         ResourceAction::List { session } => list(&mut two, &session).await,
-        ResourceAction::Execution { .. } => Err(super::replaced()),
+        ResourceAction::Execution { .. } => Err(replaced()),
         ResourceAction::Show { target, .. } => show(&mut two, target.as_deref()).await,
         ResourceAction::Methods { target, .. } => methods(&mut two, &target).await,
         ResourceAction::Wait {
@@ -41,7 +41,8 @@ pub(super) async fn run(mut two: Two, args: ResourceArgs) -> Done {
             target,
             ..
         } => {
-            without(&[("--after", after.is_some())])?;
+            let instead = "leave it out: one that has ended already is told at once";
+            without(&[("--after", after.is_some(), instead)])?;
             wait(&mut two, &target, timeout).await
         }
     }

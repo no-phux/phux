@@ -170,8 +170,8 @@ fn remedy_for(refusal: &Refusal) -> String {
             );
         }
         Refusal::NoAgentRecord => {
-            "use `phux send-keys` to address the pane itself, or declare the agent with \
-             `phux agent set`"
+            "`phux send-keys --help` says how to type into the pane itself, and `phux agent set \
+             --help` how to declare the agent"
         }
         Refusal::AgentMismatch(_) => {
             "re-resolve the target, or use `phux send-keys` if you meant the pane rather \
