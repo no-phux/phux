@@ -101,7 +101,7 @@ impl Run {
         } = before;
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
-        let (typed, queue) = typing::Queue::new();
+        let (typed, queue) = typing::Queue::new(terminal.ordered_input.clone());
         let typing = typing::write(terminal.clone(), of.colors.clone(), port.clone(), queue);
         let run = Arc::new(Self {
             key,

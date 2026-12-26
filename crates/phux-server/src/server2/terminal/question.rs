@@ -272,7 +272,7 @@ const fn pasted(text: String) -> InputEvent {
     })
 }
 
-const fn entered() -> InputEvent {
+pub(super) const fn entered() -> InputEvent {
     InputEvent::Key(KeyEvent {
         action: KeyAction::Press,
         key: PhysicalKey::Enter,
@@ -309,6 +309,7 @@ mod tests {
     use phux_core::block::Open;
     use phux_protocol::v2::terminal::Occupant;
     use phux_resource::creator::{Answer, AnswerVerdict, Ask, Reply};
+    use phux_terminal_api::input::{DetachedInput, InputPort};
 
     use super::{InFront, Question, text_of, typing};
     use crate::server2::host::owner;
@@ -357,7 +358,7 @@ mod tests {
     /// would run the answer as a command.
     #[test]
     fn no_answer_is_typed_for_the_shell_of_who_asked() -> Result<(), &'static str> {
-        let (typed, _waiting) = typing::Queue::new();
+        let (typed, _waiting) = typing::Queue::new(InputPort::new(DetachedInput::default()));
         for (in_shell, by_command, is_first, at_prompt, is_typed) in [
             (true, false, false, false, true),
             (true, false, true, false, false),
