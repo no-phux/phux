@@ -99,7 +99,7 @@ pub fn found(text: str, panes: Vec<bphux.state.PaneText>) -> bphux.state.Action 
     for f in all {
         if rows.len() == MAX_FOUND { break }
         let p = panes[f.1]
-        let place = if p.session.is_empty() { pane_label(p.pane) } else { "${p.session} ${pane_label(p.pane)}" }
+        let place = if p.session.is_empty() { p.pane.address() } else { "${p.session} ${p.pane.address()}" }
         rows.push(bphux.state.Choice { label: f.2.line.clone(), detail: "${place} · ${f.0} up",
             action: .FindJump { pane: p.pane.clone(), session: p.session.clone(), text: text.clone(), nth: f.2.nth } })
     }

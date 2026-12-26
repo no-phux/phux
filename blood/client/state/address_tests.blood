@@ -1,0 +1,13 @@
+namespace bphux.state
+
+test "a pane's address is read back as it is written" {
+    for (text, want) in [("@3", "@3"), ("mac/@12", "mac/@12"), ("box/mac/@12", "box/mac/@12"), ("3", "-"), ("@", "-"), ("@x", "-"), ("/@3", "-"), ("mac@3", "-"), ("@4294967296", "-"), ("", "-")] {
+        let got = if pane_named(text) is .Some(p) { p.address() } else { "-" }
+        std.test.assert_eq("${text} is ${got}", got, want)
+    }
+}
+
+test "an address from another computer begins with that computer" {
+    assert PaneId.local(3).address("box") == "box/@3"
+    assert PaneId { host: "mac", id: 3 }.address("box") == "box/mac/@3"
+}

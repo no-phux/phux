@@ -16,7 +16,7 @@ pub fn Rig.asked(r: Rig) -> str {
         match a {
             .ListFolder { path, host } => out.push("list ${path} on ${host}"),
             .FindPaths { root, query, host } => out.push("find ${query} in ${root} on ${host}"),
-            .PasteTo { pane, text } => out.push("paste ${pane_label(pane)} ${text}"),
+            .PasteTo { pane, text } => out.push("paste ${pane.address()} ${text}"),
             .NewTabIn { cwd, host } => out.push("tab in ${cwd} on ${host}"),
             _ => {},
         }
