@@ -37,7 +37,8 @@ jobs:
           for app in new old; do
             echo "== $app"
             ONLY=quit bash blood/desktop/patches/probe/whole.sh "$RUNNER_TEMP/$app/Phux Blood.app/Contents/MacOS/phux-blood" "$RUNNER_TEMP/cli/phux" "$RUNNER_TEMP/out/$app"
-            [ "$app" = old ] || worst=$?
+            code=$?
+            [ "$app" = old ] || worst=$code
           done
           exit "$worst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
