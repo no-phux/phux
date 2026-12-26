@@ -1,13 +1,19 @@
 //! [`Computer`]: a server that a program which draws looks at.
 
+mod hearing;
 mod inner;
+mod keep;
+pub(super) mod owed;
 mod records;
+mod serve;
 mod stand_in;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use phux_client_core::blocks::Request;
+use phux_client_runtime::Target;
+use phux_client_runtime::reconnect::Ladder;
 use phux_core::SessionKey;
 use phux_protocol::Version;
 use phux_protocol::v2 as wire;
@@ -18,7 +24,8 @@ use phux_protocol::v2::server::{Failed, ToClient};
 pub use records::Records;
 pub use stand_in::StandIn;
 
-use inner::Inner;
+use inner::{Inner, Left};
+use keep::Keep;
 
 /// Called from another thread when there is something new to look at, and not
 /// again before [`Computer::news`] was. No lock is held meanwhile.
@@ -86,6 +93,8 @@ pub enum Became {
     Done(Option<Box<wire::Applied>>),
     /// The server did not do it, and says why.
     Refused(Box<Failed>),
+    /// Whoever asked did not take the answer, for this reason.
+    NotTaken(String),
     /// It was not sent, for this reason.
     NotSent(String),
     /// Nobody can tell. Asking again could do it twice, so say so to the
@@ -128,19 +137,22 @@ pub enum Once {
 pub struct Tries {
     /// How long one try may take.
     pub within: Duration,
-    /// The wait after a try that failed, at first and at most.
-    pub wait: (Duration, Duration),
+    /// The waits between tries that failed.
+    pub ladder: Ladder,
     /// How long a connection may say nothing before it is asked whether it
-    /// is there, and then how long until it counts as gone.
+    /// is there.
     pub quiet: Duration,
+    /// How long it has to answer that until it counts as gone.
+    pub answers: Duration,
 }
 
 impl Default for Tries {
     fn default() -> Self {
         Self {
             within: Duration::from_secs(10),
-            wait: (Duration::from_millis(500), Duration::from_secs(8)),
+            ladder: Ladder::INTERACTIVE,
             quiet: Duration::from_secs(10),
+            answers: Duration::from_secs(3),
         }
     }
 }
@@ -165,15 +177,49 @@ impl Default for Tries {
 /// with the same [`Target`], and look here again when that one says that the
 /// server became too new.
 ///
-/// [`Target`]: phux_client_runtime::Target
-///
 /// Clones are the same one, and it ends with the last of them.
 #[derive(Debug, Clone)]
 pub struct Computer {
     inner: Arc<Inner>,
+    /// Ends it with the last clone.
+    _left: Arc<Left>,
 }
 
 impl Computer {
+    /// Look for the computer at `target` from now on, and say hello to it as
+    /// `name`. It starts no server there.
+    ///
+    /// # Errors
+    ///
+    /// The system has no thread for it.
+    pub fn open(target: Target, name: &str, tries: Tries, wake: Wake) -> std::io::Result<Self> {
+        let computer = Self::new(wake);
+        let keep = Keep {
+            inner: computer.inner.clone(),
+            target,
+            name: name.to_owned(),
+            tries,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let thread = std::thread::Builder::new().name("phux-computer".to_owned());
+        thread.spawn(move || {
+            runtime.block_on(keep.run());
+            // A name that is still looked up does not hold it.
+            runtime.shutdown_background();
+        })?;
+        Ok(computer)
+    }
+
+    fn new(wake: Wake) -> Self {
+        let inner = Arc::new(Inner::new(wake));
+        Self {
+            _left: Arc::new(Left(inner.clone())),
+            inner,
+        }
+    }
+
     /// Where it is now.
     #[must_use]
     pub fn state(&self) -> State {

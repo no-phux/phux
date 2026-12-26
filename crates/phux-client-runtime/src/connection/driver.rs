@@ -20,6 +20,8 @@ mod duplex;
 pub(crate) mod frames;
 mod ping;
 mod silence;
+#[cfg(all(unix, feature = "line2"))]
+pub(super) use silence::diagnose;
 
 /// How long an attached session may sit with no inbound bytes before a probe.
 /// A busy session never reaches it: any inbound frame pushes the deadline out.

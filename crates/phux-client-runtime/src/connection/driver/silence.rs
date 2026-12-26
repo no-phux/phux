@@ -28,7 +28,7 @@ pub(super) async fn explain(
 /// `end`, reworded when its host answered a TCP probe.
 // ponytail: a network that drops UDP but passes TCP also reads as stopped;
 // a server-side TCP beacon would tell those apart.
-async fn diagnose(target: &Target, end: ConnectionEnd) -> ConnectionEnd {
+pub(in crate::connection) async fn diagnose(target: &Target, end: ConnectionEnd) -> ConnectionEnd {
     let ConnectionEnd::Dropped(Some(why)) = &end else {
         return end;
     };

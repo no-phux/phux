@@ -1,21 +1,33 @@
 //! What a [`Computer`](super::Computer) shares with what connects it.
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use phux_core::SessionKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
-use super::{News, Once, Records, State, Wake};
+use super::{News, Once, Records, State, Wake, Welcome};
 
 /// See the [module](self).
 pub(super) struct Inner {
     shared: Mutex<Shared>,
     asked: Notify,
+    looked_for: Notify,
+    left: watch::Sender<bool>,
     wake: Wake,
     last: AtomicU32,
+}
+
+/// Whoever has the computer. It is dropped with the last of them.
+#[derive(Debug)]
+pub(super) struct Left(pub(super) Arc<Inner>);
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        self.0.left.send_replace(true);
+    }
 }
 
 #[derive(Debug)]
@@ -55,6 +67,8 @@ impl Inner {
                 woken: false,
             }),
             asked: Notify::new(),
+            looked_for: Notify::new(),
+            left: watch::Sender::new(false),
             wake,
             last: AtomicU32::new(0),
         }
@@ -71,8 +85,14 @@ impl Inner {
     }
 
     pub(super) fn tell(&self, what: impl FnOnce(&mut Asked)) {
-        what(&mut self.lock().asked);
+        let mut shared = self.lock();
+        what(&mut shared.asked);
+        let looks = shared.asked.look || shared.asked.moved;
+        drop(shared);
         self.asked.notify_one();
+        if looks {
+            self.looked_for.notify_one();
+        }
     }
 
     pub(super) fn say(&self, message: FromClient) -> bool {
@@ -88,6 +108,38 @@ impl Inner {
 
     pub(super) fn number(&self) -> u32 {
         self.last.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Something is asked for.
+    pub(super) async fn is_asked(&self) {
+        self.asked.notified().await;
+    }
+
+    /// Somebody wants it looked for now.
+    pub(super) async fn is_looked_for(&self) {
+        self.looked_for.notified().await;
+    }
+
+    /// Nobody has it any more.
+    pub(super) async fn is_left(&self) {
+        // The sender is here, so it can't fail.
+        let _ = self.left.subscribe().wait_for(|left| *left).await;
+    }
+
+    /// It answers. What was to be said on the connection before is of no use
+    /// on this one.
+    pub(super) fn comes(&self, welcome: Welcome) {
+        self.happened(News::Here, |shared| {
+            shared.state = State::Here(welcome);
+            shared.asked.say.clear();
+        });
+    }
+
+    /// How it is now, if that is news.
+    pub(super) fn is(&self, state: State) {
+        if self.lock().state != state {
+            self.happened(News::Away, |shared| shared.state = state);
+        }
     }
 
     /// Everything that was asked for since the last call. Which session is
