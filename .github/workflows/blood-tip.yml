@@ -105,6 +105,9 @@ jobs:
           "$BLOOD" test
           cd ../engine
           "$BLOOD" test
+          cd ../model
+          "$BLOOD" pkg fetch
+          "$BLOOD" test
       - name: Build pdev
         if: steps.roll.outputs.waiting != 'true'
         working-directory: blood/dev
@@ -163,10 +166,7 @@ jobs:
           include-hidden-files: true
           path: |
             .config/blood-toolchain.json
-            blood/client/package.blood
-            blood/client/package.lock
-            blood/engine/package.blood
-            blood/engine/package.lock
+            blood/*/package.*
             clients/phux-web/vendor/ghostty-vt.wasm
       # The run is green all the same, so this is where a person sees it.
       - name: Say that it failed

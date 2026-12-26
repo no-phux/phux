@@ -264,10 +264,8 @@ pub(crate) use listener_endpoint::{
 pub(crate) const NO_BOUND_LISTENER: &str = "has no remote listener bound";
 
 mod live;
-#[cfg(test)]
-use live::live_listeners;
 use live::{
-    ListenerQueryError, LiveListeners, no_live_server, query_listeners_with, query_live_listeners,
+    ListenerQueryError, LiveListeners, live_listeners, no_live_server, query_live_listeners,
 };
 
 /// Refuse, before anything is minted, a link or QR that cannot work: `--host`

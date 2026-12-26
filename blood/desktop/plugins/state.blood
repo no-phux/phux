@@ -65,8 +65,8 @@ pub fn begin(mut s: State, f: desk.base.Facts) {
 pub fn rows(s: State, f: desk.base.Facts) -> Vec<(u64, desk.base.PluginRow)> {
     let .Some(q) = f.plugin_ask else { return [] }
     if q.text is .Some(_) { return [] }
-    let words = desk.finder.words_of(s.typed)
-    [(i, q.rows[i].clone()) for i in 0..q.rows.len() if desk.finder.score(words, q.rows[i].label, q.rows[i].detail) is .Some(_)]
+    let wanted = bphux.input.Wanted.new(s.typed)
+    [(i, q.rows[i].clone()) for i in 0..q.rows.len() if wanted.score(q.rows[i].label, q.rows[i].detail) is .Some(_)]
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {

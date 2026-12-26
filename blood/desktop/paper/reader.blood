@@ -1,0 +1,237 @@
+/// A document as a person reads it: where they are, what they look for and what they marked. It takes the room that
+/// it is given, so a panel, a tab and a split hold the same.
+namespace desk.paper
+
+/// How a Markdown document is shown.
+@derive(Copy, Eq)
+pub enum Shows { Drawn, Source }
+
+@derive(Copy, Eq)
+pub enum Last { Top, Bottom }
+
+/// Bytes of the text that is shown. They stay the same when the lines break elsewhere.
+@derive(Copy, Eq, Show)
+pub struct Span { pub from: u64, pub to: u64 }
+
+pub struct Sought { pub text: str = "", pub exact: bool = false, pub hits: Vec<Span> = [], pub at: u64 = 0 }
+
+pub struct Reader {
+    /// As it came, to copy and to look at.
+    pub raw: str = "",
+    pub paper: Paper = Paper.none(),
+    priv markdown: bool = false,
+    pub shows: Shows = .Drawn,
+    /// The first row in view, how many have room below the bar, and what the wheel turned of the next.
+    pub top: u64 = 0,
+    priv fits: u64 = 1,
+    priv high: f32 = 0.0,
+    priv rest: f32 = 0.0,
+    pub sought: Option<Sought> = .None,
+    pub marked: Option<Span> = .None,
+    /// Where the mouse went down and has not come up.
+    priv begun: Option<u64> = .None,
+    /// What the last key did, until the next one.
+    pub said: str = "",
+}
+
+pub fn Reader.new() -> Reader { Reader {} }
+
+pub enum Reading {
+    Scroll { rows: i64 },
+    Page { rows: i64 },
+    Turn { points: f32 },
+    End { last: Last },
+    Source,
+    /// What is marked, or all of it.
+    Copy,
+    Find,
+    Finding(desk.base.Finding),
+    /// At a place of the text in view, in points.
+    Press { x: f32, y: f32, clicks: u32 },
+    Drag { x: f32, y: f32 },
+    Lift,
+    Link(Msg),
+}
+
+/// A newer one of the same document stays where the person reads.
+pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, markdown: bool) {
+    r.raw = raw.clone()
+    r.markdown = markdown
+    r.lay(f, room)
+}
+
+priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
+    r.paper = if r.markdown && r.shows is .Drawn { Paper.of(r.raw) } else { Paper.plain(r.raw) }
+    r.marked = .None
+    r.begun = .None
+    r.look()
+    r.fit(f, room)
+}
+
+/// Breaks the lines for that room. The line at the top stays there.
+pub fn Reader.fit(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
+    r.high = room.h
+    let line = if r.top < r.paper.rows.len() { r.paper.rows[r.top].line } else { 0 }
+    let cell = ui.Size { w: std.num.max(f.cell.w, 1.0), h: std.num.max(f.cell.h, 1.0) }
+    let bar: f32 = if r.sought is .Some(_) { desk.base.FIND_BAR } else { 0.0 }
+    r.fits = std.num.max((std.num.max(room.h - bar, 0.0) / cell.h).to_u64(), 1)
+    if r.paper.fit((std.num.max(room.w - 2.0 * EDGE, 0.0) / cell.w).to_u64()) && line > 0 { r.top = r.paper.row_of(line) }
+    r.go(r.top)
+}
+
+pub fn Reader.is_markdown(r: Reader) -> bool { r.markdown }
+
+priv fn Reader.go(mut r: Reader, row: u64) { r.top = std.num.min(row, r.paper.rows.len().saturating_sub(r.fits)) }
+
+priv fn Reader.scroll(mut r: Reader, by: i64) { r.go(if by < 0 { r.top.saturating_sub((-by).to_u64()) } else { r.top + by.to_u64() }) }
+
+/// Returns a link that leads out of the document.
+pub fn update(mut r: Reader, f: desk.base.Facts, room: ui.Size, move does: Reading, mut out: desk.base.Out) -> Option<str> {
+    if !(does is .Turn { .. } | .Drag { .. } | .Lift) { r.said = "" }
+    match move does {
+        .Scroll { rows } => r.scroll(rows),
+        .Page { rows } => r.scroll(rows * std.num.max(r.fits, 2).to_i64() - rows),
+        .Turn { points } => { r.rest += points / std.num.max(f.cell.h, 1.0); let by = r.rest.trunc(); r.rest -= by; r.scroll(by.to_i64()) },
+        .End { last } => r.go(if last is .Top { 0 } else { r.paper.rows.len() }),
+        .Source => if r.markdown { r.shows = if r.shows is .Drawn { .Source } else { .Drawn }; r.turn_over(f, room) },
+        .Copy => r.give(mut out),
+        .Find => { if r.sought is .None { r.sought = .Some(Sought {}) }; r.fit(f, room) },
+        .Finding(m) => r.finds(f, room, move m),
+        .Press { x, y, clicks } => {
+            let at = r.byte_at(f, x, y)
+            r.begun = .Some(at)
+            r.marked = if clicks < 2 { .None } else if clicks == 2 { r.paper.word_at(at) } else { r.paper.line_at(at) }
+        },
+        .Drag { x, y } => if r.begun is .Some(from) { let to = r.byte_at(f, x, y); r.marked = if to == from { .None } else { .Some(Span { from: std.num.min(from, to), to: std.num.max(from, to) }) } },
+        .Lift => r.begun = .None,
+        .Link(m) => match m { .Follow { n } => return r.follow(n) },
+    }
+    .None
+}
+
+/// The other way of showing it, at the same line.
+priv fn Reader.turn_over(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
+    let line = if r.top < r.paper.rows.len() { r.paper.rows[r.top].line } else { 1 }
+    r.lay(f, room)
+    r.go(r.paper.row_of(line))
+}
+
+priv fn Reader.give(mut r: Reader, mut out: desk.base.Out) {
+    let text = if r.marked is .Some(s) { r.paper.words_in(s) } else { r.raw.clone() }
+    if text.is_empty() { return }
+    r.said = if r.marked is .Some(_) { "Copied what is marked." } else { "Copied this document." }
+    out.asks.push(.Copy { text })
+}
+
+priv fn Reader.follow(mut r: Reader, n: u64) -> Option<str> {
+    if n == 0 || n > r.paper.links.len() { return .None }
+    let to = r.paper.links[n - 1].clone()
+    if !to.starts_with("#") { return .Some(to) }
+    if r.paper.row_named(to[1..]) is .Some(k) { r.go(k) } else { r.said = "There is no such heading." }
+    .None
+}
+
+priv fn Reader.finds(mut r: Reader, f: desk.base.Facts, room: ui.Size, move does: desk.base.Finding) {
+    if does is .End { r.sought = .None; r.fit(f, room); return }
+    let .Some(s) = std.mem.take(mut r.sought) else { return }
+    match move does {
+        .Look { text } => { s.text = text; r.sought = .Some(move s); r.look_from_here(); return },
+        .Case => { s.exact = !s.exact; r.sought = .Some(move s); r.look_from_here(); return },
+        .Step { older } => { let n = s.hits.len(); if n > 0 { s.at = (s.at + if older { n - 1 } else { 1 }) % n } },
+        .End => {},
+    }
+    r.sought = .Some(move s)
+    r.show_hit()
+}
+
+/// The text may be another one now. The same match stays the one in view, as far as it can.
+priv fn Reader.look(mut r: Reader) {
+    let .Some(s) = std.mem.take(mut r.sought) else { return }
+    s.hits = r.paper.find(s.text, desk.base.is_exact(s.text, s.exact))
+    s.at = std.num.min(s.at, s.hits.len().saturating_sub(1))
+    r.sought = .Some(move s)
+}
+
+/// Goes to the first match from the top of what is in view.
+priv fn Reader.look_from_here(mut r: Reader) {
+    let from = r.paper.byte_of(r.top)
+    r.look()
+    let .Some(s) = std.mem.take(mut r.sought) else { return }
+    s.at = s.hits.find_index({ h => h.from >= from }) ?? 0
+    r.sought = .Some(move s)
+    r.show_hit()
+}
+
+priv fn Reader.show_hit(mut r: Reader) {
+    let .Some(s) = r.sought else { return }
+    if s.hits.is_empty() { return }
+    let row = r.paper.row_with(s.hits[s.at].from)
+    if row < r.top || row >= r.top + r.fits { r.go(row.saturating_sub(r.fits / 3)) }
+}
+
+priv fn Reader.byte_at(r: Reader, f: desk.base.Facts, x: f32, y: f32) -> u64 {
+    let row = r.top.to_i64() + (y / std.num.max(f.cell.h, 1.0)).floor().to_i64()
+    if row < 0 { return 0 }
+    // A letter counts from its middle on.
+    r.paper.byte_at(row.to_u64(), std.num.max((x - EDGE) / std.num.max(f.cell.w, 1.0) + 0.5, 0.0).to_u64())
+}
+
+/// Draws it in a room of that size.
+pub fn draw(r: Reader, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Reading>) {
+    if r.sought is .Some(s) {
+        let now: (u64, u64) = if s.hits.is_empty() { (0, 0) } else { (s.at + 1, s.hits.len()) }
+        v.scope("find", |move m: desk.base.Finding| -> Reading { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, s.text, s.exact, .Some(now), .On, room.w, mut v))
+    }
+    let n = r.paper.rows.len()
+    let end = std.num.min(r.top + r.fits, n)
+    let lit = r.lit(f, end)
+    v.list("text", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: r.fits.to_f32() * f.cell.h } }, ui.ListAt { first: r.top, end, anchor: r.top, top: 0.0, sticky: .None, count: n }) { mut v =>
+        v.scope("rows", |move m: Msg| -> Reading { .Link(move m) }, |mut v: ui.View<Msg>| { for i in r.top..end { row(r.paper, f, i, room.w, lit, mut v) } })
+    }
+    v.on_input { move e => match e.kind {
+        .Wheel { dy, precise, .. } => .Send(.Turn { points: if precise { dy } else if dy > 0.0 { WHEEL * f.cell.h } else if dy < 0.0 { -WHEEL * f.cell.h } else { 0.0 } }),
+        .Down { button: .Left, clicks } => .Send(.Press { x: e.x, y: e.y, clicks }),
+        .Move => if r.begun is .Some(_) { .Send(.Drag { x: e.x, y: e.y }) } else { .Pass },
+        .Up { button: .Left } | .Cancel => .Send(.Lift),
+        _ => .Pass,
+    } }
+}
+
+/// The rows that a wheel with steps turns at each.
+priv const WHEEL: f32 = 3.0
+
+/// What is lit of the rows in view.
+priv fn Reader.lit(r: Reader, f: desk.base.Facts, end: u64) -> Vec<Lit> {
+    let out: Vec<Lit> = []
+    if r.sought is .Some(s) {
+        let (from, to) = (r.paper.byte_of(r.top), r.paper.byte_of(end))
+        for i in 0..s.hits.len() {
+            let h = s.hits[i]
+            if h.to > from && h.from < to { out.push(Lit { span: h, ink: f.look.accent.with_alpha(if i == s.at { 0.4 } else { 0.18 }) }) }
+        }
+    }
+    if r.marked is .Some(m) { out.push(Lit { span: m, ink: f.look.accent.with_alpha(0.28) }) }
+    out
+}
+
+/// What a key does to the text. Those of the app stay the app's.
+pub fn key(f: desk.base.Facts, key: ui.KeyIn, mods: ui.Mods) -> Option<Reading> {
+    match f.bound(desk.base.Chord.of(key, mods)) {
+        .Some(name) => return if name == "find-in-pane" { .Some(.Find) } else if name == "copy" { .Some(.Copy) } else { .None },
+        .None => {},
+    }
+    if mods.cmd || mods.ctrl || mods.opt { return .None }
+    .Some(match key {
+        .Up => .Scroll { rows: -1 },
+        .Down => .Scroll { rows: 1 },
+        .PageUp => .Page { rows: -1 },
+        .PageDown => .Page { rows: 1 },
+        .Home => .End { last: .Top },
+        .End => .End { last: .Bottom },
+        _ => return .None,
+    })
+}
+
+pub fn letter(text: str) -> Option<Reading> {
+    .Some(match text { " " => .Page { rows: 1 }, "j" => .Scroll { rows: 1 }, "k" => .Scroll { rows: -1 }, "m" => .Source, "c" => .Copy, "/" => .Find, _ => return .None })
+}

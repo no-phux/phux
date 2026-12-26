@@ -47,8 +47,8 @@ test "the panel follows the pane with the keyboard, and stays beside one that pu
 test "a click lands where the page shows it, and a longer way is a drag" {
     let f = facts()
     let s = opened(f)
-    let size = fitted(f, 1280, 800)
-    assert size == ui.Size { w: 640.0, h: 400.0 } && fitted(f, 100, 50) == ui.Size { w: 100.0, h: 50.0 }
+    let size = fitted(room(f), 1280, 800)
+    assert size == ui.Size { w: 640.0, h: 400.0 } && fitted(room(f), 100, 50) == ui.Size { w: 100.0, h: 50.0 }
     assert does(mut s, f, .Press { x: 100.0, y: 50.0, scale: 2.0 }).is_empty()
     assert does(mut s, f, .Lift { x: 102.0, y: 50.0, scale: 2.0 }) == [.Click { x: 200, y: 100 }]
     let _ = does(mut s, f, .Press { x: 10.0, y: 10.0, scale: 2.0 })
@@ -73,8 +73,29 @@ test "a newer document stays where the person reads, and only its own is taken" 
     for i in 0..200 { long.push("- line ${i}\n") }
     let out = desk.base.Out {}
     heard(mut s, f, .Published { on: at(11), version: 1, media: "text/markdown", text: .Some(long.clone()) }, mut out)
-    let _ = does(mut s, f, .Scroll { rows: 50 })
+    let _ = does(mut s, f, .Read(.Scroll { rows: 50 }))
     heard(mut s, f, .Published { on: at(11), version: 2, media: "text/markdown", text: .Some("${long}- more\n") }, mut out)
     heard(mut s, f, .Published { on: at(21), version: 9, media: "text/plain", text: .Some("other") }, mut out)
-    assert s.top == 50 && s.version == 2 && s.raw.ends_with("more\n")
+    assert s.pages.len() == 1 && s.pages[0].version == 2 && s.pages[0].reader.top == 50 && s.pages[0].reader.raw.ends_with("more\n")
+}
+
+test "each page keeps its own place, also while another one is shown" {
+    let f = facts()
+    f.shares[1].picture = false
+    let s = opened(f)
+    let out = desk.base.Out {}
+    let long = std.text.join(["line" for _ in 0..200], "\n")
+    for id in [11u32, 12] { heard(mut s, f, .Published { on: at(id), version: 1, media: "text/plain", text: .Some(long.clone()) }, mut out) }
+    let _ = does(mut s, f, .Next)
+    heard(mut s, f, .Published { on: at(12), version: 1, media: "text/plain", text: .Some(long) }, mut out)
+    let first = s.on.clone()
+    let _ = does(mut s, f, .Read(.Scroll { rows: 50 }))
+    let _ = does(mut s, f, .Next)
+    assert s.on != first && s.page() is .Some(p) && p.reader.top == 0
+    let _ = does(mut s, f, .Next)
+    assert s.on == first && s.page() is .Some(p) && p.reader.top == 50
+    // One that is gone takes its place with it.
+    f.shares.clear()
+    look(mut s, f)
+    assert s.pages.is_empty() && s.on is .None
 }

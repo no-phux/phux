@@ -1,0 +1,48 @@
+/// What `pumps/model_tests.rs` sees of the real table after each step.
+namespace pump
+
+pub fn letter(act: Act) -> str {
+    match act {
+        .Admit => "A",
+        .Begin { at } => "B$at",
+        .Spawn { at } => "S$at",
+        .Publish { at } => "P$at",
+        .End { at } => "E$at",
+        .GiveUp { at } => "G$at",
+        .Close => "C",
+        .Drain => "D",
+        .Forget => "F",
+        .Leave => "L",
+    }
+}
+
+/// Who holds the place, then for every source: its flags, what `ready` says and its task.
+pub fn seen(s: State) -> str {
+    let out = match s.slot {
+        .Free => "-",
+        .Held { by, .. } => "$by",
+        .Retired { was } => "r$was",
+    }
+    for at in 0..s.sources.len() {
+        let source = s.sources[at]
+        let flags: u64 = 0
+        if is_current(s, at) { flags += 1 }
+        if source.cancelled { flags += 2 }
+        if source.cut { flags += 4 }
+        if source.tracked && is_writing(source.task) { flags += 8 }
+        let ready = match ready(Pump {}, s, at) { .Yes => "y", .Never => "n", .Wait { .. } => "w" }
+        let task = match source.task { .Unborn => "-", .Runs => "r", .Told => "t", .Ended => "e" }
+        out.push(",$flags$ready$task")
+        if source.drained { out.push("d") }
+    }
+    out
+}
+
+impl models.Drawn<State, Act> for Pump {
+    fn seen(_m: Pump, s: State) -> str { seen(s) }
+
+    fn is_let(m: Pump, s: State, act: Act) -> bool {
+        let next = s.clone()
+        does(m, mut next, act)
+    }
+}

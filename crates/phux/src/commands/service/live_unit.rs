@@ -12,8 +12,8 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use phux_protocol::wire::RemoteListenerSlot;
 use phux_protocol::wire::RemoteListenerTransport::{self, Quic, Wss};
+use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot};
 
 use super::{
     Manager, ServicePlan, Subject, SupervisionState, adoption_marker_path, clear_adoption_pending,
@@ -226,7 +226,10 @@ pub(super) fn bind_listeners(plan: &ServicePlan) -> Result<bool, String> {
     loop {
         match missing_listeners(plan) {
             Some(missing) if missing.is_empty() => return Ok(true),
-            Some(missing) if Instant::now() >= deadline => {
+            Some(missing)
+                if Instant::now() >= deadline || missing.iter().any(|slot| slot.given_up) =>
+            {
+                let missing: Vec<_> = missing.into_iter().map(|slot| slot.words).collect();
                 return Err(format!(
                     "the running server could not open {}",
                     missing.join(", ")
@@ -240,16 +243,37 @@ pub(super) fn bind_listeners(plan: &ServicePlan) -> Result<bool, String> {
     }
 }
 
-/// The listeners the plan names that the running server has not bound, each
-/// in words; `None` when the server cannot be asked.
-fn missing_listeners(plan: &ServicePlan) -> Option<Vec<String>> {
+/// A listener the plan names that the running server has not bound.
+struct Missing {
+    words: String,
+    /// The server said why, and it does not try again by itself.
+    given_up: bool,
+}
+
+/// Every [`Missing`] listener; `None` when the server cannot be asked.
+fn missing_listeners(plan: &ServicePlan) -> Option<Vec<Missing>> {
     let slots = server_slots(plan)?;
     let missing = |(transport, addr): (RemoteListenerTransport, &str)| {
         let slot = slots.iter().find(|slot| slot.transport == transport);
         match slot {
             Some(slot) if slot.bound => None,
-            Some(slot) => Some(format!("{transport} on {addr}: {}", slot.unbound_label())),
-            None => Some(format!("{transport} on {addr}")),
+            Some(slot) => Some(Missing {
+                words: format!("{transport} on {addr}: {}", slot.unbound_label()),
+                given_up: slot.waiting.is_none()
+                    && matches!(
+                        slot.disabled_reason,
+                        Some(
+                            ListenerDisabledReason::TlsSetupFailed
+                                | ListenerDisabledReason::CertProvisionFailed
+                                | ListenerDisabledReason::BindFailed
+                                | ListenerDisabledReason::PolicyModeRefused
+                        )
+                    ),
+            }),
+            None => Some(Missing {
+                words: format!("{transport} on {addr}"),
+                given_up: false,
+            }),
         }
     };
     Some(plan_listeners(plan).filter_map(missing).collect())

@@ -219,7 +219,9 @@ async fn replaced_while_disconnected(
         .ok_or("no pane")?
         .terminal_id
         .clone();
-    let reader = Runtime::connect(Target::uds(&relay), options())?;
+    let mut quick = options();
+    quick.connect.probe_timeout = Duration::from_secs(1);
+    let reader = Runtime::connect(Target::uds(&relay), quick)?;
     wait_for_status(&reader, Status::Attached).await;
 
     report_asked(&writer, &terminal, "q1", STAGING);

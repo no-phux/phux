@@ -21,19 +21,30 @@ pub fn Core.restored(mut c: Core, i: u64) {
 /// machine, which would then not come at all. Otherwise that pane alone is the worse for it.
 priv fn Core.unread(mut c: Core, i: u64) {
     c.client.panes[i].replica.unreadable = false
+    c.touched = true
     let id = c.client.panes[i].id.clone()
     if c.plain || !id.host.is_empty() { c.say(.Failure, "pane ${selector(id)} came in a form this client cannot read"); return }
     c.plain = true
     if c.go is .None { c.go = .Some(.Id { id: c.client.session.id }) }
 }
 
-/// Asks for the next page of every pane that has one, one at a time.
+/// So many panes that nobody sees get their history at the same time. More of them would fill the memory before
+/// any is packed, and what is typed would wait behind all their pages.
+priv const AT_ONCE: u64 = 4
+
+/// Asks for the next page of the panes that have one, one at a time. Those on screen do not wait for others.
 pub fn Core.settle_history(mut c: Core) {
+    if c.client.panes.all({ p => p.replica.older is .None || p.replica.asks_older() }) { return }
+    let shown = c.on_screen()
+    // One of a machine that does not answer keeps no other waiting.
+    let asked = c.client.panes.count({ p => !p.down && p.ended is .None && p.replica.asks_older() })
     for p in mut c.client.panes {
         let .Some(o) = std.mem.take(mut p.replica.older) else { continue }
+        let seen = p.scroll > 0 || shown.contains(p.id)
         // Someone looking back does not wait for the size to settle.
-        if !o.asked && (c.now_ns >= o.due_ns || p.scroll > 0) {
+        if !o.asked && (c.now_ns >= o.due_ns || p.scroll > 0) && (seen || asked < AT_ONCE) {
             o.asked = true
+            asked += 1
             bphux.ask_history(mut c.out, p.id, p.replica.gen, o.cursor, o.bytes, o.rows)
         }
         p.replica.older = .Some(move o)
@@ -45,8 +56,15 @@ pub fn Core.older_rows(mut c: Core, i: u64, kind: u8, body: [u8]) {
     let oldest = c.client.panes[i].at_oldest()
     let added = c.client.panes[i].replica.page(kind, body, c.now_ns)
     if c.client.panes[i].replica.unreadable { c.unread(i) }
-    if added == 0 { return }
+    if added > 0 { c.came_before(i, added, oldest) }
+    // Once whole it is packed, so that the next pane can use the memory. Copy mode reads it as it is.
+    let copied = if c.client.copy is .Some(k) { k.pane == c.client.panes[i].id } else { false }
+    if c.client.panes[i].replica.older is .None && !copied { let _ = c.client.panes[i].replica.screen.compress_cold_scrollback(1000) }
+}
+
+priv fn Core.came_before(mut c: Core, i: u64, added: u64, oldest: bool) {
     c.loose = true
+    if c.on_screen().contains(c.client.panes[i].id) { c.touched = true }
     if oldest { c.scroll_pane(i, .Top) }
     c.moved_down(i, added)
 }

@@ -13,10 +13,10 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     v.on_input { move e => match e.kind {
         .Key { key, .. } => {
             let chord = desk.base.Chord.of(key, e.mods)
-            let m = if uses { page_key(key, e.mods, f.mac, drives) } else { document_key(key, e.mods) }
+            let m = if uses { page_key(key, e.mods, f.mac, drives) } else { document_key(s, f, key, e.mods) }
             if m is .Some(m) { .Send(m) } else if f.bound(chord) is .Some(_) || f.after.any({ k => k.0[0] == chord }) { .Pass } else { .Take }
         },
-        .Text { text } => if uses { .Send(.Use { input: .Type { text } }) } else if document_letter(text) is .Some(m) { .Send(m) } else { .Take },
+        .Text { text } => if uses { .Send(.Use { input: .Type { text } }) } else if text == "n" { .Send(.Next) } else if desk.paper.letter(text) is .Some(m) { .Send(.Read(move m)) } else { .Take },
         .KeyUp { .. } | .Composing { .. } => .Take,
         .Down { .. } => .Send(.Take),
         _ => .Pass,
@@ -45,8 +45,11 @@ priv fn shared(s: State, f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mu
         if x.parent is .Some(p) { let n = f.shares_of(p).len(); if n > 1 { button(f, "next", "Next of ${n}", "Show the next one of this pane", .Next, mut v) } }
         if x.drives { button(f, "back", "Hand Back", "Let the agent go on with this page", .HandBack, mut v) }
         if !x.picture {
-            if is_markdown(x.media) { button(f, "source", if s.shows is .Drawn { "Source" } else { "Drawn" }, if s.shows is .Drawn { "Show it as it is written" } else { "Show it as a document" }, .Source, mut v) }
-            button(f, "copy", "Copy", "Copy this document", .Copy, mut v)
+            if s.reader() is .Some(r) {
+                if r.is_markdown() { button(f, "source", if r.shows is .Drawn { "Source" } else { "Drawn" }, if r.shows is .Drawn { "Show it as it is written" } else { "Show it as a document" }, .Read(.Source), mut v) }
+                button(f, "find", "Find", "Find in this document", .Read(.Find), mut v)
+                button(f, "copy", "Copy", if r.marked is .Some(_) { "Copy what is marked" } else { "Copy this document" }, .Read(.Copy), mut v)
+            }
         }
         button(f, "close", "Close", "Close this panel", .Close, mut v)
     }
@@ -54,7 +57,15 @@ priv fn shared(s: State, f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mu
         let (words, ink) = how(f, x)
         desk.base.one_line("text", words, .Fill, face(f, ink), mut v)
     }
-    if x.picture { picture(f, at, x, mut v) } else { document(s, f, at, mut v) }
+    if s.page() is .Some(p) { body(p, f, room(f), x, mut v) }
+}
+
+/// What is published, in any place of that size.
+pub fn body(p: Page, f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) { if x.picture { picture(f, room, x, mut v) } else { document(p, f, room, mut v) } }
+
+priv fn State.reader(s: State) -> Option<view desk.paper.Reader> {
+    let p = s.page()?
+    .Some(p.reader)
 }
 
 /// Whose it is just now.
@@ -69,13 +80,13 @@ priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
     ("${from}${if x.takes && x.picture { "Click in it to use it yourself." } else { "" }}", f.look.quiet)
 }
 
-priv fn picture(f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mut v: ui.View<Msg>) {
-    let .Some(p) = f.picture else { said(f, "wait", "Waiting for the first picture…", f.look.quiet, mut v); return }
+priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) {
+    let .Some(p) = f.picture_of(x.on, .None) else { said(f, "wait", "Waiting for the first picture…", f.look.quiet, mut v); return }
     if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
-    let size = fitted(f, p.w, p.h)
+    let size = fitted(room, p.w, p.h)
     let scale = p.w.to_f32() / size.w
     let uses = may_use(x)
-    v.row("page", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: size.h }, justify: .Center }) { mut v =>
+    v.row("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: size.h }, justify: .Center }) { mut v =>
         v.image("picture", size, p.image)
         v.describe(0, "${if x.name.is_empty() { "Page" } else { x.name }}, a picture")
         v.on_input { move e => match e.kind {
@@ -90,14 +101,10 @@ priv fn picture(f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mut v: ui.V
 /// A wheel that turns in steps goes as far at each as in a browser.
 priv fn turned(by: f32, precise: bool) -> f32 { if precise { by } else if by > 0.0 { 60.0 } else if by < 0.0 { -60.0 } else { 0.0 } }
 
-priv fn document(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    if !s.note.is_empty() { said(f, "note", s.note, f.look.quiet, mut v); return }
-    if s.version == 0 { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
-    let end = std.num.min(s.top + rows_shown(f), s.paper.rows.len())
-    v.list("paper", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: rows_shown(f).to_f32() * f.cell.h } }, ui.ListAt { first: s.top, end, anchor: s.top, top: 0.0, sticky: .None, count: s.paper.rows.len() }) { mut v =>
-        v.scope("rows", |move m: desk.paper.Msg| -> Msg { .Paper(move m) }, |mut v: ui.View<desk.paper.Msg>| { for i in s.top..end { desk.paper.row(s.paper, f, i, at.w, mut v) } })
-    }
-    v.on_input { move e => if e.kind is .Wheel { dy, precise, .. } { .Send(.Turn { points: if precise { dy } else { turned(dy, precise) } }) } else { .Pass } }
+priv fn document(p: Page, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
+    if !p.note.is_empty() { said(f, "note", p.note, f.look.quiet, mut v); return }
+    if !p.known { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
+    v.scope("text", |move m: desk.paper.Reading| -> Msg { .Read(move m) }, |mut v: ui.View<desk.paper.Reading>| desk.paper.draw(p.reader, f, room, mut v))
 }
 
 /// What a key does to a page. Those of the app stay the app's, and Escape is the page's only while it is used.
@@ -120,38 +127,30 @@ priv fn page_key(key: ui.KeyIn, mods: ui.Mods, mac: bool, drives: bool) -> Optio
 
 priv const PAGE: i64 = 600
 
-pub fn document_key(key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
-    if mods.cmd || mods.ctrl || mods.opt { return .None }
-    .Some(match key {
-        .Up => .Scroll { rows: -1 },
-        .Down => .Scroll { rows: 1 },
-        .PageUp => .Scroll { rows: -PART },
-        .PageDown => .Scroll { rows: PART },
-        .Home => .End { last: .Top },
-        .End => .End { last: .Bottom },
-        .Escape => .Close,
-        _ => return .None,
-    })
-}
-
-priv const PART: i64 = 20
-
-pub fn document_letter(text: str) -> Option<Msg> {
-    .Some(match text { " " => .Scroll { rows: PART }, "j" => .Scroll { rows: 1 }, "k" => .Scroll { rows: -1 }, "m" => .Source, "c" => .Copy, "n" => .Next, _ => return .None })
+/// Escape puts the bar away first, and then the panel.
+priv fn document_key(s: State, f: desk.base.Facts, key: ui.KeyIn, mods: ui.Mods) -> Option<Msg> {
+    if desk.paper.key(f, key, mods) is .Some(m) { return .Some(.Read(move m)) }
+    if key != .Escape || mods.cmd || mods.ctrl || mods.opt { return .None }
+    .Some(if s.reader() is .Some(r) { if r.sought is .Some(_) { .Read(.Finding(.End)) } else { .Close } } else { .Close })
 }
 
 priv fn foot(s: State, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
     let own = f.keys_of("pages")
-    let text = if !has_keys(f) { "${own} brings the keyboard here" } else { s.said.clone() }
-    let keys: Vec<(str, str)> = []
-    let drives = false
-    if s.share(f) is .Some(x) {
-        drives = x.picture && x.drives
-        if !x.picture { keys = [("Space", "page"), ("c", "copy")]; if is_markdown(x.media) { keys.push(("m", "source")) } }
-        else if drives { keys.push(("", "Keys go to the page")) } else if may_use(x) { keys.push(("", "Click or type to use it")) }
-    }
+    let text = if !has_keys(f) { "${own} brings the keyboard here" } else if s.reader() is .Some(r) { r.said.clone() } else { "" }
+    let drives = if s.share(f) is .Some(x) { x.picture && x.drives } else { false }
+    let keys = s.keys(f)
     keys.push((if drives { own } else { desk.base.sign(f, .Escape) }, "close"))
     v.row("foot", row_box(FOOT, mut v)) { mut v => if text.is_empty() { desk.base.keys_row(f, keys, wide - 2.0 * EDGE, mut v) } else { desk.base.one_line("text", text, .Fill, face(f, f.look.quiet), mut v) } }
+}
+
+/// What the keys do now, the most useful first.
+priv fn State.keys(s: State, f: desk.base.Facts) -> Vec<(str, str)> {
+    let .Some(x) = s.share(f) else { return [] }
+    if f.over.any({ o => o.area == "pages" && o.keys == FIELD }) { return [(desk.base.sign(f, .Enter), "next"), ("↑↓", "match")] }
+    if x.picture { return if x.drives { [("", "Keys go to the page")] } else if may_use(x) { [("", "Click or type to use it")] } else { [] } }
+    let out: Vec<(str, str)> = [("Space", "page"), ("/", "find"), ("c", "copy")]
+    if s.reader() is .Some(r) { if r.is_markdown() { out.push(("m", "source")) } }
+    out
 }
 
 priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }

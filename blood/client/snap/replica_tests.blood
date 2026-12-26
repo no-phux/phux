@@ -95,3 +95,26 @@ test "the last screen stands while a resize brings the next" {
     r.apply(bphux.BOOTSTRAP_TOMBSTONE, frame([]))
     assert r.phase is .Waiting && r.drawable() && r.screen.row_text(0).trim() == "hello"
 }
+
+test "a few hidden panes at a time get their history, and none of it makes a picture" {
+    let c = bphux.state.Core.new(80, 24, [])
+    c.client.connection = .Attached
+    for n in 1..9u32 {
+        let r = bphux.Replica.new(80, 24)
+        sent_native(mut r, [1, 5], scrolled_bytes())
+        c.client.panes.push(bphux.state.Pane { id: bphux.state.PaneId.local(n), replica: move r })
+    }
+    // Someone looks back in the last one.
+    c.client.panes[7].scroll = 1
+    c.settle_history()
+    assert [p.replica.asks_older() for p in c.client.panes] == [true, true, true, true, false, false, false, true]
+    // Those that wait do not keep the client awake.
+    assert c.wake() is .None
+    c.touched = false
+    c.apply(bphux.HISTORY_PAGE, frame([(4, b"c1".to_vec()), (6, page(24, 20, 10))]))?
+    assert c.client.panes[0].replica.older is .None && !c.touched
+    // The machine of the others that were asked went silent.
+    for i in 1..4u64 { c.client.panes[i].down = true }
+    c.settle_history()
+    assert [p.replica.asks_older() for p in c.client.panes] == [false, true, true, true, true, true, true, true]
+}

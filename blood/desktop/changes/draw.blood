@@ -54,9 +54,9 @@ priv fn whole_file(s: State, f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.
 
 /// Never larger than it is.
 priv fn picture(f: desk.base.Facts, at: ui.Rect, d: Doc, mut v: ui.View<Msg>) {
-    let .Some(p) = f.picture else { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
+    let .Some(p) = f.picture_of(d.on, .Some(d.path.clone())) else { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
     if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
-    let size = desk.pages.fitted(f, p.w, p.h)
+    let size = desk.pages.fitted(ui.Size { w: at.w, h: at.h - 2.0 * HEAD - FOOT }, p.w, p.h)
     v.row("picture", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: size.h }, justify: .Center }) { mut v =>
         v.image("image", size, p.image)
         v.describe(0, "${parts(d.path).0}, a picture, ${p.w} by ${p.h}")
@@ -240,7 +240,7 @@ priv fn body(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     let end = std.num.min(s.page.top + shown, s.rows())
     let look = v.style(ui.Style { opacity: if s.is_fresh() { 1.0 } else { 0.5 } })
     v.list("diff", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: shown.to_f32() * f.cell.h }, style: look }, ui.ListAt { first: s.page.top, end, anchor: s.page.top, top: 0.0, sticky: .None, count: s.rows() }) { mut v =>
-        if s.draws() { v.scope("paper", |move m: desk.paper.Msg| -> Msg { .Paper(move m) }, |mut v: ui.View<desk.paper.Msg>| { if s.page.paper is .Some(p) { for i in s.page.top..end { desk.paper.row(p, f, i, at.w, mut v) } } }) }
+        if s.draws() { v.scope("paper", |move m: desk.paper.Msg| -> Msg { .Paper(move m) }, |mut v: ui.View<desk.paper.Msg>| { if s.page.paper is .Some(p) { for i in s.page.top..end { desk.paper.row(p, f, i, at.w, [], mut v) } } }) }
         else { for i in s.page.top..end { line(s, f, i, mut v) } }
     }
     v.on_input { move e => if e.kind is .Wheel { dy, precise, .. } { .Send(.Scroll { dy: points(dy, precise, f.cell.h) }) } else { .Pass } }

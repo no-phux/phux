@@ -8,14 +8,18 @@ pub enum Msg {
 
 priv const EDGE: f32 = 8.0
 
+/// A part of the text that stands out: found or marked.
+@derive(Copy)
+pub struct Lit { pub span: Span, pub ink: ui.Color }
+
 /// The row `i`, as high as a cell and `wide` points across.
-pub fn row(p: Paper, f: desk.base.Facts, i: u64, wide: f32, mut v: ui.View<Msg>) {
+pub fn row(p: Paper, f: desk.base.Facts, i: u64, wide: f32, lit: [Lit], mut v: ui.View<Msg>) {
     let r = p.rows[i]
     let fill = if r.kind is .Code { f.look.picked.with_alpha(0.5) } else { ui.Color.clear() }
     v.stack_at("line", i, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: f.cell.h }, style: v.style(ui.Style { bg: .Some(fill), clip_children: true }) }) { mut v =>
         // All of these before the first letter: later ones are not drawn.
         marks(f, r, wide, mut v)
-        for k in r.from..r.to { ground(f, r, p.parts[k], mut v) }
+        for k in r.from..r.to { ground(f, r, p.parts[k], mut v); for l in lit { shine(p, f, p.parts[k], l, mut v) } }
         for k in r.from..r.to { part(p, f, p.parts[k], k - r.from, mut v) }
     }
     if r.kind is .Rule | .Space { v.decorative() }
@@ -47,6 +51,13 @@ priv fn ground(f: desk.base.Facts, r: Row, x: Part, mut v: ui.View<Msg>) {
     if x.ink is .Code && !(r.kind is .Code) { let _ = v.paint_rect(ui.PaintRect { at, fill: f.look.picked, radius: 3.0 }) }
     let line: Option<f32> = if x.link > 0 { .Some(at.h - 1.5) } else if x.ink is .Struck { .Some((at.h * 0.55).floor()) } else { .None }
     if line is .Some(y) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at.x, y, at.w, 1.0), fill: colour(f, x).with_alpha(0.6) }) }
+}
+
+priv fn shine(p: Paper, f: desk.base.Facts, x: Part, l: Lit, mut v: ui.View<Msg>) {
+    let (from, to) = (std.num.max(x.from, l.span.from), std.num.min(x.to, l.span.to))
+    if from >= to { return }
+    let at = EDGE + (x.at + bphux.screen.width(p.text[x.from..from])).to_f32() * f.cell.w
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at, 0.0, bphux.screen.width(p.text[from..to]).to_f32() * f.cell.w, f.cell.h), fill: l.ink })
 }
 
 priv fn part(p: Paper, f: desk.base.Facts, x: Part, k: u64, mut v: ui.View<Msg>) {

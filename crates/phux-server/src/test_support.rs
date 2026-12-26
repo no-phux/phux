@@ -1,5 +1,14 @@
 //! Explicit native composition used only by host unit fixtures.
 
+/// `phux_server_testkit::skip`, which a unit test cannot reach: let `by` go by
+/// at once for everything that waits on tokio's clock.
+#[cfg(test)]
+pub(crate) async fn skip(by: std::time::Duration) {
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+}
+
 /// A fresh owner-only (0700) temporary directory.
 #[cfg(test)]
 pub(crate) fn private_tempdir() -> tempfile::TempDir {

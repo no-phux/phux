@@ -161,8 +161,7 @@ pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
 pub fn over_keys(o: desk.base.Over) -> ui.Id {
     let id = ui.Id.root().child("w").child("window")
     if o.area == "waiting" { id = id.child("card") }
-    if desk.base.is_beside(o.area) { return id.child("dock").child(o.area).child(o.keys) }
-    id = id.child("over").child("area")
+    id = if desk.base.is_beside(o.area) { id.child("dock").child(o.area) } else { id.child("over").child("area") }
     for name in o.keys.split("/") { id = id.child(name) }
     id
 }

@@ -2,181 +2,217 @@
   "phux-agent-host": {
     "allow": 0,
     "unwrap": 60,
-    "expect": 2
+    "expect": 2,
+    "sleep": 0
   },
   "phux-agent-rules": {
     "allow": 5,
     "unwrap": 0,
-    "expect": 26
+    "expect": 26,
+    "sleep": 0
   },
   "phux-agent-session": {
     "allow": 4,
     "unwrap": 3,
-    "expect": 40
+    "expect": 40,
+    "sleep": 0
   },
   "phux-beneath": {
     "allow": 5,
     "unwrap": 94,
-    "expect": 0
+    "expect": 0,
+    "sleep": 0
   },
   "phux-client-core": {
     "allow": 28,
     "unwrap": 380,
-    "expect": 228
+    "expect": 228,
+    "sleep": 0
   },
   "phux-client-ffi": {
     "allow": 15,
     "unwrap": 144,
-    "expect": 194
+    "expect": 194,
+    "sleep": 7
   },
   "phux-client-runtime": {
     "allow": 21,
     "unwrap": 698,
-    "expect": 352
+    "expect": 352,
+    "sleep": 29
   },
   "phux-client": {
     "allow": 18,
     "unwrap": 365,
-    "expect": 401
+    "expect": 401,
+    "sleep": 27
   },
   "phux-config-core": {
     "allow": 3,
     "unwrap": 31,
-    "expect": 111
+    "expect": 111,
+    "sleep": 0
   },
   "phux-config": {
     "allow": 13,
     "unwrap": 70,
-    "expect": 259
+    "expect": 259,
+    "sleep": 2
   },
   "phux-coordinator": {
     "allow": 0,
     "unwrap": 0,
-    "expect": 0
+    "expect": 0,
+    "sleep": 0
   },
   "phux-core": {
     "allow": 4,
     "unwrap": 14,
-    "expect": 19
+    "expect": 19,
+    "sleep": 0
   },
   "phux-crash": {
     "allow": 0,
     "unwrap": 0,
-    "expect": 0
+    "expect": 0,
+    "sleep": 0
   },
   "phux-creator-kit": {
     "allow": 0,
     "unwrap": 0,
-    "expect": 0
+    "expect": 0,
+    "sleep": 0
   },
   "phux-design": {
     "allow": 9,
     "unwrap": 3,
-    "expect": 10
+    "expect": 10,
+    "sleep": 0
   },
   "phux-dial": {
     "allow": 1,
     "unwrap": 58,
-    "expect": 139
+    "expect": 139,
+    "sleep": 7
   },
   "phux-frozen": {
     "allow": 1,
     "unwrap": 0,
-    "expect": 14
+    "expect": 14,
+    "sleep": 0
   },
   "phux-git": {
     "allow": 0,
     "unwrap": 91,
-    "expect": 0
+    "expect": 0,
+    "sleep": 1
   },
   "phux-lua": {
     "allow": 14,
     "unwrap": 48,
-    "expect": 6
+    "expect": 6,
+    "sleep": 2
   },
   "phux-mcp": {
     "allow": 10,
     "unwrap": 189,
-    "expect": 69
+    "expect": 69,
+    "sleep": 5
   },
   "phux-perf": {
     "allow": 14,
     "unwrap": 0,
-    "expect": 6
+    "expect": 6,
+    "sleep": 2
   },
   "phux-plugin": {
     "allow": 2,
     "unwrap": 117,
-    "expect": 150
+    "expect": 150,
+    "sleep": 19
   },
   "phux-producer": {
     "allow": 13,
     "unwrap": 56,
-    "expect": 15
+    "expect": 15,
+    "sleep": 0
   },
   "phux-protocol": {
     "allow": 24,
     "unwrap": 147,
-    "expect": 70
+    "expect": 70,
+    "sleep": 0
   },
   "phux-record": {
     "allow": 4,
     "unwrap": 6,
-    "expect": 78
+    "expect": 78,
+    "sleep": 0
   },
   "phux-resource": {
     "allow": 9,
     "unwrap": 7,
-    "expect": 47
+    "expect": 47,
+    "sleep": 1
   },
   "phux-server-testkit": {
     "allow": 6,
     "unwrap": 11,
-    "expect": 34
+    "expect": 34,
+    "sleep": 1
   },
   "phux-server": {
     "allow": 86,
-    "unwrap": 3032,
-    "expect": 1193
+    "unwrap": 3029,
+    "expect": 1193,
+    "sleep": 153
   },
   "phux-terminal-api": {
     "allow": 2,
     "unwrap": 0,
-    "expect": 7
+    "expect": 7,
+    "sleep": 0
   },
   "phux-terminal": {
     "allow": 41,
     "unwrap": 287,
-    "expect": 864
+    "expect": 864,
+    "sleep": 23
   },
   "phux-tui": {
     "allow": 40,
     "unwrap": 773,
-    "expect": 832
+    "expect": 832,
+    "sleep": 9
   },
   "phux-usage": {
     "allow": 0,
     "unwrap": 79,
-    "expect": 1
+    "expect": 1,
+    "sleep": 0
   },
   "phux-vt": {
     "allow": 2,
     "unwrap": 74,
-    "expect": 31
+    "expect": 30,
+    "sleep": 0
   },
   "phux-wire-fixtures": {
     "allow": 1,
     "unwrap": 0,
-    "expect": 4
+    "expect": 4,
+    "sleep": 0
   },
   "phux-work": {
     "allow": 0,
     "unwrap": 43,
-    "expect": 205
+    "expect": 205,
+    "sleep": 12
   },
   "phux": {
     "allow": 62,
     "unwrap": 857,
-    "expect": 776
+    "expect": 776,
+    "sleep": 157
   }
 }

@@ -12,8 +12,7 @@ pub struct Sketch { pub of: Shown, pub version: u64, pub bytes: Vec<u8> }
 pub struct Painted { pub of: Shown, pub version: u64, pub size: Option<(u64, u64)>, pub pixels: Vec<u8> }
 
 /// What a window has of it.
-@derive(Copy)
-pub struct Hung { pub version: u64, pub image: ui.ImageId, pub w: u64, pub h: u64 }
+pub struct Hung { pub of: Shown, pub version: u64, pub image: ui.ImageId, pub w: u64, pub h: u64 }
 
 /// Whether a document is a picture. Its bytes say for themselves which kind.
 priv fn is_picture(m: bphux.state.Mirror) -> bool { m.kind is .Picture || m.media.lower().starts_with("image/") && !m.media.contains("svg") }
@@ -46,14 +45,14 @@ pub fn App.tend_shares(mut a: App) -> bool {
         a.windows[w].look_at_shares()
     }
     let shown: Vec<desk.base.PaneRef> = []
-    for w in a.windows { if w.shown_share() is .Some(on) { shown.push(on) } }
+    for w in a.windows { shown.append_move(w.shares_shown()) }
     for l in mut a.lines {
         let line = l.id
         l.core.watch_mirrors([on.pane.clone() for on in shown if on.line == line])
         if std.mem.take(mut l.core.mirror_copy) is .Some(text) { a.effects.push(.Copy { text }) }
     }
     let any = false
-    for w in 0..a.windows.len() { if a.tell_document(w) { any = true } }
+    for w in 0..a.windows.len() { for on in a.windows[w].shares_shown() { if a.tell_document(w, on) { any = true } } }
     any
 }
 
@@ -63,21 +62,24 @@ priv const REST_NS: u64 = 1000000000
 
 /// When a document that waits is read.
 pub fn App.shares_wake(a: App) -> Option<u64> {
-    for w in a.windows { if w.rests { return .Some(w.rests_ns) } }
-    .None
+    let at: Option<u64> = .None
+    for w in a.windows { for p in w.areas.pages.pages { if p.rests { at = .Some(std.num.min(at ?? p.rests_ns, p.rests_ns)) } } }
+    at
 }
 
-priv fn App.tell_document(mut a: App, w: u64) -> bool {
-    a.windows[w].rests = false
-    let .Some(on) = a.windows[w].shown_share() else { return false }
+priv fn App.tell_document(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
+    let k = a.windows[w].areas.pages.pages.find_index({ p => p.on == on }) ?? { return false }
+    a.windows[w].areas.pages.pages[k].rests = false
     let n = a.line(on.line) ?? { return false }
     let i = a.lines[n].core.mirror_at(on.pane) ?? { return false }
     let m: view bphux.state.Mirror = a.lines[n].core.mirrors[i]
-    if is_picture(m) || m.version == 0 || m.version == a.windows[w].areas.pages.version { return false }
-    if a.now < a.windows[w].rests_ns { a.windows[w].rests = true; return false }
-    if m.bytes.len() > LARGE { a.windows[w].rests_ns = a.now + REST_NS }
+    // Out of sight it is not sent, and is counted anew after that.
+    if m.version == 0 { a.windows[w].areas.pages.pages[k].version = 0 }
+    if is_picture(m) || m.version == 0 || m.version == a.windows[w].areas.pages.pages[k].version { return false }
+    if a.now < a.windows[w].areas.pages.pages[k].rests_ns { a.windows[w].areas.pages.pages[k].rests = true; return false }
+    if m.bytes.len() > LARGE { a.windows[w].areas.pages.pages[k].rests_ns = a.now + REST_NS }
     let whole = std.bytes.is_valid_utf8(m.bytes) && !m.bytes.any({ b => b == 0 })
-    let news = desk.base.News.Published { on, version: m.version, media: m.media.clone(), text: if whole { .Some(std.text.from_utf8_lossy(m.bytes)) } else { .None } }
+    let news = desk.base.News.Published { on: on.clone(), version: m.version, media: m.media.clone(), text: if whole { .Some(std.text.from_utf8_lossy(m.bytes)) } else { .None } }
     a.heard(w, Asker { win: a.windows[w].id, area: "pages", what: "" }, move news)
     true
 }
@@ -85,14 +87,18 @@ priv fn App.tell_document(mut a: App, w: u64) -> bool {
 /// The next picture to be drawn. Only the newest is ever here, so what comes too fast is left out.
 pub fn App.to_paint(mut a: App) -> Option<Sketch> {
     for w in 0..a.windows.len() {
-        let had: u64 = if a.windows[w].hung is .Some(h) { h.version } else { 0 }
-        let page: view desk.changes.Page = a.windows[w].areas.changes.page
-        if a.windows[w].shown_file() is .Some(of) && page.stamp != had { return .Some(Sketch { of, version: page.stamp, bytes: page.picture.clone() }) }
-        let .Some(on) = a.windows[w].shown_share() else { continue }
-        let n = a.line(on.line) ?? { continue }
-        let i = a.lines[n].core.mirror_at(on.pane) ?? { continue }
-        let m: view bphux.state.Mirror = a.lines[n].core.mirrors[i]
-        if is_picture(m) && m.version != had && !m.bytes.is_empty() { return .Some(Sketch { of: Shown { on, file: .None }, version: m.version, bytes: m.bytes.clone() }) }
+        for of in a.windows[w].shown() {
+            let had: u64 = if a.windows[w].hung.find_index({ h => h.of == of }) is .Some(i) { a.windows[w].hung[i].version } else { 0 }
+            if of.file is .Some(_) {
+                let page: view desk.changes.Page = a.windows[w].areas.changes.page
+                if page.stamp != had { return .Some(Sketch { of: of.clone(), version: page.stamp, bytes: page.picture.clone() }) }
+                continue
+            }
+            let n = a.line(of.on.line) ?? { continue }
+            let i = a.lines[n].core.mirror_at(of.on.pane) ?? { continue }
+            let m: view bphux.state.Mirror = a.lines[n].core.mirrors[i]
+            if is_picture(m) && m.version != had && !m.bytes.is_empty() { return .Some(Sketch { of: of.clone(), version: m.version, bytes: m.bytes.clone() }) }
+        }
     }
     .None
 }
@@ -100,42 +106,36 @@ pub fn App.to_paint(mut a: App) -> Option<Sketch> {
 /// Puts a picture in every window that shows it, in the place of the one before.
 pub fn App.hang(mut a: App, win: u32, p: Painted, mut to: ui.Window) -> bool needs { ui.WindowHost } {
     let w = a.window(win) ?? { return false }
-    if a.windows[w].shown() != .Some(p.of.clone()) { return false }
+    if !a.windows[w].shown().contains(p.of) { return false }
     let (wide, high) = p.size ?? (0, 0)
-    let old: Option<Hung> = std.mem.take(mut a.windows[w].hung)
-    let image = if old is .Some(h) { h.image } else { ui.ImageId.none() }
+    let image = ui.ImageId.none()
+    if a.windows[w].hung.find_index({ h => h.of == p.of }) is .Some(i) { let h = a.windows[w].hung.remove(i) ?? { return false }; image = h.image }
     if wide == 0 { to.release_image(image); image = ui.ImageId.none() } else { image = to.replace_image(image, p.pixels, wide, high) }
-    a.windows[w].hung = .Some(Hung { version: p.version, image, w: if image.is_none() { 0 } else { wide }, h: high })
-    a.windows[w].tell_picture()
+    a.windows[w].hung.push(Hung { of: p.of.clone(), version: p.version, image, w: if image.is_none() { 0 } else { wide }, h: high })
+    a.windows[w].tell_pictures()
     true
 }
 
-/// Takes the picture back that a window does not show any more.
+/// Takes the pictures back that a window does not show any more.
 pub fn App.unhang(mut a: App, win: u32, mut to: ui.Window) needs { ui.WindowHost } {
     let w = a.window(win) ?? { return }
-    let of = a.windows[w].shown()
-    if a.windows[w].hung_of == of { return }
-    a.windows[w].hung_of = move of
-    if std.mem.take(mut a.windows[w].hung) is .Some(h) { to.release_image(h.image) }
-    a.windows[w].tell_picture()
+    if a.windows[w].hung.is_empty() { return }
+    let shown = a.windows[w].shown()
+    for h in a.windows[w].hung { if !shown.contains(h.of) { to.release_image(h.image) } }
+    a.windows[w].hung.retain { h => shown.contains(h.of) }
+    a.windows[w].tell_pictures()
 }
 
-pub fn Window.tell_picture(mut w: Window) { w.facts.picture = if w.hung is .Some(h) { .Some(desk.base.Picture { image: h.image, w: h.w, h: h.h }) } else { .None } }
+pub fn Window.tell_pictures(mut w: Window) { w.facts.pictures = [desk.base.Picture { on: h.of.on.clone(), file: h.of.file.clone(), image: h.image, w: h.w, h: h.h } for h in w.hung] }
 
 pub fn Window.look_at_shares(mut w: Window) { desk.pages.look(mut w.areas.pages, w.facts) }
 
-/// What its panel shows.
-pub fn Window.shown_share(w: Window) -> Option<desk.base.PaneRef> { if w.areas.pages.open { w.areas.pages.on.clone() } else { .None } }
+/// Of what programs publish, what is in view.
+pub fn Window.shares_shown(w: Window) -> Vec<desk.base.PaneRef> { if w.areas.pages.open && w.areas.pages.on is .Some(on) { [on.clone()] } else { [] } }
 
-/// The file that is read, when it is a picture.
-pub fn Window.shown_file(w: Window) -> Option<Shown> {
-    if !w.areas.changes.open || w.areas.changes.page.picture.is_empty() { return .None }
-    let .Some(d) = w.areas.changes.doc else { return .None }
-    .Some(Shown { on: d.on.clone(), file: .Some(d.path.clone()) })
-}
-
-/// The changes and the pages are never both there.
-pub fn Window.shown(w: Window) -> Option<Shown> {
-    if w.shown_file() is .Some(f) { return .Some(f) }
-    .Some(Shown { on: w.shown_share()?, file: .None })
+/// All that may be a picture, and the file that is read when it is one.
+pub fn Window.shown(w: Window) -> Vec<Shown> {
+    let out: Vec<Shown> = [Shown { on: on.clone(), file: .None } for on in w.shares_shown()]
+    if w.areas.changes.open && !w.areas.changes.page.picture.is_empty() && w.areas.changes.doc is .Some(d) { out.push(Shown { on: d.on.clone(), file: .Some(d.path.clone()) }) }
+    out
 }
