@@ -71,6 +71,7 @@ impl Server {
                 _ => None,
             });
         self.are_there(put.collect());
+        self.tell_hosts(&before, &commit.transition);
         self.withdraw_after(&before, &commit.transition);
         if let Some(receipt) = &commit.transition.receipt {
             self.young.note(receipt, commit.at);
@@ -128,6 +129,7 @@ impl Server {
         let status = same::status(&status).into();
         let news = self.live.status(&self.known, block, status, now);
         self.announce(&news);
+        self.tell_host(block);
         let asks = self.registry.asks(block);
         let asks = asks.iter().filter_map(same::record).collect();
         let news = self.live.asks(&self.known, block, asks);

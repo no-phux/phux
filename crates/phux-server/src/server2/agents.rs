@@ -5,6 +5,7 @@
 //! session. It has no process: it is there until its block goes, which is
 //! bound to the block that the agent runs in.
 
+mod host;
 mod log;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +29,7 @@ use phux_resource::creator::{
 use serde::Serialize;
 use tokio::sync::watch;
 
+pub(super) use self::host::Told;
 use self::log::{Log, Total};
 use super::settings::Current;
 use super::terminal::named;
@@ -297,9 +299,9 @@ impl Session {
         if let Some(had) = log.had(operation) {
             return json(ADDED, &had);
         }
-        let before = log.activity();
+        let before = log.says();
         let (added, lines) = log.add(operation, bytes)?;
-        let status = (log.activity() != before).then(|| log.status());
+        let status = (log.says() != before).then(|| log.status());
         drop(log);
         if let Some(status) = status {
             self.port.status(status);

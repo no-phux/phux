@@ -57,6 +57,8 @@ pub(super) struct Before {
     pub(super) question: Question,
     pub(super) calls: Calls,
     pub(super) signals: Signals,
+    /// See [`Run::session`].
+    pub(super) session: Arc<AtomicBool>,
 }
 
 /// One program, and what draws it.
@@ -72,6 +74,8 @@ pub(super) struct Run {
     signals: Signals,
     /// Takes what is said of the agent in it.
     agent: Option<AgentParent>,
+    /// Its agent has a session that is open.
+    session: Arc<AtomicBool>,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -97,6 +101,7 @@ impl Run {
             question,
             calls,
             signals,
+            session,
         } = before;
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
@@ -112,6 +117,7 @@ impl Run {
             calls,
             signals,
             agent: engine.handle.companion::<AgentParent>().cloned(),
+            session,
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -475,7 +481,12 @@ impl BlockIo for Run {
         if call.method.as_str() == REPORT {
             let (question, port) = (self.question.clone(), self.port.clone());
             let went_on = move || went_on(&question, &port);
-            return Box::pin(super::report::answer(self.agent.clone(), went_on, call));
+            return Box::pin(super::report::answer(
+                self.agent.clone(),
+                self.session.clone(),
+                went_on,
+                call,
+            ));
         }
         Box::pin(self.signals.clone().call(self.terminal.clone(), call))
     }

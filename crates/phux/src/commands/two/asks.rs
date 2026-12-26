@@ -95,7 +95,11 @@ async fn report(mut two: Two, target: &str, state: &str) -> Done {
     };
     let activity = Open::Known(activity);
     let found = two.block(target).await?;
-    call(&mut two, &found, REPORT, REPORT_ARGS, &Report { activity }).await?;
+    let report = Report {
+        activity,
+        session: None,
+    };
+    call(&mut two, &found, REPORT, REPORT_ARGS, &report).await?;
     Ok(if two.json {
         crate::output::json(&json!({
             "schema_version": 1,

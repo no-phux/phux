@@ -183,6 +183,10 @@ pub struct Report {
     /// Working, waiting for a person, or done. Only the program and its screen
     /// say that it is idle.
     pub activity: Open<Activity>,
+    /// The server alone says this: whether the agent has a session that is
+    /// open. What that says goes over what the screen shows, until it is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<bool>,
 }
 
 /// What to send a program, and what it started that is still in its process

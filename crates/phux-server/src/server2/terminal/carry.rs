@@ -172,7 +172,8 @@ impl Terminals {
             child_pid: head.child,
             state,
         };
-        let engine = self.engine(head.cols, head.rows, source)?;
+        let session = Arc::default();
+        let engine = self.engine(head.cols, head.rows, source, &session)?;
         let told = Told {
             status: head.status,
             detail: head.detail,
@@ -189,6 +190,7 @@ impl Terminals {
                 question,
                 calls: Calls::of(head.calls),
                 signals: Signals::of(head.signals),
+                session,
             },
         );
         let run = run.map_err(failed)?;
