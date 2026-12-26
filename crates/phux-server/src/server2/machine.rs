@@ -6,13 +6,15 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use bytes::Bytes;
+use phux_config::instance::running_executable;
 use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
-    AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKOUT, COMPUTERS, CheckoutAsked, FILE,
-    FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, LISTENERS, PATHS, PIECE, PUT,
-    PathsAsked, RELOAD, REPLY, RETURNS, REVIEW, ReviewAsked, SEARCH, SSH_AGENT, SSH_NEXT,
-    SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
+    AGENTS, APPROVALS, APPROVE, AWAKE, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS, CheckoutAsked,
+    FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked, LISTENERS, PATHS,
+    PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS, REVIEW, ReviewAsked, SEARCH, SSH_AGENT,
+    SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied,
+    reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
@@ -30,7 +32,7 @@ use super::terminal::named;
 use crate::about;
 use crate::creators::Method;
 use crate::keep_awake;
-use crate::runtime::{directory, path_search};
+use crate::runtime::{checklist, directory, path_search};
 use crate::ssh_agent::Brokers as _;
 
 /// A little more than the work behind each of them allows itself.
@@ -69,7 +71,8 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         ..method((name, &[][..]))
     };
     let types = [
-        AGENTS, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, LISTENERS, PATHS, PUT, SSH_NEXT, SSH_REPLY,
+        AGENTS, CHECKLIST, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, LISTENERS, PATHS, PUT, SSH_NEXT,
+        SSH_REPLY,
     ];
     let types = types.map(|name| (name, &[Verb::Input][..]));
     let looks = [(AWAKE, &[Verb::Observe][..])];
@@ -98,6 +101,11 @@ pub(super) fn is_owners(name: &str) -> bool {
 pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
     match call.name.as_str() {
         AGENTS => agents(&host).await,
+        CHECKLIST => {
+            let at = host.with(|server, _| server.at.clone());
+            let list = checklist::run(running_executable(), Some(&at)).await;
+            json(&list.map_err(|why| CallFailed::Failed { why })?)
+        }
         AWAKE => json(&host.with(|server, _| server.awake.held.clone())),
         LISTENERS => json(&host.with(|server, _| server.reached_at.read())),
         SSH_NEXT => {
