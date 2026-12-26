@@ -318,6 +318,23 @@ pub(super) async fn stopped(host: &Host, over: Over, ended: &[Ended]) {
     join_all(all.map(|(creator, blocks)| stopped_of(host, creator, blocks, ended))).await;
 }
 
+/// The same for one that ended only after others came in.
+pub(super) async fn late(host: &Host, block: BlockKey, run: RunId) {
+    let creator = host.with(|server, _| {
+        let block = server.known.block(block)?;
+        Some(block.made_by.creator.clone())
+    });
+    if let Some(creator) = creator {
+        stopped_of(
+            host,
+            creator,
+            vec![(block, Some(run))],
+            &[(block, Some(run))],
+        )
+        .await;
+    }
+}
+
 /// The same for the blocks of one creator. One that does not answer is asked
 /// once.
 async fn stopped_of(host: &Host, creator: CreatorName, blocks: Vec<Ended>, ended: &[Ended]) {

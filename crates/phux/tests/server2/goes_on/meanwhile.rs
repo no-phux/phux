@@ -11,6 +11,27 @@ use super::{Home, Tested, revision};
 use crate::client::{Client, rand_bytes};
 use crate::life::{command, made, session, shell, state};
 
+/// An agent that is told that its terminal is gone may take a while to end.
+#[test]
+fn what_is_slow_to_end_goes_on_once_it_has() -> Tested {
+    let mut home = Home::new("")?;
+    let agent = home.home.path().join("plugin/agent.sh");
+    fs::write(
+        &agent,
+        "echo \"agent $*\" >> ran\ntrap 'sleep 1; exit' HUP\nwhile :; do sleep 0.1; done\n",
+    )?;
+    let agent = agent.to_str().ok_or("no text")?;
+    let made = home.phux(&["new", "--json", "-s", "work", "--", "/bin/sh", agent]);
+    let at = format!("@{}", made.json()["terminal_id"]);
+    home.ran(&["agent"]);
+    let open = ["agent", "session", "open", "--provider", "acme"];
+    let opened = home.phux(&[&open[..], &["--native-id", "one", &at]].concat());
+    assert_eq!(opened.code, Some(0), "{opened:?}");
+    home.again(libc::SIGKILL)?;
+    home.ran(&["agent", "agent --resume one"]);
+    Ok(())
+}
+
 /// Clients come in while the server looks at what ended. What they start then
 /// may be over before its turn comes, and is not to run once more.
 #[test]
