@@ -507,7 +507,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn adapter_enforces_output_and_time_bounds() {
+    async fn adapter_enforces_output_and_time_bounds() -> Result<(), std::num::TryFromIntError> {
         let (_dir, adapter, _) = fake::cli(&format!(
             "exec dd if=/dev/zero bs={} count=1\n",
             STDOUT_LIMIT + 1
@@ -518,24 +518,25 @@ mod tests {
         let (_dir, sleeper, _) = fake::cli("exec sleep 1\n");
         let soon = Duration::from_millis(10);
         assert!(sleeper.run(["ls"], soon).await.is_err());
-        let long = "x".repeat(usize::try_from(words::LIMIT).unwrap());
+        let long = "x".repeat(usize::try_from(words::LIMIT)?);
         assert!(sleeper.run([long], DEFAULT_CALL_TIMEOUT).await.is_err());
+        Ok(())
     }
 
     /// A failing `phux run` command is a successful tool call carrying a
     /// nonzero `exit_code`; the document must not be replaced by stderr.
     #[tokio::test]
-    async fn mirrored_exit_keeps_the_document_a_failing_command_printed() {
+    async fn mirrored_exit_keeps_the_document_a_failing_command_printed() -> Result<(), ToolError> {
         let (_dir, adapter, _) = fake::scripted(r#"{"schema_version":1,"exit_code":3}"#, "", 3);
         let argv = ["run"];
 
         let value = adapter
             .run_json_mirrored_exit(argv, DEFAULT_CALL_TIMEOUT)
-            .await
-            .unwrap();
+            .await?;
         assert_eq!(value, json!({ "schema_version": 1, "exit_code": 3 }));
 
         assert!(adapter.run(argv, DEFAULT_CALL_TIMEOUT).await.is_err());
+        Ok(())
     }
 
     /// A nonzero exit with no document reports the stderr prose, not a
