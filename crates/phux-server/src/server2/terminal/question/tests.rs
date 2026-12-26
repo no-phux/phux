@@ -182,7 +182,7 @@ fn a_question_that_somebody_waits_for_is_not_taken_back_by_the_agent() -> Result
     assert!(question.open_named("other", asked(&[]), dialog).is_err());
     assert_eq!(question.asks(Some(asked(&[])), Some(AGENT)), (None, None));
     assert_eq!(question.asks(None, None), (None, None));
-    assert_eq!(question.agent_is(Activity::Working, true), None);
+    assert_eq!(question.agent_is(Activity::Working), None);
     assert_eq!(question.went_on(), None);
     assert_eq!(question.open(), ask.as_ref());
     Ok(())
@@ -205,15 +205,11 @@ fn a_dialog_is_over_when_its_agent_goes_on() -> Result<(), String> {
     let refused = question.answer(&yes_to(&ask), &typed, Some(AGENT));
     assert!(matches!(refused, AnswerVerdict::Refused { .. }));
     // The hook may be faster than the screen.
-    assert_eq!(question.agent_is(Activity::Working, true), None);
-    assert_eq!(question.agent_is(Activity::NeedsYou, true), None);
-    assert_eq!(question.agent_is(Activity::Idle, false), None);
-    assert_eq!(question.agent_is(Activity::Working, false), Some(ask.id));
+    assert_eq!(question.agent_is(Activity::Working), None);
+    assert_eq!(question.agent_is(Activity::NeedsYou), None);
+    assert_eq!(question.agent_is(Activity::Idle), None);
+    assert_eq!(question.agent_is(Activity::Working), Some(ask.id));
 
-    let ask = question.open_named("go", asked(&["yes"]), dialog)?.ask;
-    assert_eq!(question.agent_is(Activity::NeedsYou, true), None);
-    let over = question.agent_is(Activity::Idle, true);
-    assert_eq!(over, ask.map(|ask| ask.id));
     let ask = question.open_named("go", asked(&["yes"]), dialog)?.ask;
     assert_eq!(question.went_on(), ask.map(|ask| ask.id), "it says so");
     Ok(())

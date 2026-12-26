@@ -124,7 +124,7 @@ pub(super) fn answer(
     question: &Mutex<Question>,
     port: &BlockPort,
     call: &Call,
-    dialog: Dialog,
+    there: There,
 ) -> Result {
     if call.method.as_str() == ANSWER {
         // Never remembered as a call is, since it may hold a secret.
@@ -140,7 +140,7 @@ pub(super) fn answer(
         return said(result.clone()?.as_ref());
     }
     let result = match call.method.as_str() {
-        ASK => ask(question, port, call, dialog).map(Some),
+        ASK => ask(question, port, call, there).map(Some),
         UNASK => read(call, ANSWER_ARGS).map(|of| {
             let over = lock(question).take_back(&of);
             if let Some(id) = over {
@@ -184,21 +184,16 @@ fn json(answer: &impl Serialize) -> Result {
     Ok(opaque(ANSWER_ARGS, bytes))
 }
 
-fn ask(
-    question: &Mutex<Question>,
-    port: &BlockPort,
-    call: &Call,
-    dialog: Dialog,
-) -> Result<AskRef> {
+fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, there: There) -> Result<AskRef> {
     let asked = read_ask(call)?;
     let by = if asked.for_program {
-        if dialog.agent.is_none() && !dialog.session {
+        if there.agent.is_none() && !there.session {
             let why = "no agent that phux knows has this terminal, so nobody shows a dialog there";
             return Err(Refused::new(why).into());
         }
         By::Dialog {
-            agent: dialog.agent,
-            waits: dialog.waits,
+            agent: there.agent,
+            waits: there.waits,
         }
     } else {
         By::Command

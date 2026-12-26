@@ -243,16 +243,15 @@ impl Question {
     }
 
     /// The agent does this now. A dialog is over when it goes on, however it
-    /// got its answer. Without a `session` that says so, idle is only a guess of
-    /// what its screen shows.
-    pub(super) fn agent_is(&mut self, activity: Activity, session: bool) -> Option<AskId> {
+    /// got its answer. That it is idle is only a guess of what its screen shows,
+    /// and a dialog may still wait there.
+    pub(super) fn agent_is(&mut self, activity: Activity) -> Option<AskId> {
         let By::Dialog { waits, .. } = &mut self.by else {
             return None;
         };
         match activity {
             Activity::NeedsYou => *waits = true,
-            Activity::Unknown => {}
-            Activity::Idle if !session => {}
+            Activity::Unknown | Activity::Idle => {}
             _ if *waits => return self.close(),
             _ => {}
         }
