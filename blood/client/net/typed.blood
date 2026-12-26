@@ -123,3 +123,20 @@ pub fn Typing.greeted(mut t: Typing, body: [u8]) {
     }
     if unknown { t.said = MAY_BE_LOST } else if missing > 0 { t.said = ARE_LOST }
 }
+
+/// Sends what is waiting for the server, as much as it takes now; `tx` keeps the rest. One on its way out may
+/// take no more and still have said why: the next read tells.
+pub fn send(server: Option<view std.os.Fd>, mut core: bphux.state.Core, mut typing: Typing, mut tx: std.bytes.Bytes) needs { std.os.Libc } {
+    typing.leaves(mut core.out, server is .Some(_), core.now_ns)
+    if server is .Some(fd) {
+        tx.push_bytes(core.out)
+        let sent: u64 = 0
+        while sent < tx.len() {
+            let n = std.os.send(fd, tx.view_of()[sent..]) ?? 0
+            if n == 0 { break }
+            sent += n
+        }
+        tx.consume(sent)
+    }
+    core.out.clear()
+}
