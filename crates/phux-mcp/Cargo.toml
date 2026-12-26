@@ -12,14 +12,10 @@ authors.workspace = true
 [lints]
 workspace = true
 
-[[bin]]
-name = "phux-mcp"
-path = "src/main.rs"
-
 [dependencies]
 # A thin adapter over the agent surface (ADR-0022 §5): no MCP framework, the
 # JSON-RPC is hand-rolled over serde_json. `default-features = false` keeps
-# the native terminal engine out of the standalone adapter.
+# the native terminal engine out of what the adapter itself needs.
 # The surface tools return PNGs as base64 MCP image content.
 base64.workspace = true
 phux-client = { path = "../phux-client", default-features = false }

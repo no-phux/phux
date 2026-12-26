@@ -1,0 +1,24 @@
+/// Where a window goes when what it shows has ended.
+namespace desk.app
+
+/// The last session of a window has no pane any more: to the pane before, or else to any that there is. An
+/// empty session with nothing beside it stays, and offers a new pane. One that is gone gives way to another.
+pub fn App.leave_ended(mut a: App, w: u64) {
+    if a.go_back(w) { return }
+    let n = a.showing(w) ?? { return }
+    let computer = a.lines[n].computer.clone()
+    let ended = a.lines[n].core.client.session.name.clone()
+    let line = a.lines[n].id
+    if session_with_panes(a.windows[w].facts.computers, computer, ended) is .Some(name) {
+        a.visit(w, computer, name, .Some(desk.base.Place { line, session: name.clone(), tab: .Some(0) }), .Here)
+    } else if a.lines[n].server.left {
+        let at = a.windows[w].facts.at
+        let next = a.dial(computer, .Last)
+        a.windows[w].frames[at] = a.windows[w].frames[at].with(next)
+    }
+}
+
+priv fn session_with_panes(all: [desk.base.Computer], computer: str, but: str) -> Option<str> {
+    for c in all { if c.name == computer { for s in c.sessions { if s.name != but && !s.tabs.is_empty() { return .Some(s.name.clone()) } } } }
+    .None
+}

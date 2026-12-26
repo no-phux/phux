@@ -1,5 +1,5 @@
 use super::*;
-use libghostty_vt::Terminal as GhosttyTerminal;
+use libghostty_vt::{Terminal as GhosttyTerminal, color::Rgb as RgbColor, style::Style};
 
 fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static> {
     {

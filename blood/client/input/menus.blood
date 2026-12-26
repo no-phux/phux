@@ -116,7 +116,7 @@ priv fn move_menu(c: bphux.state.Client, source: bphux.state.PaneId) -> Option<b
             n += 1
             let beside = s.pane()
             if beside == source || !beside.host.is_empty() { continue }
-            rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, t)} · pane ${n}", detail: pane_label(beside), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
+            rows.push(bphux.state.Choice { label: "${bphux.screen.tab_name(c, t)} · pane ${n}", detail: beside.address(), action: .MovePane { pane: source.clone(), beside: beside.to_owned() } })
         }
     }
     if rows.is_empty() { .None } else { .Some(menu("Move pane beside…", move rows, 0)) }

@@ -1,0 +1,26 @@
+namespace pump
+
+priv fn explore(bug: Bug) -> verify.Proof<Act> {
+    verify.spec<Pump, State, Act>(Pump { bug }).try_explore(.{ name: "pump" }).verdict
+}
+
+test "no order of steps lets an old source write after a new one, or keeps one that gave up" {
+    explore(.None).assert_proved()
+}
+
+test "the server's test walks the graph of this model" {
+    provide { std.sys.Host } {
+        let file = "../../crates/phux-server/src/state/resource_table/pumps.graph"
+        assert std.sys.Fs.read_text(file)? == models.graph(Pump {})
+    }
+}
+
+test "each way to get it wrong is found" {
+    verify.assert_all_break([
+        verify.breaks("only_predecessor", explore(.OnlyPredecessor), kind: .Some(.Custom("stale"))),
+        verify.breaks("abort_is_done", explore(.AbortIsDone), kind: .Some(.Custom("stale"))),
+        verify.breaks("close_cuts", explore(.CloseCuts), kind: .Some(.Custom("cut"))),
+        verify.breaks("forgets_fences", explore(.ForgetsFences), kind: .Some(.Custom("stale"))),
+        verify.breaks("given_up_stays", explore(.GivenUpStays), kind: .Some(.Custom("given-up"))),
+    ])
+}

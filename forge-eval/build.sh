@@ -15,12 +15,10 @@ build() { # name extra-flags...
   command rm -rf "$tdir"
   local s rc=0
   s=$(date +%s)
-  CARGO_TARGET_DIR="$tdir" "$FORGE" +"$TC" build --locked --no-store --release -p phux -p phux-mcp "$@" \
+  CARGO_TARGET_DIR="$tdir" "$FORGE" +"$TC" build --locked --no-store --release -p phux "$@" \
     > "$out/build-$name.log" 2>&1 || rc=$?
   echo "$name rc=$rc secs=$(( $(date +%s) - s ))" | tee -a "$out/summary.txt"
-  for b in phux phux-mcp; do
-    [ -f "$tdir/release/$b" ] && echo "$name size $b $(/usr/bin/stat -f %z "$tdir/release/$b")" | tee -a "$out/summary.txt"
-  done
+  [ -f "$tdir/release/phux" ] && echo "$name size phux $(/usr/bin/stat -f %z "$tdir/release/phux")" | tee -a "$out/summary.txt"
   grep -c 'forge: warning' "$out/build-$name.log" | sed "s/^/$name forge-warnings /" | tee -a "$out/summary.txt" || true
 }
 : > "$out/summary.txt"

@@ -15,7 +15,7 @@ mod common;
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -67,17 +67,11 @@ impl Harness {
         let phux = prefix.join(executable_name("phux"));
         std::fs::copy(crate::runner::phux_bin(), &phux).expect("copy built phux into fresh prefix");
 
-        let built_dir = Path::new(crate::runner::phux_bin())
-            .parent()
-            .expect("built phux has a parent directory");
-        let built_mcp = built_dir.join(executable_name("phux-mcp"));
-        let installed_mcp = prefix.join(executable_name("phux-mcp"));
-        std::fs::copy(&built_mcp, &installed_mcp).unwrap_or_else(|err| {
-            panic!(
-                "copy built companion {} into fresh prefix (run `cargo nextest run --workspace` to build both release payload binaries): {err}",
-                built_mcp.display()
-            )
-        });
+        std::fs::copy(
+            crate::runner::manifest_dir().join("../../packaging/phux-mcp"),
+            prefix.join("phux-mcp"),
+        )
+        .expect("copy phux-mcp into fresh prefix");
 
         let socket = runtime.join("first-five.sock");
         Self {

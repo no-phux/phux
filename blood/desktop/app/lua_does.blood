@@ -77,7 +77,7 @@ priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: std.json.Value, o
                 for s in c.sessions {
                     let all = [p.pane.clone() for p in s.hidden]
                     for t in s.tabs { for p in t.panes { all.push(p.pane.clone()) } }
-                    for p in all { if word_of(p.pane) == text_of(v, "pane") { a.show(w, desk.base.Place { line: p.line, session: s.name.clone(), pane: .Some(p.pane.clone()) }, .Here); return "" } }
+                    for p in all { if p.pane.address() == text_of(v, "pane") { a.show(w, desk.base.Place { line: p.line, session: s.name.clone(), pane: .Some(p.pane.clone()) }, .Here); return "" } }
                 }
             }
             return "there is no pane ${text_of(v, "pane")}"
@@ -96,6 +96,6 @@ priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: std.json.Value, o
 }
 
 priv fn named_pane(all: [bphux.state.PaneId], word: str) -> Option<bphux.state.PaneId> {
-    let i = all.find_index({ p => word_of(p) == word })?
+    let i = all.find_index({ p => p.address() == word })?
     .Some(all[i].clone())
 }

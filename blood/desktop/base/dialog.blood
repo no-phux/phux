@@ -14,7 +14,11 @@ pub fn dialog_top(f: Facts, stand: Stand) -> f32 { if stand is .Middle { FREE } 
 
 /// Of the outermost node of what comes and goes: `ui` fades nothing in that is a part of something new.
 /// `rise` is how far below its place it begins.
-pub fn comes(rise: f32) -> ui.Style { ui.Style { fade_enter: true, fade_exit: true, enter_dy: rise, transition: .Curve(MOVES) } }
+/// It goes at once: `ui` would fade what is in it half as fast as itself, and the words would stay after their card.
+pub fn comes(rise: f32) -> ui.Style { ui.Style { fade_enter: true, enter_dy: rise, transition: .Curve(MOVES) } }
+
+/// What has nothing in it also fades away.
+pub fn fades() -> ui.Style { ui.Style { fade_exit: true, ..comes(0.0) } }
 
 /// The ground of what lies over the window.
 pub fn raised(f: Facts) -> ui.Style {
@@ -24,9 +28,9 @@ pub fn raised(f: Facts) -> ui.Style {
     }
 }
 
-/// A dialog, as high as what is in it, and `keys` says what its keys do. It does not take the presses beside it, which
+/// A dialog, as high as what is in it. A screen reader says its `name`, and `keys` says what its keys do. It does not take the presses beside it, which
 /// close it, but those between its rows.
-pub fn dialog<Msg>(f: Facts, stand: Stand, wide: f32, pad: f32, gap: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> (), keys: |mut ui.View<Msg>| -> ()) {
+pub fn dialog<Msg>(f: Facts, name: str, stand: Stand, wide: f32, pad: f32, gap: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> (), keys: |mut ui.View<Msg>| -> ()) {
     let top = dialog_top(f, stand)
     let place = v.style(ui.Style { pad: ui.Insets { left: FREE, top, right: FREE, bottom: FREE } })
     v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: if stand is .Middle { .Center } else { .Start }, style: place }) { mut v =>
@@ -34,6 +38,8 @@ pub fn dialog<Msg>(f: Facts, stand: Stand, wide: f32, pad: f32, gap: f32, mut v:
         v.col("keys", ui.Box { w: .Fixed { pt: dialog_wide(f, wide) }, h: .Hug }) { mut v =>
             v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h - top - FREE, gap, style: look }) { mut v => body(mut v) }
         }
+        v.describe_dialog()
+        v.describe(0, name)
         keys(mut v)
         // Of two the first counts, so this is for a dialog that takes none of its own.
         v.on_input { move _e => .Pass }
@@ -53,13 +59,15 @@ pub fn list_title<Msg>(f: Facts, text: str, mut v: ui.View<Msg>) {
 /// How a key is written.
 pub fn sign(f: Facts, key: ui.KeyIn) -> str { if key is .Escape { "Esc" } else { Chord { key }.shown(f.mac) } }
 
-/// What is typed to look for something, with a line below it. `empty` says what can be typed.
-pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>) {
-    v.row("query", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, gap: 1.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
-        if !text.is_empty() { v.text("text", text, v.style(words(TITLE, f.look.text))) }
-        v.rect("caret", ui.Box { w: .Fixed { pt: 1.5 }, h: .Fixed { pt: 18.0 }, style: v.style(ui.Style { bg: .Some(f.look.accent) }) })
-        if text.is_empty() { v.text("empty", empty, v.style(ui.Style { pad: ui.Insets { left: 1.0, top: 0.0, right: 0.0, bottom: 0.0 }, ..words(TITLE, f.look.quiet) })) }
-    }
+/// The path to that field in a dialog, for what opens one with it.
+pub const TYPED: str = "place/keys/box/field"
+
+/// What is typed to look for something, with a line below it. `empty` says what can be typed, and
+/// `pressed` gets every key before the field does.
+pub fn typed_line<Msg>(f: Facts, text: str, empty: str, mut v: ui.View<Msg>, pressed: |move ui.InputEvent| -> ui.Reply<Msg>, send: |move str| -> Msg) {
+    let ink = if text.is_empty() { f.look.quiet } else { f.look.text }
+    v.field("field", empty, text, ui.FieldSpec { h: .Fixed { pt: 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PAD, 10.0), ..lines(TITLE, ink) }) }, send)
+    v.on_input(pressed)
     v.rect("under", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
 }
 
@@ -76,7 +84,8 @@ pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
 /// The same below a panel that is so wide: as many of the keys as have room, and the last one in any case.
 pub fn keys_row<Msg>(f: Facts, keys: [(str, str)], wide: f32, mut v: ui.View<Msg>) {
     v.row("keys", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-        let left = wide - needs(keys[keys.len - 1])
+        // The first has no gap before it.
+        let left = wide + 12.0 - needs(keys[keys.len - 1])
         for i in 0..keys.len {
             if i + 1 < keys.len { left -= needs(keys[i]); if left < 0.0 { continue } }
             key_word(f, keys[i].0, keys[i].1, mut v)
@@ -84,7 +93,7 @@ pub fn keys_row<Msg>(f: Facts, keys: [(str, str)], wide: f32, mut v: ui.View<Msg
     }
 }
 
-priv fn needs(key: (str, str)) -> f32 { (cells_of(key.0) + cells_of(key.1)).to_f32() * TINY * 0.6 + 27.0 }
+priv fn needs(key: (str, str)) -> f32 { (cells_of(key.0) + cells_of(key.1)).to_f32() * TINY * 0.52 + 27.0 }
 
 /// `key` is empty for what is no key.
 priv fn key_word<Msg>(f: Facts, key: str, does: str, mut v: ui.View<Msg>) {

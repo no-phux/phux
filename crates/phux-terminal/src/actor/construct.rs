@@ -183,6 +183,7 @@ impl TerminalActor {
         };
         let (set_default_colors_tx, set_default_colors_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (screen_tx, screen_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
+        let (text_tx, text_rx) = mpsc::channel(1);
         let (upgrade_tx, upgrade_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (control_tx, control_rx) = mpsc::channel(super::CONTROL_MAILBOX);
         let (agent_parent_tx, agent_parent_rx) =
@@ -257,6 +258,7 @@ impl TerminalActor {
             publication: super::publication::PublicationOwner::default(),
             set_default_colors_rx,
             screen_rx,
+            text_rx,
             upgrade_rx,
             control_rx,
             agent_parent_rx,
@@ -324,6 +326,7 @@ impl TerminalActor {
             snapshot: snapshot_tx,
             set_default_colors: set_default_colors_tx,
             screen: screen_tx,
+            text: text_tx,
             pwd: pwd_tx,
             process: process_tx,
             resize: resize_tx,
@@ -365,7 +368,7 @@ impl TerminalActor {
         terminal.set_default_fg_color(foreground)?;
         terminal.set_default_bg_color(background)?;
         if terminal.mode(libghostty_vt::mode::Mode::COLOR_SCHEME_REPORT)?
-            && let Some(scheme) = color_scheme(terminal)
+            && let Some(scheme) = effects::color_scheme(terminal)
         {
             // Spelled out here: Blood's engine has no encoder for it.
             let report: &[u8] = match scheme {
@@ -393,7 +396,7 @@ impl TerminalActor {
         phux_vt::effects::update(terminal, |h| {
             let size_report = Rc::clone(size_report);
             h.size = Some(Box::new(move || Some(size_report.get())));
-            h.color_scheme = Some(Box::new(color_scheme));
+            h.color_scheme = Some(Box::new(effects::color_scheme));
         })?;
         effects::install(terminal, pending)?;
         Ok(())
@@ -451,21 +454,6 @@ impl TerminalActor {
         self.refresh_title();
         self.publish_input_snapshot();
     }
-}
-
-/// Whether the default background is light or dark; `None` before a client
-/// has told its colours.
-fn color_scheme(terminal: &GhosttyTerminal<'_>) -> Option<libghostty_vt::report::ColorScheme> {
-    use libghostty_vt::report::ColorScheme;
-
-    let c = terminal.default_bg_color().ok()??;
-    // The weights of ITU-R BT.601, out of 1000.
-    let bright = 299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b);
-    Some(if bright > 127_500 {
-        ColorScheme::Light
-    } else {
-        ColorScheme::Dark
-    })
 }
 
 type OptionalPty = (

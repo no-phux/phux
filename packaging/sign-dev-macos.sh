@@ -9,9 +9,8 @@
 # certificate", which a rebuild does not change.
 #
 # Usage: sign-dev-macos.sh FILE...
-#   FILE is a phux or phux-mcp executable; a staged copy named `.phux.new` or
-#   `.phux-mcp.new` counts as the same. Sign the staged copy, before it
-#   replaces an installed binary a server may be running.
+#   FILE is a phux executable; a staged copy named `.phux.new` counts as the same.
+#   Sign the staged copy, before it replaces an installed binary a server may be running.
 #
 # Identity: $PHUX_DEV_CODESIGN_IDENTITY (a name or SHA-1 from
 # `security find-identity -v -p codesigning`; `-` keeps the ad hoc signature),
@@ -34,7 +33,6 @@ identifier_for() {
     name="${name%.new}"
     case "$name" in
         phux) echo sh.phux.server.dev ;;
-        phux-mcp) echo sh.phux.mcp.dev ;;
         *) return 1 ;;
     esac
 }
@@ -87,7 +85,7 @@ for file in "$@"; do
         continue
     fi
     if ! identifier="$(identifier_for "$file")"; then
-        echo "sign-dev-macos: $file is not phux or phux-mcp; left as it is" >&2
+        echo "sign-dev-macos: $file is not phux; left as it is" >&2
         continue
     fi
     if ! sign_one "$file" "$identifier" "$identity"; then

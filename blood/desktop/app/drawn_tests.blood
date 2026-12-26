@@ -14,9 +14,9 @@ priv const WRITES: [str; 24] = [
     "\x1b[?1049l", "日本", "\x1b]4;1;#102030\x07", "\x1b]104\x07", "\x1b[?25l", "\x1b[?25h", "\x1b[4 q", "\x1b[?1000h", "\x1b[?1000l", "\x07", "\x1b]11;#223344\x07", "\x1b[?2004h",
 ]
 
-/// The server's end of the views that the app has open.
+/// The server's end of the views that the app has open. `did`: the person did something since the last turn.
 priv struct Stream { block: Vec<u8>, n: u64, next: u64 }
-pub struct Fake { app: App, streams: Vec<Stream> = [], opened: u64 = 0, live: u64 = 0, printed: u64 = 0 }
+pub struct Fake { app: App, streams: Vec<Stream> = [], opened: u64 = 0, live: u64 = 0, printed: u64 = 0, did: bool = true }
 
 priv fn frame(fields: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
@@ -108,7 +108,8 @@ pub fn Fake.turn(mut s: Fake, step: u64) -> bool fails { std.Malformed } {
     s.app.lines[0].core.settle()
     let changed = std.mem.take(mut s.app.lines[0].core.touched)
     if s.app.tick() { changed = true }
-    changed = s.app.settle() || changed
+    changed = s.app.catch_up(changed || std.mem.take(mut s.did)) || changed
+    s.app.lines[0].core.printed = false
     s.app.news(changed) != .Nothing
 }
 
@@ -143,6 +144,7 @@ priv fn differs(a: Picture, b: Picture) -> str {
 /// One thing that happens; `n` says which. True when `main` or the window kit draws for it, whatever the app says.
 priv fn happen(mut s: Fake, n: u64) -> bool fails { std.Malformed } {
     let i = n / 32 % 3
+    s.did = n % 32 < 9
     match n % 32 {
         0 | 1 => s.app.lines[0].core.act(.NextTab),
         2 | 3 => s.tell("{\"block\":${block_json(i, ["", "same", "other"][n / 97 % 3])}}")?,
@@ -191,7 +193,9 @@ test "a line of output is one picture, a switch of tabs one and one for its text
     s.prints(0, "a line\r\n")?
     std.test.assert_eq("a line of output", s.pictures(201)?, 1)
     s.app.lines[0].core.act(.NextTab)
+    s.did = true
     std.test.assert_eq("a tab not seen yet", s.pictures(301)?, 2)
     s.app.lines[0].core.act(.NextTab)
+    s.did = true
     std.test.assert_eq("the tab from before", s.pictures(401)?, 2)
 }

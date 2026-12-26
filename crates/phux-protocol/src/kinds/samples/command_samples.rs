@@ -70,10 +70,11 @@ const fn command_variant(command: &Command) -> usize {
         Command::HoldClose { .. } => 65,
         Command::ReopenClosed { .. } => 66,
         Command::ProcessStop { .. } => 67,
+        Command::Search { .. } => 68,
     }
 }
 
-const COMMAND_VARIANTS: usize = 68;
+const COMMAND_VARIANTS: usize = 69;
 
 /// One sample per organization command, each on its row.
 #[allow(
@@ -597,32 +598,10 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
             },
             &C_CLOSE_TAB_RESOURCES,
         ),
-        (
-            Command::HoldClose {
-                ids: vec![terminal()],
-                grace_ms: 60_000,
-                end_session: false,
-            },
-            &C_HOLD_CLOSE,
-        ),
-        (
-            Command::HoldClose {
-                ids: vec![terminal()],
-                grace_ms: 60_000,
-                end_session: true,
-            },
-            &C_HOLD_CLOSE_SESSION,
-        ),
-        (
-            Command::ReopenClosed {
-                ids: vec![terminal()],
-            },
-            &C_REOPEN_CLOSED,
-        ),
-        (Command::ReopenClosed { ids: vec![] }, &C_REOPEN_NEWEST),
     ])
     .chain(org_command_samples())
     .chain(forward_samples())
+    .chain(pane_list_samples())
     .chain(question_samples())
     .collect()
 }

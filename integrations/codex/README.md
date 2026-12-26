@@ -1,7 +1,6 @@
 # phux for Codex
 
-Install the Codex plugin. It requires `phux` on `PATH`,
-with its `phux-mcp` companion beside it or on `PATH`.
+Install the Codex plugin. It requires `phux` on `PATH`.
 
 ```sh
 codex plugin marketplace add no-phux/phux

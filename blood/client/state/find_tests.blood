@@ -1,31 +1,45 @@
 namespace bphux.state
 
-test "rows that wrapped are one line, also across the edge of the screen" {
-    let json = "{\"scrollback\":[\"one\",\"two \"],\"lines\":[\"three\",\"four\",\"\"],\"soft_wrap\":{\"scrollback\":[1],\"lines\":[2]}}"
-    assert screen_lines(json) == ["one", "two three", "four", ""]
-    assert screen_lines("{\"lines\":[\"a\",\"b\"]}") == ["a", "b"] && screen_lines("").is_empty()
+priv fn answer_with(pane: u64, next: str) -> str { "{\"hits\":[{\"pane\":${pane},\"up\":4,\"text\":\"a x\",\"at\":2,\"count\":1}],\"rows\":9,\"next\":${next}}" }
+
+test "a search goes on where the server stopped, machine by machine, and a newer one drops it" {
+    let c = a_core()
+    c.can.search = true
+    c.hunt_in(Hunt { text: "x", each: 20, most: 500 }, [at(1), PaneId { host: "box", id: 3 }, at(2)])
+    let old = c.hunting
+    c.hunted(old, answer_with(1, "{\"pane\":1,\"up\":9,\"rows\":50,\"hits\":1}"), "")
+    assert c.hunt is .Some(h) && !h.done() && h.lines[0].pane == at(2) && h.after is .Some(_)
+    // A place that was not asked about, and the end of this machine.
+    c.hunted(old, answer_with(7, "null"), "")
+    assert c.hunt is .Some(h) && !h.done() && h.lines.len() == 1 && h.after is .None
+    c.hunted(old, "", "no")
+    assert c.hunt is .Some(h) && h.done() && h.refused == "no"
+    c.find("y")
+    c.hunted(old, answer_with(0, "null"), "")
+    assert c.hunt is .None
 }
 
-test "a search reads each terminal once, skips a refused one, and a newer one drops it" {
+test "find-in-panes looks in terminals, each with the name of its session" {
     let c = a_core()
-    c.act(.Find { text: "x" })
+    c.can.search = true
     let s = bphux.Snapshot {}
     s.sessions.push(bphux.SnapSession { id: 7, name: "work" })
     s.panes.push(bphux.SnapPane { id: at(1), session: .Some(7) })
     s.panes.push(bphux.SnapPane { id: at(9), kind: 1 })
     s.panes.push(bphux.SnapPane { id: at(2) })
-    c.find_panes(s)
-    c.find_text("{\"lines\":[\"x y\"]}")
-    assert c.found is .None
-    c.find_text("")
-    let f = c.found.clone() ?? { assert false; return }
-    assert f.panes.len() == 2 && f.panes[0].session == "work" && f.panes[0].lines == ["x y"] && f.panes[1].lines.is_empty()
-    c.found = .None
-    c.act(.Find { text: "a" })
-    let old = c.finding_run
-    c.act(.Find { text: "b" })
-    c.refused(.FindPanes { run: old }, false, "late")
-    assert c.finding is .Some(_) && c.client.notices.is_empty()
+    c.find_panes("x", s)
+    assert c.find_in == [(at(1), "work"), (at(2), "")] && c.hunt is .Some(_)
+    // A server of before the search is asked nothing.
+    let old = std.bytes.Bytes.new()
+    bphux.put_field(mut old, 4, [7, 0, 8, 0x80, 0, 0, 0, 0, 1])
+    c.can = bphux.server_can(old)
+    let asked = c.out.len()
+    for (away, way) in [("", "`phux upgrade`"), ("box", "on box. Run `phux update` there")] {
+        c.client.away = away.clone()
+        c.find_panes("x", s)
+        assert c.hunt is .Some(h) && h.done() && h.refused.contains(way)
+    }
+    assert c.out.len() == asked
 }
 
 test "who typed into a pane shows, fades and goes" {

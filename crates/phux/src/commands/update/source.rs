@@ -117,8 +117,7 @@ impl Install {
             InstallSource::Dnf => Some("sudo dnf upgrade phux".to_owned()),
             InstallSource::Cargo => Some(
                 "from a phux checkout:\n  \
-                 nix develop -c cargo install --locked --path crates/phux\n  \
-                 nix develop -c cargo install --locked --path crates/phux-mcp"
+                 nix develop -c cargo install --locked --path crates/phux"
                     .to_owned(),
             ),
             InstallSource::Mise => Some(

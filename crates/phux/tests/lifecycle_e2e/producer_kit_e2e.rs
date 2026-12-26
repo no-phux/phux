@@ -169,7 +169,7 @@ fn only_configured_producers_are_stopped_even_after_an_upgrade() {
     let notes = format!("@{}", notes["terminal_id"]);
 
     server.upgrade();
-    std::thread::sleep(Duration::from_secs(5));
+    std::thread::sleep(Duration::from_secs(1));
     assert!(lists("producer-feed"), "the upgrade carries it");
     std::fs::write(&config, "").unwrap();
     server.success(&["config", "reload"]);
@@ -177,7 +177,6 @@ fn only_configured_producers_are_stopped_even_after_an_upgrade() {
         common::eventually(WAIT, || !lists("producer-feed")),
         "the removed entry's session closes"
     );
-    std::thread::sleep(Duration::from_secs(3));
     assert_eq!(server.run(&["snapshot", &notes]).0, 0, "theirs runs on");
 }
 

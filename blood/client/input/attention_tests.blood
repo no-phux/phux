@@ -19,13 +19,6 @@ test "find-jump crosses to the session it names, and opens a pane of another mac
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
 }
 
-test "a pane's address is read back as it is written" {
-    for (text, want) in [("@3", "@3"), ("mac/@12", "mac/@12"), ("3", "-"), ("@", "-"), ("@x", "-"), ("/@3", "-"), ("mac@3", "-"), ("@4294967296", "-"), ("", "-")] {
-        let got = if pane_named(text) is .Some(p) { pane_label(p) } else { "-" }
-        std.test.assert_eq("${text} is ${got}", got, want)
-    }
-}
-
 test "return-from-attention goes back to where the first question was opened from" {
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
     r.send(F1)

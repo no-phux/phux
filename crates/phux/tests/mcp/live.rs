@@ -1,10 +1,4 @@
 //! Real stdio MCP and a real isolated server, including a held workload grant.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test assertions"
-)]
 use phux_server::policy::{ConnectionGrant, PolicyEngine};
 use phux_server_testkit::{FnPolicy, parse_scopes};
 use serde_json::{Value, json};
@@ -45,7 +39,7 @@ impl Mcp {
     }
 
     async fn start_with_env(socket: &std::path::Path, extra_env: &[(&str, &str)]) -> Self {
-        let mut command = Command::new(program());
+        let mut command = Command::from(crate::runner::mcp());
         for key in [
             "PHUX_WS_TOKENS",
             "PHUX_WS_TLS_CERT",
@@ -79,13 +73,6 @@ impl Mcp {
     }
 }
 
-fn program() -> std::ffi::OsString {
-    ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
-        .into_iter()
-        .find_map(std::env::var_os)
-        .unwrap()
-}
-
 /// A pane command that runs the adapter as the pane's own process, its
 /// stdio a connection to `at`: phux checks where it runs, so a child of the
 /// test cannot stand in for one in a pane.
@@ -98,8 +85,14 @@ os.dup2(s.fileno(), 1)
 os.environ['PHUX_PROFILE'] = 'mcp-ergonomics-test'
 os.execv(sys.argv[2], sys.argv[2:])";
     let at = at.display().to_string();
-    let program = program().into_string().unwrap();
-    let argv = ["python3", "-c", start, &at, &program];
+    let argv = [
+        "python3",
+        "-c",
+        start,
+        &at,
+        crate::runner::phux_bin(),
+        "mcp",
+    ];
     argv.map(str::to_owned).to_vec()
 }
 

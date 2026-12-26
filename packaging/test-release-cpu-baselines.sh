@@ -31,13 +31,13 @@ check_target() {
   output="$(build "$1")"
   grep -Fxq -- "$2" <<<"$output"
   grep -Fxq -- "$tmp/engine" <<<"$output"
-  grep -Fq -- 'build --locked --release --bin phux --bin phux-mcp' <<<"$output"
+  grep -Fq -- 'build --locked --release --bin phux' <<<"$output"
   grep -Fxq -- "$1 rust=$3 engine=blood" "$tmp/work/target/release/.phux-cpu-baseline"
 }
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
 # The names of functions stay in a Linux program.
-grep -Fxq 'strip none --strip-debug target/release/phux target/release/phux-mcp' <<<"$output"
+grep -Fxq 'strip none --strip-debug target/release/phux' <<<"$output"
 # The archive is checked as on a Mac.
 printf '#!/bin/sh\necho Darwin\n' > "$tmp/bin/uname"
 chmod +x "$tmp/bin/uname"
@@ -68,7 +68,7 @@ chmod +x "$tmp/bin/readelf"
 GIT_DIR="$(git rev-parse --absolute-git-dir)"
 output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
   build aarch64-unknown-linux-gnu)"
-grep -Fq -- '--bin phux --bin phux-mcp --features phux/blood-tui' <<<"$output"
+grep -Fq -- '--bin phux --features phux/blood-tui' <<<"$output"
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
   exit 1

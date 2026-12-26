@@ -103,7 +103,7 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-server` | the daemon; links no VT library and no PTY |
 | `phux-agent-host` | guardian process for native agent sessions over ACP |
 | `phux-tui` | terminal UI, native VT driver, and the only ratatui chrome |
-| `phux-mcp` | MCP over stdio |
+| `phux-mcp` | `phux mcp`: MCP over stdio |
 | `phux-server-testkit` | server wire-test fixtures; dev-only |
 | `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |
 | `phux-wire-fixtures` | client-side frame builders; wasm-safe, dev-only |
@@ -127,7 +127,7 @@ These hold because a gate fails when they break.
 - `bun tools/main.ts build-features-check` reads Cargo's production graph:
   `phux-server`, `phux-terminal-api`, and `phux-config` reach no
   `phux-terminal`, libghostty, or PTY crate; `phux-server` reaches no
-  `phux-client-core`; `phux-mcp` reaches no ratatui.
+  `phux-client-core`; `phux-mcp` by itself reaches no ratatui.
 - Resource-kind correspondence and parent-first upgrade ordering are checked in
   [`upgrade/kinds/tests.rs`](../crates/phux-server/src/runtime/upgrade/kinds/tests.rs);
   host-operation and consumer tests cover authority, publication, and

@@ -1,0 +1,38 @@
+/// What a motion costs: so many pictures from its first to its last, and then the window rests.
+namespace desk.app
+
+priv const FRAME_NS: u64 = 16_666_667
+
+/// Draws as a screen of 60 pictures a second does, as long as the window asks for the next one.
+priv fn Desk.runs(mut d: Desk, mut now: u64) -> u64 {
+    d.scene.invalidate()
+    let n: u64 = 0
+    while d.scene.wants_frame_now() && n < 100 {
+        n += 1
+        now += FRAME_NS
+        d.put(.Tick { now_ns: now })
+    }
+    n
+}
+
+test "a motion is a fixed number of pictures, and none comes after it" {
+    let d = desk_with("find")?
+    let now: u64 = 0
+    let _ = d.runs(mut now)
+    d.press(.Escape, ui.Mods {})
+    let _ = d.runs(mut now)
+    let seen: Vec<str> = []
+    for (name, opens, shuts) in [("find", "find", ""), ("dialog", "new-pane-in", ""), ("list", "toggle-list", "toggle-list")] {
+        for turn in if name == "list" { ["goes", "comes"] } else { ["comes", "goes"] } {
+            if turn == "comes" { d.app.command(opens) } else if shuts.is_empty() { d.press(.Escape, ui.Mods {}) } else { d.app.command(shuts) }
+            let _ = d.app.settle()
+            seen.push("${name} ${turn} ${d.runs(mut now)}")
+            if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o) }) }
+            // Time goes on, and nothing asks for a picture.
+            d.put(.Tick { now_ns: now + 1_000_000_000 })
+            now += 1_000_000_000
+            assert !d.scene.wants_frame_now()
+        }
+    }
+    std.test.assert_eq("pictures", std.text.join(seen, ", "), "find comes 12, find goes 11, dialog comes 12, dialog goes 11, list goes 15, list comes 15")
+}

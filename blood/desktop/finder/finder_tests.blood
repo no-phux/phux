@@ -161,12 +161,14 @@ test "the history of panes is asked for, and sits below the rest" {
     for a in out.asks { if a is .Search { text } { if text == "needle" { asked = true } } }
     assert asked
     assert history(some_facts(), "needle").is_empty()
-    let hit = desk.base.Hit { place: desk.base.Place { line: line(), session: "work" }, computer: "", name: "shell", text: "needle here", from: 0, back: 1 }
+    let hit = desk.base.Hit { place: desk.base.Place { line: line(), session: "work" }, computer: "", name: "shell", text: "${"  far".repeat(20)} needle here", from: 101 }
     f.search = .Some(desk.base.Search { text: "needle", hits: [hit] })
     let all = rows(State { query: "needle" }, f, open_all())
     let head = all.len()
     for i in 0..all.len() { if all[i].title == "In panes" { head = i } }
-    assert head < all.len() && all[all.len() - 1].title == "needle here"
+    assert head < all.len() && all[all.len() - 1].title.starts_with("…") && all[all.len() - 1].title.ends_with("needle here")
+    let marked = all[all.len() - 1].marks[0]
+    assert all[all.len() - 1].title[marked.0..marked.0 + marked.1] == "needle"
     assert all[0].title != "needle here"
 }
 

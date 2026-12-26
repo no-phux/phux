@@ -28,8 +28,8 @@ pub fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v
         if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
         if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { pale(f, t, BESIDE, mut v) }
         if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
-        v.describe(0, t.name)
     }
+    v.describe(0, t.name)
     v.on_input { move e => match e.kind {
         .Key { .. } | .Text { .. } | .KeyUp { .. } | .Focus | .Blur | .Mods | .Composing { .. } => .Pass,
         .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
@@ -62,8 +62,8 @@ priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, mut v: ui.Vie
     v.stack("last", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
         if panes.of(t.pane) is .Some(g) { ui.terminal.view_pane(g.view, mut v) }
         pale(f, t, 0.5, mut v)
-        v.describe(0, "${t.name}, not connected")
     }
+    v.describe(0, "${t.name}, not connected")
 }
 
 /// Whether the program with the keyboard wants to know that a key came up.

@@ -1,0 +1,33 @@
+/// What a screen reader is told, on every page that a command opens. How it sounds is for a person to say.
+namespace desk.app
+
+/// What takes a press or a key there, and says nothing of itself.
+priv fn Desk.silent(d: Desk) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in d.scene.slab.shown.id {
+        // The window itself passes on the keys. A list and its places are named by what is in them.
+        if id == keyboard() || d.scene.control(id) is .None { continue }
+        let .Some(n) = d.scene.a11y.node(id) else { out.push("something without a role"); continue }
+        if n.role is .List | .ListItem | .ScrollView { continue }
+        if n.label_len == 0 && n.value_len == 0 { out.push("${n.role.name()} ${n.bounds.w.to_i64()}x${n.bounds.h.to_i64()}") }
+    }
+    out
+}
+
+test "all that can be pressed has a name and a role, on every page" {
+    let wrong: Vec<str> = []
+    let pages: u64 = 0
+    // Those that need to be told about what open nothing here.
+    for c in all_commands() {
+        if !c.given.is_empty() { continue }
+        let app = opened(c.name)?
+        if app.windows.is_empty() { continue }
+        let d = desk_of(move app)
+        if !d.app.windows[0].facts.over.is_empty() { pages += 1 }
+        d.scene.invalidate()
+        d.put(.Tick { now_ns: 2_000_000_000 })
+        for x in d.silent() { wrong.push("${c.name}: ${x}") }
+    }
+    assert pages > 20
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+}
