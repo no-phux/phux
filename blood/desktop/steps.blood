@@ -39,7 +39,7 @@ priv fn grid(a: desk.app.App, win: u32) -> Option<desk.drive.Grid> {
 }
 
 /// One step of a script.
-priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { std.sys.Process, ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
     match step {
         .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(win) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
         .Size { w: x, h: y } => { let _ = r.with_window(win) { mut w =>
@@ -57,7 +57,7 @@ priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.
         .Open { item } => a.ask(desk.edge.asked(item)),
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
         .Motion => a.motion = .Full,
-        .Crash => { assert false },
+        .Crash => std.sys.Process.kill(std.sys.Process.pid().to_u64(), 11) ?? {},
         .Give { x, y, items } => a.dropped(win, x.to_f32(), y.to_f32(), desk.pane.quoted(items)),
         .Tree { path } => put(path, screen_text(r, win)),
         .Screen { path } => put(path, a.screens()),

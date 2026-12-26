@@ -1,10 +1,8 @@
-/* The app begins again when it crashes. The same process does it, so the Dock, systemd and whoever waits for the app
- * see no end, and it costs nothing until then. Quit, log out and force quit never get here.
+/* The app begins again when a signal ends it. The same process does it, so the Dock, systemd and whoever waits for the
+ * app see no end, and it costs nothing until then. Quit, log out and force quit never get here.
  *
- * Blood tells a program nothing of a trap: it writes a line with `dprintf` and leaves with `_exit(TRAPPED)`. So this
- * file has the two that code of this program gets, and hands on everything else. They are hidden: libraries of the
- * system have the system's. (`blood_restore_abnormal_exit` would be the place, but the standard library has it too, and
- * the linker refuses two.) They go when Blood has a hook for traps, its issue 3904. */
+ * Nor does a trap of Blood, which tells the program nothing: it leaves with `_exit(101)`. The next start sees that and
+ * brings back the same. Once Blood has a hook for traps, its issue 3904, that goes the way of the signals. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -12,7 +10,6 @@
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
-#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,8 +28,6 @@ extern const char __ehdr_start[] __attribute__((visibility("hidden")));
 #define PROGRAM __ehdr_start
 #endif
 
-/* What Blood ends a program with for a trap. */
-#define TRAPPED 101
 /* One that crashes again sooner than this would go on doing so. */
 #define STEADY_S 30
 /* A crash that hangs on its way out ends the app after this long. */
@@ -41,6 +36,8 @@ extern const char __ehdr_start[] __attribute__((visibility("hidden")));
 
 static const int FATAL[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP, SIGABRT};
 #define FATALS (sizeof FATAL / sizeof FATAL[0])
+static const int ENDING[] = {SIGTERM, SIGHUP, SIGINT};
+#define ENDS (sizeof ENDING / sizeof ENDING[0])
 
 static struct sigaction bloods[FATALS];
 static char program[4096];
@@ -51,8 +48,8 @@ static bool is_second;
 static struct timespec since;
 static char *report;
 static char *build;
-/* What Blood said of the trap of this thread. */
-static _Thread_local char trap[1024];
+/* What tells the next start that this one did not quit. */
+static char *left;
 /* Where stderr goes, for the next start. */
 static int errors = -1;
 /* The process that may begin again, and not one that it forked. Its negative while it is on its way. */
@@ -130,33 +127,6 @@ static void begin_again(void) {
     atomic_store(&whose, 0);
 }
 
-#define OF_THIS_PROGRAM __attribute__((visibility("hidden")))
-
-OF_THIS_PROGRAM int dprintf(int fd, const char *format, ...) {
-    va_list args, again;
-    va_start(args, format);
-    va_copy(again, args);
-    int n = vdprintf(fd, format, args);
-    char line[sizeof trap];
-    if (fd == STDERR_FILENO && vsnprintf(line, sizeof line, format, again) > 0 && strncmp(line, "blood trap:", 11) == 0)
-        memcpy(trap, line, sizeof trap);
-    va_end(again);
-    va_end(args);
-    return n;
-}
-
-OF_THIS_PROGRAM void _exit(int status) {
-    if (status == TRAPPED && trap[0] != 0 && claim() == FIRST) {
-        int fd = open_report();
-        if (fd >= 0) {
-            put_text(fd, "\n");
-            put_text(fd, trap);
-        }
-        begin_again();
-    }
-    _Exit(status);
-}
-
 /* Names the signal and lets Blood write where it came from into the report. Blood then raises it once more. */
 static void crashed(int signal, siginfo_t *info, void *context) {
     size_t i = 0;
@@ -174,6 +144,16 @@ static void crashed(int signal, siginfo_t *info, void *context) {
     }
     if (who != NOT_OURS) begin_again();
     (void)sigaction(signal, &bloods[i], NULL);
+    (void)raise(signal);
+}
+
+/* The end of the session and the like are no crash. Nor is `exit` by a library, when the display is gone. */
+static void ended(void) {
+    if (atomic_load(&whose) == (int)getpid()) (void)unlink(left);
+}
+
+static void told_to_end(int signal) {
+    ended();
     (void)raise(signal);
 }
 
@@ -204,9 +184,10 @@ int32_t phux_native_begin_again(const uint8_t *words, uint64_t len, uint32_t sec
         if (n > MOST_ARGS) return NATIVE_ERR_INVALID_ARG;
         if (i == 0) build = at;
         else if (i == 1) report = at;
+        else if (i == 2) left = at;
         else arguments[n++] = at;
     }
-    if (report == NULL) return NATIVE_ERR_INVALID_ARG;
+    if (left == NULL) return NATIVE_ERR_INVALID_ARG;
     how_often = &arguments[n];
     arguments[n] = "once";
     is_second = second != 0;
@@ -216,6 +197,10 @@ int32_t phux_native_begin_again(const uint8_t *words, uint64_t len, uint32_t sec
     struct sigaction act = {.sa_sigaction = crashed, .sa_flags = (int)(SA_SIGINFO | SA_ONSTACK | SA_NODEFER)};
     sigemptyset(&act.sa_mask);
     for (size_t i = 0; i < FATALS; i++) (void)sigaction(FATAL[i], &act, &bloods[i]);
+    struct sigaction end = {.sa_handler = told_to_end, .sa_flags = (int)(SA_RESETHAND | SA_NODEFER)};
+    sigemptyset(&end.sa_mask);
+    for (size_t i = 0; i < ENDS; i++) (void)sigaction(ENDING[i], &end, NULL);
+    (void)atexit(ended);
     return NATIVE_OK;
 }
 

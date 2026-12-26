@@ -10,10 +10,11 @@
 #define AGAIN 7
 static int g_failed = 0;
 static char report[] = "crash-report-XXXXXX";
+static const char DOOR[] = "crash-door";
 
 static void arm(const char *what) {
     char words[256];
-    int len = snprintf(words, sizeof words, "test 1%c%s%c%s%c", 0, report, 0, what, 0);
+    int len = snprintf(words, sizeof words, "test 1%c%s%c%s%c%s%c", 0, report, 0, DOOR, 0, what, 0);
     if (phux_native_begin_again((const uint8_t *)words, (uint64_t)len, 0) != NATIVE_OK) exit(90);
 }
 
@@ -35,23 +36,23 @@ static void act(const char *what) {
     if (strcmp(what, "quit") == 0) exit(0);
     if (strcmp(what, "leave") == 0) _exit(3);
     if (strcmp(what, "child") == 0) failed_exec(127);
-    if (strcmp(what, "child 101") == 0) failed_exec(101);
     if (strcmp(what, "after quit") == 0) {
         phux_native_quits();
         atexit(at_quit);
         exit(0);
     }
     /* As Blood does for a trap. */
-    if (strcmp(what, "trap") == 0) {
-        dprintf(STDERR_FILENO, "blood trap: bounds_check in a at b.blood:3\n");
-        _exit(101);
-    }
+    if (strcmp(what, "trap") == 0) _exit(101);
+    if (strcmp(what, "end") == 0) (void)raise(SIGTERM);
     if (strcmp(what, "signal") == 0) (void)raise(SIGSEGV);
     if (strcmp(what, "abort") == 0) abort();
     exit(92);
 }
 
-static void check(const char *what, int wanted) {
+/* `stays`: the next start sees that this one did not quit. */
+static void check(const char *what, int wanted, bool stays) {
+    FILE *door = fopen(DOOR, "w");
+    if (door != NULL) fclose(door);
     pid_t child = fork();
     if (child == 0) {
         if (freopen("/dev/null", "w", stderr) == NULL) exit(93);
@@ -61,16 +62,18 @@ static void check(const char *what, int wanted) {
     int how = 0;
     waitpid(child, &how, 0);
     int got = WIFEXITED(how) ? WEXITSTATUS(how) : -WTERMSIG(how);
-    if (got == wanted) return;
+    bool is_left = access(DOOR, F_OK) == 0;
+    (void)unlink(DOOR);
+    if (got == wanted && is_left == stays) return;
     g_failed++;
-    fprintf(stderr, "%s: %d, not %d\n", what, got, wanted);
+    fprintf(stderr, "%s: %d, not %d; left: %d\n", what, got, wanted, is_left);
 }
 
 static void check_report(void) {
     char text[4096] = {0};
     FILE *file = fopen(report, "r");
     if (file == NULL || fread(text, 1, sizeof text - 1, file) == 0 || strstr(text, "== test 1, unix time ") != text ||
-        strstr(text, "\nblood trap: bounds_check in a at b.blood:3\n") == NULL || strstr(text, ", signal 11\n") == NULL) {
+        strstr(text, ", signal 11\n") == NULL || strstr(text, ", signal 6\n") == NULL) {
         g_failed++;
         fprintf(stderr, "the report is: %s\n", text);
     }
@@ -86,14 +89,14 @@ int main(int argc, char **argv) {
     int fd = mkstemp(report);
     if (fd < 0) return 95;
     close(fd);
-    check("quit", 0);
-    check("leave", 3);
-    check("child", 0);
-    check("child 101", 0);
-    check("after quit", -SIGSEGV);
-    check("trap", AGAIN);
-    check("signal", AGAIN);
-    check("abort", AGAIN);
+    check("quit", 0, false);
+    check("end", -SIGTERM, false);
+    check("leave", 3, true);
+    check("child", 0, false);
+    check("after quit", -SIGSEGV, true);
+    check("trap", 101, true);
+    check("signal", AGAIN, true);
+    check("abort", AGAIN, true);
     check_report();
     unlink(report);
     if (g_failed == 0) puts("ok");

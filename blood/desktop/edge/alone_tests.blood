@@ -10,14 +10,16 @@ test "a second start gives what it was started with to the first, and takes the 
         // The path of a socket is short, and that of a test's own folder is not.
         let dir = "/tmp/desk-alone-${std.sys.Clock.now()}"
         let state = "${dir}/desktop.json"
-        let .First { alone } = take_file(state, "/run/a.sock") else { assert false; return }
+        let .First { alone, crashed } = take_file(state, "/run/a.sock") else { assert false; return }
+        assert !crashed
         assert take_file(state, "/run/a.sock") is .Second { socket } && socket == "/run/a.sock"
         assert hand_over(state, ["phux://session/a b", "/tmp/e"])
         assert said_to(mut alone) == ["phux://session/a b", "/tmp/e"]
         assert hand_over(state, [])
         assert said_to(mut alone) == [""]
         alone.leave()
-        let .First { alone: next } = take_file(state, "/run/b.sock") else { assert false; return }
+        let .First { alone: next, crashed: left } = take_file(state, "/run/b.sock") else { assert false; return }
+        assert !left
         next.leave()
         std.sys.Fs.remove_tree(dir) ?? {}
     } }

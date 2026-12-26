@@ -113,8 +113,9 @@ void phux_native_keep_secret(uint32_t on);
 void phux_native_option_is_alt(uint32_t sides);
 uint64_t phux_native_fixed_fonts(uint8_t *out, uint64_t cap);
 
-/* From now on a crash is written down and starts the program again in this process. `words` end in NUL each: the name
- * of this build, the file for the reports, then the arguments, to which `once` or `twice` is added.
+/* From now on a fatal signal is written down and starts the program again in this process. `words` end in NUL each: the
+ * name of this build, the file for the reports, the file that an end without a crash takes away, then the arguments, to
+ * which `once` or `twice` is added.
  * `second`: it was started like that itself. */
 int32_t phux_native_begin_again(const uint8_t *words, uint64_t len, uint32_t second);
 /* The person quit. What goes wrong from here on ends the app. */
