@@ -16,6 +16,9 @@ priv fn note_in(body: [u8]) -> Option<(Key, Note)> {
     try { read_note(said, sent)? } catch { std.json.Bad => .None, std.Malformed { .. } => .None }
 }
 
+/// What an EVENT that changed something came to.
+priv fn with_note(body: [u8]) -> News { if note_in(body) is .Some(n) { .Note { block: n.0, note: n.1.clone() } } else { .Changed } }
+
 priv fn read_note(event: [u8], sent: [u8]) -> Option<(Key, Note)> fails { std.json.Bad, std.Malformed } {
     let at: u64 = 0
     let n = bphux.read_uint(sent, mut at, 2)?
