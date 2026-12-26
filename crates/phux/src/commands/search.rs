@@ -37,10 +37,15 @@ pub(crate) fn run(args: &SearchArgs, socket: Option<PathBuf>) -> ExitCode {
         }
         Err(err) => return json_err::report_no_server(json, &err, &socket, "search"),
     };
+    print(json, &hits)
+}
+
+/// Print the hits, and exit as `grep` does.
+pub(crate) fn print(json: bool, hits: &[Hit]) -> ExitCode {
     let printed = if json {
         crate::output::json(&serde_json::json!({ "hits": hits }))
     } else {
-        for hit in &hits {
+        for hit in hits {
             outln!("{}", line(hit));
         }
         ExitCode::SUCCESS
