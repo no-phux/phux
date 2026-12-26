@@ -131,6 +131,17 @@ fn it_starts_again_with_what_was_there() -> Tested {
     Ok(())
 }
 
+#[test]
+fn its_audit_log_is_found() -> Tested {
+    let here = Computer::new()?;
+    here.starts(&["--session", "work"])?;
+    here.does(&["new", "--json", "-s", "other"])?;
+    here.does(&["audit", "verify"])?;
+    let told = here.phux(&["audit", "tail"])?;
+    assert_ne!(told.out, "", "{told:?}");
+    Ok(())
+}
+
 /// Who is attached then waits for the next one.
 #[test]
 fn a_restart_says_that_it_comes_back() -> Tested {
