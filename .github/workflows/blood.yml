@@ -28,12 +28,11 @@ jobs:
           tar -xzf desk/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
       - name: Four ways, three times each
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           export PHUX="$RUNNER_TEMP/cli/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
           s=blood/desktop/scripts
           awk '/^# A mistake in the file/ { print; getline; print "blur"; print; next } { print }' $s/lua.desk > $s/lua-blurred.desk
           awk '/^wait Load Again/ { print "focus" } { print }' $s/lua.desk > $s/lua-mended.desk
-          diff $s/lua.desk $s/lua-blurred.desk; diff $s/lua.desk $s/lua-mended.desk
           run() { local name="$1"; shift; for i in 1 2 3; do bun tools/main.ts desk run --out "$RUNNER_TEMP/out/$name-$i" "$@" > "$RUNNER_TEMP/said" 2>&1; echo "== $name $i: $?"; grep -E "^failed|passed," "$RUNNER_TEMP/said"; head -qn 1 "$RUNNER_TEMP/out/$name-$i"/failed/*/log 2>/dev/null; done; return 0; }
           run alone --jobs 1 $s/lua.desk
           run blurred-alone --jobs 1 $s/lua-blurred.desk
