@@ -91,7 +91,6 @@ pub use config::{
     MAX_SOCKET_PATH_LEN, RuntimeFlags, ServerConfig, ServerError, validate_socket_path_len,
 };
 use listeners::DISABLE_AUTO_LISTEN_ENV;
-#[cfg(feature = "line2")]
 pub(crate) use listeners::Home;
 #[cfg(test)]
 use listeners::remote::build_quic_listener_for;

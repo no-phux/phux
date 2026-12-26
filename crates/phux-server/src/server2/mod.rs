@@ -260,6 +260,8 @@ pub enum Error {
 
 /// How long programs get to end when the server does.
 const LAST_WORDS: Duration = Duration::from_millis(1_500);
+/// How long the ways in get to say goodbye.
+const HANGS_UP_WITHIN: Duration = Duration::from_secs(5);
 
 /// Serve until [`Config::stop`], on the current
 /// [`LocalSet`](tokio::task::LocalSet).
@@ -340,8 +342,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     if let Some(within) = alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
     }
+    let hangs_up = CancellationToken::new();
     let outside = listening.map(|listening| {
-        tokio::task::spawn_local(Outside::new(&entry, listening, &config.stop).listen())
+        tokio::task::spawn_local(Outside::new(&entry, listening, &hangs_up).listen())
     });
     let accept = tokio::task::spawn_local(socket::accept(entry, listener.clone()));
     let ended = loop {
@@ -369,16 +372,21 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // does has not ended for its block.
     for task in [accept, watch, wakes, pump, stops, sums]
         .into_iter()
-        .chain(outside)
         .chain(others)
     {
         task.abort();
     }
+    // Nobody else comes in, and the ways in stay until those here have heard.
+    open.send_replace(false);
     tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {
         if let Some(beside) = beside {
             beside.end().await;
         }
     });
+    hangs_up.cancel();
+    if let Some(outside) = outside {
+        drop(tokio::time::timeout(HANGS_UP_WITHIN, outside).await);
+    }
     keep_awake::release();
     // Whoever finds the address free starts here at once.
     drop(audit);

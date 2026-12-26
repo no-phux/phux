@@ -25,13 +25,19 @@ const DEADLINE: Duration = Duration::from_secs(30);
 
 struct Home {
     dir: TempDir,
+    /// The name of its socket, which says what the server speaks.
+    socket: &'static str,
 }
 
 impl Home {
     fn new() -> Self {
+        Self::with_socket("s.sock")
+    }
+
+    fn with_socket(socket: &'static str) -> Self {
         let dir = TempDir::new().expect("tempdir");
         std::fs::create_dir_all(dir.path().join("run")).expect("runtime dir");
-        Self { dir }
+        Self { dir, socket }
     }
 
     fn path(&self) -> &Path {
@@ -46,7 +52,7 @@ impl Home {
             ("XDG_STATE_HOME", dir.join("state")),
             ("XDG_RUNTIME_DIR", dir.join("run")),
             ("PHUX_PROFILE", PathBuf::from("default")),
-            ("PHUX_SOCKET", dir.join("s.sock")),
+            ("PHUX_SOCKET", dir.join(self.socket)),
             ("PHUX_NO_AUTO_LISTEN", PathBuf::from("1")),
             // Any ssh or overlay probe fails loudly instead of reaching out.
             ("PHUX_SSH", dir.join("no-such-ssh")),
@@ -104,13 +110,17 @@ struct Topology {
 
 impl Topology {
     fn start() -> Self {
+        Self::with_socket("s.sock")
+    }
+
+    fn with_socket(socket: &'static str) -> Self {
         let relay_home = Home::new();
         let (tunnel_token, relay_fp) = enroll_route(&relay_home);
         let (relay, relay_addr) = start_relay(&relay_home);
 
         // The server starts with no relay and no policy; `phux relay connect`
         // writes both and restarts it in place, as an operator would.
-        let server_home = Home::new();
+        let server_home = Home::with_socket(socket);
         server_home.write_config("");
         let server = server_home
             .command(&["server", "--exit-after-idle", "120"])
@@ -422,12 +432,23 @@ fn a_relay_route_attaches_from_a_link_and_from_the_registry() {
 #[test]
 #[ignore = "spawns a real relay and server; runs in the e2e lane"]
 fn host_add_code_registers_a_relay_link_from_stdin_once() {
-    let topology = Topology::start();
+    registers_a_link_once("s.sock");
+}
+
+#[cfg(feature = "line2")]
+#[test]
+#[ignore = "spawns a real relay and server; runs in the e2e lane"]
+fn a_2_0_server_is_reached_through_a_relay() {
+    registers_a_link_once("phux2.sock");
+}
+
+fn registers_a_link_once(socket: &'static str) {
+    let topology = Topology::with_socket(socket);
     let doc = topology.pair();
     let link = doc["connect_link"].as_str().expect("a relay link");
     let ticket = doc["enrollment_ticket"].as_str().expect("a ticket");
 
-    let linked = Home::new();
+    let linked = Home::with_socket(socket);
     let add = |name: &str| {
         paired::output_with_stdin(
             linked.command(&["host", "add", name, "--code", "-", "--json"]),

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use phux_config::PolicyCfg;
+use phux_config::{ConnectorConfigEntry, PolicyCfg};
 use phux_core::actor::Actor;
 use phux_core::block::{Block, Caller, Evidence, Model};
 use phux_protocol::policy::TransportType;
@@ -28,6 +28,7 @@ use crate::edge2::No;
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
 use crate::runtime::{Home, Listening, ServerEnv, ServerError};
 use crate::transport::Incoming;
+use crate::transport::iroh::IrohListen;
 use crate::transport::quic::QuicListener;
 use crate::workload::{RegistryObservation, ReloadingWorkloadRegistry};
 
@@ -42,6 +43,10 @@ pub struct Listen {
     pub policy: PolicyCfg,
     /// The addresses, and where the certificates, tokens and records are.
     pub env: ServerEnv,
+    /// The relays that it is reached through.
+    pub connectors: Vec<ConnectorConfigEntry>,
+    /// The iroh endpoint, if it has one.
+    pub iroh: Option<IrohListen>,
 }
 
 /// Who decides about whoever comes, and where they may. A server that `goes_on`
@@ -56,7 +61,7 @@ pub(super) fn asked(
     listen: Listen,
     goes_on: bool,
 ) -> Result<(Arc<dyn PolicyEngine>, Option<Listening>), super::Error> {
-    match Listening::of(listen.policy, listen.env, goes_on) {
+    match Listening::of(listen, goes_on) {
         Ok((policy, listening)) => Ok((policy, Some(listening))),
         Err(why) if goes_on => {
             tracing::error!(%why, "nobody else can connect until the config is mended");
@@ -121,7 +126,8 @@ impl Home for Outside {
     async fn accept<L: Incoming>(&self, listener: &L) -> Result<(), ServerError> {
         tokio::select! {
             () = self.stop.cancelled() => {}
-            () = accept_outside(&self.entry, listener) => {}
+            // Only a way that came to its end, as a relay's, and not an address.
+            why = accept_outside(&self.entry, listener) => return Err(why.into()),
         }
         Ok(())
     }

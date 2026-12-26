@@ -83,12 +83,16 @@ pub(in crate::runtime) fn refused_listener(
 /// address of its own to report.
 pub(in crate::runtime) fn record_refused_iroh(state: &SharedState) {
     state.with_mut(|s| {
-        s.record_remote_listener(RemoteListenerSlot::disabled(
-            RemoteListenerTransport::Iroh,
-            None,
-            ListenerDisabledReason::PolicyModeRefused,
-        ));
+        s.record_remote_listener(refused_iroh());
     });
+}
+
+pub(in crate::runtime) const fn refused_iroh() -> RemoteListenerSlot {
+    RemoteListenerSlot::disabled(
+        RemoteListenerTransport::Iroh,
+        None,
+        ListenerDisabledReason::PolicyModeRefused,
+    )
 }
 
 /// The engine the posture calls for, or `None` when the embedder injected
