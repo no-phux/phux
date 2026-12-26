@@ -2,6 +2,8 @@ use super::*;
 use crate::runtime::apps::terminal::test_support::{seeded_terminal, terminal_state};
 use crate::runtime::test_support::local;
 
+type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
 fn query(panes: Vec<ResourceId>) -> SearchQuery {
     SearchQuery {
         panes,
@@ -16,21 +18,20 @@ fn query(panes: Vec<ResourceId>) -> SearchQuery {
 /// A grant on one pane finds nothing in another, and nothing says that the
 /// other is there.
 #[tokio::test]
-async fn a_search_leaves_out_panes_the_grant_does_not_cover() {
+async fn a_search_leaves_out_panes_the_grant_does_not_cover() -> Tested {
     local(async {
         let state = terminal_state();
-        let panes: Vec<ResourceId> = state.with_mut(|s| {
-            let session = s.seed_empty_session("work").expect("session");
+        let panes: Vec<ResourceId> = state.with_mut(|s| -> Tested<_> {
+            let session = s.seed_empty_session("work").ok_or("a session")?;
             (0..2)
                 .map(|_| {
-                    let pane = s.add_pane_to_session(session).expect("pane");
+                    let pane = s.add_pane_to_session(session).ok_or("a pane")?;
                     let bundle = seeded_terminal(20, 5, b"a secret");
                     tokio::task::spawn_local(bundle.actor.run());
-                    s.register_resource_handle(pane, bundle.handle, bundle.token)
-                        .expect("registered")
+                    Ok(s.register_resource_handle(pane, bundle.handle, bundle.token)?)
                 })
                 .collect()
-        });
+        })?;
         let client = ClientId(7);
         let found = async |scope: &str| {
             let scopes = phux_protocol::scope::TerminalScopeSet::parse_all(&[scope]).unwrap();
@@ -48,8 +49,9 @@ async fn a_search_leaves_out_panes_the_grant_does_not_cover() {
         assert_eq!(one.hits.iter().map(|hit| hit.pane).collect::<Vec<_>>(), [1]);
         assert_eq!((one.rows, one.next), (5, None));
         assert_eq!(found("observe@global").await.hits.len(), 2);
+        Ok(())
     })
-    .await;
+    .await
 }
 
 /// A satellite counts only the panes it was asked about, and its answer is

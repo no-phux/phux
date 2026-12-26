@@ -2,6 +2,8 @@
 use super::*;
 use phux_core::{CreatePlacement, Reply, SplitDir};
 
+type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
 fn create(
     state: &mut ServerState,
     session: phux_core::SessionKey,
@@ -21,41 +23,53 @@ fn create(
         },
     })
 }
-fn destination(state: &mut ServerState) -> phux_core::SessionKey {
-    let session = state.seed_empty_session("bounds").unwrap();
-    state.registry().session_key(session).unwrap()
+fn arrangement_of(
+    state: &ServerState,
+    session: phux_core::SessionKey,
+) -> Tested<phux_core::ArrangementKey> {
+    let session = state.org().session(&session).ok_or("the session")?;
+    Ok(session.arrangement.ok_or("its arrangement")?)
+}
+fn created(
+    state: &mut ServerState,
+    session: phux_core::SessionKey,
+    placement: CreatePlacement,
+) -> Tested<OrgCommit> {
+    create(state, session, placement).map_err(|refusal| format!("{refusal:?}").into())
+}
+fn destination(state: &mut ServerState) -> Tested<phux_core::SessionKey> {
+    let session = state.seed_empty_session("bounds").ok_or("a new session")?;
+    let key = state.registry().session_key(session);
+    Ok(key.ok_or("its key")?)
 }
 /// Create `session`'s first entry and name the split placed beside it.
-fn beside_first(state: &mut ServerState, session: phux_core::SessionKey) -> CreatePlacement {
-    let first = create(state, session, CreatePlacement::NewGroup).unwrap();
+fn beside_first(
+    state: &mut ServerState,
+    session: phux_core::SessionKey,
+) -> Tested<CreatePlacement> {
+    let first = created(state, session, CreatePlacement::NewGroup)?;
     let Reply::Ok { created, .. } = first.applied.reply else {
         panic!("created")
     };
-    let resource = created.resource.unwrap();
-    let instance = state
-        .org()
-        .resource(&resource)
-        .unwrap()
-        .activation
-        .as_ref()
-        .unwrap()
-        .instance;
-    CreatePlacement::Beside {
-        entry: created.entry.unwrap(),
+    let resource = created.resource.ok_or("a resource")?;
+    let record = state.org().resource(&resource).ok_or("its record")?;
+    let instance = record.activation.as_ref().ok_or("it runs")?.instance;
+    Ok(CreatePlacement::Beside {
+        entry: created.entry.ok_or("an entry")?,
         resource,
         instance,
         activation: phux_core::ActivationId::FIRST,
         dir: SplitDir::Horizontal,
         ratio: 0.5,
-    }
+    })
 }
 #[test]
-fn incremental_splits_refuse_depth_overflow_before_store_or_effects() {
+fn incremental_splits_refuse_depth_overflow_before_store_or_effects() -> Tested {
     let mut state = ServerState::new();
-    let session = destination(&mut state);
-    let beside = beside_first(&mut state, session);
+    let session = destination(&mut state)?;
+    let beside = beside_first(&mut state, session)?;
     for _ in 0..63 {
-        create(&mut state, session, beside.clone()).unwrap();
+        created(&mut state, session, beside.clone())?;
     }
     let before = state.org().clone();
     assert!(matches!(
@@ -66,18 +80,19 @@ fn incremental_splits_refuse_depth_overflow_before_store_or_effects() {
         })
     ));
     assert_eq!(state.org(), &before);
+    Ok(())
 }
 #[test]
-fn sqlite_reopens_every_accepted_near_limit_arrangement_and_receipt() {
+fn sqlite_reopens_every_accepted_near_limit_arrangement_and_receipt() -> Tested {
     use crate::org_store::SqliteOrgStore;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir()?;
     let path = dir.path().join("near-limit.sqlite3");
     let mut state = ServerState::new();
-    let mut store = SqliteOrgStore::open(&path).unwrap();
-    store.import(state.org()).unwrap();
+    let mut store = SqliteOrgStore::open(&path)?;
+    store.import(state.org())?;
     state.set_org_store(Box::new(store));
-    let session = destination(&mut state);
-    let beside = beside_first(&mut state, session);
+    let session = destination(&mut state)?;
+    let beside = beside_first(&mut state, session)?;
     let mut refused = false;
     for _ in 0..64 {
         let before = state.org().clone();
@@ -91,7 +106,7 @@ fn sqlite_reopens_every_accepted_near_limit_arrangement_and_receipt() {
         refused,
         "persistence or wire bounds must eventually refuse deeper trees"
     );
-    let arrangement_key = state.org().session(&session).unwrap().arrangement.unwrap();
+    let arrangement_key = arrangement_of(&state, session)?;
     let arrangement = state.org().arrangement(&arrangement_key).unwrap().clone();
     let before = state.org().clone();
     // The same near-limit tree is nested deeper in a replace receipt. A
@@ -146,17 +161,18 @@ fn sqlite_reopens_every_accepted_near_limit_arrangement_and_receipt() {
             .groups,
         groups
     );
+    Ok(())
 }
 
 #[test]
-fn incremental_groups_refuse_wire_size_overflow_without_partial_creation() {
+fn incremental_groups_refuse_wire_size_overflow_without_partial_creation() -> Tested {
     let mut state = ServerState::new();
-    let session = destination(&mut state);
+    let session = destination(&mut state)?;
     // Names as long as they may be take most of the room.
     for _ in 0..180 {
-        create(&mut state, session, CreatePlacement::NewGroup).unwrap();
+        created(&mut state, session, CreatePlacement::NewGroup)?;
     }
-    let key = state.org().session(&session).unwrap().arrangement.unwrap();
+    let key = arrangement_of(&state, session)?;
     let mut arrangement = state.org().arrangement(&key).unwrap().clone();
     for group in &mut arrangement.groups {
         group.name = Some("n".repeat(256));
@@ -189,4 +205,5 @@ fn incremental_groups_refuse_wire_size_overflow_without_partial_creation() {
         refused,
         "64 KiB bound must eventually refuse additional groups"
     );
+    Ok(())
 }

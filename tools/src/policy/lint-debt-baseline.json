@@ -163,7 +163,7 @@
   },
   "phux-server": {
     "allow": 86,
-    "unwrap": 3037,
+    "unwrap": 3029,
     "expect": 1193,
     "sleep": 153
   },
@@ -194,7 +194,7 @@
   "phux-vt": {
     "allow": 2,
     "unwrap": 74,
-    "expect": 31,
+    "expect": 30,
     "sleep": 0
   },
   "phux-wire-fixtures": {
