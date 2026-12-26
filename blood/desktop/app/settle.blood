@@ -76,7 +76,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()
     let computers = a.computers()
-    a.name_panes(mut computers)
+    name_panes(mut computers)
     a.time_marks(mut computers)
     if a.minute is .Some(t) && a.now >= t { changed = true }
     a.minute = a.next_minute()
