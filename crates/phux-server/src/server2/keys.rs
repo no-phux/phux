@@ -10,7 +10,7 @@ use phux_protocol::v2::host::{SshAsked, ssh_asked_bytes};
 use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, Notify};
 use tokio::sync::{Mutex, mpsc};
 
-use super::host::Host;
+use super::host::{Host, Server};
 use crate::ssh_agent::{Asked, Broker, Brokers, MAX_PENDING, Offers};
 
 /// How long a client waits for a request before it has to ask again.
@@ -93,21 +93,30 @@ impl Brokers for Host {
     }
 }
 
-/// The next request for `client`, or nothing when none comes for a while.
-pub(super) async fn next(host: &Host, client: u32) -> Bytes {
-    let inbox = host.broker(|broker| {
-        if let Some(offer) = broker.offer_of(client) {
-            return offer.inbox.clone();
+impl Server {
+    /// Where the requests for `client` are, which offers its agent with that. One
+    /// that has left since it asked offers nothing: nobody would take it back.
+    fn inbox(&mut self, client: u32) -> Option<Inbox> {
+        if let Some(offer) = self.keys.offer_of(client) {
+            return Some(offer.inbox.clone());
         }
+        self.clients.get(&client)?;
         let (to, inbox) = mpsc::channel(MAX_PENDING);
         let inbox = Arc::new(Mutex::new(inbox));
-        broker.offer(Offer {
+        self.keys.offer(Offer {
             client,
             to,
             inbox: inbox.clone(),
         });
-        inbox
-    });
+        Some(inbox)
+    }
+}
+
+/// The next request for `client`, or nothing when none comes for a while.
+pub(super) async fn next(host: &Host, client: u32) -> Bytes {
+    let Some(inbox) = host.with(|server, _| server.inbox(client)) else {
+        return Bytes::new();
+    };
     let asked = async { inbox.lock().await.recv().await };
     let asked = tokio::time::timeout(WAITS, asked).await;
     asked.ok().flatten().unwrap_or_default()
