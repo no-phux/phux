@@ -342,8 +342,16 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
     if (await one.shown()) throw new Failure("the Rust UI did not take over");
     await one.detach();
   });
-  await attempt("a client that fails later gives the terminal back", session, async (one) => {
+  await attempt("a client that fails later comes back, but not for ever", session, async (one) => {
     await one.shown();
+    await Bun.sleep(SETTLED);
+    one.output = "";
+    await one.crash();
+    await until(
+      () => one.output.includes("starts again"),
+      () => `word of the new start:\n${one.output}`,
+    );
+    if (!(await one.shown())) throw new Failure("the Blood client did not come back");
     await Bun.sleep(SETTLED);
     await one.crash();
     await one.ended(1);
