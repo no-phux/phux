@@ -133,7 +133,7 @@ impl Follower {
                     news.extend((!more).then(any_data));
                     news
                 }
-                ToClient::SessionViewed(part) => reading.session(&mut self.known, part),
+                ToClient::SessionViewed(part) => reading.session(&mut self.known, &part)?,
                 ToClient::EventSent(event) if is_data(&event) => self.known.hear(&event),
                 ToClient::EventSent(event) if reading.is_ahead_of(&event) => Vec::new(),
                 ToClient::EventSent(event) if is_missed(&event) => {
@@ -235,19 +235,25 @@ impl Reading {
     }
 
     /// A part of a session. The blocks of one can come in several.
-    fn session(&mut self, known: &mut Known, part: SessionViewed) -> Vec<HostEvent> {
-        let key = part.view.session.key;
+    fn session(
+        &mut self,
+        known: &mut Known,
+        part: &SessionViewed,
+    ) -> Result<Vec<HostEvent>, LinkError> {
+        let view = part.view.read();
+        let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
+        let key = view.session.key;
         let Some(whole) = self.sessions.get_mut(&key) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         match whole {
-            None => *whole = Some(*part.view),
-            Some(whole) => whole.blocks.extend(part.view.blocks),
+            None => *whole = Some(view),
+            Some(whole) => whole.blocks.extend(view.blocks),
         }
         if part.more == Some(true) {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let whole = self.sessions.remove(&key).flatten();
-        whole.map_or_default(|whole| known.read(&whole))
+        Ok(whole.map_or_default(|whole| known.read(&whole)))
     }
 }
