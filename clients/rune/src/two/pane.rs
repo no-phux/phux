@@ -130,7 +130,12 @@ impl Pane {
         match self.shown.fit(size, of) {
             Fit::Fits => None,
             Fit::Resize(resize) => Some(resize.into()),
-            Fit::Open => Some(self.shown.open(number(), block).into()),
+            Fit::Open => {
+                let mut open = self.shown.open(number(), block);
+                // Someone who looks from a phone does not squeeze the desk.
+                open.gives_way = Some(true);
+                Some(open.into())
+            }
         }
     }
 

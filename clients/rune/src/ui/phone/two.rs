@@ -75,9 +75,18 @@ pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
         });
     Some(match (&on.two.pane, on.two.session()) {
         (Some(pane), _) => shown(desk, on, pane, room, p),
-        (None, Some(_)) => room.child(waits("Opening…".to_owned(), None, p)),
+        (None, Some(_)) => room.child(waits(empty(&on.two), None, p)),
         (None, None) => room.child(no_session(&on.two, p)),
     })
+}
+
+/// A session without a block to show, or whose records are on their way.
+fn empty(two: &Two) -> String {
+    let name = two.look(|view, _| view.session().name.clone());
+    name.map_or_else(
+        || "Opening…".to_owned(),
+        |name| format!("Nothing runs in {name}"),
+    )
 }
 
 /// Before there is a session: how far the computer is, in its own words
@@ -85,7 +94,7 @@ pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
 fn no_session(two: &Two, p: &Look) -> El {
     let name = &two.name;
     match two.computer.state() {
-        Link::Looking { why } => waits(format!("Looking for {name}…"), why, p),
+        Link::Looking { why } => waits(format!("{} {name}…", two.looking()), why, p),
         Link::Refused(why) => {
             let title = format!("{name} refused");
             let words = crate::ui::empty_state(None, title, Some(why), &p.phone, p);
@@ -246,8 +255,6 @@ fn facts(card: &Card, pane: &Pane, alone: bool, p: &Look) -> El {
         };
         text(words).font(p.phone.label).color(ink.paint()).wrap()
     };
-    let number = card.number.as_deref().unwrap_or_default();
-    let made = format!("{number}  {}", card.made_by);
     let body = col()
         .key("phone-two-card")
         .w_full()
@@ -266,7 +273,6 @@ fn facts(card: &Card, pane: &Pane, alone: bool, p: &Look) -> El {
         .child(say(card.state.words(), false))
         .children(pane.shown.why().map(|why| say(why.to_owned(), false)))
         .children(card.note.clone().map(|note| say(note, false)))
-        .children(alone.then(|| say(made.trim().to_owned(), true)))
         .children(alone.then(|| say(format!("Started by {}", card.started_by), true)))
         .child(actions(card, p));
     let face = super::surface(body, p).radius(p.radius.lg);

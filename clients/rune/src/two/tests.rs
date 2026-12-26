@@ -134,6 +134,18 @@ fn a_phone_opens_what_was_looked_at_last_at_its_own_size() {
 }
 
 #[test]
+fn a_new_phone_opens_a_session_that_has_something() {
+    let mut phone = Phone::new();
+    phone.scene.visited = false;
+    phone.scene.comes();
+    phone.turn();
+    assert_eq!(
+        phone.rt.app.two().unwrap().session(),
+        Some(phone.scene.work)
+    );
+}
+
+#[test]
 fn what_a_block_shows_is_drawn() {
     let phone = Phone::showing(BUILD);
     assert!(
