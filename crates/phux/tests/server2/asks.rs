@@ -11,10 +11,11 @@ use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaqu
 use phux_core::{OperationId, PrincipalId, SessionKey};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::kinds::Verb;
-use phux_protocol::v2::client::{AskAnswer, FromClient};
+use phux_protocol::v2::client::{AskAnswer, FromClient, Hold};
 use phux_protocol::v2::server::{Answered, Failed, Failure, ToClient};
 use phux_protocol::v2::terminal::Signal;
 use phux_protocol::v2::{BlockRef, Open, Private, Reply as Says, Verdict};
+use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Ask, AskForm, BlockIo, BlockPort, Call, CallFailed, Creator,
     CreatorPort, Declaration, Effect, Gone, Input, InputVerdict, Local, MethodSpec, Need, OpenView,
@@ -372,6 +373,23 @@ fn an_answer_closes_the_question_for_everyone() {
     let owner = Party::Principal(PrincipalId::Owner.into());
     assert_eq!(by.party.known(), Some(&owner));
     assert_eq!(by.evidence.known(), Some(&Evidence::Issued));
+}
+
+/// An answer is typed, so only who may type gives one.
+#[test]
+fn whoever_has_the_keyboard_alone_answers() {
+    let (here, mut client) = Here::new();
+    let mut other = here.joined();
+    client.lease(here.block, Hold::Take, None).unwrap();
+    let no = here.says(&mut other, new_id(), 1, "good").unwrap_err();
+    assert_eq!(no.code, ErrorCode::InputLeaseHeld);
+    assert_eq!(no.refusal.unwrap().held_by.unwrap().id, client.id);
+    assert_eq!(here.heard.count(), 0, "it went to the creator");
+    here.asks(&mut other, Some(1));
+    assert_eq!(
+        here.verdict(&mut client, new_id(), 1, "good"),
+        Verdict::Taken
+    );
 }
 
 #[test]

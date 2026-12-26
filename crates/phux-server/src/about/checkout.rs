@@ -1,7 +1,6 @@
-//! What Git says of the checkout that a terminal's child is in; a client never
-//! names a host path. Asking takes the right to type (`INPUT`), for whoever has it
-//! could already run `git` there. Git and `gh` run
-//! on blocking workers under a global semaphore, with per-child deadlines and
+//! What Git says of the checkout that a folder is in. Asking takes the right to
+//! type (`INPUT`), for whoever has it could already run `git` there. Git and
+//! `gh` run on blocking workers under a global semaphore, with per-child deadlines and
 //! output caps.
 
 use std::path::PathBuf;
@@ -33,7 +32,7 @@ pub(crate) async fn of_terminal(
     request: CheckoutRequest,
 ) -> CheckoutAnswer {
     match tokio::time::timeout(CWD_DEADLINE, directory(terminal)).await {
-        Ok(Some(cwd)) => run_bounded(PathBuf::from(cwd), request).await,
+        Ok(Some(cwd)) => of_folder(PathBuf::from(cwd), request).await,
         _ => refused(
             CheckoutRefusalCode::CwdUnknown,
             "this terminal's working directory is not known",
@@ -41,7 +40,8 @@ pub(crate) async fn of_terminal(
     }
 }
 
-async fn run_bounded(cwd: PathBuf, request: CheckoutRequest) -> CheckoutAnswer {
+/// Answer one request about the checkout that this folder is in.
+pub(crate) async fn of_folder(cwd: PathBuf, request: CheckoutRequest) -> CheckoutAnswer {
     let Ok(permit) = CHECKOUT_WORKERS.try_acquire() else {
         return refused(
             CheckoutRefusalCode::Busy,

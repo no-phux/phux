@@ -9,10 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::client::Act;
 use crate::input::InputEvent;
-use crate::wire::encode::Encoder;
-use crate::wire::frame::{
-    FileChunk, FrameKind, read_input_event, write_file_chunk, write_input_event,
-};
+use crate::wire::frame::{read_input_event, write_input_event};
 
 /// The creator. A converted 1.x terminal has it too.
 pub const CREATOR: &str = "phux.terminal";
@@ -42,26 +39,6 @@ pub const NOTIFY_BODY: &str = "terminal.notify/1";
 /// The event of a program that rings. The server makes it
 /// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
 pub const BELL: &str = "bell";
-/// The method that says what Git knows of the folder a terminal is in. It is
-/// asked a [`CheckoutRequest`](crate::checkout::CheckoutRequest) that writes
-/// nothing, and answers a [`CheckoutAnswer`](crate::checkout::CheckoutAnswer).
-pub const CHECKOUT: &str = "CHECKOUT";
-/// The method that reads a piece of a file on a terminal's machine. It is
-/// asked a [`FileAsked`], and answers in [`FILE`].
-pub const GET_FILE: &str = "GET_FILE";
-/// The method of the creator that lists the folders in one, as the 1.x message
-/// of that name does. It is asked a [`FolderAsked`], and answers in [`REPLY`].
-pub const LIST_DIRECTORY: &str = "LIST_DIRECTORY";
-/// The method of the creator that finds paths, as the 1.x message of that
-/// name does. It is asked a [`PathsAsked`], and answers in [`REPLY`].
-pub const PATH_QUERY: &str = "PATH_QUERY";
-/// How a method is asked, and answers unless it says otherwise: the JSON of
-/// the 1.x command.
-pub const COMMAND_JSON: &str = "terminal.command/1";
-/// The fields of the 1.x message that answers it ([`reply_bytes`]).
-pub const REPLY: &str = "terminal.reply/1";
-/// A piece of a file, as 1.x has it ([`file_bytes`]).
-pub const FILE: &str = "terminal.file/1";
 /// The method that sends a program a signal it can go on after. Its arguments
 /// are [`SIGNAL_ARGS`].
 pub const SIGNAL: &str = "signal";
@@ -121,53 +98,6 @@ pub struct Occupant {
     /// The file name of the script that a shell or interpreter runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
-}
-
-/// What [`GET_FILE`] is asked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FileAsked {
-    /// The whole path.
-    pub path: String,
-    /// The byte to begin at.
-    pub offset: u64,
-    /// The most bytes to answer with.
-    pub max_bytes: u32,
-}
-
-/// What [`LIST_DIRECTORY`] is asked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FolderAsked {
-    /// The folder. Empty is the home.
-    pub path: String,
-}
-
-/// What [`PATH_QUERY`] is asked.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PathsAsked {
-    /// The folder to look in.
-    pub root: String,
-    /// What to look for.
-    pub query: String,
-    /// Look beneath it too.
-    pub recursive: bool,
-}
-
-/// The fields of a 1.x message, as [`REPLY`] has them.
-#[must_use]
-pub fn reply_bytes(message: &FrameKind) -> Bytes {
-    // The length and the type go before them.
-    const HEADER: usize = 5;
-    let mut out = BytesMut::new();
-    message.encode(&mut out);
-    out.freeze().slice(HEADER..)
-}
-
-/// A piece of a file, as [`FILE`] has it.
-#[must_use]
-pub fn file_bytes(chunk: &FileChunk) -> Bytes {
-    let mut out = BytesMut::new();
-    write_file_chunk(chunk, &mut Encoder::new(&mut out));
-    out.freeze()
 }
 
 /// What to send a program, and what it started that is still in its process

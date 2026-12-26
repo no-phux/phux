@@ -16,7 +16,6 @@ use std::time::Duration;
 
 use phux_core::block::{BlockKey, RunId};
 use phux_core::{OperationId, Stamp};
-use phux_protocol::kinds::Verb;
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::Answered;
 use phux_protocol::v2::{self as wire, Verdict};
@@ -140,17 +139,18 @@ impl Server {
             return Ok(());
         };
         let block = self.seen_block(one, ask.block)?.key;
-        if !one.may.contains(Verb::Input) {
-            let why = "you may not answer it";
-            return Err(No::new(ErrorCode::PermissionDenied, "not_allowed", why));
-        }
         let id = OperationId::from_bytes(*ask.operation.as_bytes());
         let unreadable = || No::new(ErrorCode::InvalidCommand, "malformed", "that is no answer");
         let asked: AskId = same::record(&ask.ask).ok_or_else(unreadable)?;
         let question = (block, asked, ask.revision);
         let waiter = (client, ask.request_id);
         match self.answers.ask(id, &question, waiter) {
-            Known::New => {}
+            // An answer is typed, or as good as that.
+            Known::New => {
+                if let Some(no) = self.held_from(block, client) {
+                    return Err(no);
+                }
+            }
             Known::Sent => return Ok(()),
             Known::Judged(verdict) => {
                 self.say_judged(waiter, id, verdict);

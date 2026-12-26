@@ -63,6 +63,7 @@ mod client;
 mod host;
 mod keep;
 mod lease;
+mod machine;
 mod place;
 mod rest;
 mod same;

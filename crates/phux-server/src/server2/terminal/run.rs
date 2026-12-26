@@ -18,7 +18,7 @@ use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{
-    ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
+    ProcessFacetRequest, ResizeRequest, SnapshotRequest, TerminalHandle, TerminalResource as _,
 };
 use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -30,7 +30,7 @@ use super::says::Says;
 use super::signals::Signals;
 use super::start::cells;
 use super::typing;
-use super::{FROZEN, Runs, SCREEN, VT, about, found, lock, named, ready};
+use super::{FROZEN, Runs, SCREEN, VT, found, lock, named, ready};
 use crate::server2::before;
 
 /// A picture has a multiple of this many lines of history, so that few are
@@ -53,7 +53,7 @@ pub(super) struct Run {
     port: BlockPort,
     terminal: TerminalHandle,
     typed: typing::Queue,
-    question: Mutex<Question>,
+    question: Arc<Mutex<Question>>,
     signals: Signals,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
@@ -85,7 +85,7 @@ impl Run {
             port,
             terminal: terminal.clone(),
             typed,
-            question: Mutex::default(),
+            question: Arc::default(),
             signals: Signals::default(),
             proc: engine.proc,
             token: engine.token.clone(),
@@ -228,6 +228,18 @@ async fn draw_with(
         leaves_out: drawn.leaves_out,
         body: body.into(),
     })
+}
+
+/// Whether the program the terminal was started with is the one that reads what
+/// is typed, as the system has it now.
+async fn is_child_in_front(terminal: &TerminalHandle) -> bool {
+    let (reply, process) = oneshot::channel();
+    let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
+    let Some(process) = asked.ok().and(process.await.ok()) else {
+        return false;
+    };
+    let child = process.child.map(|child| child.pid);
+    child.is_some() && process.foreground.map(|front| front.pgid) == child
 }
 
 /// Passes on what one engine says.
@@ -454,9 +466,6 @@ impl BlockIo for Run {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        if about::is_one(&call) {
-            return about::answer(self.terminal.clone(), call);
-        }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
         }
@@ -464,10 +473,14 @@ impl BlockIo for Run {
     }
 
     fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {
-        ready(if self.is_over() {
-            AnswerVerdict::TooLate
-        } else {
-            lock(&self.question).answer(&answer, &self.typed)
+        if self.is_over() {
+            return ready(AnswerVerdict::TooLate);
+        }
+        let (question, typed) = (self.question.clone(), self.typed.clone());
+        let terminal = self.terminal.clone();
+        Box::pin(async move {
+            let is_back = is_child_in_front(&terminal).await;
+            lock(&question).answer(&answer, &typed, is_back)
         })
     }
 

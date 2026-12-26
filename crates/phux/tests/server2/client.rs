@@ -85,6 +85,17 @@ pub struct Client {
 
 impl Client {
     pub fn new(socket: &Path) -> Self {
+        Self::greets(socket, ask::Hello::new("a test"))
+    }
+
+    /// One that says it only looks.
+    pub fn that_looks(socket: &Path) -> Self {
+        let mut hello = ask::Hello::new("a test");
+        hello.only_looks = Some(true);
+        Self::greets(socket, hello)
+    }
+
+    fn greets(socket: &Path, hello: ask::Hello) -> Self {
         // The file is there a moment before anyone listens.
         let stream = until("a server", || UnixStream::connect(socket).ok());
         stream.set_read_timeout(Some(SOON)).unwrap();
@@ -105,7 +116,7 @@ impl Client {
             read: 0,
             output: Vec::new(),
         };
-        client.send(ask::Hello::new("a test"));
+        client.send(hello);
         let ToClient::HelloOk(hello) = client.hear() else {
             panic!("no welcome");
         };

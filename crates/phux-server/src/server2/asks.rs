@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use phux_core::block::{Block, BlockKey, Command, Op};
 use phux_core::{FreshKeys as _, OperationId, SessionKey, Stamp};
 use phux_protocol::ids::StreamId;
+use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{
     Apply as ApplyAsked, FromClient, HostRead, Input, Resize, SessionRead, Showing, SizeClaim,
@@ -42,6 +43,45 @@ pub(super) fn not_yet(what: &str) -> No {
     No::new(ErrorCode::Unsupported, "not_yet", why)
 }
 
+pub(super) fn not_allowed(what: &str) -> No {
+    let why = format!("you may not {what}");
+    No::new(ErrorCode::PermissionDenied, "not_allowed", why)
+}
+
+/// What sending this takes, and in words. What takes something else for each
+/// record, method or view is judged where that is known. Anything new is not
+/// for who only looks until it is put here.
+const fn takes(message: &FromClient) -> Option<(Verb, &'static str)> {
+    match message {
+        FromClient::Hello(_)
+        | FromClient::Ping(_)
+        | FromClient::Detach(_)
+        | FromClient::Apply(_)
+        | FromClient::ReceiptRead(_)
+        | FromClient::HostRead(_)
+        | FromClient::SessionRead(_)
+        | FromClient::Resolve(_)
+        | FromClient::FlavorsRead(_)
+        | FromClient::CreatorsRead(_)
+        | FromClient::Subscribe(_)
+        | FromClient::ViewOpen(_)
+        | FromClient::ViewClose(_)
+        | FromClient::ViewUp(_)
+        | FromClient::Input(_)
+        | FromClient::Resize(_)
+        | FromClient::Showing(_)
+        | FromClient::BlockRead(_)
+        | FromClient::BlockCall(_)
+        | FromClient::DataRead(_) => None,
+        FromClient::LeaseClaim(_) => Some((Verb::Input, "take the keyboard")),
+        FromClient::AskAnswer(_) => Some((Verb::Input, "answer it")),
+        FromClient::SendInput(_) => Some((Verb::Input, "type into it")),
+        FromClient::SizeClaim(_) => Some((Verb::Bind, "say how large it is")),
+        FromClient::Seen(_) => Some((Verb::Bind, "say what was seen")),
+        _ => Some((Verb::Bind, "do that")),
+    }
+}
+
 impl Server {
     /// Carry out one message of a client that said hello. `false`: it is
     /// done.
@@ -53,15 +93,43 @@ impl Server {
             _ => None,
         };
         let name = message.spec().name;
-        let answer = match message {
-            FromClient::Detach(_) => return false,
+        let answer = if matches!(message, FromClient::Detach(_)) {
+            return false;
+        } else if is_for_another {
+            // For another person, which nobody here can be yet. Doing it as
+            // the owner would be worse than not at all.
+            Err(not_yet("requests for another caller"))
+        } else {
+            let may = self.may_send(client, &message);
+            may.and_then(|()| self.carry_out(client, message, now))
+        };
+        if let Err(no) = answer {
+            if request.is_none() {
+                tracing::warn!(name, why = no.message, "a client's message was not taken");
+            } else {
+                self.say(client, no.failed(request, operation));
+            }
+        }
+        true
+    }
+
+    fn may_send(&self, client: u32, message: &FromClient) -> Answer {
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        match takes(message) {
+            Some((verb, what)) if !one.may.contains(verb) => Err(not_allowed(what)),
+            _ => Ok(()),
+        }
+    }
+
+    fn carry_out(&mut self, client: u32, message: FromClient, now: Stamp) -> Answer {
+        let name = message.spec().name;
+        match message {
             FromClient::Ping(ping) => {
                 self.say(client, Pong { nonce: ping.nonce });
                 Ok(())
             }
-            // For another person, which nobody here can be yet. Doing it as
-            // the owner would be worse than not at all.
-            _ if is_for_another => Err(not_yet("requests for another caller")),
             FromClient::Apply(ask) => self.apply(client, ask, now),
             FromClient::HostRead(ask) => self.host_read(client, &ask),
             FromClient::SessionRead(ask) => self.session_read(client, &ask),
@@ -101,15 +169,7 @@ impl Server {
             }
             FromClient::AskAnswer(ask) => self.answer(client, &ask, now),
             _ => Err(not_yet(name)),
-        };
-        if let Err(no) = answer {
-            if request.is_none() {
-                tracing::warn!(name, why = no.message, "a client's message was not taken");
-            } else {
-                self.say(client, no.failed(request, operation));
-            }
         }
-        true
     }
 
     pub(super) fn say(&self, client: u32, message: impl Into<wire::ToClient>) {
@@ -157,7 +217,7 @@ impl Server {
             options: ask.options.unwrap_or_default(),
             caller: &caller,
             viewer: &viewer,
-            may: &|_, _| true,
+            may: &|verb, _| one.may_do(verb),
             opening: Opening::default(),
         };
         let asked = self.registry.apply_for(asked, now)?;
@@ -277,7 +337,7 @@ impl Server {
             outcome: Failure::NoFormat,
             ..No::new(ErrorCode::Unsupported, "no_format", "no format in common")
         })?;
-        let looks = ask.only_looks == Some(true);
+        let looks = ask.only_looks == Some(true) || !one.may.contains(Verb::Input);
         let view = View {
             block: key,
             run,
@@ -427,7 +487,10 @@ impl Server {
             .collect();
         let news = self.live.client(line);
         self.announce(&news);
-        let seen = self.clients.get(&client).map(|one| {
+        // A person's looking takes marks away for all of their clients.
+        let marks = self.clients.get(&client);
+        let marks = marks.filter(|one| one.may.contains(Verb::Bind));
+        let seen = marks.map(|one| {
             let viewer = one.viewer();
             self.live.showing(&self.known, client, &viewer, visible)
         });

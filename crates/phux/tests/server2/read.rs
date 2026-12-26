@@ -1,17 +1,14 @@
-//! What Git says of the folder a terminal is in, and files beside it; folders
-//! of the host; and what runs in a terminal.
+//! What Git says of a folder, files and folders of the host; and what runs in
+//! a terminal.
 
 use std::process::Command;
 
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::OperationId;
-use phux_core::block::BlockKey;
 use phux_protocol::checkout::CheckoutAnswer;
 use phux_protocol::v2::client::{AskAnswer, BlockRead};
+use phux_protocol::v2::host::{CHECKOUT, FILE, FOLDER, JSON, PIECE, REPLY};
 use phux_protocol::v2::server::{Failed, ToClient};
-use phux_protocol::v2::terminal::{
-    CHECKOUT, COMMAND_JSON, CREATOR, FILE, GET_FILE, LIST_DIRECTORY, REPLY,
-};
 use phux_protocol::v2::{self as wire, Open, Private};
 use phux_protocol::wire::frame::{ErrorCode, FrameKind, TYPE_DIRECTORY_LISTING};
 use serde_json::json;
@@ -22,20 +19,6 @@ use crate::server::Server;
 
 fn read(
     client: &mut Client,
-    block: BlockKey,
-    method: &str,
-    args: &serde_json::Value,
-) -> Result<wire::Opaque, Failed> {
-    let at = wire::BlockRef {
-        host: wire::HostKey::from_bytes(*client.host.as_bytes()),
-        block: same(&block),
-    };
-    read_of(client, wire::Target::Block(at), method, args)
-}
-
-fn read_of(
-    client: &mut Client,
-    to: wire::Target,
     method: &str,
     args: &serde_json::Value,
 ) -> Result<wire::Opaque, Failed> {
@@ -43,9 +26,9 @@ fn read_of(
         let ask = BlockRead {
             request_id,
             caller: None,
-            to: Box::new(to),
+            to: Box::new(wire::Target::Host),
             method: method.to_owned(),
-            args: wire::Opaque::new(COMMAND_JSON, args.to_string()),
+            args: wire::Opaque::new(JSON, args.to_string()),
             asked_by: None,
         };
         ask.into()
@@ -57,7 +40,7 @@ fn read_of(
 }
 
 #[test]
-fn a_terminal_tells_of_its_checkout_and_of_files() {
+fn the_host_tells_of_a_checkout_and_of_files() {
     let server = Server::new();
     let work = server.home.path().join("work");
     std::fs::create_dir(&work).unwrap();
@@ -66,14 +49,11 @@ fn a_terminal_tells_of_its_checkout_and_of_files() {
     let file = work.join("new.txt");
     std::fs::write(&file, "hello\n").unwrap();
     let mut client = Client::new(&server.socket());
-    let session = session(&mut client, "work");
-    let script = format!("cd '{}'; printf ready; exec cat", work.display());
-    let shell = command(&["/bin/sh", "-c", &script]);
-    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(shell))));
-    let view = client.open_view(block, Some((80, 24)));
-    client.shows(view, "ready");
+    let ask = |folder: &str, request| json!({"folder": folder, "request": request});
+    let folder = work.to_str().unwrap();
 
-    let status = read(&mut client, block, CHECKOUT, &json!({"op": "status"})).unwrap();
+    let status = ask(folder, json!({"op": "status"}));
+    let status = read(&mut client, CHECKOUT, &status).unwrap();
     let status: CheckoutAnswer = serde_json::from_slice(&status.bytes).unwrap();
     let CheckoutAnswer::Status(status) = status else {
         panic!("{status:?}");
@@ -82,22 +62,35 @@ fn a_terminal_tells_of_its_checkout_and_of_files() {
     assert_eq!(paths, ["new.txt"]);
 
     let part = json!({"path": file, "offset": 2, "max_bytes": 3});
-    let part = read(&mut client, block, GET_FILE, &part).unwrap();
-    assert_eq!(part.format.as_str(), FILE);
+    let part = read(&mut client, FILE, &part).unwrap();
+    assert_eq!(part.format.as_str(), PIECE);
     // The size of all of it, a counted piece, and no digest before the end.
     assert_eq!(&part.bytes[..], b"\0\0\0\0\0\0\0\x06\0\0\0\x03llo\0");
 
     // A read changes nothing, and what it does not know is said so.
-    let stage = json!({"op": "stage", "paths": ["new.txt"]});
-    let refused = read(&mut client, block, CHECKOUT, &stage).unwrap_err();
+    let stage = ask(folder, json!({"op": "stage", "paths": ["new.txt"]}));
+    let refused = read(&mut client, CHECKOUT, &stage).unwrap_err();
     assert_eq!(refused.code, ErrorCode::InvalidCommand);
     let index = work.join(".git/index");
     assert!(!index.exists(), "it was staged all the same");
-    let unknown = read(&mut client, block, "NEWER", &json!({})).unwrap_err();
+    let unknown = read(&mut client, "host.newer", &json!({})).unwrap_err();
     assert_eq!(unknown.code, ErrorCode::NotFound);
-    let nobody = BlockKey::from_bytes([9; 16]);
-    let hidden = read(&mut client, nobody, CHECKOUT, &json!({"op": "status"}));
-    assert_eq!(hidden.unwrap_err().code, ErrorCode::NotFound);
+    let relative = ask("work", json!({"op": "status"}));
+    let relative = read(&mut client, CHECKOUT, &relative).unwrap_err();
+    assert_eq!(relative.code, ErrorCode::InvalidCommand);
+
+    // Who only looks sees what is in the blocks, and no more of the machine.
+    let mut looker = Client::that_looks(&server.socket());
+    let status = ask(folder, json!({"op": "status"}));
+    let part = json!({"path": file, "offset": 0, "max_bytes": 3});
+    for (method, args) in [
+        (CHECKOUT, status),
+        (FILE, part),
+        (FOLDER, json!({"path": ""})),
+    ] {
+        let no = read(&mut looker, method, &args).unwrap_err();
+        assert_eq!(no.code, ErrorCode::PermissionDenied, "{method}");
+    }
 }
 
 #[test]
@@ -106,9 +99,8 @@ fn folders_of_the_host_are_listed() {
     let work = server.home.path().join("work");
     std::fs::create_dir_all(work.join("inner")).unwrap();
     let mut client = Client::new(&server.socket());
-    let creator = wire::Target::Creator(CREATOR.parse().unwrap());
     let ask = json!({"path": work});
-    let listed = read_of(&mut client, creator, LIST_DIRECTORY, &ask).unwrap();
+    let listed = read(&mut client, FOLDER, &ask).unwrap();
     assert_eq!(listed.format.as_str(), REPLY);
     // It is the 1.x message without the length and the type before it.
     let length = u32::try_from(listed.bytes.len() + 1).unwrap().to_be_bytes();

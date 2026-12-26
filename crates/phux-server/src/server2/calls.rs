@@ -14,10 +14,12 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
 use phux_protocol::v2::server::{BlockResult, Failure};
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::{CallFailed, Effect, MethodSpec};
+use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec};
+use tokio::sync::oneshot::error::RecvError;
 
-use super::asks::not_yet;
+use super::asks::not_allowed;
 use super::host::{Server, owner};
+use super::machine;
 use crate::creators::Method;
 use crate::edge2::No;
 
@@ -33,7 +35,12 @@ const MOST_CALLS: usize = 8;
 enum Whose {
     Block(BlockKey),
     Creator(CreatorName),
+    /// The machine this server runs on.
+    Host,
 }
+
+/// The result, or nothing when whoever has the method went away.
+type Waiting = Local<Result<Result<Opaque, CallFailed>, RecvError>>;
 
 /// One use of a method, as it was asked for.
 #[derive(Debug)]
@@ -93,13 +100,14 @@ fn fits(spec: &MethodSpec, ask: &Use) -> Result<(), No> {
     }
 }
 
-/// Refuse a method to who lacks what it was declared to take.
-pub(super) fn may_use(spec: &MethodSpec, may: Verbs) -> Result<(), No> {
-    if spec.needs().iter().all(|verb| may.contains(verb)) {
+/// Refuse a method to who lacks what it was declared to take. One that only
+/// looks changes nothing, whatever a creator declares.
+fn may_use(spec: &MethodSpec, may: Verbs) -> Result<(), No> {
+    let changes = spec.effect != Effect::Read;
+    if spec.needs().iter().all(|verb| may.contains(verb)) && (may.mutates() || !changes) {
         return Ok(());
     }
-    let why = format!("you may not use {} here", spec.name);
-    Err(No::new(ErrorCode::PermissionDenied, "not_allowed", why))
+    Err(not_allowed(&format!("use {} here", spec.name)))
 }
 
 fn creator(name: &wire::CreatorName) -> Result<CreatorName, No> {
@@ -116,7 +124,7 @@ impl Server {
         let whose = match &ask.to {
             Target::Block(block) => Whose::Block(self.seen_block(one, *block)?.key),
             Target::Creator(name) => Whose::Creator(creator(name)?),
-            Target::Host => return Err(not_yet("methods of the host")),
+            Target::Host => Whose::Host,
         };
         let spec = self.method_of(&whose, &ask.method)?;
         may_use(spec, one.may)?;
@@ -145,11 +153,14 @@ impl Server {
                 .operation
                 .map(|id| OperationId::from_bytes(*id.as_bytes())),
         };
-        let waiting = match &whose {
-            Whose::Block(block) => self.registry.call(*block, method),
-            Whose::Creator(name) => self.registry.call_creator(name, method),
+        let mut waiting: Waiting = match &whose {
+            Whose::Block(block) => Box::pin(self.registry.call(*block, method).map_err(failed)?),
+            Whose::Creator(name) => {
+                let waiting = self.registry.call_creator(name, method);
+                Box::pin(waiting.map_err(failed)?)
+            }
+            Whose::Host => Box::pin(async { Ok(machine::answer(method).await) }),
         };
-        let mut waiting = waiting.map_err(failed)?;
         let (Some(host), Some(one)) = (self.host(), self.clients.get_mut(&client)) else {
             return Ok(());
         };
@@ -195,6 +206,7 @@ impl Server {
                 let declared = self.registry.declared_by(creator);
                 declared.and_then(|declared| declared.method(name))
             }
+            Whose::Host => machine::method(name),
         };
         // A newer client may ask for one, and shows this to a person.
         method.ok_or_else(|| {
@@ -236,8 +248,25 @@ mod tests {
 
     use super::*;
 
-    fn is_refused(effect: Effect, is_call: bool, is_confirmed: bool) -> Option<String> {
-        let spec = MethodSpec {
+    /// A creator may ask for too little, and one that only looks still
+    /// changes nothing.
+    #[test]
+    fn who_only_looks_calls_nothing_that_changes_something() {
+        let looks = Verbs::of(&[Verb::Inventory, Verb::Observe]);
+        let types = looks.union(Verbs::of(&[Verb::Input]));
+        for (effect, is_let) in [(Effect::Read, true), (Effect::Write, false)] {
+            let spec = MethodSpec {
+                need: Need::of(&[Verb::Observe]),
+                ..spec(effect)
+            };
+            assert_eq!(may_use(&spec, looks).is_ok(), is_let, "{effect:?}");
+            assert!(may_use(&spec, types).is_ok(), "{effect:?}");
+        }
+        assert!(may_use(&spec(Effect::Read), looks).is_err());
+    }
+
+    fn spec(effect: Effect) -> MethodSpec {
+        MethodSpec {
             name: "do".parse().unwrap_or_else(|_| unreachable!("a good name")),
             effect,
             need: Need::of(&[Verb::Input]),
@@ -246,7 +275,10 @@ mod tests {
             result_schema: None,
             repeat: Repeat::Once,
             timeout_ms: 1,
-        };
+        }
+    }
+
+    fn is_refused(effect: Effect, is_call: bool, is_confirmed: bool) -> Option<String> {
         let ask = Use {
             request_id: 1,
             to: Target::Host,
@@ -256,7 +288,7 @@ mod tests {
             is_confirmed,
             within_ms: None,
         };
-        fits(&spec, &ask).err().map(|no| no.refusal.reason)
+        fits(&spec(effect), &ask).err().map(|no| no.refusal.reason)
     }
 
     #[test]

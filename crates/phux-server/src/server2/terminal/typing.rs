@@ -57,7 +57,7 @@ impl Drop for Room {
 
 /// Input that waits to be written, in the order it came. The terminal itself
 /// has room for few at a time, fewer than a person's keys in one burst.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Queue {
     typed: mpsc::UnboundedSender<Typed>,
     left: Arc<AtomicUsize>,

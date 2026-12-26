@@ -58,6 +58,9 @@ messages! {
             features: Option<Vec<String>> = 18,
             /// Most bytes it takes in one `CUT_CHUNK`.
             max_chunk_bytes: Option<u32> = 19,
+            /// Whether it only looks. Whatever it asks for that changes
+            /// anything is then refused.
+            only_looks: Option<bool> = 20,
         }
         /// Asks for a `PONG`. Allowed before `HELLO`. Same bytes as 1.x.
         Ping = 0x7F "PING" => "PONG" {
