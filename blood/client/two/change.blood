@@ -134,6 +134,14 @@ pub fn lock_tab(tab: Key, locked: bool) -> Request {
     done(move w)
 }
 
+/// Puts a session in front of another of its server, or last.
+pub fn move_session(session: Key, before: Option<Key>) -> Request {
+    let w = begun("session_move")
+    w.field_str("session", session.text())
+    if before is .Some(k) { w.field_str("before", k.text()) }
+    done(move w)
+}
+
 /// Moves a tab to a place in its session's order.
 pub fn move_tab(tab: Key, session: Key, index: u64) -> Request {
     let w = begun("tab_move")

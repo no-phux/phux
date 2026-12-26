@@ -101,6 +101,14 @@ export async function twoTilesCheck(
     await step("this one is in the list there", () => text().includes("this computer"));
     keys("local", "Enter");
     await step("which goes back", () => / here \w+ \d+:/.test(text()));
+    does(near, "new", "--json", "-s", "next", "--", "/bin/sh");
+    const above = (one: string, other: string): boolean =>
+      new RegExp(`^. *${one} [^]*^. *${other} `, "m").test(text());
+    keys("C-a", "e");
+    await step("a new session is the last in the sidebar", () => above("here", "next"));
+    keys("j", "j", "j", "K");
+    await step("Shift moves it up there", () => above("next", "here"));
+    keys("Escape");
     keys("C-a", "d");
     await step("detach exits 0", () => text().includes("rc=0"));
   } finally {

@@ -112,6 +112,7 @@ changed! {
         name: String = |s: &Session| s.name.clone();
         lifetime: SessionLifetime = |s: &Session| s.lifetime;
         awaiting: bool = |s: &Session| s.awaiting;
+        place: Option<u64> = |s: &Session| s.place;
         project: Option<String> = |s: &Session| s.attrs.project_link.clone();
         tabs: Vec<TabKey> = |s: &Session| s.tabs.clone();
     }
@@ -156,6 +157,7 @@ const fn can_undo(op: &Op) -> bool {
         Op::SessionRename { .. }
             | Op::SessionSetLifetime { .. }
             | Op::SessionSetProject { .. }
+            | Op::SessionMove { .. }
             | Op::SessionAccept { .. }
             | Op::TabRename { .. }
             | Op::TabLock { .. }
@@ -306,6 +308,7 @@ impl Work<'_> {
         set(change.name, &mut session.name);
         set(change.lifetime, &mut session.lifetime);
         set(change.awaiting, &mut session.awaiting);
+        set(change.place, &mut session.place);
         set(change.project, &mut session.attrs.project_link);
         Ok(())
     }

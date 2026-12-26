@@ -33,9 +33,6 @@ test "only the pane with the keyboard is marked, not its tab and not the other s
 }
 
 test "a drag puts the session where it was dropped, and the order is what is written" {
-    let keys = ["a", "b", "c"]
-    assert moved(keys, 0, 2) == ["b", "c", "a"]
-    assert moved(keys, 2, 0) == ["c", "a", "b"]
     let f = facts()
     let line = desk.base.LineId { n: 1, gen: 0 }
     f.computers = [desk.base.Computer { name: "", up: true, sessions: [
@@ -48,8 +45,7 @@ test "a drag puts the session where it was dropped, and the order is what is wri
     let all = rows(f)
     update(mut s, f, .Drop { from: 1, to: 5 }, mut out)
     assert out.asks.len() == 1
-    let keys_out = if out.asks[0] is .Order { keys } { keys.clone() } else { [] }
-    assert keys_out == ["b", "c", "a"]
+    assert out.asks[0] is .MoveSession { key, onto, .. } && key == "a" && onto == "c"
     let _ = all
 }
 

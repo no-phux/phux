@@ -153,6 +153,7 @@ impl Reader<'_> {
             name: session_name(key, &old.name),
             lifetime: old.lifetime,
             awaiting: old.awaiting_organization,
+            place: None,
             tabs: tabs.iter().map(|tab| tab.key).collect(),
             view: 0,
             attrs: old.attrs.clone().into(),

@@ -50,3 +50,22 @@ test "the next session is the next in the list that is there" {
     f.computers = [desk.base.Computer { name: "box", up: true, sessions: [desk.base.Session { name: "notes", line: line(2) }] }]
     assert went(f, "next-session") == "nowhere"
 }
+
+priv fn moved(f: desk.base.Facts, name: str) -> str {
+    let out = asked(f, name)
+    if out.asks.is_empty() { return "" }
+    if out.asks[0] is .MoveSession { line, key, onto } { "${line.n}: ${key} to ${onto}" } else { "?" }
+}
+
+test "the session in view moves over its neighbour on its own computer, and not round the ends" {
+    let f = two_frames()
+    f.computers[0].sessions = [
+        desk.base.Session { name: "work", line: line(1), key: .Some("w") }, desk.base.Session { name: "play", line: line(1), key: .Some("p") },
+        desk.base.Session { name: "intake", line: line(1), key: .Some("i"), intake: true },
+    ]
+    assert moved(f, "move-session-down") == "1: w to p" && moved(f, "move-session-up") == ""
+    f.frames[0].session = "play"
+    assert moved(f, "move-session-down") == "" && moved(f, "move-session-up") == "1: p to w"
+    f.at = 1
+    assert moved(f, "move-session-down") == ""
+}

@@ -15,6 +15,8 @@ test "changes are written as the server reads them" {
     assert rename(.Tab { key: a }, "").op == "{\"tab_rename\":{\"tab\":\"${x}\"}}"
     assert lock_tab(a, true).op == "{\"tab_lock\":{\"tab\":\"${x}\",\"locked\":true}}"
     assert move_tab(a, b, 2).op == "{\"tab_move\":{\"tab\":\"${x}\",\"to\":\"${y}\",\"index\":2}}"
+    assert move_session(a, .Some(b)).op == "{\"session_move\":{\"session\":\"${x}\",\"before\":\"${y}\"}}"
+    assert move_session(a, .None).op == "{\"session_move\":{\"session\":\"${x}\"}}"
     let open = open_beside(a, BELOW, bphux.Launch { cwd: "/x" }, "")
     assert open.op.starts_with("{\"open\":{\"block\":{\"made_by\"") && open.op.ends_with(",\"at\":{\"beside\":{\"block\":\"${x}\",\"side\":\"below\"}}}}")
     assert open.options.len() == 1

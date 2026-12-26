@@ -9,6 +9,7 @@ use phux_core::block::{
 use phux_core::{OperationId, SessionLifetime};
 
 use super::host::{Host, LOCAL, beside, close, detached, new_block, new_tab};
+use crate::support::INTAKE;
 
 /// The records with their revisions and views left out.
 fn shape(host: &Host) -> impl PartialEq + std::fmt::Debug + use<> {
@@ -106,6 +107,10 @@ fn undo_puts_everything_back_and_undoing_that_redoes_it() {
         Op::SessionSetProject {
             session,
             project: Some("x".to_owned()),
+        },
+        Op::SessionMove {
+            session,
+            before: Some(INTAKE),
         },
     ] {
         let before = shape(&host);

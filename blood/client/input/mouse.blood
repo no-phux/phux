@@ -10,6 +10,8 @@ priv enum Drag {
     Program { pane: bphux.state.PaneId },
     /// Selecting text. `moved` once it left the first cell.
     Copy { pane: bphux.state.PaneId, moved: bool },
+    /// A session in the sidebar. `moved` once it was over another row.
+    Session { name: str, moved: bool },
 }
 
 /// The last left press, to know a double click by.
@@ -61,6 +63,7 @@ priv fn wants_mouse(p: bphux.state.Pane) -> bool { p.ended is .None && p.stopped
 
 pub fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: bphux.state.Mouse, now_ns: u64) {
     let wheel = m.button == B_WHEEL_UP || m.button == B_WHEEL_DOWN
+    if i.drag is .Session { name, moved } { i.drag_session(c, s, m, name.clone(), moved); return }
     if c.overlay is .Some(o) {
         i.drag = .None
         if !(m.kind is .Down) { return }
@@ -79,6 +82,7 @@ pub fn Input.mouse(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, 
         .Divider { path, upright, area } => {
             if m.kind is .Down && m.button == B_LEFT { i.drag = .Divider { path: path.clone(), upright, area } }
         },
+        .Session { name } if m.kind is .Down && m.button == B_LEFT => { i.drag = .Session { name: name.clone(), moved: false } },
         .Session { name } if m.kind is .Down && m.button == B_RIGHT => i.out.push(session_actions_of(c, name)),
         .Tab { index } if m.kind is .Down && m.button == B_RIGHT => {
             if index >= c.tabs.len() { return }
@@ -180,7 +184,7 @@ pub fn Input.dragged(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen
     // Another button's press while one is held means nothing.
     if m.kind is .Down && !wheel { return }
     match i.drag.clone() {
-        .None => {},
+        .None | .Session { .. } => {},
         .Divider { path, upright, area } => {
             if ends { i.drag = .None }
             if !wheel { i.out.push(.SetRatio { path: path.clone(), ratio: ratio_at(area, upright, m.col, m.row) }) }

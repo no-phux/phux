@@ -1,10 +1,10 @@
 //! Sessions, tabs and places.
 
 use phux_core::block::{
-    CloseTarget, Event, LayoutNode, Model, NewBlock, NewTab, Op, Place, PlaceAt, Reach, Record,
-    Refusal, Rule, Share, Side, Why,
+    CloseTarget, Delta, Event, LayoutNode, Model, NewBlock, NewTab, Op, Place, PlaceAt, Reach,
+    Record, Refusal, Rule, Share, Side, Why,
 };
-use phux_core::{Attrs, SessionLifetime, Verb};
+use phux_core::{Attrs, SessionKey, SessionLifetime, Verb};
 
 use super::host::{Host, LOCAL, beside, close, detached, new_block, new_tab, open, stack_of};
 use crate::support::{INTAKE, block_key, block_mut, leaf, row, rows, tab_key};
@@ -113,6 +113,70 @@ fn a_block_moves_between_sessions_in_one_commit() {
         .iter()
         .filter(|e| matches!(e, Event::Moved(_)));
     assert_eq!(moves.count(), 3);
+}
+
+fn listed(host: &Host) -> Vec<SessionKey> {
+    let mut all: Vec<_> = host.model.sessions().map(|s| s.standing()).collect();
+    all.sort_unstable();
+    all.into_iter().map(|(_, key)| key).collect()
+}
+
+const fn to(session: SessionKey, before: Option<SessionKey>) -> Op {
+    Op::SessionMove { session, before }
+}
+
+#[test]
+fn sessions_stand_where_people_put_them() {
+    let mut host = Host::new();
+    let one = host.work();
+    let two = host.session("two", SessionLifetime::Persistent, Vec::new());
+    assert_eq!(listed(&host), [INTAKE, one, two]);
+    let moved = host.ok(to(two, Some(one)));
+    let touched = moved.transition.deltas.iter();
+    let touched = touched.filter(|delta| matches!(delta, Delta::PutSession(_)));
+    assert_eq!(touched.count(), 1, "the others stay as they are");
+    let three = host.session("three", SessionLifetime::Persistent, Vec::new());
+    assert_eq!(
+        listed(&host),
+        [INTAKE, two, one, three],
+        "a new one is last"
+    );
+    host.ok(to(INTAKE, None));
+    assert_eq!(listed(&host), [two, one, three, INTAKE]);
+    // To where it stands, and in front of itself.
+    for op in [to(two, Some(one)), to(one, Some(one)), to(INTAKE, None)] {
+        assert!(host.ok(op).transition.deltas.is_empty());
+    }
+    let nowhere = SessionKey::from_bytes([9; 16]);
+    let refused = host.refused(to(one, Some(nowhere)));
+    assert_eq!(refused, Refusal::NotFound(Record::Session(nowhere)));
+    host.forbidden = vec![(Verb::Organize, Record::Host)];
+    let guest = host.refused(to(one, None));
+    assert!(matches!(guest, Refusal::Unauthorized { .. }), "{guest:?}");
+    host.forbidden.clear();
+    // Somebody else's rename does not keep a move from being undone.
+    let original = host.ok(to(three, Some(two))).operation;
+    host.ok(Op::SessionRename {
+        session: one,
+        name: "other".to_owned(),
+    });
+    host.ok(Op::Undo { original });
+    assert_eq!(listed(&host), [two, one, three, INTAKE]);
+}
+
+#[test]
+fn sessions_make_room_where_no_rank_is_left() {
+    let mut host = Host::new();
+    let (a, last) = (host.work(), INTAKE);
+    let b = host.session("b", SessionLifetime::Persistent, Vec::new());
+    host.ok(to(last, None));
+    for turn in 0..40 {
+        // Always into the one gap in front of the last but one.
+        let (mover, other) = if turn % 2 == 0 { (a, b) } else { (b, a) };
+        host.ok(to(mover, Some(other)));
+        host.ok(to(mover, Some(last)));
+        assert_eq!(listed(&host), [other, mover, last], "turn {turn}");
+    }
 }
 
 #[test]

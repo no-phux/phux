@@ -28,6 +28,8 @@ pub struct Input {
     /// Keys the pane saw go down, whose release it should see too.
     priv held: Vec<u32> = [],
     priv drag: Drag = .None,
+    /// The session that the sidebar's cursor moves, which stays on it.
+    priv moving: str = "",
     priv click: Click = Click {},
     priv visits: Visits = Visits {},
     priv trip: Option<Trip> = .None,

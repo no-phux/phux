@@ -208,10 +208,10 @@ priv fn mark_from(asks: bool, state: str) -> desk.base.Mark {
 
 /// The stored order, first on top, and what has no place yet below all. One it does not name keeps the place the server gave it.
 priv fn place_sessions(mut sessions: Vec<desk.base.Session>) {
-    if !sessions.any({ s => s.place != desk.base.UNPLACED || s.intake }) { return }
+    if !sessions.any({ s => s.place != desk.base.UNPLACED }) { return }
     let order: Vec<u64> = []
     for i in 0..sessions.len() { order.push(i) }
-    order.sort_by { (a: u64, b: u64) -> std.Ordering => sessions[a].intake.cmp(sessions[b].intake).then(sessions[a].place.cmp(sessions[b].place)).then(a.cmp(b)) }
+    order.sort_by { (a: u64, b: u64) -> std.Ordering => sessions[a].place.cmp(sessions[b].place).then(a.cmp(b)) }
     let next: Vec<desk.base.Session> = []
     for i in order { next.push(sessions[i].clone()) }
     sessions.clear()
