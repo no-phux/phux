@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use phux_core::ProcIdentity;
@@ -10,7 +11,7 @@ use phux_core::block::{BlockKey, Fate, Op, Outcome, RunId};
 use phux_resource::proc_query::is_there;
 use tokio_util::sync::CancellationToken;
 
-use super::again::Ended;
+use super::again::{self, Ended};
 use super::host::Host;
 
 /// How long a program that lost its terminal gets to be gone.
@@ -18,10 +19,20 @@ const GOING: Duration = Duration::from_millis(500);
 /// How long one gets that is asked to stop, as long as a creator has for it.
 const STOPS_WITHIN: Duration = Duration::from_millis(1_000);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
+const LOOK_LATER: Duration = Duration::from_millis(200);
+
+/// What an earlier server process left.
+#[derive(Debug, Default)]
+pub(super) struct Left {
+    /// What ended with it.
+    pub ended: Vec<Ended>,
+    /// What was still there when nobody waited any longer.
+    late: Vec<(BlockKey, RunId, ProcIdentity)>,
+}
 
 /// Settle every run on record that this process did not start, but for those
-/// that `go_on` in it. Those that ended with it.
-pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> Vec<Ended> {
+/// that `go_on` in it.
+pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> Left {
     let left = host.with(|server, _| {
         let left = server.known.after_restart(server.id);
         left.filter(|(block, run, _)| !go_on.contains(&(*block, *run)))
@@ -29,7 +40,7 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
     });
     // One wait for all of them: they lost their terminals together.
     let until = tokio::time::Instant::now() + GOING;
-    let mut over = Vec::new();
+    let mut found = Left::default();
     for (block, run, fate) in left {
         let op = match fate {
             Fate::Stays => continue,
@@ -46,15 +57,34 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
                     stop(host.clone(), block, run, proc, true).await;
                     continue;
                 } else {
+                    found.late.push((block, run, proc));
                     Op::RunLost { block, run }
                 }
             }
         };
         if report(host, &op) && matches!(op, Op::RunEnded { .. }) {
-            over.push((block, Some(run)));
+            found.ended.push((block, Some(run)));
         }
     }
-    over
+    found
+}
+
+impl Left {
+    /// Settle what takes its time to end, once it has, as an agent does that
+    /// first tidies up. It is started again then, if that `is_wanted`.
+    pub(super) async fn late(self, host: &Host, is_wanted: bool) {
+        let late = self.late.into_iter();
+        join_all(late.map(|(block, run, proc)| async move {
+            let is_open = || host.with(|server, _| server.known.is_open(block, run));
+            while is_there(&proc) && is_open() {
+                tokio::time::sleep(LOOK_LATER).await;
+            }
+            if is_open() && report(host, &ended(block, run)) && is_wanted {
+                again::late(host, block, run).await;
+            }
+        }))
+        .await;
+    }
 }
 
 const fn ended(block: BlockKey, run: RunId) -> Op {
