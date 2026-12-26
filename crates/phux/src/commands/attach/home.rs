@@ -144,6 +144,14 @@ impl LocalTarget {
         }
     }
 
+    /// For who only looks: the configured session if it is there.
+    pub(super) fn without_beginning(self) -> Self {
+        match self {
+            Self::Configured(home) => Self::Explicit(home.name),
+            other => other,
+        }
+    }
+
     pub(super) fn name(&self) -> &str {
         match self {
             Self::Explicit(name) | Self::Last { name, .. } => name,

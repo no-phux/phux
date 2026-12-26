@@ -135,6 +135,9 @@ pub fn Line.is_over(l: Line) -> bool {
     l.server.left || l.core.placed && l.core.client.tabs.is_empty() && !l.runs.any({ r => l.core.brings_back(r.key) })
 }
 
+/// It asked for whatever is open on its computer, and nothing was.
+pub fn Line.is_empty_there(l: Line) -> bool { l.core.no_session && l.server.goes_to().is_empty() }
+
 /// Nothing that waits for it has a chance. One that never got there is given up at the first no.
 pub fn Line.is_hopeless(l: Line) -> bool {
     if l.server.left || l.server.stands is .Login | .Refused | .Old { return true }

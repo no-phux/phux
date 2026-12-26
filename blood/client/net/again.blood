@@ -9,6 +9,8 @@ pub fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, s
     c
 }
 
+pub fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
+
 /// Asks a 1.x server for `target`. A 2.0 link greets for itself. `resumes` names the connection before
 /// this one to a server that counts what was typed. What the client can show for itself is left out of `offer`.
 pub fn ask_for(mut core: bphux.state.Core, target: bphux.Target, resumes: [u8], offer: bphux.Offer) {
@@ -51,14 +53,18 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
 }
 
 /// A link to the session of a 2.0 server that is meant, from `l` when that server is spoken to already.
-/// One is made when there is none.
-pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>) -> bphux.two.Link {
-    let (name, first) = match t {
-        .Name { name } => (name.clone(), bphux.Launch {}),
-        .Create { name, argv, cwd } => (name.clone(), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }),
-        .Last | .Id { .. } => ("main", bphux.Launch {}),
+/// `there` says what to do when nothing is open.
+pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>, there: bphux.two.Start) -> bphux.two.Link {
+    let (name, start) = match t {
+        .Name { name } => (name.clone(), there.clone()),
+        .Create { name, argv, cwd } => (name.clone(), bphux.two.Start.Makes { what: bphux.Launch { argv: argv.clone(), cwd: cwd.clone() } }),
+        .Last | .Id { .. } => ("", there.clone()),
     }
-    let link = match l { .Some(had) => had.towards(name, first), .None => bphux.two.Link.new(name, first) }
-    link.finds = t is .Name { .. }
-    link
+    match l { .Some(had) => had.towards(name, start), .None => bphux.two.Link.new(name, start) }
+}
+
+/// What a person asks for next who went to a 1.x server with no session at all. A 2.0 link sees to it itself.
+pub fn first_session(core: bphux.state.Core, asked: bphux.Target) -> Option<bphux.Target> {
+    if !core.no_session || core.role == bphux.VIEWER || !(asked is .Last) { return .None }
+    .Some(.Create { name: bphux.two.FIRST, argv: [], cwd: "" })
 }
