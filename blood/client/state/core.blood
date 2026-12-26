@@ -58,6 +58,8 @@ pub struct Core {
     pub machines_known: bool = false,
     /// The server said that it stops only to start again.
     pub restarts: bool = false,
+    /// The server is back and runs another program where the keyboard was, and whether anything typed was lost.
+    pub other_program: Option<bool> = .None,
     priv looking: Option<Looking> = .None,
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,

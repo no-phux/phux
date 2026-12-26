@@ -186,9 +186,12 @@ test "a locked size is claimed for every view, those that open later too, until 
 }
 
 test "what is typed while the server starts again goes to the same program, and to no other" {
-    for again in [true, false] {
+    for now in [Run { id: 1, state: "running" }, Run { id: 1, state: "ended" }, Run { id: 2, state: "running" }] {
+        let again = now.id == 1 && now.state == "running"
         let out = std.bytes.Bytes.new()
         let (l, h, left, right) = linked(mut out)
+        for b in mut h.now.blocks { b.block.run = .Some(Run { id: 1, state: "running" }) }
+        let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
         l.fit(mut out, left, 40, 23)
         l.put(mut out, left, TYPED, b"a")
         l.put(mut out, left, FOCUS, b"f")
@@ -198,10 +201,10 @@ test "what is typed while the server starts again goes to the same program, and 
         l.renew()
         let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
         l.put(mut out, left, PASTED, b"c")
-        if !again { for b in mut h.now.blocks { b.block.run = .Some(Run { id: 2, state: "running" }) } }
+        for b in mut h.now.blocks { b.block.run = .Some(now.clone()) }
         h.now.server = TWOS
         let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
-        assert l.left_out() != again && !l.left_out()
+        assert l.came_back() == (!again, !again) && l.came_back() == (false, false)
         let _ = sent(mut out)
         l.fit(mut out, left, 40, 23)
         let asked = sent(mut out)
