@@ -84,7 +84,7 @@ test-report *ARGS: worktree-claim && (worktree-verify "test-report")
 # default-feature build skips. The feature is empty: it changes no code and no
 # dependency's feature set, so the unit pool and e2e share one build.
 # `line2` compiles the unfinished 2.0 code in beside 1.x, so its tests run too.
-# It may change nothing else, and no release turns it on
+# It may change nothing else, and only the `blood` channel ships it
 # (tools/src/policy/line2.test.ts).
 TEST_FEATURES := "--features phux-server/measure,phux-server/line2,phux/line2,phux/blood-tui,phux-client/line2,phux-protocol/line2,phux-wire-fixtures/line2"
 

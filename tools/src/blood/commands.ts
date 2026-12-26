@@ -25,6 +25,7 @@ import { outerCheck } from "./outer.ts";
 import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { exitCheck } from "./outer-exits.ts";
+import { packedTwoCheck } from "./packed-two.ts";
 import { packedCheck } from "./packed.ts";
 import { realCheck } from "./outer-real.ts";
 import { check } from "./run.ts";
@@ -175,9 +176,11 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [archive, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      await packedCheck(required(archive, "ARCHIVE"), (line) => {
+      const say = (line: string) => {
         console.log(line);
-      });
+      };
+      await packedCheck(required(archive, "ARCHIVE"), say);
+      await packedTwoCheck(required(archive, "ARCHIVE"), say);
       return 0;
     },
   },
