@@ -1,0 +1,106 @@
+phux_ls {"process":true,"socket":"/s"}
+    ls --process --json --socket /s
+phux_snapshot {"target":"@1","scrollback":0,"tail":5,"unwrap":true,"format":"vt"}
+    snapshot --format vt --scrollback=0 --tail 5 --unwrap --json -- @1
+phux_send_keys {"target":"@1","keys":["-x","Enter"],"when_quiet":0.5,"timeout":9}
+    send-keys --timeout 9 --when-quiet 0.5 --json -- @1 -x Enter
+phux_paste {"target":"@1","text":"-x","untrusted":true,"submit":true}
+    paste --submit --untrusted --json -- @1 -x
+phux_upload {"target":"@1","path":"/f","extension":"png","timeout_secs":5}
+    upload --extension png --timeout 5 --json -- @1 /f
+phux_wait {"target":"@1","until":"-x","idle_ms":300,"output_only":true,"timeout_secs":5}
+    wait --idle 300ms --output-only --timeout 5 --until=-x --json -- @1
+phux_wait {"regex":"a|b","tail":3}
+    wait --regex a|b --tail 3 --json
+phux_kill {"target":"@1","confirm":true,"idempotency_key":"ID"}
+    kill --idempotency-key ID --yes --json -- @1
+phux_rm {"target":"@1","confirm":true}
+    rm --yes --json -- @1
+phux_relaunch {"target":"@1"}
+    relaunch --json -- @1
+phux_detach {"session":"s","confirm":true}
+    detach --yes --json -- s
+phux_watch {"target":"@1","timeout_secs":5}
+    watch --timeout 5 --json -- @1
+phux_ask {"target":"@1","id":"q","question":"-x","suggestions":["yes","no"],"elapsed_seconds":3,"surface":"@2"}
+    ask --elapsed-seconds 3 --id q --suggest yes --suggest no --surface @2 --json -- @1 -x
+phux_spawn {"target":"@1","split":"vertical","ratio":0.25,"cwd":"/w","command":["top","-d"],"retain_secs":60,"display":true}
+    spawn --cwd /w --display --ratio 0.25 --retain 60 --split vertical --target @1 --json -- top -d
+phux_spawn {"satellite":"box","idempotency_key":"ID"}
+    spawn --idempotency-key ID --satellite box --json
+phux_signal {"target":"@1","signal":"kill","confirm":true}
+    signal --yes --json -- @1 kill
+phux_tag {"action":"add","target":"@1","tags":["a","-b"]}
+    tag add --json -- @1 a -b
+phux_rename {"session":"a","new_name":"-b"}
+    rename --json -- a -b
+phux_insert_pane {"target":"@1","new_pane":"@2","direction":"horizontal","ratio":0.5}
+    insert-pane --ratio 0.5 --split horizontal --json -- @1 @2
+phux_move_pane {"source":"@1","target":"@2","direction":"horizontal","ratio":0.5}
+    mv --ratio 0.5 --split horizontal --json -- @1 @2
+phux_swap_pane {"first":"@1","second":"@2"}
+    swap-pane --json -- @1 @2
+phux_organize {"session":"s","offline":true,"min_confidence":0.5}
+    organize --dry-run --min-confidence 0.5 --offline --json -- s
+phux_organize {"apply":true}
+    organize --json
+phux_agent_list {"states":["idle","done"],"query":"x"}
+    agent list --query x --state idle --state done --json
+phux_agent_show {"target":"@1"}
+    agent show --json -- @1
+phux_agent_explain {"target":"@1"}
+    agent explain --json -- @1
+phux_agent_questions {"target":"@1"}
+    agent questions -- @1
+phux_agent_set {"target":"@1","name":"n","kind":"k","state":"idle","attention":"low","session":"s"}
+    agent set --attention low --kind k --name n --session s --state idle --json -- @1
+phux_agent_clear {"target":"@1"}
+    agent clear --json -- @1
+phux_whoami {}
+    whoami --json
+phux_api_describe {}
+    api list --json
+phux_terminal_operation {"idempotency_key":"ID","session":"s"}
+    terminal operation --idempotency-key ID --session s
+phux_terminal_create {"argv":["true"],"idempotency_key":"ID","session":"s"}
+    terminal create --request-json {"argv":["true"],"idempotency_key":"ID","session":"s"}
+phux_execution_result {"execution":{"instance":"ID"}}
+    resource execution --request-json {"execution":{"instance":"ID"}}
+phux_resource_show {"target":"@1"}
+    resource show --json -- @1
+phux_resource_methods {"target":"@1"}
+    resource methods --json -- @1
+phux_resource_wait {"target":"@1","timeout_secs":5,"after":"c"}
+    resource wait --after c --timeout 5 --json -- @1
+phux_approvals {}
+    approvals --json
+phux_approve {"id":"ID","decision":"approve","confirm":true}
+    approve --yes --json -- ID
+phux_approve {"id":"ID","decision":"deny","confirm":true}
+    deny --json -- ID
+phux_git {"target":"@1","op":"status"}
+    git status --json -- @1
+phux_git {"target":"@1","op":"diff","path":"f","area":"staged"}
+    git diff --staged --json -- @1 f
+phux_git {"target":"@1","op":"diff","path":"f","area":"unstaged"}
+    git diff --json -- @1 f
+phux_git {"target":"@1","op":"log","path":"f","skip":1,"limit":2}
+    git log --limit 2 --skip 1 --json -- @1 f
+phux_git {"target":"@1","op":"show","sha":"abcd"}
+    git show --json -- @1 abcd
+phux_share_ls {"name":"n","prefix":"p"}
+    share ls --prefix p --json -- n
+phux_share_read {"name":"n","path":"p"}
+    share read --json -- n p
+phux_share_edit {"name":"n","path":"p","base_rev":1,"old":"-","new":"b"}
+    share edit --base-rev 1 --new b --old=- --json -- n p
+phux_share_grep {"name":"n","pattern":"x","path":"p"}
+    share grep --prefix p --json -- n x
+phux_share_changes {"name":"n","since_seq":4}
+    share changes --after 4 --json -- n
+phux_share_rm {"name":"n","path":"p"}
+    share rm --json -- n p
+phux_app_open {"name":"chrome","browser":true,"url":"http://x","headless":true}
+    spawn --app chrome --browser http://x --headless --json
+phux_app_close {"pane":"@1","confirm":true}
+    kill --yes --json -- @1
