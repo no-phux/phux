@@ -15,7 +15,7 @@ gone not reached
 run pause-computer name=box
 wait paused
 run resume-computer name=box
-wait 1 session
+wait nothing is open there
 key escape
 gone Type an address
 # This ssh refuses before it asks for anything, and the dialog says so. sign-in.desk has one that asks.
