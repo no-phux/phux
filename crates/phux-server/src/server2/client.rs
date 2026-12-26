@@ -66,6 +66,8 @@ pub(super) struct Out {
     over: Rc<Notify>,
     /// Nothing more is said once what waits is written.
     last: Rc<Cell<bool>>,
+    /// Nothing more is taken from it.
+    closed: CancellationToken,
 }
 
 #[derive(Debug)]
@@ -106,6 +108,7 @@ impl Out {
             pictures: pictures.clone(),
             over: Rc::new(Notify::new()),
             last: last.clone(),
+            closed: CancellationToken::new(),
         };
         let written = Written {
             recv,
@@ -173,6 +176,16 @@ impl Out {
             stream: None,
             is_picture: false,
         }));
+    }
+
+    /// What it sent already is the last that is heard of it.
+    pub(super) fn close(&self) {
+        self.closed.cancel();
+    }
+
+    /// Until [`Self::close`].
+    pub(super) async fn is_closed(&self) {
+        self.closed.cancelled().await;
     }
 
     /// Whether so much waits that another picture has to wait too. So at most

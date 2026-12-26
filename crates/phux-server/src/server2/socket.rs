@@ -76,6 +76,16 @@ impl Reader {
         Ok(self.bytes.first().copied())
     }
 
+    /// Take nothing more that is not here yet: from now on the client fails to
+    /// send it, and knows. What is here is still read.
+    fn close(&self) {
+        // Elsewhere it would throw away what is here.
+        #[cfg(target_os = "linux")]
+        if let Err(error) = rustix::net::shutdown(self.from.as_ref(), rustix::net::Shutdown::Read) {
+            tracing::debug!(%error, "a client is gone already");
+        }
+    }
+
     pub(super) fn into_parts(self) -> (OwnedReadHalf, BytesMut) {
         (self.from, self.bytes)
     }
@@ -196,8 +206,18 @@ async fn listen(host: &Host, id: u32, reader: &mut Reader, out: &Out) -> Option<
         reason: None,
         message,
     };
+    let mut closed = false;
     loop {
-        let frame = match reader.next().await {
+        let next = tokio::select! {
+            biased;
+            () = out.is_closed(), if !closed => {
+                reader.close();
+                closed = true;
+                continue;
+            }
+            next = reader.next() => next,
+        };
+        let frame = match next {
             Ok(Some(frame)) => frame,
             Ok(None) => return None,
             Err(error) => return Some(bye(Some(error.to_string()))),

@@ -188,9 +188,14 @@ impl Client {
     }
 
     pub fn send(&mut self, message: impl Into<FromClient>) {
+        assert!(self.still_sends(message), "the server is there");
+    }
+
+    /// Whether the server still takes it.
+    fn still_sends(&mut self, message: impl Into<FromClient>) -> bool {
         let mut out = BytesMut::new();
         message.into().encode(&mut out).unwrap();
-        self.stream.write_all(&out).unwrap();
+        self.stream.write_all(&out).is_ok()
     }
 
     /// Keep the writing side open, but refuse everything the server writes.

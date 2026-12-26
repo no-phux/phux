@@ -20,6 +20,11 @@ impl LiveUpgrade<'_> {
             let ends = match self.runtime.block_on(asked) {
                 Ok(Upgraded::Done) => return Ok(UpgradeAck::Upgrading),
                 Ok(Upgraded::Ends(ends)) => ends,
+                Ok(Upgraded::Failed) => {
+                    let why = "upgrade: the new program did not start, and the server goes on \
+                               as it was; its log says why";
+                    return Ok(UpgradeAck::Unexpected(why.to_owned()));
+                }
                 Err(LinkError::Refused(no)) => return Ok(UpgradeAck::Refused(no.message.clone())),
                 Err(LinkError::Io(why)) => return Err(AttachError::Io(why)),
                 Err(why) => return Err(AttachError::Io(std::io::Error::other(why))),

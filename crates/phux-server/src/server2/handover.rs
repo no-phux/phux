@@ -39,7 +39,7 @@ use tokio::time::Instant;
 use super::host::{Host, Server};
 use crate::creators::{HandedOver, Linked};
 use crate::runtime::upgrade::{
-    FdFlagsGuard, InheritedUpgradeEnv, PinnedExecutable, cleanup_executable_snapshot,
+    FdFlagsGuard, InheritedUpgradeEnv, PinnedExecutable, UpgradeError, cleanup_executable_snapshot,
     pin_validated_executable, preflight_blob,
 };
 use crate::state::OsKeys;
@@ -247,7 +247,11 @@ impl Upgrade<'_> {
         file.write_all(&bytes).map_err(failed)?;
         let checked = tokio::task::spawn_blocking(move || {
             file.rewind()?;
-            preflight_blob(&program.path, &mut file).map(|()| (program, file))
+            preflight_blob(&program.path, &mut file)?;
+            // It reads all of the program, so it is not done at the very end,
+            // where somebody may be typing.
+            program.exec_path()?;
+            Ok::<_, UpgradeError>((program, file))
         });
         let (program, file) = checked.await.map_err(failed)?.map_err(failed)?;
         let mut open = FdFlagsGuard::new();
@@ -274,7 +278,15 @@ impl Upgrade<'_> {
             }
         });
         let is_alone = |server: &mut Server, _| server.clients.is_empty();
-        until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
+        if !until(LEAVES_WITHIN, || self.host.with(is_alone)).await {
+            // The others may go on sending until the very end.
+            self.host.with(|server, _| {
+                for client in server.clients.values() {
+                    client.out.close();
+                }
+            });
+            until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
+        }
         let memory = self.host.with(|server, _| {
             let typed = server.typed_meanwhile();
             server.memory(typed)
@@ -291,15 +303,14 @@ impl Upgrade<'_> {
         ready.file.seek(SeekFrom::End(0))?;
         ready.file.write_all(&file::write_memory(memory)?)?;
         ready.file.rewind()?;
-        let program = &ready.program;
         // What keeps the computer awake watches this process, which stays.
         crate::keep_awake::release();
-        Err(Command::new(program.exec_path()?)
+        Err(Command::new(&ready.program.source_path)
             .args(&self.again.args)
             .arg(RESUME)
             .arg(ready.file.as_raw_fd().to_string())
-            .env(SOURCE_EXE_ENV, &program.source_path)
-            .env(SNAPSHOT_DIR_ENV, program.dir.path())
+            .env(SOURCE_EXE_ENV, &ready.program.source_path)
+            .env(SNAPSHOT_DIR_ENV, ready.program.dir.path())
             .exec())
     }
 }
