@@ -1,10 +1,11 @@
 //! The host's own lists: its sessions, who is connected, what it is linked
 //! to and what has yet to end.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use phux_core::SessionKey;
-use phux_core::block::HostKey;
+use phux_core::block::{HostKey, Session};
+use phux_core::{SessionKey, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::Change;
 
@@ -61,6 +62,44 @@ impl Moment<'_> {
             view.stops = model.stops().map(same).collect::<Result<_, _>>()?;
         }
         Ok(view)
+    }
+
+    /// The session that someone means who says no more than its name. If that
+    /// is empty it is the one that they were `shown` last, else the oldest that a
+    /// client shows, or the oldest with anything in it; the one that takes in the
+    /// rest is the last choice.
+    #[must_use]
+    pub fn meant(
+        &self,
+        name: &str,
+        viewer: &Viewer<'_>,
+        shown: &[(SessionKey, Stamp)],
+    ) -> Option<SessionKey> {
+        let seen = Seen {
+            model: self.model,
+            viewer,
+        };
+        let sessions = self.model.sessions();
+        let mut sessions = sessions.filter_map(|row| seen.session(row.key));
+        if !name.is_empty() {
+            return sessions.find(|one| one.name == name).map(|one| one.key);
+        }
+        let is_shown = |key: SessionKey| {
+            let mut clients = self.live.host.clients.values();
+            let key = convert::session(key);
+            viewer.sees_all() && clients.any(|one| one.session == Some(key))
+        };
+        let last = |key: SessionKey| {
+            let at = shown.iter().find(|(session, _)| *session == key);
+            Reverse(at.map(|(_, at)| *at))
+        };
+        let rank = |one: &Session| {
+            let is_intake = one.key == self.model.intake();
+            let (last, is_shown) = (last(one.key), is_shown(one.key));
+            (is_intake, last, !is_shown, one.created, one.key)
+        };
+        let filled = sessions.filter(|one| !one.tabs.is_empty());
+        filled.min_by_key(|one| rank(one)).map(|one| one.key)
     }
 }
 
