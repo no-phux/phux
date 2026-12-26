@@ -460,6 +460,17 @@ fn a_tab_goes_where_it_is_told() {
     assert_eq!(host.model.tab(tab).unwrap().name.as_deref(), Some("first"));
 }
 
+/// A name that only begins so is somebody's own.
+#[test]
+fn a_name_made_apart_is_known() {
+    for name in ["claude", "Claude", "claude-2", "claude-10"] {
+        assert!(Apart::makes("claude", name), "{name}");
+    }
+    for name in ["claude tests", "claude-", "claude-x", "claude2", "a-2", ""] {
+        assert!(!Apart::makes("claude", name), "{name}");
+    }
+}
+
 /// Two blocks of one name can't be told apart by it.
 #[test]
 fn a_block_is_named_apart_from_all_others() {

@@ -49,7 +49,7 @@ fn a_block_says_who_is_at_it_and_what_listens_in_it() {
 }
 
 #[test]
-fn a_block_can_be_listed_shown_and_waited_on() {
+fn a_block_can_be_listed_and_shown() {
     let server = Server::new();
     let at = with(&server, "work", &["cat"]);
     let listed = phux(&server, &["ls", "--json"]).json();
@@ -67,6 +67,8 @@ fn a_block_can_be_listed_shown_and_waited_on() {
     assert_eq!(shown["block"]["at"], at);
     assert_eq!(shown["lifecycle"], "running");
     assert_eq!(shown["kind"], "terminal");
+    assert_eq!(shown["ports"], serde_json::json!([]));
+    assert!(shown["controller"].is_null() && shown["sized_by"].is_null());
 
     let methods = phux(&server, &["resource", "methods", "--json", &at]).json();
     let screen = methods["methods"]
@@ -80,10 +82,12 @@ fn a_block_can_be_listed_shown_and_waited_on() {
     assert_eq!(screen["available"], true);
     assert!(screen["reason"].is_null());
     assert!(methods["block"]["id"].is_string());
+}
 
-    assert_eq!(shown["ports"], serde_json::json!([]));
-    assert!(shown["controller"].is_null() && shown["sized_by"].is_null());
-
+#[test]
+fn a_block_can_be_waited_on() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
     let gone = phux(&server, &["resource", "wait", "--json", "@99"]);
     assert_eq!(gone.code, Some(1), "{gone:?}");
     let gone: Value = serde_json::from_str(&gone.out).unwrap();

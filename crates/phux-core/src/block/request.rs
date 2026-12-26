@@ -33,6 +33,18 @@ pub struct Apart {
     pub had: Option<String>,
 }
 
+impl Apart {
+    /// Whether `name` is one that it makes of `base`: that, or that with a
+    /// number behind it.
+    #[must_use]
+    pub fn makes(base: &str, name: &str) -> bool {
+        let is_base = |head: &str| head.eq_ignore_ascii_case(base);
+        let is_number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        let numbered = name.rsplit_once('-');
+        is_base(name) || numbered.is_some_and(|(head, n)| is_base(head) && is_number(n))
+    }
+}
+
 /// Why a creator takes something back ([`Op::Withdraw`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
