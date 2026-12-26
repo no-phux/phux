@@ -367,14 +367,19 @@ export async function liveCheck(
     );
     await server.stop("SIGKILL");
     await step("a server that dies is said to be gone", () => text().includes("trying again"));
+    keys("echo st''ray", "Enter");
     await server.start();
     if (!server.run("ls").includes(WORK)) server.run("new", "--json", "-s", WORK, "--", "/bin/sh");
+    await step("what was typed for a program that has ended is left out", () =>
+      text().includes("Left out: what you typed"),
+    );
     await step(
       "and is attached to again when it returns",
       () => !text().includes("trying again") && text().includes("+ session") && shows(pane(0)),
     );
     keys("echo back", "Enter");
     await step("typing works again", () => says(pane(0), "back") && shows(pane(0)));
+    await step("and nothing typed before it ran", () => !says(pane(0), "stray"));
     await server.stop("SIGKILL");
     await step(
       "a server that stays away ends the client with a reason",
