@@ -6,7 +6,7 @@ use phux_core::Stamp;
 use phux_core::block::{Block, BlockKey, CreatorName, Delta, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
-use phux_resource::creator::Item;
+use phux_resource::creator::{Item, Need};
 
 use super::client::Client;
 use super::host::Server;
@@ -43,9 +43,12 @@ impl Server {
                 Heard::News(News::Forget(block)) => {
                     self.registry.around_mut().forget(block, None);
                 }
-                Heard::News(News::Event { at, name, body }) => {
-                    self.reported(at.block, name.as_str(), &body, now);
-                }
+                Heard::News(News::Event {
+                    at,
+                    name,
+                    need,
+                    body,
+                }) => self.reported(at.block, (name.as_str(), &need), &body, now),
             }
         }
     }
@@ -154,11 +157,17 @@ impl Server {
         self.announce(&news);
     }
 
-    /// A creator says something of its own, for those who may hear it.
+    /// A creator says something of its own, for those who have what it needs.
     ///
     /// That a terminal rang is something every list shows too, for as long as
     /// nobody has looked.
-    pub(super) fn reported(&mut self, block: BlockKey, name: &str, body: &Opaque, now: Stamp) {
+    pub(super) fn reported(
+        &mut self,
+        block: BlockKey,
+        (name, need): (&str, &Need),
+        body: &Opaque,
+        now: Stamp,
+    ) {
         let of = self.known.block(block);
         let is_terminal = of.is_some_and(|block| block.made_by.creator == Terminals::name());
         if is_terminal && name == BELL {
@@ -168,13 +177,11 @@ impl Server {
         }
         let body = wire::Opaque::new(&body.format, body.bytes.clone());
         let news = self.live.custom(&self.known, block, name, body);
-        let flavor = self.registry.flavor_of(block);
-        let spec = flavor.and_then(|flavor| flavor.event(name));
-        let (Some(spec), Some(of)) = (spec, self.known.block(block)) else {
+        let Some(of) = self.known.block(block) else {
             return;
         };
         self.announce_to(&news, |client| {
-            let may = client.rights.check(&spec.need, On::Block(of), "hear it");
+            let may = client.rights.check(need, On::Block(of), "hear it");
             may.is_ok()
         });
     }
