@@ -58,6 +58,7 @@ Change the keys, the colours and what happens when.
 Drive terminals and agents from your own code.
 
 - [Agent commands and states](./agent-reference.md): prompts, mail, claims, approvals
+- [Which pane is yours](./which-pane.md): how phux knows who runs a command
 - [Run a command in a pane](https://docs.phux.sh/pane-command): get its output and exit code
 - [Arrange panes](https://docs.phux.sh/arrange-panes): split, move and swap from a script
 - [Scripting](./scripting.md): type, wait, read, watch
