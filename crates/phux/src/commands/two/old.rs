@@ -77,20 +77,17 @@ pub(super) fn card(socket: &Path) -> Option<String> {
     let old = Old::beside(socket)?;
     // Told again and again is worse than not at all.
     std::fs::write(&told, pid).ok()?;
-    let is_here = Came::to(socket).is_some_and(|came| came.why.is_none());
-    Some(on_card(&old, is_here))
+    Some(on_card(&old, Came::to(socket).as_ref()))
 }
 
-/// The first line is its title. `is_here`: what they were called came along.
+/// The first line is its title.
 #[cfg(feature = "blood-tui")]
-fn on_card(old: &Old, is_here: bool) -> String {
-    let came = if is_here {
-        "\nTheir names, tabs and folders came along."
-    } else {
-        ""
-    };
+fn on_card(old: &Old, came: Option<&Came>) -> String {
+    let came = came.map_or_else(String::new, |came| {
+        format!("\nTheir names, tabs and folders {}.", outcome(came))
+    });
     format!(
-        "The phux from before 2.0 still runs\n{} stay in it until they end.{came}\n\n\
+        "The phux from before 2.0 still runs\nUntil they end, {} stay in it.{came}\n\n\
          To see them:\n  {}\nTo end it and them:\n  {}",
         kept(old),
         typed_at(&old.socket, "attach"),
@@ -153,13 +150,16 @@ fn words(old: &Old, pid: Option<i32>, came: Option<&Came>) -> String {
     let pid = pid.map_or_else(String::new, |pid| format!(" (pid {pid})"));
     let kept = kept(old);
     let came = came.map_or_else(String::new, |came| {
-        let what = came.why.as_ref().map_or_else(
-            || format!("came along{}", left(&came.along)),
-            |why| format!("did not come along: {why}"),
-        );
-        format!("; their names, tabs and folders {what}")
+        format!("; their names, tabs and folders {}", outcome(came))
     });
     format!("a phux 1.x server still runs here{pid}. {kept} stay in it until they end{came}")
+}
+
+fn outcome(came: &Came) -> String {
+    came.why.as_ref().map_or_else(
+        || format!("came along{}", left(&came.along)),
+        |why| format!("did not come along: {why}"),
+    )
 }
 
 fn kept(old: &Old) -> String {
@@ -253,21 +253,32 @@ mod tests {
 
     #[cfg(feature = "blood-tui")]
     #[test]
-    fn a_card_has_the_commands_to_copy() {
+    fn a_card_has_what_came_and_the_commands_to_copy() -> serde_json::Result<()> {
         let mut old = old(Some((30, 4)));
         assert_eq!(
-            on_card(&old, false),
-            "The phux from before 2.0 still runs\n30 panes in 4 sessions stay in it until they end.\n\n\
+            on_card(&old, None),
+            "The phux from before 2.0 still runs\nUntil they end, 30 panes in 4 sessions stay in it.\n\n\
              To see them:\n  phux --socket /run/phux.sock attach\n\
              To end it and them:\n  phux --socket /run/phux.sock server stop"
         );
         old.socket = "/run/my own/phux.sock".into();
-        let card = on_card(&old, true);
-        assert!(card.contains("\nTheir names, tabs and folders came along.\n\n"));
+        let some = came(Along {
+            elsewhere: 2,
+            others: 1,
+            ..Along::default()
+        })?;
+        let card = on_card(&old, Some(&some));
+        assert!(card.contains(
+            "\nTheir names, tabs and folders came along, but not 2 panes on other computers and \
+             1 document or page.\n\n"
+        ));
         assert!(
             card.contains("--socket '/run/my own/phux.sock' attach"),
             "{card}"
         );
+        let none = read(json!({ "why": "it is damaged" }))?;
+        assert!(on_card(&old, Some(&none)).contains("did not come along: it is damaged."));
+        Ok(())
     }
 
     #[test]
