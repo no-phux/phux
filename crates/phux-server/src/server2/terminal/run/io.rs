@@ -61,14 +61,21 @@ impl BlockIo for Run {
         if asks::is_one(&call) {
             let (calls, question) = (self.calls.clone(), self.question.clone());
             let (port, terminal) = (self.port.clone(), self.terminal.clone());
+            let told = self.told.clone();
             let there = There {
-                waits: lock(&self.told).waits(),
+                waits: false,
                 session: self.session.load(Ordering::Relaxed),
                 agent: None,
             };
             return Box::pin(async move {
-                let there = there.seen_for(&call, &terminal).await;
-                asks::answer(&calls, &question, &port, &call, there)
+                let mut there = there.seen_for(&call, &terminal).await;
+                // What the agent says meanwhile finds this question, or is
+                // known to it.
+                let told = lock(&told);
+                there.waits = told.waits();
+                let said = asks::answer(&calls, &question, &port, &call, there);
+                drop(told);
+                said
             });
         }
         if self.is_over() {
