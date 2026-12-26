@@ -37,8 +37,8 @@ async function creator(): Promise<void> {
   const text = new Set<string>();
   let looks = 0;
   for await (const line of console) {
-    const heard = JSON.parse(line);
-    const generation: number = heard.generation ?? 1;
+    const heard = JSON.parse(line) as Heard;
+    const generation = heard.generation ?? 1;
     if (heard.type === "creator_ready") {
       for (const [external, name] of [
         ["text", "A text"],
@@ -50,15 +50,31 @@ async function creator(): Promise<void> {
       say({ type: "list_done", generation });
     }
     if (heard.type === "block_announced" && heard.external === "text") {
-      text.add(heard.answer.ok.new.block.block);
+      const block = heard.answer?.ok?.new.block.block;
+      if (block !== undefined) text.add(block);
     }
     if (heard.type !== "block_watched" || !heard.watched) continue;
     const { block, run, output } = heard;
-    const snapshot = text.has(block)
-      ? { format: "text/plain", body: btoa(`looked at ${++looks}\n`) }
-      : { format: "image/png", body: picture() };
+    const snapshot =
+      block !== undefined && text.has(block)
+        ? { format: "text/plain", body: btoa(`looked at ${++looks}\n`) }
+        : { format: "image/png", body: picture() };
     say({ type: "block_output", block, run, generation, output, item: { snapshot } });
   }
+}
+
+/** What the server says, as far as this creator reads it. */
+interface Heard {
+  readonly type: string;
+  readonly generation?: number;
+  readonly external?: string;
+  readonly answer?: {
+    readonly ok?: { readonly new: { readonly block: { readonly block: string } } };
+  };
+  readonly watched?: boolean;
+  readonly block?: string;
+  readonly run?: unknown;
+  readonly output?: unknown;
 }
 
 /** A grey PNG. */
@@ -100,10 +116,10 @@ export async function showsCheck(
     say(`ok  shows: ${what}`);
   };
   const block = (flavor: string): string => {
-    const found = JSON.parse(server.run("ls", "--json")).blocks.find(
-      (one: { flavor: string }) => one.flavor === flavor,
-    );
-    return found?.at ?? "";
+    const listed = JSON.parse(server.run("ls", "--json")) as {
+      readonly blocks: readonly { readonly flavor: string; readonly at: string }[];
+    };
+    return listed.blocks.find((one) => one.flavor === flavor)?.at ?? "";
   };
   let shows: Bun.Subprocess | undefined;
   try {
