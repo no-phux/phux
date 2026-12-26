@@ -6,6 +6,8 @@ use crate::dial::NoServer;
 /// What `phux stdio-bridge` says there when no server runs, for whoever
 /// started it to tell that from a connection that failed.
 pub const NO_SERVER: &str = "cannot connect to server socket";
+/// It adds this when a 1.x server still runs there, beside where a 2.0 one would.
+pub const OLD_SERVER: &str = "a phux 1.x server runs there";
 
 /// Bridge to the server's socket there, after what is to happen when there is
 /// no server. One that is started gets no session of its own. A phux from

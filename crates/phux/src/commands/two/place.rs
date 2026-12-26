@@ -148,7 +148,7 @@ async fn show(
             return Err(Refusal::new(code, message, remedy, EXIT_UNREACHABLE));
         }
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
-            return Err(old(Some(computer)));
+            return Err(old::there(Some(computer)));
         }
         Ok(link) => link?,
     };

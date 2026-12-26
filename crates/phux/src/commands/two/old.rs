@@ -4,11 +4,14 @@
 use std::io::IsTerminal as _;
 use std::path::Path;
 
+use phux_config::socket::{default_socket_path, is_line_two};
 use phux_server::migrate::Along;
 use phux_server::server2::{Came, Old};
 use serde_json::{Value, json};
 
 use crate::commands::diagnostics::server_pid;
+use crate::commands::json_err::{Refusal, codes};
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// For a document. Null when there is none.
 pub(super) fn document(socket: &Path) -> Value {
@@ -58,6 +61,57 @@ pub(super) fn say(socket: &Path) {
         came.say(socket);
     }
 }
+
+/// The server on that computer speaks 1.x.
+pub(super) fn there(computer: Option<&str>) -> Refusal {
+    let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
+    let message = format!("{whose} runs phux 1.x, and this computer 2.0");
+    let remedy = "run `phux update` there";
+    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
+}
+
+/// Nobody listens on a socket.
+pub(super) fn is_nobody(why: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{ConnectionRefused, NotFound};
+    matches!(why.kind(), NotFound | ConnectionRefused)
+}
+
+/// No 2.0 server answers on `socket`. Who had a 1.x one is told where their
+/// programs are.
+pub(super) fn none_answers(socket: &Path) -> Refusal {
+    let (message, remedy) = Old::beside(socket).map_or_else(
+        || {
+            let message = format!("no server running at {}", socket.display());
+            (message, STARTS.to_owned())
+        },
+        |old| {
+            let at = old.socket.display();
+            let ls = format!("`phux --socket {at} ls` lists what runs there; {STARTS}");
+            (words(&old, server_pid(&old.socket), None), ls)
+        },
+    );
+    Refusal::new(codes::NO_SERVER, message, remedy, EXIT_FAILURE)
+}
+
+/// After an update, while a 1.x server runs and none of 2.0 took over from it.
+pub(crate) fn after_update() -> Option<String> {
+    let socket = default_socket_path();
+    if !is_line_two(&socket) || Came::to(&socket).is_some() {
+        return None;
+    }
+    let old = Old::beside(&socket)?;
+    let at = old.socket.display();
+    let runs = words(&old, server_pid(&old.socket), None);
+    Some(format!(
+        "\nThis is phux 2.0. `phux` starts a new server with your sessions, their tabs and folders.\n\
+         Nothing was ended: {runs}.\n\
+         To go on with them:     phux --socket {at} attach\n\
+         To go back to phux 1.x: phux update --rollback (what you make in 2.0 stays in 2.0)"
+    ))
+}
+
+/// What starts one, for a person and for a script.
+const STARTS: &str = "`phux` starts a 2.0 server, and so does `phux server --ensure`";
 
 fn many(count: usize, one: &str) -> String {
     format!("{count} {one}{}", if count == 1 { "" } else { "s" })
