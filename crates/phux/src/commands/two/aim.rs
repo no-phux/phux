@@ -164,13 +164,19 @@ impl Two {
     /// Keep the records of a session, and read them.
     pub(crate) async fn watch(&mut self, session: &SessionLine) -> Result<SessionKey, Refusal> {
         let key = same(&session.session.key).map_err(LinkError::from)?;
-        match self.link.watch(key).await {
+        self.keep(key).await?;
+        Ok(key)
+    }
+
+    /// Keep the records of the session with this key.
+    pub(super) async fn keep(&mut self, session: SessionKey) -> Result<(), Refusal> {
+        match self.link.watch(session).await {
             Err(why) if why.is_lost() => {
                 self.again().await?;
+                Ok(self.link.watch(session).await?)
             }
-            watched => watched?,
+            watched => Ok(watched?),
         }
-        Ok(key)
     }
 
     /// The block a session stands for.
