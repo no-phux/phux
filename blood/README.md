@@ -7,6 +7,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`engine/`](./engine/README.md) | The terminal engine, behind libghostty's C interface | In every shipped build that Blood can make a library for |
 | [`client/`](./client) | The terminal client, `bphux` | Does what the Rust one does; `just blood-tui-check` tries it |
 | [`desktop/`](./desktop/README.md) | The desktop app | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
+| [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 
 ## Work on it
 
@@ -31,7 +32,8 @@ just blood-tui-check                          # the terminal client, by every pr
 ## Measure it
 
 ```sh
-bun tools/main.ts blood-bench blood/client                # drawing, finding, the palette
+(cd blood/dev && $BLOOD build --dev pdev.main -o /tmp/pdev)
+/tmp/pdev bench blood/client                           # drawing, finding, the palette
 bun tools/main.ts desk bench app/desk_bench_tests.blood   # a window and a key
 ```
 

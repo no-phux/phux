@@ -18,7 +18,7 @@ with `GHOSTTY_DIR` in place of libghostty. `ghostty` in a name means that interf
 ```sh
 just blood just test                # phux's tests on this engine; they judge it
 (cd blood/engine && $BLOOD test)    # its own few
-bun tools/main.ts blood-bench blood/engine  # output, a redraw, a long history
+pdev bench blood/engine  # output, a redraw, a long history
 bun tools/main.ts blood-engine DIR  # builds it and prints what GHOSTTY_DIR takes
 ```
 
