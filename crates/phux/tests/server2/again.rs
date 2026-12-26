@@ -9,7 +9,7 @@ use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 
-use crate::cli::{phux, with};
+use crate::cli::{claude, phux, with};
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session};
 use crate::server::{Server, until};
@@ -76,11 +76,12 @@ fn a_program_gets_it_once() -> Tested {
     let got = server.home.path().join("got");
     let mut client = Client::new(&server.socket());
     let work = session(&mut client, "work");
-    let script = "trap 'echo int >> got' INT; \
+    // Only an agent that reads keys gets an answer typed.
+    let script = "stty -icanon; trap 'echo int >> got' INT; \
          printf '\\033]2;phux-ask[go]:Go on\\033\\\\'; read go; \
          printf '\\033]2;done\\033\\\\'; echo \"go $go\" >> got; \
          while :; do read line && echo \"$line\" >> got; done";
-    let opening = command(&["/bin/sh", "-c", script]);
+    let opening = command(&[&claude(&server), "-c", script]);
     let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
     let question = |client: &Client| {
         let live = client.mirror.view()?.live_of(block)?;
@@ -227,4 +228,60 @@ fn who_alone_may_type_for_a_while_still_does() -> Tested {
     assert!(!is_held(short));
     assert!(is_held(long));
     Ok(())
+}
+
+/// The prompt waits while someone types, and the agent ends meanwhile.
+#[test]
+fn a_prompt_that_waited_is_no_command_for_the_shell() {
+    let server = Server::new();
+    let claude = claude(&server);
+    let ran = server.home.path().join("ran");
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let opening = command(&["/usr/bin/env", "bash", "--norc", "-i"]);
+    let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
+    let id = || OperationId::from_bytes(rand_bytes());
+    let start = format!("{claude} -c 'stty -icanon; read x; echo en''ded'\r");
+    assert!(types(&mut client, block, id(), &start));
+    let is_there = || {
+        let shown = phux(&server, &["agent", "show", "--json", "work"]).json();
+        shown["agents"][0]["agent"]["id"] == "claude"
+    };
+    until("it is seen", || is_there().then_some(()));
+    let said = std::thread::scope(|scope| {
+        let prompt = scope.spawn(|| {
+            let text = format!("touch {}", ran.display());
+            let args = [
+                "agent",
+                "prompt",
+                "--json",
+                "--when-quiet",
+                "1s",
+                "--timeout",
+                "20s",
+            ];
+            phux(&server, &[&args[..], &["work", &text]].concat())
+        });
+        for _ in 0..20 {
+            types(&mut client, block, id(), "x");
+            assert!(is_there());
+        }
+        types(&mut client, block, id(), "\r");
+        until("it is gone", || {
+            // The line is wiped, so that the shell has none.
+            types(&mut client, block, id(), "\u{15}");
+            (!is_there()).then_some(())
+        });
+        prompt.join().unwrap()
+    });
+    assert_ne!(said.code, Some(0), "{said:?}");
+    let after = server.home.path().join("after");
+    types(
+        &mut client,
+        block,
+        id(),
+        &format!("touch {}\r", after.display()),
+    );
+    until("the shell is there", || after.exists().then_some(()));
+    assert!(!ran.exists(), "the shell ran the prompt");
 }

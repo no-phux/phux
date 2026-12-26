@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use phux_client::agent_meta::{AgentMetaState, AgentRecord};
 use phux_client::agent_wait::{
-    AgentWaitError, AgentWaitResult, DEFAULT_UNTIL, FleetAgentWaitResult, parse_until,
-    wait_for_agent_state, wait_for_any_agent_state,
+    AgentWaitError, AgentWaitResult, DEFAULT_UNTIL, DepartureReason, FleetAgentWaitResult,
+    parse_until, wait_for_agent_state, wait_for_any_agent_state,
 };
 use phux_client::attach::AttachError;
 use phux_config::socket::default_socket_path;
@@ -30,7 +30,7 @@ const POLL_INTERVAL: Duration = phux_client::wait::DEFAULT_POLL_INTERVAL;
 
 /// Resolve `--until` words into the target set (shared with `agent prompt`),
 /// or the refusal that replaces the wait.
-pub(super) fn resolve_until(until: &[String]) -> Result<Vec<AgentMetaState>, json_err::CliError> {
+pub(crate) fn resolve_until(until: &[String]) -> Result<Vec<AgentMetaState>, json_err::CliError> {
     let mut targets: Vec<AgentMetaState> = Vec::with_capacity(until.len());
     for word in until {
         let Some(state) = parse_until(word) else {
@@ -113,41 +113,14 @@ pub(super) fn run_agent_wait(
         let result = match outcome {
             Ok(result) => result,
             Err(AgentWaitError::NoRecord) => {
-                return json_err::Refusal::new(
-                    json_err::codes::NO_AGENT_RECORD,
-                    format!(
-                        "{} declares no phux.agent/v1 record, so it has no agent \
-                             lifecycle to wait on",
-                        crate::commands::attach::far::address(&terminal)
-                    ),
-                    "declare one with `phux agent set <TARGET> --name ...`, or run \
-                         `phux agent install-claude` so the agent publishes its own; \
-                         `phux wait` waits on screen content instead",
-                    crate::exit_codes::EXIT_USAGE,
-                )
-                .emit(json);
+                return no_record(&crate::commands::attach::far::address(&terminal)).emit(json);
             }
             Err(AgentWaitError::Departed {
                 from,
                 reason,
                 last_record,
             }) => {
-                let who = last_record
-                    .as_ref()
-                    .map_or_else(|| "the agent".to_owned(), |rec| format!("'{}'", rec.name));
-                return json_err::Refusal::new(
-                    json_err::codes::AGENT_DEPARTED,
-                    format!(
-                        "{who} departed from '{}' while waiting: {}",
-                        from.as_str(),
-                        reason.as_str()
-                    ),
-                    "a departure is not a completion — the agent went away rather \
-                         than settling; inspect the pane with `phux agent explain` or \
-                         `phux snapshot`",
-                    crate::exit_codes::EXIT_FAILURE,
-                )
-                .emit(json);
+                return departed(last_record.as_ref(), from, reason).emit(json);
             }
             Err(err) => return report_wait_error(err, &socket_path, json),
         };
@@ -156,6 +129,42 @@ pub(super) fn run_agent_wait(
         let provenance = provenance(&socket_path, &terminal, result.record.clone()).await;
         report(&terminal, &result, provenance.as_ref(), json)
     })
+}
+
+/// The pane has no agent.
+pub(crate) fn no_record(label: &str) -> json_err::Refusal {
+    json_err::Refusal::new(
+        json_err::codes::NO_AGENT_RECORD,
+        format!(
+            "{label} declares no phux.agent/v1 record, so it has no agent \
+                 lifecycle to wait on"
+        ),
+        "declare one with `phux agent set <TARGET> --name ...`, or run \
+             `phux agent install-claude` so the agent publishes its own; \
+             `phux wait` waits on screen content instead",
+        crate::exit_codes::EXIT_USAGE,
+    )
+}
+
+/// The agent went away during the wait.
+pub(crate) fn departed(
+    last: Option<&AgentRecord>,
+    from: AgentMetaState,
+    reason: DepartureReason,
+) -> json_err::Refusal {
+    let who = last.map_or_else(|| "the agent".to_owned(), |rec| format!("'{}'", rec.name));
+    json_err::Refusal::new(
+        json_err::codes::AGENT_DEPARTED,
+        format!(
+            "{who} departed from '{}' while waiting: {}",
+            from.as_str(),
+            reason.as_str()
+        ),
+        "a departure is not a completion — the agent went away rather \
+             than settling; inspect the pane with `phux agent explain` or \
+             `phux snapshot`",
+        crate::exit_codes::EXIT_FAILURE,
+    )
 }
 
 fn report_wait_error(err: AgentWaitError, socket_path: &Path, json: bool) -> ExitCode {
@@ -199,6 +208,16 @@ async fn report_any(socket_path: &Path, result: &FleetAgentWaitResult, json: boo
         }
         None => None,
     };
+    report_any_agent(result, provenance, json)
+}
+
+/// Render what `--any` came to and pick the exit code.
+pub(crate) fn report_any_agent(
+    result: &FleetAgentWaitResult,
+    provenance: Option<AgentStateReport>,
+    json: bool,
+) -> ExitCode {
+    let matched = result.matched.as_ref();
     if json {
         let document = AgentWaitDocument {
             schema_version: V1,
@@ -247,7 +266,7 @@ async fn report_any(socket_path: &Path, result: &FleetAgentWaitResult, json: boo
 }
 
 /// Render the outcome and pick the exit code.
-fn report(
+pub(crate) fn report(
     terminal: &ResourceId,
     result: &AgentWaitResult,
     provenance: Option<&AgentStateReport>,

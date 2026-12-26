@@ -1,5 +1,7 @@
 //! What happened, told to every client in the order it did.
 
+use std::collections::BTreeSet;
+
 use phux_core::Stamp;
 use phux_core::block::{Block, BlockKey, CreatorName, Delta, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
@@ -179,6 +181,24 @@ impl Server {
 
     fn down(&mut self, creator: &CreatorName, why: &str) {
         tracing::warn!(%creator, why, "a creator is gone");
+        for block in self.are_away(creator, why) {
+            self.end_views(block, None, EndWhy::CreatorAway);
+        }
+    }
+
+    /// Say of the blocks of every creator that is not there that they are away.
+    /// It is said once, when the server starts.
+    pub(super) fn say_who_is_away(&mut self) {
+        let creators = self.known.blocks().map(|block| &block.made_by.creator);
+        let creators: BTreeSet<_> = creators.cloned().collect();
+        for creator in creators {
+            if self.registry.declared_by(&creator).is_none() {
+                self.are_away(&creator, "it has not connected yet");
+            }
+        }
+    }
+
+    fn are_away(&mut self, creator: &CreatorName, why: &str) -> Vec<BlockKey> {
         let theirs = self.blocks_of(creator, false);
         let down = wire::Down {
             why: wire::DownWhy::CreatorAway.into(),
@@ -190,9 +210,7 @@ impl Server {
             .live
             .down(&self.known, theirs.iter().copied(), down.as_ref());
         self.announce(&news);
-        for block in theirs {
-            self.end_views(block, None, EndWhy::CreatorAway);
-        }
+        theirs
     }
 }
 

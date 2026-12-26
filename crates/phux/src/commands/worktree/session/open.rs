@@ -9,6 +9,8 @@ use phux_client::org::{self, OrgError};
 use phux_protocol::wire::frame::{Committed, ExecState, LaunchSpec, SessionLifetime};
 
 use crate::commands::server_target::ServerTarget;
+#[cfg(feature = "line2")]
+use crate::commands::two;
 use crate::commands::worktree::binding::{
     bindings, live_sessions, made_in, may_be_from, own_directory,
 };
@@ -49,6 +51,20 @@ pub(in crate::commands::worktree) fn run_open(
         Ok(name) => name,
         Err(refusal) => return report(json, &refusal),
     };
+    #[cfg(feature = "line2")]
+    let want = two::worktree::Wanted {
+        name: &name,
+        path: &entry.path,
+        branch: entry.branch.as_deref(),
+        command: Vec::new(),
+        attach,
+        json,
+        open: true,
+    };
+    #[cfg(feature = "line2")]
+    if let Some(code) = two::worktree::bind(&socket_path, want) {
+        return code;
+    }
     let (mut conn, receipt) =
         match rt.block_on(ensure_open_session(&server, &name, &entry.path)) {
             Ok(opened) => opened,
@@ -65,31 +81,7 @@ pub(in crate::commands::worktree) fn run_open(
             }
         };
     if attach {
-        let selected = match rt.block_on(org::attach_target_for_receipt(&mut conn, &receipt)) {
-            Ok(target) => target,
-            Err(err) => return report_committed(json, &name, &receipt, &err),
-        };
-        let dial = server.dial();
-        let result = rt.block_on(attach::attach_with_reconnect(
-            &dial,
-            Some(Box::new(conn)),
-            selected,
-            None,
-            None,
-        ));
-        let exit = match result {
-            Ok(end) => {
-                attach::report_attach_end(end);
-                ExitCode::SUCCESS
-            }
-            Err(err) => {
-                error!("session '{name}' was ensured, but attach failed: {err}");
-                hint!("Inspect `phux ls`; do not create another session to recover this attach.");
-                ExitCode::FAILURE
-            }
-        };
-        rt.shutdown_timeout(Duration::ZERO);
-        return exit;
+        return attach_opened(rt, &server, conn, &receipt, &name, json);
     }
     if !json && receipt.ensured_created == Some(false) {
         outln!("Session {name} is already open. Next: `phux attach {name}`.");
@@ -120,6 +112,40 @@ pub(in crate::commands::worktree) fn run_open(
         );
         ExitCode::SUCCESS
     }
+}
+
+fn attach_opened(
+    rt: tokio::runtime::Runtime,
+    server: &ServerTarget,
+    mut conn: Connection,
+    receipt: &Committed,
+    name: &str,
+    json: bool,
+) -> ExitCode {
+    let selected = match rt.block_on(org::attach_target_for_receipt(&mut conn, receipt)) {
+        Ok(target) => target,
+        Err(err) => return report_committed(json, name, receipt, &err),
+    };
+    let result = rt.block_on(attach::attach_with_reconnect(
+        &server.dial(),
+        Some(Box::new(conn)),
+        selected,
+        None,
+        None,
+    ));
+    let exit = match result {
+        Ok(end) => {
+            attach::report_attach_end(end);
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            error!("session '{name}' was ensured, but attach failed: {err}");
+            hint!("Inspect `phux ls`; do not create another session to recover this attach.");
+            ExitCode::FAILURE
+        }
+    };
+    rt.shutdown_timeout(Duration::ZERO);
+    exit
 }
 
 /// The session this worktree already has, whatever it is called, else

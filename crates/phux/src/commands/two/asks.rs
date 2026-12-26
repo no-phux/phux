@@ -10,12 +10,14 @@ use phux_client::blocks::{LinkError, same};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::ToClient;
-use phux_protocol::v2::terminal::{ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, Notify};
-use phux_protocol::v2::{AskForm, Private, Reply, Verdict};
+use phux_protocol::v2::terminal::{
+    ASK, ASK_ARGS, Asked, NOTIFY, NOTIFY_BODY, Notify, REPORT, REPORT_ARGS, Report,
+};
+use phux_protocol::v2::{Activity, AskForm, Open, Private, Reply, Verdict};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agents, codes, not_yet, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agents, codes, not_yet, turn, without};
 use crate::commands::agent::AgentAction;
 use crate::commands::{AgentArgs, AskArgs, NoteLevelArg, NotifyArgs};
 use crate::output::quoted;
@@ -75,6 +77,29 @@ pub(super) async fn notify(mut two: Two, args: NotifyArgs) -> Done {
     })))
 }
 
+/// `phux agent report-state`, which hooks run.
+async fn report(mut two: Two, target: &str, state: &str) -> Done {
+    let activity = match state {
+        "working" => Activity::Working,
+        "blocked" => Activity::NeedsYou,
+        "done" => Activity::Done,
+        _ => return Err(not_yet(&format!("the state {}", quoted(state)))),
+    };
+    let activity = Open::Known(activity);
+    let found = two.block(target).await?;
+    call(&mut two, &found, REPORT, REPORT_ARGS, &Report { activity }).await?;
+    Ok(if two.json {
+        crate::output::json(&json!({
+            "schema_version": 1,
+            "command": "agent report-state",
+            "ok": true,
+            "lines": [],
+        }))
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 /// `phux agent`: what an agent is, and what it asks. Others are not here yet.
 pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
     match args.action {
@@ -86,6 +111,11 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
             two.json |= json;
             agents::show(two, target.as_deref()).await
         }
+        // An agent has one source here, and showing it says which.
+        AgentAction::Explain { flags } => {
+            two.json |= flags.json;
+            agents::show(two, flags.target.as_deref()).await
+        }
         AgentAction::Set { target, flags } => {
             two.json |= flags.json;
             agents::set(two, target.as_deref(), &flags).await
@@ -93,6 +123,34 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
         AgentAction::Clear { target, json } => {
             two.json |= json;
             agents::clear(two, target.as_deref()).await
+        }
+        AgentAction::ReportState {
+            target,
+            state,
+            json,
+        } => {
+            two.json |= json;
+            report(two, &target, &state).await
+        }
+        AgentAction::Wait { target, flags } => {
+            two.json |= flags.json;
+            turn::wait(two, target.as_deref(), &flags).await
+        }
+        AgentAction::Prompt {
+            target,
+            text,
+            flags,
+        } => {
+            two.json |= flags.json;
+            turn::prompt(two, &target, &text, &flags).await
+        }
+        AgentAction::SendKeys {
+            target,
+            keys,
+            flags,
+        } => {
+            two.json |= flags.json;
+            turn::send_keys(two, &target, &keys, &flags).await
         }
         AgentAction::Questions { target } => questions(two, &target).await,
         AgentAction::Answer { target, flags } => {
@@ -266,7 +324,13 @@ fn reply_for(
             EXIT_USAGE,
         ));
     }
-    Ok(Reply::Text(text.to_owned()))
+    if options.is_empty() {
+        return Ok(Reply::Text(text.to_owned()));
+    }
+    Ok(Reply::Choice {
+        chosen: [].into(),
+        custom: Some(text.to_owned()),
+    })
 }
 
 fn chosen(id: &str) -> Reply {

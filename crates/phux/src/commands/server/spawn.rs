@@ -65,9 +65,8 @@ pub(crate) fn maybe_auto_spawn_server(
     // The banner names the log; suppressed under `--json`.
     if !quiet {
         info!(
-            "starting server at {} (auto-spawn, session={}; log: {})",
+            "starting the phux server at {} (its log: {})",
             socket_path.display(),
-            session.unwrap_or("none"),
             log_path.display()
         );
     }

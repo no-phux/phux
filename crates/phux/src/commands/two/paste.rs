@@ -25,7 +25,7 @@ pub(super) async fn run(mut two: Two, args: PasteArgs) -> Done {
         vec![InputEvent::Paste(PasteEvent { trust, data })]
     };
     let quiet = quiet(args.when_quiet, args.timeout);
-    two.type_in(&found, &events, quiet).await?;
+    two.type_in(&found, &events, quiet, |_| Ok(())).await?;
     let receipt = PastedDocument {
         sent: SentDocument::new(&[ResourceId::local(found.alias.0)], events.len()),
         untrusted: args.untrusted,

@@ -22,9 +22,11 @@ use super::handover::TooMany;
 use super::host::Server;
 use super::rights::{NEEDS_APPROVAL, On};
 use super::same;
+use super::shown::Drawn;
 use super::sizes::fits;
 use super::views::{Pace, State, UP_BYTES, View};
 use crate::edge2::{Moment, No};
+use crate::state::now_stamp;
 
 pub(super) type Answer = Result<(), No>;
 
@@ -225,9 +227,11 @@ impl Server {
             return Ok(());
         };
         let view = self.moment().host(&self.name, &one.viewer());
+        let mut view = view.map_err(|why| broken(&why))?;
+        self.say_shown(one, &mut view);
         one.out.say(HostViewed {
             request_id: ask.request_id,
-            view: Box::new(view.map_err(|why| broken(&why))?),
+            view: Box::new(view),
             more: None,
         });
         Ok(())
@@ -243,9 +247,11 @@ impl Server {
         let key = SessionKey::from_bytes(*ask.session.as_bytes());
         let view = self.moment().session(key, &one.viewer());
         let view = view.map_err(|why| broken(&why))?;
+        let mut view = view.ok_or_else(|| not_found("that session"))?;
+        view.last_shown = self.last_shown(one, key, &view);
         one.out.say(SessionViewed {
             request_id: ask.request_id,
-            view: Box::new(view.ok_or_else(|| not_found("that session"))?),
+            view: Box::new(view),
             more: None,
         });
         Ok(())
@@ -386,6 +392,12 @@ impl Server {
             .collect();
         let news = self.live.client(line);
         self.announce(&news);
+        let shown = Drawn {
+            session: showing.session,
+            tab: showing.tab,
+            block: showing.block,
+        };
+        self.shows(client, shown, now_stamp());
         // A person's looking takes marks away for all of their clients.
         let marks = self.clients.get(&client);
         let marks = marks.filter(|one| one.rights.on(On::Host).has(Verb::Bind));

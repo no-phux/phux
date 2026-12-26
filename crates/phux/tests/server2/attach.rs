@@ -2,11 +2,12 @@
 //! program against the real server.
 
 use phux_client_core::blocks::{OpenTab, Request};
-use phux_core::block::{PlaceAt, Side};
+use phux_core::block::{CloseTarget, LayoutNode, PlaceAt, Side, Stack};
+use phux_protocol::v2::client::Showing;
 
 use crate::client::{Client, same};
 use crate::desk::{Desk, cells, with_sh};
-use crate::life::{command, made, session};
+use crate::life::{command, made, session, sh};
 use crate::server::{Server, until};
 
 /// Attach, draw, type, resize, detach, and find it all there again.
@@ -160,6 +161,102 @@ fn it_leaves_when_nothing_is_left() {
     assert!(status.success(), "{status:?}");
     desk.shows("nothing is left in work");
     assert!(desk.is_cooked());
+}
+
+/// Who names no session comes to the one shown last, also after a crash.
+#[test]
+fn the_session_shown_last_is_known() {
+    let mut server = Server::new();
+    with_sh(&server);
+    session(&mut Client::new(&server.socket()), "side");
+    let last = |server: &Server| {
+        let sessions = Client::new(&server.socket()).host_view().sessions;
+        let last = sessions.iter().max_by_key(|line| line.shown_at)?;
+        last.shown_at.map(|_| last.session.name.clone())
+    };
+    assert_eq!(last(&server), None);
+    for name in ["side", "work"] {
+        let mut desk = Desk::new(&server, name);
+        until(name, || (last(&server)? == name).then_some(()));
+        desk.until("raw mode", |_| !desk.is_cooked());
+        desk.detaches();
+    }
+    server.crash();
+    assert_eq!(last(&server).as_deref(), Some("work"));
+
+    // Of two that are open, it is the one where the keyboard moved.
+    let mut desk = Desk::new(&server, "side");
+    until("side", || (last(&server)? == "side").then_some(()));
+    let _other = Desk::new(&server, "work");
+    until("work", || (last(&server)? == "work").then_some(()));
+    desk.types(b"\x01c");
+    until("side again", || (last(&server)? == "side").then_some(()));
+}
+
+/// Whoever comes back to a session comes back to the tab they were in, and to
+/// the block that had the keyboard there.
+#[test]
+fn the_tab_and_block_shown_last_are_known() {
+    let mut server = Server::new();
+    let mut one = Client::new(&server.socket());
+    let work = session(&mut one, "work");
+    let tab = Request::open_tab(work, None, &OpenTab::of(sh()));
+    let [first, second] = [(); 2].map(|()| made(&one.done(&tab)));
+    let beside = PlaceAt::Beside {
+        block: second,
+        side: Side::Right,
+        share: None,
+    };
+    let right = made(&one.done(&Request::open(&sh(), beside, None)));
+    let tab_of = |client: &mut Client, block| {
+        let view = client.session_view();
+        let mut tabs = view.tabs.into_iter();
+        let tab = tabs.find(|tab| same::<LayoutNode<Stack>>(&tab.layout).holds(block));
+        tab.unwrap().key
+    };
+    let shows = |client: &mut Client, block| {
+        let tab = Some(tab_of(client, block));
+        client.send(Showing {
+            session: Some(same(&work)),
+            tab,
+            block: Some(same(&block)),
+            zoomed: None,
+            visible: None,
+        });
+    };
+    let last = |client: &mut Client| {
+        let on = client.session_view().last_shown?;
+        Some((on.tab, on.block))
+    };
+    let at = |client: &mut Client, block| Some((tab_of(client, block), Some(same(&block))));
+    assert_eq!(last(&mut one), None);
+
+    let mut other = Client::new(&server.socket());
+    other.watch(work);
+    shows(&mut other, first);
+    assert_eq!(last(&mut other), at(&mut other, first));
+    shows(&mut one, second);
+    // Only the keyboard moved, which is kept once this client is done there.
+    shows(&mut one, right);
+    assert_eq!(last(&mut one), at(&mut one, second));
+    drop(one);
+    until("it is right", || {
+        (last(&mut other) == at(&mut other, right)).then_some(())
+    });
+    // The other one was not used since: it takes nothing back.
+    drop(other);
+    server.crash();
+    let mut one = Client::new(&server.socket());
+    one.watch(work);
+    assert_eq!(last(&mut one), at(&mut one, right));
+
+    // It is gone from there, then so is the tab.
+    let close = |block| Request::close(CloseTarget::Block(block), 0);
+    let tab = tab_of(&mut one, right);
+    one.done(&close(right));
+    assert_eq!(last(&mut one), Some((tab, None)));
+    one.done(&close(second));
+    assert_eq!(last(&mut one), None);
 }
 
 /// It says why, and leaves the terminal alone.

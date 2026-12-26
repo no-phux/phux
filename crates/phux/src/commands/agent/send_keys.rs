@@ -116,7 +116,12 @@ pub(super) fn run_agent_send_keys(
 }
 
 /// Report a delivered batch: silence without `--json`, one document with it.
-fn report_delivered(json: bool, label: &str, outcome: &PromptOutcome, keys: usize) -> ExitCode {
+pub(crate) fn report_delivered(
+    json: bool,
+    label: &str,
+    outcome: &PromptOutcome,
+    keys: usize,
+) -> ExitCode {
     if !json {
         return ExitCode::SUCCESS;
     }
@@ -141,7 +146,7 @@ fn report_delivered(json: bool, label: &str, outcome: &PromptOutcome, keys: usiz
 /// `--expect-agent` matches the name or the kind: phux names agents after
 /// their kind (`opencode`, `opencode-2`), and `--expect-agent opencode`
 /// predates the suffix.
-pub(super) fn identity_mismatch(
+pub(crate) fn identity_mismatch(
     record: &AgentRecord,
     expect_agent: Option<&str>,
     expect_kind: Option<&str>,

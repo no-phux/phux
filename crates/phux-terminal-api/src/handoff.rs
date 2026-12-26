@@ -38,6 +38,9 @@ pub struct ProcessHandoff {
     pub osc_title: Option<String>,
     /// Live cwd, falling back to the last known one.
     pub cwd: Option<String>,
+    /// All that the engine is, both screens and every mode, for one of the
+    /// same format. Empty when it could not be written.
+    pub engine: Vec<u8>,
     /// Replayable viewport snapshot.
     pub vt_replay_bytes: Vec<u8>,
     /// Replayable history that precedes the viewport, or empty.
@@ -45,11 +48,35 @@ pub struct ProcessHandoff {
     /// The pane's OSC 7577 token, so a report after the upgrade still verifies.
     /// [`Debug`] prints only that a token is present.
     pub program_resume_token: Option<RedactedToken>,
+    /// What the program last said of itself, to be said again.
+    pub program_status: Vec<u8>,
     /// The start of a sequence or a character whose rest is still to come. It
     /// goes into the next engine after everything else.
     pub unfinished: Vec<u8>,
     /// Dropping it gives the program back to this engine.
     pub hold: TakeBack,
+}
+
+/// What an engine goes on from.
+#[derive(Debug, Default)]
+pub struct EngineState {
+    /// [`ProcessHandoff::engine`].
+    pub whole: Vec<u8>,
+    /// What draws the terminal when `whole` can't be read.
+    pub picture: Vec<u8>,
+    /// What the program said last, and the start of what it says next.
+    pub rest: Vec<u8>,
+}
+
+impl EngineState {
+    /// Only what draws it.
+    #[must_use]
+    pub fn drawn(picture: Vec<u8>) -> Self {
+        Self {
+            picture,
+            ..Self::default()
+        }
+    }
 }
 
 /// Held while a program is handed over.

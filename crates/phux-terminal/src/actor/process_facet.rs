@@ -7,14 +7,16 @@
 //! argv0 basename leaves the server.
 
 use phux_core::process::{
-    ExitOutcome, ForegroundProcess, ProcessExit, ProcessIdentity, TerminalProcessState,
+    AgentInFront, ExitOutcome, ForegroundProcess, ProcessExit, ProcessIdentity,
+    TerminalProcessState,
 };
 
 use phux_resource::proc_query;
 
 use super::process::TerminalProcess;
 use super::{ProcessFacetRequest, PtyOwned, TerminalActor};
-use crate::agent_detect::identify::is_interactive_shell;
+use crate::agent_detect::identify::{is_agent_for_sure, is_interactive_shell};
+use crate::agent_detect::rules;
 
 /// Facts about the PTY child captured once, right after it is spawned or
 /// adopted, when its pid certainly still names it.
@@ -54,14 +56,25 @@ impl TerminalActor {
         let mut facet = self.process.process_facet();
         let child = facet.child.as_ref().map(|child| child.pid);
         let front = facet.foreground.as_ref().map(|group| group.pgid);
+        let argv = front.and_then(proc_query::process_argv);
         // An agent may be the pane's own child, and reads keys as a shell does.
         facet.at_prompt = child.is_some()
             && front == child
-            && front
-                .and_then(proc_query::process_argv)
-                .is_some_and(|argv| is_interactive_shell(&argv))
+            && argv.as_deref().is_some_and(is_interactive_shell)
             && self.line_modes().is_some_and(|modes| !modes.line);
+        facet.agent = argv
+            .filter(|argv| is_agent_for_sure(argv, &rules::global()))
+            .and_then(|_| self.agent_in_front(front?));
         facet
+    }
+
+    fn agent_in_front(&self, pgid: i32) -> Option<AgentInFront> {
+        let modes = self.master_fd().and_then(proc_query::line_modes)?;
+        Some(AgentInFront {
+            pgid,
+            started: proc_query::process_start_time(pgid)?,
+            reads_keys: !modes.line,
+        })
     }
 }
 
@@ -78,6 +91,7 @@ impl TerminalProcess {
             prompt: self.prompt.facet(),
             exit: self.exit.clone(),
             at_prompt: false,
+            agent: None,
         }
     }
 

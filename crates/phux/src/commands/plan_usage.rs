@@ -4,13 +4,13 @@
 //! [`phux_usage`]; this verb only adds state, the refresh hint, and the
 //! write. It never starts a server.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_client::attach::AttachError;
 use phux_client::global_metadata::{self, WriteError};
 use phux_config::socket::default_socket_path;
 use phux_usage::{MAX_DOCUMENT_BYTES, Plan, REFRESH_KEY, Snapshot, USAGE_KEY};
+use tokio::runtime::Runtime;
 
 use crate::commands::json_err::{self, CliError, codes};
 use crate::commands::server_target::ServerTarget;
@@ -62,11 +62,11 @@ pub(crate) fn run_usage(
         info!("usage: published moments ago; nothing to do (pass --refresh to force)");
         return ExitCode::SUCCESS;
     }
-    let target = ServerTarget::local(&socket.unwrap_or_else(default_socket_path));
+    let socket = socket.unwrap_or_else(default_socket_path);
     let published = if publish {
-        match rt.block_on(read_published(&target)) {
+        match read_published(&rt, &socket, json) {
             Ok(published) => published,
-            Err(err) => return target.report_unreachable(json, &err, "usage"),
+            Err(code) => return code,
         }
     } else {
         Published::default()
@@ -80,17 +80,8 @@ pub(crate) fn run_usage(
             Ok(bytes) => bytes,
             Err(err) => return json_err::emit(json, &err, 1),
         };
-        match rt.block_on(write(&target, bytes)) {
-            Ok(()) => {}
-            Err(WriteError::Refused(refusal)) => {
-                let err = CliError::new(
-                    codes::TRANSPORT,
-                    format!("the server refused {USAGE_KEY}: {refusal}"),
-                    "check this connection's grant covers `bind@global`",
-                );
-                return json_err::emit(json, &err, 1);
-            }
-            Err(WriteError::Attach(err)) => return target.report_unreachable(json, &err, "usage"),
+        if let Err(code) = write(&rt, &socket, json, bytes) {
+            return code;
         }
     }
     drop(store);
@@ -175,25 +166,57 @@ fn encode(snapshot: &Snapshot) -> Result<Vec<u8>, CliError> {
     Ok(bytes)
 }
 
-async fn read_published(target: &ServerTarget) -> Result<Published, AttachError> {
-    let mut conn = target.connect().await?;
-    let mut values = global_metadata::read(&mut conn, &[REFRESH_KEY, USAGE_KEY])
-        .await?
+fn read_published(rt: &Runtime, socket: &Path, json: bool) -> Result<Published, ExitCode> {
+    let keys = [REFRESH_KEY, USAGE_KEY];
+    #[cfg(feature = "line2")]
+    if let Some(values) = super::two::data::read(socket, json, keys) {
+        return values.map(Published::from);
+    }
+    let target = ServerTarget::local(socket);
+    let read = async {
+        let mut conn = target.connect().await?;
+        global_metadata::read(&mut conn, &keys).await
+    };
+    let mut values = rt
+        .block_on(read)
+        .map_err(|err| target.report_unreachable(json, &err, "usage"))?
         .into_iter();
-    let refresh = values
-        .next()
-        .flatten()
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    let current = values
-        .next()
-        .flatten()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    Ok(Published { refresh, current })
+    Ok(Published::from([
+        values.next().flatten(),
+        values.next().flatten(),
+    ]))
 }
 
-async fn write(target: &ServerTarget, value: Vec<u8>) -> Result<(), WriteError> {
-    let mut conn = target.connect().await?;
-    global_metadata::write(&mut conn, USAGE_KEY, value).await
+impl From<[Option<Vec<u8>>; 2]> for Published {
+    fn from([refresh, current]: [Option<Vec<u8>>; 2]) -> Self {
+        Self {
+            refresh: refresh.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+            current: current.and_then(|bytes| serde_json::from_slice(&bytes).ok()),
+        }
+    }
+}
+
+fn write(rt: &Runtime, socket: &Path, json: bool, value: Vec<u8>) -> Result<(), ExitCode> {
+    #[cfg(feature = "line2")]
+    if let Some(written) = super::two::data::write(socket, json, USAGE_KEY, &value) {
+        return written;
+    }
+    let target = ServerTarget::local(socket);
+    let write = async {
+        let mut conn = target.connect().await?;
+        global_metadata::write(&mut conn, USAGE_KEY, value).await
+    };
+    rt.block_on(write).map_err(|why| match why {
+        WriteError::Refused(refusal) => {
+            let err = CliError::new(
+                codes::TRANSPORT,
+                format!("the server refused {USAGE_KEY}: {refusal}"),
+                "check this connection's grant covers `bind@global`",
+            );
+            json_err::emit(json, &err, 1)
+        }
+        WriteError::Attach(err) => target.report_unreachable(json, &err, "usage"),
+    })
 }
 
 #[cfg(test)]

@@ -102,7 +102,7 @@ pub(super) async fn run(mut two: Two, args: RunArgs) -> Done {
     let line = command_line(&command, &nonce, shell.as_deref());
     // The line and its Enter are one input: all of it is there or nothing.
     let events = events_for(&[line, "Enter".to_owned()]);
-    let typed = two.type_in(&found, &events, None);
+    let typed = two.type_in(&found, &events, None, |_| Ok(()));
     let Some(typed) = deadline.extended(SUBMIT_GRACE).run(typed).await else {
         let unknown = timed_out(
             &command,

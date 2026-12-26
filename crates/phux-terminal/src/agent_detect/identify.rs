@@ -290,6 +290,27 @@ pub(crate) fn is_interactive_shell(argv: &[String]) -> bool {
         && argv.iter().skip(1).all(|arg| interactive_flag(arg))
 }
 
+/// Whether `argv` is an agent for sure, so that a person's answer may be typed
+/// for it. A shell or a console would run it, and may have an agent's name only
+/// from a folder or from a file it reads.
+pub(crate) fn is_agent_for_sure(argv: &[String], rules: &RuleSet) -> bool {
+    let Some((first, rest)) = argv.split_first() else {
+        return false;
+    };
+    if !is_runtime_wrapper(first) {
+        let name = strip_script_suffix(basename(first));
+        return rules.kind_for_binary(name).is_some();
+    }
+    let is_shell = PANE_SHELLS.contains(&basename(first).trim_start_matches('-'));
+    let mut flags = rest.iter().take_while(|arg| arg.starts_with('-'));
+    let is_console =
+        flags.any(|flag| is_shell || !flag.starts_with("--") || flag == "--interactive");
+    // Its own folder says nothing of what it runs.
+    let named = std::iter::once(basename(first).to_owned());
+    let named: Vec<_> = named.chain(rest.iter().cloned()).collect();
+    !is_console && kind_from_argv(&named, rules).is_some()
+}
+
 /// The pure rule-matching core of [`foreground_occupancy`].
 pub(crate) fn kind_from_argv(argv: &[String], rules: &RuleSet) -> Option<String> {
     let first = argv.first()?;

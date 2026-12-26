@@ -1,0 +1,267 @@
+//! `phux agent`'s local work and what it publishes.
+
+use crate::cli::{Said, claude, phux, shows, with};
+use crate::client::Client;
+use crate::data::read;
+use crate::server::{Server, until};
+
+#[test]
+fn usage_is_collected_here_and_published_to_the_host() {
+    let server = Server::new();
+    let plain = phux(&server, &["agent", "usage"]);
+    assert_eq!(plain.code, Some(0), "{plain:?}");
+    assert!(!plain.out.is_empty(), "{plain:?}");
+    let json = phux(&server, &["agent", "usage", "--json"]).json();
+    assert_eq!(json["schema"], "phux.usage/v1");
+    assert!(json["plans"].is_array());
+
+    let published = phux(&server, &["agent", "usage", "--publish", "--refresh"]);
+    assert_eq!(published.code, Some(0), "{published:?}");
+    assert!(!published.out.is_empty(), "{published:?}");
+    let published = phux(
+        &server,
+        &["agent", "usage", "--publish", "--refresh", "--json"],
+    )
+    .json();
+    assert_eq!(published["schema"], "phux.usage/v1");
+    let mut link = Client::new(&server.socket());
+    let kept = read(&mut link, "usage/v1", false).remove(0).value.unwrap();
+    let kept: serde_json::Value = serde_json::from_slice(&kept.0).unwrap();
+    assert_eq!(kept["schema"], published["schema"]);
+}
+
+#[test]
+fn a_usage_store_that_cannot_open_is_a_real_error() {
+    let server = Server::new();
+    let dir = server.home.path().join(".local/state/phux-dev");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("usage"), "not a directory").unwrap();
+    let plain = phux(&server, &["agent", "usage"]);
+    assert_eq!(plain.code, Some(1), "{plain:?}");
+    assert!(plain.err.contains("cannot open usage state"), "{plain:?}");
+    let json: Said = phux(&server, &["agent", "usage", "--json"]);
+    assert_eq!(json.refusal().0, "transport");
+}
+
+#[test]
+fn explaining_a_capture_needs_no_server_protocol() {
+    let server = Server::new();
+    let capture = server.home.path().join("screen.txt");
+    std::fs::write(&capture, "a plain screen\n").unwrap();
+    let path = capture.to_str().unwrap();
+    let plain = phux(
+        &server,
+        &["agent", "explain", "--file", path, "--kind", "claude"],
+    );
+    assert_eq!(plain.code, Some(0), "{plain:?}");
+    assert!(plain.out.contains("capture"), "{plain:?}");
+    let json = phux(
+        &server,
+        &[
+            "agent", "explain", "--file", path, "--kind", "claude", "--json",
+        ],
+    )
+    .json();
+    assert_eq!(json["capture"]["format"], "text");
+    let refused = phux(
+        &server,
+        &[
+            "agent", "explain", "--file", path, "--kind", "nobody", "--json",
+        ],
+    );
+    assert_eq!(refused.refusal().0, "unknown_agent_kind");
+}
+
+#[test]
+fn stats_read_its_file_without_a_server_call() {
+    let server = Server::new();
+    let read = phux(&server, &["agent", "stats"]);
+    assert_eq!(read.code, Some(0), "{read:?}");
+    let document: serde_json::Value = serde_json::from_str(&read.out).unwrap();
+    assert_eq!(document["v"], 1);
+    let published = phux(&server, &["agent", "stats", "--publish"]);
+    assert_eq!(published.code, Some(2), "{published:?}");
+    assert!(
+        published
+            .err
+            .contains("does not work on a phux 2.0 server yet")
+    );
+}
+
+/// A program that says itself what it does: it waits, takes a line, works on
+/// it, is done and rests a moment.
+const AGENT: &str = r#"
+says() { printf '\033]7501;state=%s:app=mytool\033\\' "$1"; }
+says idle
+while read -r line; do says working; echo "did $line"; sleep 0.3; says done; sleep 0.3; done
+"#;
+
+fn an_agent(server: &Server) -> String {
+    let at = with(server, "work", &["/bin/sh", "-c", AGENT]);
+    until("it is seen", || {
+        let shown = phux(server, &["agent", "show", "--json", &at]).json();
+        (shown["agents"][0]["state"] == "idle").then_some(())
+    });
+    at
+}
+
+#[test]
+fn an_agent_is_given_work_and_its_end_is_waited_for() {
+    let server = Server::new();
+    let at = an_agent(&server);
+    let prompt = [
+        "agent",
+        "prompt",
+        "--json",
+        "--wait",
+        "--until",
+        "done",
+        "--timeout",
+        "30s",
+        &at,
+        "sweep",
+    ];
+    let done = phux(&server, &prompt).json();
+    assert_eq!(done["delivery"], "acked", "{done}");
+    assert_eq!(done["transition_observed"], true, "{done}");
+    assert_eq!(done["edge"]["to"], "done", "{done}");
+    assert_eq!(done["agent"]["kind"], "mytool", "{done}");
+    shows(&server, &at, "did sweep");
+
+    // It rests in that state, which is no transition.
+    let wait = [
+        "agent",
+        "wait",
+        "--json",
+        "--until",
+        "done",
+        "--timeout",
+        "1s",
+    ];
+    let rests = phux(&server, &[&wait[..], &[&at]].concat());
+    assert_eq!(rests.code, Some(124), "{rests:?}");
+
+    let any = [
+        "agent",
+        "wait",
+        "--any",
+        "--json",
+        "--until",
+        "done",
+        "--timeout",
+        "30s",
+    ];
+    let keys = [
+        "agent",
+        "send-keys",
+        "--expect-agent",
+        "mytool",
+        &at,
+        "mop",
+        "Enter",
+    ];
+    let waiting = std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| phux(&server, &any).json());
+        // Nothing tells when the other one waits, so it gets work until it ends.
+        until("one is done", || {
+            let sent = phux(&server, &keys);
+            assert_eq!(sent.code, Some(0), "{sent:?}");
+            waiting.is_finished().then_some(())
+        });
+        waiting.join().unwrap()
+    });
+    assert_eq!(waiting["terminal"], at, "{waiting}");
+}
+
+#[test]
+fn work_for_another_agent_or_for_none_is_not_typed() {
+    let server = Server::new();
+    let at = an_agent(&server);
+    let other = [
+        "agent",
+        "prompt",
+        "--json",
+        "--expect-agent",
+        "other",
+        &at,
+        "sweep",
+    ];
+    assert_eq!(phux(&server, &other).refusal().0, "agent_mismatch");
+    let keys = [
+        "agent",
+        "send-keys",
+        "--json",
+        "--expect-kind",
+        "other",
+        &at,
+        "Enter",
+    ];
+    assert_eq!(phux(&server, &keys).refusal().0, "agent_mismatch");
+    let lines = ["agent", "prompt", "--json", &at, "two\nlines"];
+    assert_eq!(phux(&server, &lines).refusal().0, "prompt_multiline");
+
+    let plain = with(&server, "plain", &["cat"]);
+    for args in [
+        &["agent", "prompt", "--json", &plain, "sweep"][..],
+        &["agent", "wait", "--json", &plain],
+    ] {
+        assert_eq!(
+            phux(&server, args).refusal().0,
+            "no_agent_record",
+            "{args:?}"
+        );
+    }
+    for at in [&at, &plain] {
+        let screen = phux(&server, &["snapshot", at]).out;
+        assert!(!screen.contains("sweep"), "{screen}");
+    }
+}
+
+#[test]
+fn a_hook_says_what_the_agent_does() {
+    let server = Server::new();
+    let at = with(&server, "work", &[&claude(&server), "-c", "read line"]);
+    until("it is seen", || {
+        let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+        (shown["agents"][0]["agent"]["id"] == "claude").then_some(())
+    });
+    let said = phux(
+        &server,
+        &["agent", "report-state", &at, "blocked", "--json"],
+    )
+    .json();
+    assert_eq!(said["ok"], true, "{said}");
+    until("its state is what the hook said", || {
+        let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+        (shown["agents"][0]["state"] == "blocked").then_some(())
+    });
+}
+
+/// `:q` is a command to an editor, which takes a paste for text. An agent has
+/// to get one, as it takes an Enter that comes at once with text for a line.
+#[test]
+fn text_is_typed_and_only_an_agent_gets_it_as_a_paste() {
+    let server = Server::new();
+    let claude = claude(&server);
+    let script = "stty raw -echo; printf '\\033[?2004hready'; cat -v; true";
+    for (session, program, is_agent) in [
+        ("editor", "/bin/sh", false),
+        ("agent", claude.as_str(), true),
+    ] {
+        let at = with(&server, session, &[program, "-c", script]);
+        shows(&server, &at, "ready");
+        until("it is known what runs", || {
+            let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+            (is_agent == (shown["agents"][0]["agent"]["id"] == "claude")).then_some(())
+        });
+        phux(&server, &["send-keys", &at, ":q", "Enter"]).ok();
+        let typed = if is_agent {
+            "^[[200~:q^[[201~^M"
+        } else {
+            "ready:q^M"
+        };
+        shows(&server, &at, typed);
+        phux(&server, &["send-keys", &at, "two\nlines", "Enter"]).ok();
+        shows(&server, &at, "^[[200~two");
+    }
+}
