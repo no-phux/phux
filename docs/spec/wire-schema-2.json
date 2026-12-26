@@ -1821,6 +1821,13 @@
           "type": "key"
         },
         {
+          "doc": "The name of the one to read when there is no such session, for who has no list yet and sends a key of zeros. Empty: the one that this person was shown last, else one that somebody shows, or the first with anything in it. An older server refuses this as it does any session it lacks.",
+          "id": 6,
+          "name": "name",
+          "required": false,
+          "type": "text"
+        },
+        {
           "doc": "Who asked another host for it.",
           "id": 15,
           "name": "asked_by",
