@@ -218,6 +218,51 @@ async fn pictures_do_not_pile_up() -> Tested {
     LocalSet::new().run_until(pile).await
 }
 
+/// A view that is opened while a large picture of another is on its way gets
+/// its own small one, and what is typed, before the rest of that.
+#[tokio::test(start_paused = true)]
+async fn a_small_picture_does_not_wait_for_a_large_one() -> Tested {
+    let paced = async {
+        let mut waiting = Waiting::new()?;
+        waiting.sent()?;
+        let why = phux_resource::creator::CutWhy::Resized;
+        let large = Cut {
+            body: vec![0; 3 * BEHIND_BYTES].into(),
+            ..cut(9)?
+        };
+        waiting.says(&Item::Cut { why, cut: large })?;
+        let beside = (1, StreamId::new(2).ok_or("no stream")?);
+        let (small, key) = (cut(9)?, Body::default());
+        waiting.host.with(|server, _| {
+            let of = &server.views.all[&waiting.id];
+            let view = View {
+                block: of.block,
+                run: of.run,
+                output: of.output.clone(),
+                format: of.format.clone(),
+                input: Vec::new(),
+                cuts: 0,
+                state: State::Waits(held(None, &[])),
+                up: None,
+                ending: None,
+            };
+            server.views.all.insert(beside, view);
+            server.cut(beside, &small);
+            server.chunk(beside, 10, &key);
+        });
+        let first = [
+            "chunk 4",
+            "picture after 9",
+            "picture after 9",
+            "ready",
+            "chunk 10",
+        ];
+        assert_eq!(waiting.sent()?, [&first[..], &["ready"]].concat());
+        Ok(())
+    };
+    LocalSet::new().run_until(paced).await
+}
+
 /// A small picture that comes after a large one of another view goes out after
 /// one part of that, and the key behind it after the next.
 #[test]

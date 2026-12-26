@@ -198,7 +198,15 @@ impl Server {
         if cut.format != view.format {
             return self.draw(id);
         }
-        if matches!(view.state, State::Behind) || client.out.is_full() {
+        // One this small goes before the large ones, as text does. Waiting for
+        // them, its view would show no key until they are through.
+        let is_small = cut.body.len() <= client.chunk;
+        let waits = if is_small {
+            client.out.is_behind()
+        } else {
+            client.out.is_full()
+        };
+        if waits || matches!(view.state, State::Behind) {
             view.state = State::Behind;
             return;
         }
@@ -235,12 +243,17 @@ impl Server {
         let body = Bytes::clone(&cut.body);
         for (index, from) in (0..body.len()).step_by(client.chunk).enumerate() {
             let to = body.len().min(from + client.chunk);
-            client.out.say_picture(CutChunk {
+            let part = CutChunk {
                 stream,
                 cut: number,
                 index: u32::try_from(index).unwrap_or(u32::MAX),
                 bytes: wire::Data(body.slice(from..to)),
-            });
+            };
+            if is_small {
+                client.out.say(part);
+            } else {
+                client.out.say_picture(part);
+            }
         }
         client.out.say(CutReady {
             stream,
