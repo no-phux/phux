@@ -17,8 +17,8 @@ test "a wish and a question have what they name, and defaults for the rest" {
 }
 
 test "each line the host reads is one it knows" {
-    std.test.assert_eq("an action", run_line(2, "pick", "", "@7", "abc"), "{\"run\":{\"name\":\"pick\",\"pane\":\"@7\",\"session\":\"abc\",\"id\":2}}")
-    std.test.assert_eq("a key", run_line(3, "", "resize/h", "", ""), "{\"press\":{\"key\":\"resize/h\",\"id\":3}}")
+    std.test.assert_eq("an action", run_line(2, Start { name: "pick", pane: "@7", session: "abc" }), "{\"run\":{\"name\":\"pick\",\"pane\":\"@7\",\"session\":\"abc\",\"id\":2}}")
+    std.test.assert_eq("a key", run_line(3, Start { key: "resize/h" }), "{\"press\":{\"key\":\"resize/h\",\"id\":3}}")
     std.test.assert_eq("done", did_line(4, "", ""), "{\"did\":{\"id\":4}}")
     std.test.assert_eq("a pane", did_line(4, "@9", ""), "{\"did\":{\"id\":4,\"pane\":\"@9\"}}")
     std.test.assert_eq("not done", did_line(4, "", "a \"why\""), "{\"did\":{\"id\":4,\"error\":\"a \\\"why\\\"\"}}")

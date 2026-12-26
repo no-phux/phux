@@ -151,6 +151,17 @@ A question waits until no other question is on screen. Dismissal returns
 Lua reaches the server over the socket the client attached through. Attached
 over SSH or QUIC, Lua runs without a server: its server calls fail.
 
+The Blood terminal client runs the file in a process beside it, and the same
+keys, questions and actions work there. It differs in these ways:
+
+- Reload the file with `reload-config`. If it has a mistake, the last good
+  keys and actions stay.
+- After three questions in a row that you close without an answer, further
+  ones are answered with `cancelled` at once until you run an action or key.
+- One layer is open at a time; a new one takes the place of the popup.
+  `session.resize_layer`, `session.raise_layer`, `session.lower_layer`,
+  `session.set_layer_state` and `session.float_block` are `unsupported`.
+
 ## In the desktop app
 
 The desktop app on macOS and Linux loads the same file when it opens, on

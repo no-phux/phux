@@ -101,8 +101,8 @@ pub fn Keymap.over(lua: str, layers: [str]) -> Keymap {
             continue
         }
         let mode = Mode { name: m.name.clone(), bindings: [], exclusive: m.exclusive }
-        for lua in [false, true] {
-            let rows = [r.clone() for r in m.rows if (r.layer == LUA_LAYER) == lua]
+        for ours in [false, true] {
+            let rows = [r.clone() for r in m.rows if (r.layer == LUA_LAYER) == ours]
             add_bindings(mut mode.bindings, rows, [], "mode:${m.name} ", names, mut problems)
         }
         map.modes.push(move mode)
