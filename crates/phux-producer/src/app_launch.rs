@@ -113,6 +113,10 @@ pub(super) fn browser_args(profile: &Path, headless: bool) -> Vec<String> {
         "--no-default-browser-check".to_owned(),
         "--disable-backgrounding-occluded-windows".to_owned(),
         "--disable-renderer-backgrounding".to_owned(),
+        // The profile is thrown away, so its cookies need no key of the system.
+        // Without a keyring that takes half a minute, and on a Mac it asks.
+        "--password-store=basic".to_owned(),
+        "--use-mock-keychain".to_owned(),
     ];
     if headless {
         args.push("--headless=new".to_owned());
@@ -418,6 +422,8 @@ mod tests {
                 "--no-default-browser-check",
                 "--disable-backgrounding-occluded-windows",
                 "--disable-renderer-backgrounding",
+                "--password-store=basic",
+                "--use-mock-keychain",
                 "--headless=new"
             ]
         );
