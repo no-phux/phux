@@ -14,7 +14,7 @@ use phux_agent_session::asked::{AskedSource, AskedState};
 use phux_core::ids::ResourceId;
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_terminal_api::actor::TerminalResource as _;
-use phux_terminal_api::handoff::{ProcessHandoff, UpgradeHandleRequest};
+use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -179,7 +179,7 @@ fn apply_handoff(pane: &mut PaneBlob, h: &ProcessHandoff) {
     pane.osc_title.clone_from(&h.osc_title);
     pane.child_pid = h.child_pid;
     pane.master_fd = h.master_fd.as_ref().map(AsRawFd::as_raw_fd);
-    pane.vt_replay_bytes.clone_from(&h.vt_replay_bytes);
+    pane.vt_replay_bytes = [&h.vt_replay_bytes[..], &h.program_status].concat();
     pane.scrollback_bytes.clone_from(&h.scrollback_bytes);
     pane.unfinished.clone_from(&h.unfinished);
     pane.blanks_erased = true;
@@ -355,7 +355,7 @@ const fn exit_facet(blob: RetainedExitBlob) -> phux_protocol::wire::info::ExitFa
 
 /// Concatenate a pane's scrollback then viewport replay — the order a client
 /// applies them, so seeding a fresh `Terminal` reproduces the same grid —
-/// then the program's OSC title as an `OSC 2`, so the rebuilt engine reports
+/// then its OSC title as an `OSC 2`, so the rebuilt engine reports
 /// the title the program set rather than none. Last comes the start of what
 /// the program was in the middle of writing; the PTY has the rest.
 fn pane_seed(p: &PaneBlob) -> Vec<u8> {
@@ -390,7 +390,6 @@ fn pane_actor_bundle(
     p: &PaneBlob,
     scrollback: phux_config::ScrollbackLimits,
 ) -> Result<TerminalActorBundle, RebuildError> {
-    let seed = pane_seed(p);
     let boxed = |error| RebuildError::Actor(Box::new(error));
     Ok(match (p.master_fd, p.child_pid) {
         (Some(master_fd), Some(child_pid)) => TerminalActor::new_with_adopted_pty(
@@ -400,10 +399,12 @@ fn pane_actor_bundle(
             p.rows,
             scrollback,
             CancellationToken::new(),
-            &seed,
+            &EngineState::drawn(pane_seed(p)),
         )
         .map_err(boxed)?,
-        (None, None) => TerminalActor::new_with_seed(p.cols, p.rows, &seed).map_err(boxed)?,
+        (None, None) => {
+            TerminalActor::new_with_seed(p.cols, p.rows, &pane_seed(p)).map_err(boxed)?
+        }
         _ => {
             return Err(RebuildError::InvalidPtyPair { wire_id: p.wire_id });
         }
@@ -453,7 +454,7 @@ fn wired(
             (Some(master_fd), Some(child_pid)) => phux_terminal_api::EngineSource::Adopt {
                 master_fd,
                 child_pid,
-                seed: pane_seed(p),
+                state: EngineState::drawn(pane_seed(p)),
             },
             (None, None) => phux_terminal_api::EngineSource::Replay(pane_seed(p)),
             _ => return Err(RebuildError::InvalidPtyPair { wire_id: p.wire_id }),
@@ -518,8 +519,8 @@ mod tests {
         );
     }
 
-    /// Only what an older image wrote is mended: a program's own spaces
-    /// cannot be told apart there, but the newer image keeps them.
+    /// Only what an older image wrote is mended: the newer one keeps a
+    /// program's own spaces.
     #[test]
     fn only_an_older_replay_loses_the_spaces_at_the_end_of_a_row()
     -> Result<(), Box<dyn std::error::Error>> {

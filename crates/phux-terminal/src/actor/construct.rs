@@ -91,8 +91,7 @@ impl TerminalActor {
     }
 
     /// Rebuild an actor around a PTY master fd and child pid inherited across
-    /// a graceful-upgrade exec, replaying `seed` so the grid
-    /// matches the old image.
+    /// a graceful-upgrade exec, and go on from `state`.
     pub fn new_with_adopted_pty(
         master_fd: std::os::fd::RawFd,
         child_pid: i32,
@@ -100,7 +99,7 @@ impl TerminalActor {
         rows: u16,
         scrollback: ScrollbackLimits,
         token: CancellationToken,
-        seed: &[u8],
+        state: &phux_terminal_api::handoff::EngineState,
     ) -> Result<TerminalActorBundle, TerminalActorError> {
         let mut bundle = Self::build(
             cols,
@@ -114,7 +113,7 @@ impl TerminalActor {
             None,
             HangupPolicy::default(),
         )?;
-        bundle.actor.seed_before_run(seed);
+        bundle.actor.go_on_from(state, scrollback);
         Ok(bundle)
     }
 
@@ -141,14 +140,9 @@ impl TerminalActor {
                 u32::from(DEFAULT_CELL_PX.0),
                 u32::from(DEFAULT_CELL_PX.1),
             )?;
-            terminal.set_scrollback_max_lines(Some(scrollback.lines as usize))?;
             terminal
         };
-        // Install the byte limit too: libghostty applies whichever bound is
-        // hit first, and its constructor default would otherwise decide.
-        terminal.set_scrollback_max_bytes(Some(scrollback.bytes as usize))?;
-        terminal.set_continuation_max_bytes(64 * 1024 * 1024)?;
-        phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;
+        super::goes_on::prepare(&mut terminal, scrollback)?;
         if let Some(colors) = default_colors {
             Self::install_default_colors(&mut terminal, colors)?;
         }

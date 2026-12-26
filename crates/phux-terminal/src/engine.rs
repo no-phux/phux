@@ -70,9 +70,9 @@ impl TerminalEngineFactory for TerminalEngine {
             EngineSource::Adopt {
                 master_fd,
                 child_pid,
-                seed,
+                state,
             } => crate::TerminalActor::new_with_adopted_pty(
-                master_fd, child_pid, cols, rows, scrollback, token, &seed,
+                master_fd, child_pid, cols, rows, scrollback, token, &state,
             ),
             EngineSource::Replay(seed) => crate::TerminalActor::build_with_token_and_colors(
                 cols,

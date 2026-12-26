@@ -13,7 +13,7 @@ use phux_resource::creator::{
 };
 use phux_terminal_api::EngineSource;
 use phux_terminal_api::actor::TerminalHandle;
-use phux_terminal_api::handoff::{ProcessHandoff, UpgradeHandleRequest};
+use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
@@ -27,7 +27,7 @@ use super::{Terminals, lock, typing};
 use crate::runtime::upgrade::kinds::terminal::osc_title_sequence;
 
 /// How [`Head`] and what follows it are written: one line of JSON, and then
-/// the bytes that draw the terminal.
+/// the three parts of an [`EngineState`], one after the other.
 const FORMAT: &str = "terminal.carried/1";
 
 /// How long a program may take to read what was typed before.
@@ -41,6 +41,11 @@ struct Head {
     #[serde(default)]
     cell: Option<(u16, u16)>,
     child: i32,
+    /// How long the first two parts are. The third is what is left.
+    #[serde(default)]
+    whole: usize,
+    #[serde(default)]
+    picture: usize,
     #[serde(default)]
     status: Status,
     #[serde(default)]
@@ -58,8 +63,10 @@ struct Head {
 fn write(head: &Head, handoff: &ProcessHandoff) -> serde_json::Result<Opaque> {
     let mut bytes = serde_json::to_vec(head)?;
     bytes.push(b'\n');
+    bytes.extend_from_slice(&handoff.engine);
     bytes.extend_from_slice(&handoff.scrollback_bytes);
     bytes.extend_from_slice(&handoff.vt_replay_bytes);
+    bytes.extend_from_slice(&handoff.program_status);
     if let Some(title) = &handoff.osc_title {
         bytes.extend_from_slice(&osc_title_sequence(title));
     }
@@ -71,14 +78,25 @@ fn write(head: &Head, handoff: &ProcessHandoff) -> serde_json::Result<Opaque> {
     })
 }
 
-fn read(state: &Opaque) -> Result<(Head, Vec<u8>), String> {
+fn read(state: &Opaque) -> Result<(Head, EngineState), String> {
     if *state.format != *FORMAT {
         return Err(format!("{} is not {FORMAT}", state.format));
     }
     let end = state.bytes.iter().position(|byte| *byte == b'\n');
     let end = end.ok_or("it has no head")?;
-    let head = serde_json::from_slice(&state.bytes[..end]).map_err(|why| why.to_string())?;
-    Ok((head, state.bytes[end + 1..].to_vec()))
+    let head: Head = serde_json::from_slice(&state.bytes[..end]).map_err(|why| why.to_string())?;
+    let parts = &state.bytes[end + 1..];
+    let cut = parts
+        .split_at_checked(head.whole)
+        .and_then(|(whole, rest)| {
+            let (picture, rest) = rest.split_at_checked(head.picture)?;
+            Some(EngineState {
+                whole: whole.to_vec(),
+                picture: picture.to_vec(),
+                rest: rest.to_vec(),
+            })
+        });
+    Ok((head, cut.ok_or("it is cut short")?))
 }
 
 /// Stop reading what the program says, and give everything there is of it.
@@ -111,6 +129,8 @@ pub(super) async fn carry(
         rows: handoff.rows,
         cell: handoff.cell_px,
         child,
+        whole: handoff.engine.len(),
+        picture: handoff.scrollback_bytes.len() + handoff.vt_replay_bytes.len(),
         status: told.status,
         detail: told.detail,
         question: lock(&question).clone(),
@@ -144,13 +164,13 @@ impl Terminals {
         if *state.format == *left::FORMAT {
             return Left::read(state).map_err(failed);
         }
-        let (head, seed) = read(state).map_err(failed)?;
+        let (head, state) = read(state).map_err(failed)?;
         let [master] = <[_; 1]>::try_from(resume.carried.fds)
             .map_err(|fds| failed(format!("{} descriptors came with it", fds.len())))?;
         let source = EngineSource::Adopt {
             master_fd: master.into_raw_fd(),
             child_pid: head.child,
-            seed,
+            state,
         };
         let engine = self.engine(head.cols, head.rows, source)?;
         let told = Told {
@@ -198,15 +218,18 @@ mod tests {
 
     #[test]
     fn a_picture_may_have_any_bytes() -> Tested {
-        let head = r#"{"cols":80,"rows":24,"child":7,"later":true}"#;
+        let head = r#"{"cols":80,"rows":24,"child":7,"whole":1,"picture":2,"later":true}"#;
         let state = |format: &str, bytes: Vec<u8>| Opaque {
             format: format.into(),
             bytes: bytes.into(),
         };
         let whole = [head.as_bytes(), b"\na\n\xff\x1b["].concat();
-        let (read_head, seed) = read(&state(FORMAT, whole.clone()))?;
+        let (read_head, read_state) = read(&state(FORMAT, whole.clone()))?;
         assert_eq!((read_head.cols, read_head.child), (80, 7));
-        assert_eq!(seed, b"a\n\xff\x1b[");
+        assert_eq!(read_state.whole, b"a");
+        assert_eq!(read_state.picture, b"\n\xff");
+        assert_eq!(read_state.rest, b"\x1b[");
+        assert!(read(&state(FORMAT, whole[..whole.len() - 3].to_vec())).is_err());
         assert!(read(&state("acme.carried/1", whole)).is_err());
         assert!(read(&state(FORMAT, head.into())).is_err());
         Ok(())
