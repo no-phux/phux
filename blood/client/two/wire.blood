@@ -42,6 +42,8 @@ priv const TERMINAL_COLORS: str = "terminal.colors/1"
 pub const HOST_JSON: str = "host.json/1"
 /// A request to an ssh-agent, or its answer.
 pub const SSH_AGENT: str = "host.ssh-agent/1"
+/// How a method that any block declares takes what it is told.
+pub const ANY_JSON: str = "application/json"
 priv const SIGNAL_ARGS: str = "terminal.signal/1"
 /// A piece of a file, as 1.x has it.
 pub const PIECE: str = "host.piece/1"
@@ -114,22 +116,25 @@ pub fn subscribe(mut out: std.bytes.Bytes, request: u32, host: Key, session: Opt
 }
 
 /// So many cells, and the pixels of one if they are known.
-priv fn cells(cols: u64, rows: u64, cell: Option<(u64, u64)>) -> std.bytes.Bytes {
-    let (w, h) = cell ?? (0, 0)
+priv fn cells(cols: u64, rows: u64, cell: Option<(u64, u64)>) -> std.bytes.Bytes { size(cols, rows, cell ?? (0, 0), "cells") }
+
+priv fn size(w: u64, h: u64, cell: (u64, u64), unit: str) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
-    b.push_u32_be(cols.to_u32())
-    b.push_u32_be(rows.to_u32())
-    b.push_u16_be(w.to_u16())
-    b.push_u16_be(h.to_u16())
-    b.push_str("cells")
+    b.push_u32_be(w.to_u32())
+    b.push_u32_be(h.to_u32())
+    b.push_u16_be(cell.0.to_u16())
+    b.push_u16_be(cell.1.to_u16())
+    b.push_str(unit)
     b
 }
 
-/// What this client can show, what it shows best first. A terminal comes in one of them alone.
-pub const FORMATS: [str; 9] = [VT, "image/png", "image/jpeg", "image/webp", "image/gif", "text/markdown", "text/plain", "text/html", "application/json"]
+/// What a client can show, what it shows best first. A terminal comes in one of them alone.
+priv const FORMATS: [str; 9] = [VT, "image/jpeg", "image/png", "image/webp", "image/gif", "text/markdown", "text/plain", "text/html", "application/json"]
+/// The only pictures that a terminal takes.
+priv const PNG: str = "image/png"
 
-/// Asks for whatever there is to see of a block, `cols` by `rows` if it counts in cells.
-pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, size: (u64, u64), cell: Option<(u64, u64)>, up: [u8]) {
+/// Asks for whatever there is to see of a block, `size.0` by `size.1` if it counts in cells. `paints` is whether this client draws any picture.
+pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, size: (u64, u64), cell: Option<(u64, u64)>, paints: bool, up: [u8]) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     let at = host.bytes()
@@ -138,7 +143,7 @@ pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, 
     // Which output that is, only the server knows.
     bphux.put_field(mut body, 5, b"")
     let formats = std.bytes.Bytes.new()
-    for f in FORMATS { put_word(mut formats, f) }
+    for f in FORMATS { if paints || f == PNG || !f.starts_with("image/") { put_word(mut formats, f) } }
     bphux.put_field(mut body, 6, formats)
     bphux.put_field(mut body, 7, cells(size.0, size.1, cell))
     if !up.is_empty() { bphux.put_field(mut body, 12, up) }
@@ -170,6 +175,16 @@ pub fn resize_view(mut out: std.bytes.Bytes, stream: u64, cols: u64, rows: u64, 
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 2, stream, 8)
     bphux.put_field(mut body, 4, cells(cols, rows, cell))
+    bphux.put_frame(mut out, RESIZE, body)
+}
+
+/// The size of what is no terminal: its pixels, and how many of them make a point, in percent.
+pub fn resize_pixels(mut out: std.bytes.Bytes, stream: u64, w: u64, h: u64, scale: u64) {
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 2, stream, 8)
+    bphux.put_field(mut body, 4, size(w, h, (0, 0), "pixels"))
+    // No part of the size, whose bytes older servers know.
+    put_uint(mut body, 5, scale, 2)
     bphux.put_frame(mut out, RESIZE, body)
 }
 
@@ -222,11 +237,17 @@ pub fn call_host(mut out: std.bytes.Bytes, request: u32, operation: Key, method:
     bphux.put_frame(mut out, BLOCK_CALL, body)
 }
 
+/// Reads something of a block, by the name it declares. `args` is JSON.
+pub fn ask_block(mut out: std.bytes.Bytes, request: u32, to: (Key, Key), method: str, args: str) {
+    bphux.put_frame(mut out, BLOCK_READ, method_body(request, std.bytes.of_str(block_name(to)), method, ANY_JSON, std.bytes.of_str(args)))
+}
+
+priv fn block_name(to: (Key, Key)) -> str { "{\"block\":{\"host\":\"${to.0.text()}\",\"block\":\"${to.1.text()}\"}}" }
+
 /// Has a block do something, once however often it arrives. `args` is JSON, called `form`. What can't be
 /// undone has been asked for by a person, which is what the server wants `confirmed`.
 pub fn call_block(mut out: std.bytes.Bytes, request: u32, operation: Key, to: (Key, Key), method: str, form: str, args: str, confirmed: bool) {
-    let whom = "{\"block\":{\"host\":\"${to.0.text()}\",\"block\":\"${to.1.text()}\"}}"
-    let body = method_body(request, std.bytes.of_str(whom), method, form, std.bytes.of_str(args))
+    let body = method_body(request, std.bytes.of_str(block_name(to)), method, form, std.bytes.of_str(args))
     put_key(mut body, 8, operation)
     if confirmed { bphux.put_field(mut body, 9, [1]) }
     bphux.put_frame(mut out, BLOCK_CALL, body)

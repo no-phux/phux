@@ -38,6 +38,8 @@ pub struct Content {
     pub gone: bool = false,
     /// Why this client may only look, or empty.
     pub refused: str = "",
+    /// What it says of itself beside its name, such as an address.
+    pub note: str = "",
     /// What became of the last input, when that is for the person to know.
     pub says: str = "",
     /// The newest: a picture's file, or the text of a document. The one who shows it may take it away.
@@ -67,8 +69,8 @@ pub enum PageKey { Enter, Tab, Backspace, Escape, Up, Down, Left, Right }
 pub enum PageInput {
     Click { x: u32, y: u32 },
     Drag { x: u32, y: u32, to_x: u32, to_y: u32 },
-    /// Down shows what is below, right what is to the right.
-    Scroll { right: i64, down: i64 },
+    /// Down shows what is below, right what is to the right. `at` is where the pointer is, which a 1.x server does not take.
+    Scroll { right: i64, down: i64, at: Option<(u32, u32)> = .None },
     Type { text: str },
     Key { key: PageKey },
     Paste { text: str },
@@ -252,6 +254,7 @@ pub fn Core.drive(mut c: Core, id: PaneId, input: PageInput) {
     let i = c.content_at(id) ?? { return }
     if !c.contents[i].takes || c.contents[i].gone || !c.contents[i].refused.is_empty() { return }
     if c.role == bphux.VIEWER { c.only_watches(); return }
+    if c.two is .Some(_) { c.contents[i].says = ""; c.drive_two(id, input); return }
     let fresh = if c.contents[i].held_ns is .Some(at) { c.now_ns < at + HOLD_NS / 2 } else { false }
     if !fresh {
         c.contents[i].held_ns = .Some(c.now_ns)
