@@ -216,6 +216,7 @@ impl Play {
             format: Tag::new("test.frames/1")?,
             input: Vec::new(),
             looks: false,
+            gives_way: false,
             cuts: 0,
             state: State::Behind,
             pace: None,

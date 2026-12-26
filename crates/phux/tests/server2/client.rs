@@ -440,9 +440,10 @@ impl Client {
         self.open_view_with(block, size, None)
     }
 
-    /// With a size that counts only while no other view has one.
-    pub fn open_view_beside(&mut self, block: BlockKey, size: (u32, u32)) -> StreamId {
-        self.open_view_as(block, Some(size), None, Some(true))
+    /// With a size that counts only while no other view has one. It may come
+    /// later.
+    pub fn open_view_beside(&mut self, block: BlockKey, size: Option<(u32, u32)>) -> StreamId {
+        self.open_view_as(block, size, None, Some(true))
     }
 
     /// With what it would say in `VIEW_UP`.
@@ -477,7 +478,7 @@ impl Client {
                 after_log: None,
                 after_run: None,
                 after: None,
-                only_looks: size.is_none().then_some(true),
+                only_looks: (size.is_none() && gives_way.is_none()).then_some(true),
                 up: up.map(wire::Data),
                 answers: None,
                 scale: None,

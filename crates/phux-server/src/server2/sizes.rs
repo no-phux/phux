@@ -108,8 +108,10 @@ impl Sizes {
 }
 
 impl Server {
-    /// A view is drawn this large now. `gives_way` is how it was opened.
-    pub(super) fn sized(&mut self, block: BlockKey, view: ViewId, size: Size, gives_way: bool) {
+    /// A view is drawn this large now.
+    pub(super) fn sized(&mut self, block: BlockKey, view: ViewId, size: Size) {
+        let of = self.views.all.get(&view);
+        let gives_way = of.is_some_and(|view| view.gives_way);
         let line = self.sizes.0.entry(block).or_default();
         match line.views.iter_mut().find(|one| one.view == view) {
             Some(had) => had.size = size,

@@ -174,7 +174,7 @@ fn a_view_that_gives_way_sizes_a_block_only_while_it_is_alone() {
     let session = session(&mut phone, "work");
     let cat = command(&["/bin/cat"]);
     let block = made(&phone.done(&Request::open_tab(session, None, &OpenTab::of(cat))));
-    let typed = phone.open_view_beside(block, (40, 50));
+    let typed = phone.open_view_beside(block, Some((40, 50)));
     let has = |wanted| move |client: &Client| size(client, block) == Some(wanted);
     phone.until("alone", has((40, true, false)));
 
@@ -190,6 +190,16 @@ fn a_view_that_gives_way_sizes_a_block_only_while_it_is_alone() {
     phone.until("claimed", has((40, true, false)));
     phone.claim(block, Hold::Release).unwrap();
     phone.until("the desk's again", has((90, false, false)));
-    drop(desk);
+    // One that says only later how large it is gives way too.
+    let mut late = Client::new(&server.socket());
+    let view = late.open_view_beside(block, None);
+    late.resize(view, 30, 20);
+    late.type_in(view, "from another\n");
+    phone.shows(typed, "from another");
+    assert!(
+        has((90, false, false))(&phone),
+        "nor does a size that comes later"
+    );
+    drop((desk, late));
     phone.until("alone again", has((40, true, false)));
 }
