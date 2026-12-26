@@ -119,3 +119,17 @@ pub fn choice(s: State, f: desk.base.Facts, what: str, i: u64) -> (str, str) {
     if what == "old" { return came(s)[i].clone() }
     (s.themes[i].title.clone(), if theme_at(s, i, f.system).dark { "dark" } else { "light" })
 }
+
+priv fn to_letter(mut s: State, f: desk.base.Facts, what: str, text: str) {
+    let rows = rows_of(s, f.mac)
+    let paged = page(s, what)
+    let (at, n) = match paged { .Some((_, n)) => (s.pick, n), .None => (s.at, rows.len()) }
+    for step in 1..=n {
+        let i = (at + step) % n
+        let title = if paged is .Some(_) { choice(s, f, what, i).0 } else if is_group(rows[i]) { continue } else { label(rows[i]) }
+        if !title.lower().starts_with(text.lower()) { continue }
+        if paged is .Some(_) { s.pick = i } else { s.at = i }
+        s.scroll.follow(n, fit(f, what), i)
+        return
+    }
+}
