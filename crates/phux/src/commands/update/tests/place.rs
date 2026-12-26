@@ -1,5 +1,5 @@
 //! Which installed app an update belongs to.
-use super::desktop::{Tested, seed_app};
+use super::desktop::{APP, BUILD, Tested, seed_app};
 use super::*;
 use crate::commands::update::desktop;
 
