@@ -50,7 +50,8 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
     for l in a.lines {
         let c = out.find_index({ c => c.name == l.computer }) ?? { continue }
         let s = out[c].sessions.find_index({ s => s.name == l.core.client.session.name }) ?? { continue }
-        if !l.core.placed || had.contains((c, s)) { continue }
+        // One whose server is away has what it showed last.
+        if !l.core.placed && l.core.client.tabs.is_empty() || had.contains((c, s)) { continue }
         had.push((c, s))
         out[c].sessions[s].line = l.id
         out[c].sessions[s].tabs = tabs_of(l)

@@ -99,7 +99,7 @@ pub fn Link.renew(mut l: Link) {
     if l.filled { l.start = .Joins }
     l.stage = .Greeting
     l.arriving = Arriving {}
-    l.others.clear()
+    for o in mut l.others { o.renew() }
     l.sessions.here = false
     l.looks.clear()
     l.typed = 0
