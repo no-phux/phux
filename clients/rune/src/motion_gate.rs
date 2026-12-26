@@ -119,7 +119,7 @@ impl Stage {
         relayout: bool,
     ) -> Self {
         desk.settings.motion = style();
-        let mut rt = live::live(desk, size, Env::new(true, crate::test_support::SCALE));
+        let mut rt = window(desk, size);
         rt.update(Scene::arrive(topology, agents));
         if relayout {
             rt.update(|d, _| d.relayout());
@@ -226,6 +226,18 @@ fn style() -> MotionStyle {
         "off" => MotionStyle::Off,
         other => panic!("MOTION_GATE_STYLE={other:?}: natural, snappy or off"),
     }
+}
+
+/// `desk` in a window whose letters keep their extent as their ink changes.
+/// macOS draws a lighter ink bolder: a caption that lights up where it stands
+/// gets wider masks, and `pixel-jitter` takes that for a letter that moved.
+/// Smoothing off places every letter the same, without that weight.
+pub(super) fn window(desk: Desk, size: (f32, f32)) -> rune::Runtime<Desk> {
+    let mut rt = live::live(desk, size, Env::new(true, crate::test_support::SCALE));
+    if cfg!(target_os = "macos") {
+        rt.set_font_smoothing(rune::FontSmoothing::Off);
+    }
+    rt
 }
 
 /// An arrangement of one tab per tree, each named and identified by its
