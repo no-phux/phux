@@ -322,3 +322,20 @@ test "the end of a view says nothing of a program that was started again before 
     first_runs(mut c, 7, 2, true)?
     assert gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
 }
+
+test "a pane holds the same run after an upgrade in place, and another once it was started again" {
+    let c = met()?
+    let before = c.run_of(PaneId.local(1))
+    assert before is .Some(_)
+    let l = std.mem.take(mut c.two) ?? { return }
+    let v = std.mem.take(mut l.mirror.view) ?? { return }
+    let run = v.blocks[0].block.run.clone() ?? { return }
+    v.blocks[0].block.run = .Some(bphux.two.Run { server: OTHER, ..run.clone() })
+    l.mirror.view = .Some(v.clone())
+    c.two = .Some(l.clone())
+    assert c.run_of(PaneId.local(1)) == before
+    v.blocks[0].block.run = .Some(bphux.two.Run { id: run.id + 1, ..run })
+    l.mirror.view = .Some(move v)
+    c.two = .Some(move l)
+    assert c.run_of(PaneId.local(1)) != before
+}
