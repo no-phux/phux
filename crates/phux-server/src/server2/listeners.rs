@@ -219,7 +219,7 @@ impl Guests {
         let grant = self.policy.authorize_hello(&identity.peer, credential);
         let grant = grant.await.ok()?;
         let caller = if grant.is_owner() {
-            let pid = pid_of(identity);
+            let pid = pid_of(identity).unwrap_or(0);
             host.with(|server, _| server.caller(pid))
         } else {
             Caller {

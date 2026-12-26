@@ -5,6 +5,9 @@
 //! that block: `self` is it, and what it opens was opened by it. That is all
 //! it changes. Whoever connects is the owner either way, and nothing a client
 //! says about itself counts.
+//!
+//! A sandbox hides nothing here: the kernel gives the number that the process
+//! has for this server, also when it has another inside.
 
 use nix::unistd::{Pid, getsid};
 use phux_core::ProcIdentity;
@@ -12,7 +15,7 @@ use phux_core::block::{BlockRef, Caller, Evidence};
 use phux_protocol::v2::client::Resolve;
 use phux_protocol::v2::server::Resolved;
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::proc_query::{proc_identity, process_parent};
+use phux_resource::proc_query::{ancestry, proc_identity, process_parent};
 
 use super::client::Client;
 use super::host::{Server, owner};
@@ -24,22 +27,29 @@ const GENERATIONS: usize = 64;
 /// The process sessions that this process and those above it run in, the
 /// nearest first.
 fn sessions(pid: i32) -> impl Iterator<Item = i32> {
-    std::iter::successors(Some(pid), |pid| process_parent(*pid).filter(|up| *up > 1))
-        .take(GENERATIONS)
-        .filter_map(|pid| getsid(Some(Pid::from_raw(pid))).ok())
-        .map(Pid::as_raw)
+    std::iter::successors(Some(pid).filter(|pid| *pid > 0), |pid| {
+        process_parent(*pid).filter(|up| *up > 1)
+    })
+    .take(GENERATIONS)
+    .filter_map(|pid| getsid(Some(Pid::from_raw(pid))).ok())
+    .map(Pid::as_raw)
 }
 
 impl Server {
     /// The owner, and the block they ask from when the process is in one.
-    pub(super) fn caller(&self, pid: Option<i32>) -> Caller {
-        let block = pid.and_then(|pid| sessions(pid).find_map(|leader| self.led_by(leader)));
-        let Some(block) = block else {
-            return owner();
+    /// Whether it is in none has to be seen too: it is
+    /// [`Evidence::Unconfirmed`] when not all processes above it can be read,
+    /// or it has no number for this server (0).
+    pub(super) fn caller(&self, pid: i32) -> Caller {
+        let block = sessions(pid).find_map(|leader| self.led_by(leader));
+        let evidence = match block {
+            Some(_) => Evidence::SameSession,
+            None if ancestry(pid).complete => Evidence::Issued,
+            None => Evidence::Unconfirmed,
         };
         Caller {
-            block: Some(block),
-            evidence: Evidence::SameSession,
+            block,
+            evidence,
             ..owner()
         }
     }
