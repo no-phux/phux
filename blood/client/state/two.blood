@@ -47,7 +47,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
         .Picture { block } => c.picture(block, kind, body),
         .Note { block, note } => { c.show_two(); c.note_two(block, note) },
-        .Over { block, why } => c.view_over(block, one_line(why)),
+        .Over { block, why, ended } => c.view_over(block, one_line(why), ended),
     }
 }
 
@@ -68,7 +68,8 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     if kind == bphux.two.CUT_READY {
         c.read_on(i, was)
         c.loose = true
-        if !c.client.panes[i].stopped.is_empty() { let text = c.client.panes[i].stopped.clone(); c.client.panes[i].replica.add_note(text) }
+        c.client.panes[i].noted = false
+        if !c.is_ending(block) { c.write_stop(i) }
     }
     if kind == bphux.two.OUTPUT {
         let id = c.client.panes[i].id.clone()
@@ -77,11 +78,18 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     }
 }
 
+priv fn Core.is_ending(c: Core, block: bphux.two.Key) -> bool {
+    let .Some(l) = c.two else { return false }
+    let .Some(v) = l.mirror.view else { return false }
+    l.is_ending(v, block)
+}
+
 /// What a block showed last stays. One that never showed anything says why.
-priv fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str) {
+priv fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str, ended: bool) {
     let .Some(i) = c.pane_of(block) else { return }
-    // What stands there says it already, or the title of a box does.
-    if !c.client.panes[i].stopped.is_empty() || (c.is_popup(c.client.panes[i].id) && c.client.panes[i].replica.drawable()) { return }
+    if !c.client.panes[i].stopped.is_empty() { c.write_stop(i); return }
+    // The title of a box says it. Anything else that ended and does not say so runs again by now.
+    if c.client.panes[i].replica.drawable() && (ended || c.is_popup(c.client.panes[i].id)) { return }
     if c.client.panes[i].replica.drawable() { c.say(.Warning, "${c.client.panes[i].title}: ${why}") } else { c.client.panes[i].replica.note(why) }
 }
 
@@ -186,16 +194,25 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
         c.client.panes[i].down = r.live.down is .Some(_)
         let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
         // The box says it in its title.
-        c.note_stop(i, match move v.stopped(k) { .Some(s) if !boxed => s.text.clone(), _ => "" })
+        c.note_stop(i, match move v.stopped(k) { .Some(s) if !boxed => s.text.clone(), _ => "" }, l.is_ending(v, k))
         c.say_state(i, l, r)
     }
 }
 
-/// Says under what a program showed last that it no longer runs, and what Enter does.
-priv fn Core.note_stop(mut c: Core, i: u64, text: str) {
+/// Keeps that a program no longer runs, and what Enter does. While it is `ending`, the end of its
+/// view has it written.
+priv fn Core.note_stop(mut c: Core, i: u64, text: str, ending: bool) {
     if c.client.panes[i].stopped == text { return }
     c.client.panes[i].stopped = text.clone()
-    if text.is_empty() { return }
+    c.client.panes[i].noted = false
+    if !ending { c.write_stop(i) }
+}
+
+/// Says it under what the program showed last, once.
+priv fn Core.write_stop(mut c: Core, i: u64) {
+    let text = c.client.panes[i].stopped.clone()
+    if text.is_empty() || c.client.panes[i].noted { return }
+    c.client.panes[i].noted = true
     if c.client.panes[i].replica.drawable() { c.client.panes[i].replica.add_note(text) } else { c.client.panes[i].replica.note(text) }
 }
 
