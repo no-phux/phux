@@ -31,6 +31,7 @@ bitflags = "2"
 serde = { workspace = true }
 # Trailing additive JSON on `SessionSnapshot` (remote listener bind report,
 # phux-kyna) and any future open-shaped diagnostic field on the state reply.
+serde_ignored = { workspace = true }
 serde_json = { workspace = true }
 # Best-effort erasure of ephemeral credential values on drop; already in the lockfile.
 zeroize = "1"

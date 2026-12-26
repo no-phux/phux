@@ -81,7 +81,10 @@ impl<'de, T: DeserializeOwned + Serialize> Deserialize<'de> for Open<T> {
         if !tags::of::<T>().contains(&tag) {
             return Ok(Self::Unknown(value));
         }
-        let choice: T = serde_json::from_value(value.clone()).map_err(D::Error::custom)?;
+        let (choice, is_whole) = read(&value).map_err(D::Error::custom)?;
+        if is_whole {
+            return Ok(Self::Known(choice));
+        }
         let known = serde_json::to_value(&choice).map_err(D::Error::custom)?;
         if loses(&value, &known) {
             return Ok(Self::Unknown(value));
@@ -153,7 +156,10 @@ impl<T: Serialize> Serialize for Kept<T> {
 impl<'de, T: DeserializeOwned + Serialize> Deserialize<'de> for Kept<T> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let value = Value::deserialize(d)?;
-        let known: T = serde_json::from_value(value.clone()).map_err(D::Error::custom)?;
+        let (known, is_whole) = read::<T>(&value).map_err(D::Error::custom)?;
+        if is_whole {
+            return Ok(known.into());
+        }
         let mut whole = serde_json::to_value(&known).map_err(D::Error::custom)?;
         let extra = leftover(&value, &whole);
         merge(&mut whole, &extra);
@@ -162,6 +168,14 @@ impl<'de, T: DeserializeOwned + Serialize> Deserialize<'de> for Kept<T> {
         }
         Ok(Self { known, extra })
     }
+}
+
+/// `value` as a `T`, and whether `T` has a place for all of it. Nearly always
+/// it has, and then nobody needs to write it back to find what is left over.
+fn read<T: DeserializeOwned>(value: &Value) -> serde_json::Result<(T, bool)> {
+    let mut is_whole = true;
+    let known = serde_ignored::deserialize(value, |_| is_whole = false)?;
+    Ok((known, is_whole))
 }
 
 /// The members of `value` that `known` has no place for, at their depth.
