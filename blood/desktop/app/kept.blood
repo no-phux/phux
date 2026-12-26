@@ -87,7 +87,7 @@ priv fn pair(of: [f64]) -> Option<(f32, f32)> { if of.len() == 2 { .Some((of[0].
 pub fn App.kept(a: App) -> str {
     let all = Kept { version: a.updates.told.clone(), closed: newest(a.gone), told: newest(a.told) }
     for w in a.windows {
-        if w.is_quick() { continue }
+        if !all.windows.is_empty() || w.is_quick() { continue }
         let one = KeptWindow { at: w.facts.at, list: w.list, list_width: w.list_w.to_f64(), full: w.full.clone() }
         let info = w.facts.window
         if info.w > 0.0 { one.size = [info.w.to_f64(), info.h.to_f64()] }
