@@ -79,6 +79,8 @@ pub fn main() -> u8 needs { Io } {
         let early = edge.turn(mut a, a.now)
         for l in mut a.lines { let _ = l.turn() }
         let pace = desk.app.Pace.new()
+        // When something of the app's own is due, whatever the servers send.
+        let due: Option<u64> = .Some(0)
         let studio = Studio {}
         let jobs = std.sync.Channel<Work>.new(1)
         let done = std.sync.Channel<desk.app.Painted>.new(1)
@@ -115,7 +117,7 @@ pub fn main() -> u8 needs { Io } {
             a.hear_programs()
             a.hear_bells()
             if a.tick() { changed = true }
-            if a.settle() { changed = true }
+            if a.catch_up(changed || (if due is .Some(t) { now >= t } else { false })) { changed = true }
             for id in [w.id for w in a.windows if r.is_open(w.id) && !takes.contains(w.id)] {
                 takes.push(id)
                 // Else Ctrl+Q closes the window, and no program ever gets it.
@@ -131,8 +133,10 @@ pub fn main() -> u8 needs { Io } {
             if pace.draws(a.news(changed || scripted && a.flowed), now) { r.invalidate_all() }
             // Without a screen nothing asks for the next picture of a motion.
             if scripted && a.motion is .Full { r.invalidate_all() }
-            if !scripted { for l in mut a.lines { l.rest(pace.reads_at(now)) } }
-            let wake = if soon { Option.Some(now) } else { wake_of(edge, a, now) }
+            for l in mut a.lines { l.rest(if scripted { now } else { pace.reads_at(now) }) }
+            due = if soon { .Some(now) } else { wake_of(edge, a, now) }
+            let wake = due
+            for l in a.lines { if l.wake() is .Some(t) { wake = sooner(wake, t) } }
             if pace.wake() is .Some(t) { wake = sooner(wake, t) }
             if studio.busy { wake = sooner(wake, now + PAINT_NS) }
             if alone.wake() is .Some(t) { wake = sooner(wake, t) }
@@ -213,13 +217,14 @@ priv fn give(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, win
 priv fn take_drops(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.DropSys } {
     loop {
         let .Some(d) = r.next_drop() else { return }
+        a.behind = true
         if d.what is .Some(what) { a.dropped(d.window, d.x, d.y, match what { .Items(x) => desk.pane.quoted(x), .Text(x) => x.clone() }) }
     }
 }
 
 priv fn sooner(wake: Option<u64>, t: u64) -> Option<u64> { .Some(std.num.min(wake ?? t, t)) }
 
-/// When the next turn is due although nothing happens.
+/// When the next turn is due although nothing happens, but for the connections, which see to that themselves.
 priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     let wake = e.wake(now)
     if !a.effects.is_empty() || a.busy || a.behind || a.opened is .Some(_) { wake = .Some(now) }
@@ -233,7 +238,6 @@ priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     if a.updates.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.lua.wake() is .Some(t) { wake = sooner(wake, t) }
     if a.widgets.wake() is .Some(t) { wake = sooner(wake, t) }
-    for l in a.lines { if l.wake() is .Some(t) { wake = sooner(wake, t) } }
     wake
 }
 
@@ -248,6 +252,7 @@ priv fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> 
     loop {
         let got = native.AppHost.poll_app_event() ?? .None
         let .Some(e) = got else { return heard }
+        a.behind = true
         match e {
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
             .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },

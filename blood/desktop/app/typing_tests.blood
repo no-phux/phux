@@ -57,6 +57,7 @@ priv fn opened(field: str) -> App fails { std.Malformed } {
         s.app.windows[0].areas.places.signing = .Some(desk.places.Signing { computer: "far", asks: .Some(desk.places.Question { text: "Password", kind: .Secret }) })
         s.app.windows[0].facts.over.push(desk.base.Over { area: "places", what: "sign-in far", keys: "place/keys/box/field" })
     } else { s.app.command(field) }
+    s.did = true
     let _ = s.turn(2)?
     s.app
 }

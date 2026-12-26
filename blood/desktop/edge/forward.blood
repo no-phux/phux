@@ -36,6 +36,7 @@ pub fn Edge.tend_ports(mut e: Edge, mut a: desk.app.App) needs { std.sys.Process
         e.jobs.keep(c.tag)
         c.here = true
         ready.append_move(std.mem.take(mut c.opens))
+        a.behind = true
     }
     for to in ready { e.open_link(mut a, to) }
 }

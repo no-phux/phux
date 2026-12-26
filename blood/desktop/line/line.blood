@@ -57,7 +57,8 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     let dials = l.server.dials
     // Something of the core's own is over now, which only the picture has to say.
     let due = if l.core.wake() is .Some(t) { t <= std.sys.Clock.now() } else { false }
-    let changed = l.server.turn(mut l.core) || due
+    let stood = l.server.stands
+    let changed = l.server.turn(mut l.core) || due || l.server.stands != stood
     if l.server.dials != dials { l.id.gen += 1 }
     l.tell_silence()
     l.keep_failures()
@@ -65,12 +66,12 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     if l.core.placed {
         if changed { l.look_for_new() }
         l.say(std.mem.take(mut l.server.typing.said))
-        if std.mem.take(mut l.goal) is .Some(to) { l.go(to) }
+        if std.mem.take(mut l.goal) is .Some(to) { l.go(to); changed = true }
     }
     changed
 }
 
-/// Output is read once for each picture, also when nobody sees it.
+/// Output is read once for each picture, also when nobody sees it. Until `now` is at once.
 pub fn Line.rest(mut l: Line, until_ns: u64) { if std.mem.take(mut l.core.printed) { l.server.rest(until_ns) } }
 
 /// Shows the pane that had the keyboard before the connection was lost. A server that was started anew names another.
@@ -149,7 +150,7 @@ pub fn Line.session(l: Line) -> str { if l.core.client.session.name.is_empty() {
 
 /// Adds to what is said until the person puts it away.
 pub fn Line.say(mut l: Line, text: str) {
-    if !text.is_empty() && !l.notes.any({ n => n.contains(text) }) { l.notes.push(text.clone()) }
+    if !text.is_empty() && !l.notes.any({ n => n.contains(text) }) { l.notes.push(text.clone()); l.core.touched = true }
 }
 
 /// All of it in one line. After a whole sentence it needs no dot in between.
@@ -160,12 +161,16 @@ pub fn Line.note(l: Line) -> str {
 }
 
 /// Takes that back, as far as it is still there.
-pub fn Line.unsay(mut l: Line, text: str) { l.notes.retain { n => n != text } }
+pub fn Line.unsay(mut l: Line, text: str) {
+    if !l.notes.contains(text) { return }
+    l.notes.retain { n => n != text }
+    l.core.touched = true
+}
 
 /// Says what a program posted, in place of what one posted before: "90%" becomes "done".
 pub fn Line.post(mut l: Line, text: str) {
     let before = std.mem.replace(mut l.posted, text.clone())
-    if !text.is_empty() && l.notes.find_index({ n => n == before }) is .Some(i) { l.notes[i] = text.clone() } else { l.unsay(before); l.say(text) }
+    if !text.is_empty() && l.notes.find_index({ n => n == before }) is .Some(i) { l.notes[i] = text.clone(); l.core.touched = true } else { l.unsay(before); l.say(text) }
 }
 
 /// The lasting name of the pane that has the keyboard here, or empty.

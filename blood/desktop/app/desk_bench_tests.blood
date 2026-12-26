@@ -38,3 +38,42 @@ priv fn crowd(mut c: Vec<desk.base.Computer>) {
     let panes = [desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(i.to_u32() + 100) }, name: "pane ${i}" } for i in 0..500u64]
     c[0].sessions[0].tabs = [desk.base.Tab { index: 0, name: "crowd", panes: move panes }]
 }
+
+/// An app with so many panes, each in a tab of its own, of which one is on the screen.
+priv fn crowded(n: u32) -> Desk {
+    let a = app_with("")
+    a.restyle(.None, 13.0)
+    let tabs: Vec<bphux.state.Tab> = []
+    for i in 1..=n {
+        let id = bphux.state.PaneId.local(i)
+        a.lines[0].core.client.panes.push(bphux.state.Pane { id: id.clone(), key: [(i / 256).to_u8(), (i % 256).to_u8()], cwd: "/home/me/work", foreground: "vim", replica: bphux.Replica.new(80, 24) })
+        tabs.push(bphux.state.Tab { id: [(i / 256).to_u8(), (i % 256).to_u8()], name: "", root: leaf(i), focus: id.clone() })
+    }
+    a.lines[0].core.client.tabs = move tabs
+    a.lines[0].core.client.connection = .Attached
+    a.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: a.lines[0].core.client.session.name.clone() }]
+    let _ = a.settle()
+    let d = Desk { app: move a, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) }
+    d.shows()
+    d
+}
+
+/// A line that a pane out of sight prints beside two hundred, and one that the pane on the screen prints.
+pub fn bench_crowd_prints(mut b: std.perf.Bencher) -> u64 {
+    let d = crowded(200)
+    let n: u64 = 0
+    while b.step() {
+        d.app.lines[0].core.client.panes[n % 2].replica.screen.feed(b"a line\r\n")
+        d.app.lines[0].core.printed = true
+        if d.app.catch_up(false) { n += 2 } else { n += 1 }
+    }
+    n
+}
+
+/// A switch of tabs beside two hundred, from the command to the picture.
+pub fn bench_crowd_switch(mut b: std.perf.Bencher) -> u64 {
+    let d = crowded(200)
+    let n: u64 = 0
+    while b.step() { d.app.lines[0].core.act(.NextTab); let _ = d.app.catch_up(true); d.shows(); n += 1 }
+    n
+}
