@@ -14,6 +14,7 @@ impl super::super::SessionLoop {
         let heal = self.mirror.kitty_heal.deadline(&self.mirror.panes);
         [
             self.notifier.deadline(),
+            self.mirror.kept_typing.deadline(),
             heal.map(tokio::time::Instant::from_std),
             self.open_urls
                 .borrow()

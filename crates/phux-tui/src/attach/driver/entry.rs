@@ -209,13 +209,21 @@ fn stop_writer(writer: &mut Option<crate::attach::stdout_writer::WriterHandle>) 
     }
 }
 
+fn log_perf() {
+    tracing::info!(
+        perf = %phux_client::perf::report().to_json(),
+        "{}",
+        phux_client::perf::summary_line()
+    );
+}
+
 /// The per-invocation knobs of [`attach_session`].
 struct AttachOptions<'a> {
     resync: Option<&'a AtomicBool>,
     /// `None` for a synchronous sink.
     writer: Option<crate::attach::stdout_writer::WriterHandle>,
     probe_default_colors: bool,
-    /// Shown on the first `main_loop` entry only, never on a session switch.
+    /// Shown on the first `main_loop` entry only; a session switch brings its own.
     initial_notice: Option<Notice>,
     recorder: Option<Rc<RefCell<SessionRecorder>>>,
     /// ADR-0053 replay journal; outlives any one attach attempt.
@@ -313,11 +321,7 @@ async fn attach_session<W: crate::attach::RenderSink>(
                 // Stop and join the off-loop writer before propagating; the
                 // RawModeGuard's Drop restores the terminal as we unwind.
                 stop_writer(&mut writer);
-                tracing::info!(
-                    perf = %phux_client::perf::report().to_json(),
-                    "{}",
-                    phux_client::perf::summary_line()
-                );
+                log_perf();
                 return Err(err);
             }
         };
@@ -329,11 +333,7 @@ async fn attach_session<W: crate::attach::RenderSink>(
                 // uncancellable stdin reader. Stop and join the writer first.
                 stop_writer(&mut writer);
                 // Include the stopped writer's final samples.
-                tracing::info!(
-                    perf = %phux_client::perf::report().to_json(),
-                    "{}",
-                    phux_client::perf::summary_line()
-                );
+                log_perf();
                 exit_after_detach(
                     end,
                     detached_from.as_deref(),
@@ -348,7 +348,9 @@ async fn attach_session<W: crate::attach::RenderSink>(
                 orphan_kills: carried_orphans,
                 review: carried_review,
                 peers,
+                notice,
             } => {
+                initial_notice = notice;
                 // The sidebar is the human's chrome; carry it into the next entry.
                 carried = Some(SwitchCarry { sidebar, peers });
                 orphan_kills = carried_orphans;

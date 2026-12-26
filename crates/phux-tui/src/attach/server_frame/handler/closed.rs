@@ -159,7 +159,14 @@ pub(super) fn resolve_resource_op<W: crate::attach::RenderSink>(
     code: Option<ErrorCode>,
 ) -> Option<FrameOutcome> {
     let terminal_id = ctx.pending_resource_ops.remove(&request_id)?;
-    (code == Some(ErrorCode::TerminalNotFound)).then(|| fold_missing_resource(ctx, &terminal_id))
+    if code == Some(ErrorCode::TerminalNotFound) {
+        return Some(fold_missing_resource(ctx, &terminal_id));
+    }
+    // Refused: the pane stays, and its end would be news again.
+    if code.is_some() {
+        ctx.expected_closes.remove(&terminal_id);
+    }
+    None
 }
 
 /// A resource close left nothing arranged (R15): detach only when the

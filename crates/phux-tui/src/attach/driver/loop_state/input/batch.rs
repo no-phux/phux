@@ -1,7 +1,7 @@
 //! Stdin parsing, dispatch batches, and post-input side effects.
 
 use super::super::{
-    AttachError, CarriedSidebar, Connection, FrameKind, LoopExit, RepaintAccumulator,
+    AttachError, CarriedSidebar, Connection, FrameKind, LoopExit, Notice, RepaintAccumulator,
     SidebarReservation, Step, input_expects_a_reply, view_rects,
 };
 use super::PriorView;
@@ -119,8 +119,18 @@ impl super::super::SessionLoop {
         Ok(Step::Continue)
     }
 
+    /// Whether typing kept from a closing pane can go to the next one now.
+    pub(in crate::attach::driver::loop_state) fn kept_typing_is_due(&self) -> bool {
+        let mirror = &self.mirror;
+        mirror
+            .kept_typing
+            .due(&mirror.workspace, &mirror.panes, &mirror.expected_closes)
+            .is_some()
+    }
+
     fn has_pending_dispatch(&self, events: &[phux_protocol::input::InputEvent]) -> bool {
         !events.is_empty()
+            || self.kept_typing_is_due()
             || !self.lua.ops.is_empty()
             || self.plugin_sessions.busy()
             || self
@@ -165,6 +175,9 @@ impl super::super::SessionLoop {
     /// A committed `switch-session` ends this loop before any repaint.
     fn take_session_switch(&mut self) -> Option<Step> {
         let target = self.switch_request.take()?;
+        let kept = &mut self.mirror.kept_typing;
+        kept.leave_out("you went to another session");
+        let notice = kept.notice.take().map(Notice::warn);
         Some(Step::Exit(LoopExit::SwitchTo {
             target,
             sidebar: CarriedSidebar {
@@ -175,6 +188,7 @@ impl super::super::SessionLoop {
             orphan_kills: self.orphans_for_switch(),
             review: std::mem::take(&mut self.review),
             peers: self.peers_for_switch(),
+            notice,
         }))
     }
     /// Watches, chrome, overlay, inventory, config reload, and a host handoff.
@@ -223,6 +237,10 @@ impl super::super::SessionLoop {
     /// records a detach rather than a dropped client, then restore the
     /// terminal exactly as a detach does and become `phux attach` there.
     async fn handoff_requested_host(&mut self, conn: &mut Connection) {
+        // This client ends here, so what is typed gets to its pane first.
+        if self.mirror.kept_typing.deadline().is_some() {
+            return;
+        }
         let Some((host, session)) = self.host_switch_request.take() else {
             return;
         };

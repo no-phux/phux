@@ -48,7 +48,11 @@ impl super::SessionLoop {
             self.paint_overlay(out, sidebar);
         }
         self.retry_lua_focus();
-        let stepped = self.select_next_event(conn, out, sidebar).await;
+        let mut stepped = self.select_next_event(conn, out, sidebar).await;
+        if matches!(stepped, Ok(Step::Continue)) && self.kept_typing_is_due() {
+            let sidebar = self.sidebar();
+            stepped = self.dispatch_batch(conn, out, sidebar, Vec::new()).await;
+        }
         // Whatever woke the loop may have completed a held switch's view.
         self.release_paint_hold_if_ready(out, self.sidebar());
         match stepped {

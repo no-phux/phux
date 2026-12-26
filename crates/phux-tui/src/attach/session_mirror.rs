@@ -56,6 +56,8 @@ pub(in crate::attach) struct SessionMirror {
     pub(in crate::attach) early_exits: HashMap<ResourceId, EarlyExit>,
     /// Closes this client requested; their pane-exit notice is suppressed.
     pub(in crate::attach) expected_closes: HashSet<ResourceId>,
+    /// What is typed until the server answers such a close.
+    pub(in crate::attach) kept_typing: super::kept_typing::KeptTyping,
     /// `request_id` -> Terminal for commands whose `TERMINAL_NOT_FOUND` is the
     /// only evidence the resource is gone, so a stale leaf can fold out.
     pub(in crate::attach) pending_resource_ops: HashMap<u32, ResourceId>,
@@ -141,6 +143,7 @@ impl SessionMirror {
             pending_floating: HashMap::new(),
             early_exits: HashMap::new(),
             expected_closes: HashSet::new(),
+            kept_typing: super::kept_typing::KeptTyping::default(),
             pending_resource_ops: HashMap::new(),
             agent_meta: AgentMetaIndex::default(),
             leaves: LeafBook::default(),
