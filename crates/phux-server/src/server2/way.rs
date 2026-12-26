@@ -54,9 +54,12 @@ const MOST_OF_ONE: usize = 32;
 const MOST: usize = 128;
 
 /// What the ways need, and how many are open for each process.
+#[derive(Debug)]
 pub(super) struct Ways {
     linked: SatelliteSource,
     transport: NetLinkTransport,
+    /// Those who connect to this server by themselves.
+    inbound: SatelliteAdopter,
     open: RefCell<BTreeMap<Option<i32>, usize>>,
 }
 
@@ -80,11 +83,32 @@ impl Drop for Counted {
 
 impl Ways {
     pub(super) fn new(linked: SatelliteSource, ssh: OsString) -> Rc<Self> {
+        let inbound = SatelliteAdopter::default();
         Rc::new(Self {
             linked,
-            transport: NetLinkTransport::new(ssh, SatelliteAdopter::default()),
+            transport: NetLinkTransport::new(ssh, inbound.clone()),
+            inbound,
             open: RefCell::default(),
         })
+    }
+
+    /// Where the computers that connect by themselves are taken in.
+    pub(super) fn inbound(&self) -> SatelliteAdopter {
+        self.inbound.clone()
+    }
+
+    fn linked(&self) -> Result<HubTable, String> {
+        HubTable::from_registry(&self.linked.read()?).map_err(|why| why.to_string())
+    }
+
+    /// Take in those that the config names now, and nobody else.
+    pub(super) fn follow(&self) -> Result<(), String> {
+        let linked = self.linked()?;
+        let inbound = linked.iter();
+        let inbound = inbound.filter(|(_, one)| matches!(one.target, SatelliteTarget::Inbound));
+        let hosts: Vec<_> = inbound.map(|(host, _)| host.clone()).collect();
+        self.inbound.accept_only(&hosts);
+        Ok(())
     }
 
     fn count(self: &Rc<Self>, pid: Option<i32>) -> Result<Counted, String> {
@@ -105,15 +129,9 @@ impl Ways {
     /// Reach the computer of that name. The registry is read each time, so one
     /// that was linked a moment ago is found.
     async fn dial(&self, computer: &str) -> Result<(RawReader, RawWriter), String> {
-        let linked = HubTable::from_registry(&self.linked.read()?);
-        let linked = linked.map_err(|why| why.to_string())?;
+        let linked = self.linked()?;
         let host = SatelliteHost::new(computer);
         let entry = linked.get(&host).ok_or_else(|| not_linked(computer))?;
-        if matches!(entry.target, SatelliteTarget::Inbound) {
-            return Err(format!(
-                "'{computer}' connects to this computer by itself, and a 2.0 server can't use that yet"
-            ));
-        }
         tokio::time::timeout(DIAL_WITHIN, dial_raw(&self.transport, &host, entry))
             .await
             .map_err(|_| format!("'{computer}' did not answer"))?
