@@ -29,6 +29,9 @@ export interface Two {
 export async function twoCheck(two: Two, phux: string, say: (line: string) => void): Promise<void> {
   // Each client runs in a pane of this 1.x server, which says what is on its screen.
   const desk = new Server(phux);
+  const config = join(desk.dir, "CONFIG/phux/config.toml");
+  // The server names the first session. By default that is the folder of whoever runs this.
+  appendFileSync(config, `session-name-template = "${WORK}"\n`);
   const dir = mkdtempSync(join(tmpdir(), "bphux2-"));
   const home = join(dir, "server");
   mkdirSync(home, { mode: 0o700 });
@@ -304,7 +307,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     }
     // What has no key of its own by default.
     appendFileSync(
-      join(desk.dir, "CONFIG/phux/config.toml"),
+      config,
       '[keybindings.prefix-table]\nV = "close-view"\nE = "reopen-views"\nM = "move-pane"\n' +
         'L = "lock-size"\nU = "unlock-size"\n' +
         'T = { action = "plugin-pane", plugin = "live.two", pane = "tab" }\n' +
