@@ -21,7 +21,7 @@ export const WORK = join(ROOT, "blood/.work/desk");
  * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
  * of the last release may not fit a newer standard library.
  */
-const PACKAGES = "abi ansi html http image md motion pty schedule tls toml ui vt"
+const PACKAGES = "abi ansi diff html http image md motion pty schedule tls toml ui vt"
   .split(" ")
   .map((name) => `pkg/${name}`);
 const LEFT_OUT =
@@ -43,9 +43,11 @@ function source(cache: string, commit: string): string {
   if (PACKAGES.every((name) => existsSync(join(directory, name, "package.blood"))))
     return directory;
   status("info", `fetching Blood's packages at ${commit.slice(0, 10)}`);
+  // Another checkout of phux may use packages there that this one does not.
+  const verb = existsSync(join(directory, ".git")) ? "add" : "set";
   mkdirSync(directory, { recursive: true });
   done(["git", "init", "-q"], directory);
-  done(["git", "sparse-checkout", "set", ...PACKAGES], directory);
+  done(["git", "sparse-checkout", verb, ...PACKAGES], directory);
   const url = "https://github.com/anomalyco/blood.git";
   done(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], directory);
   done(["git", "checkout", "-q", commit], directory);

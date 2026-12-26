@@ -12,7 +12,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.55, gap: 8.0, style: box }) { mut v =>
             if all.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
             v.scroll("rows", ui.Box { h: .Hug, max_h: f.window.h * 0.55, gap: 8.0 }) { mut v =>
-                for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), mut v) }
+                for i in 0..all.len() { card(s, f, all[i], i, all[i].id == chosen(s), all.len() > 1, mut v) }
             }
             if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
             if answering(s, all) { how(s, f, all, mut v) }
@@ -32,8 +32,10 @@ priv fn answering(s: State, all: [Card]) -> bool {
     all.any({ c => c.id == chosen(s) && c.about is .Question && !c.doubtful })
 }
 
-priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, mut v: ui.View<Msg>) {
-    let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: desk.base.ROUND, border_w: 1.0, border: .Some(if here { f.look.line } else { ui.Color.clear() }) })
+/// The list is a surface already. Only which of several the keys are for needs a line round it.
+priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several: bool, mut v: ui.View<Msg>) {
+    let line = if here { f.look.line } else { ui.Color.clear() }
+    let box = v.style(if several { ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: desk.base.ROUND, border_w: 1.0, border: .Some(line) } } else { ui.Style { pad: ui.Insets.all(desk.base.PAD) } })
     v.col("c${i}", ui.Box { h: .Hug, gap: 8.0, style: box }) { mut v =>
         v.row("who", ui.Box { h: .Hug, gap: 8.0, align: .Center }) { mut v =>
             desk.base.one_line("name", c.name, .Fill, ink(f, f.look.quiet), mut v)
@@ -114,8 +116,8 @@ priv fn field(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<
         return
     }
     let id = c.id.clone()
-    let look = v.style(ui.Style { font: face(f), ..desk.base.field_look(f, true, f.look.text) })
-    v.text_field("answer", "Answer", field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
+    let look = v.style(ui.Style { font: face(f), ..desk.base.field_look(f, true, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text }) })
+    v.text_field("answer", "Type an answer", field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: f.look.size + 17.0 }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
     // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
     v.on_key(.Enter, ui.Mods {}, .Send)
     v.on_key(.Enter, ui.Mods { shift: true }, .Hold)

@@ -33,9 +33,9 @@ priv fn here_mark(f: desk.base.Facts, mut v: ui.View<Msg>) {
     let .Some(on) = f.focus else { return }
     if f.panes_shown() < 2 { return }
     let .Some(t) = f.tile(on) else { return }
-    let look = ui.Style { pad: ui.Insets { left: t.head.x - 7.0, top: t.head.y + (t.head.h - MARK) / 2.0, right: 0.0, bottom: 0.0 }, ..desk.base.comes(0.0) }
+    let look = ui.Style { pad: ui.Insets { left: t.head.x - 7.0, top: t.head.y + (t.head.h - MARK) / 2.0, right: 0.0, bottom: 0.0 } }
     v.col_at("here", on.line.n.to_u64() * 100000 + on.pane.id.to_u64(), ui.Box.fill().with_style(v.style(look))) { mut v =>
-        v.rect("bar", ui.Box.fixed(3.0, MARK).with_style(v.style(ui.Style { bg: .Some(f.look.accent), radius: 1.5 })))
+        v.rect("bar", ui.Box.fixed(3.0, MARK).with_style(v.style(ui.Style { bg: .Some(f.look.accent), radius: 1.5, ..desk.base.fades() })))
     }
 }
 

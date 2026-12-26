@@ -21,7 +21,7 @@ pub fn Edge.reach(mut e: Edge, mut a: desk.app.App, to: desk.app.Reach, now_ns: 
 
 /// Opens what waited for a port that is here now.
 pub fn Edge.tend_ports(mut e: Edge, mut a: desk.app.App) needs { std.sys.Process } {
-    for to in e.ports.arrived(mut e.jobs) { e.open_link(mut a, to) }
+    for to in e.ports.arrived(mut e.jobs) { a.behind = true; e.open_link(mut a, to) }
 }
 
 /// Whether the program that ended was carrying a port. What waited for it is not opened.

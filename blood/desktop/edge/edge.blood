@@ -150,6 +150,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         e.ways.push((tag, l.id.n))
     }
     let done = e.jobs.look(now_ns)
+    if !done.is_empty() { a.behind = true }
     e.hear_lua(mut out)
     e.speak_for_agent(mut a)
     for l in mut a.lines { with_acting(mut l) { mut x, mut core => let _ = x.tend(mut e.jobs, mut core) } }

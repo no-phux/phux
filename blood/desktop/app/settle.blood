@@ -1,6 +1,28 @@
 /// Works out, once after every change, what the areas are told and what the servers are.
 namespace desk.app
 
+/// What a turn of the loop leaves to do. Most turns bring no more than text that programs printed, and then the lists are
+/// as they were, however many panes there are. `told`: something else happened.
+pub fn App.catch_up(mut a: App, told: bool) -> bool {
+    let said = false
+    for l in mut a.lines { if std.mem.take(mut l.core.touched) { said = true } }
+    if said { let _ = a.settle(); return true }
+    if told || a.behind || a.windows.any({ w => !(w.between is .No) }) || a.lines.any({ l => l.core.approvals_due }) { return a.settle() }
+    if !std.mem.take(mut a.typed) && !a.lines.any({ l => l.core.printed }) { return false }
+    // Whether a question can still be answered is seen by what is on the screen of its pane.
+    if !a.windows.is_empty() && [q.doubtful for q in a.waiting()] != [q.doubtful for q in a.windows[0].facts.waiting] { return a.settle() }
+    let called = a.names_shown()
+    let at: u64 = 0
+    for w in 0..a.windows.len() {
+        if a.arrange(w) { let _ = a.settle(); return true }
+        // The panes are the same ones, and so are their names.
+        for f in mut a.windows[w].facts.frames { for t in mut f.tiles { t.name = called[at].clone(); at += 1 } }
+        a.windows[w].facts.selection = selection_in(a.panes, a.windows[w].facts.frames)
+    }
+    a.ask_branches()
+    false
+}
+
 /// True when the windows have to be drawn again though the person did nothing.
 pub fn App.settle(mut a: App) -> bool {
     let changed = a.settle_once()

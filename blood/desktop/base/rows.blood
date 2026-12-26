@@ -24,6 +24,3 @@ pub fn row<Msg>(f: Facts, i: u64, title: str, tells: [(str, ui.Color)], move pre
 pub fn heading<Msg>(f: Facts, i: u64, text: str, mut v: ui.View<Msg>) {
     v.text_box("head${i}", text, .Fill, .Fixed { pt: ROW }, v.style(ui.Style { pad: ui.Insets { left: PAD, top: 8.0, right: PAD, bottom: 0.0 }, ..words(TINY, f.look.quiet) }))
 }
-
-/// Without its last letter.
-pub fn rubbed(text: str) -> str { if text.is_empty() { "" } else { text[..text.floor_char_boundary(text.len() - 1)].clone() } }
