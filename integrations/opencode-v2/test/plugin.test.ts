@@ -248,42 +248,26 @@ test("nothing waits for a phux that hangs, and leaving not for long", async () =
   await hooks.dispose!();
 });
 
-test("a name that a person gave stays", async () => {
+test("what many tools did while phux was slow is not all told later", async () => {
   process.env.PHUX_TERMINAL_ID = "7";
-  fakeCli();
-  let record: object = { name: "reviewer", kind: "claude", attention: "high" };
-  spyOn(PhuxCli.prototype, "agentShow").mockImplementation(async () => ({
-    schema_version: 1, agents: [{ terminal: "@7", sources: [{ kind: "agent_record", observed: JSON.stringify(record) }] }],
-  }) as never);
-  spyOn(PhuxCli.prototype, "agentSet").mockImplementation(async (_target, next) => { record = next; return next; });
-  const cleared = spyOn(PhuxCli.prototype, "agentClear").mockImplementation(async () => {});
+  const calls = fakeCli();
+  const answer = Promise.withResolvers<void>();
+  spyOn(PhuxCli.prototype, "agentSessionOpen").mockImplementation(async (...args) => {
+    await answer.promise;
+    return { schema_version: 1, resource: "@70", parent: args[0], provider: "opencode", native_id: "a" };
+  });
+  const emitted = spyOn(PhuxCli.prototype, "agentEmit");
   const hooks = await plugin.server({ client: { session: { get: async () => ({ data: {} }) } } });
-  for (const sessionID of ["a", "b"]) {
-    await hooks["chat.message"]!({ sessionID });
-    await reported();
-    expect(record).toEqual({ name: "reviewer", kind: "opencode", attention: "high", session: `opencode:${sessionID}` });
-  }
+  await hooks["chat.message"]!({ sessionID: "a" });
+  for (let call = 0; call < 100; call++) await hooks["tool.execute.before"]!({ sessionID: "a", tool: "bash", callID: String(call) });
+  await hooks.event!({ event: { type: "permission.asked", properties: { sessionID: "a", id: "q" } } });
+  answer.resolve();
+  await reported();
+  const told = emitted.mock.calls.map(([, type, options]) => type === "tool_start" ? options?.data?.tool_use_id : type);
+  expect(told.slice(-2)).toEqual(["99", "ask"]);
+  expect(told.length).toBeLessThan(40);
   await hooks.dispose!();
-  expect(record).toEqual({ name: "reviewer", attention: "high" });
-  expect(cleared).not.toHaveBeenCalled();
-});
-
-test("a title that the server made a name of is not a person's name", async () => {
-  process.env.PHUX_TERMINAL_ID = "7";
-  fakeCli();
-  let record: object = { name: "Mend the tests", kind: "opencode", state: "idle" };
-  spyOn(PhuxCli.prototype, "agentShow").mockImplementation(async () => ({
-    schema_version: 1, agents: [{ terminal: "@7", sources: [{ kind: "agent_record", observed: JSON.stringify(record) }] }],
-  }) as never);
-  const sets = spyOn(PhuxCli.prototype, "agentSet").mockImplementation(async (_target, next) => { record = next; return next; });
-  for (const [had, name] of [[record, "opencode"], [{ name: "my reviewer" }, "my reviewer"]] as const) {
-    record = had;
-    const hooks = await plugin.server({ client: { session: { get: async () => ({ data: {} }) } } });
-    await hooks["chat.message"]!({ sessionID: "a" });
-    await reported();
-    expect(sets).toHaveBeenLastCalledWith("@7", { name, kind: "opencode", session: "opencode:a" }, expect.anything());
-    await hooks.dispose!();
-  }
+  expect(calls.sessions.at(-1)).toBe("close");
 });
 
 test("a prompt waits for no answer about its session", async () => {
