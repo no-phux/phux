@@ -73,7 +73,7 @@ priv fn App.tell_document(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
     let n = a.line(on.line) ?? { return false }
     let i = a.lines[n].core.content_at(on.pane) ?? { return false }
     let m: view bphux.state.Content = a.lines[n].core.contents[i]
-    // Out of sight it is not sent, and is counted anew after that.
+    // On a new connection it is counted anew.
     if m.version == 0 { a.windows[w].areas.pages.pages[k].version = 0 }
     if is_picture(m) || m.version == 0 || m.version == a.windows[w].areas.pages.pages[k].version { return false }
     if a.now < a.windows[w].areas.pages.pages[k].rests_ns { a.windows[w].areas.pages.pages[k].rests = true; return false }

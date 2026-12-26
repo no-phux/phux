@@ -138,9 +138,8 @@ pub fn Core.watch_contents(mut c: Core) {
             c.hand_back(id)
             let n = c.ask(.Gone)
             bphux.detach_pane(mut c.out, n, id)
+            // What it showed last stays, for when it is looked at again.
             c.contents[i].live = false
-            c.contents[i].bytes = []
-            c.contents[i].version = 0
             c.contents[i].says = ""
         }
     }
