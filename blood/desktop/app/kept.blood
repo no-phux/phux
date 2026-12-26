@@ -5,7 +5,9 @@ namespace desk.app
 @derive(std.Json)
 priv struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0, under: bool = false, tall: f64 = 1.0, pane: str = "" }
 @derive(std.Json)
-priv struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [] }
+priv struct KeptDraft { id: str = "", text: str = "" }
+@derive(std.Json)
+priv struct KeptWindow { at: u64 = 0, list: bool = true, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [], drafts: Vec<KeptDraft> = [] }
 @derive(std.Json)
 pub struct Kept { pub windows: Vec<KeptWindow> = [], pub version: str = "", closed: Vec<str> = [], told: Vec<str> = [] }
 
@@ -28,6 +30,7 @@ pub fn App.restore(mut a: App, text: str) -> bool {
         let at = std.num.min(w.at, frames.len() - 1)
         let i = a.open_with(move frames, at, w.list, w.list_width.to_f32())
         a.windows[i].full = w.full.clone()
+        a.windows[i].areas.waiting.brought = [desk.waiting.Brought { id: d.id.clone(), text: d.text.clone() } for d in w.drafts]
         if pair(w.size) is .Some(size) && size.0 >= LEAST_WINDOW && size.1 >= LEAST_WINDOW { a.windows[i].opens = .Some(size) }
         a.windows[i].opens_at = pair(w.place)
         a.windows[i].place = pair(w.place)
@@ -45,6 +48,11 @@ pub fn App.leave_missing(mut a: App, w: u64) {
     a.to_say.push((next, "The session ${name} is gone. This is another one."))
     let at = a.windows[w].facts.at
     a.windows[w].frames[at] = a.windows[w].frames[at].with(next)
+}
+
+/// The app before this one crashed. The person is told where they type.
+pub fn App.came_back(mut a: App) {
+    if a.front() is .Some(w) && a.keyed(w) is .Some(line) { a.to_say.push((line, "phux crashed and was started again. Nothing on the server stopped.")) }
 }
 
 /// Says what was kept for a connection, once that is there.
@@ -66,6 +74,7 @@ pub fn App.kept(a: App) -> str {
         let info = w.facts.window
         if info.w > 0.0 { one.size = [info.w.to_f64(), info.h.to_f64()] }
         if w.place is .Some(at) { one.place = [at.0.to_f64(), at.1.to_f64()] }
+        one.drafts = [KeptDraft { id: d.id.clone(), text: d.text.clone() } for d in desk.waiting.typed_so_far(w.areas.waiting)]
         for h in w.frames {
             let n = a.numbered(h.line) ?? { return "" }
             let session = a.lines[n].core.client.session.name.clone()

@@ -23,6 +23,8 @@ pub enum Step {
     Shot { path: str },
     /// From here on things move, as they do for a person.
     Motion,
+    /// The app crashes. The one that takes its place does the steps after this.
+    Crash,
     /// The accessibility tree, or what the panes show. On standard output for `-`.
     Tree { path: str },
     Screen { path: str },
@@ -96,6 +98,7 @@ priv fn read_line(line: str, mac: bool) -> Vec<Step> {
     if verb == "wait" { return [.Wait { text: rest, gone: false }] }
     if verb == "gone" { return [.Wait { text: rest, gone: true }] }
     if verb == "motion" { return [.Motion] }
+    if verb == "crash" { return [.Crash] }
     if verb == "shot" { return [.Shot { path: rest }] }
     if verb == "tree" { return [.Tree { path: rest }] }
     if verb == "screen" { return [.Screen { path: rest }] }

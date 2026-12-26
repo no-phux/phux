@@ -18,6 +18,9 @@ protocol, sessions, splits and input rules of the terminal client in `blood/clie
 A server on another computer is reached by `phux host-pipe`, a hidden command that the edge starts: it finds the way and
 signs in, calls back on a socket of ours, says how it went in one line, and then passes bytes on.
 
+After a crash the same process starts the app again (`again.blood`, `native/crash.c`), with its windows and what was typed
+in answers. A second crash within 30 seconds ends it.
+
 What `ui`, `phux` or the protocol cannot do is in `GAPS.md`. Add to it instead of working around it.
 
 Look in Blood first: `ui.terminal` draws, searches and selects, `ui.motion` moves, `md` and `diff` read. Ours stay: the

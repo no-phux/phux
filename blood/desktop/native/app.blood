@@ -163,6 +163,10 @@ pub extern service AppSys {
     @target(os = "macos")
     priv fn beep() = "phux_native_beep"
     priv fn lacks() -> i32 = "phux_native_lacks"
+    @target(os = "macos", os = "linux")
+    priv fn begin_again(args: [u8], second: u32) -> i32 = "phux_native_begin_again"
+    @target(os = "macos")
+    priv fn tell(title: [u8], text: [u8]) = "phux_native_tell"
     @target(os = "macos")
     priv fn dock_number(n: u64) = "phux_native_dock_number"
     @target(os = "macos")
