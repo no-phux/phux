@@ -22,6 +22,10 @@ pub(super) struct Declared {
     /// named it, or has since.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) name: Option<String>,
+    /// Somebody chose that name. It stays when agents come and go, until
+    /// somebody takes it away.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) is_chosen: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,6 +44,21 @@ impl Declared {
         record.attention = self.attention.or(record.attention);
         record.session = self.session.or_else(|| record.session.take());
     }
+
+    /// What is left of it when the agent leaves.
+    pub(super) fn chosen(self) -> Option<Self> {
+        self.is_chosen.then_some(Self {
+            kind: None,
+            session: None,
+            ..self
+        })
+    }
+}
+
+/// Whether an agent's own hook clears it, which says so by naming the agent. One
+/// that names a pane is known by its words: the name is the kind.
+pub(super) fn by_an_agent() -> bool {
+    std::env::var_os("PHUX_AGENT_KIND").is_some_and(|kind| !kind.is_empty())
 }
 
 impl Two {
