@@ -103,8 +103,9 @@ pub(crate) async fn establish(dial: &Dial) -> Result<Io, DialFailure> {
         Dial::Ssh {
             destination,
             remote_phux,
+            no_server,
             askpass,
-        } => super::ssh::establish(destination, remote_phux, askpass.as_deref())
+        } => super::ssh::establish(destination, remote_phux, *no_server, askpass.as_deref())
             .await
             .map_err(DialFailure::Ssh),
         #[cfg(all(unix, feature = "line2"))]

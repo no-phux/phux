@@ -141,6 +141,13 @@ impl Io {
         Self::framed(Box::new(reader), Box::new(writer), None, peer_pid)
     }
 
+    /// A client's connection that somebody else may still write to: its end
+    /// here does not end it for them.
+    pub(crate) fn shared(stream: tokio::net::UnixStream) -> Self {
+        let (reader, writer) = tokio::io::split(stream);
+        Self::framed(Box::new(reader), Box::new(writer), None, None)
+    }
+
     /// A lane over a dialed QUIC stream. Only a plain stream may later carry
     /// per-Terminal streams; an end-to-end session a relay splices may not.
     pub(crate) fn quic(

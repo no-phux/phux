@@ -4,9 +4,11 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use phux_client::attach::AttachError;
+use phux_client_runtime::connection::NO_SERVER;
 
-use super::computer_of;
+use super::{computer_of, linked};
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::remote;
 
 /// The computer that was lost before anything came from it, and why. The verb
 /// sees only its own connection close, and that a moment earlier.
@@ -59,14 +61,38 @@ pub(super) fn in_words(why: &AttachError) -> String {
 }
 
 pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
+    if why.contains(NO_SERVER) {
+        // The server here starts nothing on the computers it has linked.
+        let hint = if linked(computer).is_some() {
+            format!("`phux server` on '{computer}' starts it")
+        } else {
+            format!("`phux attach {computer}` starts it")
+        };
+        let message = format!("no phux server runs on '{computer}'");
+        return Refusal::new(codes::NO_SERVER, message, hint, exit);
+    }
     Refusal::new(
         codes::TRANSPORT,
         format!("the computer '{computer}' is not reached: {why}"),
-        format!(
-            "`phux host add {computer}` checks the connection and repairs it; `phux host ls` lists it"
-        ),
+        repairs(computer),
         exit,
     )
+}
+
+/// What a person does about it. The name of a computer here may be nothing to
+/// ssh.
+fn repairs(computer: &str) -> String {
+    let Some(entry) = remote::find(computer) else {
+        return "`phux host ls` lists the computers".to_owned();
+    };
+    let is_ssh = entry.endpoint.starts_with("ssh://");
+    let there = entry.ssh_destination();
+    let there = entry.ssh.unwrap_or(there);
+    if is_ssh {
+        format!("`ssh {there}` shows whether it answers; `phux host ls` lists it")
+    } else {
+        format!("`phux host add {there} --name {computer}` checks the connection and repairs it")
+    }
 }
 
 #[cfg(test)]

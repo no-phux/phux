@@ -12,6 +12,8 @@ use tokio::time::Instant;
 
 use super::{Session, SessionError};
 use crate::connection::io::{Io, LinkError};
+#[cfg(all(unix, feature = "line2"))]
+use crate::connection::linked;
 
 /// Batches read from the server and not yet taken by the client. Beyond
 /// them the server is not read, which is how it learns to wait.
@@ -31,12 +33,13 @@ pub struct Relayed {
 impl Session {
     /// Carry `client`, which has yet to say `HELLO`, until either side ends.
     /// Every frame the server sent before the link ended reaches the client
-    /// first, and every one of the client's reaches the server.
+    /// first, and every one of the client's reaches the server. That a linked
+    /// computer is not reached is no answer, but why the link ended.
     ///
     /// Only for a session from [`Session::dial`]: after
     /// [`Session::negotiate`] the client's own `HELLO` would be a second one.
     pub async fn relay(mut self, client: UnixStream) -> Relayed {
-        let mut near = Io::from_unix_stream(client);
+        let mut near = Io::shared(client);
         let Some((mut from_client, mut to_client)) = near.stream_halves() else {
             return Relayed {
                 answered: false,
@@ -86,6 +89,10 @@ impl Session {
                         let mut frames = said?.ok_or(SessionError::Disconnected)?;
                         // Empty ones are a WebSocket's proof of life.
                         frames.retain(|frame| !frame.is_empty());
+                        #[cfg(all(unix, feature = "line2"))]
+                        if !*seen && let Some(why) = frames.first().and_then(linked::unreached) {
+                            return Err(SessionError::Unreachable(why));
+                        }
                         if !frames.is_empty() {
                             *seen = true;
                             slot.send(frames);

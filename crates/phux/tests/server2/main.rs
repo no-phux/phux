@@ -24,6 +24,7 @@ mod audited;
 mod away;
 mod bar;
 mod box_there;
+mod no_server;
 mod care;
 mod change;
 mod cli;

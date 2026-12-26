@@ -147,6 +147,7 @@ mod tests {
         Dial::Ssh {
             destination: "box".into(),
             remote_phux: "phux".into(),
+            no_server: phux_client::attach::NoServer::Start,
             askpass: None,
         }
     }
