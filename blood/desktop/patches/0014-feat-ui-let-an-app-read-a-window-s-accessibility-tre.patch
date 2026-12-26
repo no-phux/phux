@@ -6,7 +6,7 @@ Subject: [PATCH] feat(ui): let an app read a window's accessibility tree
 For screen readers where ui serves none, and for tests of an app.
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index e5357bb2fdb92158cfc3f9833edfd352f7f30a18..4b344f35768bd33ecaf0df66c0983de704fbb71f 100644
+index 4ef7c0592badbf49e8785748df90bec25d002e00..e28d53b7d2b3681f2d3c1afc49415c6cab00069a 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
 @@ -134,7 +134,7 @@ priv fn text_hash(bytes: Vec<u8>, at: u32, len: u32) -> u64 {

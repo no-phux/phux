@@ -182,10 +182,10 @@ index 0f3227bd406e53768397761f2ab8659e62420752..8aba48492218f1c8a115635697b88904
  bool     ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len);
  uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, float size, uint64_t face, const uint64_t *bytes, uint64_t count, float *out, uint64_t cap);
 diff --git a/pkg/ui/window/shell.blood b/pkg/ui/window/shell.blood
-index 0e024c1d2d62d21a5b41476862282126634cb045..5c9d0d8c1a025f7055a3a6321d8effb50abe1bc3 100644
+index b46e9a5a9497e215b1402de138bf61061a174b28..0a4beebbb0b0e7c1b82f0c3e949a095f681ceeb8 100644
 --- a/pkg/ui/window/shell.blood
 +++ b/pkg/ui/window/shell.blood
-@@ -894,7 +894,9 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
+@@ -896,7 +896,9 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
      }
  }
  

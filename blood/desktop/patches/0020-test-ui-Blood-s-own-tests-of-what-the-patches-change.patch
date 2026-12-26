@@ -342,6 +342,19 @@ index 1185df47ad7ceabe5fd8a0d77d0bd0ca876cd12f..39c499c88ad5acdee941205b78698e4c
          else if (ok) return 10 + (int)d;
      }
      return 0;
+diff --git a/pkg/ui/mac/metal_text_clip_tests.blood b/pkg/ui/mac/metal_text_clip_tests.blood
+index 208ca0a2c9d80968bcd01f7fd24cbe056e1308dc..9af5dc543cfbeb9e3554f8dc48e8854ca3697e56 100644
+--- a/pkg/ui/mac/metal_text_clip_tests.blood
++++ b/pkg/ui/mac/metal_text_clip_tests.blood
+@@ -142,7 +142,7 @@ test "wave1 macOS CTFrame multiline alignment reuses cache, chords/drag/headless
+         assert mac.contains("CTLineGetPenOffsetForFlush(ln, al == 1u ? 0.5 : 1.0, (double)tr->rect[2])")
+         assert sh.contains("(mods & (1u | 4u | 8u)) != 0")
+         assert sh.contains("[e charactersByApplyingModifiers:0]")
+-        assert sh.contains("s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 7u) != 0u")
++        assert sh.contains("s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 31u) != 0u")
+         assert sh.contains("!NSPointInRect(pt, dst->metal_view.bounds)")
+         let hl_ix = sh.find("if (s->headless) {") ?? 0
+         assert hl_ix > 0 && sh[hl_ix..hl_ix + 64].contains("@autoreleasepool")
 diff --git a/pkg/ui/mac/smoke_mac.m b/pkg/ui/mac/smoke_mac.m
 index 7b5440c2ebb98d7cb61d58d4c8b96ec5062b4a49..9e5f0af754e4055fa1ea0d27adfe8632660f21ee 100644
 --- a/pkg/ui/mac/smoke_mac.m
@@ -533,19 +546,6 @@ index 4dcc67238aa59aa281a6a8bc35b85b176f69d85b..8ccfb2e015f0a8cf57a78fc55386c604
          ] { assert abi.contains(row) }
          let move_index = c.find("if (t == NSEventTypeMouseMoved || is_btn_drag) {") ?? 0
          let position_index = c.find("if (dst->metal_view && !sibling_drag) {") ?? 0
-diff --git a/pkg/ui/round21_metal_tests.blood b/pkg/ui/round21_metal_tests.blood
-index 208ca0a2c9d80968bcd01f7fd24cbe056e1308dc..9af5dc543cfbeb9e3554f8dc48e8854ca3697e56 100644
---- a/pkg/ui/round21_metal_tests.blood
-+++ b/pkg/ui/round21_metal_tests.blood
-@@ -142,7 +142,7 @@ test "wave1 macOS CTFrame multiline alignment reuses cache, chords/drag/headless
-         assert mac.contains("CTLineGetPenOffsetForFlush(ln, al == 1u ? 0.5 : 1.0, (double)tr->rect[2])")
-         assert sh.contains("(mods & (1u | 4u | 8u)) != 0")
-         assert sh.contains("[e charactersByApplyingModifiers:0]")
--        assert sh.contains("s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 7u) != 0u")
-+        assert sh.contains("s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 31u) != 0u")
-         assert sh.contains("!NSPointInRect(pt, dst->metal_view.bounds)")
-         let hl_ix = sh.find("if (s->headless) {") ?? 0
-         assert hl_ix > 0 && sh[hl_ix..hl_ix + 64].contains("@autoreleasepool")
 diff --git a/pkg/ui/win_shell_tests.blood b/pkg/ui/win_shell_tests.blood
 index 5d029e2d8b849457e5fa45d231272e13e76fdea5..d923fb4597b4b326126a008905637038edbcb988 100644
 --- a/pkg/ui/win_shell_tests.blood

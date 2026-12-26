@@ -51,7 +51,7 @@ index 8bcb8905a462a22064d36d7bc6e211166dbf5952..93d660f97b37288de9fbf341198da6c6
          r.shell_input = ui.engine.InputDriver.for_dispatch(r.shell_cmd_floor)
          r.measure_passes = 0u8
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index d2d9e5889ad3237e14238b81ade4c52d1b1c7fc7..b6dfd946074099731d76419586d91efd8abca80f 100644
+index e328d1d13bc5a460561290a8a5fc39dd4e6b3475..4e71154592bb4b875ad2786f767d5c47832c6956 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
 @@ -154,6 +154,9 @@ pub struct Scene<Msg> {

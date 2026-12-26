@@ -5,10 +5,10 @@ Package {
     version: "0.1.0"
     entry: "bphux.main"
     deps: [
-        Dep { name: "fuzzy", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "92030321ae3ae9afff4d68b93f4329b9e9770723", path: "pkg/fuzzy" }, caps: [] }
-        Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "92030321ae3ae9afff4d68b93f4329b9e9770723", path: "pkg/toml" }, caps: [] }
-        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "92030321ae3ae9afff4d68b93f4329b9e9770723", path: "pkg/ui/tokens" }, caps: [] }
-        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "92030321ae3ae9afff4d68b93f4329b9e9770723", path: "pkg/vt" }, caps: [.Env] }
+        Dep { name: "fuzzy", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "d431a07ee73d0be7ce9fdeb87f2321719a64516c", path: "pkg/fuzzy" }, caps: [] }
+        Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "d431a07ee73d0be7ce9fdeb87f2321719a64516c", path: "pkg/toml" }, caps: [] }
+        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "d431a07ee73d0be7ce9fdeb87f2321719a64516c", path: "pkg/ui/tokens" }, caps: [] }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "d431a07ee73d0be7ce9fdeb87f2321719a64516c", path: "pkg/vt" }, caps: [.Env] }
     ]
     ffi: Ffi { symbols: ["bphux_*", "getppid", "tcgetattr"] }
 }
