@@ -33,6 +33,8 @@ pub struct App {
     pub any_line: Vec<u32> = [],
     /// What to say in connections that are still to be made.
     pub to_say: Vec<(u32, str)> = [],
+    /// After a crash: until when a typed answer waits for its question.
+    pub brought_until: u64 = 0,
     /// Where to go in the connections that are still to be made.
     priv goals: Vec<(u32, desk.base.Place)> = [],
     /// What was typed for a pane that is not there yet.

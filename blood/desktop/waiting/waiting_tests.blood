@@ -300,11 +300,24 @@ test "an approval says the name of its pane" {
 
 test "what was typed before a crash waits for its question" {
     let (line, f) = (desk.base.LineId { n: 1, gen: 0 }, open_facts())
-    let s = State { brought: [Brought { id: "q1", text: "to the left" }] }
+    let s = State { brought: [Brought { id: "q1", name: "one", ask: "Which way?", text: "to the left" }] }
     // The server has not said yet what is asked.
     read_it(mut s, f)
     saw(mut s, [], [], mut desk.base.Out {})
     assert typed_so_far(s).len() == 1 && s.moved.is_empty()
     saw(mut s, [wait(line, 1, "one", "Which way?")], [], mut desk.base.Out {})
     assert draft_for(s, "q1") == "to the left" && s.brought.is_empty()
+}
+
+test "what was typed before a crash never gets into another question of the same name" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let s = State { brought: [Brought { id: "q1", name: "one", ask: "Which way?", text: "to the left" }] }
+    saw(mut s, [wait(line, 1, "one", "Delete all?")], [], mut desk.base.Out {})
+    assert draft_for(s, "q1").is_empty() && s.brought.is_empty() && s.moved.len() == 1
+}
+
+test "a question that was answered while the app was away is not waited for, except on a computer that is away" {
+    let s = State { brought: [Brought { id: "ask:${c}\n\n1\nq", name: "one", ask: "Which way?", text: "left" } for c in ["", "mini"]] }
+    came_too_late(mut s, [""])
+    assert s.moved.len() == 1 && s.brought.len() == 1 && s.brought[0].id.contains("mini")
 }

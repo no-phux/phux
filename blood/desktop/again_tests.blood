@@ -1,0 +1,8 @@
+namespace desk
+
+test "of the crashes that are written down the newest five stay" {
+    let all = std.text.join(["== phux-blood 1, unix time ${i}, signal 11\n  #0 here\n" for i in 0..7], "")
+    let left = newest_reports(all) ?? ""
+    assert left.starts_with("== phux-blood 1, unix time 2,") && left.ends_with("time 6, signal 11\n  #0 here\n")
+    assert newest_reports(left) is .None
+}

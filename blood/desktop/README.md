@@ -19,7 +19,8 @@ A server on another computer is reached by `phux host-pipe`, a hidden command th
 signs in, calls back on a socket of ours, says how it went in one line, and then passes bytes on.
 
 After a crash the same process starts the app again (`again.blood`, `native/crash.c`), with its windows and what was typed
-in answers. A second crash within 30 seconds ends it.
+in answers, and adds what it was to `crashes.txt` beside `desktop.json`. A second crash within 30 seconds ends it. The
+system writes no report of its own then.
 
 What `ui`, `phux` or the protocol cannot do is in `GAPS.md`. Add to it instead of working around it.
 

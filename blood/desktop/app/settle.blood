@@ -124,6 +124,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         a.tell_ends(computers, shown)
         a.tell_notes(front, computers, shown)
         a.tell_lost(front, computers)
+        a.leave_brought(computers)
         a.greet(front)
     }
     if a.checked() { changed = true }

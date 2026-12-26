@@ -11,17 +11,37 @@ priv fn started_with(args: [str]) -> Vec<str> {
 
 /// A crash from here on starts the app again. `again` is what this one was started with after a crash: `once`, or
 /// nothing when a person started it.
-priv fn mind_crashes(args: [str], again: str) needs { Io, native.AppSys } {
-    let next = started_with(args)
-    next.push("--again")
-    if !native.begin_again(next, !again.is_empty()) { say("phux will not start again by itself after a crash") }
+priv fn mind_crashes(args: [str], again: str, reports: str) needs { Io, native.AppSys } {
+    let words: Vec<str> = ["phux-blood ${desk.base.VERSION}", reports.clone()]
+    words.append_move(started_with(args))
+    words.push("--again")
+    if !native.begin_again(words, !again.is_empty()) { say("phux will not start again by itself after a crash") }
 }
 
-priv const TWICE: str = "phux crashed again right after it was started again, so it stopped. Your sessions still run on the server. Open phux to try once more."
+/// How many crashes are kept.
+priv const REPORTS: u64 = 5
 
-/// It crashed again too soon. The person is told, and nothing is opened.
-priv fn gives_up() -> u8 needs { Io, native.AppSys, native.AppHost } {
-    native.tell("phux crashed twice", TWICE) ?? {}
-    say(TWICE)
-    101
+/// The file that says of each crash what it was, where and when. It is beside what `keep` writes.
+priv fn reports_of(state: str) -> str { if state.is_empty() { "/dev/null" } else { desk.settings.beside(state, "crashes.txt") } }
+
+/// Leaves the newest reports. The crash itself can only add one.
+priv fn keep_newest(reports: str) needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(reports) ?? { return }
+    if newest_reports(text) is .Some(rest) { let _ = desk.edge.save(reports, rest) }
+}
+
+priv fn newest_reports(text: str) -> Option<str> {
+    let all: Vec<str> = [x.clone() for x in text.split("== ") if !x.is_empty()]
+    if all.len() <= REPORTS { return .None }
+    .Some(std.text.join(["== ${x}" for x in all[all.len() - REPORTS..]], ""))
+}
+
+/// The start after a crash. A status when it was the second too soon: the person is told, and nothing is opened.
+priv fn after_crash(again: str, reports: str) -> Option<u8> needs { Io, native.AppSys, native.AppHost } {
+    keep_newest(reports)
+    if again != "twice" { return .None }
+    let why = "phux crashed again right after it was started again, so it stopped. Your sessions still run on the server. Open phux to try once more. What happened: ${reports}"
+    native.tell("phux crashed twice", why) ?? {}
+    say(why)
+    .Some(101)
 }

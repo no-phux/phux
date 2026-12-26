@@ -38,7 +38,8 @@ pub struct State {
 priv const QUIET_MS: u64 = 500
 
 pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
-pub struct Brought { pub id: str, pub text: str }
+/// What was typed before a crash, and for what question.
+pub struct Brought { pub id: str, pub name: str, pub ask: str, pub text: str }
 pub struct Held { pub id: str, pub title: str, priv who: str, priv credential: bool }
 pub struct Left { pub id: str, pub name: str, pub text: str }
 
@@ -290,8 +291,12 @@ priv fn name_of(f: desk.base.Facts, word: str) -> Option<str> {
 priv fn settle(mut s: State, waiting: [desk.base.Waiting]) {
     for w in waiting {
         let i = s.brought.find_index({ b => w.is(b.id) }) ?? { continue }
+        let asks = w.text.clone() ?? ""
+        // The text may come after the name.
+        if asks.is_empty() && !s.brought[i].ask.is_empty() { continue }
         let b = s.brought.remove(i) ?? { continue }
-        put_text(mut s, b, (w.name.clone(), w.text.clone() ?? ""))
+        // A program may use a name again.
+        if b.ask == asks { put_text(mut s, b) } else { s.moved.push(left_of(b)) }
     }
     let kept: Vec<Draft> = []
     for d in s.drafts {
@@ -339,25 +344,35 @@ priv fn named(f: desk.base.Facts, id: str) -> (str, str) {
 }
 
 priv fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
-    put_text(mut s, Brought { id: id.clone(), text: text.clone() }, named(f, id))
+    let (name, ask) = named(f, id)
+    put_text(mut s, Brought { id: id.clone(), name, ask, text: text.clone() })
 }
 
-priv fn put_text(mut s: State, b: Brought, asked: (str, str)) {
-    let (id, text) = (b.id.clone(), b.text.clone())
-    let (name, ask) = asked
-    if s.drafts.find_index({ d => d.id == id }) is .Some(i) {
-        if !name.is_empty() { s.drafts[i].name = name.clone(); s.drafts[i].ask = ask.clone() }
-        s.drafts[i].field.set(text)
+priv fn put_text(mut s: State, b: Brought) {
+    if s.drafts.find_index({ d => d.id == b.id }) is .Some(i) {
+        if !b.name.is_empty() { s.drafts[i].name = b.name.clone(); s.drafts[i].ask = b.ask.clone() }
+        s.drafts[i].field.set(b.text)
         return
     }
     let field = ui.TextField {}
-    field.set(text)
-    s.drafts.push(Draft { id: id.clone(), field, name: name.clone(), ask: ask.clone() })
+    field.set(b.text)
+    s.drafts.push(Draft { id: b.id.clone(), field, name: b.name.clone(), ask: b.ask.clone() })
+}
+
+priv fn left_of(b: Brought) -> Left { Left { id: b.id.clone(), name: if b.name.is_empty() { "Question" } else { b.name.clone() }, text: b.ask.clone() } }
+
+/// These computers have said what they ask, so a question of theirs that has not come was answered or taken back.
+pub fn came_too_late(mut s: State, computers: [str]) {
+    let rest: Vec<Brought> = []
+    for b in std.mem.take(mut s.brought) {
+        if computers.any({ c => b.id.starts_with("ask:${c}\n") }) { s.moved.push(left_of(b)) } else { rest.push(b.clone()) }
+    }
+    s.brought = move rest
 }
 
 /// What a restart of the app must not lose.
 pub fn typed_so_far(s: State) -> Vec<Brought> {
-    let out = [Brought { id: d.id.clone(), text: d.field.value.clone() } for d in s.drafts if !d.field.value.is_empty()]
+    let out = [Brought { id: d.id.clone(), name: d.name.clone(), ask: d.ask.clone(), text: d.field.value.clone() } for d in s.drafts if !d.field.value.is_empty()]
     for b in s.brought { out.push(b.clone()) }
     out
 }
