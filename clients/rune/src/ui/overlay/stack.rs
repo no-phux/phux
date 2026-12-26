@@ -330,13 +330,13 @@ fn compact_toast(c: notice_card::Card, t: &Tokens) -> El {
 /// their own.
 fn toast_words(notice: &Notice, open: bool, t: &Tokens) -> (El, Option<El>) {
     if !open {
-        return (
-            notice_text(notice, t)
-                .max_lines(1)
-                .truncate()
-                .color(t.roles.text.text.paint()),
-            None,
-        );
+        let words = notice_text(notice, t).color(t.roles.text.text.paint());
+        // A tip is there to be read: a second line before it is cut.
+        let words = match notice.kind {
+            NoticeKind::Tip => words.max_lines(2),
+            NoticeKind::Info | NoticeKind::Error => words.max_lines(1).truncate(),
+        };
+        return (words, None);
     }
     let headline = notice_card::title(notice.headline().to_owned(), t);
     if notice.detail().is_none() {

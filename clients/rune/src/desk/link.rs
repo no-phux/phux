@@ -43,7 +43,8 @@ const ENSURE_EVERY: Duration = Duration::from_secs(30);
 const HANDOFF_PATIENCE: Duration = Duration::from_secs(30);
 
 /// Said once in a window on the 1.x server beside a 2.0 one.
-const LEFTOVER: &str = "phux is 2.0 now; this window shows what still runs in 1.x.";
+pub(crate) const LEFTOVER: &str =
+    "phux is 2.0 now; this window shows what still runs in 1.x. For 2.0 use the new app.";
 
 /// How the runtime renders a refusal of this client's protocol major.
 const INCOMPATIBLE: &str = "VersionIncompatible";

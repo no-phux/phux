@@ -120,6 +120,18 @@ fn the_question_and_the_update_stack_over_the_toasts_bottom_left() -> Result {
 }
 
 #[test]
+fn a_long_tip_takes_a_second_line_where_other_news_is_cut() {
+    let height = |kind| {
+        let mut rt = window(true, None, false);
+        rt.update(move |d, _| d.say(kind, crate::desk::link::LEFTOVER));
+        settle(&mut rt);
+        rect(&rt, "toast")[3]
+    };
+    let (tip, news) = (height(NoticeKind::Tip), height(NoticeKind::Info));
+    assert!(tip > news + EPS, "{tip} against {news}");
+}
+
+#[test]
 fn a_toast_arriving_under_a_question_lifts_it_rather_than_covering_it() -> Result {
     let mut rt = window(true, None, false);
     let id = shown(&rt)?;
