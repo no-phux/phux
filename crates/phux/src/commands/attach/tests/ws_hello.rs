@@ -68,7 +68,7 @@ async fn try_default(dial: &Dial) {
         .run(Some(Box::new(initial)), Some(Notice::info("connected")))
         .await;
     assert!(
-        matches!(&result, Err(AttachError::Refused(message)) if message == "no home"),
+        matches!(&result, Err(AttachError::NoSession(message)) if message == "no home"),
         "{result:?}"
     );
     let ReconnectOutcome::Connectable(Some(resumed)) =

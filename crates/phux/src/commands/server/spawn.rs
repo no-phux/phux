@@ -88,7 +88,8 @@ pub(crate) fn maybe_auto_spawn_server(
         // A `switch-host` successor's hand-off markers describe its own
         // terminal; the server and every pane it spawns must not inherit them.
         .env_remove(phux_tui::attach::hosts::ALT_SCREEN_HANDOFF_ENV)
-        .env_remove(phux_tui::attach::hosts::VISITS_HANDOFF_ENV);
+        .env_remove(phux_tui::attach::hosts::VISITS_HANDOFF_ENV)
+        .env_remove(crate::commands::bootstrap::UNSEEDED_ENV);
     // A server started from a non-login environment gets the service marker, so
     // its panes run login shells.
     if login_shell {
@@ -276,9 +277,15 @@ pub(crate) fn ensure_server_unseeded(
 
 /// [`ensure_server_unseeded`] for `phux bootstrap` (`phux attach --ssh`,
 /// ADR-0120): a server started here gets the login-shell marker, because ssh
-/// ran it non-interactively. Who attaches begins a session, or only looks.
+/// ran it non-interactively.
 pub(crate) fn ensure_server_for_bootstrap(socket_path: &Path) -> std::io::Result<()> {
-    ensure_server_with(socket_path, Seed::None, false, true).map(|_| ())
+    let unseeded = std::env::var_os(crate::commands::bootstrap::UNSEEDED_ENV).is_some();
+    let seed = if unseeded {
+        Seed::None
+    } else {
+        Seed::Configured
+    };
+    ensure_server_with(socket_path, seed, false, true).map(|_| ())
 }
 
 /// A live server costs one probe and no seed lookup or spawn lock.

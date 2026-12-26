@@ -311,7 +311,7 @@ pub(crate) async fn attach_with_reconnect(
             Box::pin(attempt.run(reconnect_connection.take(), initial_notice.take())).await;
         match result {
             Ok(end) => break Ok(end),
-            Err(AttachError::Refused(_)) if goal.begin() => {}
+            Err(AttachError::NoSession(_)) if goal.begin() => {}
             Err(AttachError::Disconnected) => {
                 goal.lost();
                 // The in-flight correlation died with the socket; the
