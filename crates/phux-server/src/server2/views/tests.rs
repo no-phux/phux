@@ -5,11 +5,13 @@ use phux_core::actor::PrincipalKind;
 use phux_core::block::{BlockKey, CreatorGeneration, RunId};
 use phux_core::{FreshKeys as _, InstanceId};
 use phux_protocol::ids::StreamId;
-use phux_protocol::kinds::Verbs;
+use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EndWhy, ToClient};
 use phux_protocol::wire::framing::split_frame;
-use phux_resource::creator::{Body, Cut, Item, RunAt, Tag};
+use phux_resource::creator::{
+    Body, Cut, Delivery, Item, Need, NewSnapshot, OutputSpec, RunAt, Tag,
+};
 use tokio::task::LocalSet;
 
 use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
@@ -95,7 +97,7 @@ fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
     let known = opened.model.clone();
     let stored = Stored::new(opened.store, opened.journal_seq);
     let server = InstanceId::from_bytes(OsKeys.fresh());
-    let rest = Rest::default();
+    let rest = Rest::new(InstanceId::from_bytes([7; 16]));
     let registry = Registry::new(opened.model, stored, rest, server, Box::new(OsKeys));
     let registry = registry.map_err(|why| why.to_string())?;
     let host = Host::new(
@@ -138,11 +140,13 @@ impl Waiting {
             output: Tag::new("screen")?,
             format: Tag::new("terminal.vt/1")?,
             input: Vec::new(),
+            looks: false,
             cuts: 1,
             state: State::Waits(Held {
                 asked: 1,
                 ..held(Some(3), &[4])
             }),
+            turn: 0,
             up: None,
             ending: None,
         };
@@ -167,6 +171,38 @@ impl Waiting {
         Ok(())
     }
 
+    /// An output that shows only its newest puts this out.
+    fn shows(&self, body: Vec<u8>) -> Tested {
+        let spec = OutputSpec {
+            name: Tag::new("screen")?,
+            delivery: Delivery::Snapshot,
+            formats: vec![Tag::new("terminal.vt/1")?],
+            watch: Need::of(&[Verb::Observe]),
+        };
+        let newest = Item::Snapshot(NewSnapshot {
+            format: Tag::new("terminal.vt/1")?,
+            size: None,
+            body: body.into(),
+        });
+        self.host.with(|server, _| {
+            let heard = server.registry.around_mut().replace(AT, &spec, newest);
+            heard.map(|_| server.renewed(AT, &spec.name))
+        })?;
+        Ok(())
+    }
+
+    /// The views that were sent the newest since the last time.
+    fn shown_to(&mut self) -> Result<Vec<u64>, Box<dyn std::error::Error>> {
+        let mut streams = Vec::new();
+        while let Some(frame) = self.written.try_next() {
+            let message = wire::FromServer::decode(&frame)?;
+            if let wire::FromServer::Client(ToClient::Snapshot(newest)) = message {
+                streams.push(newest.stream.get());
+            }
+        }
+        Ok(streams)
+    }
+
     /// What the client was sent since the last time.
     fn sent(&mut self) -> Result<Vec<String>, Box<dyn std::error::Error>> {
         let mut sent = Vec::new();
@@ -182,12 +218,78 @@ impl Waiting {
                 ToClient::CutBegin(cut) => format!("picture after {}", cut.after),
                 ToClient::CutChunk(_) => continue,
                 ToClient::CutReady(_) => "ready".to_owned(),
+                ToClient::Snapshot(newest) => format!("shows {}", newest.version),
                 ToClient::ViewEnd(end) => format!("{:?} at {:?}", end.why, end.last),
                 other => format!("{other:?}"),
             });
         }
         Ok(sent)
     }
+}
+
+/// A client that reads slowly gets the newest of what shows only that, and
+/// nothing between. The last one is still shown when its run ends.
+#[tokio::test(start_paused = true)]
+async fn what_shows_its_newest_skips_those_between() -> Tested {
+    let shows = async {
+        let mut waiting = Waiting::new()?;
+        waiting.host.with(|server, _| {
+            if let Some(view) = server.views.all.get_mut(&waiting.id) {
+                view.state = State::Shows(0);
+            }
+        });
+        for _ in 0..20 {
+            waiting.shows(vec![0; 3 * BEHIND_BYTES])?;
+        }
+        assert_eq!(waiting.sent()?, ["shows 1"]);
+        waiting.written.wrote(3 * BEHIND_BYTES + 1024);
+        waiting.host.with(|server, _| server.caught_up(1));
+        assert_eq!(waiting.sent()?, ["shows 20"]);
+        waiting.written.wrote(3 * BEHIND_BYTES + 1024);
+        let ended = EndWhy::RunEnded;
+        waiting
+            .host
+            .with(|server, _| server.end_views(AT.block, Some(AT.run), ended));
+        assert_eq!(waiting.sent()?, ["RunEnded at Some(20)"]);
+        Ok(())
+    };
+    LocalSet::new().run_until(shows).await
+}
+
+/// Two that change all the time are sent in turn, one at a time, so that
+/// neither keeps the other or what is typed from the client.
+#[tokio::test(start_paused = true)]
+async fn what_shows_its_newest_takes_turns() -> Tested {
+    let turns = async {
+        let mut waiting = Waiting::new()?;
+        waiting.host.with(|server, _| -> Tested {
+            let mut one = server.views.all.remove(&waiting.id).ok_or("no view")?;
+            one.state = State::Shows(0);
+            let two = View {
+                run: one.run,
+                output: one.output.clone(),
+                format: one.format.clone(),
+                input: Vec::new(),
+                state: State::Shows(0),
+                up: None,
+                ..one
+            };
+            server.views.all.insert(waiting.id, one);
+            let second = StreamId::new(2).ok_or("no stream")?;
+            server.views.all.insert((1, second), two);
+            Ok(())
+        })?;
+        let mut streams = Vec::new();
+        for _ in 0..4 {
+            waiting.shows(vec![0; 100])?;
+            streams.push(waiting.shown_to()?);
+            waiting.written.wrote(200);
+            waiting.host.with(|server, _| server.caught_up(1));
+        }
+        assert_eq!(streams, [[1], [2], [1], [2]]);
+        Ok(())
+    };
+    LocalSet::new().run_until(turns).await
 }
 
 /// One that reads nothing is held one large picture, however many come, and

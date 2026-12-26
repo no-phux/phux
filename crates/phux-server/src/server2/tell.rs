@@ -19,6 +19,7 @@ impl Server {
         while let Some(heard) = self.registry.around_mut().next() {
             match heard {
                 Heard::Output { at, output, item } => self.put_out(at, &output, &item),
+                Heard::Newest { at, output } => self.renewed(at, &output),
                 Heard::News(News::Committed(commit)) => self.committed(&commit),
                 Heard::News(News::Live(block)) => self.stirred(block, now),
                 Heard::News(News::Effect(effect)) => self.stop_unheld(&effect),
