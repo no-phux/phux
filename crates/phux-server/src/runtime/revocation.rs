@@ -22,7 +22,10 @@ use crate::policy::{
     Authority, ConnectionGrant, POLICY_TARGET, RegistryStamp, Revocation, WatchedConnection,
 };
 use crate::state::{ClientId, ServerState, SharedState};
-use crate::workload::{BrokenRegistry, RegistryObservation, WorkloadCredential, WorkloadRegistry};
+use crate::workload::{
+    BrokenRegistry, RegistryObservation, ReloadingWorkloadRegistry, WorkloadCredential,
+    WorkloadRegistry,
+};
 
 #[cfg(test)]
 mod tests;
@@ -88,44 +91,59 @@ impl Watcher {
     /// authority is gone. Returns how long until the next judgement is due,
     /// or `None` when nothing is watched.
     pub(crate) fn sweep(&mut self, state: &SharedState) -> Option<Duration> {
-        let watched = state.with(ServerState::watched_connections);
-        let leases = state.with(ServerState::watched_leases);
-        if watched.is_empty() && leases.is_empty() {
+        let mut watched = state.with(ServerState::watched_connections);
+        let connections = watched.len();
+        // A `--ttl` lease outlives its taker's connection, so its grant is
+        // judged here too.
+        watched.extend(state.with(ServerState::watched_leases));
+        if watched.is_empty() {
             return None;
         }
-        let registry = self.observe(state);
+        let registry = state.with(|s| s.config().policy_engine.workload_registry());
+        let (verdicts, pause) = self.judge(registry.as_ref(), &watched);
+        for (nth, (one, verdict)) in watched.iter().zip(verdicts).enumerate() {
+            match verdict {
+                Err(revocation) if nth < connections => {
+                    revoke_connection(state, one.client, revocation);
+                }
+                Err(_) => release_principal_leases(state, one.grant.principal()),
+                Ok(Some(stamp)) if nth < connections => {
+                    state.with_mut(|s| s.refresh_connection_grant(one.client, stamp));
+                }
+                Ok(_) => {}
+            }
+        }
+        Some(pause)
+    }
+
+    /// Judge each of `watched` now: whether its authority stands, with the
+    /// newer registry state that still contains its grant, and how long until
+    /// the next judgement is due. Reads files, so no server state may be held.
+    pub(crate) fn judge(
+        &mut self,
+        registry: Option<&Arc<ReloadingWorkloadRegistry>>,
+        watched: &[WatchedConnection],
+    ) -> (Vec<Result<Option<RegistryStamp>, Revocation>>, Duration) {
+        let registry = self.observe(registry);
         let mut stores = BearerStores::default();
         let now = Timestamp::now();
         let mut next_expiry = None;
-        for connection in &watched {
-            match judge(connection, &registry, &mut stores, now) {
-                Err(revocation) => revoke_connection(state, connection.client, revocation),
-                Ok(kept) => {
-                    if let Some(stamp) = kept.refresh {
-                        state.with_mut(|s| s.refresh_connection_grant(connection.client, stamp));
-                    }
-                    next_expiry = earliest(next_expiry, kept.expires_at);
-                }
-            }
-        }
-        // A `--ttl` lease outlives its taker's connection, so its grant is
-        // judged here too.
-        for taker in &leases {
-            match judge(taker, &registry, &mut stores, now) {
-                Err(_) => release_principal_leases(state, taker.grant.principal()),
-                Ok(kept) => next_expiry = earliest(next_expiry, kept.expires_at),
-            }
-        }
+        let verdicts = watched.iter().map(|one| {
+            let kept = judge(one, &registry, &mut stores, now)?;
+            next_expiry = earliest(next_expiry, kept.expires_at);
+            Ok(kept.refresh)
+        });
+        let verdicts = verdicts.collect();
         if let RegistryView::Snapshot { registry, .. } = registry {
             self.confirmed = Some(registry);
         }
-        Some(next_expiry.map_or(POLL, |expiry| until(expiry, now).min(POLL)))
+        let pause = next_expiry.map_or(POLL, |expiry| until(expiry, now).min(POLL));
+        (verdicts, pause)
     }
 
-    /// Observe the registry the state's engine mints from. Reads the file,
-    /// so it runs off the state lock.
-    fn observe(&mut self, state: &SharedState) -> RegistryView {
-        let Some(registry) = state.with(|s| s.config().policy_engine.workload_registry()) else {
+    /// Observe the registry the grants were minted from.
+    fn observe(&mut self, registry: Option<&Arc<ReloadingWorkloadRegistry>>) -> RegistryView {
+        let Some(registry) = registry else {
             self.broken_since = None;
             return RegistryView::Absent;
         };
