@@ -44,17 +44,17 @@ const left = (...proofs: Proof[]): string =>
     .join(" ");
 
 test("a job that was skipped, or tried less, is run again", () => {
-  const rest = "pool pool_x86 client desktop windows browser rune engine";
+  const rest = "pool pool_x86 client desktop windows browser rune counts engine";
   expect(left()).toBe(rest);
   expect(left(proof({ tests: { result: "skipped" }, client: green }))).toBe(rest);
   expect(left(proof({ tests: green }, "narrow", "phux:far_links"))).toBe(rest);
   expect(left(proof({ tests: green, client: green, terminal: green }))).toBe(
-    "pool_x86 desktop windows browser rune engine",
+    "pool_x86 desktop windows browser rune counts engine",
   );
   // Two runs together.
-  expect(left(proof({ tests: green }), proof({ "tests-x86": green, rune: green }))).toBe(
-    "client desktop windows browser engine",
-  );
+  expect(
+    left(proof({ tests: green }), proof({ "tests-x86": green, rune: green, counts: green })),
+  ).toBe("client desktop windows browser engine");
 });
 
 test("the same few tests count for the same few", () => {

@@ -22,6 +22,7 @@ const JOBS = {
   windows: ["windows"],
   browser: ["browser"],
   rune: ["rune"],
+  counts: ["counts"],
 } as const;
 type Name = keyof typeof JOBS;
 const NAMES = Object.keys(JOBS) as Name[];
