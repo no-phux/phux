@@ -125,8 +125,8 @@ const plugin = Plugin.define({
 
     if (reportLifecycle) {
       await ctx.session.hook("prompt", async ({ sessionID }) => {
-        const session = await ctx.session.get({ sessionID });
-        if (session.parentID === undefined) await lifecycle.show(sessionID);
+        // The prompt does not wait for phux.
+        void lifecycle.show(sessionID, async () => (await ctx.session.get({ sessionID })).parentID === undefined);
       });
       await ctx.tool.hook("execute.before", async (event) => {
         await lifecycle.toolStart(event.sessionID, event.tool, event.id);
@@ -186,8 +186,10 @@ async function server(input: V1Input, value?: unknown): Promise<V1Hooks> {
   return {
     config,
     "chat.message": async ({ sessionID }) => {
-      const session = await input.client.session.get({ path: { id: sessionID } });
-      if (session.data !== undefined && session.data.parentID === undefined) await lifecycle.show(sessionID);
+      void lifecycle.show(sessionID, async () => {
+        const { data } = await input.client.session.get({ path: { id: sessionID } });
+        return data !== undefined && data.parentID === undefined;
+      });
     },
     event: ({ event }) => applyV1Event(lifecycle, event),
     "tool.execute.before": (input) => lifecycle.toolStart(input.sessionID, input.tool, input.callID),
