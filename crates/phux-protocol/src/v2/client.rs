@@ -43,20 +43,20 @@ messages! {
             ssh_origin: Option<Data> = 9,
             /// Whether it can take each view on a QUIC stream of its own.
             quic_streams: Option<bool> = 10,
-            /// The device it runs on, as in 1.x.
+            /// The device it runs on.
             platform: Option<String> = 12,
             /// The dropped connection whose typing it continues, as in 1.x.
             typed_resume: Option<TypedToken> = 16,
-            /// Whether the connection speaks for several callers. A request
-            /// that names none then has none.
+            /// Whether it speaks for several callers, each named in its request.
             shared: Option<bool> = 17,
-            /// Optional things it can do, and kinds of change it knows that are
-            /// not in 2.0.0.
+            /// Optional things it can do, and changes it knows beyond 2.0.0.
             features: Option<Vec<String>> = 18,
             /// Most bytes it takes in one `CUT_CHUNK`.
             max_chunk_bytes: Option<u32> = 19,
-            /// Whether it only looks: what changes anything is then refused.
+            /// Whether it only looks: changes are refused.
             only_looks: Option<bool> = 20,
+            /// The most it may do, in grants: a server that passes it on says so.
+            within: Option<Vec<String>> = 21,
         }
         /// Asks for a computer that this server has linked. Only before
         /// `HELLO`: what follows `DONE` is for that computer, `HELLO` first.
