@@ -170,8 +170,8 @@ impl Server {
                 Box::pin(waiting.map_err(failed)?)
             }
             Whose::Host => {
-                let door = self.door.clone();
-                Box::pin(async { Ok(machine::answer(method, door).await) })
+                let machine = self.machine();
+                Box::pin(async { Ok(machine::answer(method, machine).await) })
             }
         };
         let (Some(host), Some(one)) = (self.host(), self.clients.get_mut(&client)) else {

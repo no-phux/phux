@@ -137,6 +137,10 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<Reloaded, R
     use phux_protocol::caps::ServerFeatureExt2;
     use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, FrameKind, Scope};
 
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket_path) {
+        return ring_two(socket_path).await;
+    }
     let mut conn = Connection::connect(socket_path)
         .await
         .map_err(ReloadRingError::NoServer)?;
@@ -178,6 +182,19 @@ pub(crate) async fn ring_config_reload(socket_path: &Path) -> Result<Reloaded, R
         return Ok(Reloaded::Signalled);
     }
     reload_outcome(value.as_deref(), &nonce)
+}
+
+/// The same on a 2.0 server, which has a method for it.
+#[cfg(feature = "line2")]
+async fn ring_two(socket: &Path) -> Result<Reloaded, ReloadRingError> {
+    use phux_client::attach::AttachError;
+    use phux_client::blocks::{LinkError, reload};
+
+    match reload(socket).await {
+        Ok(()) => Ok(Reloaded::Signalled),
+        Err(LinkError::Io(why)) => Err(ReloadRingError::NoServer(AttachError::Io(why))),
+        Err(why) => Err(ReloadRingError::Unconfirmed(why.to_string())),
+    }
 }
 
 /// Read a `CONFIG_RELOAD_OUTCOME` server's stored outcome. Another nonce

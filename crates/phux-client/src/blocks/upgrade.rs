@@ -1,10 +1,11 @@
-//! The program that is installed now takes the server's place.
+//! The program that is installed now takes the server's place, or the server
+//! reads the person's config again.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::host::{Ends, JSON, UPGRADE, UpgradeAnswer, UpgradeAsked};
+use phux_protocol::v2::host::{Ends, JSON, RELOAD, UPGRADE, UpgradeAnswer, UpgradeAsked};
 
 use super::{Link, LinkError};
 
@@ -61,6 +62,17 @@ pub async fn upgrade(socket: &Path, may_end: &[wire::BlockKey]) -> Result<Upgrad
             }
         }
     }
+}
+
+/// Tell the server on `socket` to read the person's config again.
+///
+/// # Errors
+///
+/// [`LinkError`].
+pub async fn reload(socket: &Path) -> Result<(), LinkError> {
+    let mut link = Link::connect(socket, "phux").await?;
+    let args = wire::Opaque::new(JSON, b"null".to_vec());
+    link.call(wire::Target::Host, RELOAD, args, false).await.map(drop)
 }
 
 fn nonsense(why: &serde_json::Error) -> LinkError {

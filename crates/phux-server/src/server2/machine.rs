@@ -10,7 +10,7 @@ use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
     CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, PATHS, PIECE, PathsAsked,
-    REPLY, UPGRADE, UpgradeAsked, piece_bytes, reply_bytes,
+    RELOAD, REPLY, UPGRADE, UpgradeAsked, piece_bytes, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
@@ -18,15 +18,33 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::handover::Door;
+use super::host::Server;
 use super::terminal::named;
 use crate::about;
 use crate::creators::Method;
+use crate::plugin_startup::StartupHandle;
 use crate::runtime::{directory, path_search};
 
 /// A little more than the work behind each of them allows itself.
 const WITHIN_MS: u32 = 100_000;
 
 type Answered = Result<Opaque, CallFailed>;
+
+/// What of the server its machine's methods reach.
+pub(super) struct Machine {
+    door: Door,
+    /// None when it runs no plugins.
+    scripts: Option<StartupHandle>,
+}
+
+impl Server {
+    pub(super) fn machine(&self) -> Machine {
+        Machine {
+            door: self.door.clone(),
+            scripts: self.plugins.as_ref().map(|plugins| plugins.scripts.clone()),
+        }
+    }
+}
 
 /// Each that reads takes the right to type: whoever has it could run the same
 /// in a shell, and nobody else reads more of the machine than what its blocks
@@ -51,15 +69,20 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         repeat: Repeat::Once,
         ..method(UPGRADE)
     };
+    let reload = MethodSpec {
+        name: named(RELOAD),
+        repeat: Repeat::Safe,
+        ..upgrade.clone()
+    };
     let reads = [CHECKOUT, FILE, FOLDER, PATHS].map(method);
-    reads.into_iter().chain([upgrade]).collect()
+    reads.into_iter().chain([upgrade, reload]).collect()
 });
 
 pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
     METHODS.iter().find(|method| method.name == *name)
 }
 
-pub(super) async fn answer(call: Method, door: Door) -> Answered {
+pub(super) async fn answer(call: Method, machine: Machine) -> Answered {
     match call.name.as_str() {
         CHECKOUT => checkout(asked(&call)?).await,
         FILE => file(asked(&call)?).await,
@@ -81,7 +104,13 @@ pub(super) async fn answer(call: Method, door: Door) -> Answered {
         }
         UPGRADE => {
             let ask: UpgradeAsked = asked(&call)?;
-            json(&door.ask(ask).await.map_err(refused)?)
+            json(&machine.door.ask(ask).await.map_err(refused)?)
+        }
+        RELOAD => {
+            if let Some(scripts) = machine.scripts {
+                scripts.request_reload();
+            }
+            json(&())
         }
         other => Err(refused(format!("no method {other}"))),
     }

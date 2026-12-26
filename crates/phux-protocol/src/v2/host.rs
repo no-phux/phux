@@ -28,6 +28,9 @@ pub const PATHS: &str = "host.paths";
 /// runs goes on in it. Asked an [`UpgradeAsked`], it answers an
 /// [`UpgradeAnswer`] in [`JSON`].
 pub const UPGRADE: &str = "host.upgrade";
+/// The person's config changed: read it again, and start and stop what the
+/// plugins in it run beside the server. It answers nothing.
+pub const RELOAD: &str = "host.reload";
 
 /// How each is asked.
 pub const JSON: &str = "host.json/1";
