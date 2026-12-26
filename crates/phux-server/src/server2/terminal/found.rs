@@ -12,9 +12,9 @@ pub(super) fn line(text: &str) -> Option<String> {
 }
 
 /// One more command is over.
-pub(super) fn ended(detail: &mut Detail, last: Ended) {
+pub(super) fn ended(detail: &mut Detail, last: Ended) -> Commands {
     let over = detail.commands.map_or(0, |had| had.over) + 1;
-    detail.commands = Some(Commands { over, last });
+    *detail.commands.insert(Commands { over, last })
 }
 
 /// Put what was found into `detail`, and give what the program does if that

@@ -93,13 +93,12 @@ async fn known(two: &mut Two, until: &[String], of: Option<&Match>) -> Result<()
 
 /// The events that a creator says its blocks have, of whatever kind they are.
 async fn declared(two: &mut Two, of: Option<&Match>) -> Result<BTreeSet<String>, Refusal> {
-    let flavors: Vec<_> = match of {
-        Some(found) => two.declared(found).await?.into_iter().collect(),
-        None => {
-            let creators = two.link.creators().await?;
-            let declared = creators.into_iter().filter_map(|one| one.declared.clone());
-            declared.flat_map(|one| one.flavors.clone()).collect()
-        }
+    let flavors: Vec<_> = if let Some(found) = of {
+        two.declared(found).await?.into_iter().collect()
+    } else {
+        let creators = two.link.creators().await?;
+        let declared = creators.into_iter().filter_map(|one| one.known.declared);
+        declared.flat_map(|one| one.flavors).collect()
     };
     let events = flavors.iter().flat_map(|flavor| &flavor.events);
     Ok(events.map(|event| event.name.clone()).collect())

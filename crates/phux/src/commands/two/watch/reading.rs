@@ -21,6 +21,11 @@ pub(super) struct Reading {
     is_listed: bool,
     /// Those that are being read, with the request and what came of it.
     waits: BTreeMap<SessionKey, (u32, Option<wire::SessionView>)>,
+    /// The request that looks for the one block, when its session lacks it.
+    seeks: Option<u32>,
+    /// All of it is read, and what is gone is told.
+    is_read: bool,
+    /// It was so once. Only then is there news.
     has_begun: bool,
 }
 
@@ -34,10 +39,12 @@ impl Reading {
                 host: found.block.host,
                 session: found.session,
             }),
-            known: Known::new(block.map(|found| found.block.block)),
+            known: Known::new(block),
             listed: BTreeSet::new(),
             is_listed: false,
             waits: BTreeMap::new(),
+            seeks: None,
+            is_read: false,
             has_begun: false,
         };
         reading.listen(link).await?;
@@ -49,7 +56,7 @@ impl Reading {
     pub(super) async fn listen(&mut self, link: &mut Link) -> Result<(), LinkError> {
         let to = wire::Subscription {
             every_session: self.only.is_none(),
-            sessions: self.only.iter().cloned().collect(),
+            sessions: self.only.iter().copied().collect(),
             ..wire::Subscription::default()
         };
         let subscribe = ask::Subscribe {
@@ -65,6 +72,9 @@ impl Reading {
     async fn all(&mut self, link: &mut Link) -> Result<(), LinkError> {
         self.listed.clear();
         self.waits.clear();
+        self.seeks = None;
+        self.is_read = false;
+        self.known.begin();
         self.is_listed = self.only.is_some();
         if let Some(only) = &self.only {
             return self.session(link, only.session).await;
@@ -96,16 +106,25 @@ impl Reading {
         link: &mut Link,
         message: ToClient,
     ) -> Result<Vec<Line>, LinkError> {
-        let lines = match message {
+        let mut lines = match message {
             ToClient::Failed(failed) => match self.is_gone(&failed) {
                 Some(session) => {
                     self.waits.remove(&session);
-                    self.known.session_gone(session)
+                    self.known.unlisted(session).into_iter().collect()
                 }
                 None => return Err(LinkError::Refused(failed.into())),
             },
+            ToClient::Resolved(part) if self.seeks == Some(part.request_id) => {
+                return self.sought(link, part.matches.blocks.first()).await;
+            }
             ToClient::HostViewed(part) if !self.is_listed => self.host(link, &part).await?,
-            ToClient::SessionViewed(part) => self.viewed(&part)?,
+            ToClient::SessionViewed(part) => match self.whole(&part)? {
+                Some(whole) => {
+                    let lines = self.known.read(&whole);
+                    self.news(lines)
+                }
+                None => Vec::new(),
+            },
             ToClient::EventSent(event) if self.is_ahead_of(&event) => Vec::new(),
             ToClient::EventSent(event) if is_missed(&event) => {
                 self.all(link).await?;
@@ -113,19 +132,74 @@ impl Reading {
             }
             ToClient::EventSent(event) => {
                 let lines = self.known.hear(&event);
-                if let Some(session) = self.known.moved_to(&event)
-                    && let Some(only) = &mut self.only
-                {
-                    only.session = session;
-                    self.listen(link).await?;
+                if let Some(session) = self.known.moved_to(&event) {
+                    self.goes_on_in(link, session).await?;
                 }
                 lines
             }
             _ => Vec::new(),
         };
-        let had_begun = self.has_begun;
-        self.has_begun |= self.is_listed && self.waits.is_empty();
-        Ok(if had_begun { lines } else { Vec::new() })
+        let is_over = self.is_listed && self.waits.is_empty();
+        if is_over && !self.is_read && self.seeks.is_none() {
+            lines.extend(self.judge(link).await?);
+        }
+        Ok(lines)
+    }
+
+    /// Everything is read, so what nobody has is gone. The one block is first
+    /// looked for elsewhere: it may have moved while nobody listened, and a
+    /// server that was replaced since does not know from where.
+    async fn judge(&mut self, link: &mut Link) -> Result<Vec<Line>, LinkError> {
+        let Some(lost) = self.known.lost() else {
+            return Ok(self.over());
+        };
+        let request_id = link.number();
+        self.seeks = Some(request_id);
+        let resolve = ask::Resolve {
+            request_id,
+            caller: None,
+            words: format!("^{lost}"),
+            of: None,
+            asked_by: None,
+        };
+        link.send(resolve).await?;
+        Ok(Vec::new())
+    }
+
+    async fn sought(
+        &mut self,
+        link: &mut Link,
+        found: Option<&wire::Kept<wire::Match>>,
+    ) -> Result<Vec<Line>, LinkError> {
+        self.seeks = None;
+        let Some(found) = found else {
+            return Ok(self.over());
+        };
+        self.goes_on_in(link, found.session).await?;
+        Ok(Vec::new())
+    }
+
+    fn over(&mut self) -> Vec<Line> {
+        let gone = self.known.gone();
+        let lines = self.news(gone);
+        self.is_read = true;
+        self.has_begun = true;
+        lines
+    }
+
+    /// All that the first reading has was so before, but for a block that
+    /// closed after it was found.
+    fn news(&self, mut lines: Vec<Line>) -> Vec<Line> {
+        lines.retain(|line| self.has_begun || line.word == "pane_closed");
+        lines
+    }
+
+    /// Follow the one block into another session.
+    async fn goes_on_in(&mut self, link: &mut Link, to: SessionKey) -> Result<(), LinkError> {
+        if let Some(only) = &mut self.only {
+            only.session = to;
+        }
+        self.listen(link).await
     }
 
     /// The session that was to be read, and is not there any more.
@@ -156,22 +230,21 @@ impl Reading {
     }
 
     /// A part of a session. The blocks of one can come in several.
-    fn viewed(&mut self, part: &SessionViewed) -> Result<Vec<Line>, LinkError> {
+    fn whole(&mut self, part: &SessionViewed) -> Result<Option<wire::SessionView>, LinkError> {
         let view = part.view.read();
         let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
         let key = view.session.key;
         let Some((_, whole)) = self.waits.get_mut(&key) else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         match whole {
             None => *whole = Some(view),
             Some(whole) => whole.blocks.extend(view.blocks),
         }
         if part.more == Some(true) {
-            return Ok(Vec::new());
+            return Ok(None);
         }
-        let whole = self.waits.remove(&key).and_then(|(_, whole)| whole);
-        Ok(whole.map_or_default(|whole| self.known.read(&whole)))
+        Ok(self.waits.remove(&key).and_then(|(_, whole)| whole))
     }
 }
 

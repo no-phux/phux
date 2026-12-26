@@ -15,7 +15,8 @@ pub struct Ended {
 /// from it that one ended meanwhile, which the event says only once.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Commands {
-    /// How many, since the program started.
+    /// How many in this run, so a smaller number is of another run. When it
+    /// went up by more than one, only the last exit code is known.
     pub over: u64,
     /// What the last one returned.
     #[serde(flatten)]
