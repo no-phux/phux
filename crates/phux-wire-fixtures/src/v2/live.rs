@@ -20,7 +20,7 @@ pub(super) fn status(activity: &str) -> Value {
 pub(super) const ACTIVITIES: [&str; 5] = ["unknown", "idle", "working", "needs_you", "done"];
 
 fn size(unit: &str) -> Value {
-    json!({"width": 80, "height": 24, "unit": unit, "cell": [8, 16]})
+    json!({"width": 80, "height": 24, "unit": unit, "cell": [8, 16], "scale": 200})
 }
 
 fn client(id: u32) -> Value {

@@ -145,6 +145,7 @@ impl Two {
                 height: rows.into(),
                 unit: wire::SizeUnit::Cells.into(),
                 cell: None,
+                scale: None,
             }),
             after_log: None,
             after_run: None,

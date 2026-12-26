@@ -102,6 +102,8 @@ priv fn cells(cols: u64, rows: u64, cell: Option<(u64, u64)>) -> std.bytes.Bytes
     b.push_u32_be(rows.to_u32())
     b.push_u16_be(w.to_u16())
     b.push_u16_be(h.to_u16())
+    // How dense the display is, for a size in pixels alone.
+    b.push_u16_be(0)
     b.push_str("cells")
     b
 }
@@ -278,7 +280,7 @@ pub fn opened(body: [u8]) -> Opened fails { std.Malformed } {
 
 /// A size field: columns and rows, when it counts cells.
 pub fn sized(value: [u8]) -> Option<(u64, u64)> {
-    if value.len() < 12 || value[12..value.len()] != b"cells" { return .None }
+    if value.len() < 14 || value[14..value.len()] != b"cells" { return .None }
     let at: u64 = 0
     let cols = bphux.read_uint(value, mut at, 4) ?? 0
     let rows = bphux.read_uint(value, mut at, 4) ?? 0

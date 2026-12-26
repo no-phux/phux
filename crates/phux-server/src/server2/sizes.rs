@@ -10,11 +10,13 @@ use phux_core::block::BlockKey;
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Hold;
-use phux_resource::creator::Size;
+use phux_protocol::wire::frame::ErrorCode;
+use phux_resource::creator::{self, Size};
 
 use super::client::Client;
 use super::host::Server;
 use super::same;
+use crate::edge2::No;
 
 /// A view, by its client and its number.
 pub(super) type ViewId = (u32, StreamId);
@@ -142,5 +144,56 @@ impl Server {
         };
         let news = self.live.size(&self.known, block, owner.into());
         self.announce(&news);
+    }
+}
+
+/// How dense a display may be, in percent.
+const SCALES: std::ops::RangeInclusive<u16> = 50..=400;
+
+/// A size a block of this unit can have.
+pub(super) fn fits(size: creator::Size, unit: creator::SizeUnit) -> Result<creator::Size, No> {
+    let fits = size.unit == unit
+        && (1..=10_000).contains(&size.width)
+        && (1..=10_000).contains(&size.height)
+        && size
+            .scale
+            .is_none_or(|scale| unit == creator::SizeUnit::Pixels && SCALES.contains(&scale));
+    let no = || {
+        No::new(
+            ErrorCode::InvalidCommand,
+            "wrong_size",
+            "that is no size for it",
+        )
+    };
+    fits.then_some(size).ok_or_else(no)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fits;
+    use phux_resource::creator::{Size, SizeUnit};
+
+    const fn size(unit: SizeUnit, scale: Option<u16>) -> Size {
+        Size {
+            width: 1600,
+            height: 1000,
+            unit,
+            cell: None,
+            scale,
+        }
+    }
+
+    #[test]
+    fn only_a_size_in_pixels_says_how_dense_the_display_is() {
+        let fit = |unit, scale| fits(size(unit, scale), unit).is_ok();
+        assert_eq!(
+            [None, Some(50), Some(200), Some(400)].map(|scale| fit(SizeUnit::Pixels, scale)),
+            [true; 4]
+        );
+        assert_eq!(
+            [0, 49, 401].map(|scale| fit(SizeUnit::Pixels, Some(scale))),
+            [false; 3]
+        );
+        assert!(fit(SizeUnit::Cells, None) && !fit(SizeUnit::Cells, Some(100)));
     }
 }

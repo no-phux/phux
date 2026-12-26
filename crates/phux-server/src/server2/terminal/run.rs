@@ -228,6 +228,7 @@ async fn draw_with(
             height: drawn.rows.into(),
             unit: SizeUnit::Cells,
             cell: None,
+            scale: None,
         }),
         after,
         leaves_out: drawn.leaves_out,

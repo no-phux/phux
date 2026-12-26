@@ -23,6 +23,7 @@ pub(super) fn size(size: core::Size) -> wire::Size {
         height: size.height,
         unit: unit.into(),
         cell: size.cell,
+        scale: size.scale,
     }
 }
 
@@ -38,6 +39,7 @@ pub(super) fn size_of(size: &wire::Size) -> Option<core::Size> {
         height: size.height,
         unit,
         cell: size.cell,
+        scale: size.scale,
     })
 }
 

@@ -10666,6 +10666,16 @@
           "minimum": 0,
           "type": "integer"
         },
+        "scale": {
+          "description": "How dense the display is, in percent of one pixel for each point, for a\nsize in pixels: 200 when two make one point. Absent: 100.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "unit": {
           "anyOf": [
             {
@@ -11430,7 +11440,7 @@
     "opaque": "u16 length and UTF-8 format name, then the creator's bytes",
     "opaques": "for each entry: u32 length, then an `opaque` of that length",
     "secret": "32 bytes",
-    "size": "u32 width, u32 height, u16 cell width, u16 cell height (both 0 when not known), then the unit: `none`, `cells`, `pixels` or another word",
+    "size": "u32 width, u32 height, u16 cell width, u16 cell height (both 0 when not known), u16 scale in percent (0 when not said), then the unit: `none`, `cells`, `pixels` or another word",
     "stream": "8 bytes, never zero",
     "text": "UTF-8, with no length of its own",
     "u16": "2 bytes",

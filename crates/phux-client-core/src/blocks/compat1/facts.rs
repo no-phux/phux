@@ -220,6 +220,7 @@ impl Facts {
                 height: rows.into(),
                 unit: SizeUnit::Cells.into(),
                 cell: None,
+                scale: None,
             },
             owner: self.sized_by.as_ref().map(named),
             pinned: false,

@@ -401,7 +401,7 @@ fn an_unknown_kind_of_input_counts_as_typing() {
 /// One block measured in something new does not hide the others.
 #[test]
 fn an_unknown_unit_is_passed_on() {
-    let numbers = "\0\0\0\x07\0\0\0\x07\0\0\0\0";
+    let numbers = "\0\0\0\x07\0\0\0\x07\0\0\0\0\0\0";
     let (message, frame) = with_field("RESIZE", 4, &format!("{numbers}furlongs"));
     assert_eq!(message.try_read_like(&frame).unwrap().frame(), frame);
     for unit in ["", &"x".repeat(33)] {

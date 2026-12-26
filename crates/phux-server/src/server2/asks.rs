@@ -14,13 +14,13 @@ use phux_protocol::v2::server::{
     AppliedOk, DeliveryKind, Done, EndWhy, Failure, HostViewed, Pong, SessionViewed, ViewOpened,
 };
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator;
 use phux_resource::creator::{Delivery, Flavor, OutputSpec, Tag};
 
 use super::calls::has;
 use super::client::Client;
 use super::host::Server;
 use super::same;
+use super::sizes::fits;
 use super::views::{Pace, State, View};
 use crate::creators::{Apply, Opening};
 use crate::edge2::{Moment, No, applied};
@@ -432,21 +432,6 @@ impl Server {
             self.announce(&news);
         }
     }
-}
-
-/// A size a block of this unit can have.
-pub(super) fn fits(size: creator::Size, unit: creator::SizeUnit) -> Result<creator::Size, No> {
-    let fits = size.unit == unit
-        && (1..=10_000).contains(&size.width)
-        && (1..=10_000).contains(&size.height);
-    let no = || {
-        No::new(
-            ErrorCode::InvalidCommand,
-            "wrong_size",
-            "that is no size for it",
-        )
-    };
-    fits.then_some(size).ok_or_else(no)
 }
 
 /// The output a client asks for, and the format it gets it in. One that names

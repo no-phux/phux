@@ -65,6 +65,7 @@ const SIZE: Size = Size {
     height: 24,
     unit: Open::Known(SizeUnit::Cells),
     cell: Some((8, 16)),
+    scale: None,
 };
 
 /// Every message sent per key or per chunk, and whether a server reads it.
