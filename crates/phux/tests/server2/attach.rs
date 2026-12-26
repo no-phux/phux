@@ -6,6 +6,7 @@ use phux_core::block::{CloseTarget, LayoutNode, PlaceAt, Side, Stack};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{SessionRead, Showing};
 use phux_protocol::v2::server::ToClient;
+use phux_protocol::wire::frame::ErrorCode;
 
 use crate::cli::{phux, shows, with};
 use crate::client::{Client, same};
@@ -177,18 +178,19 @@ fn the_session_shown_last_is_known() {
         let last = sessions.iter().max_by_key(|line| line.shown_at)?;
         last.shown_at.map(|_| last.session.name.clone())
     };
-    // The one a client gets that says no name.
-    let meant = |server: &Server| {
+    // The one a client gets that says no name, with a key or with zeros.
+    let meant = |server: &Server, key: [u8; 16]| {
         let read = |request_id| SessionRead {
             request_id,
             caller: None,
-            session: wire::SessionKey::from_bytes([0; 16]),
+            session: wire::SessionKey::from_bytes(key),
             host: None,
             name: Some(String::new()),
             asked_by: None,
         };
         match Client::new(&server.socket()).ask(|id| read(id).into()) {
-            Ok(ToClient::SessionViewed(answer)) => answer.view.read().unwrap().session.name,
+            Ok(ToClient::SessionViewed(answer)) => Ok(answer.view.read().unwrap().session.name),
+            Err(failed) => Err(failed.code),
             other => panic!("no session: {other:?}"),
         }
     };
@@ -201,7 +203,10 @@ fn the_session_shown_last_is_known() {
     }
     server.crash();
     assert_eq!(last(&server).as_deref(), Some("work"));
-    assert_eq!(meant(&server), "work", "though side is older");
+    let found = meant(&server, [0; 16]);
+    assert_eq!(found.as_deref(), Ok("work"), "though side is older");
+    // A key that is gone leads to no other session.
+    assert_eq!(meant(&server, [9; 16]), Err(ErrorCode::NotFound));
 
     // Of two that are open, it is the one where the keyboard moved.
     let mut desk = Desk::new(&server, "side");
