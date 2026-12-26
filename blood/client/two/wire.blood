@@ -7,6 +7,7 @@ pub const SESSION_READ: u8 = 0x5A
 pub const SUBSCRIBE: u8 = 0x5E
 pub const VIEW_OPEN: u8 = 0x5F
 pub const VIEW_CLOSE: u8 = 0x60
+pub const VIEW_SHOWN: u8 = 0x73
 pub const INPUT: u8 = 0x61
 pub const RESIZE: u8 = 0x62
 pub const VIEW_UP: u8 = 0x63
@@ -122,7 +123,17 @@ pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, 
     bphux.put_field(mut body, 6, formats)
     bphux.put_field(mut body, 7, cells(size.0, size.1, cell))
     if !up.is_empty() { bphux.put_field(mut body, 12, up) }
+    // It answers each picture of a tile with `shown_view`.
+    put_uint(mut body, 13, 1, 1)
     bphux.put_frame(mut out, VIEW_OPEN, body)
+}
+
+/// This client is done with a picture, so the server may send the next.
+pub fn shown_view(mut out: std.bytes.Bytes, stream: u64, cut: u64) {
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 2, stream, 8)
+    put_uint(mut body, 4, cut, 4)
+    bphux.put_frame(mut out, VIEW_SHOWN, body)
 }
 
 priv fn put_word(mut out: std.bytes.Bytes, word: str) {

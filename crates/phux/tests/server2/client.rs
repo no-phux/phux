@@ -438,6 +438,7 @@ impl Client {
                 after_run: None,
                 after: None,
                 only_looks: size.is_none().then_some(true),
+                answers: None,
                 asked_by: None,
             };
             open.into()
