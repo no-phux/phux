@@ -98,6 +98,7 @@ impl Waiting {
             format: Tag::new("terminal.vt/1")?,
             input: Vec::new(),
             looks: false,
+            gives_way: false,
             cuts: 1,
             state: State::Waits(Held {
                 asked: 1,
@@ -201,6 +202,7 @@ fn like(of: &View, state: State) -> View {
         format: of.format.clone(),
         input: Vec::new(),
         looks: false,
+        gives_way: false,
         cuts: 0,
         state,
         pace: None,

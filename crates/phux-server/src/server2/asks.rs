@@ -342,6 +342,7 @@ impl Server {
                 flavor.input.clone()
             },
             looks,
+            gives_way: ask.gives_way == Some(true),
             cuts: 0,
             pace: paced.then(Pace::new),
             state,
@@ -376,7 +377,7 @@ impl Server {
         self.looks(&view, true);
         self.views.all.insert(id, view);
         if let Some(size) = size {
-            self.sized(key, id, size, ask.gives_way == Some(true));
+            self.sized(key, id, size);
         }
         self.begin(id);
         Ok(())
