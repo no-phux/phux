@@ -13,8 +13,9 @@ use super::{BlockKey, BlockRef};
 use crate::checkout::CheckoutRequest;
 use crate::forward::MAX_AGENT_MESSAGE_BYTES;
 use crate::search::SearchQuery;
+use crate::wire::decode::Decoder;
 use crate::wire::encode::Encoder;
-use crate::wire::frame::{FileChunk, FrameKind, write_file_chunk};
+use crate::wire::frame::{FileChunk, FrameKind, MAX_FILE_UPLOAD_CHUNK, write_file_chunk};
 
 /// What Git knows of a folder. Asked a [`CheckoutAsked`], it answers a
 /// [`CheckoutAnswer`](crate::checkout::CheckoutAnswer) in [`JSON`].
@@ -227,4 +228,53 @@ pub fn piece_bytes(chunk: &FileChunk) -> Bytes {
     let mut out = BytesMut::new();
     write_file_chunk(chunk, &mut Encoder::new(&mut out));
     out.freeze()
+}
+
+/// Read a piece written by [`piece_bytes`].
+///
+/// # Errors
+///
+/// The bytes are not one piece, or the piece is longer than one part.
+pub fn read_piece(bytes: &[u8]) -> Result<FileChunk, String> {
+    let mut dec = Decoder::new(bytes);
+    let size = dec.read_u64_be().map_err(|why| why.to_string())?;
+    let data = dec.read_bytes().map_err(|why| why.to_string())?;
+    if data.len() > MAX_FILE_UPLOAD_CHUNK {
+        return Err("a piece is longer than one part".to_owned());
+    }
+    let sha256 = dec
+        .read_option("FileChunk.sha256", Decoder::read_array)
+        .map_err(|why| why.to_string())?;
+    if !dec.remaining().is_empty() {
+        return Err("a piece has bytes left over".to_owned());
+    }
+    Ok(FileChunk {
+        size,
+        data: data.to_vec(),
+        sha256,
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, reason = "a round trip")]
+mod tests {
+    use super::{FileChunk, piece_bytes, read_piece};
+
+    #[test]
+    fn a_piece_reads_back() {
+        let whole = FileChunk {
+            size: 4,
+            data: b"ab".to_vec(),
+            sha256: Some([7; 32]),
+        };
+        let back = read_piece(&piece_bytes(&whole)).expect("a piece");
+        assert_eq!(back, whole);
+        let open = FileChunk {
+            size: 4,
+            data: b"ab".to_vec(),
+            sha256: None,
+        };
+        assert_eq!(read_piece(&piece_bytes(&open)).expect("open"), open);
+        assert!(read_piece(b"no").is_err());
+    }
 }

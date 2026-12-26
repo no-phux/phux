@@ -1,0 +1,39 @@
+//! `phux download` on a 2.0 server.
+
+use phux_client::blocks::LinkError;
+use phux_client::download::{CHUNK, Refusal, download_with};
+use phux_protocol::v2::host::FileAsked;
+use tokio::time::Instant;
+
+use super::{Done, Two, not_yet};
+use crate::commands::DownloadArgs;
+use crate::commands::download::{print_receipt, request};
+
+pub(super) async fn run(mut two: Two, args: DownloadArgs) -> Done {
+    let deadline = Instant::now() + args.timeout.get();
+    let request = match request(&args.source, args.local, args.force, two.json) {
+        Ok(request) => request,
+        Err(code) => return Ok(code),
+    };
+    if request.host.is_some() {
+        return Err(not_yet("`HOST:PATH`"));
+    }
+    let path = request.remote_path.clone();
+    let receipt = download_with(request, deadline, async |offset| {
+        let asked = FileAsked {
+            path: path.clone(),
+            offset,
+            max_bytes: CHUNK,
+        };
+        match two.link.read_file(&asked).await {
+            Ok(piece) => Ok(Ok(piece)),
+            Err(LinkError::Refused(no)) => Ok(Err(Refusal {
+                code: Some(no.code.as_wire()),
+                message: no.message,
+            })),
+            Err(why) => Err(why),
+        }
+    })
+    .await?;
+    Ok(print_receipt(&receipt, two.json))
+}

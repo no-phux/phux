@@ -32,6 +32,7 @@ mod copy;
 mod creators;
 mod data;
 mod desk;
+mod files;
 mod history;
 mod input;
 mod keys;

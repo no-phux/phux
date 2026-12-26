@@ -2,10 +2,10 @@
 
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
-use phux_protocol::v2::host::JSON;
+use phux_protocol::v2::host::{FILE, FileAsked, JSON, read_piece};
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::words::Phrase;
-use phux_protocol::wire::frame::ErrorCode;
+use phux_protocol::wire::frame::{ErrorCode, FileChunk};
 
 use super::link::{Link, LinkError};
 
@@ -252,6 +252,18 @@ impl Link {
         let args = wire::Opaque::new(JSON, args.to_string());
         let answer = self.read_from(wire::Target::Host, method, args).await?;
         serde_json::from_slice(&answer.bytes).map_err(|why| LinkError::Nonsense(why.to_string()))
+    }
+
+    /// One piece of a file on that machine.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn read_file(&mut self, asked: &FileAsked) -> Result<FileChunk, LinkError> {
+        let args = serde_json::json!(asked).to_string();
+        let args = wire::Opaque::new(JSON, args);
+        let answer = self.read_from(wire::Target::Host, FILE, args).await?;
+        read_piece(&answer.bytes).map_err(LinkError::Nonsense)
     }
 
     async fn read_from(

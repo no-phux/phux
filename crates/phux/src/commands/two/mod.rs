@@ -16,6 +16,8 @@ mod aim;
 mod asks;
 mod attach;
 mod change;
+mod download;
+mod git;
 mod look;
 mod ls;
 mod named;
@@ -220,6 +222,8 @@ async fn verb(two: Two, command: Command) -> Done {
     match command {
         Command::Attach(args) => attach::run(two, args).await,
         Command::Detach(args) => change::detach(two, args).await,
+        Command::Download(args) => download::run(two, args).await,
+        Command::Git(args) => git::run(two, args).await,
         Command::InsertPane(args) => place::insert(two, args).await,
         Command::Kill(args) => change::kill(two, args).await,
         Command::Lock(args) => change::lock(two, args).await,
@@ -234,6 +238,7 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::SwapPane(args) => place::swap(two, args).await,
         Command::Tag(args) => tag::run(two, args).await,
         Command::Unlock(args) => change::unlock(two, args).await,
+        Command::Upload(_) => Err(not_yet("phux upload")),
         Command::Version(args) => Ok(about::version(&two, &args)),
         Command::Whoami(args) => about::whoami(two, args).await,
         other => in_a_block(two, other).await,

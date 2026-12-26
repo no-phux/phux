@@ -6,7 +6,6 @@ use std::process::ExitCode;
 
 use phux_client::selector::format_terminal_id;
 use phux_protocol::checkout::{CheckoutAnswer, CheckoutArea, CheckoutRequest};
-use phux_protocol::ids::ResourceId;
 use serde::Serialize;
 
 use crate::commands::ctx;
@@ -22,13 +21,13 @@ pub(crate) fn run(args: GitArgs, socket: Option<PathBuf>) -> ExitCode {
             let answer = phux_client::checkout::checkout(ctx.socket(), &pane, request)
                 .await
                 .map_err(|err| ctx.unreachable(&err, "git"))?;
-            Ok(report(&pane, &answer, json))
+            Ok(report(&format_terminal_id(&pane), &answer, json))
         })
     })
 }
 
 /// The target, the wire request, and `--json` of one parsed verb.
-fn request_of(action: GitAction) -> (String, CheckoutRequest, bool) {
+pub(crate) fn request_of(action: GitAction) -> (String, CheckoutRequest, bool) {
     match action {
         GitAction::Status { target, json } => (target, CheckoutRequest::Status, json.json),
         GitAction::Diff {
@@ -67,14 +66,14 @@ fn request_of(action: GitAction) -> (String, CheckoutRequest, bool) {
 /// Print the answer and exit 1 on a typed refusal. Under `--json` the
 /// refusal is the answer document on stdout, as `phux upload` prints a
 /// refused receipt, so its typed code survives.
-fn report(pane: &ResourceId, answer: &CheckoutAnswer, json: bool) -> ExitCode {
+pub(crate) fn report(terminal_id: &str, answer: &CheckoutAnswer, json: bool) -> ExitCode {
     let refused = matches!(answer, CheckoutAnswer::Refused(_));
     if json {
         outln!(
             "{}",
             serde_json::json!({
                 "schema_version": 1,
-                "terminal_id": format_terminal_id(pane),
+                "terminal_id": terminal_id,
                 "answer": answer,
             })
         );
