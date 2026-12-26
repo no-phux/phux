@@ -26,7 +26,9 @@ pub fn install_deadline(deadline: Option<Duration>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = deadline;
 }
 
-pub(super) fn installed() -> Option<Duration> {
+/// What [`install_deadline`] said last. `None` waits forever.
+#[must_use]
+pub fn installed() -> Option<Duration> {
     *INSTALLED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -165,9 +165,12 @@ fn a_script_is_told_what_to_do_about_a_refusal() -> Tested {
 #[test]
 fn a_session_gets_no_name_that_can_not_be_said() {
     let server = Server::new();
+    phux(&server, &["new", "--json", "-s", "work", "--", "cat"]).ok();
     for name in ["a:b", "@7", "#x"] {
         let said = phux(&server, &["new", "--json", "-s", name, "--", "cat"]);
         assert_eq!(said.code, Some(2), "{name}: {said:?}");
+        assert_eq!(said.refusal().0, "invalid_session_name", "{name}");
+        let said = phux(&server, &["rename", "--json", "work", name]);
         assert_eq!(said.refusal().0, "invalid_session_name", "{name}");
     }
 }

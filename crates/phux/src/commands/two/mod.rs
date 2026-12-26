@@ -68,6 +68,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_two};
@@ -81,9 +82,6 @@ use crate::commands::json_err::{Refusal, codes};
 use crate::commands::update::handoff::typed_at;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
-
-/// How long a server has for its welcome.
-const WELCOME: Duration = Duration::from_secs(5);
 
 pub(crate) use enter::{attach_there, begin_there};
 
@@ -280,16 +278,29 @@ impl Two {
     }
 }
 
+/// How long a server has for its welcome, as `PHUX_TIMEOUT` says.
+fn answers_within() -> Duration {
+    installed_deadline().unwrap_or(Duration::MAX)
+}
+
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
-    connect_within(socket, WELCOME).await
+    connect_within(socket, answers_within()).await
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
-    judged(socket, tokio::time::timeout(within, greeted(socket)).await)
+    judged(
+        socket,
+        within,
+        tokio::time::timeout(within, greeted(socket)).await,
+    )
 }
 
 /// What a person is told when a server was not met.
-fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Result<Link, Refusal> {
+fn judged(
+    socket: &Path,
+    within: Duration,
+    met: Result<Result<Link, LinkError>, Elapsed>,
+) -> Result<Link, Refusal> {
     let why = match met {
         Ok(Ok(link)) => return Ok(link),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
@@ -316,7 +327,11 @@ fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Resul
         ),
         Err(_) => Refusal::new(
             codes::TIMEOUT,
-            format!("the server at {} does not answer", socket.display()),
+            format!(
+                "the server at {} did not answer within {} s",
+                socket.display(),
+                within.as_secs_f64()
+            ),
             look(socket),
             EXIT_UNREACHABLE,
         ),

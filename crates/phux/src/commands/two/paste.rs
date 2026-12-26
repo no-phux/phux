@@ -12,7 +12,7 @@ use crate::commands::paste::payload;
 use crate::commands::send_keys::report_receipt;
 
 pub(super) async fn run(mut two: Two, args: PasteArgs) -> Done {
-    let found = two.block(&args.target).await?;
+    let found = two.tagged(&args.target).await?;
     let data = payload(args.text)?;
     let trust = if args.untrusted {
         PasteTrust::Untrusted
@@ -25,9 +25,15 @@ pub(super) async fn run(mut two: Two, args: PasteArgs) -> Done {
         vec![InputEvent::Paste(PasteEvent { trust, data })]
     };
     let quiet = quiet(args.when_quiet, args.timeout);
-    two.type_in(&found, &events, quiet, None).await?;
+    for one in &found {
+        two.type_in(one, &events, quiet, None).await?;
+    }
+    let panes: Vec<_> = found
+        .iter()
+        .map(|one| ResourceId::local(one.alias.0))
+        .collect();
     let receipt = PastedDocument {
-        sent: SentDocument::new(&[ResourceId::local(found.alias.0)], events.len()),
+        sent: SentDocument::new(&panes, events.len()),
         untrusted: args.untrusted,
     };
     Ok(report_receipt(two.json, &receipt))

@@ -58,11 +58,12 @@ pub(crate) use create::{
 };
 pub(crate) use empty::ensure_local_unseeded_server;
 use empty::{run_new_empty_attached, run_new_empty_json};
+pub(crate) use naming::check_name;
 #[cfg(feature = "line2")]
 pub(crate) use naming::new_session_name;
 pub(crate) use naming::requested_session_name;
+use naming::resolve_session_name;
 pub(crate) use naming::{existing_session_names, unique_session_name};
-use naming::{report_invalid_session_name, resolve_session_name};
 
 /// `phux new` — create a *new* session and attach to it.
 pub(crate) fn run_new(
@@ -87,9 +88,9 @@ pub(crate) fn run_new(
     };
     let lifetime = session_lifetime(empty, ephemeral);
     if let Some(name) = &requested
-        && let Err(invalid) = phux_client::rename::check_session_name(name)
+        && let Err(invalid) = check_name(name)
     {
-        return report_invalid_session_name(json, name, &invalid);
+        return invalid.emit(json);
     }
 
     if !json && let Err(code) = interactive_tty_preflight() {

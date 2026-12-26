@@ -20,7 +20,7 @@ use super::attach::shown_last;
 use super::{Done, EXIT_FAILURE, Refusal, Two, codes, without};
 use crate::commands::attach::far;
 use crate::commands::new::{
-    name_taken, new_session_name, requested_session_name, session_lifetime,
+    check_name, name_taken, new_session_name, requested_session_name, session_lifetime,
 };
 use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
 
@@ -204,7 +204,10 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         Err(code) => return Ok(code),
     };
     let name = match name {
-        Some(name) => name,
+        Some(name) => {
+            check_name(&name)?;
+            name
+        }
         None => new_session_name(&two.session_names().await?),
     };
     let shown = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
