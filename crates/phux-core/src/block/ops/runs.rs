@@ -52,7 +52,8 @@ impl Work<'_> {
                 block,
                 run,
                 outcome,
-            } => self.run_ended(*block, *run, outcome),
+                why,
+            } => self.run_ended(*block, *run, outcome, why.as_deref()),
             Op::RunLost { block, run } => {
                 if self.stop_reported(*block, *run, true)? {
                     return Ok(());
@@ -92,6 +93,7 @@ impl Work<'_> {
             outcome: None,
             proc: None,
             stop: None,
+            why: None,
         }
     }
 
@@ -365,7 +367,13 @@ impl Work<'_> {
 
     /// A run ended. Its block goes too unless it is kept, or how it ended is
     /// worth reading: it never started, or nobody saw.
-    fn run_ended(&mut self, key: BlockKey, id: RunId, outcome: &Outcome) -> Result<(), Refusal> {
+    fn run_ended(
+        &mut self,
+        key: BlockKey,
+        id: RunId,
+        outcome: &Outcome,
+        why: Option<&str>,
+    ) -> Result<(), Refusal> {
         if self.stop_reported(key, id, false)? {
             self.say_ended(key, id, outcome.ends_in(), Some(&outcome.clone().into()));
             return Ok(());
@@ -376,6 +384,7 @@ impl Work<'_> {
             run.state = outcome.ends_in();
             run.ended = Some(now);
             run.outcome = Some(outcome.clone().into());
+            run.why = why.map(str::to_owned);
         })?;
         let seen = !matches!(outcome, Outcome::NotStarted { .. } | Outcome::Unobserved);
         if !seen || self.block(key)?.on_end == OnEnd::Keep {

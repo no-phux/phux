@@ -78,6 +78,7 @@ const fn run(id: RunId) -> Run {
         outcome: None,
         proc: None,
         stop: None,
+        why: None,
     }
 }
 

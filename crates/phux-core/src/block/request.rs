@@ -438,6 +438,9 @@ pub enum Op {
         run: RunId,
         /// How it ended.
         outcome: Outcome,
+        /// Why it never started, for a person ([`super::Run::why`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
     },
     /// A run's handle is gone. Only from the server or the owning creator.
     RunLost {

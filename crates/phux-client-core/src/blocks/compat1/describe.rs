@@ -208,8 +208,10 @@ fn run(old: &ActivationInfo) -> Run {
         ended: outcome.is_some().then_some(NO_TIME),
         outcome: outcome.map(Into::into),
         proc: None,
-        // 1.x does not say how a run was asked to stop.
+        // 1.x does not say how a run was asked to stop, nor why
+        // one never started.
         stop: None,
+        why: None,
     }
 }
 
