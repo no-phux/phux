@@ -29,3 +29,11 @@ pub fn Core.fit_two(mut c: Core, spots: [Spot]) {
     for s in at { if c.far_of(s.0) is .None { l.fit(mut c.out, s.0, s.1, s.2) } }
     c.two = .Some(move l)
 }
+
+pub fn Core.zoom_two(mut c: Core) {
+    let on = match c.client.tab() { .Some(t) => !t.zoomed, .None => return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    if l.mirror.view is .Some(v) { let _ = l.own.zoom(v, on) }
+    c.two = .Some(move l)
+    c.show_two()
+}
