@@ -34,7 +34,7 @@ archive="$(find "$dist" -name 'phux-desktop-blood.*.tar.gz')"
 stem="$(basename "$archive" .tar.gz)"
 [[ $stem =~ ^phux-desktop-blood\.([0-9a-f]{40})-(.*)$ ]] || { echo "install-proof.sh: no archive of the app in $dist" >&2; exit 2; }
 new=${BASH_REMATCH[1]} target=${BASH_REMATCH[2]}
-old=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa old_app=$old
+old=facefacefacefacefacefacefacefacefaceface old_app=$old
 earlier=
 if [ -n "${FROM:-}" ]; then
   earlier="$(find "$FROM" -name "phux-desktop-blood.*-$target.tar.gz")"
@@ -58,11 +58,9 @@ file="$SERVED/${url##*/}"
 if [ "$out" = - ]; then cat "$file"; else cp "$file" "$out"; fi
 CURL
 chmod 755 "$work/tools/curl"
-cp "$kit/phux" "$kit/phux-mcp" "$work/old/"
-for name in phux phux-mcp; do
-  LC_ALL=C perl -pe "s/$old/$new/g" "$kit/$name" >"$work/new/$name"
-  [ "$mac" -eq 0 ] || codesign --force --sign - "$work/new/$name" 2>/dev/null
-done
+cp "$kit/phux" "$work/old/"
+LC_ALL=C perl -pe "s/$old/$new/g" "$kit/phux" >"$work/new/phux"
+[ "$mac" -eq 0 ] || codesign --force --sign - "$work/new/phux" 2>/dev/null
 chmod 755 "$work"/{old,new}/*
 if [ "$mac" -eq 1 ]; then app="Phux Blood.app" build=Contents/Resources/phux-build program=Contents/MacOS/phux-blood
 else app=phux-blood build=phux-build program=phux-blood; fi
@@ -192,6 +190,7 @@ updates() { # FILE ARGUMENT...
 publish "$new" "$old_app"
 updates update-phux.txt
 check "phux alone is new until the app is there too" is "$new" "$old_app"
+check "it knows which build it put aside" jq -e --arg sha "$old" ".sha == \$sha" "$bin/.phux-update-backup/manifest.json"
 publish "$new" "$new"
 updates check.txt --check
 check "phux update --check says that there is a newer app" grep -q 'a newer Phux Blood is ready' "$out/check.txt"

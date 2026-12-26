@@ -1,0 +1,62 @@
+/// Ports of other computers, brought here for links that need them, each for as long as this program runs.
+namespace bphux.net
+
+/// How long one may take to listen: with ssh it logs in first.
+priv const LISTEN_NS: u64 = 15000000000
+
+/// `phux forward`. Its first line says that it listens. It ends when the input of this script does, which is when
+/// this program ends, however it ends. That input is kept as 3: some shells give what runs in the background an
+/// empty one.
+priv const FORWARD: str = "exec 3<&0; \"$0\" forward -L \"$1\" \"--remote=$2\" </dev/null 3<&- & f=$!; exec >/dev/null; { cat <&3; kill \"$$f\"; } 2>/dev/null & exec 3<&-; wait \"$$f\""
+
+/// What to run for `port` of the computer `far`.
+pub fn forward_args(phux: str, port: u16, far: str) -> Vec<str> { ["/bin/sh", "-c", FORWARD.clone(), phux.clone(), "${port}", far.clone()] }
+
+/// Those that are here or on their way, with what waits for each.
+pub struct Ports<T> { priv all: Vec<Carried<T>> }
+priv struct Carried<T> { tag: u64, port: u16, of: str, here: bool = false, waits: Vec<T> }
+
+pub fn Ports.new<T: std.Storable>() -> Ports<T> { Ports { all: [] } }
+
+@derive(Eq, Show)
+pub enum Bringing {
+    Here,
+    /// `Ports.arrived` gives what waits, or `Ports.ended`.
+    Coming,
+    No { why: str },
+}
+
+/// One that did not come, or is gone.
+pub struct Ended<T> { pub port: u16, pub why: str, pub waits: Vec<T> }
+
+/// Has `argv`, which prints a line once it listens, bring `port` of the computer `of` for `item`.
+pub fn Ports.bring<T: std.Storable>(mut p: Ports<T>, mut jobs: Jobs, tag: u64, port: u16, of: str, move argv: Vec<str>, move item: T, now_ns: u64) -> Bringing needs { std.sys.Process } {
+    if p.all.find_index({ c => c.port == port }) is .Some(i) {
+        if p.all[i].of != of { return .No { why: "it is taken by ${p.all[i].of}" } }
+        if p.all[i].here { return .Here }
+        p.all[i].waits.push(item)
+        return .Coming
+    }
+    if !jobs.start(Task { tag, argv, limit_ns: LISTEN_NS, errors: true, listens: true }, now_ns) { return .No { why: "phux could not be started" } }
+    p.all.push(Carried { tag, port, of: of.clone(), waits: [item] })
+    .Coming
+}
+
+/// What waited for a port that is here now.
+pub fn Ports.arrived<T: std.Storable>(mut p: Ports<T>, mut jobs: Jobs) -> Vec<T> {
+    let ready: Vec<T> = []
+    for c in mut p.all {
+        if c.here || jobs.hear(c.tag).is_empty() { continue }
+        jobs.keep(c.tag)
+        c.here = true
+        ready.append_move(std.mem.take(mut c.waits))
+    }
+    ready
+}
+
+/// The port that the ended job `d` carried, if it did. The next link brings it again.
+pub fn Ports.ended<T: std.Storable>(mut p: Ports<T>, d: Done) -> Option<Ended<T>> {
+    let i = p.all.find_index({ c => c.tag == d.tag })?
+    let gone = p.all.remove(i) ?? { return .None }
+    .Some(Ended { port: gone.port, why: if d.late { "${gone.of} did not answer in time" } else { failure(d, true) }, waits: gone.waits })
+}

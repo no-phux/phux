@@ -133,7 +133,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
@@ -159,10 +160,9 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps: &test-build
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/blood-engine
+      - *checkout
+      - &linked
+        uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
           compiler: "false"
@@ -206,14 +206,14 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps: &tests
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust-lane
+      - *checkout
+      - &nix
+        uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           build-cache: none
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - &archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: phux-tests-${{ runner.arch }}
           path: ${{ runner.temp }}
@@ -245,9 +245,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/blood-engine
         with:
@@ -260,8 +258,14 @@ jobs:
         run: |
           "$BLOOD" pkg fetch
           "$BLOOD" test
+      - working-directory: blood/dev
+        run: |
+          "$BLOOD" test
+          "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
       - name: Benchmarks
-        run: bun tools/main.ts blood-bench blood/client blood/engine
+        run: |
+          "$RUNNER_TEMP/pdev" bench blood/client
+          "$RUNNER_TEMP/pdev" bench blood/engine
 
   # The terminal client in Blood: every probe and those end-to-end tests of phux that can judge it. The second
   # is on a server of 2.0.
@@ -276,21 +280,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-          compiler: "false"
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          build-cache: none
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: phux-tests-${{ runner.arch }}
-          path: ${{ runner.temp }}
+      - *checkout
+      - *linked
+      - *nix
+      - *archive
       - env:
           CHECK: ${{ matrix.check }}
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
@@ -319,9 +312,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
@@ -353,9 +344,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_OPT_LEVEL: "0"
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ./.github/actions/rune-host
         with:
           name: linux-x86_64
@@ -378,6 +367,16 @@ jobs:
       ref: ${{ github.sha }}
       channel: blood
       engines: true
+      hosts: linux
+      sign: false
+  cli-mac:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    uses: ./.github/workflows/build-cli.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
+      hosts: macos
       sign: ${{ github.ref == 'refs/heads/BLOOD' }}
     # The same Developer ID as stable: one macOS privacy identity per install. For BLOOD alone.
     secrets: &apple
@@ -389,8 +388,10 @@ jobs:
 
   publish:
     name: publish blood
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli]
-    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && needs.cli.result == 'success' }}
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli, cli-mac]
+    if: >-
+      ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' &&
+      needs.cli.result == 'success' && needs.cli-mac.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -438,14 +439,17 @@ jobs:
       channel: blood
       sign: ${{ github.ref == 'refs/heads/BLOOD' }}
     secrets: *apple
+  # With the phux of this run, or without one the phux that is out.
   desk-proof:
-    needs: desk
+    needs: [plan, desk, cli, cli-mac]
+    if: ${{ !failure() && !cancelled() && needs.desk.result == 'success' }}
     uses: ./.github/workflows/desk-proof.yml
     with:
       ref: ${{ github.sha }}
+      phux: ${{ needs.plan.outputs.release == 'true' }}
       signed: ${{ github.ref == 'refs/heads/BLOOD' }}
 
-  # Does not wait for phux: `desk-proof` tries the app with the phux that is out as well.
+  # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.
   publish-desk:
     name: publish the desktop app
     needs: [plan, engine, test-build, client, desktop, windows, desk, desk-proof]
@@ -500,7 +504,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, passed, cli, publish, desk, desk-proof, publish-desk, tip, roll]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:

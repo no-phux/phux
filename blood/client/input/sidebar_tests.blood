@@ -19,7 +19,7 @@ pub fn Rig.stop(r: Rig) -> str {
         if t.0 != row { continue }
         return match t.1 {
             .Tab { index } => "tab ${index}", .Session { name } => "session ${name}", .Button { action } => action.clone(),
-            .Pane { pane, .. } => pane_label(pane), _ => "other",
+            .Pane { pane, .. } => pane.address(), _ => "other",
         }
     }
     "no row"

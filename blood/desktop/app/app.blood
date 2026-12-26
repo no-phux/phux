@@ -56,7 +56,9 @@ pub struct App {
     /// What was said of them.
     priv missing: Vec<str> = [],
     /// Something was told since the last `settle`, which works out what is drawn of it.
-    priv behind: bool = false,
+    pub behind: bool = false,
+    /// A key went to a program, and nothing else came of it.
+    priv typed: bool = false,
     pub quit: bool = false,
     /// The window goes into full screen or out.
     priv fills: bool = false,
@@ -118,7 +120,7 @@ pub fn App.new(mac: bool) -> App {
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     if e is .Woke { cmds.unseen(); return }
     // A frame now would show nothing new, and make the program's answer wait.
-    if only_types(a, e) { cmds.unseen() } else { a.behind = true }
+    if only_types(a, e) { cmds.unseen(); a.typed = true } else { a.behind = true }
     match move e {
         .Woke => {},
         .Heard { to, news } => {

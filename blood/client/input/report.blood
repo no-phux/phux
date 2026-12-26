@@ -8,7 +8,7 @@ pub fn live_view(c: bphux.state.Client) -> str {
     j.field_u64("window", c.active)
     j.field_array("viewport", { mut w => w.u64(c.cols); w.u64(c.rows) })
     if c.focus() is .Some(id) {
-        j.field_str("pane", pane_label(id.to_owned()))
+        j.field_str("pane", id.address())
         if c.pane(id) is .Some(p) {
             j.field_bool("alt_screen", p.replica.screen.is_alt_screen())
             j.field_bool("mouse_tracking", wants_mouse(p))

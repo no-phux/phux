@@ -1,0 +1,7 @@
+/// `pdev`: phux's development and CI commands, written in Blood.
+Package {
+    name: "pdev"
+    version: "0.1.0"
+    entry: "pdev.main"
+    caps: [.Fs, .Env, .Process, .Stdio]
+}

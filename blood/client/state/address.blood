@@ -1,0 +1,19 @@
+/// How a pane is said in one line, as on the command line: `@PANE`, with `HOST/` before it for one that the server
+/// knows from a linked machine, and `COMPUTER/` before all that when the server is not this computer's.
+namespace bphux.state
+
+pub fn PaneId.address(p: PaneId, computer: str = "") -> str {
+    in_computer(computer, if p.host.is_empty() { "@${p.id}" } else { "${p.host}/@${p.id}" })
+}
+
+pub fn in_computer(computer: str, what: str) -> str { if computer.is_empty() { what.clone() } else { "${computer}/${what}" } }
+
+/// The pane that a server knows by this address.
+pub fn pane_named(text: str) -> Option<PaneId> {
+    let at = text.rfind("@") ?? { return .None }
+    let id = std.num.parse_u64(text[at + 1..]) ?? { return .None }
+    if id > 0xFFFFFFFF { return .None }
+    if at == 0 { return .Some(PaneId.local(id.to_u32())) }
+    if at < 2 || text.byte(at - 1) != '/' { return .None }
+    .Some(PaneId { id: id.to_u32(), host: text[..at - 1].clone() })
+}

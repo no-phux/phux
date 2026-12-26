@@ -1,61 +1,34 @@
-/// Ports of the server's machine, brought here for links that need them. `phux forward` does it, for
-/// as long as this client runs.
+/// Links that need a port of the server's machine.
 namespace bphux.net
 
 /// A forward is known by its port.
 priv const FORWARDS: u64 = 2000000000
-/// How long one may take to listen: with ssh it logs in first.
-pub const LISTEN_NS: u64 = 15000000000
-
-/// Its first line says that it listens. It ends when the input of this script does, which is when
-/// this client ends, however it ends. That input is kept as 3: some shells give what runs in the
-/// background an empty one.
-priv const FORWARD: str = "exec 3<&0; \"$0\" forward -L \"$1\" \"--remote=$2\" </dev/null 3<&- & f=$!; exec >/dev/null; { cat <&3; kill \"$$f\"; } 2>/dev/null & exec 3<&-; wait \"$$f\""
-
-/// What to run for that port of the server `far`.
-pub fn forward_args(phux: str, port: u16, far: str) -> Vec<str> { ["/bin/sh", "-c", FORWARD.clone(), phux.clone(), "${port}", far.clone()] }
-
-/// A link that waits for its port.
-priv struct Awaited { port: u16, open: bphux.state.Opening }
 
 /// Opens what the person agreed to, now or once its port is here.
 pub fn Ui.open_for(mut ui: Ui, o: bphux.state.Opening, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
-    let .Some(port) = o.port else { core.answer_link(o.pane, o.id, open_link(o.url)); return }
-    let tag = FORWARDS + port.to_u64()
-    if ui.ports.contains(port) && ui.jobs.busy(tag) { core.answer_link(o.pane, o.id, open_link(o.url)); return }
-    if !ui.jobs.busy(tag) {
+    if o.port is .Some(port) {
         let phux = if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }
-        if !ui.jobs.start(Task { tag, argv: forward_args(phux, port, ui.far.name), limit_ns: LISTEN_NS, errors: true, listens: true }, core.now_ns) {
-            core.say(.Failure, "port ${port} was not forwarded: phux could not be started")
-            core.answer_link(o.pane, o.id, false)
-            return
+        match ui.ports.bring(mut ui.jobs, FORWARDS + port.to_u64(), port, ui.far.name, forward_args(phux, port, ui.far.name), o.clone(), core.now_ns) {
+            .Here => {},
+            .Coming => return,
+            .No { why } => { core.refuse_forward(port, why, [o.clone()]); return },
         }
     }
-    ui.awaited.push(Awaited { port, open: o.clone() })
+    core.answer_link(o.pane, o.id, open_link(o.url))
 }
 
 /// Opens the links whose port is here now.
 pub fn Ui.tend_forwards(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
-    for a in std.mem.take(mut ui.awaited) {
-        let tag = FORWARDS + a.port.to_u64()
-        if !ui.ports.contains(a.port) {
-            if ui.jobs.hear(tag).is_empty() { ui.awaited.push(a.clone()); continue }
-            ui.jobs.keep(tag)
-            ui.ports.push(a.port)
-        }
-        core.answer_link(a.open.pane, a.open.id, open_link(a.open.url))
-    }
+    for o in ui.ports.arrived(mut ui.jobs) { core.answer_link(o.pane, o.id, open_link(o.url)) }
 }
 
 /// A forward that ended is not there for the next link, and what waited for it is not opened.
 pub fn Ui.forward_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
-    let port = (d.tag - FORWARDS).to_u16()
-    ui.ports.retain { p => p != port }
-    let waited = false
-    for a in std.mem.take(mut ui.awaited) {
-        if a.port != port { ui.awaited.push(a.clone()); continue }
-        waited = true
-        core.answer_link(a.open.pane, a.open.id, false)
-    }
-    if waited { core.say(.Failure, "port ${port} was not forwarded: ${if d.late { "${ui.far.name} did not answer in time" } else { failure(d, true) }}") }
+    let .Some(e) = ui.ports.ended(d) else { return }
+    if !e.waits.is_empty() { core.refuse_forward(e.port, e.why, e.waits) }
+}
+
+priv fn bphux.state.Core.refuse_forward(mut core: bphux.state.Core, port: u16, why: str, waits: [bphux.state.Opening]) {
+    core.say(.Failure, "port ${port} was not forwarded: ${why}")
+    for o in waits { core.answer_link(o.pane, o.id, false) }
 }

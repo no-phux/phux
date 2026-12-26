@@ -118,7 +118,7 @@ Maintain:
 
 Scripting:
   api           Discover and call this server's public operations
-  mcp           Run the bundled MCP stdio adapter
+  mcp           Serve MCP tools over stdin and stdout
   skill         Print the agent skill this binary ships with
   completion    Print or install a shell completion script
   process       Start, inspect or stop a local process
@@ -5235,17 +5235,15 @@ Examples:
 ## `phux mcp`
 
 ```text
-Run the bundled MCP stdio adapter
+Serve MCP tools over stdin and stdout
 
-This is a transparent launcher for the separate MCP companion binary. All
-arguments are forwarded unchanged. With no arguments it serves MCP over
-stdin/stdout; discovery modes include `--skill`, `--schema`, `--help`, and
-`--version`.
+`phux-mcp` is the same. With an argument it only prints: `--skill`, `--schema`,
+`--help`, and `--version`.
 
 Usage: phux mcp [ARGS]…
 
 Arguments:
-  [ARGS]…  Arguments forwarded unchanged to the MCP companion.
+  [ARGS]…  One of the arguments above, or none.
 
 Flags:
   -h, --help           Print help

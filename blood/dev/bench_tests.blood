@@ -1,0 +1,49 @@
+/// The benchmark gate's parsing, limits and text, without processes or files.
+namespace pdev
+
+priv fn printed(name: str, ns: f64, allocs: f64) -> str {
+    "{\"ok\":true,\"benchmarks\":[{\"name\":\"${name}\",\"stats\":{\"median_ns_per_iter\":${std.json.encode(ns)},\"allocs_per_iter\":${std.json.encode(allocs)}}}]}"
+}
+
+test "the cost of a benchmark is its median and what it allocates" {
+    let found = costs(printed("a.draw", 1200.4, 17.0)).ok().unwrap_or(Map.new())
+    assert found.len() == 1
+    assert found.get_str("a.draw")?.ns == 1200.0
+    assert found.get_str("a.draw")?.allocs == 17
+    assert costs("{\"ok\":true,\"benchmarks\":[]}").err() == .Some("blood bench ran nothing")
+    assert costs("{\"benchmarks\":[{\"name\":\"a\",\"stats\":{}}]}").err() == .Some("blood bench gave no time")
+    assert costs("{\"benchmarks\":[{\"name\":\"a\",\"stats\":{\"median_ns_per_iter\":1}}]}").err() == .Some("blood bench gave no allocations")
+    assert costs("not JSON").err() == .Some("blood bench gave no JSON")
+}
+
+test "a slow machine passes, and more allocations do not" {
+    let was = Map.new<str, u64>()
+    was.insert("draw", 100)
+    let near = Map.new<str, Cost>()
+    near.insert("draw", Cost { ns: 1_000_000_000.0, allocs: 118 })
+    assert too_dear(was, near).len() == 0
+    let over = Map.new<str, Cost>()
+    over.insert("draw", Cost { ns: 1.0, allocs: 119 })
+    assert too_dear(was, over) == ["draw allocates 119 times, and 100 were recorded"]
+}
+
+test "what is new must be recorded, and what is recorded must run" {
+    let was = Map.new<str, u64>()
+    was.insert("old", 1)
+    let now = Map.new<str, Cost>()
+    now.insert("fresh", Cost { ns: 1.0, allocs: 1 })
+    assert too_dear(was, now) == [
+        "fresh is not recorded; run pdev bench with --save",
+        "old is recorded and did not run",
+    ]
+}
+
+test "the report and the recording keep the order of the benchmarks" {
+    let now = Map.new<str, Cost>()
+    now.insert("z.last", Cost { ns: 2500.0, allocs: 9 })
+    now.insert("a.draw", Cost { ns: 1200.0, allocs: 17 })
+    now.insert("middle", Cost { ns: 1000.0, allocs: 0 })
+    assert report_line("a.draw", now.get_str("a.draw")?) == "a.draw                                          1.2 us 17 allocations"
+    assert report(now) == "${report_line("z.last", now.get_str("z.last")?)}\n${report_line("a.draw", now.get_str("a.draw")?)}\n${report_line("middle", now.get_str("middle")?)}\n"
+    assert allocation_text(now) == "{\n  \"z.last\": 9,\n  \"a.draw\": 17,\n  \"middle\": 0\n}\n"
+}

@@ -16,7 +16,7 @@ priv fn world() -> Vec<Computer> {
 
 priv fn pane_at(text: str) -> str {
     match find_address(world(), text) {
-        .At { place } => "${place.line.n} ${place.session} ${if place.tab is .Some(t) { "tab ${t}" } else if place.pane is .Some(p) { pane_address("", p) } else { "" }}".trim(),
+        .At { place } => "${place.line.n} ${place.session} ${if place.tab is .Some(t) { "tab ${t}" } else if place.pane is .Some(p) { p.address() } else { "" }}".trim(),
         .Not { why, early } => if early { "${why} early" } else { why.clone() },
     }
 }
@@ -55,5 +55,5 @@ test "only what can be an address is taken as one" {
 }
 
 test "a link that names no pane, session or tab has no address" {
-    for bad in ["phux://pane/3", "phux://pane/", "phux://session/", "phux://session/@3", "phux://session/a%0Ab", "phux://session/a%4", "phux://tab/work/0", "phux://tab/2", "phux://folder/a", "work"] { assert linked_address(bad) is .None }
+    for bad in ["phux://pane/3", "phux://pane/", "phux://session/", "phux://session/@3", "phux://session/a%0Ab", "phux://session/a%FF", "phux://tab/work/0", "phux://tab/2", "phux://folder/a", "work"] { assert linked_address(bad) is .None }
 }

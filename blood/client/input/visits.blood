@@ -64,10 +64,10 @@ priv const LOOK_NS: u64 = 50000000
 pub fn Input.travel(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, session: str, text: str, nth: u64) {
     if !shows(c, pane) && !pane.host.is_empty() {
         // Its session's name could be that of one here, so it is opened and not switched to.
-        i.out.push(.OpenPane { pane: pane.clone(), dir: .None, name: if session.is_empty() { pane_label(pane) } else { "${pane.host}/${session}" } })
+        i.out.push(.OpenPane { pane: pane.clone(), dir: .None, name: if session.is_empty() { pane.address() } else { "${pane.host}/${session}" } })
     } else if !shows(c, pane) {
         if session.is_empty() || session == c.session.name {
-            i.out.push(.Say { text: "${pane_label(pane)} is not on screen in any session" })
+            i.out.push(.Say { text: "${pane.address()} is not on screen in any session" })
             return
         }
         i.out.push(.SwitchSession { name: session.clone() })
@@ -83,7 +83,7 @@ pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
     if !shows(c, t.pane) {
         if late {
             i.trip = .None
-            i.out.push(.Say { text: "${pane_label(t.pane)} is gone" })
+            i.out.push(.Say { text: "${t.pane.address()} is gone" })
         } else { i.look_again() }
         return
     }
@@ -94,7 +94,7 @@ pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
     // Older lines may still be on their way.
     if hits.len() <= t.nth && !late { i.look_again(); return }
     i.trip = .None
-    if hits.is_empty() { i.out.push(.Say { text: "\"${t.text}\" is no longer in ${pane_label(t.pane)}" }); return }
+    if hits.is_empty() { i.out.push(.Say { text: "\"${t.text}\" is no longer in ${t.pane.address()}" }); return }
     let hit = hits[hits.len() - 1 - std.num.min(t.nth, hits.len() - 1)]
     let row = hit.abs_row
     let eye = Eye.of(p, p.scroll)
@@ -120,7 +120,7 @@ pub fn Input.switch_to(mut i: Input, c: bphux.state.Client, a: Named) {
         match session_meant(c, a) { .Ok(s) => { name = s.name.clone() }, .Err(why) => { i.out.push(.Say { text: why }); return } }
     }
     if a.str_arg("resource") is .Some(text) {
-        let .Some(pane) = pane_named(text) else { i.out.push(.Say { text: "\"${text}\" is not a pane; nothing changed" }); return }
+        let .Some(pane) = bphux.state.pane_named(text) else { i.out.push(.Say { text: "\"${text}\" is not a pane; nothing changed" }); return }
         i.travel(c, pane, name, "", 0)
         return
     }

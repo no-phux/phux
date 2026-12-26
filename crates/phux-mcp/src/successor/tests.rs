@@ -55,11 +55,7 @@ fn refusing(socket: &Path, message: &'static str) -> std::io::Result<()> {
 }
 
 fn installed(programs: Vec<std::ffi::OsString>, socket: std::path::PathBuf) -> Installed {
-    Installed {
-        programs,
-        socket,
-        successor: false,
-    }
+    Installed { programs, socket }
 }
 
 /// A running tool server whose one tool reads `socket`.
@@ -266,27 +262,5 @@ async fn a_hanging_phux_holds_up_no_other_call() -> Tested {
     assert_eq!(cancelled["id"], 1);
     assert!(cancelled["error"].is_object(), "{cancelled}");
     assert!(asked.elapsed() < Duration::from_secs(5), "waited for it");
-    Ok(())
-}
-
-/// A successor the server refuses as well was started by a phux whose own
-/// tool server is old. It starts nothing: its `phux` would start it again.
-#[tokio::test]
-async fn a_successor_never_starts_another() -> Tested {
-    let dir = tempfile::tempdir()?;
-    let socket = dir.path().join("phux.sock");
-    refusing(&socket, NEWER)?;
-    let programs = vec![install(dir.path(), 2)?];
-    let mut session = Session::start(Installed {
-        successor: true,
-        ..installed(programs, socket)
-    });
-    for id in [1, 2] {
-        let text = session.call(id).await?.to_string();
-        assert!(text.contains("incomplete"), "{text}");
-        assert!(text.contains("reinstall phux"), "{text}");
-        assert!(!text.contains("call the tool again"), "{text}");
-    }
-    assert!(!dir.path().join("log").exists(), "it started a phux");
     Ok(())
 }

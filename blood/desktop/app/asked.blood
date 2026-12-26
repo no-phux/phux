@@ -44,7 +44,7 @@ pub fn read_asked(url: str) -> Option<Asked> {
     })
 }
 
-pub fn App.ask(mut a: App, what: Asked) { a.asked.push(Opening { what: what.clone(), since: a.now }) }
+pub fn App.ask(mut a: App, what: Asked) { a.behind = true; a.asked.push(Opening { what: what.clone(), since: a.now }) }
 
 /// Opens what waits, in the window in front, once the sessions of this computer are known.
 pub fn App.open_asked(mut a: App) {

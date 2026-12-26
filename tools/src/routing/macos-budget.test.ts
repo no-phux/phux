@@ -18,7 +18,7 @@ import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
-  "blood.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | push branches BLOOD, workflow_dispatch",
+  "blood.yml cli-mac → build-cli.yml mac on xcode-27 | push branches BLOOD, workflow_dispatch",
   // Only when something in the desktop app has changed since the last one.
   "blood.yml desk → desk-build.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
   "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches BLOOD, workflow_dispatch",
@@ -37,8 +37,8 @@ const MACOS_BUDGET = [
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
-  "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
-  "release.yml cli-build → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
+  "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
   "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
   "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
@@ -307,7 +307,7 @@ function calledApple(
   ancestors = new Set<string>(),
   parentIos = true,
 ): Array<AppleLeg & { definedIn: string }> {
-  // linux calls of rune-build.yml do not take an Apple runner.
+  // linux calls of build-cli.yml and rune-build.yml do not take an Apple runner.
   if (calledHosts(caller) === "linux" || ancestors.has(file)) return [];
   const seen = new Set(ancestors).add(file);
   const ios = parentIos && calledIos(caller);

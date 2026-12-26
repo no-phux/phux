@@ -10,7 +10,7 @@ test "a phux link names something to show, and anything else is refused" {
     assert read_asked("https://example.com") is .None
     assert read_asked("https://phux.sh/connect?url=wss://a:1#token=x") is .Some(.Pair { .. })
     assert read_asked("phux://connected") is .Some(.Not { .. })
-    for bad in ["phux://pane/3", "phux://pane/@99999999999", "phux://session/", "phux://session/a%0Ab", "phux://session/a%4", "phux://tab/work/0", "phux://tab/2", "phux://run/ls", "phux://folder/a%00b"] {
+    for bad in ["phux://pane/3", "phux://pane/@99999999999", "phux://session/", "phux://session/a%0Ab", "phux://session/a%FF", "phux://tab/work/0", "phux://tab/2", "phux://run/ls", "phux://folder/a%00b"] {
         assert read_asked(bad) is .Some(.Not { .. })
     }
 }

@@ -114,7 +114,7 @@ pub fn App.open_by(mut a: App, w: u64, plugin: str, id: str) {
     let cwd = a.windows[w].facts.cwd_of(u.on)
     let there = a.plugins.openers[i].there
     if there && !u.on.pane.host.is_empty() { a.lines[n].say("${a.plugins.openers[i].of.title} runs on ${host}. Open that computer here to use it."); return }
-    let argv = match a.plugins.openers[i].argv(Pressed { link: u.link.clone(), pane: word_of(u.on.pane), host: host.clone(), cwd: cwd.clone() }) { .Ok(argv) => argv.clone(), .Err(why) => { a.lines[n].say(why); return } }
+    let argv = match a.plugins.openers[i].argv(Pressed { link: u.link.clone(), pane: u.on.pane.address(), host: host.clone(), cwd: cwd.clone() }) { .Ok(argv) => argv.clone(), .Err(why) => { a.lines[n].say(why); return } }
     if there { a.lines[n].core.act(.NewPaneBeside { pane: u.on.pane.clone(), side: .Right, cwd, argv }); return }
     let root = a.plugins.openers[i].root.clone()
     a.effects.push(.Exec { to: Asker { win: a.windows[w].id, area: OPENED, what: "${plugin} ${a.plugins.openers[i].of.title}" }, args: argv, cwd: if host.is_empty() && !cwd.is_empty() { cwd } else { root } })

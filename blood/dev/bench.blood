@@ -1,0 +1,184 @@
+/// Holds the benchmarks of a Blood package to what was recorded for them. What a benchmark allocates is
+/// the same on every machine and may hardly grow. Its time depends on the machine: it is printed, no more.
+namespace pdev
+
+priv const MOST_ALLOCS: f64 = 1.1
+/// A few more never matter, where 1.1 times next to none is none.
+priv const SPARE_ALLOCS: f64 = 8.0
+priv const APP: str = "/blood/desktop"
+
+@derive(Copy)
+priv struct Cost {
+    ns: f64,
+    allocs: u64,
+}
+
+@derive(std.Json, Copy)
+priv struct BenchStats {
+    median_ns_per_iter: f64,
+    allocs_per_iter: f64,
+}
+
+@derive(std.Json)
+priv struct BenchRow {
+    name: str,
+    stats: BenchStats,
+}
+
+@derive(std.Json)
+priv struct BenchOutput {
+    benchmarks: Vec<BenchRow>,
+}
+
+/// Why the compiler's JSON cannot give a benchmark's cost.
+priv fn cost_error(bad: std.json.Bad) -> str {
+    match bad.field {
+        .Some("median_ns_per_iter") => "blood bench gave no time",
+        .Some("allocs_per_iter") => "blood bench gave no allocations",
+        _ => "blood bench gave no JSON",
+    }
+}
+
+/// What `blood bench --json` printed.
+priv fn costs(json: str) -> Result<Map<str, Cost>, str> {
+    let said = match (try std.json.decode<BenchOutput>(json)) {
+        .Ok(parsed) => parsed,
+        .Err(bad) => return .Err(cost_error(bad)),
+    }
+    if said.benchmarks.len() == 0 { return .Err("blood bench ran nothing") }
+    let out = Map.new<str, Cost>()
+    for one in said.benchmarks {
+        let cost = Cost {
+            ns: std.f64.round(one.stats.median_ns_per_iter),
+            allocs: std.f64.round(one.stats.allocs_per_iter).to_u64(),
+        }
+        out.insert(one.name.clone(), cost)
+    }
+    .Ok(out)
+}
+
+/// What is wrong with `now`, one line each.
+priv fn too_dear(was: Map<str, u64>, now: Map<str, Cost>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..now.len() {
+        let name = now.keys_view()[i]
+        let cost = now.values_view()[i]
+        if was.get_cloned_str(name) is .Some(old) {
+            if cost.allocs.to_f64() > old.to_f64() * MOST_ALLOCS + SPARE_ALLOCS {
+                out.push("${name} allocates ${cost.allocs} times, and ${old} were recorded")
+            }
+        } else {
+            out.push("${name} is not recorded; run pdev bench with --save")
+        }
+    }
+    for name in was.keys_view() {
+        if !now.contains_str(name) { out.push("${name} is recorded and did not run") }
+    }
+    out
+}
+
+/// One report row, with time aligned independently of the benchmark's name.
+priv fn report_line(name: str, cost: Cost) -> str {
+    let line = ""
+    line.push_pad_end(name, 40, std.text.Char(32))
+    line.push(" ")
+    line.push_pad_start(std.text.fmt_f64_fixed(cost.ns / 1000.0, 1), 10, std.text.Char(32))
+    line.push(" us ${cost.allocs} allocations")
+    line
+}
+
+/// The times and allocation counts to print before recording or judging them.
+priv fn report(now: Map<str, Cost>) -> str {
+    let out = ""
+    for i in 0..now.len() { out.push("${report_line(now.keys_view()[i], now.values_view()[i])}\n") }
+    out
+}
+
+/// What bench.json holds.
+priv fn allocation_text(now: Map<str, Cost>) -> str {
+    let all = Map.new<str, u64>()
+    for i in 0..now.len() { all.insert(now.keys_view()[i].clone(), now.values_view()[i].allocs) }
+    "${std.json.encode_pretty(all)}\n"
+}
+
+/// The app builds in a workspace of its own, which `desk` puts together. The others build where they are.
+priv fn bench_command(at: str) -> std.sys.Command needs { std.sys.Env } {
+    let is_app = at.ends_with(APP)
+    let cmd = std.sys.command(if is_app { "bun" } else { std.sys.Env.var("BLOOD") ?? "blood" })
+    let before: Vec<str> = if is_app { ["tools/main.ts", "desk"] } else { [] }
+    for arg in before { std.sys.arg(mut cmd, arg) }
+    for arg in ["bench", ".", "--samples", "10", "--json"] { std.sys.arg(mut cmd, arg) }
+    std.sys.in_dir(mut cmd, if is_app { at[0..at.len() - APP.len()].clone() } else { at })
+    cmd.stderr = .Inherit
+    cmd
+}
+
+/// Runs the benchmarks and answers what the compiler printed as JSON.
+priv fn measure(at: str, directory: str) -> Result<str, str> needs { std.sys.Env, std.sys.Process } {
+    let ran = try {
+        std.sys.Process.run_status(bench_command(at))?
+    } catch {
+        std.sys.IoError { kind, path } => return .Err("${path}: ${kind}"),
+    }
+    match ran.status {
+        .Code { code: 0 } => .Ok(ran.stdout),
+        _ => .Err("blood bench failed in ${directory}"),
+    }
+}
+
+/// The recorded allocation counts at `file`.
+priv fn recorded(file: str) -> Result<Map<str, u64>, str> needs { std.sys.Fs } {
+    let text = try {
+        std.sys.Fs.read_text(file)?
+    } catch {
+        std.sys.IoError { kind, .. } => return .Err("${file}: ${kind}"),
+        std.Malformed { .. } => return .Err("${file}: not UTF-8"),
+    }
+    match (try std.json.decode<Map<str, u64>>(text)) {
+        .Ok(all) => .Ok(all),
+        .Err(bad) => .Err("${file}: ${bad.format_in(text)}"),
+    }
+}
+
+priv fn failure(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("pdev: ${message}")
+    1
+}
+
+/// Runs PACKAGE's benchmarks, records them with `save`, or judges them against bench.json.
+priv fn bench(directory: str, save: bool) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } {
+    let at = try {
+        std.sys.Fs.resolve(directory)?
+    } catch {
+        std.sys.IoError { kind, .. } => return failure("${directory}: ${kind}"),
+    }
+    let json = match measure(at, directory) {
+        .Ok(text) => text,
+        .Err(message) => return failure(message),
+    }
+    let now = match costs(json) {
+        .Ok(found) => found,
+        .Err(message) => return failure(message),
+    }
+    try {
+        std.sys.Stdio.write_out(report(now))?
+    } catch {
+        std.sys.IoError { kind, .. } => return failure("<stdout>: ${kind}"),
+    }
+    let file = std.path.join_in(std.path.host_flavor(), at, "bench.json")
+    if save {
+        try {
+            std.sys.write_text(file, allocation_text(now))?
+        } catch {
+            std.sys.IoError { kind, .. } => return failure("${file}: ${kind}"),
+        }
+        return 0
+    }
+    let was = match recorded(file) {
+        .Ok(all) => all,
+        .Err(message) => return failure(message),
+    }
+    let wrong = too_dear(was, now)
+    for line in wrong { std.sys.Stdio.eprintln(line) }
+    if wrong.len() == 0 { 0 } else { 1 }
+}

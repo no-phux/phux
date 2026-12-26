@@ -13,25 +13,13 @@ pub fn Input.return_from_attention(mut i: Input, c: bphux.state.Client) {
     let .Some(p) = std.mem.take(mut i.origin) else { i.out.push(.Say { text: "nowhere to return to" }); return }
     let here = p.session == c.session.id
     let n = c.sessions.find_index({ s => s.id == p.session })
-    if here && !shows(c, p.pane) || !here && n is .None { i.out.push(.Say { text: "${pane_label(p.pane)} is gone" }); return }
+    if here && !shows(c, p.pane) || !here && n is .None { i.out.push(.Say { text: "${p.pane.address()} is gone" }); return }
     i.travel(c, p.pane, if n is .Some(k) { c.sessions[k].name.clone() } else { "" }, "", 0)
-}
-
-/// A pane as a config names it: `@3`, or `host/@3` for one on another machine.
-priv fn pane_named(text: str) -> Option<bphux.state.PaneId> {
-    let at = text.rfind("@") ?? return .None
-    let digits = text[at + 1..]
-    let n: Option<u64> = try std.text.parse_u64(digits)
-    let id = n ?? return .None
-    if id > 4294967295 { return .None }
-    if at == 0 { return .Some(bphux.state.PaneId.local(id.to_u32())) }
-    if at < 2 || text.byte(at - 1) != '/' { return .None }
-    .Some(bphux.state.PaneId { id: id.to_u32(), host: text[..at - 1].clone() })
 }
 
 /// `find-jump { resource, text, nth, session }`.
 priv fn find_jump(c: bphux.state.Client, a: Named) -> bphux.state.Action {
-    let pane = pane_named(a.str_arg("resource") ?? "") ?? { return unsupported("find-jump without a pane") }
+    let pane = bphux.state.pane_named(a.str_arg("resource") ?? "") ?? { return unsupported("find-jump without a pane") }
     let text = a.str_arg("text") ?? { return unsupported("find-jump without a text") }
 
     let nth = std.num.max(a.int_arg("nth") ?? 0, 0).to_u64()

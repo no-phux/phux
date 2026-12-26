@@ -56,7 +56,7 @@ pub fn found(h: bphux.state.Hunt, panes: [(bphux.state.PaneId, str)]) -> bphux.s
         let l: view bphux.state.FoundLine = h.lines[i]
         let k = panes.find_index({ p => p.0 == l.pane })
         let session = if k is .Some(k) { panes[k].1.clone() } else { "" }
-        let place = if session.is_empty() { pane_label(l.pane) } else { "${session} ${pane_label(l.pane)}" }
+        let place = if session.is_empty() { l.pane.address() } else { "${session} ${l.pane.address()}" }
         rows.push(bphux.state.Choice { label: clipped(l.text, l.at, h.text.len()), detail: "${place} · ${up} up",
             action: .FindJump { pane: l.pane.clone(), session, text: h.text.clone(), nth } })
     }
