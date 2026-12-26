@@ -210,8 +210,10 @@ impl Play {
             output: Tag::new("screen")?,
             format: Tag::new("test.frames/1")?,
             input: Vec::new(),
+            looks: false,
             cuts: 0,
             state: State::Behind,
+            turn: 0,
             up: None,
             ending: None,
         };
@@ -317,6 +319,7 @@ impl Real for Play {
                     State::Waits(_) => "waits".to_owned(),
                     State::Follows(last) => (last - self.began).to_string(),
                     State::Behind => "behind".to_owned(),
+                    State::Shows(_) => "another kind".to_owned(),
                 },
             )
         });

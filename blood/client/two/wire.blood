@@ -26,7 +26,6 @@ pub const CUT_BEGIN: u8 = 0xDE
 pub const CUT_CHUNK: u8 = 0xDF
 pub const CUT_READY: u8 = 0xE0
 pub const OUTPUT: u8 = 0xE1
-pub const SNAPSHOT: u8 = 0xE4
 pub const VIEW_END: u8 = 0xE6
 pub const BLOCK_RESULT: u8 = 0xE7
 
