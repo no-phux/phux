@@ -317,6 +317,12 @@ impl Rights {
         self.scope.is_owners
     }
 
+    /// Whether this is a device from when a pairing gave less.
+    pub(super) fn is_an_old_device(&self) -> bool {
+        let clauses = self.scope.clauses.as_deref();
+        self.scope.within.is_none() && clauses.is_some_and(crate::workload::is_legacy_pairing)
+    }
+
     pub(super) fn on(&self, on: On<'_>) -> Allowed {
         self.scope.on(on, None)
     }

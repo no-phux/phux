@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use phux_core::block::{Attribution, BlockKey, CreatorName, Evidence, FlavorName, Opaque, RunId};
+use phux_core::block::{Attribution, BlockKey, CreatorName, FlavorName, Opaque, RunId};
 use phux_core::{OperationId, Stamp};
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Cut, Effect, FromCreator, Input,
@@ -306,7 +306,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
     }
 
     /// Answer a question. The creator decides, and the first answer it takes
-    /// closes the question. `is_the_owner`: it is from the person themselves.
+    /// closes the question. `as_person`: whether it is from the person whom some
+    /// questions are for, or why not.
     ///
     /// # Errors
     ///
@@ -315,7 +316,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         &mut self,
         block: BlockKey,
         answer: Answer,
-        is_the_owner: bool,
+        as_person: Result<(), String>,
         now: Stamp,
     ) -> Result<Receiver<AnswerVerdict>, AnswerVerdict> {
         let refused = |why: String| AnswerVerdict::Refused { why };
@@ -324,14 +325,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let live = self.live.get(&block);
         let ask = live.and_then(|live| live.asks.get(&answer.ask));
         let ask = ask.ok_or(AnswerVerdict::TooLate)?;
-        if ask.answer_by == AnswerBy::Person && !is_the_owner {
-            let unseen = answer.by.evidence.known() == Some(&Evidence::Unconfirmed);
-            let why = if unseen {
-                "only the owner may answer it here, and phux can't tell which program this is from"
-            } else {
-                "only the owner may answer it here; whoever may type can answer in the block itself"
-            };
-            return Err(refused(why.to_owned()));
+        if ask.answer_by == AnswerBy::Person {
+            as_person.map_err(refused)?;
         }
         ask.accepts(&answer, now)
             .map_err(|error| refused(error.why))?;
@@ -423,13 +418,4 @@ impl<K: Keep, A: Around> Registry<K, A> {
 
 fn away() -> Refused {
     Refused::new("its creator is away")
-}
-
-/// Whether core has evidence that `who` is a person. An outside creator's
-/// word for it is not evidence.
-pub(crate) fn is_a_person(who: &Attribution) -> bool {
-    use phux_core::PrincipalId;
-    use phux_core::block::Party;
-    let owner = Party::Principal(PrincipalId::Owner.into());
-    who.party.known() == Some(&owner) && who.evidence.known() == Some(&Evidence::Issued)
 }

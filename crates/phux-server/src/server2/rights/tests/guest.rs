@@ -110,7 +110,7 @@ pub(in crate::server2) struct Place {
 /// One at the other end of a connection.
 pub(in crate::server2) struct Guest {
     pub(in crate::server2) host: Host,
-    pub(super) id: u32,
+    pub(in crate::server2) id: u32,
     written: Written,
     /// Bytes of it that were not read yet.
     bytes: BytesMut,

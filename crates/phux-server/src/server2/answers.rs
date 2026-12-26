@@ -14,8 +14,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use phux_core::block::{BlockKey, Caller, RunId};
-use phux_core::{OperationId, Stamp};
+use phux_core::block::{BlockKey, Caller, Evidence, RunId};
+use phux_core::{OperationId, PrincipalId, Stamp};
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::Answered;
 use phux_protocol::v2::{self as wire, Verdict};
@@ -24,6 +24,7 @@ use phux_resource::creator::{self, AnswerVerdict, AskId};
 use tokio::sync::oneshot::Receiver;
 
 use super::again::is_the_owner;
+use super::client::Client;
 use super::host::Server;
 use super::same;
 use crate::edge2::No;
@@ -154,6 +155,26 @@ impl Answers {
     }
 }
 
+/// Whether this is the person whom some questions are for, or why not.
+fn as_person(one: &Client) -> Result<(), String> {
+    if is_the_owner(one) {
+        return Ok(());
+    }
+    let principal = &one.caller.actor.principal;
+    Err(match principal {
+        PrincipalId::Credential(id) if one.rights.is_an_old_device() => format!(
+            "this device was paired before it could answer: `phux workload repair-paired {id}` \
+             on that computer lets it"
+        ),
+        _ if one.caller.evidence == Evidence::Unconfirmed => {
+            "only the owner may answer it here, and phux can't tell which program this is from"
+                .to_owned()
+        }
+        _ => "only the owner may answer it here; whoever may type can answer in the block itself"
+            .to_owned(),
+    })
+}
+
 impl Server {
     /// Someone answers what a block asks. The verdict follows.
     pub(super) fn answer(&mut self, client: u32, ask: &AskAnswer, now: Stamp) -> Result<(), No> {
@@ -183,7 +204,7 @@ impl Server {
                 return Err(No::new(ErrorCode::InvalidCommand, "id_used", why));
             }
         }
-        let by = (one.caller.clone(), is_the_owner(one));
+        let by = (one.caller.clone(), as_person(one));
         match self.give(id, &question, ask, by, now) {
             Err(verdict) => self.say_judged(waiter, id, verdict),
             Ok(verdict) => {
@@ -211,7 +232,7 @@ impl Server {
         id: OperationId,
         question: &Question,
         ask: &AskAnswer,
-        (by, is_the_owner): (Caller, bool),
+        (by, as_person): (Caller, Result<(), String>),
         now: Stamp,
     ) -> Result<Receiver<AnswerVerdict>, AnswerVerdict> {
         let (block, asked, revision) = question;
@@ -232,7 +253,7 @@ impl Server {
             by: by.attribution(),
             reply: same::record(&ask.reply.0).ok_or_else(|| refused("the answer can't be read"))?,
         };
-        self.registry.answer(*block, answer, is_the_owner, now)
+        self.registry.answer(*block, answer, as_person, now)
     }
 
     fn await_verdict(&self, id: OperationId, mut verdict: Receiver<AnswerVerdict>) {
@@ -283,7 +304,35 @@ impl Server {
 mod tests {
     use std::error::Error;
 
+    use phux_core::actor::PrincipalKind;
+
     use super::*;
+    use crate::policy::testing::{parse_scopes, scoped_grant};
+    use crate::server2::rights::tests::guest::Place;
+    use crate::workload::LEGACY_PAIRED_DEVICE_SCOPE;
+
+    /// Its owner has it in their hands and can't know why else.
+    #[tokio::test(start_paused = true)]
+    async fn an_old_phone_hears_how_it_may_answer() -> Result<(), Box<dyn Error>> {
+        let test = async {
+            let place = Place::new().await?;
+            let says = |scope: &str| -> Result<String, Box<dyn Error>> {
+                let grant = scoped_grant(&parse_scopes(&[scope]), None)?;
+                let one = place.join(&grant.with_kind(PrincipalKind::Human));
+                let why = place.host.with(|server, _| {
+                    let one = server.clients.get(&one.id);
+                    one.map(|one| as_person(one).err().unwrap_or_default())
+                });
+                Ok(why.ok_or("it left")?)
+            };
+            let old = says(LEGACY_PAIRED_DEVICE_SCOPE)?;
+            assert!(old.contains("phux workload repair-paired "), "{old}");
+            let guest = says("observe,input@global")?;
+            assert!(guest.starts_with("only the owner "), "{guest}");
+            Ok(())
+        };
+        tokio::task::LocalSet::new().run_until(test).await
+    }
 
     /// A creator that never says holds up its own question, and not the same
     /// one of a later run.
