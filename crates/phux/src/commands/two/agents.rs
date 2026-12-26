@@ -109,7 +109,7 @@ pub(super) async fn resolve(
 pub(super) async fn watched(two: &mut Two, found: &Match) -> Result<BlockKey, Refusal> {
     let key = same(&found.block.block).map_err(LinkError::from)?;
     let session = same(&found.session).map_err(LinkError::from)?;
-    two.link.watch(session).await?;
+    two.keep(session).await?;
     Ok(key)
 }
 
