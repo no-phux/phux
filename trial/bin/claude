@@ -1,0 +1,16 @@
+#!/bin/bash
+# agent NAME WORK_S QUESTION [ANSWER...]: works that long, asks, and goes on when it is answered. Without a question it works on.
+stty -icanon -echo
+name=$1; work=$2; q=$3; shift 3; n=0; IFS='|'; choices="$*"; unset IFS
+say() { printf '\033]7501;state=%s:app=%s\033\\' "$1" claude; }
+while :; do
+  n=$((n+1)); say working; t0=$SECONDS
+  while [ $((SECONDS-t0)) -lt $work ]; do
+    printf '\033]2;%s\007' "$name"; echo "● Read(src/$name/$((RANDOM%40)).ts)"; echo "  ⎿  $((RANDOM%300)) lines"; sleep 1
+    [ -n "$q" ] || t0=$SECONDS
+  done
+  id="$$-$n"; printf '\n%s\n' "$q"; printf '\033]2;phux-ask[%s]:%s?s=%s\033\\' "$id" "$q" "$choices"; say blocked
+  echo "$(date +%s) asked $name $id" >> $HOME/asks.log
+  read -r a; echo "$(date +%s) answered $name $id $a" >> $HOME/asks.log
+  printf '\033]2;%s\007' "$name"; echo "> $a"
+done
