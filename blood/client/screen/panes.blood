@@ -31,7 +31,7 @@ pub fn Span.holds(s: Span, row: u64, col: u64) -> bool {
 }
 
 /// Where a terminal of `cols` by `rows` goes in `r`. A smaller one, which another client sized, is
-/// centered; a larger one is cut at the right and bottom.
+/// centered; of a larger one there is only a part.
 pub fn letterbox(r: bphux.state.Rect, cols: u64, rows: u64) -> bphux.state.Rect {
     let w = std.num.min(cols, r.w)
     let h = std.num.min(rows, r.h)
@@ -44,16 +44,33 @@ priv fn top_row(p: bphux.state.Pane) -> u64 {
     history - std.num.min(history, p.scroll)
 }
 
-priv fn draw_cells(mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, marks: Marks) {
+/// What of a pane's screen is drawn: its left columns, and the rows from `first` on.
+@derive(Copy)
+pub struct Part { pub at: bphux.state.Rect, pub first: u64 }
+
+/// Of a screen that another client made taller, the rows down to the line that is worked on. Scrolling back
+/// brings those above into view with the history. A program that fills the screen and hides its cursor begins at the top.
+pub fn part_of(c: bphux.state.Client, p: bphux.state.Pane, r: bphux.state.Rect) -> Part {
     let t: view vt.Terminal = p.replica.screen
-    let inner = letterbox(r, t.cols(), t.rows())
-    let top = top_row(p)
-    for y in 0..inner.h { draw_line(mut f, t, inner, y, top + y, marks) }
+    let at = letterbox(r, t.cols(), t.rows())
+    let on = t.cursor()
+    let (row, back): (u64, u64) = if c.copy is .Some(k) && k.pane == p.id { (k.cursor.row - std.num.min(k.cursor.row, top_row(p)), 0) }
+        else if t.is_alt_screen() && !on.visible { (0, 0) }
+        else { (on.row, p.scroll) }
+    let over = row + 1 - std.num.min(row + 1, at.h + back)
+    Part { at, first: std.num.min(over, t.rows() - at.h) }
 }
 
-/// Draws the terminal's row `y`, which is row `line` of its history, into `inner`.
-priv fn draw_line(mut f: Frame, t: vt.Terminal, inner: bphux.state.Rect, y: u64, line: u64, marks: Marks) {
-    let base = (inner.y + y) * f.cols + inner.x
+priv fn draw_cells(mut f: Frame, p: bphux.state.Pane, part: Part, marks: Marks) {
+    let top = top_row(p) + part.first
+    for y in 0..part.at.h { draw_line(mut f, p.replica.screen, part, y, top + y, marks) }
+}
+
+/// Draws row `at` of the part, which is row `line` of the terminal's history.
+priv fn draw_line(mut f: Frame, t: vt.Terminal, part: Part, at: u64, line: u64, marks: Marks) {
+    let inner = part.at
+    let y = part.first + at
+    let base = (inner.y + at) * f.cols + inner.x
     // Asking for a style costs more than all the rest here, and a cell mostly has its neighbor's.
     let held: Option<(u16, vt.Style)> = .None
     for x in 0..inner.w {
@@ -120,18 +137,18 @@ priv const JOINER: u32 = 0x200D
 priv const EMOJI_LOOK: u32 = 0xFE0F
 
 /// The cursor of the focused pane, when its program shows one and the live screen is in view.
-priv fn cursor_in(p: bphux.state.Pane, r: bphux.state.Rect) -> Option<Cursor> {
+priv fn cursor_in(p: bphux.state.Pane, part: Part) -> Option<Cursor> {
     let t: view vt.Terminal = p.replica.screen
     let c = t.cursor()
     if !c.visible || p.scroll > 0 || p.ended is .Some(_) { return .None }
-    let inner = letterbox(r, t.cols(), t.rows())
-    if c.row >= inner.h || c.col >= inner.w { return .None }
+    let inner = part.at
+    if c.row < part.first || c.row >= part.first + inner.h || c.col >= inner.w { return .None }
     let code: u8 = match c.shape {
         .Block => if c.blink { 1 } else { 2 },
         .Underline => if c.blink { 3 } else { 4 },
         .Bar => if c.blink { 5 } else { 6 },
     }
-    .Some(Cursor { x: inner.x + c.col, y: inner.y + c.row, code })
+    .Some(Cursor { x: inner.x + c.col, y: inner.y + c.row - part.first, code })
 }
 
 /// Whether a cell is on the ring around the focused pane, corners included.
@@ -277,8 +294,9 @@ priv fn draw_tab(mut f: Frame, last: Frame, t: Theme, c: bphux.state.Client, til
             }
         }
         if p.replica.drawable() {
-            if copying { draw_cells(mut f, p, r, marks) } else { draw_again(mut f, last, p, r, marks.dim) }
-            if focused && !copying { f.cursor = cursor_in(p, r) }
+            let part = part_of(c, p, r)
+            if copying { draw_cells(mut f, p, part, marks) } else { draw_again(mut f, last, p, part, marks.dim) }
+            if focused && !copying { f.cursor = cursor_in(p, part) }
         }
         if r.y == 0 || r.w <= TITLE_CHROME { continue }
         let ruled = a.rail == .Some(r.y - 1)

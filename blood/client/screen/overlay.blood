@@ -153,7 +153,7 @@ priv fn draw_menu(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, 
     let from = scrolled(0, at, found.len(), high)
     for i in 0..std.num.min(high, found.len() - from) {
         let n = found[from + i]
-        draw_choice(mut f, t, r, r.y + 3 + i, rows[n], if !how.several { "" } else if how.ticked.contains(n) { "[x] " } else { "[ ] " }, filter, from + i == at)
+        draw_choice(mut f, t, r, r.y + 3 + i, rows[n], if rows[n].digit > 0 { "${rows[n].digit} " } else if rows.any({ c => c.digit > 0 }) { "  " } else if !how.several { "" } else if how.ticked.contains(n) { "[x] " } else { "[ ] " }, filter, from + i == at)
     }
     draw_scrollbar(mut f, t, right, r.y + 3, high, found.len(), from)
 }

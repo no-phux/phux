@@ -151,7 +151,11 @@ priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) 
         }
     }
     if next is .None { next = first.clone() }
-    let .Some(id) = next else { return .None }
+    question_of(c, next ?? { return .None })
+}
+
+/// What `id` asks, with its answers. One that only rang is gone to.
+priv fn question_of(c: bphux.state.Client, id: bphux.state.PaneId) -> Option<bphux.state.Action> {
     let .Some(p) = c.pane(id) else { return .None }
     let .Some(q) = p.ask else { return .Some(.FocusPane { pane: id.clone() }) }
     let rows: Vec<bphux.state.Choice> = []
@@ -160,7 +164,8 @@ priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) 
         let send: bphux.state.Action = .Answer { pane: id.clone(), id: q.id.clone(), text: .Some(text.clone()) }
         // A row cuts a long one, which is then read whole before it goes.
         let act = if bphux.screen.width(text) > 40 { bphux.state.Action.Show { overlay: .Confirm { text: text.clone(), yes: send } } } else { send }
-        rows.push(bphux.state.Choice { label: text.clone(), action: act })
+        let n = rows.len() + 1
+        rows.push(bphux.state.Choice { label: text.clone(), action: act, digit: if n < 10 { n } else { 0 } })
     }
     rows.append_cloned(q.choices)
     rows.push(bphux.state.Choice { label: "Dismiss the question", action: .Answer { pane: id.clone(), id: q.id.clone(), text: .None } })

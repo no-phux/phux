@@ -46,9 +46,10 @@ priv fn cell_in(c: bphux.state.Client, s: bphux.screen.Screen, pane: bphux.state
     let .Some(p) = c.pane(pane) else { return .None }
     for t in s.placed(c) {
         if t.pane != pane { continue }
-        let r = bphux.screen.letterbox(t.rect, p.replica.screen.cols(), p.replica.screen.rows())
+        let part = bphux.screen.part_of(c, p, t.rect)
+        let r = part.at
         if r.w == 0 || r.h == 0 { return .None }
-        return .Some((std.num.min(col - std.num.min(col, r.x), r.w - 1), std.num.min(row - std.num.min(row, r.y), r.h - 1)))
+        return .Some((std.num.min(col - std.num.min(col, r.x), r.w - 1), part.first + std.num.min(row - std.num.min(row, r.y), r.h - 1)))
     }
     .None
 }

@@ -48,6 +48,23 @@ test "what was so at the attach is not news, and work that nobody saw is not don
     assert n.due(s, 10 * S) == .Some(Alert { title: "wizard needs you", body: "api in dev" })
 }
 
+test "those that ask shortly after one another are told together, and nobody waits long for the others" {
+    let s = Settings {}
+    let n = Notifier.new(0)
+    let all: Vec<Watched> = []
+    for i in 1..5u32 { all.push(w(i, .Working)) }
+    n.look(all, true, [], s, S)
+    for i in 0..4 {
+        all[i].phase = .Waits
+        // A fifth of a second between them, and the last a second later.
+        n.look(all, true, [], s, 5 * S + (if i == 3 { S * 3 / 2 } else { i * S / 5 }))
+    }
+    assert n.due(s, 6 * S) is .None && n.due(s, 6 * S + S / 5) is .None
+    assert n.wake() == .Some(7 * S)
+    assert n.due(s, 7 * S) is .Some(a) && a.title == "3 need you" && a.body == "wizard, wizard, wizard"
+    assert n.due(s, 7 * S + S / 2) is .Some(a) && a.title == "wizard needs you"
+}
+
 test "what passes within the second or is looked at meanwhile is not told" {
     let s = Settings {}
     let n = at_work(s)

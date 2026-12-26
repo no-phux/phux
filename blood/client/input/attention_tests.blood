@@ -115,6 +115,40 @@ test "next-attention goes to another session only when nothing asks in this one"
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
 }
 
+/// Pane 20 of the session "two" comes on screen, as after a switch.
+priv fn Rig.comes(mut r: Rig) {
+    r.core.client.session = bphux.state.SessionRow { id: 2, name: "two" }
+    r.core.client.panes.push(bphux.state.Pane { id: pid(20), replica: bphux.Replica.new(24, 80) })
+    r.core.client.tabs = [bphux.state.Tab { id: [9], root: leaf(20), focus: pid(20) }]
+    r.core.client.active = 0
+}
+
+test "a question in another session is asked on arrival, and what was typed on the way answers it" {
+    let r = Rig.new("")
+    r.core.client.waiting.push((pid(20), "two"))
+    r.send("\x01q2")
+    assert r.typed().is_empty()
+    r.comes()
+    r.wait(50)
+    assert r.typed().is_empty() && r.core.client.overlay is .None
+    r.core.client.panes[3].ask = .Some(bphux.state.Question { id: "q", text: "Go?", answers: ["yes", "no"] })
+    r.wait(50)
+    std.test.assert_eq("answer ${r.answered()}", r.answered(), "@20 q no")
+    assert r.typed().is_empty()
+}
+
+test "a pane of another session that asks nothing after all gives the keys back" {
+    let r = Rig.new("")
+    r.core.client.waiting.push((pid(20), "two"))
+    r.send("\x01q")
+    r.comes()
+    r.wait(50)
+    r.send("x")
+    assert r.typed().is_empty()
+    r.wait(600)
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "x")
+}
+
 test "a pane whose agent says it is urgent is waiting too" {
     let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
     r.core.client.panes[2].urgent = true

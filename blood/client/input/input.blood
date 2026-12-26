@@ -103,6 +103,9 @@ pub fn Input.feed(mut i: Input, bytes: [u8], now_ns: u64) {
 /// Whether what is typed comes over a link, which can hold back the rest of a sequence.
 pub fn Input.over_link(mut i: Input, link: bool) { i.decoder.link = link }
 
+/// Ctrl-C and Ctrl-U clear the half line that the shell may have, so what follows stands by itself.
+pub fn clears_line(key: bphux.state.Key) -> bool { key.mods == CTRL && (key.code == K_C || key.code == K_U) && !(key.press is .Release) }
+
 /// After typed text was thrown away, what follows it without a pause is as well. The end of a command must
 /// not run without its start.
 priv const PAUSE_NS: u64 = 700000000
@@ -129,9 +132,12 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     i.settle_reports(c, s)
     if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
     if i.done >= i.queue.len() { return .None }
+    // What is typed on the way to a question is for that question.
+    if i.trip is .Some(t) { if t.errand is .Question { return .None } }
     let e = std.mem.replace(mut i.queue[i.done], Event.SchemeChanged)
     i.done += 1
     i.observe(c, now_ns)
+    if e is .Key { key } && clears_line(key) { i.rest_ns = 0 }
     if now_ns < i.rest_ns && e is .Key { .. } | .Paste { .. } { i.rest_ns = now_ns + PAUSE_NS; return .Some([]) }
     match e {
         .Key { key } => i.key(c, s, with_text(key), now_ns),
@@ -262,7 +268,10 @@ pub fn Input.run(mut i: Input, c: bphux.state.Client, on: Option<bphux.state.Pan
         "navigate-back" => i.navigate(c, true),
         "navigate-forward" => i.navigate(c, false),
         // Nothing asks here, so to the first pane that waits in another session.
-        "next-attention" if c.waiting.len() > 0 && question_menu(c, on) is .None => i.travel(c, c.waiting[0].0, c.waiting[0].1, "", 0),
+        "next-attention" if c.waiting.len() > 0 && question_menu(c, on) is .None => {
+            i.save_origin(c)
+            i.travel(c, c.waiting[0].0, c.waiting[0].1, .Question)
+        },
         "next-attention" => {
             let next = question_menu(c, on) ?? .Say { text: "no pane is waiting for an answer" }
             if next is .FocusPane { .. } { i.save_origin(c) }
@@ -292,7 +301,7 @@ pub fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Acti
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }
-    if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, text, nth); return }
+    if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, if text.is_empty() { .Pane } else { .Text { text: text.clone(), nth } }); return }
     // A question is read beside the pane that asks it.
     if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[rows.len() - 1].action is .Answer { pane, .. } {
         i.save_origin(c)

@@ -66,6 +66,7 @@ pub fn Core.count_peers(mut c: Core) {
     c.client.waiting.clear()
     c.client.far_agents.clear()
     let at: Vec<Option<u32>> = [c.session_by_key(p.session) for p in c.peers]
+    let titles: Vec<str> = [match c.pane_elsewhere(p.pane) { .Some(o) => o.program_title.clone(), .None => "" } for p in c.peers]
     for s in mut c.client.sessions {
         for n in 0..c.peers.len() {
             let p: view Peer = c.peers[n]
@@ -81,6 +82,7 @@ pub fn Core.count_peers(mut c: Core) {
             c.client.far_agents.push(FarAgent {
                 pane: p.pane.clone(), session: s.name.clone(), session_id: s.id,
                 name: if name.is_empty() { "unnamed agent" } else { name }, state: p.state.clone(), asks, seen: p.seen,
+                title: titles[n].clone(),
             })
         }
     }

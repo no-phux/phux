@@ -90,7 +90,7 @@ pub fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) 
         .Button { action } => i.run(c, focus_of(c), Named.bare(canonical_action(action))),
         .Scope { scope } => i.out.push(.ShowAgents { scope }),
         .Machine { host } => i.out.push(.ShowAgentsOn { host: host.clone() }),
-        .Far { session, pane } => i.travel(c, pane, session, "", 0),
+        .Far { session, pane } => i.travel(c, pane, session, .Pane),
         .Project { key } => i.out.push(.FoldProject { key: key.clone() }),
         .Divider { .. } | .Row { .. } | .Answer { .. } | .Overlay | .Nothing => {},
     }
