@@ -417,14 +417,7 @@ fn with_config_reload(
                 read_share_config(&cache, &path).map(|(_share, satellites)| (share, satellites))
             }
         })
-        .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
-            config_loader::load()
-                .map(|config| {
-                    let policy = phux_config::machine_policy::MachinePolicy::read();
-                    machine_policy::uplinks(&policy, config.uplink)
-                })
-                .map_err(|err| err.to_string())
-        }));
+        .uplink_reload(machine_policy::uplink_source());
     // Standing mirrors and producers: the config-reload doorbell re-reads
     // `[[mirrors]]` and `[[producers]]`.
     server.standing_mirrors(phux_server::runtime::MirrorSource::new(|| {

@@ -24,6 +24,7 @@ use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
+use super::links::Links;
 use super::plugins::Plugins;
 use super::rest::Rest;
 use super::send::Sent;
@@ -89,6 +90,8 @@ pub(super) struct Server {
     pub(super) comes: Rc<Notify>,
     /// Those who went on to another computer on the word of a record.
     pub(super) passing: BTreeMap<u32, Passing>,
+    /// Links with computers that one of the two has to open by itself.
+    pub(super) links: Option<Rc<Links>>,
     /// Who is paired, when anybody can be.
     pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
     /// Where others come in, and what became of each listener.
@@ -151,6 +154,7 @@ impl Host {
                 last_client: 0,
                 comes: Rc::default(),
                 passing: BTreeMap::new(),
+                links: None,
                 records: None,
                 reached_at: ListenerReport::default(),
                 door,

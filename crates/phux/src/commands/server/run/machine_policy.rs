@@ -103,9 +103,17 @@ pub(in crate::commands::server) fn apply_env(
     }
 }
 
+/// Reads `[[uplink]]` anew each time, as far as the policy leaves it.
+pub(in super::super) fn uplink_source() -> phux_server::uplink::UplinkSource {
+    phux_server::uplink::UplinkSource::new(|| {
+        let config = phux_config::loader::load().map_err(|err| err.to_string())?;
+        Ok(uplinks(&MachinePolicy::read(), config.uplink))
+    })
+}
+
 /// The hub uplinks the policy leaves: none with remote access locked. Also
 /// applied to each config reload, which is how `phux host join` adds one.
-pub(super) fn uplinks(
+fn uplinks(
     policy: &MachinePolicy,
     uplinks: Vec<phux_config::UplinkConfigEntry>,
 ) -> Vec<phux_config::UplinkConfigEntry> {

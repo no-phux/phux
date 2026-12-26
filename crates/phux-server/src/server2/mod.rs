@@ -83,6 +83,7 @@ mod keep;
 mod keys;
 mod lease;
 mod linked;
+mod links;
 mod listeners;
 mod machine;
 #[cfg(any(test, feature = "testing"))]
@@ -137,10 +138,12 @@ use crate::plugin_startup::{PluginStartupConfig, config_from};
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
+use crate::uplink::UplinkSource;
 use agents::Agents;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
+use links::Links;
 use listeners::{Guests, Outside};
 use place::Address;
 use plugins::Beside;
@@ -182,6 +185,8 @@ pub struct Config {
     pub judges_within: Duration,
     /// Reads which computers are linked, each time one is asked for.
     pub linked: SatelliteSource,
+    /// Reads which computers this one connects to for them to reach it.
+    pub uplinks: Option<UplinkSource>,
     /// The program that reaches those behind ssh.
     pub ssh: OsString,
     /// What runs beside it: scripts of plugins, and commands on an event.
@@ -218,6 +223,7 @@ impl Config {
                 let config = loader::load().map_err(|why| why.to_string())?;
                 Ok(config.satellites)
             }),
+            uplinks: None,
             ssh: ServerEnv::from_process().ssh_program(),
             plugins: Some(plugins),
             listen: Listen::default(),
@@ -268,12 +274,9 @@ const HANGS_UP_WITHIN: Duration = Duration::from_secs(5);
 ///
 /// [`enum@Error`].
 pub async fn serve(config: Config) -> Result<(), Error> {
-    let (door, mut asks) = Door::new(config.again.as_ref());
+    let (door, asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
-    let goes_on = config
-        .again
-        .as_ref()
-        .is_some_and(|again| again.resume.is_some());
+    let goes_on = config.again.as_ref().is_some_and(Again::goes_on);
     let (policy, listening) = listeners::asked(config.listen, goes_on)?;
     // The store is locked, so nobody else writes in this directory.
     let audit = Recording::start_in(&config.dir);
@@ -295,12 +298,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let start = config.start;
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
     offer_agent(&host, address.path(), &config.stop);
-    let terminals = Terminals::new(
-        config.engine,
-        settings,
-        start.login,
-        address.path().to_owned(),
-    );
+    let own = address.path().to_owned();
+    let terminals = Terminals::new(config.engine, settings, start.login, own);
     let terminals = Arc::new(terminals);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = others.into_iter();
@@ -333,9 +332,12 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ways: way::Ways::new(config.linked, config.ssh),
         is_open,
     };
-    host.with(|server, _| server.records = policy.workload_registry());
-    let watch = watch::watch(host.clone(), entry.guests.clone());
-    let watch = tokio::task::spawn_local(watch);
+    let links = Links::start(&entry.ways, config.uplinks, address.path());
+    host.with(|server, _| {
+        server.records = policy.workload_registry();
+        server.links = Some(links);
+    });
+    let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
     }
@@ -344,30 +346,23 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         tokio::task::spawn_local(Outside::new(&entry, listening, &hangs_up).listen())
     });
     let accept = tokio::task::spawn_local(socket::accept(entry, listener.clone()));
-    let ended = loop {
-        let asked = tokio::select! {
-            () = config.stop.cancelled() => break Ok(()),
-            Some(asked) = asks.recv() => asked,
-        };
-        let Some(again) = &config.again else {
-            continue;
-        };
-        open.send_replace(false);
-        let upgrade = Upgrade {
-            host: &host,
-            creators: &creators,
-            listener: &listener,
-            beside: beside.as_ref(),
-            again,
-        };
-        tokio::select! {
-            () = config.stop.cancelled() => break Ok(()),
-            () = upgrade.run(asked) => drop(open.send_replace(true)),
-        }
-    };
+    let upgrade = config.again.as_ref().map(|again| Upgrade {
+        host: &host,
+        creators: &creators,
+        listener: &listener,
+        beside: beside.as_ref(),
+        again,
+    });
+    tokio::select! {
+        () = config.stop.cancelled() => {}
+        () = handover::stay(upgrade, asks, &open) => {}
+    }
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
-    for task in [accept, watch, wakes, pump, stops].into_iter().chain(others) {
+    for task in [accept, watch, wakes, pump, stops]
+        .into_iter()
+        .chain(others)
+    {
         task.abort();
     }
     // Nobody else comes in, and the ways in stay until those here have heard.
@@ -386,7 +381,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     drop(audit);
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
-    ended
+    Ok(())
 }
 
 /// Where it is reached. One that goes on for another has that address already.

@@ -35,7 +35,7 @@ use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::host::{Ends, UpgradeAnswer, UpgradeAsked};
 use phux_protocol::wire::frame::DetachReason;
 use tokio::net::UnixListener;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use super::host::{Host, Server};
@@ -103,6 +103,16 @@ pub(super) async fn part(host: &Host) {
         host.with(|server, _| server.clients.is_empty())
     })
     .await;
+    part_links(host).await;
+}
+
+/// The last clients had their word over these links.
+async fn part_links(host: &Host) {
+    if let Some(links) = host.with(|server, _| server.links.clone()) {
+        links.part();
+        // Their connections still have to say it.
+        tokio::time::sleep(LOOK_AGAIN).await;
+    }
 }
 
 /// Someone asked for it, and the new program can run here.
@@ -182,6 +192,11 @@ impl Again {
         Ok(again)
     }
 
+    /// Whether it goes on from another.
+    pub(super) const fn goes_on(&self) -> bool {
+        self.resume.is_some()
+    }
+
     /// Its arguments, without what says that it goes on from another.
     pub fn args(&self) -> impl Iterator<Item = OsString> + '_ {
         self.args.iter().cloned()
@@ -226,7 +241,24 @@ struct Ready {
     _runs: BTreeMap<CreatorName, HandedOver>,
 }
 
-/// What one upgrade needs of the server.
+/// Let a new program take over whenever one is asked for. While it tries,
+/// nobody comes in: `open` says whether they may.
+pub(super) async fn stay(
+    upgrade: Option<Upgrade<'_>>,
+    mut asks: mpsc::Receiver<Asked>,
+    open: &watch::Sender<bool>,
+) {
+    while let Some(asked) = asks.recv().await {
+        if let Some(upgrade) = &upgrade {
+            open.send_replace(false);
+            upgrade.run(asked).await;
+            open.send_replace(true);
+        }
+    }
+    std::future::pending::<()>().await;
+}
+
+/// What an upgrade needs of the server.
 pub(super) struct Upgrade<'a> {
     pub(super) host: &'a Host,
     pub(super) creators: &'a [(CreatorName, Linked)],
@@ -238,7 +270,7 @@ pub(super) struct Upgrade<'a> {
 impl Upgrade<'_> {
     /// Do it. This comes back only when it did not happen, and then
     /// everything goes on as it was. Nobody may be accepted meanwhile.
-    pub(super) async fn run(self, asked: Asked) {
+    async fn run(&self, asked: Asked) {
         self.host
             .with(|server, _| server.waiting = Some(Vec::new()));
         let refused = match self.prepare(asked.program, &asked.may_end).await {
@@ -342,6 +374,7 @@ impl Upgrade<'_> {
             });
             until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
         }
+        part_links(self.host).await;
         let memory = self.host.with(|server, _| {
             let typed = server.typed_meanwhile();
             server.memory(typed)
@@ -354,6 +387,9 @@ impl Upgrade<'_> {
         if let Some(beside) = self.beside {
             beside.resume();
         }
+        let links = self.host.with(|server, _| server.links.clone());
+        // It has said why, if the config can't be read.
+        drop(links.map(|links| links.follow()));
         why
     }
 
