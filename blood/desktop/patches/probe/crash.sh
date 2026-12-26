@@ -1,4 +1,4 @@
-# For whole.sh: the app that crashes starts again in the same process, and one that crashes at once again stays closed.
+# For whole.sh: the app that crashes starts again, and one that crashes at once again stays closed.
 in_dock() { osascript -e 'tell application "System Events" to tell process "Dock" to get name of UI elements of list 1' | tr ',' '\n' | grep -c "$name"; }
 reports() { find "$real_home/Library/Logs/DiagnosticReports" -maxdepth 1 -name 'phux-desk*' 2>/dev/null | wc -l | tr -d ' '; }
 same() { if [ "$2" = "$3" ]; then result 0 "$1 ($3)"; else result 1 "$1: $3, not $2"; fi; }
