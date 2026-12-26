@@ -3,6 +3,8 @@ namespace bphux.two
 
 pub const HOST_READ: u8 = 0x59
 pub const HOST_VIEW: u8 = 0xD7
+/// The server's own key: nobody else can write one that begins with `phux.`.
+priv const CONFIG_RELOAD: str = "phux.config.reload/v1"
 
 /// A session as the list has it. The counts are of blocks that wait for a person, and of those that
 /// finished or rang and nobody has looked at.
@@ -33,6 +35,8 @@ pub struct Sessions {
     priv hosts: Vec<(Key, str)> = [],
     /// Clients by number, with the session that each shows.
     priv shown: Vec<(u64, Key)> = [],
+    /// The server said that it read the config again.
+    priv config: bool = false,
     /// The request that reads the list, and what came of it so far.
     priv reading: u32 = 0,
     priv part: Option<(u64, Vec<Line>, Vec<(u64, Key)>)> = .None,
@@ -149,6 +153,8 @@ pub fn Sessions.take(mut s: Sessions, json: [u8]) -> bool fails { std.json.Bad, 
     } else if word == "client_gone" {
         let gone = x.field("client")?.as_u64()?
         s.shown.retain { o => o.0 != gone }
+    } else if word == "data" {
+        s.config = x.field("key")?.as_str()? == CONFIG_RELOAD
     }
     true
 }
@@ -177,7 +183,7 @@ pub fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> New
     let follows = try { l.sessions.change(live, bphux.field(body, 8) ?? b"")? } catch { std.json.Bad => false, std.Malformed { .. } => false }
     if !follows { l.sessions.here = false; l.list(mut out); return .Nothing }
     l.read_others(mut out)
-    .Changed
+    if std.mem.take(mut l.sessions.config) { .ReadConfig } else { .Changed }
 }
 
 /// A link to another session of the same server. One that the list has is not asked for by its name,
