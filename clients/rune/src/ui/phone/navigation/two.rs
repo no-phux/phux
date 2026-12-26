@@ -98,7 +98,7 @@ fn waiting(two: &Two, p: &Look) -> Option<El> {
             mark: Mark::Blocked,
             current: false,
         };
-        Some(line_row(line, p, opens(one.session, one.block)))
+        Some(line_row(&line, p, opens(one.session, one.block)))
     };
     let rows: Vec<_> = waits.filter_map(row).collect();
     (!rows.is_empty()).then(|| surface(rows, p).key("phone-two-waiting"))
@@ -153,7 +153,7 @@ fn section(
         // A tab that is called like what is in it is named once.
         let heads = tab_before != Some(at.tab) && !names.contains(&tab);
         tab_before = Some(at.tab);
-        let row = line_row(line, p, opens(key, at.block));
+        let row = line_row(&line, p, opens(key, at.block));
         let heading = heads.then(|| tab_line(&tab, at.tab, p));
         lines.push(col().w_full().children(heading).child(row));
     }
@@ -163,10 +163,7 @@ fn section(
 fn head(line: &SessionLine, far: Option<&str>, current: bool, p: &Look) -> El {
     let count = u64::from(line.blocks);
     let count = phux_design::plural("count.panes", count).unwrap_or_default();
-    let detail = match far {
-        Some(far) => format!("on {far}: open it there"),
-        None => count,
-    };
+    let detail = far.map_or(count, |far| format!("on {far}: open it there"));
     let mark = match (line.needs_you, line.unseen) {
         (0, 0) => Mark::None,
         (0, _) => Mark::Done,
@@ -184,7 +181,7 @@ fn head(line: &SessionLine, far: Option<&str>, current: bool, p: &Look) -> El {
             ..Identity::kind(phux_protocol::ids::ResourceKind::AgentSession)
         },
     };
-    let row = line_row(head, p, move |d: &mut Desk| d.open_session_of_two(key));
+    let row = line_row(&head, p, move |d: &mut Desk| d.open_session_of_two(key));
     if far.is_some() || current {
         row.disabled(far.is_some())
     } else {
@@ -265,7 +262,7 @@ fn identity(view: &SessionView, row: &Row) -> Identity {
     }
 }
 
-fn line_row(line: Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) -> El {
+fn line_row(line: &Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) -> El {
     let s = &p.space;
     let font = if line.current {
         p.phone.body.semibold()

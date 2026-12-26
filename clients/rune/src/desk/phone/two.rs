@@ -10,7 +10,9 @@
 use std::time::Duration;
 
 use phux_client_core::keys::key_events_for_text;
+use phux_client_core::shown::Picture;
 use phux_client_runtime::Target;
+use phux_client_runtime::control::Status;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
@@ -40,6 +42,8 @@ pub(crate) struct OnPhone {
     pub(crate) target: Option<Target>,
     /// Set while the view of 1.x is on the screen.
     pub(crate) aside: Option<Aside>,
+    /// How the connection of that view was at the last turn.
+    pub(crate) old: Status,
     /// The room its picture is drawn in, in points.
     pub(crate) room: [f32; 2],
     /// The size the server was told, and one it is not told yet, with when
@@ -102,6 +106,7 @@ impl OnPhone {
             two,
             target: None,
             aside: None,
+            old: Status::Idle,
             room: [0.0; 2],
             size: None,
             next: None,
@@ -411,9 +416,9 @@ impl Desk {
         if steps == 0.0 {
             return;
         }
-        let takes_pointer = on.two.pane.as_ref().and_then(|pane| pane.seen());
-        let event = if takes_pointer.is_some_and(|seen| seen.takes_pointer()) {
-            let up = steps > 0.0;
+        let seen = on.two.pane.as_ref().and_then(|pane| pane.seen());
+        let up = steps > 0.0;
+        let event = if seen.is_some_and(Picture::takes_pointer) {
             let button = if up {
                 MouseButton::Four
             } else {
@@ -421,7 +426,6 @@ impl Desk {
             };
             self.pointer_on_two(at, MouseAction::Press, button)
         } else {
-            let up = steps > 0.0;
             let key = if up {
                 PhysicalKey::ArrowUp
             } else {
@@ -494,7 +498,7 @@ impl Desk {
     fn tap_two(&mut self, at: [f32; 2]) {
         let pane = self.two().and_then(|two| two.pane.as_ref());
         let takes = pane.and_then(|pane| pane.seen());
-        if takes.is_some_and(|seen| seen.takes_pointer()) {
+        if takes.is_some_and(Picture::takes_pointer) {
             let click = [MouseAction::Press, MouseAction::Release]
                 .map(|action| self.pointer_on_two(at, action, MouseButton::Left));
             let click: Vec<_> = click.into_iter().flatten().collect();

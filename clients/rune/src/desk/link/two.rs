@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use phux_client::blocks::{Computer, State, Tries};
 use phux_client_runtime::Target;
+use phux_client_runtime::control::Status;
 
 use super::replacement::Replacement;
 use crate::desk::Desk;
@@ -51,10 +52,17 @@ impl Desk {
     /// Step aside for the view of 1.x when only that server is there, and
     /// come back when it was updated.
     pub(in crate::desk) fn choose_version(&mut self) {
-        let Some(on) = &self.two else { return };
+        let now = self.connection.status;
+        let Some(on) = &mut self.two else { return };
+        let was = std::mem::replace(&mut on.old, now);
         match (on.two.computer.state(), on.aside) {
             (State::Old, None) => self.show_old(Aside::OnlyOld),
             (State::Here(_), Some(Aside::OnlyOld)) => self.show_new(),
+            // The 1.x server went, or takes no such app any more: the new one
+            // may stand in its place.
+            (State::Old, Some(Aside::OnlyOld)) if now != was && now != Status::Attached => {
+                on.two.computer.look();
+            }
             _ => {}
         }
     }

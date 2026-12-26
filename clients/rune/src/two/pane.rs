@@ -12,6 +12,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::ViewUp;
 use phux_protocol::v2::server::ToClient;
+use phux_protocol::wire::frame::ErrorCode;
 
 use super::Say;
 
@@ -32,6 +33,8 @@ pub(crate) struct Pane {
     pub(crate) run: Option<wire::RunId>,
     /// Whether this phone's size was asked for, for everybody.
     pub(crate) claimed: bool,
+    /// It has no output that this app draws, and never had.
+    no_picture: bool,
     /// How far the first line on screen is above the room, less than one
     /// line of it.
     rise: f32,
@@ -98,6 +101,7 @@ impl Pane {
             stale: false,
             run: None,
             claimed: false,
+            no_picture: false,
             rise: 0.0,
             at: None,
         })
@@ -105,6 +109,8 @@ impl Pane {
 
     /// Take a message of the server, if it is about this view.
     pub(super) fn hear(&mut self, message: &ToClient) -> bool {
+        let is_none =
+            matches!(message, ToClient::Failed(failed) if failed.code == ErrorCode::NotFound);
         match self.shown.hear(message) {
             Ok(Heard::Other) => return false,
             Ok(Heard::Opened) => {
@@ -116,6 +122,7 @@ impl Pane {
             // Without an engine there is no picture, and the card says so.
             Ok(Heard::Draw) | Err(_) => self.stale = true,
         }
+        self.no_picture |= is_none && self.frame.is_none();
         true
     }
 
@@ -164,6 +171,19 @@ impl Pane {
         self.shown.seen()
     }
 
+    /// Why there is no picture, in the words of the server where it has any.
+    pub(crate) fn why(&self) -> Option<&str> {
+        if self.no_picture {
+            return Some("This phone can't draw it yet.");
+        }
+        self.shown.why()
+    }
+
+    /// Whether what is typed has somewhere to go, or may soon.
+    pub(crate) fn takes_typing(&self) -> bool {
+        self.frame.is_some() || self.shown.why().is_none()
+    }
+
     /// Whether the card says more than the picture: there is none, or it is
     /// not the block's any more.
     pub(crate) fn wants_card(&self, card: &Card) -> bool {
@@ -210,9 +230,9 @@ impl Pane {
             return Moved::default();
         };
         let below = self.seen().map_or(0, Picture::below);
-        let line = cell[1] * lie.scale;
+        let height = cell[1] * lie.scale;
         let was = if below > 0 {
-            lie.over[1] + lines(below, line) - self.rise
+            lie.over[1] + lines(below, height) - self.rise
         } else {
             lie.over[1] - lie.at[1]
         };
@@ -229,7 +249,7 @@ impl Pane {
             return Moved::default();
         }
         self.at = Some([lie.at[0], 0.0]);
-        self.go_back(to - lie.over[1], line, below)
+        self.go_back(to - lie.over[1], height, below)
     }
 
     /// Have the end of the picture `up` points below the room.
@@ -270,7 +290,7 @@ impl Pane {
     clippy::cast_sign_loss,
     reason = "a cast stops at the ends"
 )]
-fn whole(lines: f32) -> u64 {
+const fn whole(lines: f32) -> u64 {
     lines as u64
 }
 

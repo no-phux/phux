@@ -12,7 +12,9 @@ use super::icons;
 use crate::activity::Mark;
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::Away;
-use crate::two::inbox::{AskKey, Draft, NO, Waiting, YES, can_answer, is_one_tap, waiting};
+use crate::two::inbox::{
+    AskKey, Draft, NO, Waiting, YES, can_answer, is_one_tap, is_sent, waiting,
+};
 use crate::ui::controls::Field;
 use crate::ui::state_marks::face;
 use crate::ui::tokens::{Paint, Tokens, Voice};
@@ -184,13 +186,14 @@ fn controls(item: &Waiting, ask: &Ask, key: &AskKey, draft: Option<&Draft>, t: &
             .collect(),
         form => part_controls(&at, "", form, is_one_tap(form), t),
     };
-    if !is_one_tap(form) {
+    if is_sent(form) {
         out.push(send(&at, t));
     }
     out
 }
 
-/// The controls of one question. With `at_once` a tap is the answer.
+/// The controls of one question. With `at_once` a tap on a choice is the
+/// answer.
 fn part_controls(at: &At<'_>, part: &str, form: &AskForm, at_once: bool, t: &Tokens) -> Vec<El> {
     let yes_no = [(YES, "Yes"), (NO, "No")].map(|(id, label)| AskOption {
         id: id.to_owned(),
