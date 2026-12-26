@@ -410,10 +410,10 @@ export class PhuxCli {
     const args = [
       "agent", "set", target,
       "--name", record.name,
-      "--kind", record.kind,
+      ...(record.kind === undefined ? [] : ["--kind", record.kind]),
       ...(record.state === undefined ? [] : ["--state", record.state]),
       ...(record.attention === undefined ? [] : ["--attention", record.attention]),
-      "--session", record.session,
+      ...(record.session === undefined ? [] : ["--session", record.session]),
     ];
     this.pushSocket(args);
     const result = await this.completed("agent set", args, options, false);
