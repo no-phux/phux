@@ -290,30 +290,22 @@ pub(crate) fn is_interactive_shell(argv: &[String]) -> bool {
         && argv.iter().skip(1).all(|arg| interactive_flag(arg))
 }
 
-/// Whether `argv` starts any shell that runs what is typed, also one that phux
-/// looks for no agent behind.
-pub(crate) fn waits_for_commands(argv: &[String]) -> bool {
-    const SHELLS: [&str; 12] = [
-        "ash", "busybox", "csh", "dash", "elvish", "ksh", "mksh", "nu", "pwsh", "tcsh", "xonsh",
-        "yash",
-    ];
-    let leader = argv.first().map_or("", String::as_str);
-    let leader = basename(leader).trim_start_matches('-');
-    let mut rest = argv.iter().skip(1);
-    if !PANE_SHELLS.contains(&leader) && !SHELLS.contains(&leader) {
+/// Whether `argv` is an agent for sure, so that a person's answer may be typed
+/// for it. A shell or a console would run it, and may have an agent's name only
+/// from a folder or from a file it reads.
+pub(crate) fn is_agent_for_sure(argv: &[String], rules: &RuleSet) -> bool {
+    let Some((first, rest)) = argv.split_first() else {
         return false;
+    };
+    if !is_runtime_wrapper(first) {
+        let name = strip_script_suffix(basename(first));
+        return rules.kind_for_binary(name).is_some();
     }
-    if leader == "busybox" && !rest.next().is_some_and(|applet| applet.ends_with("sh")) {
-        return false;
-    }
-    while let Some(arg) = rest.next() {
-        if matches!(arg.as_str(), "-o" | "+o" | "-O" | "+O") {
-            rest.next();
-        } else if !interactive_flag(arg) {
-            return false;
-        }
-    }
-    true
+    let is_shell = PANE_SHELLS.contains(&basename(first).trim_start_matches('-'));
+    let mut flags = rest.iter().take_while(|arg| arg.starts_with('-'));
+    let is_console =
+        flags.any(|flag| is_shell || !flag.starts_with("--") || flag == "--interactive");
+    !is_console && kind_from_argv(argv, rules).is_some()
 }
 
 /// The pure rule-matching core of [`foreground_occupancy`].

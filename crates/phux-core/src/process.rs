@@ -161,35 +161,28 @@ pub struct TerminalProcessState {
     /// Never on the wire.
     #[serde(skip)]
     pub at_prompt: bool,
-    /// Who reads what is typed, and how. Never on the wire.
+    /// The program in front, if it is an agent for sure. Never on the wire.
     #[serde(skip)]
-    pub reads: Option<Box<Reads>>,
+    pub agent: Option<AgentInFront>,
 }
 
-/// The program that has a terminal, and how it reads what is typed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reads {
-    /// Which program it is.
-    pub by: Reader,
-    /// The terminal was started with it.
-    pub is_first: bool,
-    /// It is a shell by its name, and was not started for one command.
-    pub is_shell: bool,
-    /// It reads keys, as a line editor at a prompt does, and not lines.
-    pub keys: bool,
-    /// The last shell that was seen to read keys. When that one reads lines, it
-    /// is for a command of its own. Others, as dash, read lines at their prompt.
-    pub edits: Option<Reader>,
-}
-
-/// A program that has a terminal. One that another takes the place of (`exec`)
-/// keeps its group and loses its name.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Reader {
+/// An agent that has a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInFront {
     /// Its process group.
     pub pgid: i32,
-    /// Its name, or `None` when nobody could say.
-    pub name: Option<String>,
+    /// When its process started, in a unit of the system's own.
+    pub started: u64,
+    /// It reads keys as they come, and not whole lines.
+    pub reads_keys: bool,
+}
+
+impl AgentInFront {
+    /// Whether both are one process.
+    #[must_use]
+    pub const fn is_same(self, other: Self) -> bool {
+        self.pgid == other.pgid && self.started == other.started
+    }
 }
 
 /// Most entries a [`PortsRecord`] carries: the lowest ports win, so a

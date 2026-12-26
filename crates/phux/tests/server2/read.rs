@@ -18,7 +18,7 @@ use phux_protocol::wire::frame::{ErrorCode, FrameKind, TYPE_DIRECTORY_LISTING};
 use serde_json::json;
 
 use crate::asks::Here;
-use crate::cli::phux;
+use crate::cli::{claude, phux};
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session};
 use crate::server::{Server, until};
@@ -158,13 +158,13 @@ fn a_terminal_tells_what_runs_in_it() {
 
 /// A question in the title, as agents ask it, answered from elsewhere.
 #[test]
-fn the_answer_to_a_question_is_typed_for_the_program() {
+fn the_answer_to_a_question_is_typed_for_the_agent() {
     let server = Server::new();
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
     client.watch(session);
-    let script = r"printf '\033]2;phux-ask[q]:Go on?s=yes|no\007'; read a; printf 'got %s' $a; cat";
-    let program = command(&["/bin/sh", "-c", script]);
+    let script = r"stty -icanon; printf '\033]2;phux-ask[q]:Go on?s=yes|no\007'; read a; printf 'got %s' $a; cat";
+    let program = command(&[&claude(&server), "-c", script]);
     let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(program))));
     let view = client.open_view(block, Some((80, 24)));
     client.until("the question", |client| {
