@@ -252,24 +252,6 @@ priv fn Core.enter_two(mut c: Core, id: PaneId) -> bool {
 
 priv fn Core.is_us(c: Core, client: u64) -> bool { if c.two is .Some(l) { l.own.us == .Some(client) } else { client == c.me } }
 
-/// Opens, sizes and closes views as the screen now is.
-pub fn Core.fit_two(mut c: Core, spots: [Spot]) {
-    let at: Vec<(bphux.two.Key, u64, u64)> = []
-    for s in spots { if c.block_of(s.pane) is .Some(k) { at.push((k, s.rect.w, s.rect.h)) } }
-    // Their pictures are the last to go.
-    c.in_view.clear()
-    for s in spots {
-        let _ = c.keep_room(s)
-        c.in_view.push(s.pane.clone())
-        if c.cell is .Some(cell) { if c.pane_at(s.pane) is .Some(i) { c.client.panes[i].replica.set_cell(cell) } }
-    }
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.cell = c.cell
-    l.trim(mut c.out)
-    for s in at { l.fit(mut c.out, s.0, s.1, s.2) }
-    c.two = .Some(move l)
-}
-
 pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
     let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
     if enter && c.enter_two(pane) || c.use_content(pane, .SendKey { key: key.clone() }) { return }

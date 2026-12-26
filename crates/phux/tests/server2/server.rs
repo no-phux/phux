@@ -5,10 +5,15 @@ use std::io::Read as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use phux_server::server2::SOCKET;
+use phux_config::KeepAwake;
+use phux_resource::creator::Creator;
+use phux_server::hub::SatelliteSource;
+use phux_server::server2::{Config, SOCKET, serve};
 use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
 
 /// Longer than anything here takes on a busy machine.
 pub const SOON: Duration = Duration::from_secs(30);
@@ -195,4 +200,31 @@ pub fn runs(pid: u32) -> bool {
     let stat = String::from_utf8_lossy(&ps.stdout);
     let stat = stat.trim();
     !stat.is_empty() && !stat.starts_with('Z')
+}
+
+/// A 2.0 server in this thread, with one more creator.
+pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges_within: Duration) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let config = Config {
+        dir,
+        name: "here".to_owned(),
+        engine: Arc::new(phux_terminal::TerminalEngine),
+        shell: "/bin/sh".to_owned(),
+        first: phux_config::FirstSession::default(),
+        notes: false,
+        history: phux_config::ScrollbackLimits::default(),
+        creators: vec![more],
+        judges_within,
+        awake: KeepAwake::Off,
+        agent: false,
+        linked: SatelliteSource::new(|| Ok(Vec::new())),
+        ssh: "ssh".into(),
+        stop,
+        again: None,
+    };
+    let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
+    served.unwrap();
 }

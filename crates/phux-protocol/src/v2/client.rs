@@ -24,8 +24,8 @@ messages! {
     /// one caller means that one, and any other nobody. `asked_by` is taken
     /// only from a linked host, and says for whom. It never grants anything.
     pub enum FromClient {
-        /// The first message. Fields 1 to 5 keep their 1.x bytes forever, so
-        /// that a 1.x server can say why it refuses.
+        /// The first message. Fields 1 to 5 keep their 1.x bytes forever:
+        /// a 1.x server then says why it refuses.
         Hello = 0x01 "HELLO" => "HELLO_OK" {
             /// What the client calls itself.
             client_name: String = 1,
@@ -79,7 +79,7 @@ messages! {
         Apply = 0x57 "APPLY" => "APPLIED" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// Names the request.
             operation: OperationId = 4,
@@ -96,7 +96,7 @@ messages! {
         ReceiptRead = 0x58 "RECEIPT_READ" => "APPLIED" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The request.
             operation: OperationId = 4,
@@ -107,7 +107,7 @@ messages! {
         HostRead = 0x59 "HOST_READ" => "HOST_VIEW" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
@@ -116,7 +116,7 @@ messages! {
         SessionRead = 0x5A "SESSION_READ" => "SESSION_VIEW" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The session.
             session: SessionKey = 4,
@@ -144,7 +144,7 @@ messages! {
         FlavorsRead = 0x5C "FLAVORS_READ" => "FLAVORS" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The name, or `plugin/name`. Absent: every flavor.
             name: Option<String> = 4,
@@ -159,7 +159,7 @@ messages! {
         CreatorsRead = 0x5D "CREATORS_READ" => "CREATORS" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
@@ -168,7 +168,7 @@ messages! {
         Subscribe = 0x5E "SUBSCRIBE" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// Everything wanted.
             to: Box<Subscription> = 4,
@@ -182,7 +182,7 @@ messages! {
         ViewOpen = 0x5F "VIEW_OPEN" => "VIEW_OPENED" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The block.
             block: BlockRef = 4,
@@ -203,10 +203,10 @@ messages! {
             /// Whether it only looks. It then never owns the size and can't
             /// type.
             only_looks: Option<bool> = 10,
-            /// Its first `VIEW_UP`, for the first picture. What ended has no other.
+            /// Its first `VIEW_UP`. What ended has no other.
             up: Option<Data> = 12,
-            /// For a snapshot: `VIEW_SHOWN` answers its pictures, so a few are
-            /// on their way at most. Absent, only what is written counts.
+            /// For a snapshot: it answers pictures with `VIEW_SHOWN`, so few
+            /// are on their way. Absent, what is written counts.
             answers: Option<bool> = 13,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
@@ -262,7 +262,7 @@ messages! {
         SendInput = 0x64 "SEND_INPUT" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// Names the request. Sending it again types nothing twice.
             operation: OperationId = 4,
@@ -281,7 +281,7 @@ messages! {
         SizeClaim = 0x65 "SIZE_CLAIM" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The block.
             block: BlockRef = 4,
@@ -295,7 +295,7 @@ messages! {
         LeaseClaim = 0x66 "LEASE_CLAIM" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The block.
             block: BlockRef = 4,
@@ -328,10 +328,10 @@ messages! {
         Seen = 0x71 "SEEN" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
-            /// What, and how far. A time later than the server's own counts as
-            /// now, or the block would never be unseen again.
+            /// What, and how far. A later time than the server's counts
+            /// as now.
             looked: Box<Looked> = 4,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
@@ -341,7 +341,7 @@ messages! {
         DetachClients = 0x72 "DETACH_CLIENTS" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The session. Absent: every one of the host.
             session: Option<SessionKey> = 4,
@@ -352,7 +352,7 @@ messages! {
         Show = 0x68 "SHOW" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The client's number.
             client: u32 = 4,
@@ -367,11 +367,11 @@ messages! {
         BlockRead = 0x69 "BLOCK_READ" => "BLOCK_RESULT" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
-            /// What the method is asked of.
+            /// What is asked.
             to: Box<Target> = 4,
-            /// The method's declared name.
+            /// The method's name.
             method: String = 5,
             /// Its arguments.
             args: Opaque = 6,
@@ -383,11 +383,11 @@ messages! {
         BlockCall = 0x6A "BLOCK_CALL" => "BLOCK_RESULT" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
-            /// What the method is asked of.
+            /// What is asked.
             to: Box<Target> = 4,
-            /// The method's declared name.
+            /// The method's name.
             method: String = 5,
             /// Its arguments.
             args: Opaque = 6,
@@ -404,7 +404,7 @@ messages! {
         AskAnswer = 0x6B "ASK_ANSWER" => "ANSWERED" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller answers.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// The block that asks.
             block: BlockRef = 4,
@@ -464,7 +464,7 @@ messages! {
         DataRead = 0x6F "DATA_READ" => "DATA" {
             /// Echoed in each answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// What they belong to.
             at: Box<DataAt> = 4,
@@ -480,7 +480,7 @@ messages! {
         DataWrite = 0x70 "DATA_WRITE" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
-            /// Which attached caller asks.
+            /// The attached caller.
             caller: Option<u32> = 3,
             /// What it belongs to.
             at: Box<DataAt> = 4,

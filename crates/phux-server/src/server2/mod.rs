@@ -65,6 +65,8 @@ mod client;
 mod closing;
 mod door;
 mod first;
+#[cfg(test)]
+mod fixture;
 pub(crate) mod handover;
 mod host;
 mod keep;

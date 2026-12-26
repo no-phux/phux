@@ -456,7 +456,7 @@
   "messages": [
     {
       "answer": "HELLO_OK",
-      "doc": "The first message. Fields 1 to 5 keep their 1.x bytes forever, so that a 1.x server can say why it refuses.",
+      "doc": "The first message. Fields 1 to 5 keep their 1.x bytes forever: a 1.x server then says why it refuses.",
       "fields": [
         {
           "doc": "What the client calls itself.",
@@ -1682,7 +1682,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -1733,7 +1733,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -1770,7 +1770,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -1800,7 +1800,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -1888,7 +1888,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -1939,7 +1939,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -1969,7 +1969,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2006,7 +2006,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2069,14 +2069,14 @@
           "type": "flag"
         },
         {
-          "doc": "Its first `VIEW_UP`, for the first picture. What ended has no other.",
+          "doc": "Its first `VIEW_UP`. What ended has no other.",
           "id": 12,
           "name": "up",
           "required": false,
           "type": "data"
         },
         {
-          "doc": "For a snapshot: `VIEW_SHOWN` answers its pictures, so a few are on their way at most. Absent, only what is written counts.",
+          "doc": "For a snapshot: it answers pictures with `VIEW_SHOWN`, so few are on their way. Absent, what is written counts.",
           "id": 13,
           "name": "answers",
           "required": false,
@@ -2209,7 +2209,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2274,7 +2274,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2318,7 +2318,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2412,7 +2412,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2456,21 +2456,21 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
           "type": "u32"
         },
         {
-          "doc": "What the method is asked of.",
+          "doc": "What is asked.",
           "id": 4,
           "name": "to",
           "required": true,
           "type": "Target"
         },
         {
-          "doc": "The method's declared name.",
+          "doc": "The method's name.",
           "id": 5,
           "name": "method",
           "required": true,
@@ -2507,21 +2507,21 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
           "type": "u32"
         },
         {
-          "doc": "What the method is asked of.",
+          "doc": "What is asked.",
           "id": 4,
           "name": "to",
           "required": true,
           "type": "Target"
         },
         {
-          "doc": "The method's declared name.",
+          "doc": "The method's name.",
           "id": 5,
           "name": "method",
           "required": true,
@@ -2579,7 +2579,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller answers.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2769,7 +2769,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2820,7 +2820,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
@@ -2878,14 +2878,14 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,
           "type": "u32"
         },
         {
-          "doc": "What, and how far. A time later than the server's own counts as now, or the block would never be unseen again.",
+          "doc": "What, and how far. A later time than the server's counts as now.",
           "id": 4,
           "name": "looked",
           "required": true,
@@ -2915,7 +2915,7 @@
           "type": "u32"
         },
         {
-          "doc": "Which attached caller asks.",
+          "doc": "The attached caller.",
           "id": 3,
           "name": "caller",
           "required": false,

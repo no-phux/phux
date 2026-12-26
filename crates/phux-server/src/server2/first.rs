@@ -19,7 +19,7 @@ pub(super) struct First {
 }
 
 impl First {
-    pub(super) fn new(names: FirstSession, shell: String) -> Self {
+    pub(super) const fn new(names: FirstSession, shell: String) -> Self {
         Self { names, shell }
     }
 
