@@ -174,12 +174,15 @@ impl State {
                 operation,
                 ref verdict,
             } => {
-                self.about(id, at)?;
+                let holds = self.about(id, at);
                 let wait = Wait::Answer(operation);
                 if !self.asked_of(id, wait) {
+                    holds?;
                     return Err(Refused::new("it was not sent that answer"));
                 }
-                if *verdict == AnswerVerdict::Taken
+                self.is_current(id, at.generation)?;
+                if holds.is_ok()
+                    && *verdict == AnswerVerdict::Taken
                     && let Some(live) = self.live.get_mut(&at.block)
                 {
                     live.settle(ask);
@@ -263,6 +266,16 @@ impl State {
             }
             return Ok(());
         }
+        // A program can end of what was typed into it, before this is said.
+        if let Report::InputTaken { operation, verdict } = &report
+            && self.is_current(id, at.generation).is_ok()
+            && let Some((of, judged)) = self.inputs.get_mut(operation)
+            && *of == id
+            && judged.is_none()
+        {
+            *judged = Some(verdict.clone());
+            return Ok(());
+        }
         self.about(id, at)?;
         self.believe(id, at, report).map_err(Refused::new)
     }
@@ -314,10 +327,8 @@ impl State {
                 live.ask(*ask)?;
             }
             Report::BlockUnask { ask } => live.settle(&ask),
-            Report::InputTaken { operation, verdict } => {
-                if live.inputs.insert(operation, verdict).is_some() {
-                    return Err(format!("judged input {operation} twice"));
-                }
+            Report::InputTaken { .. } => {
+                return Err("nobody asks about that input".to_owned());
             }
         }
         Ok(())

@@ -11,9 +11,9 @@ use phux_core::block::CreatorName;
 use phux_resource::creator::{Carried, Hold, Resume};
 use tokio::net::UnixListener;
 
-use super::Key;
 use super::file::read;
 use super::memory::Memory;
+use super::{Again, Key};
 use crate::server2::host::{Host, Server};
 
 /// How long the creators have to take their runs back.
@@ -29,8 +29,17 @@ pub(in crate::server2) struct Before {
 }
 
 impl Before {
+    /// What the server process before left, if there was one. When that can't be
+    /// read its programs are lost, and the records say so.
+    pub(in crate::server2) fn of(again: Option<&Again>) -> Option<Self> {
+        let before = Self::take(again?.resume?);
+        before
+            .inspect_err(|why| tracing::error!(%why, "nothing goes on from the server before"))
+            .ok()
+    }
+
     /// Take over what the open file `fd` names.
-    pub(in crate::server2) fn take(fd: RawFd) -> io::Result<Self> {
+    fn take(fd: RawFd) -> io::Result<Self> {
         let file = Arc::new(File::from(inherited(fd)?));
         let (head, states, memory) = read(&file).map_err(io::Error::other)?;
         let listener = std::os::unix::net::UnixListener::from(inherited(head.listener)?);

@@ -22,6 +22,8 @@ pub(crate) use permissions::{PrivacyService, run as run_permissions};
 pub(crate) use run::run_server;
 pub use spawn::AUTO_SPAWN_IDLE_ENV;
 pub(crate) use spawn::{ensure_server, ensure_server_for_bootstrap, ensure_server_unseeded};
+#[cfg(feature = "line2")]
+pub use two::programs;
 
 /// How long the auto-spawn path waits for a fresh server to accept. Bind is
 /// sub-ms on a healthy system, but startup first waits up to 3s for the

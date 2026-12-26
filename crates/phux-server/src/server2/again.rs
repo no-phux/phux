@@ -121,13 +121,14 @@ pub(super) async fn read(
         let row = one.and_then(|one| server.known_to(one, block));
         let row = row.ok_or_else(|| not_found("that block"))?;
         if is_over(row) {
-            Ok(one.is_some_and(is_the_owner))
+            Ok((one.is_some_and(is_the_owner), row.made_by.creator.clone()))
         } else {
             let why = "it is still running";
             Err(No::new(ErrorCode::PreconditionFailed, "still_running", why))
         }
     });
-    let may_agree = may.map_err(|no| Refused::new(no.message))?;
+    let (may_agree, creator) = may.map_err(|no| Refused::new(no.message))?;
+    host.come(&creator).await.map_err(Refused::new)?;
     let (revision, review) = ask(host, block).await?;
     let said = &review.summary;
     let texts = said.argv.iter().chain(&said.env_names).chain(&said.note);

@@ -98,6 +98,7 @@ impl Server {
             .get(&client)
             .is_some_and(|one| one.rights.holds());
         let kept = (holds && can_wait(&message)).then(|| message.clone());
+        let starts = matches!(message, FromClient::Apply(_)).then(|| message.clone());
         let answer = match (self.judge(client, message, now), kept) {
             // Whoever names no close hears that there is none, also when there
             // is one that it may undo with an approval.
@@ -109,7 +110,10 @@ impl Server {
             (answer, _) => answer,
         };
         if let Err(no) = answer {
-            self.refuse(client, &head, no);
+            match starts.and_then(|asks| Some((self.makers_of(&no, &asks)?, asks))) {
+                Some((makers, asks)) => self.once_there(client, head, makers, asks),
+                None => self.refuse(client, &head, no),
+            }
         }
         true
     }

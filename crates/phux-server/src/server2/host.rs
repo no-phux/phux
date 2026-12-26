@@ -29,6 +29,7 @@ use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
 use super::links::Links;
+use super::makers::Makers;
 use super::plugins::Plugins;
 use super::rest::Rest;
 use super::send::Sent;
@@ -96,6 +97,8 @@ pub(super) struct Server {
     pub(super) comes: Rc<Notify>,
     /// Those who went on to another computer on the word of a record.
     pub(super) passing: BTreeMap<u32, Passing>,
+    /// Creators that are started here when they are needed.
+    pub(super) makers: Makers,
     /// Links with computers that one of the two has to open by itself.
     pub(super) links: Option<Rc<Links>>,
     /// The ports that clients forward.
@@ -169,6 +172,7 @@ impl Host {
                 last_client: 0,
                 comes: Rc::default(),
                 passing: BTreeMap::new(),
+                makers: Makers::default(),
                 links: None,
                 forwards: Forwards::default(),
                 at: PathBuf::new(),

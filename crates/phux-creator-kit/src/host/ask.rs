@@ -299,11 +299,14 @@ impl Host {
         input: Input,
     ) -> Result<Option<InputVerdict>, String> {
         let operation = input.operation;
+        if let (Some(operation), Some((id, _))) = (operation, self.owner_of(block)) {
+            self.with(|state| state.inputs.insert(operation, (id, None)));
+        }
         self.tell(block, |at| ToCreator::BlockInput { at, input });
         let Some(operation) = operation else {
             return Ok(None);
         };
-        let judged = |host: &Self| host.live(block, |live| live.inputs.get(&operation).cloned());
+        let judged = |host: &Self| host.see(|state| state.inputs.get(&operation)?.1.clone());
         self.until("the input was judged", judged).await.map(Some)
     }
 

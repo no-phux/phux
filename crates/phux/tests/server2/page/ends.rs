@@ -3,8 +3,12 @@
 
 use std::path::PathBuf;
 
+use phux_server::server2::{SOCKET, serve};
+use tokio_util::sync::CancellationToken;
+
 use super::*;
 use crate::cli::phux_command;
+use crate::server::{in_this_thread, plain};
 
 /// What it says of itself is larger than any line may be.
 pub(super) const LONG: &str = "<!doctype html><title>empty</title><body><script>\
@@ -21,7 +25,7 @@ fn profiles(server: &Server) -> Vec<PathBuf> {
 
 impl Here {
     /// End the program that has the pages as nobody would, with SIGKILL.
-    fn losepages(&mut self) {
+    fn lose_pages(&mut self) {
         self.pages.0.kill().unwrap();
         self.pages.0.wait().unwrap();
     }
@@ -36,7 +40,7 @@ fn pages_that_are_opened_at_once_all_stay() {
     says(&mut here.client, before, "empty");
     let left = profiles(&here.server);
     assert_eq!(left.len(), 1);
-    here.losepages();
+    here.lose_pages();
     assert_eq!(profiles(&here.server), left, "it had no time to tidy up");
 
     let one = format!("{}one", here.site);
@@ -99,6 +103,43 @@ fn pages_end_with_a_server_that_stops() {
     });
 }
 
+/// Whoever shows it asks the server for that and knows nothing of pages. The
+/// program that has them is long gone.
+#[test]
+#[ignore = "needs a browser, named by CHROME"]
+fn a_page_that_ended_runs_again_when_its_program_is_gone() {
+    let mut here = Here::new();
+    let page = here.open("one");
+    says(&mut here.client, page, "empty");
+    for by_command in [false, true] {
+        assert!(here.server.end().success());
+        here.lose_pages();
+        until("its browser ends", || {
+            profiles(&here.server).is_empty().then_some(())
+        });
+        here.server.again();
+        here.join();
+        here.client.until("it ended", |client| {
+            state(client, page) == Some(RunState::Ended)
+        });
+        let view = here.client.mirror.view().unwrap();
+        let block = view.block(page).unwrap();
+        if by_command {
+            let page = format!("@{}", block.alias.0);
+            let said = phux(&here.server, &["relaunch", &page]);
+            assert_eq!(said.code, Some(0), "{said:?}");
+        } else {
+            let again = Request::run_again(page, block.revision, None);
+            let operation = OperationId::from_bytes(rand_bytes());
+            here.client.apply(operation, &again).unwrap();
+        }
+        says(&mut here.client, page, "empty");
+        here.client.until("it runs", |client| {
+            state(client, page) == Some(RunState::Running)
+        });
+    }
+}
+
 /// Ended by the system, they take their browsers and profiles along.
 #[test]
 #[ignore = "needs a browser, named by CHROME"]
@@ -138,10 +179,11 @@ fn what_is_too_large_to_send_is_refused_in_words() {
     );
 }
 
-/// Nothing is started there from here. Whoever asks reads what to do.
+/// The server there starts what makes it. Whoever asks starts nothing.
 #[test]
-fn a_page_on_another_computer_needs_its_program_there() {
+fn a_page_opens_on_another_computer() {
     let server = Server::new();
+    set_browser(server.home.path(), &no_browser());
     let shell = with(&server, "work", &["cat"]);
     let page = ["spawn", "--target", &shell, "--app", "chrome"];
     let said = phux_command(server.home.path(), &server.socket())
@@ -152,8 +194,35 @@ fn a_page_on_another_computer_needs_its_program_there() {
         .output()
         .unwrap();
     let err = String::from_utf8(said.stderr).unwrap();
-    assert_eq!(said.status.code(), Some(2), "{err}");
-    assert!(err.contains("is not here to start it"), "{err}");
-    assert!(err.contains("on the computer of that server"), "{err}");
-    assert!(!server.dir().join("pages").exists());
+    // What makes pages was there, and found no browser.
+    assert!(err.contains("did not start: browser"), "{err}");
+    assert!(server.dir().join("pages").exists());
+}
+
+/// What nobody here has a program for is somebody else's to start.
+#[test]
+fn whoever_asks_for_what_nobody_makes_reads_what_to_do() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("two");
+    let stop = CancellationToken::new();
+    let _stops = stop.clone().drop_guard();
+    let mut config = plain(dir.clone(), stop);
+    // This program knows no such flag.
+    let ends = vec!["--no-such-flag".into()];
+    config.programs = [("acme.ends".parse().unwrap(), ends)].into();
+    std::thread::spawn(move || in_this_thread(serve(config)).unwrap());
+    let mut client = Client::new(&dir.join(SOCKET));
+    let work = session(&mut client, "work");
+    for (creator, says) in [
+        ("acme.board", "Start the program that makes it"),
+        ("acme.ends", "was started and ended at once"),
+    ] {
+        let mut opening = phux_page::opening("http://a.invalid/").unwrap();
+        opening.block.made_by.creator = creator.parse().unwrap();
+        let open = Request::open_tab(work, None, &OpenTab::of(opening));
+        let no = client.apply(OperationId::from_bytes(rand_bytes()), &open);
+        let no = no.unwrap_err();
+        assert_eq!(no.refusal.unwrap().reason, "creator_away");
+        assert!(no.message.contains(says), "{}", no.message);
+    }
 }

@@ -125,22 +125,6 @@ impl Two {
         }
     }
 
-    /// [`Self::make`] for what phux has the program for: if nobody is there who
-    /// makes it, that is started. It stays beside its server, so on another
-    /// computer nothing is started from here.
-    async fn make_with_ours(
-        &mut self,
-        operation: Option<wire::OperationId>,
-        request: &Request,
-    ) -> Result<wire::Applied, LinkError> {
-        if far::is_way(&self.socket) {
-            return self.make(operation, request).await;
-        }
-        let phux = std::env::current_exe()?;
-        let link = &mut self.link;
-        phux_page::make(link, phux.as_os_str(), &self.socket, operation, request).await
-    }
-
     /// What a request did, if it was carried out before.
     pub(super) async fn done_before(
         &mut self,
@@ -301,7 +285,7 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
     let made = if let (Some(browser), Some(url)) = (&args.app, &args.browser) {
         let mut page = page_at(browser, url, &args.command)?;
         keeps(&mut page, keep);
-        put(&mut two, page, operation, at, Maker::Ours).await?
+        put(&mut two, page, operation, at).await?
     } else {
         let want = ToMake {
             argv: args.command,
@@ -362,7 +346,7 @@ pub(super) async fn page(
 ) -> Done {
     let opening = page_at(browser, url, &args)?;
     let at = beside(&mut two, pane.unwrap_or("."), SpawnSplit::Vertical, 0.5).await;
-    let made = put(&mut two, opening, None, at, Maker::Ours).await?;
+    let made = put(&mut two, opening, None, at).await?;
     Ok(say_made(&two, made))
 }
 
@@ -371,7 +355,7 @@ pub(super) async fn page(
 pub(super) async fn make_terminal(two: &mut Two, want: ToMake) -> Result<Made, Refusal> {
     let mut block = opening(want.argv, want.cwd, want.env, want.restore)?;
     keeps(&mut block, want.keep);
-    put(two, block, want.operation, want.at, Maker::There).await
+    put(two, block, want.operation, want.at).await
 }
 
 const fn keeps(block: &mut Opening, keep: bool) {
@@ -380,29 +364,16 @@ const fn keeps(block: &mut Opening, keep: bool) {
     }
 }
 
-/// Who makes a block.
-#[derive(Clone, Copy)]
-enum Maker {
-    /// Somebody the server knows.
-    There,
-    /// A program that phux has, and starts if it is away.
-    Ours,
-}
-
 async fn put(
     two: &mut Two,
     block: Opening,
     operation: Option<wire::OperationId>,
     at: Result<PlaceAt, Refusal>,
-    by: Maker,
 ) -> Result<Made, Refusal> {
     let applied = match at {
         Ok(at) => {
             let request = Request::open(&block, at, None);
-            match by {
-                Maker::There => two.make(operation, &request).await?,
-                Maker::Ours => two.make_with_ours(operation, &request).await?,
-            }
+            two.make(operation, &request).await?
         }
         Err(why) => match two.done_before(operation).await? {
             Some(done) if !done.blocks.is_empty() => done,
