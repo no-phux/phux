@@ -444,6 +444,10 @@ pub enum SplitDirBlob {
 /// predates the check and ignored the request.
 pub const PREFLIGHT_PASSED: &str = "upgrade-blob-readable";
 
+/// Printed beside it by one that goes on from whole engines. Without it the
+/// candidate would draw their bytes, so it gets pictures.
+pub const READS_ENGINES: &str = "upgrade-engines-readable";
+
 /// Whether this image could rebuild its records from `bytes`.
 ///
 /// A candidate binary answers this before the running image commits to the

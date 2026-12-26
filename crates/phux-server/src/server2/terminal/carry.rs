@@ -99,6 +99,21 @@ fn read(state: &Opaque) -> Result<(Head, EngineState), String> {
     Ok((head, cut.ok_or("it is cut short")?))
 }
 
+/// Leave out the engine, for a program that would draw its bytes.
+pub(in crate::server2) fn only_picture(state: &mut Opaque) -> Result<(), String> {
+    if *state.format != *FORMAT {
+        return Ok(());
+    }
+    let (mut head, engine) = read(state)?;
+    head.whole = 0;
+    let mut bytes = serde_json::to_vec(&head).map_err(|why| why.to_string())?;
+    bytes.push(b'\n');
+    bytes.extend_from_slice(&engine.picture);
+    bytes.extend_from_slice(&engine.rest);
+    state.bytes = bytes.into();
+    Ok(())
+}
+
 /// Stop reading what the program says, and give everything there is of it.
 pub(super) async fn carry(
     typed: typing::Queue,

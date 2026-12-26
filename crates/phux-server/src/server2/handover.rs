@@ -24,6 +24,7 @@ use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::join_all;
@@ -38,6 +39,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
 use super::host::{Host, Server};
+use super::terminal::only_picture;
 use crate::creators::{HandedOver, Linked};
 use crate::runtime::upgrade::{
     FdFlagsGuard, InheritedUpgradeEnv, PinnedExecutable, UpgradeError, cleanup_executable_snapshot,
@@ -215,7 +217,7 @@ fn failed(why: impl std::fmt::Display) -> Not {
 
 /// All that the new program gets.
 struct Ready {
-    program: Checked,
+    program: Arc<Checked>,
     file: File,
     /// Closes the descriptors again for what is started later, if it fails.
     _open: FdFlagsGuard,
@@ -263,22 +265,25 @@ impl Upgrade<'_> {
         let asked = self.creators.iter().map(|(name, linked)| async move {
             (name.clone(), linked.hand_over(CARRIES_WITHIN).await)
         });
-        let runs: BTreeMap<_, _> = join_all(asked).await.into_iter().collect();
+        let mut runs: BTreeMap<_, _> = join_all(asked).await.into_iter().collect();
         let ends = self.host.with(|server, _| server.would_end(&runs));
         if ends.iter().any(|ends| !may_end.contains(&ends.block)) {
             return Err(Not::Ends(ends));
         }
-        let mut file = tempfile::tempfile().map_err(failed)?;
-        let bytes = file::write(self.listener.as_raw_fd(), &runs).map_err(failed)?;
-        file.write_all(&bytes).map_err(failed)?;
-        let checked = tokio::task::spawn_blocking(move || {
-            file.rewind()?;
-            preflight_blob(&program.path, &mut file)?;
-            // It reads all of the program, so it is not done at the very end,
-            // where somebody may be typing.
-            Ok::<_, UpgradeError>((Checked::of(program)?, file))
-        });
-        let (program, file) = checked.await.map_err(failed)?.map_err(failed)?;
+        // It reads all of the program, so it is not done at the very end, where
+        // somebody may be typing.
+        let program = tokio::task::spawn_blocking(move || Checked::of(program));
+        let program = Arc::new(program.await.map_err(failed)?.map_err(failed)?);
+        let (mut file, reads_engines) = self.tried_out(&program, &runs).await?;
+        if !reads_engines {
+            tracing::warn!("the new program gets pictures, as it reads no engines");
+            for handed in runs.values_mut() {
+                for run in handed.carried.values_mut() {
+                    only_picture(&mut run.carried.state).map_err(failed)?;
+                }
+            }
+            (file, _) = self.tried_out(&program, &runs).await?;
+        }
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));
@@ -291,6 +296,25 @@ impl Upgrade<'_> {
             _open: open,
             _runs: runs,
         })
+    }
+
+    /// The file with `runs`, once the new program can go on from it, and
+    /// whether it reads the engines in there.
+    async fn tried_out(
+        &self,
+        program: &Arc<Checked>,
+        runs: &BTreeMap<CreatorName, HandedOver>,
+    ) -> Result<(File, bool), Not> {
+        let bytes = file::write(self.listener.as_raw_fd(), runs).map_err(failed)?;
+        let program = program.clone();
+        let tried = tokio::task::spawn_blocking(move || {
+            let mut file = tempfile::tempfile()?;
+            file.write_all(&bytes)?;
+            file.rewind()?;
+            let reads_engines = preflight_blob(program.tried(), &mut file)?;
+            Ok::<_, UpgradeError>((file, reads_engines))
+        });
+        tried.await.map_err(failed)?.map_err(failed)
     }
 
     /// Say goodbye and become the new program. Comes back with why not.
