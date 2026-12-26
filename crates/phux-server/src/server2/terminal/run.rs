@@ -4,11 +4,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use phux_agent_session::parent::AgentParent;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::process::Reads;
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::host::TEXT;
-use phux_protocol::v2::terminal::{Detail, GET_SCREEN, USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy, Gone, Input,
@@ -29,6 +30,7 @@ use super::asks::Calls;
 use super::branch::Branch;
 use super::last::Last;
 use super::left::Left;
+use super::own::Own;
 use super::picture::draw;
 use super::question::Question;
 use super::says::Says;
@@ -68,6 +70,8 @@ pub(super) struct Run {
     told: Arc<Mutex<Told>>,
     calls: Calls,
     signals: Signals,
+    /// Takes what is said of the agent in it.
+    agent: Option<AgentParent>,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -107,6 +111,7 @@ impl Run {
             told: Arc::new(Mutex::new(told)),
             calls,
             signals,
+            agent: engine.handle.companion::<AgentParent>().cloned(),
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -118,6 +123,7 @@ impl Run {
             events: engine.events,
             found: engine.agent_state,
             branch: Branch::default(),
+            own: Own::new(engine.program_status),
             says: Says::new(of.settings.now().notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
@@ -127,19 +133,6 @@ impl Run {
         tokio::task::spawn_local(typing);
         tokio::task::spawn_local(follow.all());
         Ok(run)
-    }
-
-    /// Tell where it starts, since a short program is over before anyone looks,
-    /// or what the server process before knew, when there was one.
-    fn say_first(&self) {
-        let status = lock(&self.told).status.clone();
-        if status != Status::default() {
-            self.port.status(status);
-        }
-        let open = lock(&self.question).open().cloned();
-        if let Some(ask) = open {
-            self.port.ask(ask);
-        }
     }
 
     /// What starting it gave.
@@ -176,6 +169,7 @@ struct Follow {
     /// What the engine finds out about the program, while it does.
     found: Option<mpsc::Receiver<AgentDetectEvent>>,
     branch: Branch,
+    own: Own,
     says: Says,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
@@ -217,8 +211,21 @@ async fn next<T>(from: &mut Option<mpsc::Receiver<T>>) -> Option<T> {
 }
 
 impl Follow {
+    /// Tell where it starts, since a short program is over before anyone looks,
+    /// or what the server process before knew, when there was one.
+    fn say_first(&self) {
+        let status = self.own.over(&lock(&self.run.told));
+        if status != Status::default() {
+            self.run.port.status(status);
+        }
+        let open = lock(&self.run.question).open().cloned();
+        if let Some(ask) = open {
+            self.run.port.ask(ask);
+        }
+    }
+
     async fn all(mut self) {
-        self.run.say_first();
+        self.say_first();
         let mut exit = self.exit.take();
         let outcome = loop {
             let exited = async {
@@ -251,6 +258,7 @@ impl Follow {
                 Some(said) = self.events.recv() => self.event(said.event),
                 found = next(&mut self.found) => self.found(found),
                 name = self.branch.next() => self.is_on(name),
+                () = self.own.next() => self.tell(lock(&self.run.told)),
                 () = owed => self.keep(),
                 due = self.says.due() => self.says.tell(due, &self.run.port),
             }
@@ -326,7 +334,13 @@ impl Follow {
         if let Some(occupant) = &told.detail.occupant {
             lock(&self.run.question).occupied(occupant);
         }
-        self.run.port.status(told.status.clone());
+        self.tell(told);
+    }
+
+    fn tell(&self, told: MutexGuard<'_, Told>) {
+        let status = self.own.over(&told);
+        drop(told);
+        self.run.port.status(status);
     }
 
     fn event(&mut self, event: AgentEvent) {
@@ -347,14 +361,14 @@ impl Follow {
             }
             _ => return,
         }
-        self.run.port.status(told.status.clone());
+        self.tell(told);
     }
 
     /// What is gone is not frozen.
     fn thawed(&self) {
         let mut told = lock(&self.run.told);
         if told.status.note.take().is_some() {
-            self.run.port.status(told.status.clone());
+            self.tell(told);
         }
     }
 
@@ -445,6 +459,9 @@ impl BlockIo for Run {
         }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
+        }
+        if call.method.as_str() == REPORT {
+            return Box::pin(super::report::answer(self.agent.clone(), call));
         }
         Box::pin(
             self.signals

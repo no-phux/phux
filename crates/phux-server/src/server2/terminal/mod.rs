@@ -18,8 +18,10 @@ mod clipboard;
 mod found;
 mod last;
 mod left;
+mod own;
 mod picture;
 mod question;
+mod report;
 mod run;
 mod says;
 mod screen;
@@ -165,7 +167,12 @@ impl Terminals {
             methods: [
                 signals::methods(),
                 asks::methods(),
-                vec![clipboard::method(), screen::method(), text::method()],
+                vec![
+                    clipboard::method(),
+                    report::method(),
+                    screen::method(),
+                    text::method(),
+                ],
             ]
             .concat(),
             events: [BELL, NOTIFY].map(event).into(),
