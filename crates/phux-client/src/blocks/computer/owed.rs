@@ -60,7 +60,7 @@ impl One {
             Once::Change(request) => change(self.operation, request, number)?,
             Once::Input {
                 block,
-                run: _,
+                run,
                 act,
                 input,
             } => ask::SendInput {
@@ -72,6 +72,7 @@ impl One {
                 input: input.clone(),
                 quiet_ms: None,
                 for_reader: None,
+                run: Some(*run),
                 asked_by: None,
             }
             .into(),
