@@ -1,5 +1,6 @@
 //! What the engine finds out about the program in a terminal, as its status.
 
+use phux_agent_session::parent::{AgentParent, AgentParentRequest};
 use phux_protocol::v2::terminal::{Commands, Detail, Ended, Occupant};
 use phux_resource::creator::{Activity, MAX_STATUS_TEXT_BYTES};
 use phux_terminal_api::agent_detect::{AgentDetectEvent, AgentReport, DetectedState, PaneOccupant};
@@ -51,9 +52,13 @@ pub(super) fn tell(detail: &mut Detail, found: AgentDetectEvent) -> Option<Activ
     None
 }
 
-/// Whether an agent started, where there was none or one of another kind.
-pub(super) fn is_another_agent(had: &Detail, now: &Detail) -> bool {
-    now.agent.is_some() && (had.agent.is_none() || had.agent_kind != now.agent_kind)
+/// Mark where the output of an agent begins, if one started where there was
+/// none or one of another kind, so that it can be read alone.
+pub(super) fn mark_start(had: &Detail, now: &Detail, agent: &AgentParent) {
+    let is_another = had.agent.is_none() || had.agent_kind != now.agent_kind;
+    if now.agent.is_some() && is_another {
+        let _ = agent.mailbox.try_send(AgentParentRequest::AgentStarted);
+    }
 }
 
 fn occupant(found: &PaneOccupant) -> Occupant {
