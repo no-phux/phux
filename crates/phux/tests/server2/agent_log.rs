@@ -3,13 +3,14 @@
 use std::error::Error;
 use std::io::{BufRead as _, BufReader};
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{FlavorRef, Opaque, PlaceAt, Why};
 use phux_protocol::v2::agent::{CREATOR, OPTIONS, SESSION};
 use serde_json::{Value, json};
 
-use crate::cli::{phux, with};
+use crate::cli::{claude, phux, with};
 use crate::client::Client;
 use crate::life::{made, session, sh};
 use crate::person::configure;
@@ -110,25 +111,72 @@ fn a_session_is_opened_told_read_and_closed() {
     assert_eq!(none, ("no_agent_session".to_owned(), Some(2)));
 }
 
+fn state(server: &Server, at: &str) -> Value {
+    phux(server, &["agent", "show", "--json", at]).json()["agents"][0]["state"].clone()
+}
+
 /// What a record says is seen on the block that the agent runs in.
 #[test]
 fn a_record_says_what_the_agent_does() {
     let server = Server::new();
     let at = with(&server, "work", &["cat"]);
     open(&server, &at);
-    let does = |wanted: &str| {
-        until(wanted, || {
-            let shown = phux(&server, &["agent", "show", "--json", &at]).json();
-            (shown["agents"][0]["state"] == wanted).then_some(())
-        });
-    };
+    let does = |wanted: &str| until(wanted, || (state(&server, &at) == wanted).then_some(()));
     emit(&server, &at, "tool_start", &json!({}));
     does("working");
     let asked = json!({"id": "q", "question": "Go?", "suggestions": ["yes"]});
     emit(&server, &at, "ask", &asked);
     does("blocked");
-    let questions = phux(&server, &["agent", "questions", &at]).json();
-    assert_eq!(questions["questions"][0]["question"], "Go?", "{questions}");
+    let asks = || {
+        let asks = phux(&server, &["agent", "questions", &at]).json();
+        asks["questions"][0]["question"].as_str().map(str::to_owned)
+    };
+    assert_eq!(asks().as_deref(), Some("Go?"));
+    // Its hook asks as well, with words that say nothing, and takes neither
+    // back.
+    for goes_on in ["tool_end", "stop"] {
+        emit(&server, &at, "ask", &json!({}));
+        does("blocked");
+        let asked = phux(&server, &["ask", &at, "Claude needs attention"]);
+        assert_eq!(asked.code, Some(0), "{asked:?}");
+        assert_eq!(asks().as_deref(), Some("Claude needs attention"));
+        emit(&server, &at, goes_on, &json!({}));
+        until("nothing is asked", || asks().is_none().then_some(()));
+    }
+}
+
+/// Until its session is closed, and over an upgrade: a dialog may stand on the
+/// screen for long after somebody answered it.
+#[test]
+fn what_an_agent_says_goes_over_what_its_screen_shows() {
+    const ASKS: &str = r"
+printf '────────\nDo you want to proceed?\n❯ 1. Yes\n  2. No\n'
+while read -r line; do :; done
+";
+    let server = Server::new();
+    let at = with(&server, "work", &[&claude(&server), "-c", ASKS]);
+    let does = |wanted: &str| until(wanted, || (state(&server, &at) == wanted).then_some(()));
+    // It is looked at again whenever it changes.
+    let stays = |wanted: &str| {
+        for _ in 0..4 {
+            let typed = phux(&server, &["send-keys", &at, "x"]);
+            assert_eq!(typed.code, Some(0), "{typed:?}");
+            std::thread::sleep(Duration::from_millis(400));
+            assert_eq!(state(&server, &at), wanted);
+        }
+    };
+    does("blocked");
+    let session = open(&server, &at);
+    emit(&server, &at, "prompt", &json!({}));
+    does("working");
+    stays("working");
+    let upgraded = phux(&server, &["upgrade", "--json"]);
+    assert_eq!(upgraded.code, Some(0), "{upgraded:?}");
+    does("working");
+    stays("working");
+    let closed = phux(&server, &["agent", "session", "close", &session]);
+    assert_eq!(closed.code, Some(0), "{closed:?}");
+    does("blocked");
 }
 
 /// With the codes and exits of a 1.x server.

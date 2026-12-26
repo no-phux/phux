@@ -9,6 +9,7 @@ use phux_core::block::{Applied, Caller, Command, Model, Op, Opaque, YOUNG_MS, Yo
 use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::{Notify, watch};
 
+use super::agents::Told;
 use super::answers::Answers;
 use super::awake::Awake;
 use super::client::Client;
@@ -51,6 +52,8 @@ pub(super) struct Server {
     pub(super) id: InstanceId,
     pub(super) name: String,
     pub(super) settings: Current,
+    /// What the blocks that agents run in were told of them.
+    pub(super) agents: Told,
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
     pub(super) linked: Linked,
@@ -104,6 +107,7 @@ impl Host {
                 id,
                 name,
                 settings,
+                agents: Told::default(),
                 awake: Awake::default(),
                 keys: Broker::default(),
                 linked: Linked::default(),

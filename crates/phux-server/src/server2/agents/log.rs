@@ -67,8 +67,6 @@ struct Addition {
     operation: OperationId,
     seq: u64,
     ts_ms: u64,
-    #[serde(default)]
-    says: Option<Activity>,
     /// The number of the record that asks a person.
     #[serde(default)]
     asks: Option<u64>,
@@ -88,6 +86,7 @@ impl Log {
             says: Detail {
                 about,
                 activity: Activity::Unknown,
+                over: false,
             },
             seq: 0,
             ended: None,
@@ -107,8 +106,9 @@ impl Log {
         }
     }
 
-    pub(super) const fn activity(&self) -> Activity {
-        self.head.says.activity
+    /// What its records say that the agent does, and whether it is over.
+    pub(super) const fn says(&self) -> (Activity, bool) {
+        (self.head.says.activity, self.head.says.over)
     }
 
     /// When its agent said that it is over.
@@ -142,7 +142,6 @@ impl Log {
         Added {
             seq: addition.seq,
             ts_ms: addition.ts_ms,
-            says: addition.says,
             asks: addition.asks.and_then(|seq| self.asked(seq)),
         }
     }
@@ -204,6 +203,7 @@ impl Log {
         self.head.seq = seq;
         if records.iter().any(ValidRecord::ends_session) {
             self.head.ended = Some(ts_ms);
+            self.head.says.over = true;
         }
         if let Some(activity) = says {
             self.head.says.activity = activity;
@@ -212,9 +212,6 @@ impl Log {
             operation,
             seq,
             ts_ms,
-            // The block is told neither that it rests nor that its session
-            // is over.
-            says: says.filter(|activity| *activity != Activity::Unknown),
             // One that others came after is over.
             asks: asks.filter(|_| says == Some(Activity::NeedsYou)),
         };

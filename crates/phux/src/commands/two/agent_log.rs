@@ -22,7 +22,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::Open;
 use phux_protocol::v2::agent::{ADD, About, Added, CREATOR, Detail, OPTIONS, RECORDS, SESSION};
-use phux_protocol::v2::terminal::{ASK, ASK_ARGS, REPORT, REPORT_ARGS, Report};
+use phux_protocol::v2::terminal::{ASK, ASK_ARGS};
 use phux_protocol::wire::frame::ErrorCode;
 use uuid::Uuid;
 
@@ -318,7 +318,9 @@ pub(super) fn session_in(
         return None;
     };
     let status = view.live_of(only.key)?.status.as_ref()?;
-    let Detail { about, activity } = serde_json::from_value(status.detail.clone()?).ok()?;
+    let Detail {
+        about, activity, ..
+    } = serde_json::from_value(status.detail.clone()?).ok()?;
     let session = AgentSessionJson {
         resource: only.alias.to_string(),
         provider: about.provider,
@@ -435,25 +437,21 @@ impl Two {
         }
     }
 
-    /// Let the block that the agent runs in show what the record says, if it
-    /// is of a kind that takes this. The record is kept either way.
+    /// Let the block that the agent runs in ask what the record asks, if it is
+    /// of a kind that takes this. The record is kept either way.
     async fn tell_host(&mut self, session: &Found, added: &Added) -> Result<(), Refusal> {
         let Some((host, _)) = &session.host else {
             return Ok(());
         };
-        let (method, args) = if let Some(asked) = &added.asks {
-            (ASK, json(ASK_ARGS, asked)?)
-        } else if let Some(activity) = added.says {
-            let activity = Open::Known(activity);
-            (REPORT, json(REPORT_ARGS, &Report { activity })?)
-        } else {
+        let Some(asked) = &added.asks else {
             return Ok(());
         };
+        let args = json(ASK_ARGS, asked)?;
         let host = self.link.block(*host)?;
-        if let Err(why) = self.link.call_block(host, method, args, false).await
+        if let Err(why) = self.link.call_block(host, ASK, args, false).await
             && !is_missing(&why)
         {
-            warn!("the record is kept, but its pane does not show it: {why}");
+            warn!("the record is kept, but its pane does not ask it: {why}");
         }
         Ok(())
     }

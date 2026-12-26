@@ -54,14 +54,17 @@ pub struct Detail {
     /// What its records say that the agent does.
     #[serde(default)]
     pub activity: Activity,
+    /// It said that it is over. Nothing is added any more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub over: bool,
 }
 
 /// What became of the records that were added.
 ///
-/// Whoever added them tells the block that the agent runs in what they say,
-/// where that has a method for it, as [`super::terminal::REPORT`] and
-/// [`super::terminal::ASK`]. The session itself says it in its [`Detail`] only:
-/// as its own activity it would call a person twice.
+/// The server tells the block that the agent runs in what they say, where that
+/// has the method [`super::terminal::REPORT`], and whoever added them asks there
+/// what they ask, with [`super::terminal::ASK`]. The session itself says it in
+/// its [`Detail`] only: as its own activity it would call a person twice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Added {
     /// The number of the last. The first of a session is 1, and none is left
@@ -69,9 +72,6 @@ pub struct Added {
     pub seq: u64,
     /// When, in milliseconds since 1970.
     pub ts_ms: u64,
-    /// What the agent does, when they say so.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub says: Option<Activity>,
     /// What it asks a person.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asks: Option<Asked>,

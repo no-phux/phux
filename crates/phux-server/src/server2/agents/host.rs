@@ -1,0 +1,114 @@
+//! What the session of an agent says, told to the block that the agent runs in.
+//!
+//! Core tells it and not whoever adds the records: it is right as well when
+//! they are killed in between, when a session ends by itself, and in the next
+//! server process.
+
+use std::collections::BTreeMap;
+
+use phux_core::block::{Block, BlockKey, Caller, Delta, Model, RunId, Transition};
+use phux_core::{FreshKeys as _, OperationId};
+use phux_protocol::v2::agent::{CREATOR, Detail, SESSION};
+use phux_protocol::v2::terminal::{REPORT, REPORT_ARGS, Report};
+use phux_protocol::v2::{Activity, Open};
+
+use super::super::host::Server;
+use super::super::terminal::named;
+use super::json;
+use crate::creators::Method;
+use crate::state::OsKeys;
+
+/// Which run of each block was told what. One that has no session is not in
+/// here.
+#[derive(Debug, Default)]
+pub(in crate::server2) struct Told(BTreeMap<BlockKey, (RunId, Activity)>);
+
+fn is_session(block: &Block) -> bool {
+    let by = &block.made_by;
+    by.creator.as_str() == CREATOR && by.flavor.as_str() == SESSION
+}
+
+/// The block that the agent of this session runs in.
+fn host_of(model: &Model, session: BlockKey) -> Option<BlockKey> {
+    let session = model.block(session).filter(|block| is_session(block))?;
+    session.bound_to
+}
+
+impl Server {
+    /// A session says something else, or a block may have to be told once more.
+    pub(in crate::server2) fn tell_host(&mut self, block: BlockKey) {
+        self.tell_agent(host_of(&self.known, block).unwrap_or(block));
+    }
+
+    /// A session may have come, gone, or be bound to another block, and a
+    /// program may have started where one is.
+    pub(in crate::server2) fn tell_hosts(&mut self, before: &Model, commit: &Transition) {
+        for delta in &commit.deltas {
+            let block = match delta {
+                Delta::PutBlock(block) => block.key,
+                Delta::DropBlock(block) => *block,
+                _ => continue,
+            };
+            if let Some(host) = host_of(before, block) {
+                self.tell_agent(host);
+            }
+            self.tell_host(block);
+        }
+    }
+
+    fn tell_agent(&mut self, host: BlockKey) {
+        let says = self.session_says(host);
+        if says.is_none() && !self.agents.0.contains_key(&host) {
+            return;
+        }
+        let run = self.known.block(host).and_then(|block| block.run.as_ref());
+        let Some(run) = run.map(|run| run.id) else {
+            self.agents.0.remove(&host);
+            return;
+        };
+        if self.agents.0.get(&host) == says.map(|says| (run, says)).as_ref() {
+            return;
+        }
+        let report = Report {
+            activity: Open::Known(says.unwrap_or_default()),
+            session: Some(says.is_some()),
+        };
+        let Ok(args) = json(REPORT_ARGS, &report) else {
+            return;
+        };
+        let method = Method {
+            name: named(REPORT),
+            args,
+            from: Caller::server().attribution(),
+            operation: Some(OperationId::from_bytes(OsKeys.fresh())),
+        };
+        // Refused is one that shows no agents, and one that is not there yet:
+        // that is told once it says something.
+        let Ok(heard) = self.registry.call(host, method) else {
+            return;
+        };
+        match says {
+            Some(says) => self.agents.0.insert(host, (run, says)),
+            None => self.agents.0.remove(&host),
+        };
+        tokio::task::spawn_local(async move {
+            if let Ok(Err(why)) = heard.await {
+                tracing::debug!(%why, "a block does not take what its agent says");
+            }
+        });
+    }
+
+    /// What the newest session in a block says that its agent does. A session
+    /// whose agent is over says nothing any more.
+    fn session_says(&self, host: BlockKey) -> Option<Activity> {
+        let bound = self.known.with_bound(host).into_iter();
+        let bound = bound.filter(|block| host_of(&self.known, *block) == Some(host));
+        let open = bound.filter_map(|block| {
+            let status = self.registry.status(block);
+            let detail: Detail = serde_json::from_value(status.detail?).ok()?;
+            let alias = self.known.block(block)?.alias;
+            (!detail.over).then_some((alias, detail.activity))
+        });
+        open.max_by_key(|(alias, _)| *alias).map(|(_, says)| says)
+    }
+}
