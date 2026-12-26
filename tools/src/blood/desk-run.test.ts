@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { allowedSkips, elsewhere, isGood, summary } from "./desk-run.ts";
+import { join } from "node:path";
+import { DESKTOP } from "./desk.ts";
+import { allowedSkips, elsewhere, idleWaits, isGood, summary } from "./desk-run.ts";
 
 const passed = { name: "tabs", status: "passed" } as const;
 const skipped = { name: "far", status: "skipped", why: "phux has no `host-pipe`" } as const;
@@ -33,4 +35,29 @@ test("a script for one system runs there alone, and says why", () => {
   expect(elsewhere(newer, "linux", "2.0")).toBe("");
   const other = { name: "screenshot", status: "elsewhere", why: "only for linux: x" } as const;
   expect(isGood([passed, other], none, "ci")).toBe(true);
+});
+
+test("no wait is for what the line typed before it shows", () => {
+  expect(idleWaits("type echo done\nkey enter\nwait $\nwait done\n")).toEqual([
+    "line 4: wait done",
+  ]);
+  expect(idleWaits("type echo\nlinux type  a\nkey enter\nshot a.png\nmac wait a")).toEqual([
+    "line 5: mac wait a",
+  ]);
+  // The shell may not have shown the line yet when `gone` looks.
+  expect(idleWaits("type clear; echo a\nkey enter\ngone clear\nwait a")).toEqual([
+    "line 4: wait a",
+  ]);
+  // Not sent yet, off the screen, only in the answer, or after something else was done.
+  expect(idleWaits("type a\nwait a")).toEqual([]);
+  expect(idleWaits("type clear; echo a\nkey enter\ngone old\nwait a")).toEqual([]);
+  expect(idleWaits("type echo a$((1+1))\nkey enter\nwait a2")).toEqual([]);
+  expect(idleWaits("type a\nkey enter\nrun new-pane\nwait a")).toEqual([]);
+});
+
+test("the scripts of the app have none", async () => {
+  const scripts = [...new Bun.Glob("scripts/**/*.desk").scanSync(DESKTOP)];
+  expect(scripts.length).toBeGreaterThan(50);
+  for (const path of scripts)
+    expect([path, idleWaits(await Bun.file(join(DESKTOP, path)).text())]).toEqual([path, []]);
 });

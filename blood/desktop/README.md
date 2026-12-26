@@ -149,7 +149,7 @@ A script has one step a line. `#` starts a comment.
 | `run COMMAND` | `run show-beside session=other` |
 | `open ITEM` | The system opens the app with a folder, a file or a `phux://` link. |
 | `sh COMMAND` | A shell command beside the app, such as `sh phux new -s other --json`. `wait ended 0` waits for it. A server that it starts at `$HOME/NAME/s` ends with the run. |
-| `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. |
+| `wait TEXT`, `gone TEXT` | In the names of the tree, the text of the panes, and what was copied or opened. 5 s at most. Not for what the line typed before it shows already: `type echo a$((1+1))` and `wait a2`. |
 | `mac STEP`, `linux STEP` | Any step, on that system alone: `linux key ctrl-shift-k`, `mac key cmd-k`. A script presses the keys that a person on each system has. |
 | `# only linux: WHY` | The script is left out on another system, in CI too. |
 | `# needs COMMAND` | An older phux has no such command, so the script is left out with a word. |
