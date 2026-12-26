@@ -19,6 +19,7 @@
 pub(crate) mod apply;
 pub(crate) mod channel;
 mod desktop;
+pub(crate) mod handoff;
 mod manifest;
 mod model;
 mod outcome;
@@ -28,7 +29,7 @@ mod server_bundle;
 pub(crate) mod signature;
 pub(crate) mod source;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client_runtime::release::{
@@ -41,8 +42,10 @@ use self::progress::Phase;
 use self::release::ReleaseSource;
 use self::source::{Install, InstallSource, UnknownReason};
 use super::json_err::{self, CliError, codes};
+use super::upgrade::all::{Asking, Which};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE};
 
+pub(crate) use handoff::{Handoff, Served};
 pub(crate) use model::*;
 pub(crate) use outcome::*;
 
@@ -69,14 +72,20 @@ fn update_cli(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateE
     }
 
     let plan = resolve_plan(opts, env, install, current)?;
-    let action = if opts.check {
-        Action::Checked
+    let (action, servers) = if opts.check {
+        (Action::Checked, (env.handoff)(Which::Look))
     } else if plan.changes_version() {
         refuse_unpinned_downgrade(&plan)?;
         return install_release(opts, env, plan);
     } else {
         apply::remember_selection(&plan, opts)?;
-        Action::UpToDate
+        // A server may still run the phux of before.
+        let which = if opts.no_restart || opts.dry_run {
+            Which::Look
+        } else {
+            Which::Behind
+        };
+        (Action::UpToDate, (env.handoff)(which))
     };
     Ok(Outcome {
         action,
@@ -85,7 +94,7 @@ fn update_cli(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateE
         digest: None,
         binaries: Vec::new(),
         backup: None,
-        handoff: None,
+        servers,
         desktop: None,
     })
 }
@@ -196,7 +205,7 @@ fn install_release(
             digest: Some(digest),
             binaries: would_replace,
             backup: None,
-            handoff: None,
+            servers: Vec::new(),
             desktop: None,
         });
     }
@@ -218,7 +227,7 @@ fn install_release(
     {
         warn!("phux Server.app was not updated ({err}); the server runs from the CLI binary");
     }
-    let handoff = hand_off(opts, env);
+    let servers = hand_off(opts, env);
 
     Ok(Outcome {
         action: Action::Installed,
@@ -227,19 +236,23 @@ fn install_release(
         digest: Some(digest),
         binaries: replaced.binaries,
         backup: Some(replaced.backup),
-        handoff: Some(handoff),
+        servers,
         desktop: None,
     })
 }
 
-/// Hand the running server off to the binary now on disk, unless
-/// `--no-restart` asked to leave it running.
-fn hand_off(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Handoff {
+/// Hand the running servers off to the binary now on disk, unless
+/// `--no-restart` asked to leave them running.
+fn hand_off(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Vec<Served> {
     if opts.no_restart {
-        return Handoff::Skipped;
+        return vec![Served {
+            socket: phux_config::socket::default_socket_path(),
+            is_usual: true,
+            went: Handoff::Skipped,
+        }];
     }
     (env.progress)(Phase::HandingOff);
-    (env.handoff)()
+    (env.handoff)(Which::Every)
 }
 
 /// Download `artifact`'s `.sha256` sidecar and its `.minisig` into `staging`
@@ -329,7 +342,7 @@ fn rollback(
         app: None,
         host_target: release::host_target().unwrap_or("unknown"),
     };
-    let handoff = hand_off(opts, env);
+    let servers = hand_off(opts, env);
     Ok(Outcome {
         action: Action::RolledBack,
         plan,
@@ -337,14 +350,14 @@ fn rollback(
         digest: None,
         binaries: restored.binaries,
         backup: None,
-        handoff: Some(handoff),
+        servers,
         desktop: None,
     })
 }
 
 /// `phux update` — check for, download, verify, and install a newer phux,
 /// then hand a running server off to it.
-pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode {
+pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
     let probe = match source::Probe::from_process() {
         Ok(probe) => probe,
         Err(err) => {
@@ -358,7 +371,6 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
         }
     };
     let install = source::detect(&probe);
-    let (socket_path, explicit_socket) = super::upgrade::resolve_socket(socket);
 
     // Refuse a mutation of an install phux does not own before any network
     // traffic; `--check` may always report.
@@ -380,7 +392,13 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
     } else {
         super::upgrade::Consent::detect(opts.close_agent_sessions)
     };
-    let handoff = || live_handoff(&socket_path, explicit_socket.as_deref(), consent, opts.json);
+    let asking = Asking {
+        named: socket,
+        bin_dir: install.bin_dir().map(Path::to_path_buf),
+        consent,
+        quiet: opts.json,
+    };
+    let handoff = |which| asking.go(which);
     let terminal = progress::TerminalProgress::default();
     let shown = progress::TerminalProgress::wanted(opts.json);
     let report = |phase: Phase| {
@@ -492,35 +510,8 @@ fn reconcile_installed(action: Action, json: bool, reconcile: impl FnOnce(bool))
     }
 }
 
-/// Ask the running server to re-exec, through `phux upgrade`'s own driver:
-/// transient refusals are retried, and an older server blocked by agent
-/// sessions gets them closed under `consent`. `socket` is the explicit
-/// `--socket`, echoed into any printed command; `quiet` keeps stderr clean
-/// for `--json`.
-fn live_handoff(
-    socket_path: &std::path::Path,
-    socket: Option<&std::path::Path>,
-    consent: super::upgrade::Consent,
-    quiet: bool,
-) -> Handoff {
-    let outcome = super::upgrade::LiveUpgrade::new(socket_path, quiet)
-        .and_then(|mut env| super::upgrade::drive(&mut env, consent, socket));
-    match outcome {
-        Ok(super::upgrade::UpgradeAck::Upgrading) => Handoff::Upgrading,
-        Ok(
-            super::upgrade::UpgradeAck::Refused(message)
-            | super::upgrade::UpgradeAck::Unexpected(message),
-        ) => Handoff::Refused(message),
-        Err(err) if err.is_no_server() => Handoff::NoServer,
-        Err(err) => Handoff::Failed(err.to_string()),
-    }
-}
-
 /// Run `phux update` as parsed.
-pub(crate) fn run(
-    args: crate::commands::UpdateArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
+pub(crate) fn run(args: crate::commands::UpdateArgs, socket: Option<&Path>) -> ExitCode {
     let crate::commands::UpdateArgs { opts } = args;
     run_update(&opts, socket)
 }
