@@ -226,6 +226,8 @@ pub(super) struct One {
     /// Told with the block that the agent is in.
     is_session: bool,
     pub(super) record: AgentRecord,
+    /// Grows when it says once more what it said before it was prompted.
+    pub(super) said_again: u32,
     pub(super) report: AgentStateReport,
 }
 
@@ -295,10 +297,11 @@ pub(super) fn read_all(view: &SessionView) -> Vec<One> {
         let said = activity_of(status).or_else(|| word(its.as_ref()?.1));
         let its = its.map(|(session, _)| session);
         // The program that was found in a terminal, `claude` say.
-        let program = status
+        let detail = status
             .and_then(|status| status.detail.clone())
             .and_then(|detail| serde_json::from_value::<Detail>(detail).ok())
-            .and_then(|detail| detail.agent);
+            .unwrap_or_default();
+        let program = detail.agent;
         let name = block.name.clone().or_else(|| program.clone());
         let name = name.unwrap_or_else(|| "unknown".to_owned());
         // Which agent it is, whatever a person calls its block.
@@ -316,6 +319,7 @@ pub(super) fn read_all(view: &SessionView) -> Vec<One> {
                 state: said.and_then(AgentState::from_word).unwrap_or_default(),
                 ..AgentRecord::default()
             },
+            said_again: detail.said_again.unwrap_or_default(),
             report: AgentStateReport {
                 agent_session: its,
                 ..read(view, block, (status, said), (id, program.as_deref()))

@@ -312,6 +312,7 @@ impl Terminals {
             detail: head.detail,
             last: Last::goes_on(Saved::of(resume.start.saved.as_ref()), head.last),
             says: None,
+            prompted: false,
         };
         let question = head.question.goes_on();
         let run = Run::begin(

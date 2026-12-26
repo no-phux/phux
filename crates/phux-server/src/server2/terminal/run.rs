@@ -46,6 +46,8 @@ pub(super) struct Told {
     /// What the program says itself that it does, which counts more than what
     /// was found out.
     pub(super) says: Option<Activity>,
+    /// A program typed there since that was found out.
+    pub(super) prompted: bool,
 }
 
 impl Told {
@@ -397,6 +399,10 @@ impl Follow {
         // What it said counts no more once it is gone.
         told.says = self.own.activity(&told.detail);
         if let Some(activity) = activity {
+            let was_prompted = std::mem::take(&mut told.prompted);
+            if was_prompted && told.status.activity == activity {
+                *told.detail.said_again.get_or_insert_default() += 1;
+            }
             told.status.activity = activity;
             if told.says.is_none() {
                 let over = lock(&self.run.question).agent_is(activity);

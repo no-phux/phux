@@ -15,7 +15,8 @@ impl AgentDetector {
     /// Inject hook evidence. The actor marks the grid dirty afterwards, so the
     /// next detector tick re-evaluates screen evidence and may supersede it.
     /// If it `holds`, only a rule that matches does, and not a screen that says
-    /// nothing.
+    /// nothing, and to say the same again is passed on too: somebody may have
+    /// given it more to do since.
     pub(crate) fn report_hook_state(
         &mut self,
         state: DetectedState,
@@ -32,7 +33,8 @@ impl AgentDetector {
         if self.identified.is_some() {
             self.published_source = phux_agent_session::state::EvidenceSource::Hook;
         }
-        self.publish_evidence(state, now)
+        let again = self.published.clone().filter(|r| holds && r.state == state);
+        self.publish_evidence(state, now).or(again)
     }
 
     /// Publish an `AgentSession` child's state at the `Stream` rank

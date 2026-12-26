@@ -28,10 +28,12 @@ impl BlockIo for Run {
         if self.is_over() {
             return Some(InputVerdict::NotTaken);
         }
-        let is_person = matches!(input.act, InputAct::Typed | InputAct::Pasted);
         let became = self.typed.take(&input);
-        if is_person && became.is_none() {
-            answered(self.agent.as_ref());
+        match input.act {
+            _ if became.is_some() => {}
+            InputAct::Typed | InputAct::Pasted => answered(self.agent.as_ref()),
+            InputAct::Program => lock(&self.told).prompted = true,
+            InputAct::Pointer | InputAct::Focus => {}
         }
         became
     }
