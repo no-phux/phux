@@ -79,6 +79,7 @@ priv fn in_full(q: bphux.two.Ask) -> Vec<str> {
 
 pub fn Core.reply_two(mut c: Core, to: bphux.two.Asked, reply: str) {
     let seed = c.seed.clone()
+    remember(mut c.replied, to)
     c.on_link(to.block) { mut l, mut out => l.reply(mut out, seed, to, reply) }
     c.show_two()
 }
@@ -95,9 +96,13 @@ pub fn Core.typed_reply(mut c: Core, text: str) {
 
 /// Takes a question off this client's screen. The block still asks it.
 priv fn Core.put_away_two(mut c: Core, to: bphux.two.Asked) {
-    if c.put_away.len() >= 256 { c.put_away.drop_front(128) }
-    c.put_away.push(to.clone())
+    remember(mut c.put_away, to)
     c.show_two()
+}
+
+priv fn remember(mut all: Vec<bphux.two.Asked>, to: bphux.two.Asked) {
+    if all.len() >= 256 { all.drop_front(128) }
+    all.push(to.clone())
 }
 
 pub fn Core.put_away_question(mut c: Core, pane: PaneId, id: str) {

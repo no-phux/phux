@@ -21,13 +21,13 @@ pub fn Core.page_of(c: Core, l: bphux.two.Link, block: bphux.two.Key, q: bphux.t
     .Some((url, host, if c.client.away.is_empty() { .None } else { back }))
 }
 
-/// Shows the page that this pane asks for, unless something else is shown or its answer is on its way.
-/// True when it now does.
+/// Shows the page that this pane asks for, unless something else is shown. One that was answered here and is
+/// still asked, as when the answer came too late, waits in the list. True when it now does.
 pub fn Core.show_page_of(mut c: Core, pane: PaneId) -> bool {
     if c.client.overlay is .Some(_) { return false }
     let i = c.pane_at(pane) ?? { return false }
     let .Some(q) = c.client.panes[i].ask.clone() else { return false }
-    if q.answers.contains(OPEN) && c.asked_by(pane, q.id) is .Some((to, _)) { c.show_page(to) }
+    if q.answers.contains(OPEN) && c.asked_by(pane, q.id) is .Some((to, _)) { if !c.replied.contains(to) { c.show_page(to) } }
     c.client.overlay is .Some(_)
 }
 
@@ -55,8 +55,13 @@ pub fn Core.took_answer(mut c: Core, to: bphux.two.Asked) {
     c.opening = .Some(a.opening)
 }
 
-/// The answers on their way go out again on the next connection, so what they agree to goes along.
-pub fn Core.keep_agreed(mut c: Core, mut old: Core) { c.agreed = std.mem.take(mut old.agreed) }
+/// The answers on their way go out again on the next connection, so what they agree to goes along, and which
+/// questions the person is done with.
+pub fn Core.keep_answers(mut c: Core, mut old: Core) {
+    c.agreed = std.mem.take(mut old.agreed)
+    c.replied = std.mem.take(mut old.replied)
+    c.put_away = std.mem.take(mut old.put_away)
+}
 
 /// Closes the question once nobody asks it, and forgets a yes that did not count.
 pub fn Core.settle_pages(mut c: Core) {
