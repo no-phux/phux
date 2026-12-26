@@ -112,22 +112,17 @@ fn a_phux_ask_question_is_answered_once() {
 
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
-fn an_answer_to_a_shell_whose_asker_is_gone_is_never_typed() {
+fn a_question_that_nothing_would_read_the_answer_of_is_refused() {
     let server = ServerGuard::start("ask-gone");
     // bash, for its line editor: a shell without one (dash) reads its
     // prompt in line mode, as `read` does, and the two can't be told apart.
     let target = format!("@{}", server.spawn_pane(std::path::Path::new("/bin/bash")));
     await_occupant_where(&server, &target, "bash at its prompt", PaneOccupantRecord::asker_gone);
-    server.success(&["ask", "--id", "q1", "--suggest", "Yes", &target, "Deploy?"]);
-    let (code, _, stderr) = server.run(&["agent", "answer", "--id", "q1", "--choice", "1", &target]);
-    // The server withdraws the question itself, and the client asks for that
-    // when it was quicker: the words differ, the refusal does not.
-    assert_ne!(code, 0, "refused");
-    assert!(stderr.contains("question"), "{stderr}");
+    let (code, stdout, stderr) = server.run(&["ask", "--id", "q1", &target, "Deploy?"]);
+    assert_ne!(code, 0, "refused: {stdout}");
+    assert!(stderr.contains("at its prompt"), "{stderr}");
     let questions = server.run_with_env(&["agent", "questions", &target], &[]);
-    assert!(!questions.contains("\"q1\""), "the dead question is withdrawn: {questions}");
-    let shot = server.run_with_env(&["snapshot", &target], &[]);
-    assert!(!shot.contains("Yes"), "nothing typed: {shot}");
+    assert!(!questions.contains("\"q1\""), "never asked: {questions}");
 }
 
 /// `phux ask … && read x` at the pane's own shell: the shell itself waits on
