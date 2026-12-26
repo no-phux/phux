@@ -1,0 +1,23 @@
+/// What is dragged, a pane or a session: how it looks where it was, and where it would land.
+namespace desk.base
+
+/// Less than this is a click that slipped.
+priv const SLIP: f32 = 6.0
+
+pub fn is_pulled(drag: ui.DragEvent) -> bool { drag.dx.abs() + drag.dy.abs() > SLIP }
+
+/// In its own place it is dimmed until it has another.
+pub fn lifts<Msg>(f: Facts, r: ui.Rect, mut v: ui.View<Msg>) {
+    placed("lifted", r, ui.Style { bg: .Some(f.look.ground.with_alpha(0.6)), radius: ROUND }, mut v)
+}
+
+/// The place that it would take, or a line where it goes in between. It slides from one to the next.
+pub fn lands<Msg>(f: Facts, r: ui.Rect, mut v: ui.View<Msg>) {
+    let line = std.num.min(r.w, r.h) < SLIP
+    let look = if line { ui.Style { bg: .Some(f.look.accent), radius: 1.0 } } else { ui.Style { bg: .Some(f.look.accent.with_alpha(0.08)), radius: ROUND, border_w: 1.0, border: .Some(f.look.accent) } }
+    placed("landing", r, ui.Style { animate: true, transition: .Curve(MOVES), ..look }, mut v)
+}
+
+priv fn placed<Msg>(name: str, r: ui.Rect, look: ui.Style, mut v: ui.View<Msg>) {
+    v.col(name, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, ..comes(0.0) }))) { mut v => v.rect("box", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h }, style: v.style(look) }) }
+}

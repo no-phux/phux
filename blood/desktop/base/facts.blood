@@ -163,6 +163,8 @@ pub struct Session {
     /// Panes that a restart of the server ended, and that it does not start by itself.
     pub lost: Vec<Lost> = [],
     pub in_view: bool = false,
+    /// The person folded it in the list, on this computer.
+    pub folded: bool = false,
     /// Its key in the stored order, once the server has said it.
     pub key: Option<str> = .None,
     /// Where that order puts it. `UNPLACED` when it does not name it.

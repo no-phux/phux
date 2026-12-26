@@ -77,6 +77,8 @@ priv fn App.settle_once(mut a: App) -> bool {
     if std.mem.take(mut a.behind) { changed = true }
     let found = a.found()
     let computers = a.computers()
+    for w in 0..a.windows.len() { a.unfold_where(w, computers) }
+    a.mark_folded(mut computers)
     name_panes(mut computers)
     a.time_marks(mut computers)
     if a.minute is .Some(t) && a.now >= t { changed = true }
@@ -90,7 +92,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     if asked != a.asked_sign { changed = true }
     let sections = sections_of(a.plugins.all, computers)
     let says = a.widgets.says()
-    let quick = a.quick
+    let (quick, now) = (a.quick, a.now)
     let undo: Option<str> = if a.undo.is_empty() { .None } else { .Some(a.undo[a.undo.len() - 1].said()) }
     for w in mut a.windows {
         w.facts.look = a.look.clone()
@@ -100,7 +102,10 @@ priv fn App.settle_once(mut a: App) -> bool {
         w.facts.search = found.clone()
         let seen = seen_from(computers, w.facts.frames)
         w.facts.waiting = waiting_from(waiting, w.facts.frames)
-        w.facts.computers = if quick { without_quick(seen) } else { move seen }
+        let next = if quick { without_quick(seen) } else { move seen }
+        let moved = desk.list.order(w.facts.computers) != desk.list.order(next)
+        desk.list.renewed(mut w.areas.list, now, moved)
+        w.facts.computers = move next
         w.facts.sign = .None
         w.facts.newer = a.updates.newer.clone()
         w.facts.sections = sections.clone()

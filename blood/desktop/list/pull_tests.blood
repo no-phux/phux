@@ -1,0 +1,157 @@
+namespace desk.list
+
+priv const HERE: desk.base.LineId = desk.base.LineId { n: 1, gen: 0 }
+
+/// Three sessions of two panes each. The second pane of `b` asks.
+priv fn three() -> desk.base.Facts {
+    let f = facts()
+    let sessions: Vec<desk.base.Session> = []
+    for i in 0..3 {
+        let (id, name) = ((i * 2 + 1).to_u32(), ["a", "b", "c"][i].clone())
+        sessions.push(desk.base.Session { name: name.clone(), key: .Some(name.clone()), line: HERE, tabs: [desk.base.Tab { index: 0, name: "one", panes: [pane_row(HERE, id), marked(HERE, id + 1, if i == 1 { .Asks } else { .Quiet })] }] })
+    }
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions }]
+    f.list = .Some(ui.Rect.new(0.0, 0.0, 220.0, 600.0))
+    f
+}
+
+priv fn hand(kind: ui.DragKind, y: f32) -> ui.DragEvent {
+    ui.DragEvent { kind, x: 40.0, y, start_x: 40.0, start_y: 0.0, dx: 0.0, dy: y, rect: ui.Rect.new(0.0, 0.0, 200.0, 24.0) }
+}
+
+/// Where in the window the middle of that row is.
+priv fn middle_of(f: desk.base.Facts, row: u64) -> f32 {
+    let down = tree_top(f) - row_h(f.look.size) / 2.0
+    for h in heights(rows(f), f.look.size)[..row + 1] { down += h }
+    down
+}
+
+/// Drags the session `key` to a place so far down, and says onto which one it would go.
+priv fn held_over(mut s: State, f: desk.base.Facts, key: str, y: f32) -> str {
+    let out = desk.base.Out {}
+    update(mut s, f, .Pull { line: HERE, key: key.clone(), drag: hand(.Move, y) }, mut out)
+    let all = rows(f)
+    match landing(s, f, all, heights(all, f.look.size), 0) { .Some(l) => if l.to is .Some(to) { to.1 } else { "stays" }, .None => "nothing" }
+}
+
+test "while a session is dragged, a line shows between which others it lands" {
+    let f = three()
+    let s = State {}
+    // The rows: the computer, then each session with its tab and its two panes.
+    std.test.assert_eq("its own place", held_over(mut s, f, "a", middle_of(f, 2)), "stays")
+    std.test.assert_eq("below b", held_over(mut s, f, "a", middle_of(f, 8)), "b")
+    std.test.assert_eq("below all", held_over(mut s, f, "a", 500.0), "c")
+    std.test.assert_eq("above all", held_over(mut s, f, "c", 0.0), "a")
+    std.test.assert_eq("above b", held_over(mut s, f, "c", middle_of(f, 5)), "b")
+}
+
+test "what was dropped stays marked until the order is the new one, or the server had its time" {
+    let f = three()
+    let s = State {}
+    let out = desk.base.Out {}
+    assert held_over(mut s, f, "a", 500.0) == "c"
+    update(mut s, f, .Pull { line: HERE, key: "a", drag: hand(.End, 500.0) }, mut out)
+    assert out.asks[0] is .MoveSession { key, onto, .. } && key == "a" && onto == "c"
+    assert s.pull is .Some(p) && p.dropped
+    // Something else has changed, and the order has not.
+    renewed(mut s, 0, false)
+    assert s.pull is .Some(_)
+    let next = f.computers.clone()
+    let first = next[0].sessions.remove(0)?
+    next[0].sessions.push(first)
+    assert order(next) == ["b", "c", "a"]
+    renewed(mut s, 0, true)
+    assert s.pull is .None && s.slides
+    assert held_over(mut s, f, "a", 500.0) == "c"
+    update(mut s, f, .Pull { line: HERE, key: "a", drag: hand(.End, 500.0) }, mut out)
+    heard(mut s, f, .Due { what: "dropped" }, mut out)
+    // A press that comes before that is a click like any other.
+    assert held_over(mut s, f, "a", 500.0) == "c"
+    update(mut s, f, .Pull { line: HERE, key: "a", drag: hand(.End, 500.0) }, mut out)
+    out.asks.clear()
+    update(mut s, f, .Pull { line: HERE, key: "b", drag: hand(.Start, 40.0) }, mut out)
+    update(mut s, f, .Pull { line: HERE, key: "b", drag: hand(.End, 40.0) }, mut out)
+    assert out.asks.any({ a => a is .Show { place, .. } && place.session == "b" })
+    assert s.pull is .None
+}
+
+test "a drag that is broken off, or let go in its own place, moves nothing" {
+    let f = three()
+    let ends: Vec<(ui.DragKind, f32)> = [(.Cancel, 500.0), (.End, middle_of(f, 2))]
+    for (kind, y) in ends {
+        let s = State {}
+        let out = desk.base.Out {}
+        let _ = held_over(mut s, f, "a", y)
+        update(mut s, f, .Pull { line: HERE, key: "a", drag: hand(kind, y) }, mut out)
+        assert s.pull is .None && out.asks.is_empty()
+    }
+}
+
+test "a session goes only among those of its own computer" {
+    let f = three()
+    let far = desk.base.LineId { n: 2, gen: 0 }
+    f.computers.push(desk.base.Computer { name: "box", up: true, stands: .Here, sessions: [desk.base.Session { name: "z", key: .Some("z"), line: far, known: true }] })
+    let s = State {}
+    std.test.assert_eq("last of this one", held_over(mut s, f, "a", 590.0), "c")
+}
+
+test "a folded session is one row that says what its loudest pane does, and leads to one that needs a person" {
+    let f = three()
+    for s in mut f.computers[0].sessions { s.folded = true }
+    let all = rows(f)
+    std.test.assert_eq("rows", [r.text.clone() for r in all], ["This computer", "a", "b", "c"])
+    std.test.assert_eq("how many", all[2].also, "2 panes")
+    assert all[1].mark is .Quiet && all[2].mark is .Asks
+    assert all[1].to is .Some(a) && a.pane is .None
+    assert all[2].to is .Some(b) && b.pane is .Some(p) && p.id == 4
+    f.focus = .Some(desk.base.PaneRef { line: HERE, pane: bphux.state.PaneId { id: 1 } })
+    let here = rows(f)
+    assert here[1].here && !here[2].here
+}
+
+test "nothing to fold has no arrow, and an arrow asks for that session alone" {
+    let f = three()
+    f.computers[0].sessions.push(desk.base.Session { name: "d", key: .Some("d"), line: HERE, known: true })
+    let all = rows(f)
+    std.test.assert_eq("arrows", [r.text.clone() for r in all if r.folded is .Some(_)], ["a", "b", "c"])
+}
+
+priv fn folds(f: desk.base.Facts, name: str) -> Vec<str> {
+    let s = State {}
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named(name), .None, mut out)
+    ["${key} ${on}" for a in out.asks if a is .Fold { key, on, .. }]
+}
+
+test "one key folds the session with the keyboard and unfolds it, another does so to all the others" {
+    let f = three()
+    f.frames = [desk.base.Frame { line: HERE, session: "b" }]
+    std.test.assert_eq("this", folds(f, "fold-session"), ["b true"])
+    std.test.assert_eq("others", folds(f, "fold-others"), ["a true", "c true"])
+    f.computers[0].sessions[0].folded = true
+    std.test.assert_eq("the rest of them", folds(f, "fold-others"), ["c true"])
+    f.computers[0].sessions[2].folded = true
+    std.test.assert_eq("all back", folds(f, "fold-others"), ["a false", "c false"])
+}
+
+test "a row is the same one wherever it is, and no two are" {
+    let f = three()
+    let ids: Vec<u64> = [r.same() for r in rows(f)]
+    for i in 0..ids.len() { assert !ids[i + 1..].any({ x => x == ids[i] }) }
+    f.computers[0].sessions[0].folded = true
+    assert rows(f)[2].same() == ids[5]
+}
+
+test "rows slide to a new place, but not while the person scrolls" {
+    let f = three()
+    let s = State {}
+    let out = desk.base.Out {}
+    renewed(mut s, 0, false)
+    assert s.slides
+    update(mut s, f, .Scroll { by: 1 }, mut out)
+    assert !s.slides
+    renewed(mut s, 1000, false)
+    assert !s.slides
+    renewed(mut s, 1000 + STILL_NS, false)
+    assert s.slides
+}
