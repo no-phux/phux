@@ -13,8 +13,8 @@
 mod about;
 mod agents;
 mod aim;
-mod archive;
 mod approvals;
+mod archive;
 mod asks;
 mod attach;
 mod change;
