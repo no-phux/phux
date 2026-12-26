@@ -68,3 +68,8 @@ test "a document that is huge or nested without end is laid out all the same" {
         for r in p.rows { for i in r.from..r.to { assert p.parts[i].at < 40 } }
     }
 }
+
+test "in a narrow tile the mark of a list stands before its text, not under it" {
+    assert seen("- [ ] first step\n", 17) == ["☐ first step"]
+    assert seen("10. first step\n", 16) == ["10. first step"]
+}
