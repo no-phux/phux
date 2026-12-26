@@ -98,7 +98,7 @@ impl TerminalActor {
     /// What the next server process needs of this pane: its PTY and a full
     /// replay snapshot.
     pub(in crate::actor) fn handoff(&self, hold: TakeBack) -> ProcessHandoff {
-        let mut snap = self
+        let snap = self
             .synthesize_with_scrollback(Some(0))
             .unwrap_or_else(|err| {
                 warn!(error = %err, "upgrade snapshot synthesis failed; replying empty");
@@ -141,7 +141,11 @@ impl TerminalActor {
                 (!last.is_empty()).then_some(last)
             });
         let cell_px = (self.cell_px != (0, 0)).then_some(self.cell_px);
-        snap.bytes.extend_from_slice(&self.program_status.replay());
+        let engine = self
+            .terminal
+            .borrow()
+            .try_terminal()
+            .map_or_else(Vec::new, crate::actor::goes_on::whole);
         ProcessHandoff {
             master_fd,
             child_pid,
@@ -150,12 +154,14 @@ impl TerminalActor {
             cell_px,
             osc_title: self.live_osc_title(),
             cwd,
+            engine,
             vt_replay_bytes: snap.bytes,
             scrollback_bytes: snap.scrollback,
             program_resume_token: self
                 .program_resume
                 .token()
                 .map(phux_terminal_api::handoff::RedactedToken::new),
+            program_status: self.program_status.replay(),
             unfinished: self.unfinished.bytes().to_vec(),
             hold,
         }

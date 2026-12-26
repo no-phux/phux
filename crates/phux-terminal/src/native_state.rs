@@ -24,7 +24,7 @@ use phux_vt::snapshot::{
 pub use phux_terminal_api::native_state::{OpaqueHistoryCursor, TOKEN_LEN};
 const PROGRESSIVE_CHECKPOINT_VERSION: u16 = EngineCodec::LibghosttySnapshotV1 as u16;
 /// Continuation tracking limit so a frozen capture can include mid-sequence VT.
-const CONTINUATION_LIMIT: usize = 64 * 1024 * 1024;
+pub(crate) const CONTINUATION_LIMIT: usize = 64 * 1024 * 1024;
 
 /// Greatest aggregate opaque codec payload retained before READY publication.
 pub(crate) use phux_terminal_api::native_state::MAX_NATIVE_PREFIX_BYTES;
