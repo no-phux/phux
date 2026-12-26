@@ -141,7 +141,7 @@ test("a run says what it has proven only when nothing in it failed, and from eve
   }
 });
 
-test("the desktop app never holds the client up, and does not wait for it either", () => {
+test("the desktop app never holds the client up, and is tried with the phux of its run", () => {
   const blood = workflow("blood.yml");
   const app = ["desktop", "windows", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
@@ -156,6 +156,10 @@ test("the desktop app never holds the client up, and does not wait for it either
   expect(needsOf(publish)).toEqual(
     "plan engine test-build client desktop windows desk desk-proof".split(" "),
   );
+  const proof = job(blood, "desk-proof");
+  expect(needsOf(proof)).toEqual(["plan", "desk", "cli", "cli-mac"]);
+  expect(proof["if"]).toBe("${{ !failure() && !cancelled() && needs.desk.result == 'success' }}");
+  expect(table(proof["with"])["phux"]).toBe("${{ needs.plan.outputs.release == 'true' }}");
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
     expect(gate).toContain(part);
