@@ -4,7 +4,6 @@
 
 Wanted from it, each with code of ours that goes when it comes:
 
-- **That a question's program is gone.** Known only for shells that turn line mode off at their prompt, so not for dash.
 - **That a file was written.** Changes are read again when the agent stops, the folder is another, or the person asks.
 
 Not on a 2.0 server: a program for a new pane, search in all panes, which agents are installed, what runs in a pane and its branch (so closing

@@ -6,6 +6,7 @@ use libghostty_vt::grid_ref::TrackedGridRef;
 use libghostty_vt::point::{Coordinate, Point, Space};
 use libghostty_vt::screen::{CellSemanticContent, CellWide, Screen};
 
+use phux_resource::proc_query::{self, LineModes};
 use phux_terminal_api::agent_detect::Ran;
 
 use super::TerminalActor;
@@ -58,9 +59,39 @@ impl Typed {
         }
         changed.then(|| self.ran.clone())
     }
+
+    /// Whether the shell still reads its line: the cursor has not left it. For one
+    /// that does not mark that a command starts.
+    fn is_being_typed(&self, terminal: &GhosttyTerminal<'static>) -> Option<bool> {
+        if terminal.active_screen().ok()? == Screen::Alternate {
+            return None;
+        }
+        let first = self.input.as_ref()?.point(Space::Screen).ok()??.y;
+        let above = terminal
+            .total_rows()
+            .ok()?
+            .checked_sub(terminal.rows().ok()?.into())?;
+        let cursor = u32::try_from(above).ok()? + u32::from(terminal.cursor_y().ok()?);
+        let mut rows = first..cursor.min(first + ROWS);
+        Some(cursor >= first && rows.all(|y| is_wrapped(terminal, y) == Some(true)))
+    }
 }
 
 impl TerminalActor {
+    /// The tty's modes. dash reads lines at its prompt, too; there its marks
+    /// say that nothing else does.
+    pub(super) fn line_modes(&self) -> Option<LineModes> {
+        let mut modes = self.master_fd().and_then(proc_query::line_modes)?;
+        modes.line &= !self.is_at_prompt();
+        Some(modes)
+    }
+
+    fn is_at_prompt(&self) -> bool {
+        let canonical = self.terminal.borrow();
+        let terminal = canonical.try_terminal();
+        terminal.is_some_and(|terminal| self.typed.is_being_typed(terminal).unwrap_or(false))
+    }
+
     /// Tell the detector which command began, and how one ended.
     pub(super) fn observe_command(&mut self, effects: &[Effect]) {
         let ran = {
@@ -200,5 +231,21 @@ mod tests {
             ]
         );
         Ok(())
+    }
+
+    /// dash marks its prompt and not that a command starts.
+    #[test]
+    fn a_line_that_was_entered_is_no_longer_at_the_prompt() {
+        let mut terminal = GhosttyTerminal::new(30, 6).unwrap();
+        let pending = PendingEffects::default();
+        install(&mut terminal, &pending).unwrap();
+        let mut typed = Typed::default();
+        terminal.vt_write(b"\x1b]133;D;0\x07\x1b]133;A\x07$ \x1b]133;B\x07read x");
+        assert_eq!(typed.observe(&terminal, &pending.take()), None);
+        assert_eq!(typed.is_being_typed(&terminal), Some(true));
+        terminal.vt_write(b" and so on, longer than one row is");
+        assert_eq!(typed.is_being_typed(&terminal), Some(true));
+        terminal.vt_write(b"\r\n");
+        assert_eq!(typed.is_being_typed(&terminal), Some(false));
     }
 }

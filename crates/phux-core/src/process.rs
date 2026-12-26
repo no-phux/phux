@@ -157,6 +157,10 @@ pub struct TerminalProcessState {
     /// How the child left, once it has.
     #[serde(default)]
     pub exit: Option<ProcessExit>,
+    /// The child is a shell at its prompt: no program reads what is typed.
+    /// Never on the wire.
+    #[serde(skip)]
+    pub at_prompt: bool,
 }
 
 /// Most entries a [`PortsRecord`] carries: the lowest ports win, so a

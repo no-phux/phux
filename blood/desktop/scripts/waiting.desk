@@ -3,6 +3,9 @@
 focus
 size 1100 700
 wait This computer
+# dash does not say when it is at its prompt, unless shell-integration is on.
+type exec bash --norc
+key enter
 type phux ask --id live-q --suggest Yes --suggest No . "Ship it?" && read answer && echo heard:$answer
 key enter
 wait reported ask
@@ -16,16 +19,7 @@ gone not found
 gone send the answer
 sh phux ask --id dead-q --suggest Yes --suggest No work:0.0 "Still there?"
 wait ended 0
-# This shell does not say that it is back at its prompt, so the question stays and an answer is not typed. That is so
-# on Linux; on a Mac sh says it, and the question is gone at once.
-linux wait Waiting 1
-linux run waiting
-linux wait looks like a shell prompt
-linux type No
-linux key enter
-linux wait Nothing is sent from here
-linux gone not found
-linux click Dismiss
+# The shell is at its prompt, where an answer would run as a command, so the server withdraws the question.
 gone Waiting 1
 gone asks
 # One of a session that is not shown gets its answer too. The key for another panel goes there from an open one.

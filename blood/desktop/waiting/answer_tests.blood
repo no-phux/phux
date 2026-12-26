@@ -83,13 +83,13 @@ test "a list that cannot be read keeps what is held, and an approval is told onc
     heard(mut s, f, one.clone(), mut desk.base.Out {})
     heard(mut s, f, .Ran { what: "approvals", status: .Some(1), out: "", err: "no server" }, mut desk.base.Out {})
     assert held_ids(s).len() == 1
-    saw(mut s, [], [], [], mut desk.base.Out {})
+    saw(mut s, [], [], mut desk.base.Out {})
     let again = desk.base.Out {}
     heard(mut s, f, one, mut again)
     assert again.asks.is_empty()
     heard(mut s, f, approvals("[]"), mut desk.base.Out {})
     let gone = desk.base.Out {}
-    saw(mut s, [], [], [], mut gone)
+    saw(mut s, [], [], mut gone)
     assert gone.asks.any({ a => a is .Withdraw { id } && id == "aa" })
 }
 

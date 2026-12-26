@@ -48,7 +48,12 @@ impl TerminalActor {
     }
 
     pub(super) fn process_facet(&self) -> TerminalProcessState {
-        self.process.process_facet()
+        let mut facet = self.process.process_facet();
+        let shell = facet.child.as_ref().map(|child| child.pid);
+        facet.at_prompt = shell.is_some()
+            && facet.foreground.as_ref().map(|group| group.pgid) == shell
+            && self.line_modes().is_some_and(|modes| !modes.line);
+        facet
     }
 }
 
@@ -64,6 +69,7 @@ impl TerminalProcess {
             cwd: live.then(|| self.child_cwd()).flatten(),
             prompt: self.prompt.facet(),
             exit: self.exit.clone(),
+            at_prompt: false,
         }
     }
 

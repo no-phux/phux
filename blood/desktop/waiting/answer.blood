@@ -19,7 +19,6 @@ priv fn send(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
         s.fault = ""
         return
     }
-    if row.doubtful { s.fault = DOUBT.clone(); return }
     let .Some(pane) = row.pane else { s.fault = "This question names no pane. Open the pane and answer there."; return }
     // The draft of this id goes only to this id. A card that moved into its place is not it.
     out.asks.push(.Input { line: row.line, act: .Answer { pane: pane.clone(), id: row.asked.clone(), text: .Some(text.clone()) } })
@@ -94,14 +93,12 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
     s.chosen = id.clone()
     send(mut s, f, mut out)
     s.chosen = chosen
-    // It came to look like that after the notice did, which is where one looks.
-    if f.waiting[i].doubtful { out.asks.push(.Notice { note: desk.base.Notice { id: "unsent", title: "Nothing was sent", body: DOUBT.clone() } }) }
 }
 
 /// Writes the suggested answer after the one in the field, or before it. Words of the person's own stay.
 priv fn suggest_next(mut s: State, f: desk.base.Facts, by: i64) {
     let .Some(c) = card_of(cards(s, f), s.chosen) else { return }
-    if c.choices.is_empty() || c.doubtful { return }
+    if c.choices.is_empty() { return }
     let n = c.choices.len()
     let now = c.choices.find_index({ x => x == draft_for(s, c.id) })
     if now is .None && !draft_for(s, c.id).trim().is_empty() { return }

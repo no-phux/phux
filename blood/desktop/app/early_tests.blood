@@ -206,18 +206,11 @@ test "the second of two keys never reaches the pane, however fast it comes" {
     assert a.windows[0].facts.filled
 }
 
-test "a question stays however its pane looks, and goes when the server knows that its program is gone" {
+test "a question goes when the server knows that its program is gone" {
     let a = typing_app()
     a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
     let _ = a.settle()
-    assert a.waiting().len() == 1 && !a.waiting()[0].doubtful
-    // A script that reads an answer, and an agent whose name is not known yet.
-    for (row, program) in [("Ship it? > ", "sh"), ("> ", "sh"), ("Ship it? > ", ""), ("> ", "")] {
-        a.lines[0].core.client.panes[0].foreground = program.clone()
-        a.lines[0].core.client.panes[0].replica = bphux.Replica.new(80, 24)
-        prints(mut a, row)
-        assert a.waiting().len() == 1 && a.waiting()[0].doubtful && a.windows[0].facts.waiting_n() == 1 && tabs_of(a.lines[0])[0].panes[0].mark is .Asks
-    }
+    assert a.waiting().len() == 1 && a.windows[0].facts.waiting_n() == 1 && tabs_of(a.lines[0])[0].panes[0].mark is .Asks
     a.lines[0].core.client.panes[0].asker_gone = true
     assert a.waiting().is_empty()
     let p = tabs_of(a.lines[0])[0].panes[0].clone()
@@ -233,7 +226,7 @@ test "two programs that call their questions the same are two questions, and nei
     assert !all.any({ w => w.is("q") })
 }
 
-test "a question of another session is answered from here only when its program is known to be no shell" {
+test "a question of another session is told here too" {
     let a = typing_app()
     let there = bphux.state.PaneId.local(9)
     a.lines[0].core.members.push(bphux.state.Member { key: [9], session: [2], live: .Some(there.clone()) })
@@ -241,12 +234,7 @@ test "a question of another session is answered from here only when its program 
     a.lines[0].core.watch_elsewhere([], [])
     a.lines[0].core.asked_elsewhere(there, .Some(bphux.state.Question { id: "q", text: "Ship it?" }))
     a.lines[0].core.client.far_agents = [bphux.state.FarAgent { pane: there.clone(), session: "there", session_id: 2, name: "", state: "", asks: true }]
-    assert a.waiting().len() == 1 && a.waiting()[0].text == .Some("Ship it?") && a.waiting()[0].doubtful
-    for (program, doubtful) in [("dash", true), ("claude", false)] {
-        let said = std.json.decode<std.json.Value>("{\"foreground\":\"${program}\"}") ?? { assert false; return }
-        a.lines[0].core.occupied_elsewhere(there, said)
-        assert a.waiting()[0].doubtful == doubtful
-    }
+    assert a.waiting().len() == 1 && a.waiting()[0].text == .Some("Ship it?")
 }
 
 test "after a new connection the pane that had the keyboard has it again, though the server names another" {
