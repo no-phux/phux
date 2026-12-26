@@ -21,27 +21,26 @@ pub struct Sheet {
     pub digits: u64 = 1,
 }
 
-/// Reads a unified diff. What comes before the first change says nothing that the list of files does not.
-pub fn Sheet.of(diff: str) -> Sheet {
+/// Reads a unified diff. What is outside of the changes says nothing that the list of files does not.
+pub fn Sheet.of(patch: str) -> Sheet {
     let out = Sheet {}
-    let old: u64 = 0
-    let new: u64 = 0
-    let begun = false
-    for raw in diff.lines() {
-        if raw.starts_with("@@") {
-            begun = true
-            old = number_after(raw, "-")
-            new = number_after(raw, "+")
-            out.push(.Hunk, 0, "Line ${new}${after_marks(raw)}")
-            continue
+    let raw = std.bytes.of_str(patch)
+    let rows = diff.patch_rows(raw.view_of())
+    let last: u64 = 1
+    while rows.next() is .Some(row) {
+        match row {
+            .HunkHeader { header, section, .. } => {
+                let named = patch[section.start..section.end].trim()
+                out.push(.Hunk, 0, "Line ${header.b_start}${if named.is_empty() { "" } else { "  ${named}" }}")
+            },
+            .Context { new_line, text, .. } => { last = std.num.max(last, new_line); out.push(.Same, new_line, patch[text.start..text.end]) },
+            .Add { new_line, text, .. } => { last = std.num.max(last, new_line); out.push(.Added, new_line, patch[text.start..text.end]) },
+            .Delete { old_line, text, .. } => { last = std.num.max(last, old_line); out.push(.Removed, old_line, patch[text.start..text.end]) },
+            .NoNewline { .. } => out.push(.Note, 0, "No newline at end of file"),
+            .OldFile { .. } | .NewFile { .. } | .Meta { .. } => {},
         }
-        if !begun { continue }
-        if raw.starts_with("+") { out.push(.Added, new, raw[1..]); new += 1 }
-        else if raw.starts_with("-") { out.push(.Removed, old, raw[1..]); old += 1 }
-        else if raw.starts_with("\\") { out.push(.Note, 0, raw[1..].trim()) }
-        else { out.push(.Same, new, if raw.is_empty() { raw } else { raw[1..] }); old += 1; new += 1 }
     }
-    out.digits = "${std.num.max(old, new)}".len()
+    out.digits = "${last}".len()
     out
 }
 
@@ -58,21 +57,6 @@ pub fn Sheet.row_of(s: Sheet, line: u64) -> u64 { s.rows.find_index({ r => r.lin
 
 /// The first row of the last line, however long that is.
 priv fn Sheet.last_line(s: Sheet) -> u64 { if s.rows.is_empty() { 0 } else { let last = s.rows[s.rows.len() - 1].line; s.rows.find_index({ r => r.line == last }) ?? 0 } }
-
-/// `sign` names one of the two in `@@ -10,7 +12,8 @@`.
-priv fn number_after(raw: str, sign: str) -> u64 {
-    let at = raw.find(sign) ?? { return 0 }
-    let n: u64 = 0
-    for b in std.bytes.of_str(raw[at + 1..]).view_of() { if b < 48 || b > 57 { break }; n = n * 10 + (b - 48).to_u64() }
-    n
-}
-
-/// The function that Git names after the marks.
-priv fn after_marks(raw: str) -> str {
-    let at = raw[2..].find("@@") ?? { return "" }
-    let rest = raw[at + 4..].trim()
-    if rest.is_empty() { "" } else { "  ${rest}" }
-}
 
 priv fn Sheet.push(mut s: Sheet, kind: Kind, at: u64, raw: str) {
     let from = s.text.len()

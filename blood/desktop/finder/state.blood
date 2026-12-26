@@ -42,7 +42,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
         if top.area == "finder" && top.what == what { out.asks.push(.Close); return }
     }
     s = State { at: if what == "all" { home_at(f) } else { 0 } }
-    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone() } })
+    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone(), keys: desk.base.TYPED.clone() } })
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -70,7 +70,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             if o.what == what { out.asks.push(.Close); return }
             s = State { at: if what == "all" { home_at(f) } else { 0 } }
             out.asks.push(.Close)
-            out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone() } })
+            out.asks.push(.Open { over: desk.base.Over { area: "finder", what: what.clone(), keys: desk.base.TYPED.clone() } })
         },
     }
 }

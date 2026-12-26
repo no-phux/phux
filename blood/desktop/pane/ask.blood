@@ -134,7 +134,7 @@ priv fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
 
 /// A question in the middle of the window, with the text it is about. Return says yes, but not to a link.
 priv fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
-    desk.base.dialog(f, .Middle, 580.0, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| {
+    desk.base.dialog(f, title, .Middle, 580.0, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.dialog_title(f, title, mut v)
         v.text_box("why", why, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.quiet)))
         let paper = v.style(ui.Style { bg: .Some(f.look.ground), radius: desk.base.ROUND, pad: ui.Insets.xy(desk.base.PAD, 8.0) })
