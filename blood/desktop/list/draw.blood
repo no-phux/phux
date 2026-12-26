@@ -44,7 +44,10 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
         v.list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: !s.slides }) }, window) { mut v =>
             for i in start..end { row(s, f, all[i], i, mut v) }
             // A drag ends without a word when its row is gone, so that one stays, below what can be seen.
-            if pulled_row(s, all) is .Some(i) && (i < start || i >= end) { row(s, f, all[i], i, mut v) }
+            if pulled_row(s, all) is .Some(i) && (i < start || i >= end) {
+                v.spacer("below", .Fill, .Fixed { pt: std.num.max(room - used, 0.0) })
+                row(s, f, all[i], i, mut v)
+            }
         }
         v.on_input { move e => scrolled(e.kind) }
         if used > room || end < all.len() { more(f, room, mut v) }

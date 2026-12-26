@@ -19,7 +19,7 @@ wait 2 panes, text
 gone Fold work
 shot folds-folded.png
 linux key ctrl-shift-l
-mac key cmd-l
+mac key cmd-shift-l
 wait Fold work
 click Fold work
 wait 2 panes, text
