@@ -97,7 +97,8 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
 
 async fn name_block(two: &mut Two, key: BlockKey, name: Option<&str>) -> Result<(), Refusal> {
     let request = Request::rename_block(key, name.map(str::to_owned));
-    Ok(two.link.done(&request).await?)
+    two.link.done(&request).await?;
+    Ok(())
 }
 
 /// Name the block after the `kind` of agent in it, with a number when another

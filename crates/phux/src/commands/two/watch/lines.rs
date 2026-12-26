@@ -299,7 +299,7 @@ const fn over(outcome: &Outcome) -> Option<(&'static str, Option<i32>)> {
     }
 }
 
-fn is_moved(left: Option<&wire::Left>) -> bool {
+fn is_moved(left: Option<&wire::Kept<wire::Left>>) -> bool {
     let why = left.and_then(|left| left.why.known());
     matches!(why, Some(wire::LeftWhy::Moved { .. }))
 }
