@@ -86,8 +86,14 @@ struct Serving {
 
 pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
     let (turns, turn) = mpsc::channel();
+    let Some(socket) = socket.or_else(phux_lua::default_socket) else {
+        error!("no phux server socket");
+        return ExitCode::FAILURE;
+    };
     #[cfg(unix)]
-    let door = match host.map(far::door).transpose() {
+    let door = |host| far::door(host, phux_config::socket::is_line_two(&socket));
+    #[cfg(unix)]
+    let door = match host.map(door).transpose() {
         Ok(door) => door,
         Err(why) => {
             error!("a socket for the other computer: {why}");
@@ -95,16 +101,12 @@ pub(super) fn run(host: Option<&str>, socket: Option<PathBuf>) -> ExitCode {
         }
     };
     #[cfg(unix)]
-    let socket = door.as_ref().map(far::Door::socket).or(socket);
+    let socket = door.as_ref().map_or(socket, far::Door::socket);
     #[cfg(not(unix))]
     if host.is_some() {
         error!("--host needs Unix sockets");
         return ExitCode::FAILURE;
     }
-    let Some(socket) = socket.or_else(phux_lua::default_socket) else {
-        error!("no phux server socket");
-        return ExitCode::FAILURE;
-    };
     let look = turns.clone();
     let worker = Worker::spawn(
         Box::new(move || super::server(&socket)),

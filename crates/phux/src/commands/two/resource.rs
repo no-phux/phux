@@ -132,6 +132,8 @@ struct Shown<'a> {
     kind: Option<&'a str>,
     session: Option<&'a str>,
     title: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cwd: Option<&'a str>,
     lifecycle: Option<&'static str>,
     exit: Option<ExitDoc>,
     block: &'a BlockRow,
@@ -144,6 +146,7 @@ fn shown<'a>(block: &'a BlockRow, session: Option<&'a str>) -> Shown<'a> {
         kind: kind(block),
         session,
         title: &block.title,
+        cwd: block.directory.as_deref(),
         lifecycle: lifecycle(block.state),
         exit: exit_of(block),
         block,
