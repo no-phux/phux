@@ -52,3 +52,21 @@ test "only what is on screen is reported seen, once, and nothing while the windo
     c.settle()
     assert reports(c, "false") == shown && c.in_view.is_empty()
 }
+
+test "the size of a pane that is hidden is given back, and told anew when it shows" {
+    let c = a_core()
+    c.can.release = true
+    let spots = [Spot { pane: s.pane().to_owned(), rect: Rect { w: 40, h: 10 } } for s in c.client.tabs[c.client.active].root.slots()]
+    c.client.connection = .Attached
+    c.fit(spots)
+    c.out.clear()
+    c.client.focused = false
+    c.report_in_view()
+    // The window lost the keyboard, and still shows them.
+    assert !std.text.from_utf8_lossy(c.out.view_of()).contains(RELEASE_KEY)
+    c.give_back([])
+    assert std.text.from_utf8_lossy(c.out.view_of()).contains(RELEASE_KEY) && c.sized.is_empty()
+    c.out.clear()
+    c.fit(spots)
+    assert !c.out.is_empty()
+}

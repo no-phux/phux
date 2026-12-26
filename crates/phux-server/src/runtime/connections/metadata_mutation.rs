@@ -283,6 +283,10 @@ pub(super) fn handle_set_metadata(
             _ => {}
         }
     }
+    if key == phux_protocol::wire::frame::VIEW_SIZE_RELEASE_KEY {
+        release_size(state, client_id, scope);
+        return;
+    }
     if key == phux_protocol::wire::frame::RESOURCE_IN_VIEW_KEY {
         if let Scope::Resource(pane) = scope {
             state.with_mut(|s| s.set_in_view(client_id, pane, value == b"true"));
@@ -305,6 +309,15 @@ pub(super) fn handle_set_metadata(
     notify_mode::persist(state, scope, key, Some(&value));
     parent::persist(state, scope, key, Some(&value));
     store_metadata_value(state, client_id, request_id, scope, key, value);
+}
+
+fn release_size(state: &SharedState, client_id: ClientId, scope: &Scope) {
+    let Scope::Resource(pane) = scope else { return };
+    state.with_mut(|s| {
+        if let Some(pane) = s.idspace.resource_from_wire(pane) {
+            s.give_back_size(client_id, pane);
+        }
+    });
 }
 
 /// Run the server's reload and encode what it did for the doorbell key.

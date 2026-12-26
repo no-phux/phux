@@ -208,7 +208,7 @@ impl ServerState {
     /// size it asked for. If the Terminal has that client's size, it goes to
     /// the size asked for by the attached view used last. With no such view
     /// it keeps the size, so a relaunch does not reflow it twice.
-    pub(super) fn give_back_size(&mut self, client: ClientId, terminal: ResourceId) {
+    pub(crate) fn give_back_size(&mut self, client: ClientId, terminal: ResourceId) {
         if let Some(c) = self.clients.attached.get_mut(&client) {
             c.explicit_sizes.remove(&terminal);
         }

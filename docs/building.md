@@ -277,6 +277,10 @@ It clears when the connection closes. Clients subscribe to the Terminal-scoped
 `phux.sized-by/v1` key to name who made a pane smaller; the TUI and desktop
 app write it in the letterbox margin, and Lock view size takes it back.
 
+A view that stops showing a pane sets `phux.view.size-release/v1` to `true` on it
+(`features_ext2.SIZE_RELEASE`): the pane takes the size of the view used last
+among the others that gave one.
+
 ## Which ports a pane listens on
 
 `phux resource show --json` carries `ports`: TCP sockets in `LISTEN` held by
