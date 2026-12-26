@@ -2,6 +2,7 @@
 //! keyboard, and signals.
 
 use bytes::Bytes;
+use phux_client_core::blocks::Ask;
 use phux_core::OperationId;
 use phux_core::block::BlockKey;
 use phux_protocol::caps::{TerminalColor, TerminalDefaultColors};
@@ -9,12 +10,13 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
+use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::{
     SIGNAL_ARGS, Signal, SignalArgs, act_of, colors_bytes, event_bytes,
 };
 
-use super::{Client, cells, same};
+use super::{Client, cells, rand_bytes, same};
 
 impl Client {
     /// Hear until a view shows this.
@@ -163,5 +165,40 @@ impl Client {
     pub fn resize(&mut self, stream: StreamId, width: u32, height: u32) {
         let size = cells((width, height));
         self.send(ask::Resize { stream, size });
+    }
+}
+
+impl Client {
+    /// Say yes or no to what a block asks, once it does. Gives the question.
+    pub fn confirms(&mut self, block: BlockKey, yes: bool) -> Ask {
+        let asked = |client: &Self| {
+            let live = client.mirror.view().unwrap().live_of(block);
+            live.and_then(|live| live.asks.first().cloned())
+        };
+        self.until("it asks", |client| asked(client).is_some());
+        let ask = asked(self).unwrap();
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        let answered = self.ask(|request_id| {
+            let answer = AskAnswer {
+                request_id,
+                caller: None,
+                block,
+                ask: same(&ask.id),
+                revision: ask.revision,
+                operation: same(&OperationId::from_bytes(rand_bytes())),
+                reply: Box::new(wire::Private(wire::Open::Known(wire::Reply::Confirm(yes)))),
+                asked_by: None,
+            };
+            answer.into()
+        });
+        let Ok(ToClient::Answered(answered)) = answered else {
+            panic!("that is no answer: {answered:?}");
+        };
+        assert_eq!(answered.verdict, wire::Verdict::Taken);
+        self.until("it asks no more", |client| asked(client).is_none());
+        ask
     }
 }

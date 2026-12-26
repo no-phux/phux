@@ -59,6 +59,7 @@ mod mcp;
 mod moving;
 mod no_server;
 mod open;
+mod open_url;
 mod person;
 mod pictures;
 mod place;

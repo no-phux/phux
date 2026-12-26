@@ -28,6 +28,15 @@ pub const VERSION: Version = Version {
 /// and type, so it is not to be sent there.
 pub const FOR_READER: &str = "for_reader";
 
+/// Of `HELLO_OK`'s `features`: a terminal on this server takes
+/// [`Asked::link`](super::terminal::Asked::link). One that does not say so
+/// would pass over the link and ask a plain question.
+///
+/// Of `HELLO`'s `features`: this client can open a web page for the person at
+/// it. [`ClientLine::features`](super::ClientLine::features) then says so to
+/// whoever wants to ask, unless nobody at it may answer.
+pub const OPEN_LINK: &str = "open_link";
+
 const HELLO: u8 = 0x01;
 
 /// The 1.x capability record in every 2.0 `HELLO`: what a 1.x client that

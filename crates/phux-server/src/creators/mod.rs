@@ -43,7 +43,7 @@
 
 mod about;
 mod announce;
-mod ask;
+pub(crate) mod ask;
 mod behind;
 mod catalog;
 mod commit;

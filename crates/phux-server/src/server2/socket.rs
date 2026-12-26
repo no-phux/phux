@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
+use phux_core::Verb;
 use phux_core::block::Caller;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
@@ -20,10 +21,11 @@ use tokio_util::sync::CancellationToken;
 use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
-use super::rights::Rights;
+use super::rights::{On, Rights};
 use super::same;
 use super::shown::Drawn;
 use super::way::{self, Ways};
+use crate::creators::ask::is_a_person;
 use crate::policy::ConnectionGrant;
 
 /// Most bytes of a picture in one message.
@@ -315,15 +317,25 @@ impl super::host::Server {
             host: wire::HostKey::from_bytes(*self.known.host().as_bytes()),
             client: id,
             you: same::attribution(&caller).map(Box::new),
-            features: Some(vec![wire::FOR_READER.to_owned()]),
+            features: Some(
+                [wire::FOR_READER, wire::OPEN_LINK]
+                    .map(str::to_owned)
+                    .into(),
+            ),
             program: concat!("phux ", env!("PHUX_VERSION_LABEL")).to_owned(),
         });
+        let rights = Rights::new(grant, hello.only_looks == Some(true), &self.known);
+        // Who can't say yes to a link does not count as someone to ask.
+        let answers = is_a_person(&caller.attribution()) && rights.on(On::Host).has(Verb::Input);
+        let named = hello.features.iter().flatten();
+        let features = named.filter(|word| answers && *word == wire::OPEN_LINK);
         let client = Client {
             id,
             name: hello.client_name.clone(),
             platform: hello.platform.clone(),
+            features: features.take(1).cloned().collect(),
             caller,
-            rights: Rights::new(grant, hello.only_looks == Some(true), &self.known),
+            rights,
             calls: 0,
             kind: grant.kind(),
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
@@ -340,6 +352,7 @@ impl super::host::Server {
             tab: None,
             block: None,
             zoomed: None,
+            features: client.features.clone(),
         };
         self.clients.insert(id, client);
         self.count.send_replace(self.clients.len());

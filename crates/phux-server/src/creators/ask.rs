@@ -420,7 +420,7 @@ fn away() -> Refused {
 
 /// Whether core has evidence that `who` is a person. An outside creator's
 /// word for it is not evidence.
-fn is_a_person(who: &Attribution) -> bool {
+pub(crate) fn is_a_person(who: &Attribution) -> bool {
     use phux_core::PrincipalId;
     use phux_core::block::{Evidence, Party};
     let owner = Party::Principal(PrincipalId::Owner.into());

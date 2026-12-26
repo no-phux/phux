@@ -391,6 +391,7 @@ impl Server {
             tab: showing.tab,
             block: showing.block.map(here),
             zoomed: showing.zoomed,
+            features: one.features.clone(),
         };
         let shown = Drawn {
             session: showing.session,

@@ -31,6 +31,12 @@ impl Link {
         self.has(wire::FOR_READER)
     }
 
+    /// Whether a terminal here takes a question about a link.
+    #[must_use]
+    pub fn asks_about_links(&self) -> bool {
+        self.has(wire::OPEN_LINK)
+    }
+
     /// Put input into a block, and wait until it is there.
     ///
     /// # Errors

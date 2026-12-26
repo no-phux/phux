@@ -114,6 +114,10 @@ pub struct ClientLine {
     pub block: Option<BlockRef>,
     /// Whether that block fills its screen.
     pub zoomed: Option<bool>,
+    /// What the person at it can do there, of the words in its `HELLO`'s
+    /// `features` that this server knows: [`OPEN_LINK`](super::OPEN_LINK).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<String>,
 }
 
 /// A whole session in one read.
