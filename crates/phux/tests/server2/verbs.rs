@@ -83,6 +83,27 @@ fn a_stack_is_made_turned_and_left() {
     assert_ne!(still.code, Some(0), "{still:?}");
 }
 
+/// What a person reads: which program runs where, and no session that nobody
+/// made.
+#[test]
+fn a_list_says_what_runs_and_where() {
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    until("cat is named", || {
+        let listed = phux(&server, &["ls", "work"]).out;
+        listed.contains(" cat ").then_some(())
+    });
+    let listed = phux(&server, &["ls", "work"]).out;
+    // macOS says it with `/private` in front.
+    let home = server.home.path().display().to_string();
+    assert!(listed.contains(" ~") || listed.contains(&home), "{listed}");
+    for list in [&["ls"][..], &["ls", "-q"], &["status"]] {
+        let listed = phux(&server, list).out;
+        assert!(listed.contains("work"), "{listed}");
+        assert!(!listed.contains("intake"), "{listed}");
+    }
+}
+
 /// What still runs is not removed, only killed, and a locked tab not even
 /// that.
 #[test]
