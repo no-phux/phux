@@ -22,6 +22,8 @@ impl ToolError {
     }
 }
 
+impl std::error::Error for ToolError {}
+
 impl std::fmt::Display for ToolError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)

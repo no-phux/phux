@@ -26,21 +26,22 @@ fn taken() -> Vec<&'static ToolSpec> {
 const CASES: &str = include_str!("cases.txt");
 
 #[test]
-fn each_tool_has_the_command_line_of_its_verb() {
+fn each_tool_has_the_command_line_of_its_verb() -> Tested {
     let cases = CASES.replace("ID", ID);
     let lines: Vec<_> = cases.lines().collect();
     for case in lines.chunks(2) {
-        let (name, args) = case[0].split_once(' ').unwrap();
-        let args = serde_json::from_str(args).unwrap();
+        let (name, args) = case[0].split_once(' ').ok_or("no arguments")?;
+        let args = serde_json::from_str(args)?;
         let words = words(name, &args).unwrap_or_else(|why| panic!("{name}: {why}"));
         assert_eq!(words.join(" "), case[1].trim_start(), "{name}");
     }
+    Ok(())
 }
 
 /// A new tool or argument fails here until its verb has a place for it or it
 /// is named as one that is refused.
 #[test]
-fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() {
+fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() -> Tested {
     let mut refused = Vec::new();
     for spec in taken() {
         if cli_inputs::verb(spec.name).is_empty() {
@@ -50,7 +51,7 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() {
         let schema = (spec.schema)();
         for key in schema["inputSchema"]["properties"]
             .as_object()
-            .unwrap()
+            .ok_or("no properties")?
             .keys()
         {
             // Its place is not a flag: [`CASES`] has it, or `watch` does.
@@ -86,6 +87,7 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() {
             "phux_share_read offset",
         ]
     );
+    Ok(())
 }
 
 #[test]
@@ -113,26 +115,26 @@ async fn said(name: &str, args: Value, phux: &CliAdapter) -> Result<Value, ToolE
     call(spec(name), &args, phux).await
 }
 
+type Tested = Result<(), Box<dyn std::error::Error>>;
+
 #[tokio::test]
-async fn the_document_is_what_the_verb_prints() {
+async fn the_document_is_what_the_verb_prints() -> Tested {
     let (_dir, phux, log) = fake::scripted("{\n \"a\": 1\n}\n", "phux: warning: x\n", 0);
     let args = json!({ "target": "@1", "socket": TWO });
-    assert_eq!(
-        said("phux_snapshot", args, &phux).await.unwrap(),
-        json!({ "a": 1 })
-    );
+    assert_eq!(said("phux_snapshot", args, &phux).await?, json!({ "a": 1 }));
     assert_eq!(
         fake::logged(&log),
         ["snapshot", "--json", "--socket", TWO, "--", "@1"]
     );
     // A wait that is over has a result; any other failure is one.
     let (_dir, phux, _) = fake::scripted("{\"outcome\":\"timed_out\"}", "", 124);
-    let over = said("phux_wait", json!({}), &phux).await.unwrap();
+    let over = said("phux_wait", json!({}), &phux).await?;
     assert_eq!(over["outcome"], "timed_out");
     let (_dir, phux, _) = fake::scripted("{\"answer\":{\"refused\":1}}", "", 1);
     let git = json!({ "target": "@1", "op": "pr" });
     let refused = said("phux_git", git, &phux).await.unwrap_err();
     assert_eq!(refused.document()["answer"]["refused"], 1);
+    Ok(())
 }
 
 #[tokio::test]
@@ -178,33 +180,34 @@ async fn what_is_refused_here_starts_nothing() {
 }
 
 #[tokio::test]
-async fn a_watch_ends_after_so_many_events_or_with_its_time() {
+async fn a_watch_ends_after_so_many_events_or_with_its_time() -> Tested {
     let args = json!({ "target": "@1", "max_events": 2 });
     let lines = "printf '%s\\n' '{\"event\":\"a\"}' '{\"event\":\"b\"}'\n";
     let (_dir, phux, _) = fake::cli(&format!("{lines}exec sleep 60\n"));
-    let watched = said("phux_watch", args.clone(), &phux).await.unwrap();
+    let watched = said("phux_watch", args.clone(), &phux).await?;
     assert_eq!(
         watched,
         json!({ "schema_version": 3, "count": 2, "events": [{ "event": "a" }, { "event": "b" }] })
     );
     let (_dir, phux, _) = fake::scripted("{\"event\":\"a\"}\n", "{\"error\":{}}", 124);
-    let over = said("phux_watch", args.clone(), &phux).await.unwrap();
+    let over = said("phux_watch", args.clone(), &phux).await?;
     assert_eq!(over["count"], 1);
     let (_dir, phux, _) = fake::scripted("{\"event\":\"a\"}\n", "phux: gone\n", 1);
-    let before = said("phux_watch", args.clone(), &phux).await.unwrap();
+    let before = said("phux_watch", args.clone(), &phux).await?;
     assert_eq!(before["count"], 1);
     let (_dir, phux, _) = fake::scripted("", "phux: gone\n", 1);
     let gone = said("phux_watch", args, &phux).await.unwrap_err();
     assert_eq!(gone.0, "phux: gone");
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_picture_is_an_image_and_no_tree_in_time_is_a_result() {
+async fn a_picture_is_an_image_and_no_tree_in_time_is_a_result() -> Tested {
     let target = json!({ "target": "@1" });
     let picture = include_bytes!("../../../phux-core/testdata/baseline-5x3.jpg");
     let (dir, phux, _) = fake::cli("cat \"$(dirname \"$0\")/picture\"\n");
-    std::fs::write(dir.path().join("picture"), picture).unwrap();
-    let seen = said("phux_surface_snapshot", target, &phux).await.unwrap();
+    std::fs::write(dir.path().join("picture"), picture)?;
+    let seen = said("phux_surface_snapshot", target, &phux).await?;
     assert_eq!(
         (&seen["width"], &seen["format"]),
         (&json!(5), &json!("jpeg"))
@@ -214,7 +217,7 @@ async fn a_picture_is_an_image_and_no_tree_in_time_is_a_result() {
 
     let until = json!({ "target": "@1", "until": "Save" });
     let (_dir, phux, log) = fake::scripted(r#"{"seq":1,"document":{}}"#, "", 0);
-    let found = said("phux_tree_wait", until.clone(), &phux).await.unwrap();
+    let found = said("phux_tree_wait", until.clone(), &phux).await?;
     assert_eq!(found["outcome"], "matched");
     assert_eq!(
         fake::logged(&log).join(" "),
@@ -229,6 +232,7 @@ async fn a_picture_is_an_image_and_no_tree_in_time_is_a_result() {
             is_late
         );
     }
+    Ok(())
 }
 
 /// What an agent types, sends or answers may be a secret. The fake fails when
@@ -268,10 +272,11 @@ async fn no_text_is_on_the_command_line() {
 
 /// `phux share write` has no argument for it.
 #[tokio::test]
-async fn the_text_of_a_file_follows_the_words() {
+async fn the_text_of_a_file_follows_the_words() -> Tested {
     let (dir, phux, _) = fake::cli("cat > \"$(dirname \"$0\")/read\"\necho '{}'\n");
     let args = json!({ "name": "n", "path": "p", "if_absent": true, "text": "a\nb" });
-    said("phux_share_write", args, &phux).await.unwrap();
-    let read = std::fs::read_to_string(dir.path().join("read")).unwrap();
+    said("phux_share_write", args, &phux).await?;
+    let read = std::fs::read_to_string(dir.path().join("read"))?;
     assert_eq!(read, "a\nb");
+    Ok(())
 }
