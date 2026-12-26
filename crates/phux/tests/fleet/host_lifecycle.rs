@@ -213,8 +213,9 @@ fn an_ssh_entry_names_only_commands_that_work() {
         assert_eq!(code, 0, "{stderr}");
         assert!(
             stdout.contains("phux attach box")
-                && stdout.contains(&format!("ssh {destination} phux ls"))
-                && !stdout.contains("--remote box"),
+                && stdout.contains("phux ls --remote box")
+                && stdout.contains(&format!("ssh {destination} phux doctor"))
+                && !stdout.contains("doctor --remote"),
             "{stdout}"
         );
         let env = [
