@@ -33,6 +33,7 @@ const UNDO_FOR: u32 = 10_000;
 pub(super) const fn mark_of(state: &State, needs_you: bool, unseen: bool) -> Mark {
     match state {
         _ if needs_you => Mark::Blocked,
+        State::Running(Open::Known(Activity::NeedsYou)) => Mark::Blocked,
         State::Running(Open::Known(Activity::Working)) => Mark::Working,
         State::Ended(Some(Outcome::Exited { code: 0 } | Outcome::Finished { ok: true }))
             if unseen =>
@@ -86,12 +87,15 @@ fn no_session(two: &Two, p: &Look) -> El {
     match two.computer.state() {
         Link::Looking { why } => waits(format!("Looking for {name}…"), why, p),
         Link::Refused(why) => {
-            let title = format!("{name} does not let this phone in");
+            let title = format!("{name} refused");
             let words = crate::ui::empty_state(None, title, Some(why), &p.phone, p);
-            let again = button("phone-two-look", "Try again", ButtonVariant::Submit, p)
+            let pair = button("phone-two-pair", "Pair again", ButtonVariant::Submit, p)
+                .on_press(Desk::toggle_machines);
+            let again = button("phone-two-look", "Try again", ButtonVariant::Outline, p)
                 .on_press(|d: &mut Desk| look_again(d));
-            let both = col().items_center().gap(p.space.s4);
-            middle(both.child(words.role("status")).child(again))
+            let both = col().items_center().gap(p.space.s3);
+            let both = both.child(words.role("status"));
+            middle(both.child(pair).child(again))
         }
         Link::Here(_) | Link::Old => waits(format!("Nothing runs on {name}"), None, p),
     }

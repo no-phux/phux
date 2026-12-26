@@ -15,9 +15,9 @@ use phux_protocol::v2::server::ToClient;
 
 use super::Say;
 
-/// The smallest a picture is drawn that has another's size. Smaller than
-/// half, nobody can read it: the rest is a drag away.
-const SMALLEST: f32 = 0.5;
+/// The smallest a picture is drawn that has another's size. Smaller, its
+/// letters are hard to read on a phone: the rest is a drag away.
+const SMALLEST: f32 = 0.85;
 
 /// One block, and how it is looked at.
 pub(crate) struct Pane {

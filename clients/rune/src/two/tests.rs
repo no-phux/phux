@@ -28,6 +28,7 @@ impl Phone {
     fn new() -> Self {
         let (two, scene) = Scene::new();
         let mut desk = window().with_phone(true);
+        desk.machines.current = Some("studio".to_owned());
         desk.show_two(two);
         let mut rt = app(desk, PHONE, 2.0);
         rt.on_key = Some(Desk::key);
@@ -223,56 +224,114 @@ fn a_block_nobody_can_draw_has_its_card() {
     assert!(!phone.has("phone-two-picture-1"));
 }
 
+/// How a set of pictures looks.
+#[derive(Clone, Copy)]
+struct Look {
+    name: &'static str,
+    theme: &'static str,
+    /// A text size of iOS.
+    text: &'static str,
+}
+
+const LOOKS: [Look; 3] = [
+    Look {
+        name: "dark",
+        theme: "catppuccin-mocha",
+        text: "UICTContentSizeCategoryL",
+    },
+    Look {
+        name: "light",
+        theme: "catppuccin-latte",
+        text: "UICTContentSizeCategoryL",
+    },
+    Look {
+        name: "largest",
+        theme: "catppuccin-mocha",
+        text: "UICTContentSizeCategoryAccessibilityXXXL",
+    },
+];
+
+impl Phone {
+    fn looks(&mut self, look: Look) {
+        self.rt.update(|desk, _| {
+            desk.settings.theme = crate::theme::find(look.theme);
+        });
+        crate::mobile::set_accessibility(&mut self.rt, false, false, look.text);
+        self.turn();
+    }
+
+    /// Something the app itself does on a tap.
+    fn does(&mut self, act: impl FnOnce(&mut Desk)) {
+        self.rt.update(|desk, _| act(desk));
+        self.turn();
+    }
+}
+
 #[test]
 fn two_visual_review_frames() {
-    let mut phone = Phone::new();
-    phone.picture("looking");
-    phone.scene.goes(State::Refused(
-        "This phone was removed. Pair it again.".to_owned(),
-    ));
-    phone.turn();
-    phone.picture("refused");
+    for look in LOOKS {
+        on_the_way(look);
+        in_a_session(look);
+        beside_a_desk(look);
+    }
+}
 
+fn on_the_way(look: Look) {
+    let take = |phone: &mut Phone, what: &str| phone.picture(&format!("{}-{what}", look.name));
+    let mut phone = Phone::new();
+    phone.looks(look);
+    take(&mut phone, "looking");
+    let why = "This phone was removed. Pair it again.".to_owned();
+    phone.scene.goes(State::Refused(why));
+    phone.turn();
+    take(&mut phone, "refused");
+}
+
+fn in_a_session(look: Look) {
+    let take = |phone: &mut Phone, what: &str| phone.picture(&format!("{}-{what}", look.name));
     let mut phone = Phone::showing(BUILD);
-    let (session, shell, agent, board) = (
-        phone.scene.work,
-        phone.scene.shell,
-        phone.scene.agent,
-        phone.scene.board,
-    );
+    phone.looks(look);
+    let (session, shell) = (phone.scene.work, phone.scene.shell);
+    let (agent, board) = (phone.scene.agent, phone.scene.board);
     phone.scene.says(shell, Activity::Idle, "");
     phone.scene.says(board, Activity::Working, "3 cards moved");
     phone.scene.asks(choice(false));
     phone.turn();
-    phone.picture("terminal");
-    phone.rt.state.phone.as_mut().unwrap().keyboard = true;
+    take(&mut phone, "terminal");
+    phone.does(|desk| desk.phone.as_mut().unwrap().keyboard = true);
+    take(&mut phone, "typing");
+    phone.does(|desk| desk.phone.as_mut().unwrap().keyboard = false);
+    phone.does(Desk::open_phone_sessions);
+    take(&mut phone, "sessions");
+    phone.does(Desk::close_phone_navigation);
+    phone.does(Desk::toggle_inbox);
+    take(&mut phone, "question");
+    phone.scene.asks(choice(true));
     phone.turn();
-    phone.picture("typing");
-    phone.rt.state.phone.as_mut().unwrap().keyboard = false;
-    phone.rt.update(|desk, _| desk.open_phone_sessions());
-    phone.turn();
-    phone.picture("sessions");
-    phone.rt.update(|desk, _| desk.close_phone_navigation());
-    phone.tap("phone-inbox");
-    phone.picture("question");
+    take(&mut phone, "question-several");
     phone.scene.asks(AskForm::Text { multiline: false });
     phone.turn();
-    phone.picture("question-text");
+    take(&mut phone, "question-text");
     phone.scene.now(agent, |live| live.asks.clear());
     phone.turn();
-    phone.picture("inbox-empty");
-    phone.rt.update(|desk, _| desk.close_inbox());
-    phone
-        .rt
-        .update(|desk, _| desk.open_block_of_two(session, board));
+    take(&mut phone, "inbox-empty");
+    phone.does(Desk::close_inbox);
+    let why = Some("The network is unreachable.".to_owned());
+    phone.scene.goes(State::Looking { why });
     phone.turn();
-    phone.picture("card");
+    take(&mut phone, "coming-back");
+    phone.scene.comes();
+    phone.does(|desk| desk.open_block_of_two(session, board));
+    take(&mut phone, "card");
+}
 
+fn beside_a_desk(look: Look) {
     let mut phone = Phone::new();
+    phone.looks(look);
     phone.scene.comes();
     phone.turn();
     phone.turn();
     phone.scene.shows(BUILD, Some((110, 40)));
     phone.turn();
-    phone.picture("desk-size");
+    phone.picture(&format!("{}-desk-size", look.name));
 }

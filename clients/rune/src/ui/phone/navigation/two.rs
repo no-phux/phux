@@ -2,15 +2,17 @@
 //! those of 1.x. The one on screen has its tabs and blocks under it.
 
 use phux_client::blocks::State as Link;
-use phux_client_core::blocks::{Own, Row, SessionLine, SessionView, card, rows, title};
+use phux_client_core::blocks::{Own, Row, SessionLine, SessionView, card, questions, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::TabKey;
+use phux_core::block::{BlockKey, TabKey};
 use rune::{El, col, row, text};
 
 use super::{Desk, Look, card as surface, control, grid, icons, note};
 use crate::activity::Mark;
 use crate::addressable::Identity;
 use crate::desk::phone::two::Aside;
+use crate::two::Two;
+use crate::two::inbox::Waiting;
 use crate::ui::phone::two::mark_of;
 use crate::ui::tokens::{Paint, Voice};
 
@@ -56,7 +58,8 @@ pub(super) fn sessions(desk: &Desk, query: &[String], p: &Look) -> Option<El> {
         };
         return Some(list.child(note(words, p)));
     }
-    Some(list.children(sections))
+    let waiting = query.is_empty().then(|| waiting(two, p)).flatten();
+    Some(list.children(waiting).children(sections))
 }
 
 fn not_yet(state: &Link, name: &str) -> String {
@@ -65,6 +68,44 @@ fn not_yet(state: &Link, name: &str) -> String {
         Link::Looking { why: Some(why) } => format!("Looking for {name}. {why}"),
         _ => format!("Looking for {name}…"),
     }
+}
+
+/// A tap on a block: go there, and close the page.
+fn opens(session: SessionKey, block: BlockKey) -> impl Fn(&mut Desk) + Clone + 'static {
+    move |d: &mut Desk| {
+        d.open_block_of_two(session, block);
+        d.close_phone_sessions_picked();
+    }
+}
+
+/// What waits for the person, before everything else.
+fn waiting(two: &Two, p: &Look) -> Option<El> {
+    let waits = crate::two::inbox::waiting(&two.computer).into_iter();
+    let row = |one: Waiting| {
+        let line = Line {
+            key: format!("phone-two-waits-{}", one.block),
+            identity: two.computer.records(|records| {
+                let view = records.session(one.session)?;
+                let row = rows(view).into_iter().find(|row| row.block == one.block)?;
+                Some(identity(view, &row))
+            })?,
+            detail: needs_you(one.ask.as_ref().map_or("", |ask| &ask.title)),
+            title: one.who,
+            mark: Mark::Blocked,
+            current: false,
+        };
+        Some(line_row(line, p, opens(one.session, one.block)))
+    };
+    let rows: Vec<_> = waits.filter_map(row).collect();
+    (!rows.is_empty()).then(|| surface(rows, p).key("phone-two-waiting"))
+}
+
+fn needs_you(ask: &str) -> String {
+    let words = Mark::Blocked.word();
+    if ask.is_empty() {
+        return words.to_owned();
+    }
+    format!("{words} · {ask}")
 }
 
 /// One session: its own line, and what is in it when that was read and it is
@@ -99,18 +140,18 @@ fn section(
         return None;
     }
     let mut lines = vec![head(line, far, current, p)];
+    let names: Vec<_> = blocks
+        .iter()
+        .map(|(_, line, _)| line.title.clone())
+        .collect();
     let mut tab_before = None;
-    let several = blocks.iter().any(|(at, ..)| at.tab != blocks[0].0.tab);
     for (at, line, tab) in blocks {
-        if several && tab_before != Some(at.tab) {
-            tab_before = Some(at.tab);
-            lines.push(tab_line(&tab, at.tab, p));
-        }
-        let block = at.block;
-        lines.push(line_row(line, p, move |d: &mut Desk| {
-            d.open_block_of_two(key, block);
-            d.close_phone_sessions_picked();
-        }));
+        // A tab that is called like what is in it is named once.
+        let heads = tab_before != Some(at.tab) && !names.contains(&tab);
+        tab_before = Some(at.tab);
+        let row = line_row(line, p, opens(key, at.block));
+        let heading = heads.then(|| tab_line(&tab, at.tab, p));
+        lines.push(col().w_full().children(heading).child(row));
     }
     Some(surface(lines, p).key(format!("phone-two-session-{key}")))
 }
@@ -168,15 +209,19 @@ fn tab_line(name: &str, tab: Option<TabKey>, p: &Look) -> El {
 /// What a session holds, each with the name of its tab.
 fn block_lines(view: &SessionView, own: &Own) -> Vec<(Row, Line, String)> {
     let shown = own.focused(view);
+    let asks = questions(view);
     rows(view)
         .into_iter()
         .map(|row| {
             let card = card(view, row.block);
+            let ask = asks.iter().find(|one| one.block == row.block);
+            let ask = ask.map(|one| one.ask.title.as_str());
+            let ask = ask.or_else(|| row.needs_you.then_some(""));
             let tab = row.tab.map(|tab| own.tab_title(view, tab));
             let line = Line {
                 key: format!("phone-two-block-row-{}", row.block),
                 title: title(view, row.block),
-                detail: detail(&card),
+                detail: detail(&card, ask),
                 mark: mark_of(&card.state, row.needs_you, row.finished_unseen),
                 current: shown == Some(row.block),
                 identity: identity(view, &row),
@@ -186,11 +231,15 @@ fn block_lines(view: &SessionView, own: &Own) -> Vec<(Row, Line, String)> {
         .collect()
 }
 
-fn detail(card: &phux_client_core::blocks::Card) -> String {
+/// How it is, in one line: first what it wants of the person.
+fn detail(card: &phux_client_core::blocks::Card, ask: Option<&str>) -> String {
+    if let Some(ask) = ask {
+        return needs_you(ask);
+    }
     let words = card.state.words();
     match &card.note {
-        Some(note) => format!("{words} · {note}"),
-        None => words,
+        Some(note) if !note.is_empty() => format!("{words} · {note}"),
+        _ => words,
     }
 }
 
@@ -244,6 +293,7 @@ fn line_row(line: Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) -
                 .font(p.phone.caption)
                 .color(p.roles.text.dim.paint())
                 .wrap()
+                .max_lines(2)
                 .a11y_hidden(),
         );
     let check = line.current.then(|| {

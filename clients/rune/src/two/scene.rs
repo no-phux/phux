@@ -82,6 +82,7 @@ impl Scene {
         };
         scene.agent = scene.open(AGENT, "Release review", beside);
         scene.board = scene.open(BOARD, "Sprint 12", new_tab(scene.work));
+        scene.runs(scene.shell);
         (Two::new(computer, "studio".to_owned()), scene)
     }
 
@@ -129,6 +130,16 @@ impl Scene {
         made.blocks[0].block
     }
 
+    /// Its program is up.
+    fn runs(&mut self, block: BlockKey) {
+        self.apply(Op::RunStarted {
+            block,
+            run: self.model.block(block).unwrap().run.as_ref().unwrap().id,
+            generation: CreatorGeneration(3),
+            proc: None,
+        });
+    }
+
     fn apply(&mut self, op: Op) -> phux_core::block::Reply {
         self.clock += 1;
         let generation = CreatorGeneration(3);
@@ -137,13 +148,18 @@ impl Scene {
             _ => None,
         };
         let is_shell = creator.as_ref().is_some_and(|name| name.as_str() == SHELL);
-        let caller = Caller {
+        let person = Caller {
             actor: Actor::owner(),
             creator: creator
                 .clone()
                 .filter(|_| !is_shell)
                 .map(|name| Registered { name, generation }),
             ..Caller::server()
+        };
+        // Only the server says that something runs.
+        let caller = match op {
+            Op::RunStarted { .. } => Caller::server(),
+            _ => person,
         };
         let facts = Facts {
             placeable: true,
