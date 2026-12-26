@@ -24,8 +24,15 @@ fn kept_lines_are_back_after_a_crash() -> Tested {
     )
     .ok();
     shows(&server, "work", "42end");
-    until("it is on the disk", || {
-        holds(server.home.path(), b"42end").then_some(())
+    // A file has another name until it is whole, and a crash before that
+    // leaves what was kept before it.
+    let kept = server.home.path().join("two/scrollback");
+    until("it is kept", || {
+        let files = std::fs::read_dir(&kept).ok()?.flatten();
+        let mut whole = files
+            .map(|file| file.path())
+            .filter(|file| file.extension().is_none());
+        whole.any(|file| has(&file, b"42end")).then_some(())
     });
     server.crash();
     phux(&server, &["restore"]).ok();
@@ -73,9 +80,13 @@ fn holds(dir: &Path, bytes: &[u8]) -> bool {
         if path.is_dir() {
             return holds(&path, bytes);
         }
-        let there = std::fs::read(&path).unwrap_or_default();
-        there.windows(bytes.len()).any(|some| some == bytes)
+        has(&path, bytes)
     })
+}
+
+fn has(file: &Path, bytes: &[u8]) -> bool {
+    let there = std::fs::read(file).unwrap_or_default();
+    there.windows(bytes.len()).any(|some| some == bytes)
 }
 
 #[test]
