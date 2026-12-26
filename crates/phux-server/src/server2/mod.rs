@@ -315,7 +315,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     for task in [accepts, wakes, pump].into_iter().chain(others) {
         task.abort();
     }
-    terminals.shut(LAST_WORDS).await;
+    tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host));
     keep_awake::release();
     address.leave();
     ended
