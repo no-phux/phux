@@ -21,11 +21,12 @@ impl Beside {
     }
 
     fn last(&self, id: ViewId) -> Option<u64> {
-        let last =
-            |server: &mut crate::server2::host::Server, _| match server.views.all.get(&id)?.state {
-                State::Follows(last) => Some(last),
-                State::Waits(_) | State::Behind => None,
+        let last = |server: &mut crate::server2::host::Server, _| {
+            let State::Follows(last) = server.views.all.get(&id)?.state else {
+                return None;
             };
+            Some(last)
+        };
         self.play.host.with(last)
     }
 
