@@ -72,5 +72,6 @@ blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
         --bin phux --bin phux2-server --bin phux2-attach
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
+    bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux --two
     bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux \
       target/debug/phux2-server target/debug/phux2-attach
