@@ -8,6 +8,7 @@ use bytes::{BufMut as _, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use super::client::Act;
+use super::{Activity, Open};
 use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
@@ -56,6 +57,11 @@ pub const NOTIFY_BODY: &str = "terminal.notify/1";
 pub const ASK: &str = "ask";
 /// How an [`Asked`] is written: JSON.
 pub const ASK_ARGS: &str = "terminal.ask/1";
+/// The method by which an integration's hook says what the agent in a terminal
+/// does. It is asked a [`Report`] as [`REPORT_ARGS`].
+pub const REPORT: &str = "report";
+/// How a [`Report`] is written: JSON.
+pub const REPORT_ARGS: &str = "terminal.report/1";
 /// The event of a program that rings. The server makes it
 /// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
 pub const BELL: &str = "bell";
@@ -147,6 +153,14 @@ pub struct ScreenAsked {
     pub cells: bool,
     /// How to render it as well; 0 is not at all.
     pub format: u8,
+}
+
+/// What an agent does, as the hook that its integration installed says it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    /// Working, waiting for a person, or done. Only the program and its screen
+    /// say that it is idle.
+    pub activity: Open<Activity>,
 }
 
 /// What to send a program, and what it started that is still in its process
