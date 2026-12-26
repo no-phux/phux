@@ -12,12 +12,15 @@
 
 mod about;
 mod again;
+mod agent_log;
+mod agent_read;
 mod agents;
 mod aim;
 mod asks;
 mod attach;
 mod change;
 pub(crate) mod data;
+mod declared;
 mod doctor;
 mod download;
 mod git;

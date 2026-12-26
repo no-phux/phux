@@ -10,12 +10,13 @@ use tokio::net::UnixListener;
 use tokio_util::sync::CancellationToken;
 
 use super::Error;
+use super::agents::Agents;
 use super::handover::until;
 use super::host::Host;
 use super::place::Address;
 use super::terminal::{Terminals, starts_by_itself};
 
-/// How long the creator that is built in has to be there.
+/// How long the creators that are built in have to be there.
 const THERE_WITHIN: Duration = Duration::from_secs(5);
 
 /// What one server is to do that another is not.
@@ -51,10 +52,10 @@ pub(super) async fn cold(
 }
 
 async fn begin(host: &Host, first: Option<(Op, Vec<Opaque>)>, ended: Vec<BlockKey>) {
-    let terminals = Terminals::name();
-    let is_there = || host.with(|server, _| server.registry.is_ready(&terminals));
+    let own = [Terminals::name(), Agents::name()];
+    let is_there = || host.with(|server, _| own.iter().all(|name| server.registry.is_ready(name)));
     if !until(THERE_WITHIN, is_there).await {
-        tracing::error!("the creator of terminals is not there");
+        tracing::error!("a creator that is built in is not there");
         return;
     }
     for block in ended {
