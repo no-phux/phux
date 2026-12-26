@@ -101,9 +101,15 @@ fn every_fault_is_named_where_it_is() {
             "flavors.0.methods.0.need",
         ),
         (
-            "/flavors/0/methods/0/effect",
-            json!("read"),
-            "flavors.0.methods.0.need",
+            "/flavors/0/methods",
+            json!([{
+                "name": "wipe",
+                "effect": "read",
+                "drives": true,
+                "need": {"verbs": ["input"]},
+                "timeout_ms": 1000,
+            }]),
+            "flavors.0.methods.0.drives",
         ),
         (
             "/flavors/0/methods/0/timeout_ms",

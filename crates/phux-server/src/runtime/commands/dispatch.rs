@@ -1,7 +1,9 @@
 //! Local command dispatch.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{AttachSize, Command, CommandResult, ErrorCode, RolePolicy};
+use phux_protocol::wire::frame::{
+    AttachSize, Command, CommandResult, CommandValue, ErrorCode, RolePolicy,
+};
 
 use crate::runtime::commands::attach_terminal::{
     apply_attach_size, handle_attach_terminal, subscribe_deferred_attach,
@@ -187,14 +189,10 @@ pub(super) async fn dispatch_local(
             path,
             offset,
             max_bytes,
-        } => {
-            super::super::download::handle_get_file(super::super::download::GetFileRequest {
-                path,
-                offset,
-                max_bytes,
-            })
-            .await
-        }
+        } => match crate::about::file::read(path, offset, max_bytes).await {
+            Ok(chunk) => CommandResult::OkWith(CommandValue::FileChunk(chunk)),
+            Err((code, message)) => CommandResult::error(code, message),
+        },
         // A known-but-unwired tag of the `#[non_exhaustive]` catalog.
         _ => CommandResult::error(
             ErrorCode::InvalidCommand,
