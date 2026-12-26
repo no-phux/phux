@@ -108,10 +108,7 @@ fn item(desk: &Desk, item: &Waiting, t: &Tokens) -> El {
         let words = "This can't be answered from here. Open it and answer there.";
         return card.child(say(words, ty.caption, ink.dim));
     }
-    let refused = draft.and_then(|draft| draft.refused.as_ref());
-    let refused = refused.map(|why| say(why, ty.caption, t.roles.status.failed));
     card.children(controls(item, ask, &key, draft, t))
-        .children(refused.map(|why| why.role("alert")))
 }
 
 fn ask_id(item: &Waiting) -> &str {
@@ -270,7 +267,7 @@ fn option(
             let two = &mut on.two;
             two.answers.choose(&key, ask.revision, &part, (&id, many));
             if at_once {
-                two.answers.send(&two.computer, block, &ask);
+                two.answer(block, &ask);
             }
         })
 }
@@ -318,8 +315,7 @@ fn send(at: &At<'_>, t: &Tokens) -> El {
         .build(t)
         .on_press(move |d: &mut Desk| {
             if let Some(on) = &mut d.two {
-                let two = &mut on.two;
-                two.answers.send(&two.computer, block, &ask);
+                on.two.answer(block, &ask);
             }
         });
     el().w_full().items_end().child(send)

@@ -17,6 +17,8 @@ const BUILD: &str = "\x1b[2J\x1b[H\x1b[32m$\x1b[0m cargo build --release\r\n   \
     Compiling phux v2.0.0\r\n    \x1b[1;32mFinished\x1b[0m release in 41.2s\r\n\
     \x1b[32m$\x1b[0m ";
 
+mod given;
+
 struct Phone {
     rt: Runtime<Desk>,
     scene: Scene,
@@ -203,7 +205,8 @@ fn a_refusal_is_said_in_the_servers_words() {
     let why = "Someone else types here now.".to_owned();
     phone.scene.became(once[0].0, Became::NotSent(why.clone()));
     phone.turn();
-    assert_eq!(crate::test_support::notice(&phone.rt.state), why);
+    let said = crate::test_support::notice(&phone.rt.state).to_owned();
+    assert_eq!(said, format!("Not typed: {why}"));
 }
 
 #[test]

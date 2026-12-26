@@ -345,6 +345,10 @@ impl Bridge {
             }
             Action::Cancel => rt.update(|d, _| d.connection.preedit = None),
             Action::Paste { text } => rt.update(|d, _| {
+                #[cfg(feature = "line2")]
+                if let Some(place) = d.place_of_two() {
+                    return d.paste_into_place(place, &text);
+                }
                 if let Some(id) = d.shown_resource().cloned() {
                     d.paste(&id, &text);
                 }

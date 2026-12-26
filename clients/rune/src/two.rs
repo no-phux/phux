@@ -8,24 +8,24 @@
 //! [`Computer`] keeps the connection in the background. [`Two::poll`] takes
 //! what it says, once for each turn of the app, and never waits.
 
-use phux_client::blocks::{Became, Computer, News, Once, State};
+use std::collections::BTreeMap;
+
+use phux_client::blocks::{Computer, News, Once, State};
 use phux_client_core::blocks::{HostView, Own, Request, SessionView};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
-use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hold, Showing, SizeClaim, ViewClose};
 use phux_protocol::v2::host::{AWAY, AwayAsked, JSON};
 use phux_protocol::v2::server::ToClient;
 
+pub(crate) mod given;
 pub(crate) mod inbox;
 pub(crate) mod pane;
 
+use given::What;
 use inbox::Answers;
 use pane::Pane;
-
-/// Why typing goes nowhere when a block never showed anything.
-const NOTHING_THERE: &str = "Nothing here takes what you type yet.";
 
 /// One computer over protocol 2, and what this phone shows of it.
 #[derive(Debug)]
@@ -39,6 +39,8 @@ pub(crate) struct Two {
     wish: Option<BlockKey>,
     pub(crate) pane: Option<Pane>,
     pub(crate) answers: Answers,
+    /// What was given and is not known to be done.
+    owed: BTreeMap<wire::OperationId, What>,
     /// What the server was last told is on this screen.
     said: Option<Showing>,
     /// How many panes there were, to tell one's frames from another's.
@@ -75,6 +77,7 @@ impl Two {
             wish: None,
             pane: None,
             answers: Answers::default(),
+            owed: BTreeMap::new(),
             said: None,
             panes: 0,
             seen: true,
@@ -114,9 +117,10 @@ impl Two {
             News::Away => self.leave_view(),
             News::Records => self.read += 1,
             News::Became { operation, how } => {
-                let refused = refusal(&how);
-                if !self.answers.became(operation, refused.as_deref()) {
-                    turn.refused.extend(refused);
+                if let Some(words) = self.became(operation, &how, "")
+                    && !turn.refused.contains(&words)
+                {
+                    turn.refused.push(words);
                 }
             }
             News::Said(message) => self.said_to_us(&message, turn),
@@ -318,30 +322,6 @@ impl Two {
         }
     }
 
-    /// Put `events` into the block on screen, once, in order, and after what
-    /// was put before. They wait while the computer is away. What becomes of
-    /// them comes with [`Self::poll`].
-    pub(crate) fn put(&mut self, events: &[InputEvent]) -> Result<(), &'static str> {
-        let Some(first) = events.first() else {
-            return Ok(());
-        };
-        let host = self
-            .computer
-            .records(|records| Some(records.host()?.host()));
-        let pane = self.pane.as_mut().ok_or(NOTHING_THERE)?;
-        let (Some(host), Some(run)) = (host, pane.run) else {
-            return Err(NOTHING_THERE);
-        };
-        let host = wire::HostKey::from_bytes(*host.as_bytes());
-        let _ = self.computer.once(Once::Input {
-            block: block_ref(host, pane.block),
-            run,
-            act: wire::terminal::act_of(first),
-            input: wire::Opaque::new(wire::terminal::EVENTS, wire::terminal::events_bytes(events)),
-        });
-        Ok(())
-    }
-
     /// Have the block drawn at this phone's size for everybody, or give that
     /// back.
     pub(crate) fn claim_size(&mut self, take: bool) {
@@ -365,8 +345,8 @@ impl Two {
     }
 
     /// Change something of the blocks, tabs or sessions, once.
-    pub(crate) fn change(&self, request: Request) {
-        let _ = self.computer.once(Once::Change(request));
+    pub(crate) fn change(&mut self, request: Request) {
+        self.once(What::Change, Once::Change(request));
     }
 
     /// The session on screen, by its key.
@@ -445,15 +425,6 @@ impl Two {
 /// lists too, and only a link to them reaches their blocks.
 pub(crate) fn is_here(host: &HostView, line: &phux_client_core::blocks::SessionLine) -> bool {
     line.host == host.host()
-}
-
-/// Why something was not done, for a person.
-fn refusal(how: &Became) -> Option<String> {
-    match how {
-        Became::Done(_) => None,
-        Became::Refused(failed) => Some(failed.message.clone()),
-        Became::NotTaken(why) | Became::NotSent(why) | Became::Unknown(why) => Some(why.clone()),
-    }
 }
 
 pub(crate) const fn block_key(block: BlockKey) -> wire::BlockKey {
