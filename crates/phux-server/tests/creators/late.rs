@@ -1,21 +1,24 @@
-//! A creator that starts late, and what it is told until then.
+//! A creator that starts late, what it is told until then, and what it says
+//! after the end.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use phux_core::OperationId;
 use phux_core::block::{FlavorName, Op, Opaque, RunId};
-use phux_creator_kit::Core;
 use phux_creator_kit::toy::Echo;
+use phux_creator_kit::{Core, PATIENCE};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, Creator, Declaration,
-    Gone, Hold, Input, InputVerdict, Local, OpenView, Refused, Resume, Review, Size, SizeUnit,
-    Start, StartFailed, Started, Status, Stop, Tag, ViewFailed, ViewStart,
+    Gone, Hold, Input, InputVerdict, Local, OpenView, Refused, Reply, Resume, Review, Size,
+    SizeUnit, Start, StartFailed, Started, Status, Stop, Tag, ViewFailed, ViewStart,
 };
+use serde_json::json;
 use tokio::sync::Notify;
 
-use crate::core::{Server, new_block, nowhere, run};
-use crate::linked::{hold, tag};
-use crate::puppet::settle;
+use crate::core::{Server, new_block, nowhere, owner, run};
+use crate::linked::{hold, tag, text};
+use crate::puppet::{Puppet, key, settle};
 
 /// A start that has not finished still has to hear its size, who looks at it,
 /// and that the run is over.
@@ -196,5 +199,50 @@ impl BlockIo for LateIo {
 
     fn view(&self, _: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
         Box::pin(async { Err(ViewFailed::NoFormat) })
+    }
+}
+
+/// A program can end of what is typed into it, and the word that it took that
+/// comes after the word of its end.
+#[test]
+fn what_became_of_input_is_heard_after_the_end() {
+    run(async {
+        for end in ["ends", "is closed"] {
+            let server = Server::new();
+            let mut puppet = Puppet::new(&server, "evil.app").await;
+            let at = puppet.announce("a", &json!({})).await;
+            let ask = json!({
+                "id": "q", "revision": 1, "title": "?", "form": "confirm", "answerable": true,
+            });
+            puppet.about(&at, "block_ask", &ask).await;
+            settle().await;
+            let typed = Core::input(&server, key(&at), text("exit\r"));
+            let answered = Core::answer(&server, key(&at), yes());
+            if end == "is closed" {
+                Core::close(&server, key(&at)).unwrap();
+            }
+            let ended = json!({"outcome": {"exited": {"code": 0}}});
+            puppet.about(&at, "block_ended", &ended).await;
+            let input = puppet.hear("block_input").await["input"]["operation"].clone();
+            let taken = json!({"operation": input, "verdict": "taken"});
+            puppet.about(&at, "input_taken", &taken).await;
+            let answer = puppet.hear("block_answer").await["answer"]["operation"].clone();
+            let taken = json!({"ask": "q", "operation": answer, "verdict": "taken"});
+            puppet.about(&at, "answer_taken", &taken).await;
+            let both = async { (typed.await, answered.await) };
+            let both = tokio::time::timeout(PATIENCE, both).await;
+            let taken = (Some(InputVerdict::Taken), AnswerVerdict::Taken);
+            assert_eq!(both, Ok(taken), "{end}");
+        }
+    });
+}
+
+fn yes() -> Answer {
+    Answer {
+        ask: "q".parse().unwrap(),
+        revision: 1,
+        operation: OperationId::from_bytes([8; 16]),
+        by: owner().attribution(),
+        reply: Reply::Confirm(true).into(),
     }
 }

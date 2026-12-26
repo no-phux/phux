@@ -225,11 +225,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 operation,
                 verdict,
             } => {
-                self.about(id, *at)?;
+                let holds = self.about(id, *at);
                 if !self.waits.is_asked(id, *operation) {
+                    holds?;
                     return Err(Failed::Not("it was not sent that answer".to_owned()));
                 }
-                if *verdict == AnswerVerdict::Taken
+                if holds.is_ok()
+                    && *verdict == AnswerVerdict::Taken
                     && let Some(live) = self.live.get_mut(&at.block)
                     && live.settle(ask)
                 {
@@ -332,6 +334,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         report: &Report,
         now: Stamp,
     ) -> Result<(), Failed> {
+        // A program can end of what was typed into it, before this is said.
+        if let Report::InputTaken { operation, verdict } = report
+            && self.waits.judged(id, *operation, verdict.clone())
+        {
+            return Ok(());
+        }
         let RunAt { block, run, .. } = at;
         if self.is_told(id, at) {
             match report {
@@ -419,10 +427,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 });
                 Ok(())
             }
-            Report::InputTaken { operation, verdict } => {
-                if self.waits.judged(id, *operation, verdict.clone()) {
-                    return Ok(());
-                }
+            Report::InputTaken { .. } => {
                 Err(Failed::Not("nobody asks about that input".to_owned()))
             }
         }
