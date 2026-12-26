@@ -56,6 +56,8 @@ web      needs you (1 agent waiting)
 api      1 running
 ```
 
+On a phux 2.0 server the column `NEEDS YOU` counts them instead.
+
 ## Send one yourself
 
 Every pane has a number. Find it, then write to it:

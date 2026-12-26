@@ -95,6 +95,11 @@ phux agent answer --id Q7 --choice 2 %reviewer
   for a numbered suggestion or `--text` for your answer. Add
   `--allow-unlisted` only when your text falls outside a nonempty list of
   suggestions.
+- **`phux ask` asks the person.** On a phux 2.0 server
+  `phux ask --wait --timeout 5m @3 'Deploy?'` prints the answer. If the time runs
+  out it exits 124 and the question stays open; `phux ask --result ID @3` prints
+  the answer later. A 1.x server refuses both flags and types the answer into
+  the pane.
 - `phux agent send-keys` refuses if the pane no longer runs the expected
   agent.
 - `phux agent questions @N` reads current questions from the server. For a
@@ -109,7 +114,8 @@ Start agents with `phux launch` (`--list` shows integrations; a fresh install
 has only the built-in `opencode` and `fx` profiles until `phux config distro
 use starter`), or in an existing shell pane with
 `phux agent start reviewer --kind claude --target @3`, which returns once the
-agent is ready.
+agent is ready. `agent start` and `agent fork` don't work on a phux 2.0 server
+yet.
 
 `phux agent fork @3` starts a copy of that agent's conversation beside it
 (`--tab` for a new tab, also used when the pane is not in the shown layout),
@@ -233,7 +239,7 @@ give each its own `PHUX_AGENT_ADDRESS`.
 ## Hand off through a share
 
 Agents on one hub pass files through a [share](./share.md) instead of typing
-into each other's panes:
+into each other's panes. A phux 2.0 server has no shares yet: mail the path.
 
 1. `phux_claim_take` the path; `phux_share_read` the file and keep `rev`.
 2. Create with `phux_share_write` + `if_absent: true`, or edit with

@@ -101,6 +101,9 @@ adapter's idempotency key.
 Use the full durable session key and an `idempotency_key` for
 `phux_terminal_create`. Keep both for `phux_terminal_operation`.
 See [durable creation](./scripting.md#durable-terminal-creation) for recovery.
+A phux 2.0 server refuses both, and `phux_execution_result`, with
+`unsupported_server`. There use `phux_spawn` with an `idempotency_key` and
+`phux_resource_wait`.
 
 - `argv` defaults to `[]`. If supplied, the first argument must be nonempty.
   Use an absolute `cwd`. Environment names must be nonempty, contain no `=`,

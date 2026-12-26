@@ -61,8 +61,9 @@ For a standalone job, pass argv and retention:
 
 Use the returned target with `phux_resource_wait`. `exited` carries exit facts;
 `gone` is not success; `timed_out` means observation ended. Preserve the
-returned cursor and pass it as `after` when resuming observation. Retention is
-not a durable job database.
+returned cursor and pass it as `after` when resuming observation; a phux 2.0
+server gives none, and the same call again answers. Retention is not a durable
+job database.
 
 A spawned pane appears in the human's session. Spawn only work they should see
 or that outlives your call, and run quick commands in your own shell. Where the
