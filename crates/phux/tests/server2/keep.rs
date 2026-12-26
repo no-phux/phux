@@ -140,7 +140,15 @@ fn an_archive_brings_its_sessions_to_another_server() {
     ];
     phux(&server, &[&args[..], &["cat"]].concat()).json();
     phux(&server, &["new", "--json", "--empty", "-s", "empty"]).json();
-    let printed = phux(&server, &["archive", "export"]).json();
+    // What it writes is seen before the folder that it went to.
+    let printed = until("it is in /", || {
+        let printed = phux(&server, &["archive", "export"]).json();
+        let sessions = printed["sessions"].as_array()?;
+        let work = sessions.iter().find(|one| one["name"] == "work")?;
+        let panes = work["windows"][0]["panes"].as_array()?;
+        let is_there = panes.iter().any(|pane| pane["cwd"] == "/");
+        is_there.then_some(printed)
+    });
     let saved = phux(&server, &["archive", "export", "--output", "all.json"]);
     assert_eq!((saved.code, saved.out.as_str()), (Some(0), ""), "{saved:?}");
     let file = server.home.path().join("all.json");
