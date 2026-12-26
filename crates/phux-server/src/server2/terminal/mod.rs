@@ -56,7 +56,6 @@ pub(super) struct Terminals {
     notes: bool,
     /// Where `phux` finds this server from inside.
     socket: PathBuf,
-    agent: Option<PathBuf>,
     runs: Runs,
     colors: LastColors,
 }
@@ -102,14 +101,12 @@ impl Terminals {
         shell: String,
         notes: bool,
         socket: PathBuf,
-        agent: Option<PathBuf>,
     ) -> Self {
         Self {
             engine,
             shell,
             notes,
             socket,
-            agent,
             runs: Runs::default(),
             colors: LastColors::default(),
         }
@@ -155,6 +152,7 @@ impl Terminals {
             methods: [signals::methods(), vec![screen::method(), text::method()]].concat(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
+            uses_ssh_keys: true,
             // The same that conversion gives a 1.x terminal.
             facts: Facts {
                 placeable: true,

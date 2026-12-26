@@ -569,6 +569,12 @@ then `block_ended` again. phux had not written the end down.
 `access` in `block_start` is that run's own way into phux. Hand it to the
 program you start, and put it nowhere else.
 
+Does the program you start use ssh? Declare `"uses_ssh_keys": true` on its
+flavor. Then `ssh_keys` in `block_start` is a socket: give it to the program
+as `SSH_AUTH_SOCK`, and it can use the ssh keys of whoever
+[lends theirs](./ssh.md#ssh-agent). It is missing when the person's config
+(`[forward] agent`) turns that off.
+
 ## What to remember
 
 | Keep | How long |

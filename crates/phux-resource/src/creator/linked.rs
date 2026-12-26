@@ -3,6 +3,7 @@
 use std::fmt::Debug;
 use std::future::Future;
 use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -92,6 +93,11 @@ pub struct Start {
     /// start is repeated it is another one.
     #[serde(default)]
     pub access: Option<Access>,
+    /// What is started uses ssh keys through this (`SSH_AUTH_SOCK`): those of
+    /// whoever lends theirs. Only for a flavor that
+    /// [uses it](super::Flavor::uses_ssh_keys), where the config allows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssh_keys: Option<PathBuf>,
 }
 
 /// A run to take back.

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::path::PathBuf;
 
 use phux_core::block::{
     Block, BlockKey, BlockRef, Caller, CreatorGeneration, CreatorName, Effect, ExternalId, Model,
@@ -123,6 +124,8 @@ pub struct Registry<K, A> {
     pub(super) answering: Option<BlockKey>,
     /// Stops that wait for that answer, or for the start before them.
     pub(super) late_stops: BTreeMap<BlockKey, Effect>,
+    /// Where programs reach the ssh keys that clients lend, if they may.
+    pub(super) ssh_agent: Option<PathBuf>,
     /// How many ids of its own each creator has used.
     pub(super) ids: BTreeMap<CreatorName, usize>,
 }
@@ -198,8 +201,15 @@ impl<K: Keep, A: Around> Registry<K, A> {
             saved,
             answering: None,
             late_stops: BTreeMap::new(),
+            ssh_agent: None,
             ids,
         })
+    }
+
+    /// What a flavor that uses it is started with from now on: the socket of
+    /// the ssh keys that clients lend.
+    pub fn set_ssh_agent(&mut self, socket: Option<PathBuf>) {
+        self.ssh_agent = socket;
     }
 
     /// The records.

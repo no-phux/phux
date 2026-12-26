@@ -11,7 +11,8 @@ use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, Notify};
 use tokio::sync::{Mutex, mpsc};
 
 use super::host::{Host, Server};
-use crate::ssh_agent::{Asked, Broker, Brokers, MAX_PENDING, Offers};
+use crate::audit::AuditActor;
+use crate::ssh_agent::{self, Broker, Brokers, MAX_PENDING, Offers};
 
 /// How long a client waits for a request before it has to ask again.
 const WAITS: Duration = Duration::from_secs(60);
@@ -82,23 +83,19 @@ impl Brokers for Host {
         });
     }
 
-    fn record(&self, asked: Asked<u32>) {
-        let Asked {
-            client,
-            key,
-            result,
-            request,
-        } = asked;
-        tracing::info!(?client, key, ?result, ?request, "a signature was asked for");
+    fn who(&self, client: u32) -> (AuditActor, u64) {
+        // Every way in is a socket of the owner's own.
+        (AuditActor::server(), client.into())
     }
 }
 
 impl Server {
     /// Where the requests for `client` are, which offers its agent with that. One
     /// that has left since it asked offers nothing: nobody would take it back.
-    fn inbox(&mut self, client: u32) -> Option<Inbox> {
+    /// Says whether the offer is new.
+    fn inbox(&mut self, client: u32) -> Option<(Inbox, bool)> {
         if let Some(offer) = self.keys.offer_of(client) {
-            return Some(offer.inbox.clone());
+            return Some((offer.inbox.clone(), false));
         }
         self.clients.get(&client)?;
         let (to, inbox) = mpsc::channel(MAX_PENDING);
@@ -108,15 +105,18 @@ impl Server {
             to,
             inbox: inbox.clone(),
         });
-        Some(inbox)
+        Some((inbox, true))
     }
 }
 
 /// The next request for `client`, or nothing when none comes for a while.
 pub(super) async fn next(host: &Host, client: u32) -> Bytes {
-    let Some(inbox) = host.with(|server, _| server.inbox(client)) else {
+    let Some((inbox, is_new)) = host.with(|server, _| server.inbox(client)) else {
         return Bytes::new();
     };
+    if is_new {
+        ssh_agent::offered(host, client);
+    }
     let asked = async { inbox.lock().await.recv().await };
     let asked = tokio::time::timeout(WAITS, asked).await;
     asked.ok().flatten().unwrap_or_default()

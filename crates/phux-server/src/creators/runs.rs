@@ -22,7 +22,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return;
         };
         let opening = self.openings.remove(&key);
-        match self.start_of(at, opening.unwrap_or_default()) {
+        match self.start_of(id, at, opening.unwrap_or_default()) {
             Ok(start) => {
                 let generation = at.generation;
                 let start = Box::new(start);
@@ -47,13 +47,16 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
     }
 
-    fn start_of(&mut self, at: RunAt, opening: Opening) -> Result<Start, String> {
+    fn start_of(&mut self, id: ConnId, at: RunAt, opening: Opening) -> Result<Start, String> {
         let gone = "how to start it is not on record";
         let payload = self.keep.payload(at.block);
         let payload = payload.map_err(|error| error.to_string())?.ok_or(gone)?;
         let access = self.around.access(at.block, at.run);
         let block = self.model.block(at.block).ok_or(gone)?;
         let made_by = &block.made_by;
+        let declared = self.registration(id).map(|of| &of.declaration);
+        let flavor = declared.and_then(|declared| declared.flavor(base_of(block)));
+        let uses_keys = flavor.is_some_and(|flavor| flavor.uses_ssh_keys);
         Ok(Start {
             block: self.here(at.block),
             run: at.run,
@@ -67,6 +70,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             size: opening.size,
             hints: opening.hints,
             access,
+            ssh_keys: self.ssh_agent.clone().filter(|_| uses_keys),
         })
     }
 

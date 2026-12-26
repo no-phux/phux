@@ -133,7 +133,7 @@ impl Terminals {
             last::directory(saved),
             near,
             &self.socket,
-            self.agent.as_deref(),
+            start.ssh_keys.as_deref(),
         );
         let engine = self.engine.build(EngineBuild {
             cols,

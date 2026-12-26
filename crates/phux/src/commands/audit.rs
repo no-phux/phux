@@ -3,7 +3,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -39,8 +39,9 @@ pub(crate) enum AuditAction {
     },
 }
 
-pub(crate) fn run(args: crate::commands::AuditArgs) -> ExitCode {
-    let dir = audit::default_dir();
+pub(crate) fn run(args: crate::commands::AuditArgs, socket: Option<PathBuf>) -> ExitCode {
+    let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
+    let dir = audit::dir_of(&socket);
     match args.action {
         AuditAction::Tail {
             lines,

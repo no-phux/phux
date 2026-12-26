@@ -14,6 +14,7 @@ use phux_protocol::v2::{self as wire};
 use phux_protocol::wire::frame::ErrorCode;
 use serde_json::json;
 
+use crate::cli::phux;
 use crate::client::{Client, rand_bytes};
 use crate::life::{command, made, session};
 use crate::person::configure;
@@ -23,13 +24,15 @@ use crate::server::Server;
 /// The number of the read that waits for a request, which no other has.
 const WAITS: u32 = 900;
 
-/// Lists the keys of `SSH_AUTH_SOCK` for each line that is typed, as ssh does.
+/// Asks `SSH_AUTH_SOCK` for its keys for each line that is typed, as ssh does,
+/// and to sign for one that is not empty.
 const LISTS: &str = "import os,socket,sys
 s=socket.socket(socket.AF_UNIX)
 s.connect(os.environ['SSH_AUTH_SOCK'])
 print('ready',flush=True)
-for _ in sys.stdin:
-  s.sendall(bytes([0,0,0,1,11]))
+for l in sys.stdin:
+  m=bytes([13,0,0,0,3])+b'key'+bytes([0,0,0,1])+b'd'+bytes(4) if l.strip() else bytes([11])
+  s.sendall(len(m).to_bytes(4,'big')+m)
   n=int.from_bytes(s.recv(4),'big')
   print('got',s.recv(n).hex()+'.',flush=True)";
 
@@ -122,6 +125,53 @@ fn a_program_uses_the_keys_of_the_client_that_offers_them() {
     drop(brief);
     client.type_in(view, "\r");
     client.until("it is refused again", refused(3));
+}
+
+/// Who lends and each signature are in the server's own audit log, as on 1.x,
+/// and never what was signed.
+#[test]
+fn signatures_are_in_the_audit_log() {
+    let home = tempfile::tempdir().unwrap();
+    configure(home.path(), "[forward]\nagent = true\n").unwrap();
+    let server = Server::at(home);
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    client.watch(session);
+    let program = command(&["python3", "-c", LISTS]);
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(program))));
+    let view = client.open_view(block, Some((80, 24)));
+    client.shows(view, "ready");
+    client.type_in(view, "sign\r");
+    client.shows(view, "got 05.");
+    let mut lender = Client::new(&server.socket());
+    offer(&mut lender);
+    lender.host_view();
+    client.type_in(view, "sign\r");
+    let one = asked(&mut lender);
+    answer(&mut lender, one.id, &[14, 0, 0, 0, 0]).unwrap();
+    client.shows(view, "got 0e00000000.");
+
+    let said = phux(&server, &["audit", "tail", "--json"]);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    let records = said.out.lines().map(serde_json::from_str);
+    let records: Vec<serde_json::Value> = records.map(Result::unwrap).collect();
+    let told: Vec<_> = records
+        .iter()
+        .map(|it| {
+            let what = [&it["kind"], &it["outcome"]].map(|it| it.as_str().unwrap());
+            (what, &it["detail"]["request"])
+        })
+        .collect();
+    let id = json!(one.id);
+    let all = [
+        (["forward.agent.sign", "denied"], &json!(null)),
+        (["forward.agent.offer", "allowed"], &json!(null)),
+        (["forward.agent.sign", "allowed"], &id),
+    ];
+    assert_eq!(told, all);
+    let key = records[2]["target"].as_str().unwrap();
+    assert!(key.starts_with("SHA256:"), "{key}");
+    assert_eq!(phux(&server, &["audit", "verify"]).code, Some(0));
 }
 
 /// Without it in the config nothing is forwarded. Who only looks never lends.

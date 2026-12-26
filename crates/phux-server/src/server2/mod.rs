@@ -96,6 +96,7 @@ use phux_terminal_api::TerminalEngineFactory;
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
+use crate::audit::Recording;
 use crate::creators::{Linked, Registry};
 use crate::keep_awake;
 use crate::org_store::v2::{self, Seed, Store};
@@ -177,6 +178,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
     let opened = open(&path, now)?;
+    // From here on nobody else writes in this directory.
+    let _audit = Recording::start_in(&config.dir);
     for aside in &opened.unseen {
         tracing::warn!(?aside, "a part of the store was set aside");
     }
@@ -211,7 +214,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         ssh_agent::start(&host, &socket, &config.stop);
     }
     let agent = host.broker(|broker| broker.socket.clone());
-    let terminals = Terminals::new(config.engine, config.shell, config.notes, socket, agent);
+    host.with(|server, _| server.registry.set_ssh_agent(agent));
+    let terminals = Terminals::new(config.engine, config.shell, config.notes, socket);
     let terminals = Arc::new(terminals);
     let mut pump = hold(&host, terminals.clone());
     let others = config.creators.into_iter();
