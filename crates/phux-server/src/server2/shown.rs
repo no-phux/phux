@@ -12,20 +12,26 @@ use super::rights::On;
 impl Server {
     /// A client draws this session now. Only a person's client counts, as it
     /// does for what is unseen: an agent moves nobody.
-    pub(super) fn shows(&mut self, client: u32, session: Option<wire::SessionKey>, now: Stamp) {
+    pub(super) fn shows(
+        &mut self,
+        client: u32,
+        shown: (Option<wire::SessionKey>, Option<wire::BlockKey>),
+        now: Stamp,
+    ) {
         let Some(one) = self.clients.get_mut(&client) else {
             return;
         };
-        // It says so again with every change of a pane.
-        if session.is_none() || one.shown == session {
+        // It says so again with every change of a pane. That is no news as long
+        // as the keyboard stays: another client may have come after it.
+        if shown.0.is_none() || one.shown == shown {
             return;
         }
-        one.shown = session;
+        one.shown = shown;
         if !one.kind.is_human() || !one.rights.on(On::Host).has(Verb::Bind) {
             return;
         }
         let person = one.caller.actor.principal.clone();
-        let session = session.map(|key| SessionKey::from_bytes(*key.as_bytes()));
+        let session = shown.0.map(|key| SessionKey::from_bytes(*key.as_bytes()));
         let known = session.filter(|key| self.known.session(*key).is_some());
         let Some(session) = known else { return };
         let store = self.registry.keep_mut().store_mut();
@@ -98,15 +104,15 @@ mod tests {
                 server.clients.insert(id, client);
             }
             let gone = Some(wire::SessionKey::from_bytes([9; 16]));
-            server.shows(2, gone, now);
+            server.shows(2, (gone, None), now);
             // An agent, and the phone when it may not mark things as seen.
             for id in [1, 3] {
-                server.shows(id, session, now);
+                server.shows(id, (session, None), now);
             }
             assert!(!is_told(server, 2)? && !is_told(server, 4)?);
-            server.shows(2, session, now);
+            server.shows(2, (session, None), now);
             assert!(is_told(server, 2)? && !is_told(server, 4)?);
-            server.shows(4, session, now);
+            server.shows(4, (session, None), now);
             assert!(is_told(server, 4)?);
             Ok(())
         })
