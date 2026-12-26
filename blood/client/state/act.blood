@@ -77,7 +77,7 @@ pub fn Core.act(mut c: Core, a: Action) {
         .ReadClipboard { pane } => c.read_clipboard(pane),
         .Answer { pane, id, text } => c.answer_question(pane, id, text),
         // Only 2.0 has questions of this kind.
-        .Reply { .. } | .TypeReply { .. } | .TypedReply { .. } => {},
+        .Reply { .. } | .TypeReply { .. } | .TypedReply { .. } | .ShowPage { .. } => {},
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client yet"),
         .Scroll { pane, rows } => { if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Delta(rows)) } },
         .ScrollToTop => c.scroll_to(.Top),

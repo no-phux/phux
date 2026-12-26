@@ -17,19 +17,20 @@ pub fn Core.question_two(c: Core, l: bphux.two.Link, block: bphux.two.Key, asks:
         let title = one_line(q.title)
         if title.is_empty() { title = "It asks something" }
         let sent = l.is_answering(to)
+        let opens = q.form is .OpenLink && c.page_of(l, block, q) is .Some(_)
         if sent || l.is_unsure(to) { title = "Answer sent, not confirmed · ${title}" }
-        return .Some(Question { id: q.name(), text: title, answers: if sent { [] } else { words_of(q) }, choices: if sent { [read_all(q, [])] } else { choices_of(q, to) } })
+        return .Some(Question { id: q.name(), text: title, answers: if sent { [] } else { words_of(q, opens) }, choices: if sent { [read_all(q, [])] } else { choices_of(q, to, opens) } })
     }
     .None
 }
 
-/// The choices in words, as `answer_two` takes them.
-priv fn words_of(q: bphux.two.Ask) -> Vec<str> {
+/// The choices in words, as `answer_two` takes them. `opens`: the page that it asks for can be opened here.
+priv fn words_of(q: bphux.two.Ask, opens: bool) -> Vec<str> {
     if !q.takes_answer() { return [] }
-    match q.form { .Confirm => [YES.clone(), NO.clone()], .Choice { options, .. } => [one_line(o.1) for o in options], .Text | .Other => [] }
+    match q.form { .Confirm => [YES.clone(), NO.clone()], .OpenLink => if opens { [OPEN.clone(), NO.clone()] } else { [NO.clone()] }, .Choice { options, .. } => [one_line(o.1) for o in options], .Text | .Other => [] }
 }
 
-priv fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
+priv fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked, opens: bool) -> Vec<Choice> {
     // First, so that Enter pressed too soon agrees to nothing.
     if !q.takes_answer() { return [read_all(q, [])] }
     let out: Vec<Choice> = []
@@ -37,6 +38,10 @@ priv fn choices_of(q: bphux.two.Ask, to: bphux.two.Asked) -> Vec<Choice> {
         .Confirm => {
             out.push(Choice { label: NO.clone(), action: .Reply { to: to.clone(), reply: bphux.two.reply_yes(false) } })
             out.push(Choice { label: YES.clone(), action: .Reply { to: to.clone(), reply: bphux.two.reply_yes(true) } })
+        },
+        .OpenLink => {
+            out.push(Choice { label: NO.clone(), action: .Reply { to: to.clone(), reply: bphux.two.reply_yes(false) } })
+            if opens { out.push(Choice { label: OPEN.clone(), action: .ShowPage { to: to.clone() } }) }
         },
         .Choice { options, custom } => {
             for o in options { out.push(Choice { label: one_line(o.1), action: .Reply { to: to.clone(), reply: bphux.two.reply_choice(o.0) } }) }
@@ -66,6 +71,7 @@ priv fn in_full(q: bphux.two.Ask) -> Vec<str> {
     let begun = title.strip_suffix("…") ?? title
     let out: Vec<str> = if body.len() > 0 && body[0].starts_with(begun) { [] } else if body.is_empty() { [title] } else { [title, ""] }
     out.append_move(body)
+    if q.form is .OpenLink { out.push(""); out.push(one_line(q.open_in)) }
     if q.takes_answer() { return out }
     out.push(if q.open_in.is_empty() { "It cannot be answered here. Answer it in the program that asks." } else { "It cannot be answered here. Answer it at ${one_line(q.open_in)}" })
     out
@@ -109,6 +115,7 @@ priv fn Core.asked_by(c: Core, pane: PaneId, id: str) -> Option<(bphux.two.Asked
 /// Answers in words: one of the choices, or the person's own where that is welcome.
 pub fn Core.answer_two(mut c: Core, pane: PaneId, id: str, text: str) {
     let .Some((to, q)) = c.asked_by(pane, id) else { c.say(.Warning, "It no longer asks that"); return }
+    if q.form is .OpenLink && text == OPEN { c.show_page(to); return }
     let reply: Option<str> = if q.takes_answer() { reply_of(q.form, text) } else { .None }
     match reply { .Some(r) => c.reply_two(to, r), .None => c.say(.Warning, "Your answer does not fit the question and was not sent") }
 }
@@ -116,6 +123,8 @@ pub fn Core.answer_two(mut c: Core, pane: PaneId, id: str, text: str) {
 priv fn reply_of(form: bphux.two.AskForm, text: str) -> Option<str> {
     match form {
         .Confirm => if text == YES || text == NO { .Some(bphux.two.reply_yes(text == YES)) } else { .None },
+        // A yes in words would open a page that nobody was shown.
+        .OpenLink => if text == NO { .Some(bphux.two.reply_yes(false)) } else { .None },
         .Choice { options, custom } => {
             let same: Vec<str> = [o.0.clone() for o in options if one_line(o.1) == text]
             // Nobody can tell which of two was meant.
