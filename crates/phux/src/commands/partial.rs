@@ -14,9 +14,11 @@
 
 use std::process::ExitCode;
 
+use phux_client::selector::Miss;
 use phux_client::state::Degradation;
 
-use crate::commands::json_err::Refusal;
+use crate::commands::attach::far;
+use crate::commands::json_err::{CliError, Refusal};
 
 /// Exit status 3: no answer, because the fleet view was incomplete. Retrying
 /// once the satellite is back is right for 3 and wrong for 1.
@@ -30,56 +32,45 @@ pub(crate) fn warn_partial_view(verb: &str, degradation: &Degradation) {
     }
 }
 
-/// Report a selector that matched nothing, distinguishing the two causes,
-/// and return [`EXIT_PARTIAL_VIEW`] or `1`. `target` is `None` for the
-/// focused-pane default.
-pub(crate) fn report_target_miss(target: Option<&str>, degradation: &Degradation) -> ExitCode {
-    target_miss(target, degradation, EXIT_PARTIAL_VIEW).emit(false)
+/// Report a selector that matched nothing: `no_such_target`/1 for a whole
+/// fleet, `partial_view`/[`EXIT_PARTIAL_VIEW`] for a partial one. `target` is
+/// `None` for the focused-pane default.
+pub(crate) fn report_target_miss(json: bool, target: Option<&str>, miss: &Miss) -> ExitCode {
+    target_miss(target, miss, EXIT_PARTIAL_VIEW).emit(json)
 }
 
-/// Json-aware [`report_target_miss`]: `no_such_target`/1 for a whole fleet,
-/// `partial_view`/[`EXIT_PARTIAL_VIEW`] for a partial one.
-pub(crate) fn report_target_miss_for(
-    json: bool,
-    target: Option<&str>,
-    degradation: &Degradation,
-) -> ExitCode {
-    target_miss(target, degradation, EXIT_PARTIAL_VIEW).emit(json)
+/// [`target_miss`] for the verbs whose exit space is taken (`run` mirrors the
+/// child's code, `wait` owns 124): the partial view still says
+/// `partial_view`, but the status stays `1`.
+pub(crate) fn target_miss_keeping_status(target: Option<&str>, miss: &Miss) -> Refusal {
+    target_miss(target, miss, crate::exit_codes::EXIT_FAILURE)
 }
 
-/// [`report_target_miss_for`] but always exiting `1`, for verbs whose exit
-/// space is taken (`run` mirrors the child's code, `wait` owns 124): the
-/// document still says `partial_view`, and the sentence still refuses to
-/// call the target absent.
-pub(crate) fn report_target_miss_keeping_status_for(
-    json: bool,
-    target: Option<&str>,
-    degradation: &Degradation,
-) -> ExitCode {
-    target_miss_keeping_status(target, degradation).emit(json)
-}
-
-/// [`target_miss`] for the verbs whose exit space is taken: the partial
-/// view still says `partial_view`, but the status stays `1`.
-pub(crate) fn target_miss_keeping_status(
-    target: Option<&str>,
-    degradation: &Degradation,
-) -> Refusal {
-    target_miss(target, degradation, crate::exit_codes::EXIT_FAILURE)
+/// `err` with `why` and the computer that was asked, for a person. `--json`
+/// keeps the document that scripts know, save for a target that must be
+/// spelled otherwise.
+pub(crate) fn explained(mut err: CliError, exit: u8, why: Option<String>) -> Refusal {
+    if let Some(remedy) = far::by_number() {
+        remedy.clone_into(&mut err.remedy);
+    }
+    let human = std::iter::once(err.message.clone())
+        .chain(why)
+        .chain(far::asked().map(|name| format!("asked of '{name}'")))
+        .chain(std::iter::once(err.remedy.clone()))
+        .collect();
+    Refusal::from_error(err, exit).with_human(human)
 }
 
 /// The refusal for a selector miss; `degraded_status` is the partial-view
 /// status. A whole-fleet miss is `no_such_target`, exit 1, worded as scripts
 /// already grep for. A partial-view miss never says "no such target": this
 /// client does not know that (see the module docs).
-pub(crate) fn target_miss(
-    target: Option<&str>,
-    degradation: &Degradation,
-    degraded_status: u8,
-) -> Refusal {
+pub(crate) fn target_miss(target: Option<&str>, miss: &Miss, degraded_status: u8) -> Refusal {
+    let degradation = &miss.degradation;
     let err = phux_client::contract::target_miss(target, degradation);
     if degradation.is_complete() {
-        return Refusal::from_error(err, crate::exit_codes::EXIT_FAILURE);
+        let exit = crate::exit_codes::EXIT_FAILURE;
+        return explained(err, exit, miss.why.clone());
     }
     // A human reads one hint per unreachable satellite instead.
     let human = std::iter::once(err.message.clone())
@@ -97,15 +88,20 @@ pub(crate) fn target_miss(
 mod tests {
     use super::{EXIT_PARTIAL_VIEW, target_miss, target_miss_keeping_status};
     use crate::commands::json_err::codes;
+    use phux_client::selector::Miss;
     use phux_client::state::Degradation;
     use phux_protocol::wire::frame::{ErrorCode, FrameKind};
 
-    fn degraded() -> Degradation {
-        Degradation::from_interleaved(&[FrameKind::Error {
+    fn degraded() -> Miss {
+        let degradation = Degradation::from_interleaved(&[FrameKind::Error {
             request_id: None,
             code: ErrorCode::SatelliteUnreachable,
             message: "satellite build-box is unreachable: link is down".to_owned(),
-        }])
+        }]);
+        Miss {
+            why: None,
+            degradation,
+        }
     }
 
     /// phux-i0e8.8.2: the JSON contract's half of the same distinction. A
@@ -113,7 +109,7 @@ mod tests {
     /// `partial_view` exit 3 — and the message still never claims absence.
     #[test]
     fn json_miss_errors_split_no_such_target_from_partial_view() {
-        let refusal = target_miss(Some("@9"), &Degradation::default(), EXIT_PARTIAL_VIEW);
+        let refusal = target_miss(Some("@9"), &Miss::default(), EXIT_PARTIAL_VIEW);
         let (err, exit_code) = (refusal.err, refusal.exit);
         assert_eq!(err.code, codes::NO_SUCH_TARGET);
         assert_eq!(exit_code, 1);

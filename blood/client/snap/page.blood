@@ -1,5 +1,5 @@
 /// Rows of a snapshot: reading a PAGE record, and placing its rows in Blood's pages. The same as in
-/// `blood/ghostty/snapshot_page.blood`; `tools/src/blood/snapshot-copy.test.ts` keeps them alike.
+/// `blood/engine/snapshot/page.blood`; `tools/src/blood/snapshot-copy.test.ts` keeps them alike.
 namespace bphux.snap
 
 /// A codepoint that is not a scalar value reads as this one.

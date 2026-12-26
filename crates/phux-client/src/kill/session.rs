@@ -19,7 +19,7 @@ use super::{
 ///
 /// # Errors
 ///
-/// [`KillError::NoSuchTarget`] when the session is gone,
+/// [`KillError::Miss`] when the session is gone,
 /// [`KillError::Refused`] for any other refusal, [`KillError::Org`] for a
 /// transport failure.
 pub async fn kill_session(
@@ -47,9 +47,10 @@ pub(super) async fn kill_session_keyed(
             interleaved: degradation.notices().to_vec(),
             killed: receipt.members,
         }),
-        Ok((OrgOutcome::Refused(Refusal::NotFound), _)) => {
-            Err(KillError::NoSuchTarget { target: label })
-        }
+        Ok((OrgOutcome::Refused(Refusal::NotFound), _)) => Err(KillError::Miss {
+            target: label,
+            miss: selector::Miss::default(),
+        }),
         Ok((OrgOutcome::NotSent { reason }, degradation)) => Err(KillError::NotSent {
             target: label,
             identity: KillIdentity::new(Some(operation)),

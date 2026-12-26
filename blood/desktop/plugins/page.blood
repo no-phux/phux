@@ -14,7 +14,7 @@ pub fn page_title(f: desk.base.Facts, what: str) -> str {
 /// What stands under the title.
 pub fn page_words(s: State, f: desk.base.Facts, what: str) -> str {
     if !s.fault.is_empty() { return s.fault.clone() }
-    if what == "plugins" { return if f.plugins.is_empty() { "None yet. phux plugin install adds one" } else { "Their actions are in Find" } }
+    if what == "plugins" { return if f.plugins.is_empty() { "None yet. Run phux plugin install in a pane to add one" } else { "Their actions are in Find" } }
     for p in f.plugins { if "plugin ${p.id}" == what { return p.note.clone() } }
     "It is no longer there"
 }

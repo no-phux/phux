@@ -145,7 +145,7 @@ fn report_outcome(
     pane: &ResourceId,
     answer: Answer<Option<AgentRecord>>,
 ) -> ExitCode {
-    let selector = phux_client::selector::format_terminal_id(pane);
+    let selector = crate::commands::attach::far::address(pane);
     let message = match (write, answer) {
         (Write::Set, Ok(Some(record))) => return print_confirmed(json, pane, Some(&record)),
         (Write::Clear, Ok(None)) => return print_confirmed(json, pane, None),
@@ -177,7 +177,7 @@ fn print_confirmed(json: bool, pane: &ResourceId, record: Option<&AgentRecord>) 
         outln!("{}", render_record(pane, record));
         return ExitCode::SUCCESS;
     }
-    let terminal = phux_client::selector::format_terminal_id(pane);
+    let terminal = crate::commands::attach::far::address(pane);
     match record {
         Some(record) => crate::output::json(&AgentSetDocument::new(terminal, record)),
         None => crate::output::json(&AgentClearDocument::new(terminal)),
@@ -271,7 +271,8 @@ where
         };
         if panes.is_empty() {
             // A miss under a partial fleet view is unresolved, not absent.
-            return partial::report_target_miss_for(json, target, &degradation);
+            let miss = phux_client::selector::Miss::new(&selector, &snapshot, degradation);
+            return partial::report_target_miss(json, target, &miss);
         }
         for pane in panes.iter().filter(|_| terminal_only.is_some()) {
             let resolved = phux_client::read::Resolved::in_snapshot(&snapshot, pane.clone());
@@ -293,7 +294,7 @@ where
 /// `SELECTOR<TAB>record-json` (or `SELECTOR<TAB>-` for a cleared record) —
 /// one line, machine-splittable, mirroring `phux tag`'s confirmation output.
 fn render_record(pane: &ResourceId, record: Option<&AgentRecord>) -> String {
-    let selector = phux_client::selector::format_terminal_id(pane);
+    let selector = crate::commands::attach::far::address(pane);
     record.map_or_else(
         || format!("{selector}\t-"),
         |rec| {

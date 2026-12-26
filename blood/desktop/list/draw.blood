@@ -126,13 +126,16 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     } }
 }
 
+/// The folder gives way to what is told of the pane.
 priv fn words(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
     let state = std.text.join([x.clone() for x in [r.mark.word().clone(), r.lasts.clone()] if !x.is_empty()], " ")
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: 5.0, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
         // What runs stands out from the folder it runs in.
-        let (what, where) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
+        let (what, place) = if r.depth < 2 { (r.text.clone(), r.also.clone()) } else { parts_of(r.text) }
+        let need = (what.len() + place.len() + state.len()).to_f32() * desk.base.LETTER + 40.0 + 12.0 * r.depth.to_f32()
+        let where = if !state.is_empty() && f.list is .Some(at) && need > at.w { "" } else { place }
         desk.base.one_line("name", what, if where.is_empty() { .Fill } else { .Hug }, name_style(f, r), mut v)
         if !where.is_empty() { desk.base.one_line("pane", where, .Fill, ink(f, f.look.quiet), mut v) }
         if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }

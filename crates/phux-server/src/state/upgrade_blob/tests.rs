@@ -168,6 +168,23 @@ async fn rebuild_from_blob_round_trips_the_tree() {
     .await;
 }
 
+/// A rollback hands over its older numbers; the store knew of later ones.
+#[test]
+fn a_blob_does_not_take_numbers_back_that_the_store_knows_of() {
+    let mut state = ServerState::new();
+    let later = crate::org_store::FirstFree {
+        pane: 19,
+        session: 94,
+    };
+    let mut blob = ServerState::new().assemble_upgrade_blob(7);
+    blob.counters.next_terminal_wire_id = 15;
+    blob.counters.next_session_wire_id = 14;
+    state.idspace.skip_to(later);
+    assert!(state.rebuild_from_blob(&blob, &mut []).is_ok());
+    assert_eq!(state.idspace.next_terminal_wire(), 19);
+    assert_eq!(state.idspace.next_session_wire(), 94);
+}
+
 /// phux-dsako.11: a cold start sets each waiting pane's saved `@N` aside,
 /// but an upgrade before `phux restore` used to drop those reservations,
 /// so every restored pane got a new id.

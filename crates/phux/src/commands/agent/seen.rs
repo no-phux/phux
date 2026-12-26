@@ -28,7 +28,7 @@ pub(crate) fn run_seen(target: &str, json: bool, socket: Option<PathBuf>) -> Exi
                         phux_client::session_list::unseen::clear(conn, request_id, &pane).await?;
                     request_id = request_id.wrapping_add(2);
                     warn_interleaved_degradation(&degradation);
-                    let selector = phux_client::selector::format_terminal_id(&pane);
+                    let selector = crate::commands::attach::far::address(&pane);
                     if !cleared {
                         return Ok(json_err::Refusal::new(
                             codes::AGENT_RECORD_UNCONFIRMED,

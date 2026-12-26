@@ -1,9 +1,9 @@
-// Every shipped build links phux's Blood engine, or says why it cannot (blood/ghostty/README.md).
+// Every shipped build links phux's Blood engine, or says why it cannot (blood/engine/README.md).
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
 import { str, strings, table, type Table } from "../lib/value.ts";
-import { action, job, jobs, run, steps, uses, workflow } from "./workflows.ts";
+import { action, job, jobs, run, steps, uses, workflow, workflowNames } from "./workflows.ts";
 
 const ENGINE = "./.github/actions/blood-engine";
 /** The jobs of blood.yml that say whether a commit is good. */
@@ -43,14 +43,13 @@ test("the desktop and iOS jobs have the engine before they compile the app", () 
 test("every caller of the desktop build may find an earlier run's compiler", () => {
   const granted = { actions: "read", contents: "read" };
   expect(workflow("rune-build.yml")["permissions"]).toEqual(granted);
-  for (const [file, id] of [
-    ["ci.yml", "rune"],
-    ["rune-macos.yml", "build"],
-    ["rune-client.yml", "build"],
-    ["cache-warm.yml", "rune"],
-  ] as const) {
-    const caller = workflow(file);
-    const permissions = job(caller, id)["permissions"] ?? caller["permissions"];
+  const callers = workflowNames().flatMap((file) =>
+    Object.values(jobs(workflow(file)))
+      .filter((lane) => lane["uses"] === "./.github/workflows/rune-build.yml")
+      .map((lane) => [file, lane["permissions"] ?? workflow(file)["permissions"]] as const),
+  );
+  expect(callers.length).toBeGreaterThan(2);
+  for (const [file, permissions] of callers) {
     expect([file, str(table(permissions)["actions"])]).toEqual([file, "read"]);
   }
 });
@@ -130,18 +129,30 @@ test("the blood channel is built beside the tests and published only after all o
   );
 });
 
-test("the desktop app never holds the client up, and follows it when it is switched on", () => {
+test("a run says what it has proven only when nothing in it failed, and from every judge", () => {
+  const passed = job(workflow("blood.yml"), "passed");
+  expect(needsOf(passed).toSorted()).toEqual(["plan", ...JUDGES].toSorted());
+  expect(str(passed["if"])).toContain("!failure() && !cancelled()");
+  for (const [id, lane] of Object.entries(jobs(workflow("blood.yml")))) {
+    expect([id, needsOf(lane).includes("passed")]).toEqual([id, id === "report"]);
+  }
+});
+
+test("the desktop app never holds the client up, and does not wait for it either", () => {
   const blood = workflow("blood.yml");
   const app = ["desktop", "windows", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
     const waits = needsOf(lane).some((each) => app.includes(each));
     // `roll` moves the compiler for all of them, and `report` tells of any that failed.
-    const may = ["desk-proof", "publish-desk", "roll", "report"].includes(id);
+    // `passed` writes down what there was, and nothing waits for it.
+    const may = ["desk-proof", "publish-desk", "roll", "report", "passed"].includes(id);
     expect([id, waits]).toEqual([id, may]);
   }
   expect(needsOf(job(blood, "desk"))).toEqual(["plan"]);
   const publish = job(blood, "publish-desk");
-  expect(needsOf(publish)).toEqual(["publish", "desktop", "windows", "desk", "desk-proof"]);
+  expect(needsOf(publish)).toEqual(
+    "plan engine test-build client desktop windows desk desk-proof".split(" "),
+  );
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
     expect(gate).toContain(part);

@@ -16,6 +16,13 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.9.4](https://github.com/no-phux/phux/compare/omp-extension-v0.9.3...omp-extension-v0.9.4) (2026-12-25)
+
+
+### Build System
+
+* move to bun 1.5.0, just 1.60.0 and usage 7.7.0 ([#3945](https://github.com/no-phux/phux/issues/3945)) ([4f86f99](https://github.com/no-phux/phux/commit/4f86f99a5139b7a7d6d1c80e985bb868d9fd930f))
+
 ## [0.9.3](https://github.com/no-phux/phux/compare/omp-extension-v0.9.2...omp-extension-v0.9.3) (2026-12-23)
 
 

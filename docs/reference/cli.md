@@ -2142,7 +2142,8 @@ the local one.
 Usage: phux attach [FLAGS] [SESSION]
 
 Arguments:
-  [SESSION]  Session name (matches the name used at creation time).
+  [SESSION]  Session name, or a target in it: `@N`, `NAME:TAB`, a `phux://`
+             link.
 
              Omit to attach to the most-recently-focused session.
 
@@ -10216,17 +10217,17 @@ Flags:
                                  selector is global, host, host:NAME,
                                  session:KEY, or resource:KEY (a record's full
                                  26-character key, the `key` of a `phux ls
-                                 --json` row; session and pane ids restart with
-                                 the server, so `group:ID` and `terminal:ID` are
-                                 refused), or a control class: `page`, `window`,
-                                 `display`, alone or as CLASS:HOST, the only
-                                 selectors besides resource:KEY that let input
-                                 reach a mirrored page, window or display, or
-                                 let observe watch a mirrored window or display.
-                                 A human device enrolled with the full-control
-                                 pairing ceiling also gets `observe@display` and
-                                 `observe@window`. Repeatable; at least one is
-                                 required.
+                                 --json` row; a session or pane number is not a
+                                 lasting name, so `group:ID` and `terminal:ID`
+                                 are refused), or a control class: `page`,
+                                 `window`, `display`, alone or as CLASS:HOST,
+                                 the only selectors besides resource:KEY that
+                                 let input reach a mirrored page, window or
+                                 display, or let observe watch a mirrored window
+                                 or display. A human device enrolled with the
+                                 full-control pairing ceiling also gets
+                                 `observe@display` and `observe@window`.
+                                 Repeatable; at least one is required.
       --expires-in <DURATION>    How long until the credential expires, from 1m
                                  to 20 years (7300d). A bare number is seconds.
                                  (default: 90d)

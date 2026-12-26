@@ -5,7 +5,7 @@ use super::acts::To;
 use super::face::Face;
 
 /// The place `by` further of `len`, round the end.
-fn round(at: usize, by: isize, len: usize) -> Option<usize> {
+pub(super) fn round(at: usize, by: isize, len: usize) -> Option<usize> {
     let len = isize::try_from(len).ok().filter(|len| *len > 0)?;
     let to = isize::try_from(at).ok()?.checked_add(by)?.rem_euclid(len);
     usize::try_from(to).ok()

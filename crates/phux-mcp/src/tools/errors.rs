@@ -41,23 +41,24 @@ fn kill_error(err: phux_client::kill::KillError, target: &str) -> ToolError {
         return ToolError::with_document(document.to_string(), document);
     }
     match err {
-        KillError::Unresolved {
-            target,
-            degradation,
-        } => incomplete_view_miss(&format!("'{target}'"), degradation.notices()),
+        KillError::Miss { target, miss } => missed(&target, &miss),
         KillError::Agent(err) => agent_resolve_error(&err),
         other => ToolError::new(other.to_string()),
     }
 }
 
-/// A miss against a degraded fleet view: the target may exist on a
-/// satellite that could not be reached, so it is not "no such target".
-pub(crate) fn incomplete_view_miss(subject: &str, notices: &[String]) -> ToolError {
-    ToolError::new(format!(
-        "could not resolve {subject}: this server's view of the fleet is incomplete ({}), so a \
-         miss here does not mean the target is gone",
-        notices.join("; ")
-    ))
+/// `target` named nothing. Against a degraded fleet view it may exist on a
+/// satellite that could not be reached, so that is not "no such target".
+pub(crate) fn missed(target: &str, miss: &selector::Miss) -> ToolError {
+    if !miss.degradation.is_complete() {
+        return ToolError::new(format!(
+            "could not resolve '{target}': this server's view of the fleet is incomplete ({}), so \
+             a miss here does not mean the target is gone",
+            miss.degradation.notices().join("; ")
+        ));
+    }
+    let why = miss.why.as_deref().map_or_default(|why| format!(": {why}"));
+    ToolError::new(format!("no such target: {target}{why}"))
 }
 
 /// A `%name` refusal on the `--json` error contract, with the code and exit

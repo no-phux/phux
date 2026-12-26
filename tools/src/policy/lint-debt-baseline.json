@@ -163,9 +163,9 @@
   },
   "phux-server": {
     "allow": 86,
-    "unwrap": 3033,
+    "unwrap": 3037,
     "expect": 1193,
-    "sleep": 151
+    "sleep": 153
   },
   "phux-terminal-api": {
     "allow": 2,
@@ -210,9 +210,9 @@
     "sleep": 12
   },
   "phux": {
-    "allow": 63,
+    "allow": 62,
     "unwrap": 866,
     "expect": 776,
-    "sleep": 152
+    "sleep": 153
   }
 }

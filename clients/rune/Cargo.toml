@@ -1,6 +1,6 @@
 [package]
 name = "phux-rune"
-version = "0.1.104"
+version = "0.1.106"
 description = "The phux desktop client, built on the Rune UI framework."
 edition = "2024"
 publish = false
@@ -102,7 +102,7 @@ phux-wire-fixtures = { path = "../../crates/phux-wire-fixtures" }
 # A real terminal's checkpoint, for tests whose history arrives in pages; the
 # engine and its codec the runtime already links, so no new graph.
 phux-vt = { path = "../../crates/phux-vt", features = ["kitty"] }
-libghostty-vt = { version = "0.2", git = "https://github.com/phall1/libghostty-rs.git", rev = "2187a6574fbf572c2ff7783e288a37cb47917503", default-features = false, features = ["vendored"] }
+libghostty-vt = { version = "0.2", git = "https://github.com/phall1/libghostty-rs.git", rev = "84cae9bb799c0e3adfb647e123f31ff185da8df6", default-features = false, features = ["vendored"] }
 bytes = "1"
 # Encodes the GIF and WebP fixtures that typed documents must draw through
 # Rune's own decoders; already in Rune's graph.

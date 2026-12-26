@@ -17,9 +17,10 @@ import { withLock } from "./lock.ts";
 const FILE = "blood/desktop/make/kept.blood";
 const finding = (rule: string, line = 1, file = FILE) => ({ file, line, rule, text: "" });
 
-test("our Blood is that of the three packages, without manifests, stores and patches", () => {
+test("our Blood is that of our packages, without manifests, stores and patches", () => {
   expect(isOurs(FILE)).toBe(true);
-  expect(isOurs("blood/ghostty/abi.blood")).toBe(true);
+  expect(isOurs("blood/engine/abi.blood")).toBe(true);
+  expect(isOurs("blood/model/pump.blood")).toBe(true);
   expect(isOurs("blood/client/package.blood")).toBe(false);
   expect(isOurs("blood/client/.blood/x.blood")).toBe(false);
   expect(isOurs("blood/desktop/workspace/workspace.blood")).toBe(false);

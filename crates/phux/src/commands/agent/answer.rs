@@ -298,7 +298,7 @@ pub(super) fn run_agent_answer(
             Ok(pane) => pane,
             Err(refusal) => return refusal.emit(json),
         };
-        let label = phux_client::selector::format_terminal_id(&pane);
+        let label = crate::commands::attach::far::address(&pane);
         if !pane.is_local() {
             return Refusal::new(
                 json_err::codes::SATELLITE_TARGET,

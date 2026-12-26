@@ -18,7 +18,7 @@ const baseline = {
   plan: {
     result: "success",
     outputs: Object.fromEntries(
-      [...LANES, "rune_qualify", "release_qualify"].map((key) => [key, "false"]),
+      [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
     ),
   },
   "queue-apple": { result: "success" },
@@ -28,7 +28,7 @@ const aggregate = (results: unknown, event: string, draft = ""): number =>
     cwd: repoPath("."),
     env: { ...process.env, RESULTS: JSON.stringify(results), EVENT_NAME: event, DRAFT: draft },
     stdout: "ignore",
-  }).exitCode;
+  }).exitCode ?? -1;
 
 test("a deliberate native or icount skip passes on a pull request and fails on main", () => {
   const required = {

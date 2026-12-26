@@ -1,5 +1,90 @@
 [
   {
+    "date": "2026-12-25",
+    "title": "Bound and escape question suggestions",
+    "body": "In 0.1.106."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Find Close by \"kill\" and Liquid Glass by \"transparent\"",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Mark a background tab whose output nobody has seen",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Recap a finished agent's turn with its last reply and files changed",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Hold an inbox answer 1.5 s with undo",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Look around a demo host before pairing a phone",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Mark a sidebar row whose output nobody has seen",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Ask for notification permission on the onboarding permissions step",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Keep a routine update in the titlebar pill, off the terminal",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Show the pairing confirmation code while the phone enrolls",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Read a phone agent pane as a chat",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Option+left/right jump words instead of printing ;3D",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Show a flood as screens to clients that opt in",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Say what is in an update with a What's new button on its card",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Ask before closing a terminal whose output nobody has seen",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Keep every row a wheel asked for while history loads",
+    "body": "In 0.1.105."
+  },
+  {
+    "date": "2026-12-25",
+    "title": "Match chords by the letter on the key",
+    "body": "In 0.1.105."
+  },
+  {
     "date": "2026-12-23",
     "title": "Offer the 2.0 check only on the way from 1.x to 2.0",
     "body": "In 0.1.104."
@@ -312,91 +397,6 @@
   {
     "date": "2026-12-21",
     "title": "Send a phone pane's size at once while its screen is resent",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Install a build named Phux as Phux.app whatever its archive calls it",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Name the app in the download image by its bundle name",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Sign the release under the name installed apps unpack",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Name the app Phux and carry installed copies over",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Keep the phone keyboard on the terminal past the question close",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "One card for every notification",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Leave the clear chord to a reply being typed",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Clear inbox rows and offer show on pane notices",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Let inbox keys hash for the cleared set",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Clear inbox items without visiting each pane",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Keep the restart reachable and move the server only once",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Grant macOS permissions in one guided pass",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Mention undo in close-session confirmation when held",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Retain audit inputs across upstream scratch cleanup",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Stand a phone question above the terminal, not over it",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Reopen a pane on its last screen after the client is replaced",
-    "body": "In 0.1.100."
-  },
-  {
-    "date": "2026-12-21",
-    "title": "Keep the phone keyboard on the terminal after answering a question",
     "body": "In 0.1.100."
   }
 ]

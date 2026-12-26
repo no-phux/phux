@@ -68,18 +68,30 @@ priv fn tabs_of(l: desk.line.Line) -> Vec<desk.base.Tab> {
         for slot in t.root.slots() { for e in slot.entries {
             let id = e.pane.clone()
             let .Some(p) = l.core.client.pane(id) else { continue }
-            tab.panes.push(row_of(l.id, p))
+            tab.panes.push(row_of(l, p))
         } }
         out.push(move tab)
     }
     out
 }
 
-priv fn row_of(line: desk.base.LineId, p: view bphux.state.Pane) -> desk.base.PaneRow {
+/// The folder that a pane is in. Until the server tells it, a new one is where the pane beside it was when it began.
+pub fn folder_of(c: bphux.state.Client, p: view bphux.state.Pane) -> str {
+    if !p.cwd.is_empty() { return p.cwd.clone() }
+    for t in c.tabs {
+        let beside: Vec<bphux.state.PaneId> = []
+        for slot in t.root.slots() { for e in slot.entries { beside.push(e.pane.clone()) } }
+        if !beside.contains(p.id) { continue }
+        for id in beside { if c.pane(id) is .Some(x) && !x.cwd.is_empty() { return x.cwd.clone() } }
+    }
+    ""
+}
+
+priv fn row_of(l: desk.line.Line, p: view bphux.state.Pane) -> desk.base.PaneRow {
     let given = !p.title.trim().is_empty()
     desk.base.PaneRow {
-        pane: desk.base.PaneRef { line, pane: p.id.clone() }, name: called(p), given, idle: p.own_shell && !given && p.agent.is_empty(), agent: desk.base.if_any(p.agent), state: desk.base.if_any(p.agent_state),
-        asks: asks(p), mark: mark_of(p), path: p.cwd.trim(), runs: runs_of(p), title: p.program_title.clone(), exit: exit_of(p.last_exit),
+        pane: desk.base.PaneRef { line: l.id, pane: p.id.clone() }, name: called(p), given, idle: p.own_shell && !given && p.agent.is_empty(), agent: desk.base.if_any(p.agent), state: desk.base.if_any(p.agent_state),
+        asks: asks(p), mark: mark_of(p), path: folder_of(l.core.client, p).trim(), runs: runs_of(p), title: p.program_title.clone(), exit: exit_of(p.last_exit),
     }
 }
 
@@ -89,7 +101,7 @@ priv fn App.hidden_of(a: App, l: desk.line.Line) -> Vec<desk.base.PaneRow> {
     for h in l.core.hidden() {
         if a.gone.contains(l.core.key_name(h.0)) { continue }
         let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: l.id, pane: h.0.clone() }, name: h.1.clone() }
-        if l.core.client.pane(h.0) is .Some(p) { row = row_of(l.id, p) }
+        if l.core.client.pane(h.0) is .Some(p) { row = row_of(l, p) }
         else { for x in a.lines { if x.computer == l.computer && x.core.pane_elsewhere(h.0) is .Some(_) { row = desk.base.PaneRow { pane: row.pane.clone(), ..row_elsewhere(x, h.0) }; break } } }
         out.push(move row)
     }

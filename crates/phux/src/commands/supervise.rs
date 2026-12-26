@@ -191,9 +191,7 @@ pub(crate) fn signal(args: crate::commands::SignalArgs, socket: Option<PathBuf>)
 /// partial view.
 fn signal_refusal(ctx: &Ctx<PathBuf>, target: &str, err: SignalError) -> Refusal {
     match err {
-        SignalError::Miss { degradation } => {
-            partial::target_miss_keeping_status(Some(target), &degradation)
-        }
+        SignalError::Miss(miss) => partial::target_miss_keeping_status(Some(target), &miss),
         SignalError::Agent(err) => crate::commands::agent_refusal(&err, true),
         SignalError::Ambiguous(message) => crate::commands::ambiguous_target(message),
         SignalError::WrongKind(err) => read_kind::wrong_kind_refusal(&err),

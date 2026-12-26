@@ -1,0 +1,50 @@
+/// Regional indicators while grapheme clustering is off: libghostty draws each two columns wide,
+/// and Blood one.
+namespace engine
+
+/// A two-column character to have Blood lay out, before its codepoint is replaced.
+priv const STAND_IN: u32 = 0x1F600
+
+pub fn feed_flags(mut t: vt.Terminal, data: [u8]) {
+    let from: u64 = 0
+    let at: u64 = 0
+    while at + 4 <= data.len() {
+        at = std.bytes.find_byte(data, at, data.len(), 0xF0u8)
+        if at + 4 > data.len() { break }
+        if data[at + 1] != 0x9Fu8 || data[at + 2] != 0x87u8 || data[at + 3] < 0xA6u8 { at += 1; continue }
+        if from < at { t.feed(data[from..at]) }
+        if (t.parser.state is .Ground) && t.parser.utf8_need == 0 {
+            put_flag(mut t, 0x1F1C0u32 + (data[at + 3] & 0x3Fu8).to_u32())
+        } else {
+            t.feed(data[at..at + 4])
+        }
+        at += 4
+        from = at
+    }
+    if from < data.len() { t.feed(data[from..data.len()]) }
+}
+
+/// How many bytes at the end of `data` may begin a regional indicator.
+pub fn open_flag(data: [u8]) -> u64 {
+    let n = data.len()
+    if n >= 3 && data[n - 3] == 0xF0u8 && data[n - 2] == 0x9Fu8 && data[n - 1] == 0x87u8 { return 3 }
+    if n >= 2 && data[n - 2] == 0xF0u8 && data[n - 1] == 0x9Fu8 { return 2 }
+    if n >= 1 && data[n - 1] == 0xF0u8 { 1 } else { 0 }
+}
+
+priv fn put_flag(mut t: vt.Terminal, cp: u32) {
+    t.feed(std.bytes.of_str("\u{1F600}"))
+    if t.is_alt_screen() { name_flag(mut t.alt, cp) } else { name_flag(mut t.primary, cp) }
+}
+
+priv fn name_flag(mut s: vt.Screen, cp: u32) {
+    s.last_cp = cp
+    let back: u64 = if s.cursor.pending_wrap { 1 } else { 2 }
+    if s.cursor.col < back { return }
+    let loc = s.pages.locate(s.live_abs_row(s.cursor.row))
+    let at = loc.cell_off + s.cursor.col - back
+    let raw = std.buf.get<u64>(s.pages.pages[loc.page_id.to_u64()].cells, at)
+    let c = vt.Cell.from_raw(raw)
+    if c.tag_bits() != 0 || c.codepoint() != STAND_IN { return }
+    std.buf.set<u64>(mut s.pages.pages[loc.page_id.to_u64()].cells, at, (raw & ~vt.CELL_SCALAR_MASK) | cp.to_u64())
+}

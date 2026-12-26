@@ -3,7 +3,7 @@ namespace desk.pane
 
 pub struct Find { pub on: desk.base.PaneRef, pub text: str = "", pub exact: bool = false }
 
-priv const BAR: f32 = 38.0
+priv const BAR: f32 = 30.0
 priv const FIELD: f32 = 200.0
 
 priv fn find(mut s: State, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
@@ -23,7 +23,8 @@ priv fn look(s: State, mut out: desk.base.Out) {
     out.asks.push(.Touch { on: x.on.clone(), touch: .Find { text: x.text.clone(), exact: x.exact || x.text != x.text.lower() } })
 }
 
-/// At the top right of its pane. The pane still takes the wheel and the mouse.
+/// In the row above its pane, so that it hides no text, and what is found least of all. The pane still takes the wheel
+/// and the mouse.
 priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
     let .Some(t) = f.tile(x.on) else { return }
     v.col("pane", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: t.at.x, top: t.at.y, right: 0.0, bottom: 0.0 } }))) { mut v =>
@@ -34,9 +35,9 @@ priv fn find_bar(f: desk.base.Facts, x: Find, mut v: ui.View<Msg>) {
         } }
     }
     let wide = std.num.min(FIELD + 190.0, t.at.w)
-    let place = v.style(ui.Style { pad: ui.Insets { left: t.at.x + t.at.w - wide, top: t.at.y, right: 0.0, bottom: 0.0 } })
+    let place = v.style(ui.Style { pad: ui.Insets { left: t.at.x + t.at.w - wide, top: t.head.y + t.head.h - BAR, right: 0.0, bottom: 0.0 } })
     v.col("place", ui.Box.fill().with_style(place)) { mut v =>
-        v.row("bar", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: BAR }, gap: 4.0, align: .Center, style: v.style(ui.Style { radius: desk.base.ROUND, pad: ui.Insets.xy(6.0, 4.0), ..desk.base.raised(f) }) }) { mut v =>
+        v.row("bar", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: BAR }, gap: 4.0, align: .Center, style: v.style(ui.Style { radius: desk.base.ROUND, pad: ui.Insets.xy(2.0, 2.0), ..desk.base.raised(f) }) }) { mut v =>
             v.field("keys", "Find", x.text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: desk.base.BUTTON }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..desk.base.field_look(f, true, f.look.text) }) }, |move text: str| -> Msg { .Look { text } })
             // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
             v.on_key(.Up, ui.Mods {}, .Step { older: true })
