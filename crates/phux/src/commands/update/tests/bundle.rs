@@ -56,9 +56,9 @@ fn a_next_update_installs_the_bundle_before_the_server_is_handed_off() -> Tested
     // The handoff re-execs the server through `Current`, so the bundle must
     // already be there when it runs.
     let bundled_at_handoff = std::cell::Cell::new(false);
-    let handoff = || {
+    let handoff = |which| {
         bundled_at_handoff.set(current_executable(&root).is_file());
-        Handoff::Upgrading
+        asked(which, &Handoff::Upgrading)
     };
     let release_key = TestKey::new(RELEASE_SEED).public();
     let env = UpdateEnv {
