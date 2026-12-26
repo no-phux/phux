@@ -14,17 +14,19 @@ fn query(text: &str, panes: u32) -> SearchQuery {
     }
 }
 
-fn running(cols: u16, rows: u16, typed: &str) -> Option<TerminalHandle> {
+fn running(cols: u16, rows: u16, typed: &str) -> TerminalHandle {
     let bundle = seeded_terminal(cols, rows, typed.as_bytes());
     tokio::task::spawn_local(bundle.actor.run());
-    phux_terminal_api::actor::TerminalResource::terminal(&bundle.handle)
-        .ok()
-        .cloned()
+    match phux_terminal_api::actor::TerminalResource::terminal(&bundle.handle) {
+        Ok(terminal) => terminal.clone(),
+        Err(why) => panic!("{why}"),
+    }
 }
 
 /// Answers of three hits each, put together, are every line once, newest
-/// first, however the blocks fall; a pane that is gone is left out.
-#[tokio::test]
+/// first, however the blocks fall. One that is gone is not told of, and one of a
+/// kind without text is.
+#[tokio::test(start_paused = true)]
 async fn answers_put_together_miss_nothing_and_repeat_nothing() {
     use std::fmt::Write as _;
     local(async {
@@ -33,24 +35,28 @@ async fn answers_put_together_miss_nothing_and_repeat_nothing() {
             let _ = write!(typed, "\r\nN\u{c9}EDLE {n} and one more n\u{e9}edle");
         }
         let panes = [
-            running(20, 5, &typed),
+            Some(Ok(running(20, 5, &typed))),
             None,
-            running(20, 5, "x\r\nn\u{e9}edle"),
+            Some(Err(SearchSkipReason::NoText)),
+            Some(Ok(running(20, 5, "x\r\nn\u{e9}edle"))),
         ];
-        let mut query = query("n\u{e9}edle", 3);
+        let mut query = query("n\u{e9}edle", 4);
         query.limit = 3;
-        let mut seen = Vec::new();
+        let (mut seen, mut skipped) = (Vec::new(), Vec::new());
         loop {
             let page = page(&query, |place| panes[place].clone()).await;
             assert!(page.hits.len() <= 3);
             seen.extend(page.hits);
+            skipped.extend(page.skipped);
             query.after = page.next;
             if page.next.is_none() {
                 break;
             }
         }
+        let why = SearchSkipReason::NoText;
+        assert_eq!(skipped, [SearchSkip { pane: 2, why }]);
         assert_eq!(seen.len(), 701);
-        assert_eq!((seen[700].pane, seen[700].up), (2, 3));
+        assert_eq!((seen[700].pane, seen[700].up), (3, 3));
         for (back, hit) in seen[..700].iter().enumerate() {
             let n = 699 - back;
             assert!(
@@ -65,6 +71,42 @@ async fn answers_put_together_miss_nothing_and_repeat_nothing() {
     .await;
 }
 
+/// A pane that takes a question and gives no answer, as while it starts a
+/// client, holds up neither its own search nor another one, and both say so.
+#[tokio::test(start_paused = true)]
+async fn a_pane_that_does_not_answer_is_passed_over() {
+    local(async {
+        let (text, _unread) = tokio::sync::mpsc::channel(8);
+        let panes = [
+            TerminalHandle {
+                text,
+                ..running(20, 5, "needle")
+            },
+            running(20, 5, "needle"),
+        ];
+        let query = query("needle", 2);
+        let one = || page(&query, |place| Some(Ok(panes[place].clone())));
+        let found = futures_util::future::join_all([one(), one()]).await;
+        for mut page in found {
+            let mut hits = std::mem::take(&mut page.hits);
+            let skipped = page.skipped.clone();
+            if let Some(at) = page.next {
+                let mut on = query.clone();
+                on.after = Some(at);
+                hits.extend(
+                    super::page(&on, |place| Some(Ok(panes[place].clone())))
+                        .await
+                        .hits,
+                );
+            }
+            let why = SearchSkipReason::Silent;
+            assert_eq!(skipped, [SearchSkip { pane: 0, why }]);
+            assert_eq!(hits.iter().map(|hit| hit.pane).collect::<Vec<_>>(), [1]);
+        }
+    })
+    .await;
+}
+
 #[test]
 fn a_long_line_is_cut_around_its_first_match() {
     let text = format!(
@@ -74,7 +116,7 @@ fn a_long_line_is_cut_around_its_first_match() {
     );
     let block = TextBlock {
         starts: vec![0],
-        rows: 1,
+        last: 1,
         up: 0,
         text,
     };

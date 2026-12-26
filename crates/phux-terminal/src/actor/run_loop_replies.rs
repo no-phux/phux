@@ -73,11 +73,14 @@ impl TerminalActor {
     }
 
     /// Read one block of rows for a search.
-    pub(super) fn reply_text_block(&self, req: TextRequest) {
+    pub(super) fn reply_text_block(&mut self, req: TextRequest) {
+        if req.reply.is_closed() {
+            return;
+        }
         let canonical = self.terminal.borrow();
-        let block = canonical
-            .try_terminal()
-            .map(|terminal| crate::grid::text_block(terminal, req.up, req.rows));
+        let block = canonical.try_terminal().map(|terminal| {
+            crate::grid::text_block(terminal, &mut self.row_count, req.up, req.then)
+        });
         let block = block.and_then(|block| {
             block
                 .inspect_err(|err| warn!(error = %err, "reading rows for a search failed"))

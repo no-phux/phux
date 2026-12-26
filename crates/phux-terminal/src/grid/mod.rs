@@ -9,5 +9,6 @@ pub mod synthesizer;
 
 pub use reference::ConsumerReference;
 pub use synthesizer::{
-    SCROLLBACK_ALL, SnapshotBytes, SnapshotSynthesizer, SynthesisError, synthesize, text_block,
+    RowCount, SCROLLBACK_ALL, SnapshotBytes, SnapshotSynthesizer, SynthesisError, synthesize,
+    text_block,
 };

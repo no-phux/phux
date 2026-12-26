@@ -2,6 +2,10 @@
 
 use phux_terminal_api::actor::TextBlock;
 
+use libghostty_vt::grid_ref::TrackedGridRef;
+use libghostty_vt::point::Space;
+use libghostty_vt::screen::Screen;
+
 use super::projection::plain_rows;
 use super::{GhosttyTerminal, Point, PointCoordinate, SynthesisError};
 
@@ -11,24 +15,56 @@ const ROWS: u32 = 256;
 /// line is read in parts.
 const WRAPPED: u32 = 256;
 
+/// Numbers the last row of a terminal, so that a number tells later how many
+/// rows came after it. The rows a terminal holds do not: a full history loses
+/// one for each that is printed.
+#[derive(Debug, Default)]
+pub struct RowCount {
+    /// On the last row when it was numbered. It moves with that row.
+    pin: Option<(TrackedGridRef<'static>, Screen)>,
+    number: u32,
+}
+
+impl RowCount {
+    /// The number of the last row now. When the row numbered before is gone,
+    /// so is every older one, and all rows count as new.
+    fn last(
+        &mut self,
+        terminal: &GhosttyTerminal<'static>,
+        rows: u32,
+    ) -> Result<u32, SynthesisError> {
+        let screen = terminal.active_screen()?;
+        let y = rows.saturating_sub(1);
+        let was = self.pin.take().filter(|(_, on)| *on == screen);
+        let was = was.and_then(|(pin, _)| pin.point(Space::Screen).ok()?);
+        let new = was.map_or(rows, |was| y.saturating_sub(was.y));
+        self.number = self.number.wrapping_add(new);
+        self.pin = Some((terminal.track_grid_ref(at(0, y))?, screen));
+        Ok(self.number)
+    }
+}
+
 /// The block that ends `up` rows above the last one, or that ended there when
-/// the terminal held `then` rows (0: now). Empty past the oldest row.
+/// `count` gave the last row the number `then` (0: now). Empty past the oldest
+/// row.
 pub fn text_block(
-    terminal: &GhosttyTerminal<'_>,
+    terminal: &GhosttyTerminal<'static>,
+    count: &mut RowCount,
     up: u32,
     then: u32,
 ) -> Result<TextBlock, SynthesisError> {
     let rows = u32::try_from(terminal.total_rows()?).unwrap_or(u32::MAX);
+    let last = count.last(terminal, rows)?;
     let printed = if then == 0 {
         0
     } else {
-        rows.saturating_sub(then)
+        last.wrapping_sub(then)
     };
     let up = up.saturating_add(printed).min(rows);
     let end = rows - up;
     let mut block = TextBlock {
         up,
-        rows,
+        last,
         ..TextBlock::default()
     };
     let cols = terminal.cols()?;

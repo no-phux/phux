@@ -58,3 +58,6 @@ For a fault of Blood's `vt` the number is its issue.
   wrap when a line runs on into a row that begins empty or coloured. `loses_wraps` in phux-terminal mends that.
 
 [The overview](../README.md) says which compiler builds it and how that moves.
+
+Search in all panes (`SEARCH`) reads rows as text and does not use `vt`'s own search: that one goes from the oldest
+line to the newest, keeps its place in the terminal, folds only A to Z, and does not give the text of the line.
