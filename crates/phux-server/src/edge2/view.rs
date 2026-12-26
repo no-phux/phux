@@ -66,6 +66,7 @@ impl Moment<'_> {
                 .map(same)
                 .collect::<Result<_, _>>()?,
             left: self.left(key, viewer)?,
+            last_shown: None,
             extra: wire::Extra::new(),
         }))
     }

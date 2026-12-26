@@ -13,6 +13,30 @@ test "focus and zoom are nobody else's" {
     assert two.drawn() == [left, right]
 }
 
+/// The block with the keyboard in a new client, when the person was there last.
+priv fn begins(mut h: Host, last: (Key, Option<Key>)) -> Option<Key> {
+    h.now.last = .Some(last)
+    watch(h).focused()
+}
+
+test "a client that showed nothing yet begins where the person was last" {
+    let (h, left) = with_shell()
+    let other = h.open(.NewTab)
+    let below = h.open(.Beside { block: other, side: .Down })
+    let tab = h.tab(other)
+    assert begins(mut h, (tab, .Some(below))) == .Some(below)
+    assert begins(mut h, (tab, .None)) == .Some(other)
+    // That tab went meanwhile.
+    assert begins(mut h, (HOST, .None)) == .Some(left)
+
+    h.now.last = .Some((h.tab(other), .Some(below)))
+    let w = watch(h)
+    w.focus(left)
+    // It is told of again when the session is read again, and is no news then.
+    w.own.settle(w.view())
+    assert w.focused() == .Some(left)
+}
+
 test "moving the keyboard from a zoomed block shows the other" {
     let (h, left) = with_shell()
     let right = h.open(.Beside { block: left, side: .Right })

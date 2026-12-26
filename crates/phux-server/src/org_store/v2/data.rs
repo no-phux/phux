@@ -4,7 +4,7 @@
 //! removes that place removes its rows. A fixed cost on each row keeps an
 //! empty value from being free.
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::error::Error;
 use super::rows::integer;
@@ -185,7 +185,7 @@ impl Store {
 }
 
 pub(super) fn one(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     kind: &str,
     at: &[u8],
     key: &str,
