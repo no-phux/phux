@@ -29,6 +29,7 @@ mod paste;
 mod place;
 mod rec;
 mod resource;
+mod restore;
 mod send_keys;
 mod snapshot;
 mod tag;
@@ -236,7 +237,6 @@ pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
 /// The table of verbs, except for [`in_a_block`].
 async fn verb(two: Two, command: Command) -> Done {
     match command {
-        Command::Archive(args) => archive::run(two, args).await,
         Command::Attach(args) => attach::run(two, args).await,
         Command::Detach(args) => change::detach(two, args).await,
         Command::Download(args) => download::run(two, args).await,
@@ -247,7 +247,6 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::Ls(args) => ls::run(two, args).await,
         Command::Mv(args) => place::mv(two, args).await,
         Command::New(args) => open::new(two, args).await,
-        Command::Rec(args) => rec::run(two, args).await,
         Command::Rename(args) => change::rename(two, args).await,
         Command::Rm(args) => change::rm(two, args).await,
         Command::Slot(args) => place::slot(two, args).await,
@@ -292,6 +291,16 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::On(args) => watch::on(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,
         Command::Watch(args) => watch::watch(two, args).await,
+        other => to_keep(two, other).await,
+    }
+}
+
+/// The verbs that keep what is there, and bring it back.
+async fn to_keep(two: Two, command: Command) -> Done {
+    match command {
+        Command::Archive(args) => archive::run(two, args).await,
+        Command::Rec(args) => rec::run(two, args).await,
+        Command::Restore(args) => restore::run(two, args).await,
         _ => Err(not_yet("this command")),
     }
 }

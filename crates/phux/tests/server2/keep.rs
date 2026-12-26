@@ -1,10 +1,11 @@
-//! `snapshot` on a 2.0 server, beyond the screen of one block.
+//! `snapshot`, `archive` and `restore` on a 2.0 server.
 
 use phux_protocol::v2::client::Showing;
 use serde_json::Value;
 
 use crate::cli::{phux, shows, with};
 use crate::client::{Client, same};
+use crate::person::configure;
 use crate::server::{Server, built, until};
 
 /// In a block it is about the session that one is in, whatever a person looks
@@ -165,6 +166,12 @@ fn an_archive_brings_its_sessions_to_another_server() {
     assert_eq!(blocks.len(), 2, "{listed}");
     let sleeps = |block: &Value| block["state"] == "not_started";
     assert!(blocks.iter().all(sleeps), "{listed}");
+    let started = phux(&other, &["restore", "-v"]);
+    assert_eq!(started.code, Some(0), "{started:?}");
+    assert!(
+        started.out.starts_with("relaunched 2 panes\n"),
+        "{started:?}"
+    );
     let again = phux(&other, &["archive", "export"]).json();
     let layout = |archive: &Value| {
         let sessions = archive["sessions"].as_array().unwrap();
@@ -186,4 +193,71 @@ fn an_archive_that_is_none_is_refused() {
     let brought = phux(&server, &["archive", "import", "old.json"]).json();
     assert_eq!(brought["restored"][0], "old");
     assert_eq!(brought["warnings"][0]["session"], "old");
+}
+
+/// Shells start again, and what ran a command waits for a person.
+#[test]
+fn what_a_restart_ended_is_started_again() {
+    let home = tempfile::tempdir().unwrap();
+    configure(home.path(), "[defaults]\nshell = \"/bin/sh\"\n").unwrap();
+    let mut server = Server::at(home);
+    let shell = phux(&server, &["new", "--json", "-s", "work"]).json();
+    let shell = format!("@{}", shell["terminal_id"]);
+    let args = [
+        "spawn", "--json", "--target", &shell, "--split", "vertical", "--",
+    ];
+    let command = phux(&server, &[&args[..], &["cat"]].concat()).json();
+    server.restart();
+    let ended = phux(&server, &["ls", "--json", "work"]).json();
+    let ended = ended["blocks"].as_array().unwrap().iter();
+    assert!(ended.clone().all(|block| block["state"] == "ended"));
+
+    let gone = phux(&server, &["restore", "--json", "gone"]);
+    assert_eq!(gone.refusal().0, "no_such_target");
+    let dry = phux(&server, &["restore", "--json", "--dry-run"]);
+    assert_eq!(dry.refusal().0, "unsupported_server");
+
+    let restored = phux(&server, &["restore", "--json"]);
+    assert_eq!(restored.code, Some(2), "{restored:?}");
+    let restored: Value = serde_json::from_str(&restored.out).unwrap();
+    let all = restored["restored"].as_array().unwrap();
+    let of = |result: &str| all.iter().find(|one| one["result"] == result).unwrap();
+    assert_eq!(all.len(), 2, "{restored}");
+    assert_eq!(of("relaunched")["terminal_id"], shell.as_str());
+    let why = of("refused")["message"].to_string();
+    let command = format!("@{} ", command["terminal_id"]);
+    assert!(why.contains(&command), "{why}");
+    let typed = phux(&server, &["send-keys", &shell, "echo $((40+2))", "Enter"]);
+    assert_eq!(typed.code, Some(0), "{typed:?}");
+    shows(&server, &shell, "42");
+
+    let plain = phux(&server, &["restore", "work"]);
+    assert_eq!(plain.code, Some(2), "{plain:?}");
+    assert!(
+        plain.out.starts_with("relaunched 0 of 1 pane in work\n"),
+        "{plain:?}"
+    );
+    phux(&server, &["kill", "--yes", command.trim()]);
+    let none = phux(&server, &["restore"]);
+    assert_eq!(none.code, Some(0), "{none:?}");
+    assert!(none.out.starts_with("Nothing to restore"), "{none:?}");
+}
+
+/// It is not kept over a restart, and that is said in words, whatever is
+/// asked for.
+#[test]
+fn what_is_left_of_nothing_is_said() {
+    let mut server = Server::new();
+    phux(&server, &["new", "--json", "--empty", "-s", "work"]).json();
+    let args = ["spawn", "--retain", "--session", "work", "--", "echo", "hi"];
+    let made = phux(&server, &args);
+    let at = made.out.trim();
+    phux(&server, &["resource", "wait", at]);
+    server.restart();
+    let why = "it has ended, and nothing it showed was kept. Press Enter in it to start it";
+    for verb in [&["snapshot", at][..], &["rec", "-o", "a.cast", at]] {
+        let said = phux(&server, verb);
+        assert_ne!(said.code, Some(0), "{said:?}");
+        assert!(said.err.contains(why), "{said:?}");
+    }
 }
