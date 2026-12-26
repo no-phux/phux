@@ -48,45 +48,46 @@ test "the wheel over a row scrolls the list, a notch by more than a finger's ste
     assert scrolled(step) is .Send(.Scroll { by }) && by == -1
 }
 
-priv struct Pulled { f: desk.base.Facts, said: str = "" }
+priv struct Pulled { f: desk.base.Facts, s: State = State {}, said: str = "" }
 
-priv fn draw_pulled(p: Pulled, mut v: ui.View<Msg>) { draw(State {}, p.f, ui.Rect.new(0.0, 0.0, 220.0, 600.0), mut v) }
+priv fn draw_pulled(p: Pulled, mut v: ui.View<Msg>) { draw(p.s, p.f, p.f.list ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0), mut v) }
 
 priv fn on_pulled(mut p: Pulled, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    match move msg {
-        .Drop { from, to } => p.said = "${from} to ${to}",
-        .Go { to, .. } => p.said = "go ${to.session}",
-        _ => {},
+    let out = desk.base.Out {}
+    update(mut p.s, p.f, move msg, mut out)
+    for a in out.asks {
+        match a {
+            .MoveSession { key, onto, .. } => p.said = "${key} to ${onto}",
+            .Show { place, .. } => p.said = "go ${place.session}",
+            .Fold { key, on, .. } => p.said = "fold ${key} ${on}",
+            _ => {},
+        }
     }
     cmds
 }
 
-priv fn middle_of(f: desk.base.Facts, row: u64) -> f32 {
-    let down = TOP + head_h(f) + PAD - row_h(f.look.size) / 2.0
-    for h in heights(rows(f), f.look.size)[..row + 1] { down += h }
-    down
-}
-
-/// What comes of the pointer pressed in the row of the session `from`, and let go in that of `to`.
-priv fn pulled(from: u64, to: u64) -> str {
-    let f = facts()
-    let line = desk.base.LineId { n: 1, gen: 0 }
-    let sessions: Vec<desk.base.Session> = []
-    for name in ["a", "b", "c"] { sessions.push(desk.base.Session { name: name.clone(), key: .Some(name.clone()), line, tabs: [desk.base.Tab { index: 0, name: "one", panes: [marked(line, 1, .Asks), marked(line, 2, .Quiet)] }] }) }
-    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions }]
-    let (start, end) = (middle_of(f, from), middle_of(f, to))
-    let p = Pulled { f }
+/// What comes of the pointer pressed there and let go at the other place.
+priv fn pulled(from: (f32, f32), to: (f32, f32)) -> str {
+    let p = Pulled { f: three() }
     let w = ui.Scene.open<Msg>(256, 220.0, 600.0)
     w.prefer(.Instant)
     let _ = w.step_with(p, mut ui.Window.headless(.Dark), Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, draw_pulled)
-    let _ = w.input_serial_with(mut p, .Down { x: 40.0, y: start }, 1, draw_pulled, on_pulled)
-    w.input_with(mut p, .Move { x: 40.0, y: end }, draw_pulled, on_pulled)
-    let _ = w.input_serial_with(mut p, .Up { x: 40.0, y: end }, 1, draw_pulled, on_pulled)
+    let _ = w.input_serial_with(mut p, .Down { x: from.0, y: from.1 }, 1, draw_pulled, on_pulled)
+    w.input_with(mut p, .Move { x: to.0, y: to.1 }, draw_pulled, on_pulled)
+    let _ = w.input_serial_with(mut p, .Up { x: to.0, y: to.1 }, 1, draw_pulled, on_pulled)
     p.said
 }
 
 test "a session is pulled by its name to the place of another, and a press that stays there goes to it" {
-    std.test.assert_eq("up", pulled(9, 1), "9 to 1")
-    std.test.assert_eq("down", pulled(1, 6), "1 to 5")
-    std.test.assert_eq("stays", pulled(5, 5), "go b")
+    let f = three()
+    let (a, b, c) = (middle_of(f, 1), middle_of(f, 5), middle_of(f, 9))
+    std.test.assert_eq("up", pulled((40.0, c), (40.0, a - 10.0)), "c to a")
+    std.test.assert_eq("down", pulled((40.0, a), (40.0, middle_of(f, 8))), "a to b")
+    std.test.assert_eq("stays", pulled((40.0, b), (40.0, b)), "go b")
+}
+
+test "a click on the arrow before a name folds, and goes nowhere" {
+    let y = middle_of(three(), 5)
+    let x = PAD + ARROW / 2.0
+    std.test.assert_eq("arrow", pulled((x, y), (x, y)), "fold b true")
 }
