@@ -202,12 +202,6 @@ fn rows(world: &mut World) -> Vec<Row> {
             &[&[&s("observe", &tb)], &[&s("observe", "host:h")]],
             &[&["inventory,create,bind,input,signal@global"]],
         ),
-        // It too: a pane that the grant does not cover is skipped.
-        row(
-            command(search(vec![t.clone(), world.beta.clone()])),
-            &[&[&s("observe", &tb)], &[&s("observe", "host:h")]],
-            &[&["inventory,create,bind,input,signal@global"]],
-        ),
         exempt(FrameKind::GetMetadata {
             request_id: 1,
             scope: Scope::Global,
@@ -579,6 +573,7 @@ fn rows(world: &mut World) -> Vec<Row> {
     ]);
     rows.extend(mirror_rows());
     rows.extend(child_spawn_rows(world));
+    rows.push(search_row(world));
     rows.extend(credential_rows());
     rows.extend(same_gate_rows(&rows));
     rows.extend(question_rows(world));
