@@ -1,9 +1,13 @@
 //! Agent state and asked reports into an instrumented Terminal.
 
 use phux_agent_session::asked::{AskedPayload, AskedSource};
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
+use phux_terminal_api::actor::TerminalResource as _;
 use tokio::sync::oneshot;
 
+use crate::resource::ResourceHandle;
+use crate::runtime::apps::terminal::agent_state::withdraw_asks;
 use crate::runtime::commands::actor_reply;
 use crate::runtime::commands::terminal::signal::local_terminal;
 use crate::state::{ResolvedOwned, SharedState};
@@ -79,8 +83,8 @@ pub(crate) fn handle_report_asked(
     resource: Option<phux_protocol::ids::ResourceId>,
 ) -> CommandResult {
     let resolved = state.with(|s| s.resolve_resource(terminal_id).into_owned());
-    let terminal = match local_terminal(resolved, terminal_id, "REPORT_ASKED") {
-        Ok((terminal, _)) => terminal,
+    let (terminal, handle) = match local_terminal(resolved, terminal_id, "REPORT_ASKED") {
+        Ok(local) => local,
         Err(refusal) => return refusal,
     };
     if state.with(|s| s.native_owned_terminal(terminal)) {
@@ -144,7 +148,24 @@ pub(crate) fn handle_report_asked(
             &payload.into_event(),
         );
     }
+    tokio::task::spawn_local(withdraw_at_prompt(
+        state.clone(),
+        terminal_id.clone(),
+        handle,
+    ));
     CommandResult::Ok
+}
+
+/// Another program asked for a pane whose shell is at its prompt, where the
+/// answer would run as a command. The next prompt withdraws all other asks.
+async fn withdraw_at_prompt(state: SharedState, pane: ResourceId, handle: ResourceHandle) {
+    let Ok(terminal) = handle.terminal() else {
+        return;
+    };
+    let process = super::screen::query_process_facet(terminal).await;
+    if process.is_some_and(|process| process.at_prompt) {
+        state.with_mut(|s| withdraw_asks(s, &pane));
+    }
 }
 
 fn validate_asked_payload(id: &str, question: &str, suggestions: &[String]) -> Option<String> {

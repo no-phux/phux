@@ -17,7 +17,8 @@ pub struct PaneOccupant {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub password: bool,
     /// The tty is in line mode: the foreground reads whole lines (a shell
-    /// running `read`), not keys (a line editor at its prompt).
+    /// running `read`), not keys (a line editor at its prompt). A shell without
+    /// a line editor has it only while no prompt of its own waits.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub line_mode: bool,
     /// The icon a program in the pane set; the server fills it in.
@@ -45,6 +46,15 @@ pub struct PaneOccupant {
     /// The foreground process group. Never on the wire.
     #[serde(skip)]
     pub group: i32,
+}
+
+impl PaneOccupant {
+    /// The pane's shell is at its prompt: no program of the pane reads what is
+    /// typed.
+    #[must_use]
+    pub const fn is_at_prompt(&self) -> bool {
+        self.is_pane_shell && !self.line_mode
+    }
 }
 
 /// The last command of a shell that marks its commands (`OSC 133`).

@@ -48,6 +48,9 @@ pub(crate) fn spawn_agent_state_drain(
                 let hooks_live = s.hook_dispatcher().is_some();
                 match event {
                     AgentDetectEvent::Occupant(next) => {
+                        if next.is_at_prompt() {
+                            withdraw_asks(s, &wire_terminal_id);
+                        }
                         occupant::update(s, &wire_terminal_id, |seen| seen.occupant = Some(next));
                         None
                     }
@@ -135,6 +138,23 @@ fn drain_ask_sentinel(
         s.agent_is_asked(terminal),
     );
     emitted
+}
+
+/// The shell is at its prompt again, so the program that asked is gone. A
+/// question on an agent's own stream ends with that stream.
+pub(crate) fn withdraw_asks(s: &mut ServerState, wire_terminal_id: &WireResourceId) {
+    use phux_agent_session::asked::AskedSource;
+
+    let Some(terminal) = s.idspace.resource_from_wire(wire_terminal_id) else {
+        return;
+    };
+    let held = [AskedSource::Hook, AskedSource::Sentinel]
+        .into_iter()
+        .any(|source| s.retract_agent_asked(terminal, source).is_some());
+    if held {
+        let asked = s.agent_is_asked(terminal);
+        crate::hub::metadata_mirror::publish_asked_flag(s, wire_terminal_id, asked);
+    }
 }
 
 /// A retained pane's process exited, so its agent is gone: withdraw its

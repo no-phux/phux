@@ -211,7 +211,8 @@ and ASCII case and sends the original text; `unlisted` with
 non-whitespace text, at most 4096 UTF-8 bytes, no CR/LF. phux checks the live
 question ID and refuses if the foreground process is the pane's own shell
 outside line mode (missing occupant data alone does not block). It sends one
-paste plus Enter and tries to withdraw the question after acknowledgment. In
+paste plus Enter and tries to withdraw the question after acknowledgment. The
+server withdraws it when the pane's own shell is at its prompt again. In
 `phux attach`, `C-a q` opens a question even if it predates attach; picking a
 choice answers it, typing leaves it open. Branch on `error.code` (exit 2
 unless marked):

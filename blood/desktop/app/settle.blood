@@ -9,8 +9,6 @@ pub fn App.catch_up(mut a: App, told: bool) -> bool {
     if said { let _ = a.settle(); return true }
     if told || a.behind || a.windows.any({ w => !(w.between is .No) }) || a.lines.any({ l => l.core.approvals_due }) { return a.settle() }
     if !std.mem.take(mut a.typed) && !a.lines.any({ l => l.core.printed }) { return false }
-    // Whether a question can still be answered is seen by what is on the screen of its pane.
-    if !a.windows.is_empty() && [q.doubtful for q in a.waiting()] != [q.doubtful for q in a.windows[0].facts.waiting] { return a.settle() }
     let called = a.names_shown()
     let at: u64 = 0
     for w in 0..a.windows.len() {
@@ -19,7 +17,6 @@ pub fn App.catch_up(mut a: App, told: bool) -> bool {
         for f in mut a.windows[w].facts.frames { for t in mut f.tiles { t.name = called[at].clone(); at += 1 } }
         a.windows[w].facts.selection = selection_in(a.panes, a.windows[w].facts.frames)
     }
-    a.ask_branches()
     false
 }
 
@@ -122,7 +119,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         for l in mut a.lines { if l.core.approvals_due { l.core.approvals_due = false; due = true } }
         let told = desk.base.Out {}
         desk.waiting.poke(mut a.windows[front].areas.waiting, due, mut told)
-        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, a.left_questions(), mut told)
+        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
         a.carry_out(front, mut told)
         a.tell_ends(computers, shown)
         a.tell_notes(front, computers, shown)

@@ -234,9 +234,6 @@ pub struct Waiting {
     pub asked: str = "",
     pub text: Option<str> = .None,
     pub answers: Vec<str> = [],
-    /// Its pane looks like a shell that waits for a command, so an answer might run as one. That is a guess: a
-    /// question is only left out when the server knows that the program which asked is gone.
-    pub doubtful: bool = false,
 }
 
 /// The folder that a pane in view is in, or nothing.
@@ -249,15 +246,6 @@ pub fn Waiting.open(w: Waiting) -> bool {
 
 /// Whether it is the question with that id.
 pub fn Waiting.is(w: Waiting, id: str) -> bool { if w.id is .Some(x) { x == id } else { false } }
-
-/// A shell prompt with nothing typed after it. Enter would run a command.
-/// Dash stays in line mode at its prompt, so the occupant rule alone does not say the asker has gone.
-pub fn at_prompt(row: str) -> bool {
-    let t = row.trim()
-    t == "$" || t == "#" || t == "%" || t == ">"
-        || t.ends_with(" $") || t.ends_with(" #") || t.ends_with(" %") || t.ends_with(" >")
-        || t.ends_with("~$") || t.ends_with("/$") || t.ends_with("]#")
-}
 
 /// Somewhere to go: a session of the computer that `line` is to, one of its tabs, or a pane.
 @derive(Eq, Show)
