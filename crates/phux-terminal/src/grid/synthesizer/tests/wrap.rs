@@ -106,6 +106,38 @@ fn text_blocks_join_wraps_and_meet_between_lines() -> Result<(), SynthesisError>
     Ok(())
 }
 
+/// A search leaves the rows where they are: a smaller window loses the blank
+/// ones below the cursor first. A page goes on where the one before ended.
+#[test]
+fn a_search_does_not_push_text_out_of_a_smaller_window() -> Result<(), SynthesisError> {
+    let after = |searched: bool| -> Result<_, SynthesisError> {
+        let mut source = GhosttyTerminal::new(80, 24)?;
+        let mut count = RowCount::default();
+        source.vt_write(b"\x1b[H\x1b[2J");
+        for n in 1..=40 {
+            source.vt_write(format!("{n}\r\n").as_bytes());
+        }
+        source.resize(200, 60, 8, 16)?;
+        let first = searched
+            .then(|| text_block(&source, &mut count, 0, 0))
+            .transpose()?;
+        source.resize(80, 24, 8, 16)?;
+        let (lines, _) = mirror_view(&source)?;
+        let Some(first) = first else {
+            return Ok(lines);
+        };
+        // From above the row of line 30, as it was before.
+        let row = |line: &str| first.text.lines().position(|text| text == line);
+        let up = first.starts.len() - row("30").unwrap_or_default();
+        let up = u32::try_from(up).unwrap_or(u32::MAX);
+        let next = text_block(&source, &mut count, up, first.last)?;
+        assert_eq!(next.text.lines().last(), Some("29"));
+        Ok(lines)
+    };
+    assert_eq!(after(true)?, after(false)?);
+    Ok(())
+}
+
 /// A block begins where the one before ended, though rows were printed in
 /// between and a full history lost as many. Once it lost all there were, there
 /// is nothing older to read.
