@@ -72,10 +72,10 @@ pub(in crate::runtime) fn seed_session(
         default_colors,
         origin.attribution,
     )?;
-    crate::hooks::fire_hook(
-        state,
-        crate::hooks::HookEvent::after_new_pane(&wire_terminal_id, Some(name)),
-    );
+    state.fire_hook(crate::hooks::HookEvent::after_new_pane(
+        &wire_terminal_id,
+        Some(name),
+    ));
     Ok(terminal)
 }
 
@@ -174,10 +174,10 @@ pub(crate) fn spawn_pane_with_pty_and_colors(
         let session = s.registry().session_of(terminal)?;
         s.registry().session(session).map(|sess| sess.name.clone())
     });
-    crate::hooks::fire_hook(
-        state,
-        crate::hooks::HookEvent::after_new_pane(&wire_terminal_id, session_name.as_deref()),
-    );
+    state.fire_hook(crate::hooks::HookEvent::after_new_pane(
+        &wire_terminal_id,
+        session_name.as_deref(),
+    ));
     Ok(Some(terminal))
 }
 
