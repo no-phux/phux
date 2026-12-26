@@ -6,7 +6,7 @@ Subject: [PATCH] perf(ui): make a pipeline on Linux when something is drawn
 
 
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 53cadb1f17f6eaf1654b741762ff7a127e51f581..07bee203e438707f245b2aa8fa2413633804eef6 100644
+index d9d62fca7df9d139a04935c7f8670b6d057fa5e5..9d0ec1fbb47ad490de8449c94d99e95bc6acaba5 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -533,17 +533,20 @@ static bool make_pipelines(UiGpu *g) {

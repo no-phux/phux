@@ -7,10 +7,10 @@ Subject: [PATCH] feat(ui): draw a Wayland window through OpenGL where there is
 wgpu's OpenGL cannot present to an XCB window, so X11 without Vulkan still opens none and says why.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 51362765be5b7631e52956ccb2e3171669294f02..4bfc3b590ac2863994c07fc99a01d7ea56d89333 100644
+index b09ec0b6d19db07331e257b7954e2c055af776bd..f9cb90ca32e5fb4d29cd5fe0ef201a41c3584ec6 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -898,7 +898,8 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+@@ -910,7 +910,8 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
          const char *wl = getenv("WAYLAND_DISPLAY");
          const char *x = getenv("DISPLAY");
          ok = (wl && wl[0] && open_wayland(s)) || (x && x[0] && open_x11(s));
@@ -21,7 +21,7 @@ index 51362765be5b7631e52956ccb2e3171669294f02..4bfc3b590ac2863994c07fc99a01d7ea
      if (!ok) {
          destroy_shell(s, false);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 145cf3ea3b7d0a7d5f88ee7587ab36e85b9ec8f5..53cadb1f17f6eaf1654b741762ff7a127e51f581 100644
+index f8b59415854f596d273ab5b73942a6613248c508..d9d62fca7df9d139a04935c7f8670b6d057fa5e5 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -91,6 +91,7 @@ struct UiGpu {

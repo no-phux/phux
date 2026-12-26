@@ -22,7 +22,7 @@ index dc442daf133deb6e42a0767dc9346ef57e7a5f0d..37c132f9ade4a555d3061eb9c380eecc
  // Only get_pointer is used. Let real tablet-v2 bindings override this unused request type.
  WL_PRIVATE __attribute__((weak)) const struct wl_interface zwp_tablet_tool_v2_interface = {
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index eb84eb067d2717b266acde54ca62d01c907cddfc..2bae8bf9abc59c7f11cbf489bd86f922b904bdac 100644
+index cdb7eb51c85875f9537f370b09b589e9013e52be..1ffd3fbe1657721dc7930314f195006da9324a6d 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -451,7 +451,17 @@ static void compute_wayland_gpu_dims(
@@ -45,7 +45,7 @@ index eb84eb067d2717b266acde54ca62d01c907cddfc..2bae8bf9abc59c7f11cbf489bd86f922
          wl_surface_set_buffer_scale(s->wl_surf, want_bs);
          s->wl_buffer_scale = want_bs;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 65b7e28a935270ef5e3e42856e7c949c23a2ba2f..d656f49e6529d23c4c3aab47bed5c35901195a8a 100644
+index 817cd08f40b1a8714b3f0b2c63c9916e0fe2ce1b..e8cc43798d337a9f6ae4bb27530d7aca2c0ffc3a 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -11,6 +11,8 @@
@@ -70,7 +70,7 @@ index 65b7e28a935270ef5e3e42856e7c949c23a2ba2f..d656f49e6529d23c4c3aab47bed5c359
      struct zxdg_decoration_manager_v1 *deco_mgr;
      struct zxdg_toplevel_decoration_v1 *deco;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index eb7eb63094625dcec7fbb7e68f7e5ab6a2c95624..c50759db365c4907ebde15314dc53a74e08dcb52 100644
+index 9bf69380f240f7b25648d5c7052adbc9a81b7f70..8242c5fd95531eebff695859c976eea67062a6a2 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -842,7 +842,7 @@ static void out_mode(void *d, struct wl_output *o, uint32_t flags, int32_t w, in
@@ -102,7 +102,7 @@ index eb7eb63094625dcec7fbb7e68f7e5ab6a2c95624..c50759db365c4907ebde15314dc53a74
  static void out_done(void *d, struct wl_output *o) { (void)o; follow_output_scale(d); }
  static void out_scale(void *d, struct wl_output *o, int32_t factor) {
      LinuxShell *s = d;
-@@ -1117,6 +1130,10 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
+@@ -1142,6 +1155,10 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
          s->deco_mgr = wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, 1);
      } else if (strcmp(iface, wp_cursor_shape_manager_v1_interface.name) == 0 && !s->cur_mgr) {
          s->cur_mgr = wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1);
@@ -113,7 +113,7 @@ index eb7eb63094625dcec7fbb7e68f7e5ab6a2c95624..c50759db365c4907ebde15314dc53a74
  #if UI_LINUX_HAS_TEXT_INPUT
      } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0 && !s->ti_mgr) {
          s->ti_mgr = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1);
-@@ -1243,6 +1260,10 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
+@@ -1268,6 +1285,10 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
      }
      destroy_toplevel(s);
      wayland_drop_frame(s);
@@ -124,7 +124,7 @@ index eb7eb63094625dcec7fbb7e68f7e5ab6a2c95624..c50759db365c4907ebde15314dc53a74
      if (s->wl_surf) { wl_surface_destroy(s->wl_surf); s->wl_surf = NULL; }
      release_wl_keyboard(s);
      release_wl_pointer(s);
-@@ -1299,6 +1320,11 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+@@ -1324,6 +1345,11 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
      s->wl_surf = wl_compositor_create_surface(s->wl_comp);
      if (!s->wl_surf) goto fail;
      wl_surface_add_listener(s->wl_surf, &wl_surf_l, s);
@@ -136,7 +136,7 @@ index eb7eb63094625dcec7fbb7e68f7e5ab6a2c95624..c50759db365c4907ebde15314dc53a74
      if (s->wl_comp_ver >= 3u) {
          wl_surface_set_buffer_scale(s->wl_surf, sc);
          s->wl_buffer_scale = sc;
-@@ -1536,7 +1562,7 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
+@@ -1561,7 +1587,7 @@ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMe
          w_px = h_px;
          h_px = tmp;
      }

@@ -125,7 +125,7 @@ index a33bed7f0a0e223a4f071ebe886ff0b13ceda2b5..417f55aa4c125ea6969a7b6963bb4d24
          ca_box_art(cp, cell_w, cell_h, t, mut out)
      } else if cp >= 0x2580u32 && cp <= 0x259fu32 {
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index f1f5bb4aa82e0523089f36266522237080018e70..db443db0d080b21fee08745e4bd5133fa0430be1 100644
+index 766826c3ed40c65b36646da0f00cb35cadf93e78..ab942824208de4a8da451eaee95a54beb499d046 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
 @@ -489,14 +489,41 @@ priv fn rn_all_spaces(text: str) -> bool {
@@ -180,7 +180,7 @@ index f1f5bb4aa82e0523089f36266522237080018e70..db443db0d080b21fee08745e4bd5133f
          }
      }
  }
-@@ -1059,6 +1086,7 @@ priv fn rn_emit_underline_span<Msg>(
+@@ -1087,6 +1114,7 @@ priv fn rn_emit_underline_span<Msg>(
      step_cw: f32,
      ch: f32,
      baseline_ratio: f32,
@@ -188,7 +188,7 @@ index f1f5bb4aa82e0523089f36266522237080018e70..db443db0d080b21fee08745e4bd5133f
      color: Srgb,
      mut ul_buf: Vec<ArtPrim>,
      mut vec_prims: Vec<RnVecPrim>,
-@@ -1070,7 +1098,7 @@ priv fn rn_emit_underline_span<Msg>(
+@@ -1098,7 +1126,7 @@ priv fn rn_emit_underline_span<Msg>(
              underline_prims(u_style, c1 - c0, step_cw, ch, baseline_ratio, mut ul_buf)
              let x: f32 = c0.to_f32() * step_cw
              for p in ul_buf {
@@ -197,7 +197,7 @@ index f1f5bb4aa82e0523089f36266522237080018e70..db443db0d080b21fee08745e4bd5133f
              }
          },
          .Some(bm) => {
-@@ -1081,7 +1109,7 @@ priv fn rn_emit_underline_span<Msg>(
+@@ -1109,7 +1137,7 @@ priv fn rn_emit_underline_span<Msg>(
                  underline_prims(u_style, seg_hi - seg_lo + 1u64, step_cw, ch, baseline_ratio, mut ul_buf)
                  let x: f32 = seg_lo.to_f32() * step_cw
                  for p in ul_buf {
@@ -206,7 +206,7 @@ index f1f5bb4aa82e0523089f36266522237080018e70..db443db0d080b21fee08745e4bd5133f
                  }
                  c = next_c
              }
-@@ -1183,6 +1211,7 @@ priv fn rn_collect_pinned_cell_art<Msg>(
+@@ -1216,6 +1244,7 @@ priv fn rn_collect_pinned_cell_art<Msg>(
      vis_cols: u64,
      step_cw: f32,
      ch: f32,
@@ -214,26 +214,26 @@ index f1f5bb4aa82e0523089f36266522237080018e70..db443db0d080b21fee08745e4bd5133f
      fg: Srgb,
      method: ui.tokens.WidthMethod,
      unmerged_ri: [u64],
-@@ -1203,11 +1232,11 @@ priv fn rn_collect_pinned_cell_art<Msg>(
-         if has_glyphs && rn_is_custom_glyph_base(cp, cp_len, single_cp) && (media.find_glyph(cp) is .Some(_)) {
+@@ -1240,11 +1269,11 @@ priv fn rn_collect_pinned_cell_art<Msg>(
              cur_col += rn_cluster_width(run.text, at, next, row_idx, cur_col, method, wide_pua)
          } else if single_cp && is_cell_art(cp) {
+             let ink = rn_effective_cell_ink(cur_col, 1, fg, block_cursor_col, cursor_text, .None, .None, active)
 -            let list: ArtList = cell_art_prims(cp, step_cw, ch)
 +            let list: ArtList = cell_art_prims_at(cp, step_cw, ch, px)
              let pi: u64 = 0u64
              while pi < list.len() {
                  if list.get(pi) is .Some(prim) {
--                    rn_push_art_prim(mut v, prim, fg, rn_vis_col(bidi, cur_col).to_f32() * step_cw, mut vec_prims)
-+                    rn_push_art_prim(mut v, prim, fg, rn_vis_col(bidi, cur_col).to_f32() * step_cw, px, mut vec_prims)
+-                    rn_push_art_prim(mut v, prim, ink, rn_vis_col(bidi, cur_col).to_f32() * step_cw, mut vec_prims)
++                    rn_push_art_prim(mut v, prim, ink, rn_vis_col(bidi, cur_col).to_f32() * step_cw, px, mut vec_prims)
                  }
                  pi += 1u64
              }
-@@ -1694,14 +1723,14 @@ priv fn rn_emit_row<Msg>(
+@@ -1722,14 +1751,14 @@ priv fn rn_emit_row<Msg>(
                  let r_end: u64 = if run.end_col > vis_cols { vis_cols } else { run.end_col }
                  let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, run.style, base_fg, base_bg)
                  if run.pinned {
--                    rn_collect_pinned_cell_art(mut v, run, row_idx, vis_cols, step_cw, ch, fg, method, unmerged_ri, wide_pua, state.media, bidi, mut vec_prims)
-+                    rn_collect_pinned_cell_art(mut v, run, row_idx, vis_cols, step_cw, ch, scale_factor, fg, method, unmerged_ri, wide_pua, state.media, bidi, mut vec_prims)
+-                    rn_collect_pinned_cell_art(mut v, run, row_idx, vis_cols, step_cw, ch, fg, method, unmerged_ri, wide_pua, state.media, bidi, block_cursor_col, eff_cursor_text, active, mut vec_prims)
++                    rn_collect_pinned_cell_art(mut v, run, row_idx, vis_cols, step_cw, ch, scale_factor, fg, method, unmerged_ri, wide_pua, state.media, bidi, block_cursor_col, eff_cursor_text, active, mut vec_prims)
                  }
                  let skip_deco: bool = run.pinned && state.media.virtual_runs.len() > 0u64 && rn_run_is_all_placeholder(state.media, row_idx, run.start_col, r_end)
                  if !skip_deco {
@@ -245,7 +245,7 @@ index f1f5bb4aa82e0523089f36266522237080018e70..db443db0d080b21fee08745e4bd5133f
                      }
                      if run.style.has_attr(vt.ATTR_STRIKE) {
                          rn_paint_col_span(mut v, bidi, run.start_col, r_end, ch * 0.52, stroke_t, step_cw, srgb_to_ui(fg, 1.0))
-@@ -1714,7 +1743,7 @@ priv fn rn_emit_row<Msg>(
+@@ -1742,7 +1771,7 @@ priv fn rn_emit_row<Msg>(
              if state.hover is .Some(hl) {
                  if hl.row == row_idx && hl.end_col > hl.start_col && hl.start_col < vis_cols {
                      let h_end: u64 = if hl.end_col > vis_cols { vis_cols } else { hl.end_col }

@@ -7,10 +7,10 @@ Subject: [PATCH] feat(ui): let an app with C of its own hear what the display
 blood_linux_tap gives the window of the system and its events before ui has them, and blood_linux_ime takes what an input method composes or enters.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index f79f072282f3c647b7af7ff560450a628ed43e54..b79e452b526a0e6be53df1168b6957c3bd34daf6 100644
+index be0743c9b7d39340d56de9ddb5c6152624b1962a..17ce7c3063f66f091ee9d30ef4bf979e22e08bb9 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -585,6 +585,7 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
+@@ -598,6 +598,7 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
  }
  
  static uint64_t toggle_fullscreen(LinuxShell *s);
@@ -18,7 +18,7 @@ index f79f072282f3c647b7af7ff560450a628ed43e54..b79e452b526a0e6be53df1168b6957c3
  static void push_text(LinuxShell *s, uint32_t ch, uint32_t mods, uint64_t ts);
  
  // Dead keys and Compose sequences, from the locale's Compose table. EV_TEXT is Unicode in every
-@@ -698,6 +699,25 @@ UI_LINUX_INTERNAL void key_down(LinuxShell *s, uint32_t key) {
+@@ -711,6 +712,25 @@ UI_LINUX_INTERNAL void key_down(LinuxShell *s, uint32_t key) {
  #include "x11_linux.c"
  #endif
  
@@ -44,7 +44,7 @@ index f79f072282f3c647b7af7ff560450a628ed43e54..b79e452b526a0e6be53df1168b6957c3
  // --- Shared dispatch -------------------------------------------------------------------------
  
  static uint64_t toggle_fullscreen(LinuxShell *s) {
-@@ -873,10 +893,12 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
+@@ -886,10 +906,12 @@ uint64_t blood_linux_open_kind(uint64_t w, uint64_t h, const uint8_t *title, uin
      if (slot < UI_MAX_WINDOWS) {
          pthread_mutex_lock(&g_linux_slot_mu);
          g_linux_slot_handle[slot] = handle;
@@ -57,7 +57,7 @@ index f79f072282f3c647b7af7ff560450a628ed43e54..b79e452b526a0e6be53df1168b6957c3
      return handle;
  }
  
-@@ -1847,6 +1869,7 @@ static void destroy_shell(LinuxShell *s, bool save_png) {
+@@ -1860,6 +1882,7 @@ static void destroy_shell(LinuxShell *s, bool save_png) {
      pthread_mutex_unlock(&g_linux_a11y_mu);
  #endif
      ui_gpu_destroy(s->gpu);
@@ -65,7 +65,7 @@ index f79f072282f3c647b7af7ff560450a628ed43e54..b79e452b526a0e6be53df1168b6957c3
      teardown_wayland(s);
      teardown_x11(s);
      compose_close(s);
-@@ -2364,12 +2387,21 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
+@@ -2381,12 +2404,21 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
          pthread_mutex_unlock(&s->mu);
      }
      if (s->kind == UI_SURFACE_WAYLAND) return wayland_sync_ime_cursor(s, next);
@@ -89,10 +89,10 @@ index f79f072282f3c647b7af7ff560450a628ed43e54..b79e452b526a0e6be53df1168b6957c3
  #if UI_LINUX_HAS_TEXT_INPUT
      BORROW_SHELL(s, host);
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 7d1373eb108ab917e91d52129caa7c9dad5df96c..7356bd902a954df380f002eeb6209a1c73a9aaeb 100644
+index d4f0754385124fd58537d2e0ac5438c00c489f95..41dbcede7bffe817d1d99333e9185aa981afea91 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -242,6 +242,7 @@ typedef struct LinuxShell {
+@@ -241,6 +241,7 @@ typedef struct LinuxShell {
      bool              x11_cursor_font_failed;
      xcb_cursor_t      x11_cursors[UI_CURSOR_RESIZE_NS + 1u];
  
@@ -100,7 +100,7 @@ index 7d1373eb108ab917e91d52129caa7c9dad5df96c..7356bd902a954df380f002eeb6209a1c
      pthread_mutex_t mu;
      bool            mu_init;
      int             wake_fds[2];
-@@ -287,6 +288,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
+@@ -285,6 +286,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
      for (size_t i = 0u; i < len; i++) p[i] = 0u;
  }
  
@@ -110,10 +110,10 @@ index 7d1373eb108ab917e91d52129caa7c9dad5df96c..7356bd902a954df380f002eeb6209a1c
  UI_LINUX_INTERNAL uint64_t mono_ns(void);
  #if UI_LINUX_HAS_TEXT_INPUT
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index e89734fdf6879d9e5704a4d4f03b7bffa8eff0a4..edd8bac05150dd934730db206390d8eb6e90a6f0 100644
+index 90f19c78d3e0ae8226b93867648af5ec1a1a4154..989db31309b195cc4c652405e9c05d2e44e05dcc 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
-@@ -203,6 +203,31 @@ typedef void (*UiLinuxPostPass)(void *ctx, void *device, void *encoder, void *ta
+@@ -206,6 +206,31 @@ typedef void (*UiLinuxPostPass)(void *ctx, void *device, void *encoder, void *ta
  bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
  uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
  
@@ -146,7 +146,7 @@ index e89734fdf6879d9e5704a4d4f03b7bffa8eff0a4..edd8bac05150dd934730db206390d8eb
  // The most pixels a side this GPU makes an image or a window; UI_MAX_IMAGE_DIM before there is one.
  uint32_t ui_gpu_max_dim(const UiGpu *g);
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index c0696bc5b56dc5e8c925507ab5224a1f46bbad11..e3973116c811850912fafda49dc45b661b1f042a 100644
+index 72e8268bb902435ac27bc7cab62d1ac0662c54e9..dd21bbf161d8cb5e28cfbd670ae6d372d1a156be 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -201,6 +201,7 @@ static void wl_clip_record_mime(char *dst, size_t dst_cap, int *rank_io, const c
