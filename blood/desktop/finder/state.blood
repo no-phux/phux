@@ -19,8 +19,8 @@ pub enum Msg {
     Step { by: i64 },
     /// The wheel, in points.
     Turn { dy: f32 },
-    /// Takes that row, or the one that is picked.
-    Take { row: Option<u64> },
+    /// Takes that row, or the one that is picked. A place can come beside what has the keyboard.
+    Take { row: Option<u64>, put: desk.base.Put = .Here },
     /// Find or Keys, pressed while this is open.
     Chord { name: str },
     /// A new key for the armed row.
@@ -63,7 +63,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             s.scroll.follow(all.len(), room(f), s.at)
         },
         .Turn { dy } => { s.at = s.scroll.turn(dy, desk.base.ROW, all.len(), room(f), picked(all, s.at)) },
-        .Take { row } => take(mut s, all, row ?? picked(all, s.at), o, mut out),
+        .Take { row, put } => take(mut s, all, row ?? picked(all, s.at), o, put, mut out),
         .Bind { chord } => bind(mut s, f, chord, mut out),
         .Chord { name } => {
             let what = if name == "keys" { "keys" } else { "all" }
@@ -80,7 +80,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
     if news is .Shut { .. } { s = State {} }
 }
 
-priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, mut out: desk.base.Out) {
+priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, put: desk.base.Put, mut out: desk.base.Out) {
     if i >= all.len() || !all[i].why.is_empty() { return }
     if o.what == "keys" {
         if all[i].go is .Run { name } { s.arm = name.clone(); s.fault = "" }
@@ -89,13 +89,13 @@ priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, mut out: desk.
     match all[i].go.clone() {
         .None => {},
         .Run { name } => { out.asks.push(.Close); out.run_on(name, o.on) },
-        .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put: .Here }) },
+        .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put }) },
         .Read { place, text } => {
             out.asks.push(.Close)
             out.asks.push(.Show { place: place.clone(), put: .Here })
             if place.pane is .Some(pane) { out.asks.push(.Run { act: bphux.input.Named { name: "find-in-pane", args: [toml.Entry { key: "text", value: .Str(text) }] }, on: .Some(desk.base.PaneRef { line: place.line, pane }) }) }
         },
-        .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put: .Here }) },
+        .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put }) },
     }
     s.at = 0
 }
@@ -369,7 +369,8 @@ priv fn addressed(f: desk.base.Facts, text: str) -> Option<Row> {
 
 priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted, move row: Row) {
     let n = wanted.score(row.title, "${row.detail} ${row.keys} ${row.said} ${row.also}") ?? { return }
-    scored.push((n, rows.len()))
+    // What cannot be done now is below all that can.
+    scored.push((if row.why.is_empty() { n } else { n - 1_000_000 }, rows.len()))
     rows.push(row)
 }
 
