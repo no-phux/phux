@@ -130,7 +130,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
 priv const OLD: str = "phux-1"
 
 /// An attach starts a server where none is, and this one may have ended since, also when the pane is started again.
-priv const ATTACH: str = "phux --socket \"$$1\" ls > /dev/null 2>&1 && exec phux --socket \"$$1\" attach; echo 'The phux from before 2.0 has ended.'"
+priv const ATTACH: str = "phux --socket \"$$1\" ls > /dev/null 2>&1 && exec phux --socket \"$$1\" attach; echo 'The phux from before 2.0 has ended. Return closes this.'; read -r _"
 
 /// That phux draws itself in a pane, with all that it has.
 priv fn open_old(f: desk.base.Facts, mut out: desk.base.Out) {

@@ -19,6 +19,8 @@ run open-old
 wait has ended
 sh phux --socket "$(dirname "$PHUX_SOCKET")/phux.sock" ls; echo ls $?
 wait ls 1
+key enter
+gone has ended
 # The panel looks again each time.
 run computers
 wait This computer
