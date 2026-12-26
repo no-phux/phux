@@ -48,8 +48,12 @@ if (process.argv[2] !== "--isolated") {
     await waitUntil(() => show().state === "blocked");
     const coldPane = show();
     const coldRecords = coldPane.sources.filter((source: { kind: string }) => source.kind === "agent_record");
-    assert.equal(coldRecords.length, 1);
-    assert.deepEqual(JSON.parse(coldRecords[0].observed), { name: "omp", kind: "omp", state: "blocked" });
+    assert.equal(coldPane.agent.kind, "omp");
+    // A 1.x server writes a record for what it finds; a 2.0 server says it without one.
+    if (!process.env.PHUX_SOCKET!.endsWith("phux2.sock")) {
+      assert.equal(coldRecords.length, 1);
+      assert.deepEqual(JSON.parse(coldRecords[0].observed), { name: "omp", kind: "omp", state: "blocked" });
+    } else assert.equal(coldRecords.length, 0);
     assert.equal(coldPane.agent_session, null);
     console.log("Cold unbound OMP identity before startup (publisher is not admission evidence):", JSON.stringify(coldPane));
     process.env.PHUX_TERMINAL_ID = target;
