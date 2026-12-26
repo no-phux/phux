@@ -4,6 +4,8 @@
 //! bytes, like any other's: they go in [`Opaque`](super::Opaque),
 //! [`ViewOpen`](super::client::ViewOpen) and [`Input`](super::client::Input).
 
+mod ask;
+
 use std::fmt;
 
 use bytes::{BufMut as _, Bytes, BytesMut};
@@ -14,6 +16,8 @@ use super::{Activity, Open};
 use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
+
+pub use ask::{ANSWER, ANSWER_ARGS, ASK, ASK_ARGS, AskRef, AskState, Asked, UNASK};
 
 /// The creator. A converted 1.x terminal has it too.
 pub const CREATOR: &str = "phux.terminal";
@@ -61,12 +65,6 @@ pub const COLORS: &str = "terminal.colors/1";
 pub const NOTIFY: &str = "notify";
 /// How a [`Notify`] is written: JSON. The method and the event both use it.
 pub const NOTIFY_BODY: &str = "terminal.notify/1";
-/// The method that asks a person a question, as a program does with its title.
-/// It is asked an [`Asked`] as [`ASK_ARGS`]. Asking again under the same id
-/// while that question is open replaces it.
-pub const ASK: &str = "ask";
-/// How an [`Asked`] is written: JSON.
-pub const ASK_ARGS: &str = "terminal.ask/1";
 /// The method by which an integration's hook says what the agent in a terminal
 /// does. It is asked a [`Report`] as [`REPORT_ARGS`].
 pub const REPORT: &str = "report";
@@ -229,20 +227,6 @@ pub struct Notify {
     /// At most 480 characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
-}
-
-/// What [`ASK`] is asked. The text is cleaned as a title question is: one
-/// plain line, and at most 16 suggestions that can be typed as one line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Asked {
-    /// Names it within the run. 1 to 128 bytes, and no control character.
-    /// Asking again under this id while it is open replaces that question.
-    pub id: String,
-    /// The question.
-    pub question: String,
-    /// Suggested answers, in the order they are offered.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub suggestions: Vec<String>,
 }
 
 /// An event as [`EVENT`] has it. The body is the 1.x input event, with no
@@ -500,12 +484,20 @@ mod tests {
             id: "q1".to_owned(),
             question: "Go?".to_owned(),
             suggestions: vec!["yes".to_owned(), "no".to_owned()],
+            for_program: false,
         };
         let text = serde_json::to_string(&asked)?;
         assert_eq!(serde_json::from_str::<super::Asked>(&text)?, asked);
+        assert!(!text.contains("for_program"), "an older server has it not");
         let bare = r#"{"id":"q1","question":"Go?"}"#;
         let bare: super::Asked = serde_json::from_str(bare)?;
-        assert!(bare.suggestions.is_empty());
+        assert!(bare.suggestions.is_empty() && !bare.for_program);
+        let answered = super::AskState::Answered {
+            answer: "yes".to_owned(),
+        };
+        let text = serde_json::to_string(&answered)?;
+        assert_eq!(text, r#"{"state":"answered","answer":"yes"}"#);
+        assert!(!format!("{answered:?}").contains("yes"), "it may be secret");
         let note = super::Notify {
             title: "built".to_owned(),
             body: Some("all of it".to_owned()),

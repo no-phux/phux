@@ -15,7 +15,6 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{self, InputVerdict, Tag};
 use serde::{Deserialize, Serialize};
 
-use super::asks::not_found;
 use super::host::Server;
 use super::same;
 use crate::edge2::No;
@@ -173,7 +172,7 @@ impl Server {
     /// The input format a client named, if the block takes it.
     fn takes(&self, block: BlockKey, format: &str) -> Result<Tag, No> {
         let flavor = self.registry.flavor_of(block);
-        let flavor = flavor.ok_or_else(|| not_found("the creator of that block"))?;
+        let flavor = flavor.ok_or_else(|| self.nothing_of(block))?;
         let mut formats = flavor.input.iter();
         let format = formats.find(|one| one.as_str() == format).cloned();
         format.ok_or_else(|| {
