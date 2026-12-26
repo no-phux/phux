@@ -1,7 +1,8 @@
 /// A client that watches a block and may read slowly: crates/phux-server/src/server2/views.rs. What the
 /// block shows is a row of changes and now and then a large picture of all of it. It may be a terminal,
-/// a browser or a video. No view knows of another, so one is enough here; the test on the server has
-/// a second client that never reads.
+/// a browser or a video. One view, whose client reads everything at once, is enough for what it comes to
+/// show; the test on the server has a second client that never reads. What two views of one client do to
+/// each other is in `beside`.
 namespace views
 
 /// How many changes the block shows, and how often everybody gets a picture.
