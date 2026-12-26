@@ -1,6 +1,6 @@
 // More of the check in live-two.ts: what two clients of one session do to each other.
 
-/** The session that the client itself begins. */
+/** The first session of the server. */
 export const WORK = "main";
 
 /** The two clients, by what is typed into them, and the half of ours that shows the shared pane. */
