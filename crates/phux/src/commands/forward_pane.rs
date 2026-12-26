@@ -8,7 +8,7 @@ use phux_protocol::ids::ResourceId;
 
 /// A pane and, optionally, the one port of it to forward.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PaneForward {
+pub(in crate::commands) struct PaneForward {
     pane: u32,
     port: Option<u16>,
 }
@@ -34,7 +34,7 @@ impl PaneForward {
         Ok(Self { pane, port })
     }
 
-    fn label(&self) -> String {
+    pub(in crate::commands) fn label(&self) -> String {
         crate::commands::attach::far::address(&ResourceId::local(self.pane))
     }
 
@@ -59,7 +59,10 @@ impl PaneForward {
 
     /// What to forward from what the pane listens on: the one port asked
     /// for, else every one the server's loopback reaches.
-    fn pick(&self, listening: &[ListeningPort]) -> Result<Vec<u16>, String> {
+    pub(in crate::commands) fn pick(
+        &self,
+        listening: &[ListeningPort],
+    ) -> Result<Vec<u16>, String> {
         let reachable: Vec<u16> = {
             let mut ports: Vec<u16> = listening
                 .iter()

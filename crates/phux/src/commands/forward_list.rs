@@ -38,24 +38,29 @@ fn ls(ctx: &Ctx) -> Result<ExitCode, Refusal> {
         None => return Err(unexpected("a bare OK")),
     };
     if ctx.json {
-        let listeners: Vec<_> = listeners.iter().map(listener_json).collect();
-        return Ok(crate::output::json(&serde_json::json!({
-            "schema_version": 1,
-            "operation": "forward_ls",
-            "listeners": listeners,
-        })));
+        return Ok(crate::output::json(&listed_json(&listeners)));
     }
     print_table(&listeners);
     Ok(ExitCode::SUCCESS)
 }
 
+pub(super) fn listed_json(listeners: &[ForwardListener]) -> serde_json::Value {
+    let listeners: Vec<_> = listeners.iter().map(listener_json).collect();
+    serde_json::json!({
+        "schema_version": 1,
+        "operation": "forward_ls",
+        "listeners": listeners,
+    })
+}
+
+pub(super) fn closed_json(id: u64) -> serde_json::Value {
+    serde_json::json!({ "schema_version": 1, "closed": id })
+}
+
 fn close(ctx: &Ctx, id: u64, json: bool) -> Result<ExitCode, Refusal> {
     ask(ctx, ForwardOp::Stop { listener: id })?;
     if json {
-        return Ok(crate::output::json(&serde_json::json!({
-            "schema_version": 1,
-            "closed": id,
-        })));
+        return Ok(crate::output::json(&closed_json(id)));
     }
     outln!("Closed forward listener {id}");
     Ok(ExitCode::SUCCESS)
@@ -134,7 +139,7 @@ fn since(ms: u64) -> String {
         )
 }
 
-fn print_table(listeners: &[ForwardListener]) {
+pub(super) fn print_table(listeners: &[ForwardListener]) {
     if listeners.is_empty() {
         outln!("No forward listeners on this server.");
         return;

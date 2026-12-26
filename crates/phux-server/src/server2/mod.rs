@@ -77,6 +77,7 @@ mod door;
 mod first;
 #[cfg(test)]
 mod fixture;
+mod forwards;
 pub(crate) mod handover;
 mod hooks;
 mod host;
@@ -404,7 +405,7 @@ fn address(dir: &Path, named: Option<&Path>, goes_on: bool) -> Result<Address, E
 /// Programs here may use the ssh-agent of whoever is attached, if the person
 /// wants that.
 fn offer_agent(host: &Host, socket: &Path, stop: &CancellationToken) {
-    if host.with(|server, _| server.settings.now().agent) {
+    if host.with(|server, _| server.settings.now().forward.agent) {
         ssh_agent::start(host, socket, stop);
     }
     let agent = host.broker(|broker| broker.socket.clone());

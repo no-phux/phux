@@ -56,7 +56,10 @@ pub(super) async fn read(two: &mut Two, of: &wire::Match) -> Result<Around, Refu
 }
 
 /// Any creator can declare the method.
-async fn ports(two: &mut Two, of: &wire::Match) -> Result<Option<PortsRecord>, Refusal> {
+pub(in super::super) async fn ports(
+    two: &mut Two,
+    of: &wire::Match,
+) -> Result<Option<PortsRecord>, Refusal> {
     let flavor = two.declared(of).await?;
     if !flavor.is_some_and(|flavor| flavor.methods.iter().any(|one| one.name == PORTS)) {
         return Ok(None);

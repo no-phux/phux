@@ -59,7 +59,7 @@ fn loopback(listen_host: &str) -> Result<&'static [IpFamily], CommandResult> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum IpFamily {
+pub(crate) enum IpFamily {
     V4,
     V6,
     /// `::1` when this host has IPv6 and the port is free there too.
@@ -79,15 +79,15 @@ impl IpFamily {
 
 /// The sockets of one listener and the port they share.
 #[derive(Debug)]
-struct Bound {
-    sockets: Vec<TcpListener>,
-    port: u16,
+pub(crate) struct Bound {
+    pub(crate) sockets: Vec<TcpListener>,
+    pub(crate) port: u16,
     /// `localhost` only when both families were bound.
-    listen_host: &'static str,
+    pub(crate) listen_host: &'static str,
 }
 
 /// Bind `families` on `port`, the first deciding the port when it is 0.
-async fn bind(families: &[IpFamily], port: u16) -> std::io::Result<Bound> {
+pub(crate) async fn bind(families: &[IpFamily], port: u16) -> std::io::Result<Bound> {
     phux_config::machine_policy::MachinePolicy::read().transport("forward", None)?;
     let mut sockets = Vec::new();
     let mut port = port;
@@ -163,7 +163,7 @@ fn listen_on(addr: SocketAddr, reuse_time_wait: bool) -> std::io::Result<TcpList
 }
 
 /// Check `spec` before anything is bound.
-fn validate(spec: &ForwardSpec) -> Result<&'static [IpFamily], CommandResult> {
+pub(crate) fn validate(spec: &ForwardSpec) -> Result<&'static [IpFamily], CommandResult> {
     if !spec.names_a_target() {
         return Err(CommandResult::error(
             ErrorCode::InvalidCommand,

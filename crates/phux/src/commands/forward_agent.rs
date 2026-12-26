@@ -45,6 +45,34 @@ pub(super) fn allowed_keys(host: &str) -> Option<Vec<String>> {
         .forward_agent_keys
 }
 
+/// This computer's agent, as a server gets it.
+pub(super) struct Served {
+    pub(super) serving: Arc<AgentServing>,
+    /// How a signature gets its yes, for the person.
+    pub(super) how: &'static str,
+    /// What the server is called.
+    pub(super) host: String,
+}
+
+/// The agent here for `host`, or why there is none. `yes` signs all.
+pub(super) fn of_this_computer(host: Option<String>, yes: bool) -> Result<Served, String> {
+    let agent = local_agent(None)?;
+    let (consent, how) = if yes {
+        (Consent::Always, "signing without asking")
+    } else if std::io::stdin().is_terminal() {
+        let ask = Consent::Ask(Box::new(|question| ask_terminal(&question)));
+        (ask, "each signature is asked here")
+    } else {
+        let how = "listing keys only: stdin is not a terminal, so every signature is refused \
+                   (--yes signs without asking)";
+        (Consent::Never, how)
+    };
+    let keys = host.as_deref().and_then(allowed_keys);
+    let host = host.unwrap_or_else(|| "the local phux server".to_owned());
+    let serving = Arc::new(AgentServing::new(agent, host.clone(), keys, consent));
+    Ok(Served { serving, how, host })
+}
+
 async fn offer(client: &Client) -> Result<(), ForwardError> {
     client
         .with_control(phux_client_runtime::control::ControlPlane::agent_offer)?
@@ -98,26 +126,13 @@ pub(super) async fn serve(
         );
         return ExitCode::FAILURE;
     }
-    let agent = match local_agent(None) {
-        Ok(agent) => agent,
+    let Served { serving, how, host } = match of_this_computer(host, yes) {
+        Ok(served) => served,
         Err(why) => {
             error!("{why}");
             return ExitCode::FAILURE;
         }
     };
-    let (consent, how) = if yes {
-        (Consent::Always, "signing without asking")
-    } else if std::io::stdin().is_terminal() {
-        let ask = Consent::Ask(Box::new(|question| ask_terminal(&question)));
-        (ask, "each signature is asked here")
-    } else {
-        let how = "listing keys only: stdin is not a terminal, so every signature is refused \
-                   (--yes signs without asking)";
-        (Consent::Never, how)
-    };
-    let keys = host.as_deref().and_then(allowed_keys);
-    let host = host.unwrap_or_else(|| "the local phux server".to_owned());
-    let serving = Arc::new(AgentServing::new(agent, host.clone(), keys, consent));
     if let Err(err) = offer(client).await {
         error!("the server refused the offer: {err}");
         return ExitCode::FAILURE;

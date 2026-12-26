@@ -13,11 +13,15 @@ use tokio::net::{TcpListener, TcpSocket};
 
 use super::{EnsureError, Port};
 
-/// Listen on this machine's loopback for a forward of `port`: on `port`
-/// itself when no program here serves it, else ([`Port::Prefer`]) on a port
-/// the system picks. `[::1]` joins `127.0.0.1` when the machine has it, so
+/// Listen on this machine's loopback for a forward of `port`.
+///
+/// On `port` itself when no program here serves it, else ([`Port::Prefer`]) on
+/// a port the system picks. `[::1]` joins `127.0.0.1` when the machine has it, so
 /// `localhost` reaches the forward first whichever family a browser tries.
-pub(super) fn bind_loopback(port: u16, wanted: Port) -> Result<Vec<TcpListener>, EnsureError> {
+///
+/// # Errors
+/// The port is taken and [`Port::Same`] was wanted, or nothing can listen.
+pub fn bind_loopback(port: u16, wanted: Port) -> Result<Vec<TcpListener>, EnsureError> {
     let listen = |err: io::Error| EnsureError::Listen(err.to_string());
     match bind_same(port) {
         Ok(same) => return Ok(same),

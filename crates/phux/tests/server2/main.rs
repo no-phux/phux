@@ -50,6 +50,7 @@ mod door;
 mod far_tiles;
 mod files;
 mod for_reader;
+mod forwards;
 mod goes_on;
 mod history;
 mod input;

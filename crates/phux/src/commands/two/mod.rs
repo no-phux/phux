@@ -28,6 +28,7 @@ mod doctor;
 mod download;
 mod enter;
 mod fork;
+mod forward;
 mod git;
 mod launch;
 mod look;
@@ -358,6 +359,7 @@ async fn with_files(two: Two, command: Command) -> Done {
     match command {
         Command::Cp(args) => cp::run(two, args).await,
         Command::Download(args) => download::run(two, args).await,
+        Command::Forward(args) => forward::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,
         other => in_a_block(two, other).await,

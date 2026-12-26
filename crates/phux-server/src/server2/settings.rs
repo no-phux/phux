@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use phux_config::shell::resolve_shell;
 use phux_config::{
-    Config, FirstSession, FromPrograms, KeepAwake, RestoreCfg, ScrollbackLimits, loader,
+    Config, FirstSession, ForwardCfg, FromPrograms, KeepAwake, RestoreCfg, ScrollbackLimits, loader,
 };
 use phux_protocol::v2::DataAt;
 use phux_protocol::v2::host::Reloaded;
@@ -25,9 +25,10 @@ pub struct Settings {
     pub(super) first: FirstSession,
     /// When the computer is kept awake, until a client says otherwise.
     pub(super) awake: KeepAwake,
-    /// Whether programs here may use the ssh keys of a client that offers them.
-    /// Only counts when the server starts.
-    pub(super) agent: bool,
+    /// Which ports of this computer clients may reach, and whether programs here
+    /// may use the ssh keys of a client that offers them. The latter only counts
+    /// when the server starts.
+    pub(super) forward: ForwardCfg,
     /// Whether what a program notifies of (OSC 9 and 777) is for the person.
     pub(super) notes: bool,
     /// How much may wait until the owner approves it, and how long.
@@ -49,7 +50,7 @@ impl Settings {
             shell: resolve_shell(config.defaults.shell.as_deref()),
             first: FirstSession::of(&config.defaults),
             awake: config.defaults.keep_awake,
-            agent: config.forward.agent,
+            forward: config.forward.clone(),
             notes: config.notifications.from_programs == FromPrograms::Notes,
             approvals: ApprovalLimits::of(&config.defaults),
             history: config.defaults.scrollback_limits(),

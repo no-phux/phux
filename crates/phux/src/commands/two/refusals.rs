@@ -46,7 +46,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
         Command::Clipboard(_) => ("clipboard", "copy and paste with the keys of your client"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Fleet(_) => ("fleet", ""),
-        Command::Forward(_) => ("forward", "`ssh -L` and `ssh -R` do it"),
         Command::Native(_) => ("native", "`phux attach` shows a session in this terminal"),
         Command::NotifyMode(_) => ("notify-mode", ""),
         Command::Organize(_) => (
