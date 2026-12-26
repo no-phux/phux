@@ -1,6 +1,8 @@
 //! A computer that the 2.0 server here has linked. It passes a client's
 //! connection on, and the client speaks with the server there.
 
+use std::path::Path;
+
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::Hello;
 use phux_protocol::v2::server::ToClient;
@@ -53,6 +55,69 @@ fn a_block_on_a_linked_computer_is_reached() {
     until("it ends there", || {
         (far.says(&["snapshot", "@1"]).code != Some(0)).then_some(())
     });
+}
+
+#[test]
+fn a_file_is_copied_there_and_back() {
+    let (near, far) = pair();
+    let file = near.home().join("long.txt");
+    // More than one piece.
+    let text = "0123456789".repeat(150_000);
+    std::fs::write(&file, &text).unwrap();
+    let there = near.does(&["cp", file.to_str().unwrap(), "box:"]);
+    let there = there.trim();
+    assert!(there.starts_with(far.home().to_str().unwrap()), "{there}");
+    assert_eq!(std::fs::read_to_string(there).unwrap(), text);
+
+    let host = near.does(&["whoami", "--json"]);
+    let host: serde_json::Value = serde_json::from_str(&host).unwrap();
+    let here = format!("{}:", host["host"].as_str().unwrap());
+    let back = near.does(&["cp", &format!("box:{there}"), &here]);
+    assert_eq!(std::fs::read_to_string(back.trim()).unwrap(), text);
+
+    let gone = near.says(&["cp", "box:/no-such-file", &here]);
+    assert_eq!(gone.code, Some(1));
+    assert!(gone.err.contains("doesn't exist on box"), "{gone:?}");
+}
+
+/// Which computer a name means, nobody has to guess.
+#[test]
+fn a_file_goes_to_no_other_computer_of_that_name() {
+    let (hub, meant) = pair();
+    let (near, other) = (Any::start(2), Any::start(2));
+    near.adds(&other);
+    let file = near.home().join("a.txt");
+    std::fs::write(&file, "one").unwrap();
+    let (file, at) = (file.to_str().unwrap(), hub.socket());
+
+    let at_the_hub = ["--socket", at.to_str().unwrap(), "cp", file, "box:"];
+    let there = near.does(&at_the_hub);
+    let there = Path::new(there.trim());
+    assert!(there.starts_with(meant.home()), "{there:?}");
+    assert_eq!(std::fs::read_to_string(there).unwrap(), "one");
+
+    // Linked too, but switched off.
+    let config = near.home().join(".config/phux/config.toml");
+    let mut known = std::fs::read_to_string(&config).unwrap();
+    known.push_str("[[satellites]]\nname = \"box\"\nendpoint = \"ssh://off\"\nenabled = false\n");
+    std::fs::write(&config, known).unwrap();
+    let said = near.says(&["cp", file, "box:"]);
+    assert_eq!(said.code, Some(2), "{said:?}");
+    assert!(said.err.contains("switched off"), "{said:?}");
+    assert_eq!(near.ran_there(), "");
+}
+
+#[test]
+fn a_file_goes_to_the_computer_of_a_pane() {
+    let (near, far) = pair();
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    let file = near.home().join("a.txt");
+    std::fs::write(&file, "one").unwrap();
+    let file = file.to_str().unwrap();
+    let there = near.does(&["cp", file, "box:", "--pane", "box/@1"]);
+    assert!(Path::new(there.trim()).starts_with(far.home()), "{there}");
+    let said = near.says(&["cp", file, "box:", "--pane", "box/@99"]);
+    assert_eq!(said.code, Some(1), "{said:?}");
 }
 
 #[test]
