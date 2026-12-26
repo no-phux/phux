@@ -31,6 +31,8 @@ pub mod perf;
 pub mod project_groups;
 pub mod project_identity;
 #[cfg(feature = "engine")]
+mod projection;
+#[cfg(feature = "engine")]
 pub mod publication;
 pub mod reconnect;
 pub mod release;
@@ -38,6 +40,8 @@ pub mod reverse_forward;
 pub mod runtime;
 pub mod session;
 pub mod session_order;
+#[cfg(all(feature = "engine", feature = "line2"))]
+pub mod shown;
 pub mod target;
 #[cfg(test)]
 mod test_trace;

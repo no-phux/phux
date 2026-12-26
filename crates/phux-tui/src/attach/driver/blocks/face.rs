@@ -103,8 +103,6 @@ pub(super) struct Face {
     pub(super) opens: Option<Opens>,
     /// What the person is told, until they press a key.
     said: Option<String>,
-    /// Counts starting pictures.
-    pub(super) pictures: u128,
     /// When the next frame may be drawn, if one is due.
     pub(super) due: Option<Instant>,
     drawn: Instant,
@@ -144,7 +142,6 @@ impl Face {
             copying: None,
             asked: Vec::new(),
             opens: None,
-            pictures: 0,
             due: None,
             drawn: Instant::now(),
             whole: true,
@@ -580,7 +577,7 @@ impl Face {
 
     fn come_back(&mut self, block: BlockKey) {
         let pane = self.panes.get_mut(&block);
-        if pane.is_some_and(Pane::come_back) {
+        if pane.is_some_and(|pane| pane.shown.come_back()) {
             self.redraw();
         }
     }

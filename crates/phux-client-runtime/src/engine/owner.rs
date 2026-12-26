@@ -12,9 +12,9 @@ use super::{
 use super::{
     Arc, CanonicalGeometry, ClosedReplica, DocumentAnchorId, DocumentPoint, DocumentSpace,
     EngineDocumentPoint, EngineDocumentSelection, EngineError, FrameKey, GhosttyAdapter,
-    GhosttyReplica, GridBuffer, GridDamage, GridFrame, GridProjector, HashMap, MouseMode,
-    Publication, ReplicaInfo, ReplicaPrompt, Rgb, Scroll, ScrollViewport, Scrollbar, SearchMatch,
-    SearchResults, SelectionGestureEvent, SelectionGestureResult,
+    GhosttyReplica, GridBuffer, GridDamage, GridFrame, HashMap, MouseMode, Publication,
+    ReplicaInfo, ReplicaPrompt, Scroll, ScrollViewport, SearchMatch, SearchResults,
+    SelectionGestureEvent, SelectionGestureResult,
 };
 #[cfg(feature = "engine")]
 use libghostty_vt::point::{Coordinate as PointCoordinate, Point, Space as PointSpace};
@@ -37,8 +37,6 @@ mod updates;
 #[cfg(feature = "engine")]
 use super::BoundedSelectionText;
 #[cfg(feature = "engine")]
-mod images;
-#[cfg(feature = "engine")]
 mod prediction;
 #[cfg(feature = "engine")]
 mod presentation;
@@ -48,6 +46,8 @@ mod render;
 mod sync_output;
 #[cfg(feature = "engine")]
 mod views;
+#[cfg(feature = "engine")]
+use crate::projection::Projection;
 #[cfg(feature = "engine")]
 use presentation::{Presentation, View};
 
@@ -61,8 +61,7 @@ struct PointerGesture {
 #[cfg(feature = "engine")]
 struct ProjectorSlot {
     token: u128,
-    projector: GridProjector,
-    images: images::Images,
+    projection: Projection,
     /// The presentation the projector last projected (`None` for the
     /// default). Row damage is relative to that projection, so it is exact
     /// only for the same presentation.
@@ -344,58 +343,6 @@ fn viewport_scroll(scroll: Scroll) -> Result<ScrollViewport, EngineError> {
             .map_err(|_| engine_error("scroll row exceeds usize")),
         Scroll::Prompt(_) => Err(engine_error("prompt jumps resolve against a terminal")),
     }
-}
-
-#[cfg(feature = "engine")]
-fn terminal_defaults(
-    terminal: &libghostty_vt::Terminal<'_>,
-) -> Result<(Option<Rgb>, Option<Rgb>, bool), EngineError> {
-    use libghostty_vt::mode::Mode;
-    let map = |color: libghostty_vt::color::Rgb| Rgb {
-        r: color.r,
-        g: color.g,
-        b: color.b,
-    };
-    let mut foreground = terminal
-        .fg_color()
-        .map_err(|error| engine_error(error.to_string()))?
-        .map(map);
-    let mut background = terminal
-        .bg_color()
-        .map_err(|error| engine_error(error.to_string()))?
-        .map(map);
-    let reversed = terminal
-        .mode(Mode::REVERSE_COLORS)
-        .map_err(|error| engine_error(error.to_string()))?;
-    if reversed {
-        std::mem::swap(&mut foreground, &mut background);
-    }
-    Ok((foreground, background, reversed))
-}
-
-#[cfg(feature = "engine")]
-const fn apply_default_colors(
-    colors: &mut super::FrameColors,
-    defaults: (Option<Rgb>, Option<Rgb>, bool),
-) {
-    colors.has_foreground = defaults.0.is_some();
-    colors.has_background = defaults.1.is_some();
-    colors.reversed = defaults.2;
-    // Ghostty's render state keeps the last colours it had when the defaults
-    // are unset, as after a cleared theme: unset reads as its built-in white
-    // on black, as it did before any theme.
-    colors.foreground = match defaults.0 {
-        Some(foreground) => foreground,
-        None => Rgb {
-            r: 0xff,
-            g: 0xff,
-            b: 0xff,
-        },
-    };
-    colors.background = match defaults.1 {
-        Some(background) => background,
-        None => Rgb { r: 0, g: 0, b: 0 },
-    };
 }
 
 #[cfg(feature = "engine")]
