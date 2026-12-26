@@ -134,8 +134,8 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     );
     // The number of its tab is pressed at once, so it comes before the tab does.
     keys("C-a", "E", "C-a", "1");
-    // The list has room for both, also where the names are too long for the bar.
-    await step("it comes back in a tab of its own", () => / 0 \S[^\n]*\n *› 1 \S/.test(text()));
+    // The clock has digits too, and a name has spaces.
+    await step("it comes back in a tab of its own", () => /│ 0 \S.* 1 \S.* \+/.test(text()));
     await step("which is shown, with what it showed", () => text().includes("8000"));
     keys("C-a", "M");
     await step("where to move it is asked", () => /pane 1/i.test(text()));
@@ -322,7 +322,11 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     mkdirSync(plugin);
     writeFileSync(join(plugin, "phux-plugin.toml"), PLUGIN);
     await desk.start();
-    for (const name of [OURS, RUST]) desk.run("new", "--json", "-s", name, "--", "/bin/sh");
+    // Tabs are named after their folder, and the bar has no room for the name of any checkout.
+    const work = join(dir, "work");
+    mkdirSync(work);
+    for (const name of [OURS, RUST])
+      desk.run("new", "--json", "-s", name, "-c", work, "--", "/bin/sh");
     keys("tty", "Enter");
     await step("a terminal to draw on", () => /\/dev\/[a-z0-9/]+/.test(text()));
     const tty = /\/dev\/[a-z0-9/]+/.exec(text())?.[0] ?? "";
