@@ -83,7 +83,8 @@ export async function allCheck(
     mkdirSync(join(home.folder, "bin"));
     copyFileSync(older, home.phux);
     home.configure();
-    for (const [, socket] of servers) {
+    // The 2.0 one first: at its first start it brings along what 1.x has stored, which may be a `work` too.
+    for (const [, socket] of servers.toReversed()) {
       await run([home.phux, "new", "--json", "-s", "work", "--", "/bin/cat"], at(socket));
     }
     await until(
