@@ -28,8 +28,8 @@ pub(super) mod validate;
 #[cfg(feature = "line2")]
 pub(crate) use validate::have_same_bytes;
 pub(crate) use validate::{
-    InheritedUpgradeEnv, PinnedExecutable, cleanup_executable_snapshot, pin_validated_executable,
-    preflight_blob,
+    InheritedUpgradeEnv, PROBE_TIMEOUT, PinnedExecutable, cleanup_executable_snapshot,
+    pin_validated_executable, preflight_blob,
 };
 
 const PANE_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
@@ -226,7 +226,7 @@ async fn capture(
             &cuts,
         )?;
         let mut staged = Staged::write(state, context.listener_fd, blob, &cuts)?;
-        preflight_blob(&executable.path, &mut staged.file)?;
+        preflight_blob(&executable.path, &mut staged.file, PROBE_TIMEOUT)?;
         // Handoffs yield. A different connection may have written since the
         // initial validation.
         validate_upgrade_org(state)?;

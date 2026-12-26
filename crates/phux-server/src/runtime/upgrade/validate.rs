@@ -19,7 +19,7 @@ use crate::upgrade::blob::{PREFLIGHT_PASSED, StateBlob};
 /// The most one probe may take. The server's runtime waits on it, so a hung
 /// candidate costs this much; a healthy one answers in moments, and only the
 /// blob preflight scales with the server, parsing every pane's scrollback.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_POLL: Duration = Duration::from_millis(5);
 /// How long a killed candidate has to be reaped before it is abandoned.
 const PROBE_REAP_GRACE: Duration = Duration::from_secs(2);
@@ -230,12 +230,17 @@ pub(super) fn validate_binary(exe: &Path) -> Result<(), UpgradeError> {
 /// the real resume. A resume failure kills every pane, so this is the check
 /// that matters most; a candidate that predates it ignores the variable,
 /// answers `--version`, and proceeds as upgrades always did.
-pub(crate) fn preflight_blob(exe: &Path, blob: &mut File) -> Result<(), UpgradeError> {
-    let output = probe_output(
+pub(crate) fn preflight_blob(
+    exe: &Path,
+    blob: &mut File,
+    within: Duration,
+) -> Result<(), UpgradeError> {
+    let output = probe_within(
         Command::new(exe)
             .arg("--version")
             .env(PROBE_UPGRADE_BLOB_ENV, "1"),
         Some(blob),
+        within,
     )?;
     blob.rewind()?;
     if output.status.success() {

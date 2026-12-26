@@ -15,6 +15,9 @@ pub const PREFLIGHT_PASSED: &str = "upgrade-blob-readable";
 /// Printed after it for a server that carries engines beside the pictures, in
 /// a file marked [`TWO`], and only for a program that says so. Servers since
 /// mark a file with engines [`TWO_WITH_COPIES`].
+///
+/// A build whose engine has another format must not print it: those servers
+/// don't fall back to pictures, and could never be upgraded to it.
 pub const READS_ENGINES: &str = "upgrade-engines-readable";
 
 /// Whether this image could rebuild its records from `file`, read from its

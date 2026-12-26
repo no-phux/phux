@@ -11,6 +11,7 @@ use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt as _;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, RunId};
 use phux_terminal_api::handoff::{EngineCopy, ProcessHandoff, StoredEngine};
@@ -18,6 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use super::carry::Head;
 use super::{Terminals, lock};
+
+/// How long a terminal may take to say what it is now.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 
 type Key = (BlockKey, RunId);
 
@@ -81,6 +85,11 @@ impl Copies {
         lock(&self.all).places.contains_key(&key)
     }
 
+    /// Take it as never copied.
+    fn forget(&self, key: Key) {
+        lock(&self.all).places.remove(&key);
+    }
+
     pub(super) async fn add(&self, key: Key, copy: EngineCopy) -> io::Result<Place> {
         let at = {
             let mut all = lock(&self.all);
@@ -114,24 +123,26 @@ impl Terminals {
     /// Copy every terminal that changed since it was copied last, one after
     /// the other: a key waits for one of them at most. Gives what each carries,
     /// for the next program to try.
-    pub(in crate::server2) async fn copy_ahead(&self, copies: &Copies) -> Vec<Opaque> {
+    pub(in crate::server2) async fn copy_ahead(&self, copies: &Copies) -> io::Result<Vec<Opaque>> {
         let runs: Vec<_> = lock(&self.runs).values().cloned().collect();
         let mut carried = Vec::new();
         for run in runs {
             let is_there = copies.has(run.key());
-            // Nothing is there of one that just ended, or did not change.
-            let Some(mut handoff) = run.copy(is_there).await else {
+            // One that does not answer is not waited for, and is copied when
+            // the server stops, like the others that change.
+            let copy = tokio::time::timeout(ANSWERS_WITHIN, run.copy(is_there));
+            let Ok(Some(mut handoff)) = copy.await else {
+                copies.forget(run.key());
                 continue;
             };
+            // It did not change.
             let Some(engine) = handoff.engine.take() else {
                 continue;
             };
-            match copies.add(run.key(), engine).await {
-                Ok(place) => carried.extend(try_out(&handoff, place)),
-                Err(why) => tracing::warn!(%why, "a terminal is not copied ahead"),
-            }
+            let place = copies.add(run.key(), engine).await?;
+            carried.extend(try_out(&handoff, place));
         }
-        carried
+        Ok(carried)
     }
 }
 

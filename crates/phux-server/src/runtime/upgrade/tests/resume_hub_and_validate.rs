@@ -213,7 +213,7 @@ fn the_candidate_vets_the_blob_before_the_irreversible_exec() {
         dir.path(),
         "#!/bin/sh\ncat >/dev/null\necho 'unsupported upgrade blob version 2' >&2\nexit 1\n",
     );
-    let error = preflight_blob(&refuses, &mut blob(b"{}")).unwrap_err();
+    let error = preflight_blob(&refuses, &mut blob(b"{}"), PROBE_TIMEOUT).unwrap_err();
     assert!(
         error
             .to_string()
@@ -222,14 +222,15 @@ fn the_candidate_vets_the_blob_before_the_irreversible_exec() {
     );
 
     let older = write_stub_phux(dir.path(), "#!/bin/sh\necho 'phux 0.115.0'\n");
-    preflight_blob(&older, &mut blob(b"{}")).expect("an older candidate is not refused");
+    preflight_blob(&older, &mut blob(b"{}"), PROBE_TIMEOUT)
+        .expect("an older candidate is not refused");
 
     let reads = write_stub_phux(
         dir.path(),
         "#!/bin/sh\ncat >/dev/null\necho upgrade-blob-readable\n",
     );
     let mut staged = blob(b"staged");
-    preflight_blob(&reads, &mut staged).expect("readable");
+    preflight_blob(&reads, &mut staged, PROBE_TIMEOUT).expect("readable");
     let mut left = String::new();
     staged.read_to_string(&mut left).unwrap();
     assert_eq!(left, "staged", "the resume must read from the start");

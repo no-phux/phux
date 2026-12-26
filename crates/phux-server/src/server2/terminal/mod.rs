@@ -39,7 +39,7 @@ mod wants;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use phux_core::block::{BlockKey, CreatorName, EndsWith, Facts, FlavorName, Opaque, RunId};
@@ -73,8 +73,9 @@ pub(super) struct Terminals {
     socket: PathBuf,
     runs: Runs,
     turns: carry::Turns,
-    /// The file of the upgrade that made this process.
-    before: Mutex<Option<Arc<File>>>,
+    /// The file of the upgrade that made this process, which each [`Resume`]
+    /// holds.
+    before: Weak<File>,
     colors: LastColors,
 }
 
@@ -119,6 +120,7 @@ impl Terminals {
         settings: Current,
         login: bool,
         socket: PathBuf,
+        before: Option<&Arc<File>>,
     ) -> Self {
         Self {
             engine,
@@ -127,7 +129,7 @@ impl Terminals {
             socket,
             runs: Runs::default(),
             turns: carry::Turns::default(),
-            before: Mutex::default(),
+            before: before.map_or_default(Arc::downgrade),
             colors: LastColors::default(),
         }
     }

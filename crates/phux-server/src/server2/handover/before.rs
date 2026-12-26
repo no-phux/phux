@@ -14,7 +14,6 @@ use tokio::net::UnixListener;
 use super::Key;
 use super::file::read;
 use super::memory::Memory;
-use crate::org_store::v2::Error;
 use crate::server2::host::{Host, Server};
 
 /// How long the creators have to take their runs back.
@@ -23,6 +22,7 @@ const BACK_WITHIN: Duration = Duration::from_secs(5);
 /// See the [module](self).
 pub(in crate::server2) struct Before {
     listener: UnixListener,
+    /// Each run in `runs` holds it too, however late its creator takes it.
     file: Arc<File>,
     runs: BTreeMap<CreatorName, BTreeMap<Key, Resume>>,
     memory: Memory,
@@ -31,17 +31,18 @@ pub(in crate::server2) struct Before {
 impl Before {
     /// Take over what the open file `fd` names.
     pub(in crate::server2) fn take(fd: RawFd) -> io::Result<Self> {
-        let file = File::from(inherited(fd)?);
+        let file = Arc::new(File::from(inherited(fd)?));
         let (head, states, memory) = read(&file).map_err(io::Error::other)?;
         let listener = std::os::unix::net::UnixListener::from(inherited(head.listener)?);
         listener.set_nonblocking(true)?;
         let mut runs: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
         for (line, state) in head.runs.into_iter().zip(states) {
             let fds = line.fds.into_iter().map(inherited);
+            let holds = file.clone();
             let carried = Carried {
                 state,
                 fds: fds.collect::<io::Result<_>>()?,
-                hold: Hold::default(),
+                hold: Hold::new(move || drop(holds)),
             };
             let start = line.start;
             let key = (start.block.block, start.run);
@@ -50,15 +51,15 @@ impl Before {
         }
         Ok(Self {
             listener: UnixListener::from_std(listener)?,
-            file: Arc::new(file),
+            file,
             runs,
             memory,
         })
     }
 
     /// Where the terminals are.
-    pub(in crate::server2) fn file(&self) -> Arc<File> {
-        self.file.clone()
+    pub(in crate::server2) const fn file(&self) -> &Arc<File> {
+        &self.file
     }
 
     /// The runs that go on, when only `creators` are there to take them.
@@ -79,10 +80,10 @@ impl Before {
         self,
         host: &Host,
         keys: &BTreeSet<Key>,
-    ) -> Result<UnixListener, Error> {
+    ) -> UnixListener {
         // What is not on disk yet when the machine fails says of runs that they
         // are here, and those are gone then.
-        host.wait_for_disk(false)?;
+        host.wait_for_disk(false);
         let is_back = |server: &Server| {
             let mut left = server.known.after_restart(server.id);
             !left.any(|(block, run, _)| keys.contains(&(block, run)))
@@ -90,9 +91,9 @@ impl Before {
         if !host.until(BACK_WITHIN, is_back).await {
             tracing::error!("some runs did not come back after the upgrade");
         }
-        host.wait_for_disk(true)?;
+        host.wait_for_disk(true);
         host.with(|server, now| server.remember(self.memory, now));
-        Ok(self.listener)
+        self.listener
     }
 }
 
@@ -108,4 +109,45 @@ fn inherited(fd: RawFd) -> io::Result<OwnedFd> {
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)?;
     Ok(fd)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+    use std::io::Write as _;
+    use std::os::fd::IntoRawFd as _;
+    use std::sync::Arc;
+
+    use phux_core::block::{BlockKey, HostKey};
+
+    use super::Before;
+
+    #[tokio::test]
+    async fn a_run_that_is_late_still_finds_the_file() -> Result<(), Box<dyn Error>> {
+        let home = tempfile::tempdir()?;
+        let listener = std::os::unix::net::UnixListener::bind(home.path().join("s"))?.into_raw_fd();
+        let head = serde_json::json!({
+            "listener": listener,
+            "runs": [{
+                "creator": "acme.app", "format": "b/1", "bytes": 0, "fds": [],
+                "start": {
+                    "block": {
+                        "host": HostKey::from_bytes([1; 16]), "block": BlockKey::from_bytes([2; 16]),
+                    },
+                    "run": 1, "flavor": "shell", "options": {"format": "a/1", "bytes": ""},
+                },
+            }],
+        });
+        let mut file = tempfile::tempfile()?;
+        file.write_all(crate::upgrade::TWO)?;
+        writeln!(file, "{head}")?;
+        let mut before = Before::take(file.into_raw_fd())?;
+        let file = Arc::downgrade(before.file());
+        let late = before.runs_of(&"acme.app".parse()?);
+        drop(before);
+        assert!(late.len() == 1 && file.upgrade().is_some());
+        drop(late);
+        assert!(file.upgrade().is_none());
+        Ok(())
+    }
 }

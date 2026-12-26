@@ -102,8 +102,7 @@ use painted_blanks::drop_painted_blanks;
 /// so a closed upgrade mailbox means a pane whose engine already exited and
 /// whose exit watcher has not reaped it yet: [`UpgradeError::PaneExiting`],
 /// which a retry clears. Carrying it would resurrect a killed pane as a
-/// blank one that never exits. So is a program that ends
-/// meanwhile: the reply is dropped.
+/// blank one that never exits. So is one that ends meanwhile.
 pub(crate) async fn request_pane_handoff(
     pane: ResourceId,
     upgrade: &mpsc::Sender<UpgradeHandleRequest>,

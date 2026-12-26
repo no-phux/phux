@@ -271,11 +271,6 @@ impl Terminals {
         *self.turns.write().await = how;
     }
 
-    /// What is resumed from now on is in `file`.
-    pub(in crate::server2) fn go_on_in(&self, file: Option<Arc<File>>) {
-        *lock(&self.before) = file;
-    }
-
     /// Go on with what [`carry`] gave in the process before.
     pub(super) fn go_on(
         &self,
@@ -292,7 +287,7 @@ impl Terminals {
         if *state.format == *left::FORMAT {
             return Left::read(state).map_err(failed);
         }
-        let file = lock(&self.before).clone();
+        let file = self.before.upgrade();
         let file = file.ok_or_else(|| failed("there was no upgrade".to_owned()))?;
         let (head, state) = read(state, &file).map_err(failed)?;
         let [master] = <[_; 1]>::try_from(resume.carried.fds)

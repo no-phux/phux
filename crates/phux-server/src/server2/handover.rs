@@ -42,7 +42,7 @@ use super::plugins::Beside;
 use super::terminal::{Copies, How, Terminals};
 use crate::creators::{HandedOver, Linked};
 use crate::runtime::upgrade::{
-    FdFlagsGuard, InheritedUpgradeEnv, UpgradeError, cleanup_executable_snapshot,
+    FdFlagsGuard, InheritedUpgradeEnv, PROBE_TIMEOUT, UpgradeError, cleanup_executable_snapshot,
     pin_validated_executable, preflight_blob,
 };
 use crate::state::OsKeys;
@@ -56,6 +56,8 @@ use program::{Checked, take_name};
 
 /// How long a creator has to say what it carries of its runs.
 const CARRIES_WITHIN: Duration = Duration::from_secs(5);
+/// How long the next program may read what is copied ahead. Nobody waits for it.
+const READS_AHEAD_WITHIN: Duration = Duration::from_secs(600);
 /// How long answers that are on their way may take.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 /// How long a client has to hang up once the server said its last. Until then
@@ -230,10 +232,11 @@ fn failed(why: impl std::fmt::Display) -> Not {
 type Runs = BTreeMap<CreatorName, HandedOver>;
 
 /// Whether the new program can go on from `file`.
-async fn try_out(program: &Arc<Checked>, file: &File) -> Result<(), Not> {
+async fn try_out(program: &Arc<Checked>, file: &File, within: Duration) -> Result<(), Not> {
     let program = program.clone();
     let mut file = file.try_clone().map_err(failed)?;
-    let tried = tokio::task::spawn_blocking(move || preflight_blob(program.tried(), &mut file));
+    let tried =
+        tokio::task::spawn_blocking(move || preflight_blob(program.tried(), &mut file, within));
     tried.await.map_err(failed)?.map_err(failed)
 }
 
@@ -274,13 +277,13 @@ impl Upgrade<'_> {
 
     async fn copy(&self, program: &Arc<Checked>) -> Result<Arc<Copies>, Not> {
         let copies = Arc::new(file::begin().map_err(failed)?);
-        let tries = self.terminals.copy_ahead(&copies).await;
+        let tries = self.terminals.copy_ahead(&copies).await.map_err(failed)?;
         let rest = file::write(self.listener.as_raw_fd(), &Runs::new(), &tries);
         let file = file::finish(&How::Engine(copies.clone()), &rest.map_err(failed)?);
-        try_out(program, &file.map_err(failed)?).await?;
+        try_out(program, &file.map_err(failed)?, READS_AHEAD_WITHIN).await?;
         copies.are_tried();
         // That took a while, and some went on.
-        self.terminals.copy_ahead(&copies).await;
+        self.terminals.copy_ahead(&copies).await.map_err(failed)?;
         Ok(copies)
     }
 
@@ -317,7 +320,7 @@ impl Upgrade<'_> {
         may_end: &[wire::BlockKey],
     ) -> Result<Ready, Not> {
         let (runs, file) = self.carry(how, may_end).await?;
-        try_out(&program, &file).await?;
+        try_out(&program, &file, PROBE_TIMEOUT).await?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));
