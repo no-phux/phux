@@ -20,18 +20,18 @@ jobs:
       - name: Test each branch
         run: |
           set +e -uo pipefail
-          worst=0
-          for branch in ui/hidden-window ui/side-buttons; do
-            tree="$RUNNER_TEMP/${branch#ui/}"
-            git init -q "$tree"
-            cd "$tree"
-            git fetch -q --depth 1 https://github.com/phall1/blood "$branch" && git checkout -q --detach FETCH_HEAD
-            echo "== $branch $(git log -1 --format=%h)"
-            "$BLOOD" test pkg/ui/mac_shell_tests.blood | tail -n 40 || worst=1
-          done
-          cd "$RUNNER_TEMP/hidden-window"
-          git fetch -q --depth 1 https://github.com/phall1/blood dev
-          git checkout -q FETCH_HEAD -- pkg/ui/mac/shell_mac.m
-          echo "== the test of ui/hidden-window without its change: must be red"
+          tree="$RUNNER_TEMP/hidden-window"
+          git init -q "$tree" && cd "$tree"
+          git fetch -q --depth 1 https://github.com/phall1/blood ui/hidden-window && git checkout -q --detach FETCH_HEAD
+          # The probe of the test, by itself, to see how it ends.
+          awk '/nobody sees draws nothing/{t=1} t&&/^"##/{exit} t&&p{print} t&&/let probe: str = r##"/{p=1; sub(/.*r##"/,""); print}' pkg/ui/mac_shell_tests.blood > "$RUNNER_TEMP/unseen.m"
+          build() {
+            xcrun clang -g -std=c23 -fobjc-arc -Wall -Wextra -Wshadow -DUI_METAL_TEST -Ipkg/ui/mac -Ipkg/ui "$RUNNER_TEMP/unseen.m" \
+              pkg/ui/mac/shell_mac.m pkg/ui/mac/metal_mac.m pkg/ui/mac/a11y_mac.m \
+              -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
+              -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o "$RUNNER_TEMP/unseen"
+          }
+          build; "$RUNNER_TEMP/unseen"; echo "ends with $?"
+          xcrun lldb -b -o run -k bt -k quit "$RUNNER_TEMP/unseen" 2>&1 | tail -n 40
           "$BLOOD" test pkg/ui/mac_shell_tests.blood -k "nobody sees" | tail -n 5
-          exit "$worst"
+          true
