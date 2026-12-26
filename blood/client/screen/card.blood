@@ -3,8 +3,15 @@ namespace bphux.screen
 
 pub const WELCOME: str = "Your session is live"
 
-priv fn draw_card(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, foot: str) {
-    let r = centered_panel(area, look, 5, 32, 6)
+/// The width in which no line is broken: one can be a command to copy.
+priv fn unbroken(lines: Vec<str>) -> u64 {
+    let widest: u64 = 32
+    for line in lines { widest = std.num.max(widest, width(line) + 4) }
+    widest
+}
+
+priv fn draw_card(mut f: Frame, look: Look, area: bphux.state.Rect, title: str, lines: Vec<str>, foot: str, least: u64) {
+    let r = centered_panel(area, look, 5, least, 6)
     let room = r.w - std.num.min(r.w, 4)
     let body: Vec<str> = []
     for line in lines {
