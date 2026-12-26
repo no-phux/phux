@@ -37,3 +37,9 @@ pub fn Link.records(l: Link, block: Key) -> Option<view View> {
 pub fn Link.lacks(l: Link, block: Key) -> bool {
     l.sessions.here && !l.others.any({ o => o.mirror.view is .None }) && l.records(block) is .None
 }
+
+/// Whether this connection has said what runs in a block: it shows it, or its session is read.
+pub fn Link.knows(l: Link, block: Key) -> bool {
+    if l.look_at(block) is .Some(i) { if l.looks[i].view is .Open { .. } { return true } }
+    l.others.any { o => o.mirror.current && (if o.mirror.view is .Some(v) { v.row(block) is .Some(_) } else { false }) }
+}

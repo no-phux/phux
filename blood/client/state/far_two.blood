@@ -193,6 +193,8 @@ pub fn Core.takes_two(mut c: Core, pane: PaneId, block: bphux.two.Key, act: u8) 
         if typed { c.say(.Warning, "${c.why_not(i)} Nothing was typed.") }
         return false
     }
+    // Until its session is read, nobody knows whether that is still the program that it was typed for.
+    if typed && !lost && !c.far[i].link.knows(block) { c.say(.Warning, "${c.why_not(i)} Nothing was typed."); return false }
     if typed { c.reaches(pane) } else { !lost }
 }
 

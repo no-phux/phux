@@ -50,6 +50,10 @@ priv fn answers(mut c: Core, host: bphux.two.Key, run: str) fails { std.Malforme
     let _ = sent_there(mut c)
     c.hear_far(0, bphux.HELLO_OK, frame([(5, host.bytes().view_of().to_vec()), (12, host.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     if host != YONDER { return }
+    answers_rest(mut c, run)?
+}
+
+priv fn answers_rest(mut c: Core, run: str) fails { std.Malformed } {
     let lists = sent_there(mut c)
     let list = lists.find_index({ f => f.0 == bphux.two.HOST_READ }) ?? { fail std.Malformed { at: 0 } }
     let line = "{\"live\":1,\"sessions\":[{\"session\":{\"key\":\"${THERE.text()}\",\"name\":\"far\",\"tabs\":[\"${T.text()}\"]}}],\"hosts\":[],\"clients\":[]}"
@@ -240,4 +244,23 @@ test "a computer that is linked no more leaves no number that a pane here has" {
     assert text_there(c).contains("not linked here")
     types_into(mut c, c.client.panes[i].id.clone())
     assert c.client.notices.any { n => n.text.ends_with("not linked here. Nothing was typed.") }
+}
+
+test "a key typed before that computer has said what runs is not for the next program" {
+    let c = with_guest()?
+    answers(mut c, YONDER, RUNS)?
+    shows_there(mut c, "$ old")?
+    let _ = c.focus_two(PaneId { host: "box", id: 3 })
+    c.lose_far(0, "box went away")
+    c.call_far(0)
+    let _ = sent_there(mut c)
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    assert c.far[0].link.unopened() == 0
+    c.hear_far(0, bphux.HELLO_OK, frame([(5, YONDER.bytes().view_of().to_vec()), (12, YONDER.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    c.act(.SendKey { key: Key { code: 20, text: "b" } })
+    answers_rest(mut c, ",\"run\":{\"id\":2,\"state\":\"running\"}")?
+    shows_there(mut c, "$ new")?
+    assert sent_there(mut c).all { f => f.0 != bphux.two.INPUT }
+    c.act(.SendKey { key: Key { code: 20, text: "c" } })
+    assert sent_there(mut c).any { f => f.0 == bphux.two.INPUT }
 }
