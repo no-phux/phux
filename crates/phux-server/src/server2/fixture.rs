@@ -8,6 +8,7 @@ use super::client::{Client, Out};
 use super::host::{Host, owner};
 use super::measured;
 use super::rights::{Rights, tests::a_model};
+use crate::audit::AuditActor;
 use crate::policy::ConnectionGrant;
 
 pub(super) fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
@@ -25,6 +26,8 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         calls: 0,
         kind: PrincipalKind::Human,
         caller: owner(),
+        actor: AuditActor::server(),
+        proof: None,
         chunk: 1024,
         wants: wire::Subscription::default(),
         shown: super::shown::Drawn::default(),

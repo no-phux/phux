@@ -18,9 +18,7 @@ pub(super) fn credential(one: &Client) -> Option<String> {
 
 /// Who did it. Nobody is the server itself.
 pub(super) fn actor(one: Option<&Client>) -> AuditActor {
-    let mut actor = AuditActor::server();
-    actor.credential = one.and_then(credential);
-    actor
+    one.map_or_else(AuditActor::server, |one| one.actor.clone())
 }
 
 impl Server {
