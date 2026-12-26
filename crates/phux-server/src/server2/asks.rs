@@ -192,7 +192,8 @@ impl Server {
         self.say(client, done);
     }
 
-    fn apply(&mut self, client: u32, ask: ApplyAsked, now: Stamp) -> Answer {
+    fn apply(&mut self, client: u32, mut ask: ApplyAsked, now: Stamp) -> Answer {
+        self.first.choose(&mut ask);
         let operation = OperationId::from_bytes(*ask.operation.as_bytes());
         if self.claimed.contains(&operation) {
             return Err(No::used());
