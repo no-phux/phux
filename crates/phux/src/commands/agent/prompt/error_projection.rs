@@ -33,7 +33,7 @@ pub(crate) struct FailureVerb<'a> {
 
 /// Map a [`PromptError`] onto its one published reading: code, exit status,
 /// and remedy.
-fn failure_details(
+pub(crate) fn failure_details(
     verb: &FailureVerb<'_>,
     label: &str,
     socket_path: &std::path::Path,

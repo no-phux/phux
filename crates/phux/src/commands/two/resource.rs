@@ -17,7 +17,7 @@ use phux_protocol::v2::{self as wire, Change, LeftWhy, Outcome};
 use phux_protocol::wire::frame::ErrorCode;
 use serde::Serialize;
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes, not_yet, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
 use crate::commands::{ResourceAction, ResourceArgs};
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
@@ -26,7 +26,7 @@ const SCHEMA: u32 = 1;
 pub(super) async fn run(mut two: Two, args: ResourceArgs) -> Done {
     match args.action {
         ResourceAction::List { session } => list(&mut two, &session).await,
-        ResourceAction::Execution { .. } => Err(not_yet("`resource execution`")),
+        ResourceAction::Execution { .. } => Err(super::replaced()),
         ResourceAction::Show { target, .. } => show(&mut two, target.as_deref()).await,
         ResourceAction::Methods { target, .. } => methods(&mut two, &target).await,
         ResourceAction::Wait {

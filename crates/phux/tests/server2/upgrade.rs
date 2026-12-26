@@ -252,3 +252,39 @@ fn a_block_that_would_end_is_named_and_does_not() -> Tested {
     upgrade(&server);
     Ok(())
 }
+
+/// Whoever types with the command line meanwhile never hears of it: each
+/// line is there, once.
+#[test]
+fn a_key_that_meets_an_upgrade_is_sent_again() -> Tested {
+    let server = Server::new();
+    let dir = tempfile::tempdir()?;
+    let lines = dir.path().join("lines");
+    let keeps = format!("exec cat > '{}'", lines.display());
+    let at = with(&server, "work", &["/bin/sh", "-c", &keeps]);
+    let is_over = std::sync::atomic::AtomicBool::new(false);
+    let sent = std::thread::scope(|scope| {
+        let typing = scope.spawn(|| {
+            let mut sent = 0;
+            while !is_over.load(std::sync::atomic::Ordering::Relaxed) {
+                sent += 1;
+                let said = phux(&server, &["send-keys", &at, &sent.to_string(), "Enter"]);
+                assert_eq!(said.code, Some(0), "{said:?}");
+            }
+            sent
+        });
+        for _ in 0..8 {
+            upgrade(&server);
+        }
+        is_over.store(true, std::sync::atomic::Ordering::Relaxed);
+        typing.join().unwrap()
+    });
+    let all: Vec<_> = (1..=sent).map(|n: u32| n.to_string()).collect();
+    until("all of it is there", || {
+        let there = std::fs::read_to_string(&lines).ok()?;
+        (there.lines().count() >= all.len()).then_some(())
+    });
+    let there = std::fs::read_to_string(&lines)?;
+    assert_eq!(there.lines().collect::<Vec<_>>(), all);
+    Ok(())
+}
