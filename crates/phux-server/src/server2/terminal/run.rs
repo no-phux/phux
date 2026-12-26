@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use phux_agent_session::parent::AgentParent;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
-use phux_core::process::Reads;
+use phux_core::process::AgentInFront;
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
@@ -154,11 +154,12 @@ impl Run {
     }
 }
 
-/// Who reads what is typed, or `None` when nobody can say.
-async fn in_front(terminal: &TerminalHandle) -> Option<Box<Reads>> {
+/// The agent that has the terminal, or `None` when it is any other program or
+/// nobody can say.
+async fn agent_in_front(terminal: &TerminalHandle) -> Option<AgentInFront> {
     let (reply, process) = oneshot::channel();
     let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
-    asked.ok().and(process.await.ok())?.reads
+    asked.ok().and(process.await.ok())?.agent
 }
 
 /// Passes on what one engine says.
@@ -256,7 +257,7 @@ impl Follow {
                 },
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
-                found = next(&mut self.found) => self.found(found),
+                found = next(&mut self.found) => self.found(found).await,
                 name = self.branch.next() => self.is_on(name),
                 () = self.own.next() => self.tell(lock(&self.run.told)),
                 () = owed => self.keep(),
@@ -294,13 +295,14 @@ impl Follow {
         }
     }
 
-    fn found(&mut self, found: Option<AgentDetectEvent>) {
+    async fn found(&mut self, found: Option<AgentDetectEvent>) {
         let Some(found) = found else {
             self.found = None;
             return;
         };
         if let AgentDetectEvent::AskSentinel(asked) = found {
-            let (over, ask) = lock(&self.run.question).asks(asked);
+            let agent = agent_in_front(&self.run.terminal).await;
+            let (over, ask) = lock(&self.run.question).asks(asked, agent);
             if let Some(over) = over {
                 self.run.port.withdraw_ask(&over);
             }
@@ -331,9 +333,6 @@ impl Follow {
 
     fn tell_detail(&self, mut told: MutexGuard<'_, Told>) {
         told.status.detail = serde_json::to_value(&told.detail).ok();
-        if let Some(occupant) = &told.detail.occupant {
-            lock(&self.run.question).occupied(occupant);
-        }
         self.tell(told);
     }
 
@@ -451,11 +450,8 @@ impl BlockIo for Run {
         }
         if super::asks::is_one(&call) {
             let (calls, question) = (self.calls.clone(), self.question.clone());
-            let (port, terminal) = (self.port.clone(), self.terminal.clone());
-            return Box::pin(async move {
-                let front = in_front(&terminal).await;
-                super::asks::answer(&calls, &question, &port, &call, front.as_deref())
-            });
+            let done = super::asks::answer(&calls, &question, &self.port, &call);
+            return ready(done);
         }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
@@ -473,8 +469,8 @@ impl BlockIo for Run {
         let (question, typed) = (self.question.clone(), self.typed.clone());
         let terminal = self.terminal.clone();
         Box::pin(async move {
-            let front = in_front(&terminal).await;
-            lock(&question).answer(&answer, &typed, front.as_deref())
+            let front = agent_in_front(&terminal).await;
+            lock(&question).answer(&answer, &typed, front)
         })
     }
 
