@@ -50,16 +50,14 @@ pub(super) fn run_config_reload(socket: Option<PathBuf>, json: bool) -> ExitCode
 }
 
 fn print_reload_applied(reloaded: Reloaded, json: bool) -> ExitCode {
-    let is_told = reloaded.is_told();
     let (applied, changed, not_applied) = match reloaded {
         Reloaded::Signalled => (None, None, Vec::new()),
         Reloaded::Applied {
             changed,
             not_applied,
-            ..
         } => (Some(not_applied.is_empty()), changed, not_applied),
     };
-    let lines = reload_lines(applied, changed.as_deref(), &not_applied, is_told);
+    let lines = reload_lines(applied, changed.as_deref(), &not_applied);
     if json {
         return crate::output::json(&serde_json::json!({
             "schema_version": 1,
@@ -82,7 +80,6 @@ fn reload_lines(
     applied: Option<bool>,
     changed: Option<&[String]>,
     not_applied: &[String],
-    is_told: bool,
 ) -> Vec<String> {
     if applied.is_none() {
         return vec!["config OK; reload signalled to the server and attached clients".to_owned()];
@@ -97,12 +94,9 @@ fn reload_lines(
     } else {
         ", except as listed below"
     };
-    let clients = if is_told {
-        " and attached clients are reloading"
-    } else {
-        "; clients take it up when they attach"
-    };
-    let first = format!("config OK; the server applied it{what}{except}{clients}");
+    let first = format!(
+        "config OK; the server applied it{what}{except} and attached clients are reloading"
+    );
     let kept = not_applied.iter().map(|why| format!("not applied: {why}"));
     std::iter::once(first).chain(kept).collect()
 }
@@ -119,19 +113,7 @@ pub(crate) enum Reloaded {
     Applied {
         changed: Option<Vec<String>>,
         not_applied: Vec<String>,
-        /// Whether clients that are attached read it again too.
-        is_told: bool,
     },
-}
-
-impl Reloaded {
-    /// Whether clients that are attached now read their config again.
-    pub(crate) const fn is_told(&self) -> bool {
-        match self {
-            Self::Signalled => true,
-            Self::Applied { is_told, .. } => *is_told,
-        }
-    }
 }
 
 /// Why [`ring_config_reload`] did not confirm the doorbell.
@@ -220,7 +202,6 @@ async fn reload_two(socket_path: &Path) -> Result<Reloaded, ReloadRingError> {
     Ok(Reloaded::Applied {
         changed: Some(answer.changed),
         not_applied: answer.waiting,
-        is_told: false,
     })
 }
 
@@ -235,7 +216,6 @@ fn reload_outcome(value: Option<&[u8]>, nonce: &str) -> Result<Reloaded, ReloadR
             None => Ok(Reloaded::Applied {
                 changed: outcome.changed,
                 not_applied: outcome.not_applied,
-                is_told: true,
             }),
         },
         _ => Ok(Reloaded::Signalled),
@@ -271,28 +251,19 @@ mod tests {
         use super::reload_lines;
         let changed = ["producers".to_owned()];
         assert_eq!(
-            reload_lines(
-                Some(false),
-                Some(&changed),
-                &["producer-a: no".to_owned()],
-                true
-            ),
+            reload_lines(Some(false), Some(&changed), &["producer-a: no".to_owned()],),
             [
                 "config OK; the server applied it (changed: producers), except as listed below and attached clients are reloading",
                 "not applied: producer-a: no",
             ]
         );
         assert_eq!(
-            reload_lines(Some(true), Some(&[]), &[], true),
+            reload_lines(Some(true), Some(&[]), &[]),
             [
                 "config OK; the server applied it (no section changed) and attached clients are reloading"
             ]
         );
-        assert!(
-            !reload_lines(None, None, &[], true)
-                .concat()
-                .contains("applied")
-        );
+        assert!(!reload_lines(None, None, &[]).concat().contains("applied"));
     }
 
     /// The read-back of a server that reports its reload: applied, refused
