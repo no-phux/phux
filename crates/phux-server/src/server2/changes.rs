@@ -11,6 +11,7 @@ use phux_protocol::wire::frame::ErrorCode;
 
 use super::again::Again;
 use super::asks::{Answer, not_found};
+use super::audited::Deed;
 use super::host::Server;
 use super::keep::Stored;
 use super::listeners::Others;
@@ -45,6 +46,10 @@ impl Server {
         let request_id = ask.request_id;
         let apply: Change = Registry::apply_for;
         let asked = self.change(client, (ask, runs), now, apply)?;
+        self.record(
+            client,
+            Deed::applied(&asked.command.op, &asked.applied.transition),
+        );
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };

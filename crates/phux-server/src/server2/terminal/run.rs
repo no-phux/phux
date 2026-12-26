@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::asks::{Calls, conversation, sent};
 use super::branch::Branch;
+use super::doubt::Asked;
 use super::last::Last;
 use super::left::Left;
 use super::own::Own;
@@ -69,6 +70,7 @@ pub(super) struct Run {
     /// Its agent has a session that is open.
     session: Arc<AtomicBool>,
     proc: Option<ProcIdentity>,
+    asked: Asked,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
     /// The program is gone.
@@ -119,6 +121,7 @@ impl Run {
             agent: engine.handle.companion::<AgentParent>().cloned(),
             session,
             proc: engine.proc,
+            asked: Asked::default(),
             token: engine.token.clone(),
             over: AtomicBool::new(false),
             last: Mutex::new(None),
@@ -296,6 +299,8 @@ impl Follow {
                 want = self.wants.next(&self.run.told) => want.note(&mut lock(&self.run.told).last),
             }
         };
+        let run = &self.run;
+        run.asked.or_the_system(outcome, &run.token).await;
         self.end(outcome).await;
     }
 

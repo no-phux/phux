@@ -17,6 +17,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{Delivery, Flavor, Need, OutputSpec, Tag};
 
 use super::approvals::can_wait;
+use super::audited::Deed;
 use super::client::Client;
 use super::handover::TooMany;
 use super::host::Server;
@@ -122,7 +123,12 @@ impl Server {
             return Err(not_yet("requests for another caller"));
         }
         self.may_send(client, &message)?;
-        self.carry_out(client, message, now)
+        let deed = Deed::of(&message);
+        self.carry_out(client, message, now)?;
+        if let Some(deed) = deed {
+            self.record(client, deed);
+        }
+        Ok(())
     }
 
     /// Say why a message was not carried out.

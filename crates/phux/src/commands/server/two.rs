@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use phux_client::blocks::{Link, terminal};
 use phux_client_core::blocks::{OpenTab, Request};
-use phux_config::AuditReads;
 use phux_config::machine_policy::{MachinePolicy, REMEDY};
 use phux_core::block::{Op, Opaque};
 use phux_core::resource::TerminalLaunch;
@@ -32,7 +31,8 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     if let Err(code) = without(args, by_service || args.resume.is_some()) {
         return code;
     }
-    if let Err(why) = allowed(&MachinePolicy::read()) {
+    let policy = MachinePolicy::read();
+    if let Err(why) = allowed(&policy) {
         // After an upgrade its programs would be lost with it.
         if args.resume.is_none() {
             error!("server: {why}");
@@ -41,7 +41,7 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
         }
         tracing::warn!("{why}");
     }
-    match prepared(args, socket, by_service) {
+    match prepared(args, socket, by_service, &policy) {
         Ok(config) => {
             info!("server: phux 2.0 (Ctrl-C to stop)");
             let socket = config.start.socket.clone();
@@ -81,21 +81,14 @@ fn allowed(policy: &MachinePolicy) -> Result<(), String> {
         return Err("the machine policy can not be trusted".to_owned());
     }
     let unix = policy.transport("unix", None);
-    unix.map_err(|why| why.to_string())?;
-    if policy.audit_reads() == Some(AuditReads::Full) {
-        return Err(
-            "the machine policy wants every read kept (`audit-reads`, or a \
-                    `min-version` above this phux), which a 2.0 server can't do yet"
-                .to_owned(),
-        );
-    }
-    Ok(())
+    unix.map_err(|why| why.to_string())
 }
 
 fn prepared(
     args: &ServerArgs,
     socket: Option<PathBuf>,
     by_service: bool,
+    policy: &MachinePolicy,
 ) -> Result<Config, ExitCode> {
     // Before anything can start a thread.
     let again = Again::of_this_process().map_err(|why| {
@@ -103,9 +96,10 @@ fn prepared(
         ExitCode::FAILURE
     })?;
     let socket = prepare_process(socket, args.daemonize, args.resume)?;
+    let again = again.on(&socket);
     startup::private_state_dir();
     let mut theirs = load_config()?;
-    let listen = listens(&mut theirs, args).map_err(|why| {
+    let listen = listens(&mut theirs, args, policy).map_err(|why| {
         error!("server failed: {why}");
         ExitCode::FAILURE
     })?;
@@ -132,18 +126,22 @@ fn prepared(
         start,
         listen,
         uplinks: Some(machine_policy::uplink_source()),
+        audit_reads: policy.effective_audit_reads(theirs.audit.reads),
         again: Some(again),
         ..config
     })
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.
-fn listens(theirs: &mut phux_config::Config, args: &ServerArgs) -> Result<Listen, String> {
-    let policy = MachinePolicy::read();
+fn listens(
+    theirs: &mut phux_config::Config,
+    args: &ServerArgs,
+    policy: &MachinePolicy,
+) -> Result<Listen, String> {
     let asked = [args.listen, args.quic];
-    let ([ws, quic], relay) = machine_policy::apply(&policy, theirs, asked, args.connect.clone());
+    let ([ws, quic], relay) = machine_policy::apply(policy, theirs, asked, args.connect.clone());
     let mut env = ServerEnv::from_process();
-    machine_policy::apply_env(&policy, &mut env);
+    machine_policy::apply_env(policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);
     env.quic_addr = quic.or(env.quic_addr);
     let relays = match relay_urls(&theirs.iroh.relays) {
@@ -252,7 +250,7 @@ mod tests {
     #[test]
     fn it_does_not_start_against_the_machine_policy() {
         assert_eq!(says("allow-remote = false\nallow-share = false\n"), Ok(()));
-        assert_eq!(says("audit-reads = \"summary\"\n"), Ok(()));
+        assert_eq!(says("audit-reads = \"full\"\n"), Ok(()));
         for (text, why) in [
             (
                 "[network]\ndeny-transports = [\"unix\"]\n",
@@ -262,9 +260,7 @@ mod tests {
                 "[network]\nallow-transports = [\"ws\"]\n",
                 "allow-transports",
             ),
-            ("audit-reads = \"full\"\n", "audit-reads"),
             ("this is no policy", "trusted"),
-            ("min-version = \"999\"\n", "min-version"),
         ] {
             let said = says(text).expect_err(text);
             assert!(said.contains(why), "{text}: {said}");

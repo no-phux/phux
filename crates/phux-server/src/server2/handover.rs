@@ -23,7 +23,7 @@ use std::fs::File;
 use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -175,6 +175,8 @@ pub struct Again {
 
 /// What says that a server goes on from another.
 const RESUME: &str = "--resume";
+/// What says where it listens.
+const SOCKET: &str = "--socket";
 
 impl Again {
     /// As this process was started. Called before it has a second thread.
@@ -195,6 +197,18 @@ impl Again {
     /// Whether it goes on from another.
     pub(super) const fn goes_on(&self) -> bool {
         self.resume.is_some()
+    }
+
+    /// Started again it stays on `socket`. The new program may be older or newer
+    /// and look for one elsewhere, and a server of 1.x reads nothing of this one.
+    #[must_use]
+    pub fn on(mut self, socket: &Path) -> Self {
+        let names_one =
+            |arg: &OsString| arg == SOCKET || arg.to_string_lossy().starts_with("--socket=");
+        if !self.args.iter().any(names_one) {
+            self.args.extend([SOCKET.into(), socket.into()]);
+        }
+        self
     }
 
     /// Its arguments, without what says that it goes on from another.
@@ -399,6 +413,7 @@ impl Upgrade<'_> {
         ready.file.rewind()?;
         // What keeps the computer awake watches this process, which stays.
         crate::keep_awake::release();
+        crate::audit::write_out();
         Err((ready.program.command()?)
             .args(&self.again.args)
             .arg(RESUME)
@@ -507,6 +522,8 @@ pub(super) struct TooMany;
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::Again;
 
     type Tested = Result<(), Box<dyn std::error::Error>>;
@@ -517,6 +534,9 @@ mod tests {
         let again = read(&["server", "--resume", "12", "--name", "a"])?;
         assert_eq!(again.args, ["server", "--name", "a"]);
         assert_eq!(again.resume, Some(12));
+        let named = again.on(Path::new("/s"));
+        assert_eq!(named.args, ["server", "--name", "a", "--socket", "/s"]);
+        assert_eq!(named.on(Path::new("/t")).args.last(), Some(&"/s".into()));
         assert!(read(&["--resume"]).is_err());
         assert!(read(&["--resume", "x"]).is_err());
         assert_eq!(read(&["--dir", "x"])?.resume, None);

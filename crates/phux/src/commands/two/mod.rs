@@ -57,6 +57,7 @@ pub(crate) mod worktree;
 
 pub(crate) use doctor::doctor;
 pub(crate) use named::{names, session_of};
+pub(crate) use old::after_update;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -293,14 +294,6 @@ async fn reach(socket: &Path) -> Result<Option<Link>, Refusal> {
     }
 }
 
-/// The server on that computer speaks 1.x.
-fn old(computer: Option<&str>) -> Refusal {
-    let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
-    let message = format!("{whose} runs phux 1.x, and this computer 2.0");
-    let remedy = "run `phux update` there";
-    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
-}
-
 /// A server that is replaced just then hangs up, and the next one answers.
 async fn greeted(socket: &Path) -> Result<Link, LinkError> {
     match Link::connect(socket, "phux").await {
@@ -352,7 +345,12 @@ fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Resul
     let why = match met {
         Ok(Ok(link)) => return Ok(link),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
-            old(super::attach::far::asked().as_deref())
+            old::there(super::attach::far::asked().as_deref())
+        }
+        Ok(Err(LinkError::Io(why)))
+            if old::is_nobody(&why) && !super::attach::far::is_way(socket) =>
+        {
+            old::none_answers(socket)
         }
         // A 1.x phux is never started in its place.
         Ok(Err(why)) => Refusal::new(

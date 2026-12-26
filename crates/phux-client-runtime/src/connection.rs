@@ -422,7 +422,7 @@ mod wsl;
 
 pub(crate) use establish::{DialFailure, establish, sign_in};
 pub use ssh::{
-    AGENT_REFUSED as SSH_AGENT_REFUSED, ASKPASS_ENV, NO_SERVER, agent as ssh_agent,
+    AGENT_REFUSED as SSH_AGENT_REFUSED, ASKPASS_ENV, NO_SERVER, OLD_SERVER, agent as ssh_agent,
     batch_control_options as ssh_batch_control_options, control_options as ssh_control_options,
     failure_hint as ssh_failure_hint, host_key_remedy, master_options as ssh_master_options,
     needs_person as ssh_needs_person, pre_auth_drop as ssh_pre_auth_drop,

@@ -19,6 +19,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use super::audited::record_connection;
 use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
@@ -485,6 +486,7 @@ impl super::host::Server {
         if client.proof.is_some() {
             self.comes.notify_one();
         }
+        record_connection(&client, true);
         self.clients.insert(id, client);
         self.count.send_replace(self.clients.len());
         let news = self.live.client(line);
@@ -500,6 +502,7 @@ impl super::host::Server {
             // It was made to leave.
             return;
         };
+        record_connection(&one, false);
         one.gone.cancel();
         self.end_leases_of(id);
         self.keys.withdraw(id);

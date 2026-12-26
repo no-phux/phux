@@ -37,6 +37,7 @@ mod ways;
 use ends::Carried;
 pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
+pub(super) use failed::none_runs;
 use failed::{LOST, in_words, refused};
 use here::is_number;
 #[cfg(feature = "blood-tui")]
