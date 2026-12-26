@@ -1,10 +1,12 @@
-// The unfinished 2.0 code sits behind the Cargo feature `line2`. `next` ships
-// green main every few hours, so nothing that is shipped may turn it on.
+// The unfinished 2.0 code sits behind the Cargo feature `line2`. The `blood`
+// channel ships it. `next` ships green main every few hours, so nothing else may.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Glob } from "bun";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import { isTable } from "../lib/value.ts";
+
+const BUILD = "packaging/build-release-binaries.sh";
 
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
 
@@ -44,7 +46,7 @@ test("no crate or app turns line2 on by itself", () => {
   for (const path of manifests) expect([path, turnsOn(read(path))]).toEqual([path, []]);
 });
 
-test("nothing that builds a release names line2, or asks for every feature", () => {
+test("only the blood channel is built with line2, and none with every feature", () => {
   const scripts = scan(
     "packaging/**/*.sh",
     "flake.nix",
@@ -54,8 +56,13 @@ test("nothing that builds a release names line2, or asks for every feature", () 
   );
   expect(scripts).toContain("packaging/build-release-binaries.sh");
   const named = scripts.filter((path) => /line2|phux2/.test(read(path)));
-  expect(named).toEqual([]);
-  expect(read("packaging/build-release-binaries.sh")).not.toContain("--all-features");
+  expect(named).toEqual([BUILD]);
+  const [before = "", ofBlood = "", after = ""] = read(BUILD).split(
+    /^if \[\[ \$\{PHUX_BUILD_CHANNEL:-stable\} == blood \]\]; then$|^else$/m,
+  );
+  expect(ofBlood).toContain('features=(--features "phux/blood-tui,phux/line2")');
+  for (const others of [before, after]) expect(others).not.toMatch(/line2|phux2/);
+  expect(read(BUILD)).not.toContain("--all-features");
 });
 
 test("the check above would notice", () => {
