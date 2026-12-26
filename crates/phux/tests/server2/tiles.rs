@@ -16,9 +16,9 @@ use phux_server::server2::{JUDGES_WITHIN, SOCKET};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
-use crate::asks::run;
 use crate::client::{Client, Newest, rand_bytes, same};
 use crate::life::{made, session, sh};
+use crate::server::run;
 
 const BITMAP: &str = "toy.bitmap/1";
 

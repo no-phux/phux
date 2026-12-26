@@ -1,11 +1,9 @@
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use phux_core::actor::PrincipalKind;
 use phux_core::block::{BlockKey, CreatorGeneration, RunId};
-use phux_core::{FreshKeys as _, InstanceId};
 use phux_protocol::ids::StreamId;
-use phux_protocol::kinds::{Verb, Verbs};
+use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EndWhy, ToClient};
 use phux_protocol::wire::framing::split_frame;
@@ -13,17 +11,11 @@ use phux_resource::creator::{
     Body, Cut, Delivery, Item, Need, NewSnapshot, OutputSpec, RunAt, Tag,
 };
 use tokio::task::LocalSet;
-use tokio_util::sync::CancellationToken;
 
 use super::{BEHIND_BYTES, COMES_WITHIN, Held, Pace, State, View, ViewId};
-use crate::creators::Registry;
-use crate::edge2::Viewer;
-use crate::server2::client::{Client, Out, Written};
-use crate::server2::first::First;
-use crate::server2::host::{Host, owner};
-use crate::server2::keep::Stored;
-use crate::server2::rest::Rest;
-use crate::state::{OsKeys, now_stamp};
+use crate::server2::client::{Out, Written};
+use crate::server2::fixture::{a_client, a_host};
+use crate::server2::host::Host;
 
 mod walk;
 
@@ -91,44 +83,6 @@ struct Waiting {
     id: ViewId,
     written: Written,
     _dir: tempfile::TempDir,
-}
-
-fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let opened = crate::server2::open(&dir.path().join("store"), now_stamp())?;
-    let stored = Stored::new(opened.store, opened.journal_seq);
-    let server = InstanceId::from_bytes(OsKeys.fresh());
-    let rest = Rest::new(InstanceId::from_bytes([7; 16]));
-    let registry = Registry::new(opened.model, stored, rest, server, Box::new(OsKeys));
-    let registry = registry.map_err(|why| why.to_string())?;
-    let host = Host::new(
-        registry,
-        server,
-        "test".to_owned(),
-        First::new(phux_config::FirstSession::default(), "/bin/sh".to_owned()),
-        Vec::new(),
-        crate::server2::JUDGES_WITHIN,
-        crate::server2::handover::Door::new(None).0,
-    );
-    Ok((dir, host))
-}
-
-fn a_client(id: u32, out: Out) -> Client {
-    Client {
-        id,
-        name: "test".to_owned(),
-        platform: None,
-        sees: Viewer::owner(),
-        may: Verbs::ALL,
-        calls: 0,
-        kind: PrincipalKind::Human,
-        caller: owner(),
-        chunk: 1024,
-        wants: wire::Subscription::default(),
-        streams: 1,
-        out,
-        gone: CancellationToken::new(),
-    }
 }
 
 impl Waiting {

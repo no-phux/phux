@@ -27,9 +27,9 @@ use phux_server::server2::{JUDGES_WITHIN, SOCKET};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
-use crate::asks::run;
 use crate::client::{Client, same};
 use crate::life::{command, made, session};
+use crate::server::run;
 
 const FORMAT: &str = "film.picture/1";
 const PICTURE: usize = 100_000;
@@ -85,6 +85,7 @@ impl Creator for Films {
             requires: std::collections::BTreeSet::new(),
             takes_flavors: false,
             flavors: vec![Flavor {
+                uses_ssh_keys: false,
                 name: "film".parse().unwrap(),
                 other_names: Vec::new(),
                 title: "Film".to_owned(),

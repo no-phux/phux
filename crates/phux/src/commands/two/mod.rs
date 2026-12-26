@@ -97,6 +97,8 @@ const fn stays(command: &Command) -> bool {
     matches!(
         command,
         Command::Server(_)
+            | Command::Creator(_)
+            | Command::Audit(_)
             | Command::PreviewUpgrade(_)
             | Command::Pick(_)
             | Command::Play(_)

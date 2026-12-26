@@ -16,6 +16,7 @@ use serde_json::json;
 use super::*;
 use crate::creators::{ConnId, NotReading, Peer};
 use crate::model_walk::{Real, Step, walk_all};
+use crate::server2::client::Client;
 
 mod beside;
 

@@ -7,7 +7,6 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_config::KeepAwake;
 use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
 use phux_core::{OperationId, PrincipalId, SessionKey};
 use phux_creator_kit::toy::Echo;
@@ -23,15 +22,14 @@ use phux_resource::creator::{
     OutputSpec, Refused, Repeat, Reply, Resume, Review, Size, Start, StartFailed, Started, Stop,
     ViewFailed, ViewStart,
 };
-use phux_server::hub::SatelliteSource;
-use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, serve};
+use phux_server::server2::{JUDGES_WITHIN, SOCKET};
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{made, session};
-use crate::server::until;
+use crate::server::{run, until};
 
 const QUESTION: &str = "word";
 
@@ -331,33 +329,6 @@ impl Drop for Here {
     fn drop(&mut self) {
         self.stop.cancel();
     }
-}
-
-/// A 2.0 server in this thread, with one more creator.
-pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges_within: Duration) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let config = Config {
-        dir,
-        name: "here".to_owned(),
-        engine: Arc::new(phux_terminal::TerminalEngine),
-        shell: "/bin/sh".to_owned(),
-        first: phux_config::FirstSession::default(),
-        notes: false,
-        history: phux_config::ScrollbackLimits::default(),
-        creators: vec![more],
-        judges_within,
-        awake: KeepAwake::Off,
-        agent: false,
-        linked: SatelliteSource::new(|| Ok(Vec::new())),
-        ssh: "ssh".into(),
-        stop,
-        again: None,
-    };
-    let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
-    served.unwrap();
 }
 
 fn new_id() -> OperationId {
