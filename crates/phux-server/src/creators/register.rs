@@ -112,6 +112,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             expected,
             waiting: BTreeMap::new(),
             closed: BTreeSet::new(),
+            shows: BTreeMap::new(),
         };
         if let Some(conn) = self.conns.get_mut(&id) {
             conn.registered = Some(registered);

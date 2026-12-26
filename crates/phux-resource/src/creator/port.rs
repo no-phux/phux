@@ -248,7 +248,8 @@ pub enum RunAnswer {
         generation: CreatorGeneration,
     },
     /// It ended, by what core knows, or it is another run than the block's.
-    /// Whatever the creator still has of it ends now.
+    /// Whatever the creator still has of it ends now. When it was the block's
+    /// newest, viewers may still ask what is left to see of it.
     Over,
 }
 

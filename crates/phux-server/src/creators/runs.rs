@@ -104,10 +104,16 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return Ok(RunAnswer::Over);
         };
         self.is_own(id, at.block)?;
-        let run = block.run.as_ref().filter(|run| run.id == at.run);
-        let Some(run) = run.filter(|run| run.state.may_be_running()) else {
+        let Some(run) = block.run.as_ref().filter(|run| run.id == at.run) else {
             return Ok(RunAnswer::Over);
         };
+        if !run.state.may_be_running() {
+            let conn = self.conns.get_mut(&id);
+            if let Some(own) = conn.and_then(|conn| conn.registered.as_mut()) {
+                own.shows.insert(at.block, at.run);
+            }
+            return Ok(RunAnswer::Over);
+        }
         let is_known = run.generation == at.generation
             && is_open(run.state)
             && run.state != RunState::Starting;

@@ -27,6 +27,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::branch::Branch;
 use super::last::Last;
+use super::left::Left;
 use super::question::Question;
 use super::says::Says;
 use super::signals::Signals;
@@ -82,34 +83,18 @@ pub(super) struct Run {
     /// The program is gone.
     over: AtomicBool,
     /// What it last looked like, once it is over.
-    last: Mutex<Option<Ended>>,
+    last: Mutex<Option<Left>>,
 }
 
-/// What an ended program leaves to look at.
-#[derive(Debug)]
-struct Ended {
-    usual: Cut,
-    /// With all the history that fits, when the usual one leaves some out.
-    whole: Option<Cut>,
-}
-
-impl Ended {
-    async fn of(terminal: &TerminalHandle) -> Option<Self> {
-        let usual = draw(terminal, USUAL_HISTORY).await?;
-        let whole = if usual.leaves_out {
-            draw(terminal, 0).await
-        } else {
-            None
-        };
-        Some(Self { usual, whole })
-    }
-
-    /// The one that has so many lines of history, 0 for all.
-    fn with(&self, lines: u32) -> Cut {
-        let is_usual = (1..=USUAL_HISTORY).contains(&lines);
-        let whole = self.whole.as_ref().filter(|_| !is_usual);
-        whole.unwrap_or(&self.usual).clone()
-    }
+/// What the program leaves to look at.
+async fn left(terminal: &TerminalHandle) -> Option<Left> {
+    let usual = draw(terminal, USUAL_HISTORY).await?;
+    let whole = if usual.leaves_out {
+        draw(terminal, 0).await
+    } else {
+        None
+    };
+    Some(Left { usual, whole })
 }
 
 impl Run {
@@ -509,7 +494,7 @@ impl Follow {
         self.says.rest(&self.run.port);
         self.keep();
         self.redraw(CutWhy::Final).await;
-        let last = Ended::of(&self.run.terminal).await;
+        let last = left(&self.run.terminal).await;
         *lock(&self.run.last) = last;
         self.run.over.store(true, Ordering::Relaxed);
         self.run.token.cancel();
@@ -577,7 +562,8 @@ impl BlockIo for Run {
 
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
         if self.is_over() {
-            return ready(Ok(None));
+            let left = lock(&self.last).clone();
+            return left.map_or_else(|| ready(Ok(None)), |left| left.carry());
         }
         let (typed, terminal) = (self.typed.clone(), self.terminal.clone());
         let (question, told) = (self.question.clone(), self.told.clone());
@@ -622,18 +608,18 @@ impl BlockIo for Run {
     }
 
     fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
+        let left = lock(&self.last).clone();
+        if let Some(left) = left {
+            return left.view(open);
+        }
         if !open.formats.contains(&named(VT)) {
             return ready(Err(ViewFailed::NoFormat));
         }
         let older = open.up.and_then(|up| read_older(&up));
         let lines = older.unwrap_or(USUAL_HISTORY);
-        let last = lock(&self.last).as_ref().map(|last| last.with(lines));
         let terminal = self.terminal.clone();
         Box::pin(async move {
-            let drawn = match last {
-                Some(last) => Some(last),
-                None => draw(&terminal, lines).await,
-            };
+            let drawn = draw(&terminal, lines).await;
             let cut = drawn.ok_or_else(|| ViewFailed::Refused {
                 why: "it can't be drawn".to_owned(),
             })?;

@@ -7,12 +7,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use phux_client_core::blocks::{Ask, OpenTab, Request};
-use phux_core::block::BlockKey;
+use phux_core::block::{BlockKey, OnEnd, RunState};
+use phux_protocol::v2::terminal::older_bytes;
 
 use crate::cli::{phux, shows, with};
 use crate::client::Client;
 use crate::crossing::{Crossing, asks, counts, listens, nothing_is_lost};
-use crate::life::{command, made, session};
+use crate::life::{command, made, session, state};
 use crate::person::configure;
 use crate::server::{Server, built, runs, until};
 
@@ -102,6 +103,30 @@ fn what_is_typed_until_the_very_end_arrives() -> Tested {
     });
     assert_eq!(got()?, lines);
     Ok(())
+}
+
+/// What a program left that ended before it, with its old lines.
+#[test]
+fn an_ended_program_is_still_to_be_seen() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let mut opening = command(&["/bin/sh", "-c", "echo oldest; seq 1 12000; echo newest"]);
+    opening.block.on_end = OnEnd::Keep;
+    let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
+    client.until("it ended", |client| {
+        state(client, block) == Some(RunState::Ended)
+    });
+    for _ in 0..2 {
+        upgrade(&server);
+        let mut client = Client::new(&server.socket());
+        let usual = client.open_view(block, Some((80, 24)));
+        client.shows(usual, "newest");
+        assert!(!client.views[&usual].text().contains("oldest"));
+        let whole = client.open_view_with(block, Some((80, 24)), Some(older_bytes(0)));
+        client.shows(whole, "newest");
+        client.shows(whole, "oldest");
+    }
 }
 
 /// Ten times over, with programs that write, listen and ask without a pause:

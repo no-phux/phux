@@ -85,6 +85,8 @@ pub(super) struct Registration {
     pub(super) waiting: BTreeMap<BlockKey, (RunId, Option<ExternalId>)>,
     /// Runs it was told are closed. What it still says of them crossed that.
     pub(super) closed: BTreeSet<(BlockKey, RunId)>,
+    /// Runs that were over before it registered, and that it still shows.
+    pub(super) shows: BTreeMap<BlockKey, RunId>,
 }
 
 /// The registry. See the [module](super).
@@ -314,17 +316,27 @@ impl<K: Keep, A: Around> Registry<K, A> {
         newest_of(&self.conns, creator)
     }
 
-    /// The live connection that holds a block's run, and how it names it.
+    /// The live connection that holds a block's run, or shows what is left
+    /// of it, and how it names it.
     pub(super) fn owner(&self, key: BlockKey) -> Option<(ConnId, RunAt)> {
         let block = self.model.block(key)?;
         let run = block.run.as_ref()?;
+        let holds = self.conn_of(&block.made_by.creator, run.generation);
+        let holds = holds.map(|id| (id, run.generation));
+        let (id, generation) = holds.or_else(|| self.shown_by(key, run.id))?;
         let at = RunAt {
             block: key,
             run: run.id,
-            generation: run.generation,
+            generation,
         };
-        self.conn_of(&block.made_by.creator, run.generation)
-            .map(|id| (id, at))
+        Some((id, at))
+    }
+
+    fn shown_by(&self, block: BlockKey, run: RunId) -> Option<(ConnId, CreatorGeneration)> {
+        self.conns.iter().find_map(|(id, conn)| {
+            let at = conn.registered.as_ref()?;
+            (at.shows.get(&block) == Some(&run)).then_some((*id, at.generation))
+        })
     }
 
     pub(super) fn conn_of(

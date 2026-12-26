@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
 use super::last::Last;
+use super::left::{self, Left};
 use super::question::Question;
 use super::run::{Before, Run, Told};
 use super::signals::{Sent, Signals};
@@ -134,7 +135,11 @@ impl Terminals {
             errno: None,
             why,
         };
-        let (head, seed) = read(&resume.carried.state).map_err(failed)?;
+        let state = &resume.carried.state;
+        if *state.format == *left::FORMAT {
+            return Left::read(state).map_err(failed);
+        }
+        let (head, seed) = read(state).map_err(failed)?;
         let [master] = <[_; 1]>::try_from(resume.carried.fds)
             .map_err(|fds| failed(format!("{} descriptors came with it", fds.len())))?;
         let source = EngineSource::Adopt {
