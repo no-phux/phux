@@ -229,6 +229,21 @@ test("the pane is for the session that the person writes in, on 1.x", async () =
   expect(calls.sessions).toEqual(["open a", "close", "open b", "close"]);
 });
 
+test("a prompt waits for no answer about its session", async () => {
+  process.env.PHUX_TERMINAL_ID = "7";
+  const calls = fakeCli();
+  let failed: (why: Error) => void = () => {};
+  const get = () => new Promise<never>((_, reject) => { failed = reject; });
+  const said = spyOn(console, "error").mockImplementation(() => {});
+  const hooks = await plugin.server({ client: { session: { get } } });
+  await hooks["chat.message"]!({ sessionID: "a" });
+  await Bun.sleep(0);
+  expect(calls.sessions).toEqual([]);
+  failed(new Error("no such session"));
+  await hooks.dispose!();
+  expect(said).toHaveBeenCalled();
+});
+
 const ofSession = (sessionID: string) => sessionID.startsWith("sub-") ? { parentID: sessionID.slice(-1) } : {};
 
 function fakeCli() {
