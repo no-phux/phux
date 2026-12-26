@@ -22,6 +22,8 @@ pub struct Look {
     priv of: (u64, bool),
     /// What was typed before it was open.
     priv held: Vec<(u8, Vec<u8>)> = [],
+    /// Its picture was asked for with older lines. Once is enough when nothing new can come.
+    priv has_older: bool = false,
     /// It was asked to run again, by that request, and this was its run before. What is typed waits.
     priv starts: Option<(u32, u64)> = .None,
 }
@@ -120,6 +122,7 @@ pub fn Link.open_view(mut l: Link, mut out: std.bytes.Bytes, i: u64, up: [u8]) {
     let (cols, rows) = l.looks[i].size
     open_view(mut out, request, l.host, l.looks[i].block, (cols, rows), l.cell, up)
     l.looks[i].view = .Asked { request }
+    l.looks[i].has_older = !up.is_empty()
     l.looks[i].told = (cols, rows, l.cell)
 }
 
@@ -140,7 +143,7 @@ pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) -> Option<(
     let block = l.looks[i].block
     // One that is only here for what was typed into it does not hold the size.
     if l.locked && o.cells && l.drawn().contains(block) { l.claim(mut out, block) }
-    if l.takes && l.drawn().contains(block) { l.take_keyboard(mut out, block, true) }
+    if l.takes && o.events is .Some(_) && l.drawn().contains(block) { l.take_keyboard(mut out, block, true) }
     if l.looks[i].starts is .Some(_) { return .Some((block, false)) }
     let lost = o.events is .None && !l.watches && l.looks[i].waits()
     for h in std.mem.take(mut l.looks[i].held) { l.put(mut out, block, h.0, h.1) }
