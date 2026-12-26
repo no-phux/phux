@@ -96,9 +96,11 @@ priv fn how(f: desk.base.Facts, x: desk.base.Share) -> (str, ui.Color) {
     if x.gone && x.version > 0 { return ("Its program has ended. This is the last of it.", f.look.warn) }
     if !x.refused.is_empty() { return (x.refused.clone(), f.look.quiet) }
     if x.drives { return ("You are using this page.", f.look.good) }
+    let use_it = if x.takes && x.picture { "Click in it to use it yourself." } else { "" }
+    if !x.note.is_empty() { return ("${x.note} ${use_it}".trim(), f.look.quiet) }
     let pane = if x.parent is .Some(p) { if f.row(p) is .Some(r) { r.name.clone() } else { "" } } else { "" }
     let from = if pane.is_empty() { "" } else { "From ${pane}. " }
-    ("${from}${if x.takes && x.picture { "Click in it to use it yourself." } else { "" }}", f.look.quiet)
+    ("${from}${use_it}", f.look.quiet)
 }
 
 priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) {
@@ -113,7 +115,7 @@ priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui
         v.on_input { move e => match e.kind {
             .Down { button: .Left, .. } => if uses { .Send(.Press { x: e.x, y: e.y, scale }) } else { .Send(.Take) },
             .Up { button: .Left } => if uses { .Send(.Lift { x: e.x, y: e.y, scale }) } else { .Pass },
-            .Wheel { dx, dy, precise } => if uses { .Send(.Wheel { dx: turned(dx, precise), dy: turned(dy, precise), scale }) } else { .Pass },
+            .Wheel { dx, dy, precise } => if uses { .Send(.Wheel { x: e.x, y: e.y, dx: turned(dx, precise), dy: turned(dy, precise), scale }) } else { .Pass },
             _ => .Pass,
         } }
     }
