@@ -380,6 +380,11 @@ async fn await_end(two: &mut Two, key: BlockKey, deadline: Deadline) -> Result<E
         match deadline.run(next).await {
             None => return Ok(End::TimedOut),
             Some(Err(why)) if is_missing(&why) => return Ok(End::Gone),
+            // The next server has what still runs, or says how it ended.
+            Some(Err(why)) if why.is_lost() => match two.again().await {
+                Err(refusal) if refusal.err.code == codes::NO_SUCH_TARGET => return Ok(End::Gone),
+                again => again?,
+            },
             Some(Err(why)) => return Err(why.into()),
             Some(Ok(message)) => {
                 if let Some(exit) = end_of(&message, key) {

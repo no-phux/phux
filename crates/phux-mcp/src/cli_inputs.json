@@ -491,11 +491,15 @@
     ],
     "properties": {
       "elapsed-seconds": {},
+      "for-program": {},
       "id": {},
       "question": {},
+      "result": {},
       "suggest": {},
       "surface": {},
-      "target": {}
+      "target": {},
+      "timeout": {},
+      "wait": {}
     }
   },
   "detach": {

@@ -20,6 +20,17 @@ run_phux() {
   "$phux" "$@" >/dev/null 2>&1 || true
 }
 
+# The agent shows a dialog and reads the keys that answer it. A phux before
+# --for-program ends with 2 and types an answer anyway. One that does not see
+# the agent in the pane refuses: a person hears of it all the same.
+ask_for_dialog() {
+  "$phux" ask --for-program "$target" "$1" >/dev/null 2>&1 && return
+  case $? in
+    2) run_phux ask "$target" "$1" ;;
+    *) run_phux notify --pane "$target" "$1" ;;
+  esac
+}
+
 # Does the server serve AgentSession resources? `phux status --json` lists
 # `resource_kinds` under `features` when it does. Probed once per hook. The
 # same answer has a `pane_problem` when this process does not run in the pane
@@ -213,7 +224,7 @@ case "$1" in
       emit ask
     fi
     emit_raw
-    run_phux ask "$target" "Claude needs attention"
+    ask_for_dialog "Claude needs attention"
     ;;
   done)
     write_recap

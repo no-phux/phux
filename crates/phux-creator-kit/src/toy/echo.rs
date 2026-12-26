@@ -163,6 +163,7 @@ impl Creator for Echo {
                 events: Vec::new(),
                 size: SizeUnit::Cells,
                 uses_ssh_keys: false,
+                knows_reader: false,
                 facts: Facts {
                     placeable: true,
                     needs_binding: false,

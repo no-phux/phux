@@ -8,7 +8,7 @@
 //!   its keyboard in, or for its only block. Otherwise its blocks are listed.
 
 use phux_client::blocks::{Asker, LinkError, NotOne, only_one, row, same};
-use phux_client_core::blocks::SessionView;
+use phux_client_core::blocks::{Request, SessionView};
 use phux_core::SessionKey;
 use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
@@ -148,6 +148,21 @@ impl Two {
             }
             found => Ok(found?),
         }
+    }
+
+    /// Do it. Blocks have a number for a person, and the server's words of why
+    /// not have their keys.
+    pub(crate) async fn done(&mut self, request: &Request) -> Result<(), Refusal> {
+        let Err(why) = self.link.done(request).await else {
+            return Ok(());
+        };
+        let mut refusal = Refusal::from(why);
+        for block in self.view().iter().flat_map(|view| view.blocks()) {
+            let words = &mut refusal.err.message;
+            let key = format!("block {}", block.key);
+            *words = words.replace(&key, &format!("@{}", block.alias.0));
+        }
+        Err(refusal)
     }
 
     /// What is on this host. A server that is replaced meanwhile is asked again.

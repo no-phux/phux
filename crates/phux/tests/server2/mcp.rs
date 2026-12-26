@@ -130,6 +130,10 @@ fn a_tool_gives_what_its_verb_does() {
     let beside = mcp.does("phux_spawn", &beside);
     let beside = beside["resource_id"].as_str().unwrap();
     assert_ne!(beside, at);
+    until("it is known what runs there", || {
+        let listed = cli::phux(&server, &["ls", "--json"]).json();
+        (!listed.to_string().contains(r#""program":null"#)).then_some(())
+    });
     for (tool, arguments, verb) in [
         ("phux_ls", json!({}), &["ls"][..]),
         ("phux_whoami", json!({}), &["whoami"]),

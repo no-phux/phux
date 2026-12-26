@@ -24,6 +24,8 @@ phux_watch {"target":"@1","timeout_secs":5}
     watch --timeout 5 --json -- @1
 phux_ask {"target":"@1","id":"q","question":"-x","suggestions":["yes","no"],"elapsed_seconds":3,"surface":"@2"}
     ask --elapsed-seconds 3 --id q --suggest yes --suggest no --surface @2 --json -- @1 -x
+phux_ask {"target":"@1","id":"q","question":"x","wait":true,"timeout_secs":5}
+    ask --id q --timeout 5 --wait --json -- @1 x
 phux_spawn {"target":"@1","split":"vertical","ratio":0.25,"cwd":"/w","command":["top","-d"],"retain_secs":60,"display":true}
     spawn --cwd /w --display --ratio 0.25 --retain 60 --split vertical --target @1 --json -- top -d
 phux_spawn {"satellite":"box","idempotency_key":"ID"}

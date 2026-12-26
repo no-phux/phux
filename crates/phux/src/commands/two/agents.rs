@@ -97,7 +97,7 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
 
 async fn name_block(two: &mut Two, key: BlockKey, name: Option<&str>) -> Result<(), Refusal> {
     let request = Request::rename_block(key, name.map(str::to_owned));
-    two.link.done(&request).await?;
+    two.done(&request).await?;
     Ok(())
 }
 

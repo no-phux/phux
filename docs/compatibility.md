@@ -169,7 +169,7 @@ Successful [foreground calls](./agents.md#mcp) return one object. V is
 | `phux_new` | 1 | `session`, `terminal_id`, `resource_id?` |
 | `phux_kill`, `phux_app_close` | 1 | `target`, `members?`, `killed: true`, `accepted: true`, `end_observed: false` |
 | `phux_detach` | 1 | `session` (null for all), `detached` (count) |
-| `phux_ask` | 1 | `event`, `id`, `question`, `suggestions`, `elapsed_seconds`, `terminal`, `resource_id?`, `surface?` |
+| `phux_ask` | 1 | `event`, `id`, `question`, `suggestions`, `elapsed_seconds`, `terminal`, `resource_id?`, `surface?`, `answer?` |
 | `phux_launch` | 1 | `integrations[]` for a list; else `integration`, `plugin`, `argv`, `terminal_id`, `resource_id?` |
 
 A close acknowledges the request; wait separately for exit.
@@ -266,7 +266,8 @@ platforms reject `--open` with exit 2.
 | `platform`, `protocol` | `platform.target`; `protocol.current` `major.minor`, `protocol.target` null unless feed matches target |
 | `artifact` | `archive`, `archive_url`, `checksum_url`, `signature_url`, `sha256` for `planned`/`installed`; else null |
 | `binaries`, `backup` | Binary names and nullable backup path |
-| `server_handoff` | For `installed`/`rolled-back`: `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`) and `detail`; else null. Check on exit 0. |
+| `servers` | Each server of this installation, 1.x and 2.0 and of every profile: `socket`, `result` and `detail`. `current` runs the installed phux already; `behind` runs another one and was not asked (`--check`); `other_installation` runs the program in `detail`, null if nobody can tell, and is left alone; the rest as below. With `up-to-date`, one that is behind is upgraded |
+| `server_handoff` | `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`) and `detail` of the first of them that was asked; else null. Check on exit 0. |
 | `desktop` | For an installed Phux Blood on the blood channel: `result` (`updated`, `current`, `failed`; `available` with `--check`, its short commit in `detail`) and `detail`; else null. Check on exit 0. |
 | `path_shadowed_by` | First `phux` on `PATH` if it resolves to a different file from the release install; else null |
 

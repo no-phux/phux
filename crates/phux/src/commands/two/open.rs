@@ -16,6 +16,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::{AttachTarget, SessionLifetime as Asked};
 use serde::Serialize;
 
+use super::attach::shown_last;
 use super::{Done, Refusal, Two, codes, without};
 use crate::commands::attach::far;
 use crate::commands::new::{new_session_name, requested_session_name, session_lifetime};
@@ -57,6 +58,13 @@ pub(super) fn opening(
         restore,
         ..TerminalLaunch::default()
     })
+}
+
+/// Nothing, for a block that has gone: a program that ends at once may take it
+/// away at any point.
+fn or_gone<T>(why: Refusal) -> Result<Option<T>, Refusal> {
+    let is_gone = why.err.code == codes::NO_SUCH_TARGET;
+    if is_gone { Ok(None) } else { Err(why) }
 }
 
 /// What a session made for a folder of this computer records of it.
@@ -126,13 +134,9 @@ impl Two {
             None => (applied.session, None),
             Some(made) => {
                 let words = format!("^{}", made.block.block);
-                let found = match self.block(&words).await {
-                    Ok(found) => Some(found),
-                    Err(why) if why.err.code == codes::NO_SUCH_TARGET => None,
-                    Err(why) => return Err(why),
-                };
+                let found = self.block(&words).await.map(Some).or_else(or_gone)?;
                 let row = match &found {
-                    Some(found) => Some(self.row(found).await?),
+                    Some(found) => self.row(found).await.map(Some).or_else(or_gone)?,
                     None => None,
                 };
                 (found.map(|found| found.session), Some((made.alias, row)))
@@ -293,14 +297,16 @@ async fn beside(
 }
 
 /// The session for a block that is put beside nothing: the one that was named,
-/// else that of the block this was typed in, else the host's own for such.
+/// else that of the block this was typed in, else the one a person was shown
+/// last, who looks there next.
 async fn home(two: &mut Two, named: Option<&str>) -> Result<SessionKey, Refusal> {
     let key = if let Some(name) = named {
         two.known_session(name).await?.session.key
     } else if let Some(own) = two.own_block().await? {
         own.session
     } else {
-        two.host().await?.intake
+        let host = two.host().await?;
+        shown_last(&host).map_or(host.intake, |session| session.key)
     };
     Ok(same(&key).map_err(LinkError::from)?)
 }
