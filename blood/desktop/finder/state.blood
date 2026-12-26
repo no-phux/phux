@@ -336,7 +336,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
         out.push(Row { title: none.0, detail: none.1, why: "none", go: .None })
     }
     if !past.is_empty() { out.push(head(if full { "In panes, the first ${past.len()}" } else { "In panes" })) }
-    if !refused.is_empty() { out.push(Row { title: "Not every pane was looked through", detail: refused, why: "none", go: .None }) }
+    if !refused.is_empty() { out.push(Row { title: refused, why: "none", go: .None }) }
     for h in past { out.push(h.clone()) }
     out
 }

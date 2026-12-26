@@ -29,9 +29,17 @@ test "find-in-panes looks in terminals, each with the name of its session" {
     s.panes.push(bphux.SnapPane { id: at(2) })
     c.find_panes("x", s)
     assert c.find_in == [(at(1), "work"), (at(2), "")] && c.hunt is .Some(_)
-    c.can.search = false
-    c.find_panes("x", s)
-    assert c.hunt is .Some(h) && h.done() && !h.refused.is_empty()
+    // A server of before the search is asked nothing.
+    let old = std.bytes.Bytes.new()
+    bphux.put_field(mut old, 4, [7, 0, 8, 0x80, 0, 0, 0, 0, 1])
+    c.can = bphux.server_can(old)
+    let asked = c.out.len()
+    for (away, way) in [("", "`phux upgrade`"), ("box", "on box. Run `phux update` there")] {
+        c.client.away = away.clone()
+        c.find_panes("x", s)
+        assert c.hunt is .Some(h) && h.done() && h.refused.contains(way)
+    }
+    assert c.out.len() == asked
 }
 
 test "who typed into a pane shows, fades and goes" {

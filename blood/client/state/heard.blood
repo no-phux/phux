@@ -202,7 +202,7 @@ pub fn Core.answer_question(mut c: Core, pane: PaneId, id: str, text: Option<str
 
 /// The server drops what is typed plainly into a pane that this client does not show, and says nothing.
 priv fn Core.answer_elsewhere(mut c: Core, pane: PaneId, id: str, text: str) {
-    if !c.can.receipts { c.say(.Warning, "This server cannot type into a pane that is not shown. Open it and answer there"); return }
+    if !c.can.receipts { c.say(.Warning, c.needs_newer("Answering a pane that is not shown")); return }
     let n = c.ask(.Answered { pane: pane.clone(), id: id.clone() })
     bphux.apply_line(mut c.out, n, c.operation(n), pane, std.bytes.of_str(text))
     c.asked_elsewhere(pane, .None)
