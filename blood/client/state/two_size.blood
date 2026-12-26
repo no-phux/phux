@@ -25,6 +25,7 @@ pub fn Core.fit_two(mut c: Core, spots: [Spot]) {
     c.fit_far(at)
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.cell = c.cell
+    l.display = c.display
     l.trim(mut c.out)
     for s in at { if c.far_of(s.0) is .None { l.fit(mut c.out, s.0, s.1, s.2) } }
     c.two = .Some(move l)

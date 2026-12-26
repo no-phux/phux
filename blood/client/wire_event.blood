@@ -2,7 +2,8 @@
 /// 1.x sends it.
 namespace bphux
 
-pub enum Typed { Key { key: bphux.state.Key }, Paste { text: Vec<u8>, trusted: bool }, Mouse { mouse: bphux.state.Mouse }, Focus { gained: bool } }
+/// A `Point` is at a pixel, and a `Mouse` in a cell.
+pub enum Typed { Key { key: bphux.state.Key }, Paste { text: Vec<u8>, trusted: bool }, Mouse { mouse: bphux.state.Mouse }, Point { kind: bphux.state.MouseKind, button: u32, x: u32, y: u32 }, Focus { gained: bool } }
 
 /// The bytes of an event. `cell` is the pixels of one, as the server was told.
 pub fn Typed.bytes(t: Typed, cell: Option<(u64, u64)>) -> std.bytes.Bytes {
@@ -10,6 +11,7 @@ pub fn Typed.bytes(t: Typed, cell: Option<(u64, u64)>) -> std.bytes.Bytes {
     match t {
         .Key { key } => { out.push_byte(0); out.push_bytes(key_event(key)) },
         .Mouse { mouse } => { let (x, y) = middle(mouse, cell); out.push_byte(1); out.push_bytes(mouse_event(mouse, x, y)) },
+        .Point { kind, button, x, y } => { out.push_byte(1); out.push_bytes(mouse_event(bphux.state.Mouse { kind, button, col: 0, row: 0 }, x.to_f64(), y.to_f64())) },
         .Paste { text, trusted } => { out.push_byte(3); out.push_bytes(paste_event(text, trusted)) },
         .Focus { gained } => { out.push_byte(2); out.push_byte(if gained { 0 } else { 1 }) },
     }
@@ -18,5 +20,5 @@ pub fn Typed.bytes(t: Typed, cell: Option<(u64, u64)>) -> std.bytes.Bytes {
 
 /// What kind of input it is to a 2.0 server.
 pub fn Typed.act(t: Typed) -> u8 {
-    match t { .Key { .. } => bphux.two.TYPED, .Paste { .. } => bphux.two.PASTED, .Mouse { .. } => bphux.two.POINTER, .Focus { .. } => bphux.two.FOCUS }
+    match t { .Key { .. } => bphux.two.TYPED, .Paste { .. } => bphux.two.PASTED, .Mouse { .. } | .Point { .. } => bphux.two.POINTER, .Focus { .. } => bphux.two.FOCUS }
 }
