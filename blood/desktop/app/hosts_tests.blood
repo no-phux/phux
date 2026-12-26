@@ -40,6 +40,9 @@ test "a computer on which nothing is open is said to be empty, and left alone" {
     a.lines[1].server.left = true
     let _ = a.settle()
     assert dials(a).is_empty() && a.windows[0].facts.computers[1].stands == .Empty
+    registry(mut a, "{\"hosts\":[{\"name\":\"box\",\"enabled\":false}]}")
+    let _ = a.settle()
+    assert a.windows[0].facts.computers[1].stands == .Paused
 }
 
 test "a pane that is asked for begins a session on a computer that has none" {
