@@ -28,8 +28,13 @@ pub(super) fn method() -> MethodSpec {
     }
 }
 
-/// `parent` hears what is said of the agent in a terminal.
-pub(super) async fn answer(parent: Option<AgentParent>, call: Call) -> Result<Opaque, CallFailed> {
+/// `parent` hears what is said of the agent in a terminal. One that needs
+/// nobody has `went_on`.
+pub(super) async fn answer(
+    parent: Option<AgentParent>,
+    went_on: impl FnOnce(),
+    call: Call,
+) -> Result<Opaque, CallFailed> {
     let report: Report = read(&call, REPORT_ARGS)?;
     let state = match report.activity {
         Open::Known(Activity::Working) => ReportedAgentState::Working,
@@ -37,6 +42,9 @@ pub(super) async fn answer(parent: Option<AgentParent>, call: Call) -> Result<Op
         Open::Known(Activity::Done) => ReportedAgentState::Done,
         _ => return Err(Refused::new("a hook says working, needs_you or done").into()),
     };
+    if state != ReportedAgentState::Blocked {
+        went_on();
+    }
     let gone = || Refused::new("its program is gone");
     let parent = parent.ok_or_else(|| Refused::new("nothing looks for an agent there"))?;
     let (reply, heard) = oneshot::channel();

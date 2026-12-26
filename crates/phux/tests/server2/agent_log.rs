@@ -127,8 +127,22 @@ fn a_record_says_what_the_agent_does() {
     let asked = json!({"id": "q", "question": "Go?", "suggestions": ["yes"]});
     emit(&server, &at, "ask", &asked);
     does("blocked");
-    let questions = phux(&server, &["agent", "questions", &at]).json();
-    assert_eq!(questions["questions"][0]["question"], "Go?", "{questions}");
+    let asks = || {
+        let asks = phux(&server, &["agent", "questions", &at]).json();
+        asks["questions"][0]["question"].as_str().map(str::to_owned)
+    };
+    assert_eq!(asks().as_deref(), Some("Go?"));
+    // Its hook asks as well, with words that say nothing, and takes neither
+    // back.
+    for goes_on in ["tool_end", "stop"] {
+        emit(&server, &at, "ask", &json!({}));
+        does("blocked");
+        let asked = phux(&server, &["ask", &at, "Claude needs attention"]);
+        assert_eq!(asked.code, Some(0), "{asked:?}");
+        assert_eq!(asks().as_deref(), Some("Claude needs attention"));
+        emit(&server, &at, goes_on, &json!({}));
+        until("nothing is asked", || asks().is_none().then_some(()));
+    }
 }
 
 /// With the codes and exits of a 1.x server.

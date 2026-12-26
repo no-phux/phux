@@ -145,6 +145,15 @@ impl Question {
         self.open.take().map(|ask| ask.id)
     }
 
+    /// What runs there went on, or is over. A hook asks with fixed words and
+    /// never takes them back, so this answers it.
+    pub(super) fn went_on(&mut self) -> Option<AskId> {
+        if self.by == By::Command {
+            return self.close();
+        }
+        None
+    }
+
     /// Type an answer as a person would, if the very agent that asked it has
     /// the terminal, `front`, and reads keys.
     pub(super) fn answer(
