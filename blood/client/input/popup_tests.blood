@@ -22,11 +22,11 @@ priv fn Rig.deeds(r: Rig) -> str {
             .Popup { command, cwd, host } => out.push("popup ${command} in ${host}${cwd}"),
             .ClosePopup => out.push("close"),
             .Split { .. } => out.push("split"),
-            .ClosePane { pane } => out.push("end ${pane_label(pane)}"),
+            .ClosePane { pane } => out.push("end ${pane.address()}"),
             .Unsupported { name } => out.push("no ${name}"),
             .Show { overlay } => out.push(match overlay { .PaneNumbers => "numbers", .Menu { title, .. } => title.clone(), .Prompt { .. } => "prompt", .Confirm { text, .. } => text.clone(), _ => "other" }),
             .SendKey { key } => out.push("key ${key.text}"),
-            .SendMouse { pane, mouse } => out.push("mouse ${pane_label(pane)} ${mouse.col},${mouse.row}"),
+            .SendMouse { pane, mouse } => out.push("mouse ${pane.address()} ${mouse.col},${mouse.row}"),
             _ => {},
         }
     }

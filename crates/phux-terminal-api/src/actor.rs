@@ -241,6 +241,31 @@ pub enum ScreenReply {
     NoAgentStart,
 }
 
+/// Read a block of rows as text (`SEARCH`), going back from the newest.
+#[derive(Debug)]
+pub struct TextRequest {
+    /// Rows to skip from the last row of the screen.
+    pub up: u32,
+    /// Rows there were when `up` was counted, so that those printed since are
+    /// skipped too; 0 when it is counted now.
+    pub rows: u32,
+    /// `None` when the engine failed; dropping the receiver is benign.
+    pub reply: oneshot::Sender<Option<TextBlock>>,
+}
+
+/// Whole lines that follow one another, as many as one turn of the actor reads.
+#[derive(Debug, Default)]
+pub struct TextBlock {
+    /// The rows, with a newline after each that does not wrap into the next.
+    pub text: String,
+    /// The byte of `text` where each row begins.
+    pub starts: Vec<u32>,
+    /// Rows below the block.
+    pub up: u32,
+    /// Rows the Terminal holds now, screen and history.
+    pub rows: u32,
+}
+
 pub use crate::handoff::{ProcessHandoff, UpgradeHandleRequest};
 
 /// Request the pane's live cwd from the kernel.
@@ -303,6 +328,8 @@ pub struct TerminalHandle {
     pub set_default_colors: mpsc::Sender<SetDefaultColorsRequest>,
     /// Structured screen reads (`GET_SCREEN`).
     pub screen: mpsc::Sender<ScreenRequest>,
+    /// Blocks of text (see [`TextRequest`]), served after all else.
+    pub text: mpsc::Sender<TextRequest>,
     /// Live cwd reads (see [`PwdRequest`]).
     pub pwd: mpsc::Sender<PwdRequest>,
     /// Process-facet reads (see [`ProcessFacetRequest`]).
@@ -412,6 +439,7 @@ impl TerminalHandle {
             native_release: mpsc::channel(1).0,
             set_default_colors: mpsc::channel(1).0,
             screen: mpsc::channel(1).0,
+            text: mpsc::channel(1).0,
             pwd: mpsc::channel(1).0,
             process: mpsc::channel(1).0,
             resize: ResizeSender::channel(1).0,

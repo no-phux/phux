@@ -1,0 +1,39 @@
+namespace bphux.net
+
+/// Looks until a port came or a job ended, for ten seconds at most.
+priv fn next_of(mut p: Ports<str>, mut jobs: Jobs) -> str needs { std.sys.Process, std.sys.Clock } {
+    let until = std.sys.Clock.now() + 10000000000
+    while std.sys.Clock.now() < until {
+        for d in jobs.look(std.sys.Clock.now()) { if p.ended(d) is .Some(e) { return "${e.port}: ${e.why}: ${std.text.join(e.waits, " ")}" } }
+        let came = p.arrived(mut jobs)
+        if !came.is_empty() { return std.text.join(came, " ") }
+        std.sys.Clock.sleep(std.time.nanos(2000000))
+    }
+    "nothing"
+}
+
+test "links wait for a port together, and a later one finds it here" {
+    provide { std.sys.Host } {
+        let jobs = Jobs.new()
+        let p: Ports<str> = Ports.new()
+        let now = std.sys.Clock.now()
+        for word in ["a", "b"] { assert p.bring(mut jobs, 7, 3000, "box", ["/bin/sh", "-c", "read x; echo here; cat"], word.clone(), now) is .Coming }
+        assert p.bring(mut jobs, 8, 3000, "mini", ["/bin/true"], "c", now) == .No { why: "it is taken by box" }
+        jobs.tell(7, "go\n", false)
+        assert next_of(mut p, mut jobs) == "a b"
+        assert p.bring(mut jobs, 8, 3000, "box", ["/bin/true"], "d", now) is .Here
+        jobs.close()
+    }
+}
+
+test "a port that does not come says why to all that waited, and is brought by the next link" {
+    provide { std.sys.Host } {
+        let jobs = Jobs.new()
+        let p: Ports<str> = Ports.new()
+        let now = std.sys.Clock.now()
+        assert p.bring(mut jobs, 7, 3000, "box", ["/bin/sh", "-c", "echo no route >&2; exit 1"], "a", now) is .Coming
+        assert next_of(mut p, mut jobs) == "3000: no route: a"
+        assert p.bring(mut jobs, 8, 3000, "box", ["/bin/cat"], "a", now) is .Coming
+        jobs.close()
+    }
+}

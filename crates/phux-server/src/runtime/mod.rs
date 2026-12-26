@@ -46,6 +46,7 @@ mod resume;
 pub mod revocation;
 #[cfg(test)]
 mod revocation_conformance;
+mod search;
 pub(crate) mod session_attach;
 pub(crate) mod spawn;
 #[cfg(test)]

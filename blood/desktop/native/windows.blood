@@ -1,0 +1,28 @@
+/// What a window of `ui` has from the system beside it: drops, and a key that works in every program.
+namespace native
+
+/// Has the window say what other apps drop on it, as `AppEvent.Dropped`. `window` is `ui`'s handle.
+pub fn take_drops(window: u64) needs { AppSys } { if std.os.target() is .MacOs { AppSys.take_drops(window) } }
+
+/// Why a key is not held.
+@derive(Copy, Eq, Show)
+pub enum KeyError {
+    /// The keyboard has no such key, or another program has it.
+    Taken,
+    /// The desktop gives no program such keys.
+    Unsupported,
+}
+
+/// Has each press of a key bring `AppEvent.Menu` with `command`, whatever program is in front. Only on Linux
+/// with X11. `key` is a character or `ui`'s code. It takes the place of the key that was held before.
+pub fn hold_key(key: u32, mods: u32, command: str) needs { AppSys } fails { KeyError } {
+    if !(std.os.target() is .Linux) { fail .Unsupported }
+    match AppSys.hold_key(key, mods, command) {
+        0i32 => {},
+        -2i32 => fail .Unsupported,
+        _ => fail .Taken,
+    }
+}
+
+/// Lets it go.
+pub fn free_key() needs { AppSys } { if std.os.target() is .Linux { let _ = AppSys.hold_key(0, 0, "") } }

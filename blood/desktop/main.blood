@@ -48,7 +48,7 @@ pub fn main() -> u8 needs { Io } {
             },
         }
     }
-    provide { ui.WindowHost, ui.DropSys, ui.ChordSys, native.AppSys, native.AppHost.Live } {
+    provide { ui.WindowHost, native.AppSys, native.AppHost.Live } {
         // The system gives what the app was started with to the first window.
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
@@ -69,7 +69,7 @@ pub fn main() -> u8 needs { Io } {
         // A Mac says at once whether it is dark, so that the first picture is right.
         if hosted { native.watch_look(); let _ = hear_system(mut a, mut edge, 0) }
         for x in items { a.ask(desk.edge.asked(x)) }
-        // The windows that take what other apps drop, and the keys that `ui` has a use for.
+        // The windows that take what other apps drop.
         let takes: Vec<u32> = []
         let system_key = desk.edge.SystemKey.new()
         let worn: Vec<Worn> = []
@@ -102,6 +102,7 @@ pub fn main() -> u8 needs { Io } {
                 let was = a.look.kind
                 if hosted { waits.append_move(hear_system(mut a, mut edge, win)) }
                 if a.look.kind != was { changed = true }
+                take_drops(r, mut a, mut edge)
                 for l in mut a.lines { if l.turn() { changed = true } }
                 if dress(mut r, mut a, mut worn) { changed = true }
                 place_quick(mut r, mut a, win)
@@ -120,8 +121,7 @@ pub fn main() -> u8 needs { Io } {
             if a.settle() { changed = true }
             for id in [w.id for w in a.windows if r.is_open(w.id) && !takes.contains(w.id)] {
                 takes.push(id)
-                // Else Ctrl+Q closes the window, and no program ever gets it.
-                let _ = r.with_window(id) { mut w => { let _ = w.accept_drops(true); let _ = w.app_chords(true) } }
+                native.take_drops(r.window_handle(id))
             }
             for id in [w.id for w in a.windows] { let _ = r.with_window(id) { mut w => if a.sync_images(id, mut w) { changed = true } } }
             if paint(mut studio, jobs, done, mut r, mut a) { changed = true }
@@ -145,13 +145,14 @@ pub fn main() -> u8 needs { Io } {
                     .Over => { status = if script.failed.is_empty() { 0 } else { 1 }; break },
                 }
             }
+            if !scripted { if wake is .Some(t) { native.wake_in(if t > now { t - now } else { 0 }) } }
             let host = r.now_ns()
             let more = r.next(mut a,
-                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| { shell(a, opens, wake, now, host, mut sh); if system >= 0 { sh.wake_fd(system) }; if calls is .Some(fd) { sh.wake_fd(fd) } },
+                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| { shell(a, opens, wake, now, host, mut sh); if system >= 0 { sh.fd(system, .Woke) }; if calls is .Some(fd) { sh.fd(fd, .Woke) } },
                 |win: u32, a: desk.app.App, mut v: ui.View<desk.app.Event>| { for w in a.windows { if w.id == win { desk.app.draw(w, a.panes, mut v) } } },
                 |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             if !more { break }
-            take_drops(mut r, mut a)
+            if native.has_reader() { tell_readers(r, a) }
             if r.open_error_count() > 0 { say_no_window(hosted); status = 1; break }
         }
         jobs.close()
@@ -212,10 +213,11 @@ priv fn give(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, win
     let _ = r.send(mut a, win, move e, |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
 }
 
-priv fn take_drops(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.DropSys } {
-    loop {
-        let .Some(d) = r.next_drop() else { return }
-        if d.what is .Some(what) { a.dropped(d.window, d.x, d.y, match what { .Items(x) => desk.pane.quoted(x), .Text(x) => x.clone() }) }
+priv fn take_drops(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut e: desk.edge.Edge) {
+    for d in std.mem.take(mut e.drops) {
+        let i = a.windows.find_index({ w => r.is_open(w.id) && r.window_handle(w.id) == d.window }) ?? { continue }
+        let win = a.windows[i].id
+        a.dropped(win, d.x, d.y, d.text)
     }
 }
 
@@ -224,7 +226,7 @@ priv fn sooner(wake: Option<u64>, t: u64) -> Option<u64> { .Some(std.num.min(wak
 /// When the next turn is due although nothing happens.
 priv fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
     let wake = e.wake(now)
-    if !a.effects.is_empty() || a.busy || a.behind || a.opened is .Some(_) { wake = .Some(now) }
+    if !a.effects.is_empty() || a.behind || a.opened is .Some(_) { wake = .Some(now) }
     if a.between_wake() is .Some(t) { wake = sooner(wake, t) }
     if a.minute is .Some(t) { wake = sooner(wake, t) }
     if a.shares_wake() is .Some(t) { wake = sooner(wake, t) }
@@ -253,6 +255,7 @@ priv fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> 
         match e {
             .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
             .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },
+            .Dropped { window, x, y, what } => edge.drops.push(desk.edge.Drop { window, x: x.to_f32(), y: y.to_f32(), text: match what { .Items(x) => desk.pane.quoted(x), .Text(x) => x.clone() } }),
             .Look { dark } => a.system_is(if dark { .Dark } else { .Light }),
             .Still { on } => a.motion = if on { .Instant } else { .Full },
             .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
@@ -335,8 +338,7 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }
-    sh.on_quit(.Quit)
-    // These end the wait and draw nothing: whether there is something new is known once the servers were read.
-    for l in a.lines { if l.server.watch() is .Some(fd) { sh.wake_fd(fd) } }
-    if wake is .Some(t) { sh.wake_at(host + (if t > now { t - now } else { 0 })) }
+    // These end the wait: whether there is something new is known once the servers were read.
+    for l in a.lines { if l.server.watch() is .Some(fd) { sh.fd(fd, .Woke) } }
+    if wake is .Some(t) { sh.at("turn", host + (if t > now { t - now } else { 0 }), .Woke) }
 }

@@ -158,6 +158,8 @@ pub(crate) const COMMAND_TAG_HOLD_CLOSE: u8 = 0x5e;
 pub(crate) const COMMAND_TAG_REOPEN_CLOSED: u8 = 0x5f;
 /// Wire tag for [`Command::ProcessStop`], gated on `features_ext2.PROCESS`.
 pub(crate) const COMMAND_TAG_PROCESS_STOP: u8 = 0x60;
+/// Wire tag for [`Command::Search`], gated on `features_ext2.SEARCH`.
+pub(crate) const COMMAND_TAG_SEARCH: u8 = 0x61;
 }
 
 // `InputEvent` tags (`ROUTE_INPUT`), mirroring the `INPUT_*` frame atoms.

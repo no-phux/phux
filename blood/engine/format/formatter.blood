@@ -66,7 +66,7 @@ pub fn span_of(s: vt.Screen, sel: CSelection) -> Option<Span> needs { std.Unsafe
     .Some(if forward { Span { from, to, rectangle: false } } else { Span { from: to, to: from, rectangle: false } })
 }
 
-priv fn whole(s: vt.Screen) -> Span {
+pub fn whole(s: vt.Screen) -> Span {
     Span { from: vt.AbsPoint.new(0, 0), to: vt.AbsPoint.new(s.pages.total_rows - 1, s.cols - 1), rectangle: false }
 }
 

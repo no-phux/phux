@@ -2,8 +2,7 @@
 //!
 //! The replay is a self-contained VT sequence that
 //! reproduces the grid on a fresh terminal of the same size. Order: reset, rows with SGR
-//! deltas (wide-cell tails skipped, soft wraps preserved), then cursor and
-//! mode bits. OSC 8 hyperlinks are not re-emitted.
+//! deltas and OSC 8 links (soft wraps preserved), then cursor and mode bits.
 
 use std::cell::Cell;
 
@@ -15,12 +14,10 @@ use phux_core::screen::{
 use phux_vt::{
     kitty_replay,
     render_pool::{RenderPool, RenderWalk, TerminalGeneration},
-    sgr::write_reset_and_sgr_unresolved,
 };
 
 use libghostty_vt::{
     RenderState, Terminal as GhosttyTerminal,
-    color::Rgb as RgbColor,
     fmt::{Extras, Format},
     grid_ref::GridRef,
     mode::Mode,
@@ -28,28 +25,24 @@ use libghostty_vt::{
     render::{CellIteration, CellIterator, Dirty, RowIteration, RowIterator, Snapshot},
     screen::{CellSemanticContent, CellWide, Screen},
     selection::Selection,
-    style::Style,
     terminal::CursorStyle as CursorVisualStyle,
 };
 
 use super::reference::{ConsumerReference, ReferenceCursorMode};
 
-mod blanks;
 mod encoding;
 mod incremental;
 mod projection;
 mod rendered;
 mod snapshot;
+mod text_block;
 
-use blanks::{Blanks, RowEnd};
-use encoding::{
-    assemble_diff, cell_style, emit_cell, emit_cell_bounded, emit_epilogue, emit_screen_mode,
-    encode_graphemes_bounded, write_cup,
-};
-use projection::{history_row_is_wrapped, history_window_start};
+pub use text_block::text_block;
+
+use encoding::{assemble_diff, emit_epilogue, emit_screen_mode, write_cup};
+use projection::history_window_start;
 use snapshot::{
-    full_paint_hint, paint_all_rows_bounded, replay_kitty_graphics_bounded,
-    write_full_paint_prologue,
+    paint_rows, paint_viewport_row, replay_kitty_graphics_bounded, write_full_paint_prologue,
 };
 
 /// `Some(0)` scrollback request sentinel: "all retained history".
@@ -70,9 +63,6 @@ struct ScrollbackWindow {
     /// True when retained history existed above the returned window.
     truncated: bool,
 }
-
-/// Inline grapheme-cluster buffer; deeper clusters retry on the heap.
-pub const GRAPHEME_INLINE: usize = 8;
 
 /// Errors that can occur while synthesising a snapshot.
 #[derive(Debug, thiserror::Error)]
@@ -118,12 +108,11 @@ struct BoundedSnapshotBytes {
 }
 
 impl BoundedSnapshotBytes {
-    fn with_capacity(max_bytes: usize, requested: usize) -> Result<Self, SynthesisError> {
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(requested.min(max_bytes))
-            .map_err(|_| SynthesisError::OutOfMemory)?;
-        Ok(Self { bytes, max_bytes })
+    const fn new(max_bytes: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            max_bytes,
+        }
     }
 
     const fn check(&self) -> Result<(), SynthesisError> {
@@ -133,8 +122,35 @@ impl BoundedSnapshotBytes {
             Err(SynthesisError::LimitExceeded)
         }
     }
-    const fn remaining(&self) -> usize {
-        self.max_bytes.saturating_sub(self.bytes.len())
+
+    /// Append what `write` puts in a buffer of about `guess` bytes. When that
+    /// is too small, it names the size it needs and runs once more.
+    fn append_with(
+        &mut self,
+        guess: usize,
+        mut write: impl FnMut(&mut [u8]) -> Result<usize, libghostty_vt::Error>,
+    ) -> Result<(), SynthesisError> {
+        let start = self.bytes.len();
+        let mut room = guess.min(self.max_bytes.saturating_sub(start));
+        loop {
+            self.bytes
+                .try_reserve_exact(room)
+                .map_err(|_| SynthesisError::OutOfMemory)?;
+            self.bytes.resize(start + room, 0);
+            match write(&mut self.bytes[start..]) {
+                Ok(written) => {
+                    self.bytes.truncate(start + written);
+                    return Ok(());
+                }
+                Err(libghostty_vt::Error::OutOfSpace { required }) if required > room => {
+                    room = required;
+                }
+                Err(error) => return Err(error.into()),
+            }
+            if start + room > self.max_bytes {
+                return Err(SynthesisError::LimitExceeded);
+            }
+        }
     }
 
     fn into_inner(self) -> Vec<u8> {
@@ -203,8 +219,8 @@ pub struct SnapshotSynthesizer<'alloc> {
     /// Per-tick rendered row bodies, rendered by [`Self::prepare_tick`]
     /// (dirty rows only) and shared by every consumer's diff.
     tick_rows: Vec<Vec<u8>>,
-    /// Each row's [`RowTail`], kept with [`Self::tick_rows`].
-    tick_tails: Vec<RowTail>,
+    /// Whether each row soft-wraps, kept with [`Self::tick_rows`].
+    tick_wraps: Vec<bool>,
     /// Cursor/mode epilogue for the current tick (consumer-independent).
     tick_epilogue: Vec<u8>,
     /// Alt-screen select bytes for the current tick; emitted only to a
@@ -225,7 +241,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             #[cfg(test)]
             last_rendered_rows: 0,
             tick_rows: Vec::new(),
-            tick_tails: Vec::new(),
+            tick_wraps: Vec::new(),
             tick_epilogue: Vec::new(),
             tick_screen_toggle: Vec::new(),
         })
@@ -254,27 +270,27 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         max_bytes: usize,
         image_protocols: phux_protocol::caps::ImageProtocolSet,
     ) -> Result<SnapshotBytes, SynthesisError> {
-        // A full snapshot must see the whole live grid, so it uses a fresh
-        // render state rather than the pooled one.
-        let (mut render_state, mut rows, mut cells) = fresh_render_trio()?;
-
-        let snapshot = render_state.update(terminal)?;
-        let (cols, rows_n) = grid_dims(&snapshot)?;
-        let mut out = BoundedSnapshotBytes::with_capacity(
-            max_bytes,
-            full_paint_hint(cols, rows_n, max_bytes),
-        )?;
-
+        let (cols, rows) = (terminal.cols()?, terminal.rows()?);
+        let mut out = BoundedSnapshotBytes::new(max_bytes);
         write_full_paint_prologue(&mut out, terminal)?;
-        paint_all_rows_bounded(&mut rows, &mut cells, &snapshot, (cols, rows_n), &mut out)?;
-
+        paint_rows(
+            terminal,
+            Point::Viewport,
+            (0, 0),
+            usize::from(rows),
+            &mut out,
+        )?;
         replay_kitty_graphics_bounded(terminal, &mut out, image_protocols)?;
-        emit_epilogue(&mut out.bytes, &snapshot, terminal)?;
+        emit_epilogue(
+            &mut out.bytes,
+            &RenderState::new()?.update(terminal)?,
+            terminal,
+        )?;
         out.check()?;
 
         Ok(SnapshotBytes {
             cols,
-            rows: rows_n,
+            rows,
             bytes: out.into_inner(),
             scrollback: Vec::new(),
             leaves_out: false,
@@ -355,10 +371,6 @@ impl From<SynthesisError> for phux_terminal_api::actor::ConsumerAttachError {
     }
 }
 
-/// The active SGR pen: style plus resolved fg/bg. Colors are part of the key
-/// so color-only changes between adjacent cells still emit an SGR delta.
-type Pen = (Style, Option<RgbColor>, Option<RgbColor>);
-
 /// The viewport half of a [`ScreenState`] projection.
 struct ViewportProjection {
     /// Grid width in cells at the moment of the walk.
@@ -373,23 +385,6 @@ struct ViewportProjection {
     wrapped: Vec<u32>,
     /// Sparse per-cell projection, `None` when the caller did not ask.
     cells: Option<Vec<CellInfo>>,
-}
-
-/// A fresh, unpooled render trio, for walks that must observe the whole
-/// live grid (a pooled state can serve pre-resize rows).
-fn fresh_render_trio<'alloc>() -> Result<
-    (
-        RenderState<'alloc>,
-        RowIterator<'alloc>,
-        CellIterator<'alloc>,
-    ),
-    SynthesisError,
-> {
-    Ok((
-        RenderState::new()?,
-        RowIterator::new()?,
-        CellIterator::new()?,
-    ))
 }
 
 /// The snapshot's `(cols, rows)` as one read.
@@ -423,78 +418,6 @@ where
 /// Soft-wrap bit of one viewport row: true when it continues onto the next.
 fn viewport_row_is_wrapped(row: &RowIteration<'_, '_>) -> Result<bool, SynthesisError> {
     Ok(row.raw_row()?.is_wrapped()?)
-}
-
-/// What a row hands the row below it: how it ends, and its last
-/// glyph (pen included) with that glyph's column.
-#[derive(Debug, Default, Clone)]
-struct RowTail {
-    end: RowEnd,
-    col: u16,
-    glyph: Vec<u8>,
-}
-
-/// `EL 0` at column 0: blanks the row and clears its soft-wrap bit.
-const ERASE_ROW: &[u8] = b"\x1b[K";
-
-/// Render one row into `body`, which a diff places after `CUP` to the row's
-/// first column and a pen reset. Each row's cells start from a fresh pen, so
-/// its bytes compare across ticks.
-///
-/// A cursor move cannot mark a soft wrap, so the client's bits are set the
-/// way a terminal sets them: an unwrapped row first erases itself, clearing a
-/// stale bit, and a row below a wrapped one first replays that row's last
-/// glyph, whose pending wrap carries the row's own first glyph over the edge.
-/// The row's bytes thus depend on `above`: a row whose wrap or last glyph
-/// changes re-renders the row below.
-fn render_row_body<'alloc>(
-    cells: &mut CellIterator<'alloc>,
-    row: &RowIteration<'alloc, '_>,
-    (row_index, cols): (u16, u16),
-    above: Option<&RowTail>,
-    body: &mut Vec<u8>,
-    tail: &mut RowTail,
-) -> Result<(), SynthesisError> {
-    let wrapped = viewport_row_is_wrapped(row)?;
-    if !wrapped {
-        body.extend_from_slice(ERASE_ROW);
-    }
-    let above = above.filter(|above| above.end != RowEnd::Stops && row_index > 0);
-    if let Some(above) = above {
-        write_cup(body, row_index - 1, above.col);
-        body.extend_from_slice(&above.glyph);
-    }
-    let above_end = above.map_or(RowEnd::Stops, |above| above.end);
-    let mut blanks = Blanks::default();
-    blanks.begin_row(above_end);
-    let mut prev_style: Option<Pen> = None;
-    let mut cell_iter = cells.update(row)?;
-    let mut last = CellWide::Narrow;
-    for x in 0_u16.. {
-        let Some(cell) = cell_iter.next() else {
-            break;
-        };
-        last = cell.raw_cell()?.wide()?;
-        if matches!(last, CellWide::SpacerHead | CellWide::SpacerTail) {
-            continue;
-        }
-        // The last glyph: the final column's, or the one before a column that
-        // a wide glyph fills or leaves free.
-        if x.saturating_add(2) >= cols {
-            tail.glyph.clear();
-            emit_cell(cell, &mut tail.glyph, &mut None)?;
-            tail.col = x;
-        }
-        if cell.graphemes_len()? == 0 {
-            blanks.add(cell_style(cell)?, body);
-        } else {
-            blanks.before_glyph(last, body, &mut prev_style);
-            emit_cell(cell, body, &mut prev_style)?;
-        }
-    }
-    tail.end = RowEnd::of(wrapped, last);
-    blanks.end_row((above_end, tail.end), cols, body, &mut prev_style);
-    Ok(())
 }
 
 /// Mouse DEC modes the epilogue replays. [`ReferenceCursorMode`] captures

@@ -96,12 +96,34 @@ pub fn put_cell(mut pen: Pen, s: vt.Screen, line: TextRow, i: u64, look: Look) -
     style_cell(mut pen, s, line.page, raw)
     change_link(mut pen, s, line, line.first + i, raw)
     if look.emit == EMIT_VT && is_background(raw) {
-        let run = background_run(line.cells, i)
+        // A row that runs on is printed up to its edge, as only that marks the soft wrap.
+        let keep: u64 = if line.blank == 0 && look.unwrap && s.row_meta(line.row).is_wrapped() { 1 } else { 0 }
+        let run = std.num.min(background_run(line.cells, i), line.cells.len() - keep - i)
+        if run == 0 { pen.out.push_byte(0x20u8); return 1 }
         pen.out.push_str("\x1b[${run}X\x1b[${run}C")
         return run
     }
     put_text(mut pen, s, line.page, raw)
     1
+}
+
+/// What sets a cell apart from a single narrow character without a link.
+priv const PLAIN_BITS: u64 = (vt.CELL_TAG_MASK << vt.CELL_TAG_SHIFT) | (vt.CELL_WIDTH_MASK << vt.CELL_WIDTH_SHIFT) | vt.CELL_HYPERLINK_BIT
+
+/// Writes the cells from `i` on that are visible ASCII and otherwise like the one before, and says
+/// where they end.
+priv fn put_run(mut pen: Pen, line: TextRow, i: u64, look: Look) -> u64 {
+    let like = line.cells[i - 1] & ~vt.CELL_SCALAR_MASK
+    if pen.cells > 0 || (like & PLAIN_BITS) != 0 { return i }
+    let first: u64 = if look.trim { 0x21 } else { 0x20 }
+    let at = i
+    while at < line.cells.len() {
+        let c = line.cells[at] ^ like
+        if c < first || c >= 0x7F { return at }
+        pen.out.push_byte(c.to_u8())
+        at += 1
+    }
+    at
 }
 
 /// The cells of `row` inside `span`, or `None` when it starts in the padding before a wide cell.
@@ -115,9 +137,11 @@ pub fn line_of(s: vt.Screen, row: u64, span: Span) -> Option<TextRow> {
         if width == vt.WIDE_HEAD { return .None }
         if width == vt.WIDE_TAIL { first -= 1 }
     }
-    let cells: Vec<u64> = []
-    for col in first..end { cells.push(std.buf.get<u64>(s.pages.pages[page].cells, loc.cell_off + col)) }
-    .Some(TextRow { row, page, offset: loc.cell_off, first, cells: move cells })
+    let written = end
+    while written > first && std.buf.get<u64>(s.pages.pages[page].cells, loc.cell_off + written - 1) == 0 { written -= 1 }
+    let cells: Vec<u64> = Vec.with_capacity(written - first)
+    for col in first..written { cells.push(std.buf.get<u64>(s.pages.pages[page].cells, loc.cell_off + col)) }
+    .Some(TextRow { row, page, offset: loc.cell_off, first, cells: move cells, blank: end - written })
 }
 
 pub fn shows_nothing(s: vt.Screen, line: TextRow, emit: i32) -> bool {
@@ -127,19 +151,44 @@ pub fn shows_nothing(s: vt.Screen, line: TextRow, emit: i32) -> bool {
     true
 }
 
+/// Takes a terminal that replays the text over the soft wrap above `line`. Only printing does that:
+/// any other sequence leaves the cursor waiting at the edge of the row above. The row's first glyph
+/// does it, unless it has a background, which a row scrolled in under it would be filled with.
+priv fn cross_wrap(mut pen: Pen, s: vt.Screen, line: TextRow) {
+    let first = vt.Cell.from_raw(line.cells.get(0) ?? 0)
+    let glyph = raw_text(s, line.page, first.raw())
+    let early = raw_cell(s, line.row - 1, s.cols - 1).width_bits() == vt.WIDE_HEAD
+    let wide = glyph && first.width_bits() == vt.WIDE_PRIMARY
+    if early && !wide { pen.cells += 1 }
+    if glyph && (first.style_id() == 0 || c_style(s.pages.pages[line.page].styles.get(first.style_id())).bg.tag == 0) { return }
+    close_style(mut pen)
+    close_link(mut pen)
+    for _ in 0..pen.cells { pen.out.push_byte(0x20u8) }
+    pen.cells = 0
+    pen.out.push_str(if early && wide { "\u{3000}\r" } else { " \r" })
+    if !glyph { pen.out.push_str("\x1b[X") }
+}
+
 pub fn put_line(mut pen: Pen, s: vt.Screen, line: TextRow, look: Look) {
-    if shows_nothing(s, line, look.emit) { pen.rows += 1; return }
+    let runs_on = look.unwrap && s.row_meta(line.row).is_wrapped()
+    if shows_nothing(s, line, look.emit) && !(runs_on && look.emit == EMIT_VT) { pen.rows += 1; return }
     break_rows(mut pen)
-    if !look.unwrap || !s.row_meta(line.row).is_wrapped() { pen.rows += 1 }
+    if !runs_on { pen.rows += 1 }
     if !look.unwrap || line.row == 0 || !s.row_meta(line.row - 1).is_wrapped() { pen.cells = 0 }
     let i: u64 = 0
-    while i < line.cells.len() { i += put_cell(mut pen, s, line, i, look) }
+    while i < line.cells.len() {
+        i += put_cell(mut pen, s, line, i, look)
+        if look.emit != EMIT_HTML { i = put_run(mut pen, line, i, look) }
+    }
+    pen.cells += line.blank
 }
 
 pub fn put_span(mut pen: Pen, s: vt.Screen, span: Span, look: Look) {
     if look.emit == EMIT_HTML { pen.out.push_str("<div style=\"font-family: monospace; white-space: pre;\">") }
     for row in span.from.abs_row..=span.to.abs_row {
-        if line_of(s, row, span) is .Some(line) { put_line(mut pen, s, line, look) }
+        let .Some(line) = line_of(s, row, span) else { continue }
+        if look.emit == EMIT_VT && look.unwrap && row > span.from.abs_row && pen.rows == 0 { cross_wrap(mut pen, s, line) }
+        put_line(mut pen, s, line, look)
     }
     close_style(mut pen)
     close_link(mut pen)

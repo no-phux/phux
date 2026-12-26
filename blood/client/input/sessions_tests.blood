@@ -161,7 +161,7 @@ test "split-pane with a pane that is on screen goes to it" {
         let far = ""
         for a in r.did {
             if a is .SplitOn { dir, host, cwd } { assert dir is .Horizontal; far = "${host}:${cwd}" }
-            if a is .OpenPane { pane, dir, .. } { assert dir is .Some(.Horizontal); if pane != pid(3) { far = "open ${pane_label(pane)}" } }
+            if a is .OpenPane { pane, dir, .. } { assert dir is .Some(.Horizontal); if pane != pid(3) { far = "open ${pane.address()}" } }
         }
         let got = if !far.is_empty() { far } else if r.did.any({ a => a is .Split { .. } }) { "split" } else if r.core.client.focus() == .Some(pid(3)) { "3" } else { r.said() }
         if got != t.1 { bad.push("${t.0}: ${got}") }

@@ -31,11 +31,10 @@ priv enum Why {
     Proposal { key: Vec<u8> },
     /// An answer that was typed into a pane that is not shown. Its question ends when it has arrived.
     Answered { pane: PaneId, id: str },
-    /// The panes a search will read, and then one of them.
-    FindPanes { run: u64 },
-    FindText { run: u64 },
-    /// The text of a pane, for `reads`.
-    ReadPane { pane: PaneId },
+    /// The panes that `find-in-panes` will look in.
+    FindPanes { run: u64, text: str },
+    /// More of the search `run`.
+    Hunt { run: u64 },
     /// What the linked machines run.
     Machines,
     /// What events that were lost would have said.

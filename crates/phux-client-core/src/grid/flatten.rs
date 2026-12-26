@@ -2,16 +2,15 @@
 
 use libghostty_vt::Terminal;
 use libghostty_vt::point::{Coordinate as PointCoordinate, Point};
-use libghostty_vt::render::{
-    CellIteration, CellIterator, Colors, RowIteration, RowIterator, Snapshot,
-};
+use libghostty_vt::render::{CellIterator, Colors, RowIteration, RowIterator, Snapshot};
 use libghostty_vt::{
     color::Rgb as RgbColor,
-    style::{Style, StyleColor},
+    style::{Id as StyleId, Style, StyleColor},
+    value::MultiSource as _,
 };
 use libghostty_vt::{
     grid_ref::GridRef,
-    screen::{Cell as RawCell, CellContentTag},
+    screen::{Cell as RawCell, CellContentTag, CellSemanticContent, CellWide, keys},
 };
 
 use super::{
@@ -80,78 +79,116 @@ fn fill_viewport_row(
     buffer.row_dirty.push(row.dirty()?);
     row.set_dirty(false)?;
     buffer.row_wrapped.push(row.raw_row()?.is_wrapped()?);
-    let mut x = 0_u16;
-    let mut cell_iter = cells.update(row)?;
-    while let Some(cell) = cell_iter.next() {
-        push_flattened_cell(cell, PointCoordinate { x, y }, context, scratch, buffer)?;
-        x = x
-            .checked_add(1)
-            .ok_or(GridError::Overflow("render column exceeds u16"))?;
+    let selected = row.selection()?;
+    let mut cells = cells.update(row)?;
+    // Most cells are as their neighbor, and a call into the engine for each
+    // property of each cell is most of the cost of a frame.
+    let mut last: Option<(RawCell, RawFacts)> = None;
+    let mut style = (None, Style::default());
+    for (x, raw) in (0_u16..).zip(row.cells_raw()?) {
+        let facts = match last {
+            Some((same, facts)) if same == raw => facts,
+            _ => RawFacts::read(raw)?,
+        };
+        last = Some((raw, facts));
+        if style.0 != Some(facts.style) {
+            cells.select(x)?;
+            style = (Some(facts.style), cells.style()?);
+        }
+        let start = buffer.utf8.len();
+        match facts.tag {
+            CellContentTag::Codepoint => push_scalar(&mut buffer.utf8, facts.scalar),
+            CellContentTag::CodepointGrapheme => {
+                cells.select(x)?;
+                cells.graphemes_utf8(&mut scratch.graphemes)?;
+                buffer.utf8.extend_from_slice(scratch.graphemes.as_bytes());
+            }
+            CellContentTag::BgColorPalette | CellContentTag::BgColorRgb => {}
+        }
+        let text = (start, buffer.utf8.len() - start);
+        let hyperlink = if facts.hyperlink {
+            let at = Point::Viewport(PointCoordinate { x, y });
+            let reference = context.terminal.grid_ref(at)?;
+            append_hyperlink_uri(&reference, &mut buffer.utf8, &mut scratch.hyperlink)?
+        } else {
+            NO_HYPERLINK
+        };
+        let selected = selected.is_some_and(|run| (run.start_x..=run.end_x).contains(&x));
+        let (record, metadata) = cell_record(
+            raw,
+            facts,
+            style.1,
+            text,
+            hyperlink,
+            selected,
+            context.colors,
+        )?;
+        buffer.metadata.push(metadata);
+        buffer.cells.push(record);
     }
     Ok(())
 }
 
-/// Flatten one libghostty cell into a record, appending its text and any
-/// hyperlink URI to the shared UTF-8 arena first.
-fn push_flattened_cell(
-    cell: &CellIteration<'static, '_>,
-    at: PointCoordinate,
-    context: &CellContext<'_>,
-    scratch: &mut CellScratch,
-    buffer: &mut GridBuffer,
-) -> Result<(), GridError> {
-    let raw = cell.raw_cell()?;
-    let style = cell.style()?;
-    let content_tag = raw.content_tag()?;
-    let start = buffer.utf8.len();
-    append_cell_text(
-        cell,
-        raw,
-        content_tag,
-        &mut buffer.utf8,
-        &mut scratch.graphemes,
-    )?;
-    let cell_utf8_len = buffer.utf8.len() - start;
-    let has_hyperlink = raw.has_hyperlink()?;
-    let (hyperlink_offset, hyperlink_len) = if has_hyperlink {
-        append_hyperlink_uri(
-            &context.terminal.grid_ref(Point::Viewport(at))?,
-            &mut buffer.utf8,
-            &mut scratch.hyperlink,
-        )?
-    } else {
-        NO_HYPERLINK
-    };
-    let (record, metadata) = cell_record(
-        raw,
-        style,
-        content_tag,
-        (start, cell_utf8_len),
-        (hyperlink_offset, hyperlink_len),
-        cell.is_selected()?,
-        context.colors,
-    )?;
-    buffer.metadata.push(metadata);
-    buffer.cells.push(record);
-    Ok(())
+/// What a raw cell says by itself, read in one call.
+#[derive(Clone, Copy)]
+struct RawFacts {
+    tag: CellContentTag,
+    scalar: char,
+    wide: CellWide,
+    semantic: CellSemanticContent,
+    style: StyleId,
+    hyperlink: bool,
+    protected: bool,
+}
+
+impl RawFacts {
+    fn read(raw: RawCell) -> Result<Self, GridError> {
+        let (tag, scalar, wide, semantic, style, hyperlink, protected) =
+            raw.get_multi::<(
+                keys::ContentTag,
+                keys::Codepoint,
+                keys::Wide,
+                keys::SemanticContent,
+                keys::StyleId,
+                keys::HasHyperlink,
+                keys::Protected,
+            )>(Default::default())?;
+        let missing = || GridError::Engine(libghostty_vt::Error::InvalidValue);
+        Ok(Self {
+            tag: tag.ok_or_else(missing)?,
+            scalar: scalar.ok_or_else(missing)?,
+            wide: wide.ok_or_else(missing)?,
+            semantic: semantic.ok_or_else(missing)?,
+            style: style.ok_or_else(missing)?,
+            hyperlink: hyperlink.ok_or_else(missing)?,
+            protected: protected.ok_or_else(missing)?,
+        })
+    }
+}
+
+/// Append a cell's only scalar; an empty cell has none.
+fn push_scalar(utf8: &mut Vec<u8>, scalar: char) {
+    if scalar != '\0' {
+        let mut encoded = [0_u8; 4];
+        utf8.extend_from_slice(scalar.encode_utf8(&mut encoded).as_bytes());
+    }
 }
 
 /// Resolve one cell's colors and flags into its record and provenance. The
 /// text and hyperlink spans already sit in the arena.
 fn cell_record(
     raw: RawCell,
+    facts: RawFacts,
     style: Style,
-    content_tag: CellContentTag,
     (start, cell_utf8_len): (usize, usize),
     (hyperlink_offset, hyperlink_len): (u32, u32),
     selected: bool,
     colors: &Colors,
 ) -> Result<(Cell, CellMetadata), GridError> {
-    let has_hyperlink = raw.has_hyperlink()?;
     let fg = resolve_color(style.fg_color, colors.foreground, &colors.palette);
-    let bg = cell_background(raw, content_tag, style, colors)?;
+    let bg = cell_background(raw, facts.tag, style, colors)?;
     let underline_color = resolve_color(style.underline_color, fg, &colors.palette);
-    let flags = cell_flags(style, selected, raw, has_hyperlink)?;
+    let flags = cell_flags(style, selected, facts);
     let record = Cell {
         utf8_offset: u32::try_from(start)
             .map_err(|_| GridError::Overflow("cell UTF-8 arena offset exceeds u32"))?,
@@ -159,9 +196,9 @@ fn cell_record(
             .map_err(|_| GridError::Overflow("cell grapheme length exceeds u16"))?,
         hyperlink_offset,
         hyperlink_len,
-        content_tag: content_tag as u16,
-        wide: raw.wide()? as u8,
-        semantic_content: raw.semantic_content()? as u8,
+        content_tag: facts.tag as u16,
+        wide: facts.wide as u8,
+        semantic_content: facts.semantic as u8,
         flags,
         foreground_r: fg.r,
         foreground_g: fg.g,
@@ -175,7 +212,7 @@ fn cell_record(
         underline_b: underline_color.b,
         reserved: 0,
     };
-    Ok((record, cell_metadata(raw, style, content_tag)?))
+    Ok((record, cell_metadata(raw, style, facts.tag)?))
 }
 
 /// Append screen row `y` (history plus active area) to `buffer.fringe`,
@@ -195,18 +232,10 @@ pub(super) fn fill_fringe_row(
             .grid_ref(Point::Screen(PointCoordinate { x, y }))?;
         let raw = reference.cell()?;
         let style = reference.style()?;
-        let content_tag = raw.content_tag()?;
+        let facts = RawFacts::read(raw)?;
         let start = buffer.utf8.len();
-        match content_tag {
-            CellContentTag::Codepoint => {
-                let ch = raw.codepoint()?;
-                if ch != '\0' {
-                    let mut encoded = [0_u8; 4];
-                    buffer
-                        .utf8
-                        .extend_from_slice(ch.encode_utf8(&mut encoded).as_bytes());
-                }
-            }
+        match facts.tag {
+            CellContentTag::Codepoint => push_scalar(&mut buffer.utf8, facts.scalar),
             CellContentTag::CodepointGrapheme => {
                 let len = loop {
                     match reference.graphemes(&mut scratch.cluster) {
@@ -219,59 +248,22 @@ pub(super) fn fill_fringe_row(
                         Err(error) => return Err(error.into()),
                     }
                 };
-                let mut encoded = [0_u8; 4];
                 for ch in &scratch.cluster[..len] {
-                    buffer
-                        .utf8
-                        .extend_from_slice(ch.encode_utf8(&mut encoded).as_bytes());
+                    push_scalar(&mut buffer.utf8, *ch);
                 }
             }
             CellContentTag::BgColorPalette | CellContentTag::BgColorRgb => {}
         }
         let text = (start, buffer.utf8.len() - start);
-        let hyperlink = if raw.has_hyperlink()? {
+        let hyperlink = if facts.hyperlink {
             append_hyperlink_uri(&reference, &mut buffer.utf8, &mut scratch.hyperlink)?
         } else {
             NO_HYPERLINK
         };
-        let (record, metadata) = cell_record(
-            raw,
-            style,
-            content_tag,
-            text,
-            hyperlink,
-            false,
-            context.colors,
-        )?;
+        let (record, metadata) =
+            cell_record(raw, facts, style, text, hyperlink, false, context.colors)?;
         buffer.fringe.push(record);
         buffer.fringe_metadata.push(metadata);
-    }
-    Ok(())
-}
-
-/// Append a cell's text to the shared UTF-8 arena. Background-only cells carry
-/// no codepoint and contribute nothing to it.
-fn append_cell_text(
-    cell: &CellIteration<'static, '_>,
-    raw: RawCell,
-    content_tag: CellContentTag,
-    utf8: &mut Vec<u8>,
-    graphemes: &mut String,
-) -> Result<(), GridError> {
-    match content_tag {
-        CellContentTag::Codepoint => {
-            let ch = raw.codepoint()?;
-            if ch != '\0' {
-                let mut encoded = [0_u8; 4];
-                utf8.extend_from_slice(ch.encode_utf8(&mut encoded).as_bytes());
-            }
-        }
-        CellContentTag::CodepointGrapheme => {
-            graphemes.clear();
-            cell.graphemes_utf8(graphemes)?;
-            utf8.extend_from_slice(graphemes.as_bytes());
-        }
-        CellContentTag::BgColorPalette | CellContentTag::BgColorRgb => {}
     }
     Ok(())
 }
@@ -329,23 +321,18 @@ fn resolve_color(color: StyleColor, fallback: RgbColor, palette: &[RgbColor; 256
 
 /// Fold a cell's SGR attributes together with its selection, protection and
 /// hyperlink state into the flag word.
-fn cell_flags(
-    style: Style,
-    selected: bool,
-    raw: RawCell,
-    has_hyperlink: bool,
-) -> Result<u32, GridError> {
+const fn cell_flags(style: Style, selected: bool, facts: RawFacts) -> u32 {
     let mut flags = style_flags(style);
     if selected {
         flags |= CELL_SELECTED;
     }
-    if raw.is_protected()? {
+    if facts.protected {
         flags |= CELL_PROTECTED;
     }
-    if has_hyperlink {
+    if facts.hyperlink {
         flags |= CELL_HYPERLINK;
     }
-    Ok(flags)
+    flags
 }
 
 /// The SGR attribute bits of the flag word.

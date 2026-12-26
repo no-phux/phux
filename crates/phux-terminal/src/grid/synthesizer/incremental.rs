@@ -1,8 +1,8 @@
 use super::{
-    ConsumerReference, Dirty, GhosttyTerminal, ReferenceCursorMode, RenderWalk, RowEnd, RowTail,
-    SnapshotBytes, SnapshotSynthesizer, SynthesisError, TerminalGeneration, assemble_diff,
-    emit_epilogue, emit_screen_mode, fresh_render_trio, grid_dims, render_row_body,
-    walk_viewport_rows,
+    ConsumerReference, Dirty, GhosttyTerminal, ReferenceCursorMode, RenderState, RenderWalk,
+    RowIterator, SnapshotBytes, SnapshotSynthesizer, SynthesisError, TerminalGeneration,
+    assemble_diff, emit_epilogue, emit_screen_mode, grid_dims, paint_viewport_row,
+    viewport_row_is_wrapped, walk_viewport_rows,
 };
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
@@ -62,11 +62,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         )
         .entered();
         let generation = self.pool_walk_generation();
-        let RenderWalk {
-            snapshot,
-            rows,
-            cells,
-        } = self.pool.begin(terminal, generation)?;
+        let RenderWalk { snapshot, rows, .. } = self.pool.begin(terminal, generation)?;
         let (cols, rows_n) = grid_dims(&snapshot)?;
         let dirty = snapshot.dirty()?;
         let rows_usize = usize::from(rows_n);
@@ -86,15 +82,13 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             for body in &mut self.tick_rows {
                 body.clear();
             }
-            self.tick_tails.resize_with(rows_usize, RowTail::default);
+            self.tick_wraps.resize(rows_usize, false);
         }
         let mut rendered_rows: usize = 0;
         if full || dirty != Dirty::Clean {
-            // Fresh pen per row keeps each row body self-contained and
-            // comparable across ticks.
-            let (tick_rows, tails) = (&mut self.tick_rows, &mut self.tick_tails);
             // A changed row that wraps, or wrapped, re-renders the row below,
-            // whose bytes replay its last glyph (see `render_row_body`).
+            // whose bytes start with its last glyph.
+            let (tick_rows, wraps) = (&mut self.tick_rows, &mut self.tick_wraps);
             let mut above_changed = false;
             walk_viewport_rows(rows, &snapshot, rows_n, |row_index, row| {
                 let dirty = full || row.dirty()?;
@@ -102,17 +96,15 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
                     return Ok(());
                 }
                 let i = usize::from(row_index);
-                let (done, rest) = tails.split_at_mut(i);
-                let tail = &mut rest[0];
-                let (was_end, was_col, was_glyph) =
-                    (tail.end, tail.col, std::mem::take(&mut tail.glyph));
-                let body = &mut tick_rows[i];
-                body.clear();
-                render_row_body(cells, row, (row_index, cols), done.last(), body, tail)?;
-                above_changed = dirty
-                    && (was_end, tail.end) != (RowEnd::Stops, RowEnd::Stops)
-                    && (was_end, was_col, was_glyph.as_slice())
-                        != (tail.end, tail.col, tail.glyph.as_slice());
+                let did_wrap = std::mem::replace(&mut wraps[i], viewport_row_is_wrapped(row)?);
+                let above_wraps = i > 0 && wraps[i - 1];
+                paint_viewport_row(
+                    terminal,
+                    row_index,
+                    (above_wraps, wraps[i]),
+                    &mut tick_rows[i],
+                )?;
+                above_changed = dirty && (did_wrap || wraps[i]);
                 if dirty {
                     row.set_dirty(false)?;
                 }
@@ -260,25 +252,17 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         // rows. Prime from another fresh walk to match the snapshot's cut;
         // the next tick rebuilds the pool for the same reason.
         self.note_foreign_walk();
-        let (mut render_state, mut rows, mut cells) = fresh_render_trio()?;
+        let mut render_state = RenderState::new()?;
         let snapshot = render_state.update(terminal)?;
         let (cols, rows_n) = grid_dims(&snapshot)?;
         reference.reset_geometry(cols, rows_n);
 
-        let mut above = RowTail::default();
-        walk_viewport_rows(&mut rows, &snapshot, rows_n, |row_index, row| {
-            let mut body: Vec<u8> = Vec::with_capacity(usize::from(cols));
-            let mut tail = RowTail::default();
-            render_row_body(
-                &mut cells,
-                row,
-                (row_index, cols),
-                Some(&above),
-                &mut body,
-                &mut tail,
-            )?;
-            reference.rows_body[usize::from(row_index)] = body;
-            above = tail;
+        let mut above_wraps = false;
+        walk_viewport_rows(&mut RowIterator::new()?, &snapshot, rows_n, |y, row| {
+            let wraps = viewport_row_is_wrapped(row)?;
+            let body = &mut reference.rows_body[usize::from(y)];
+            paint_viewport_row(terminal, y, (above_wraps, wraps), body)?;
+            above_wraps = wraps;
             Ok(())
         })?;
         reference.cursor_mode = ReferenceCursorMode::capture(&snapshot, terminal)?;

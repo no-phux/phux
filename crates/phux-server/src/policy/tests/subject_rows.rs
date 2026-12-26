@@ -573,6 +573,7 @@ fn rows(world: &mut World) -> Vec<Row> {
     ]);
     rows.extend(mirror_rows());
     rows.extend(child_spawn_rows(world));
+    rows.push(search_row(world));
     rows.extend(credential_rows());
     rows.extend(same_gate_rows(&rows));
     rows.extend(question_rows(world));
