@@ -88,7 +88,7 @@ pub(super) struct Place {
 /// One at the other end of a connection.
 pub(super) struct Guest {
     pub(super) host: Host,
-    id: u32,
+    pub(super) id: u32,
     written: Written,
     /// Bytes of it that were not read yet.
     bytes: BytesMut,
@@ -132,17 +132,6 @@ pub(super) const fn is_answer(one: &ToClient) -> bool {
 impl Place {
     pub(super) async fn new() -> Tested<Self> {
         let (dir, host) = a_host()?;
-        for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
-            drop(hold(
-                &host,
-                Arc::new(Line(Echo::default(), name, class)),
-                None,
-            ));
-            let name = name.parse()?;
-            while host.with(|server, _| server.registry.declared_by(&name).is_none()) {
-                tokio::task::yield_now().await;
-            }
-        }
         let nothing = SessionKey::from_bytes([0; 16]);
         let mut place = Self {
             host,
@@ -150,6 +139,10 @@ impl Place {
             theirs: nothing,
             _dir: dir,
         };
+        for (name, class) in [(LINE, None), (DISPLAY, Some(ControlClass::Display))] {
+            let line = Line(Echo::default(), name, class);
+            place.hold(name, Arc::new(line)).await?;
+        }
         let mut owner = place.join(&ConnectionGrant::owner());
         for (name, at) in [("ours", 0), ("theirs", 1)] {
             let life = SessionLifetime::Persistent;
@@ -160,6 +153,17 @@ impl Place {
             *[&mut place.ours, &mut place.theirs][at] = key;
         }
         Ok(place)
+    }
+
+    /// Take a creator in, which is called that.
+    pub(super) async fn hold(&self, name: &str, creator: Arc<dyn Creator>) -> Tested {
+        drop(hold(&self.host, creator, None));
+        let name = name.parse()?;
+        let is_here = |server: &Server| server.registry.declared_by(&name).is_some();
+        while !self.host.with(|server, _| is_here(server)) {
+            tokio::task::yield_now().await;
+        }
+        Ok(())
     }
 
     pub(super) fn join(&self, grant: &ConnectionGrant) -> Guest {
