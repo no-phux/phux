@@ -10,7 +10,7 @@ pub fn Core.talked_two(mut c: Core, kind: u8, body: [u8]) -> bool {
     let why = if kind == bphux.ERROR { one_line(text_of(body, 3)) } else { "" }
     match c.talking.waits.clone() {
         .Paste { request } if n == request => {
-            if kind == bphux.ERROR && bphux.two.reason_of(body) == NOT_KNOWN { c.no(.UnknownDelivery, why) } else { c.talk_answered(n, why) }
+            if kind == bphux.ERROR && bphux.two.reason_in(body) == .Some(NOT_KNOWN) { c.no(.UnknownDelivery, why) } else { c.talk_answered(n, why) }
             true
         },
         .Screen { request } if n == request => {
