@@ -101,12 +101,9 @@ export async function paths(
   keys("needle");
   await step("a path is found by a part of its name", () => text().includes("attic/it's needle"));
   keys("Enter");
-  // It goes over several lines of so narrow a pane.
+  // It goes over several lines of so narrow a pane, and one may end with its space.
   await step("and typed, quoted for a shell", () =>
-    right()
-      .map((line) => line.trimEnd())
-      .join("")
-      .includes("it'\\''s needle'"),
+    right().join("").replaceAll(" ", "").includes("it'\\''sneedle'"),
   );
   keys("C-u");
   keys("C-a", "G");
