@@ -5,6 +5,7 @@ use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{CloseTarget, LayoutNode, PlaceAt, Side, Stack};
 use phux_protocol::v2::client::Showing;
 
+use crate::cli::{phux, shows, with};
 use crate::client::{Client, same};
 use crate::desk::{Desk, cells, with_sh};
 use crate::life::{command, made, session, sh};
@@ -191,6 +192,33 @@ fn the_session_shown_last_is_known() {
     until("work", || (last(&server)? == "work").then_some(()));
     desk.types(b"\x01c");
     until("side again", || (last(&server)? == "side").then_some(()));
+}
+
+/// A command that only looks takes the pane that the person was in last, and
+/// says so. One that types or ends something does not guess.
+#[test]
+fn who_is_gone_is_answered_where_they_were_last() {
+    let server = Server::new();
+    with(&server, "side", &["cat"]);
+    let first = with(&server, "work", &["sh", "-c", "echo first; exec cat"]);
+    let said = phux(&server, &["snapshot"]).refusal();
+    assert_eq!(said.0, "ambiguous_target");
+
+    let mut desk = Desk::new(&server, "work");
+    desk.shows("first");
+    desk.detaches();
+    let looked = until("it is known", || {
+        let looked = phux(&server, &["snapshot"]);
+        (looked.code == Some(0)).then_some(looked)
+    });
+    assert!(looked.out.contains("first"), "{looked:?}");
+    let said = format!("this is {first} in work");
+    assert!(looked.err.contains(&said), "{looked:?}");
+    let shown = phux(&server, &["resource", "show", "--json"]).json();
+    assert_eq!(shown["resource"], first);
+    let kill = phux(&server, &["kill", "--yes"]);
+    assert_ne!(kill.code, Some(0), "{kill:?}");
+    shows(&server, &first, "first");
 }
 
 /// Whoever comes back to a session comes back to the tab they were in, and to

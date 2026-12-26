@@ -106,6 +106,27 @@ impl Link {
         &mut self,
         session: wire::SessionKey,
     ) -> Result<Vec<wire::BlockView>, LinkError> {
+        let parts = self.parts_of(session).await?;
+        Ok(parts.into_iter().flat_map(|part| part.blocks).collect())
+    }
+
+    /// Where this person was last in a session, as far as that is still there.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn left_at(
+        &mut self,
+        session: wire::SessionKey,
+    ) -> Result<Option<wire::Shown>, LinkError> {
+        let parts = self.parts_of(session).await?;
+        Ok(parts.into_iter().find_map(|part| part.last_shown))
+    }
+
+    async fn parts_of(
+        &mut self,
+        session: wire::SessionKey,
+    ) -> Result<Vec<wire::SessionView>, LinkError> {
         let request_id = self.number();
         let read = ask::SessionRead {
             request_id,
@@ -115,7 +136,7 @@ impl Link {
             asked_by: None,
         };
         self.send(read).await?;
-        let mut blocks = Vec::new();
+        let mut parts = Vec::new();
         loop {
             let part = self.answer(request_id, |message| match message {
                 ToClient::SessionViewed(part) if part.request_id == request_id => Some(part),
@@ -124,9 +145,10 @@ impl Link {
             let part = part.await?;
             let view = part.view.read();
             let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
-            blocks.extend(view.blocks);
-            if part.more != Some(true) {
-                return Ok(blocks);
+            let is_last = part.more != Some(true);
+            parts.push(view);
+            if is_last {
+                return Ok(parts);
             }
         }
     }
