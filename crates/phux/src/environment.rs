@@ -58,6 +58,12 @@ pub(crate) fn deadline_from(raw: Option<&str>) -> Result<Option<std::time::Durat
         })
 }
 
+/// The deadline that [`TIMEOUT_ENV`] asks for. `None` when it asks for none.
+pub(crate) fn asked_deadline() -> Option<std::time::Duration> {
+    let raw = std::env::var(TIMEOUT_ENV).ok()?;
+    deadline_from(Some(&raw)).ok().flatten()
+}
+
 /// Every environment variable the binary reads, in the order the topic
 /// lists them: the socket first, then the remote listeners, then the
 /// helper programs, then logging.

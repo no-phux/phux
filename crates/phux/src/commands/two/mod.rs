@@ -77,9 +77,10 @@ use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::rec::RecordSpec;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
+use crate::environment::asked_deadline;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-/// How long a server has for its welcome.
+/// How long a server has for its welcome, if `PHUX_TIMEOUT` does not say.
 const WELCOME: Duration = Duration::from_secs(5);
 /// The same for one that is started first, on another computer.
 const STARTS_WITHIN: Duration = Duration::from_secs(20);
@@ -333,7 +334,7 @@ impl Two {
 }
 
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
-    connect_within(socket, WELCOME).await
+    connect_within(socket, asked_deadline().unwrap_or(WELCOME)).await
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
