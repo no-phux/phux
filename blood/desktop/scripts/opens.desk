@@ -4,7 +4,7 @@
 focus
 size 1100 700
 wait $
-type phux open-url "https://example.com/sign-in?code=abc" && echo opened$((1+1))
+type phux open-url "https://example.com/sign-in?code="abc && echo opened$((1+1))
 key enter
 wait wants to open a link to example.com
 wait https://example.com/sign-in?code=abc
@@ -27,7 +27,7 @@ run show session=far
 type clear; echo far$((1+1))
 key enter
 wait far2
-type phux open-url http://localhost:48713/cb && echo here$((1+1))
+type phux open-url http://localhost:$((48712+1))/cb && echo here$((1+1))
 key enter
 wait wants to open a link to localhost
 wait 48713

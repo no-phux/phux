@@ -23,7 +23,7 @@ wait work
 key escape
 gone Sessions
 # A line that is found is shown in its pane, though it is far above. Return takes it at once.
-type clear; seq 1 300; echo up-there; seq 301 $((300+299))
+type clear; seq 1 300; echo up-there$((1+1)); seq 301 $((300+299))
 key enter
 wait 599
 linux key ctrl-shift-k
@@ -34,7 +34,7 @@ wait In panes
 key enter
 wait Older match
 wait 1 of 1
-wait up-there
+wait up-there2
 key escape
 gone Older match
 # A row that waited for a key does not wait after the page is closed, and takes no letter.
@@ -52,6 +52,6 @@ wait Commands
 key space
 key escape
 gone Sessions
-type echo a b
+type echo a b$((1+1))
 key enter
-wait a b
+wait a b2
