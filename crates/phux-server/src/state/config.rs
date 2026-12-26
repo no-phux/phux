@@ -77,6 +77,8 @@ pub(crate) struct StateConfig {
     pub(crate) cwd_inheritance: phux_config::CwdInheritance,
     /// The start directory under `cwd-inheritance = "fixed"`.
     pub(crate) fixed_cwd: Option<String>,
+    /// The first session, for a client that leaves it to the server.
+    pub(crate) first: phux_config::FirstSession,
     /// `TERM` for server-spawned panes (`defaults.term`); a per-spawn
     /// `SPAWN_RESOURCE.env` entry for `TERM` overrides it.
     pub(crate) term: String,
@@ -141,6 +143,7 @@ impl Default for StateConfig {
             metadata_value_bytes: phux_config::DEFAULT_METADATA_VALUE_BYTES,
             cwd_inheritance: phux_config::CwdInheritance::default(),
             fixed_cwd: None,
+            first: phux_config::FirstSession::default(),
             term: phux_config::DefaultsCfg::default().term,
             shell: phux_config::shell::resolve_shell(None),
             login_shell: false,
@@ -175,6 +178,7 @@ impl StateConfig {
         self.fixed_cwd = defaults
             .fixed_start_dir()
             .map(|dir| dir.to_string_lossy().into_owned());
+        self.first = phux_config::FirstSession::of(defaults);
         self.window_size = defaults.window_size;
         self.keep_awake = defaults.keep_awake;
     }
@@ -202,6 +206,7 @@ impl StateConfig {
             metadata_value_bytes: cfg.metadata_value_bytes,
             cwd_inheritance: cfg.cwd_inheritance,
             fixed_cwd: cfg.fixed_cwd.clone(),
+            first: cfg.first.clone(),
             term: cfg.term.clone(),
             shell: cfg.shell.clone(),
             login_shell: cfg.login_shell,

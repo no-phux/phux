@@ -62,6 +62,7 @@ mod before;
 mod calls;
 mod client;
 mod closing;
+mod first;
 mod host;
 mod keep;
 mod lease;
@@ -84,7 +85,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use phux_config::shell::resolve_shell;
-use phux_config::{FromPrograms, loader};
+use phux_config::{FirstSession, FromPrograms, loader};
 use phux_core::InstanceId;
 use phux_core::block::{HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
@@ -96,6 +97,7 @@ use tokio_util::sync::CancellationToken;
 use crate::creators::{Linked, Registry};
 use crate::org_store::v2::{self, Seed, Store};
 use crate::state::{OsKeys, now_stamp};
+use first::First;
 use host::Host;
 use keep::Stored;
 use rest::Rest;
@@ -119,6 +121,8 @@ pub struct Config {
     pub engine: Arc<dyn TerminalEngineFactory>,
     /// What runs in a terminal that was opened with nothing to run.
     pub shell: String,
+    /// The first session, for a client that leaves it to the server.
+    pub first: FirstSession,
     /// Whether what a program notifies of (OSC 9 and 777) is for the person.
     pub notes: bool,
     /// More creators that are built into it, beside the one of terminals.
@@ -189,6 +193,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         known,
         id,
         config.name,
+        First::new(config.first, &config.shell),
         opened.claimed,
         config.judges_within,
     );
@@ -282,6 +287,7 @@ pub fn run(
         name,
         engine,
         shell: resolve_shell(theirs.defaults.shell.as_deref()),
+        first: FirstSession::of(&theirs.defaults),
         notes: theirs.notifications.from_programs == FromPrograms::Notes,
         creators: Vec::new(),
         judges_within: JUDGES_WITHIN,

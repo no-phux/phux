@@ -63,8 +63,17 @@ pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>, there: bphux.two.Star
     match l { .Some(had) => had.towards(name, start), .None => bphux.two.Link.new(name, start) }
 }
 
-/// What a person asks for next who went to a 1.x server with no session at all. A 2.0 link sees to it itself.
-pub fn first_session(core: bphux.state.Core, asked: bphux.Target) -> Option<bphux.Target> {
-    if !core.no_session || core.role == bphux.VIEWER || !(asked is .Last) { return .None }
-    .Some(.Create { name: bphux.two.FIRST, argv: [], cwd: "" })
+/// What a person asks for next who went to a 1.x server with no session at all: one that the server names, in
+/// `cwd`, and of an older server, which refuses that, one with a name. A 2.0 link sees to it itself.
+pub fn first_session(core: bphux.state.Core, asked: bphux.Target, cwd: str) -> Option<bphux.Target> {
+    if !core.no_session || core.role == bphux.VIEWER { return .None }
+    let name = match asked {
+        .Last => "",
+        .Create { name, .. } if name.is_empty() => bphux.two.FIRST,
+        _ => return .None,
+    }
+    .Some(.Create { name, argv: [], cwd: cwd.clone() })
 }
+
+/// The folder this client was started in, for a server on this machine.
+pub fn here(host: str) -> str needs { std.sys.Env } { if host.is_empty() { var("PWD") } else { "" } }

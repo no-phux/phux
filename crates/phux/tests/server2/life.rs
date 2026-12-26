@@ -13,7 +13,7 @@ use phux_server::server2::{COMMAND, CREATOR, OPTIONS, SHELL, SOCKET};
 use crate::client::{Client, rand_bytes, same};
 use crate::server::{Server, program, runs, until};
 
-fn flavor(name: &str) -> FlavorRef {
+pub fn flavor(name: &str) -> FlavorRef {
     FlavorRef {
         creator: CREATOR.parse().unwrap(),
         flavor: name.parse().unwrap(),
@@ -22,7 +22,7 @@ fn flavor(name: &str) -> FlavorRef {
     }
 }
 
-fn options(bytes: Vec<u8>) -> Opaque {
+pub fn options(bytes: Vec<u8>) -> Opaque {
     Opaque {
         format: OPTIONS.into(),
         bytes: bytes.into(),

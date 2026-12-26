@@ -231,6 +231,16 @@ fn last_joins_an_untouched_session_on_a_seedless_server() {
         )
         .await;
         assert_eq!(focused_name(&attached(&mut stream).await), "untouched");
+
+        // One without a name is the first session, so there is none beside it.
+        send_frame(
+            &mut stream,
+            &with_attach_id(create_if_missing("", None, None), 3),
+        )
+        .await;
+        let snapshot = attached(&mut stream).await;
+        assert_eq!(focused_name(&snapshot), "untouched");
+        assert_eq!(snapshot.sessions.len(), 1);
     });
 }
 

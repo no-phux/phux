@@ -4,20 +4,21 @@ namespace bphux.two
 pub enum Start {
     /// Shows what is there. Nobody asked for more: an app was opened, or a connection came back.
     Joins,
-    /// Shows what is there, and has a shell when nothing is: a person went there.
-    Begins,
+    /// Shows what is there, and when nothing is, begins what that server's config says, in `cwd`: a person
+    /// went there.
+    Begins { cwd: str = "" },
     /// A new session was asked for, with this in it.
     Makes { what: bphux.Launch },
 }
 
-/// The session of a server that has none.
+/// The first session of a 1.x server that does not choose a name for it.
 pub const FIRST: str = "main"
 
 /// Asks for the session, or for the list to find it in.
 pub fn Link.settle_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
     match l.start {
         .Makes { what } => l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, what)) },
-        .Joins | .Begins => { l.stage = .Choosing; l.list(mut out) },
+        .Joins | .Begins { .. } => { l.stage = .Choosing; l.list(mut out) },
     }
 }
 
@@ -26,8 +27,10 @@ pub fn Link.choose(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
     let found = if l.name.is_empty() { l.sessions.liveliest() } else { l.sessions.named(l.name) }
     if found is .Some(session) { l.watch(mut out, session); return .Nothing }
     if !l.name.is_empty() { return .NoSession { why: "there is no session ${l.name}" } }
-    if !l.may_fill() { return .NoSession { why: "nothing is open there" } }
-    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(FIRST, bphux.Launch {})) }
+    let .Begins { cwd } = l.start else { return .NoSession { why: "nothing is open there" } }
+    if l.watches { return .NoSession { why: "nothing is open there" } }
+    // No name: the server gives it one.
+    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session("", bphux.Launch { cwd: cwd.clone() })) }
     .Nothing
 }
 

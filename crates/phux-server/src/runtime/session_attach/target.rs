@@ -85,21 +85,33 @@ pub(crate) struct SessionSeed<'a> {
     /// The attaching client's default colors.
     pub(crate) default_colors: Option<phux_protocol::caps::TerminalDefaultColors>,
 }
-/// Handle [`AttachTarget::CreateIfMissing`]: seed `name` as an
-/// ephemeral session when it does not exist. A server-wide seed command wins
-/// over the wire `command`; a stale wire `cwd` falls back. Spawn failure is
-/// `SessionNotFound`.
+/// Handle [`AttachTarget::CreateIfMissing`]: seed `name` as an ephemeral
+/// session when it does not exist.
+///
+/// An empty name is the one the config gives, with the command it gives. A
+/// stale wire `cwd` falls back. Spawn failure is `SessionNotFound`.
 async fn resolve_create_if_missing(seed: SessionSeed<'_>) -> Option<String> {
     let SessionSeed {
         state,
         client,
-        name,
+        mut name,
         command,
         cwd,
         out_tx,
         root_token,
         default_colors,
     } = seed;
+    // `cwd-inheritance = "fixed"` places a session the request left unplaced.
+    let cwd = cwd.or_else(|| state.with(|s| s.config().fixed_cwd.clone()));
+    // Without a name the first session is this server's to choose, by its config.
+    let first = name
+        .is_empty()
+        .then(|| state.with(|s| s.config().first.clone()));
+    if let Some(first) = &first {
+        let mut rng = phux_config::NameRng::from_entropy();
+        name = first.name(cwd.as_deref().map(std::path::Path::new), &mut rng);
+    }
+    let first_command = first.and_then(|first| first.command);
     if state.with(|s| s.sessions().by_name(&name).is_some()) {
         debug!(session = %name, "CreateIfMissing: session already exists, attaching");
         return Some(name);
@@ -113,14 +125,13 @@ async fn resolve_create_if_missing(seed: SessionSeed<'_>) -> Option<String> {
         )
     });
 
-    // `cwd-inheritance = "fixed"` places a session the request left unplaced.
-    let cwd = cwd.or_else(|| state.with(|s| s.config().fixed_cwd.clone()));
     let seed_cmd = with_pty.then(|| {
         let mut seed_cmd = terminal::launch::argv_command(command).unwrap_or_else(|| {
             state.with(|s| {
-                phux_terminal_api::launch::default_shell_command(
-                    s.config().shell.as_str(),
-                    s.config().login_shell,
+                let (shell, login) = (s.config().shell.as_str(), s.config().login_shell);
+                first_command.as_deref().map_or_else(
+                    || phux_terminal_api::launch::default_shell_command(shell, login),
+                    |text| phux_terminal_api::launch::shell_command(shell, text, login),
                 )
             })
         });

@@ -52,6 +52,7 @@ pub use answer::{
 };
 pub use restart::Fate;
 pub(in crate::block) use rows::{Touched, changes};
+pub use sessions::RESERVED;
 pub use undo::Undo;
 use work::Work;
 
