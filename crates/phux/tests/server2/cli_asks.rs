@@ -234,6 +234,8 @@ fn agents_are_listed_and_named() {
         .map(|one| &one["agent"]["kind"])
         .collect();
     assert_eq!(kinds, ["unknown", "unknown"], "no shell is one");
+    let said = phux(&server, &["agent", "list"]).out;
+    assert_eq!(said.trim(), "No block says that it is an agent.");
 
     let named = phux(&server, &["agent", "set", &at, "--name", "critic"]);
     assert_eq!(named.code, Some(0), "{named:?}");

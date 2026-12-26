@@ -24,14 +24,15 @@ use super::declared::Declared;
 use super::{Done, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::agent::action_flags::{ListFlags, SetFlags};
 
-/// Every pane with the agent in it, or with none: whoever looks for a pane to
-/// drive starts here.
+/// The agents. `--json` has every pane, also with none in it: a script that
+/// looks for a pane to drive starts there.
 pub(super) async fn list(mut two: Two, flags: &ListFlags) -> Done {
     let mut agents = all(&mut two).await?;
     agents.retain(|one| {
         let state = one.report.state.as_str();
         let fits = flags.state.is_empty() || flags.state.iter().any(|wanted| wanted == state);
         !one.is_session
+            && (two.json || one.is_agent)
             && fits
             && flags
                 .query
@@ -39,6 +40,15 @@ pub(super) async fn list(mut two: Two, flags: &ListFlags) -> Done {
                 .is_none_or(|query| one.report.matches_query(query))
     });
     let agents: Vec<_> = agents.into_iter().map(|one| one.report).collect();
+    if agents.is_empty() && !two.json {
+        let is_filtered = !flags.state.is_empty() || flags.query.is_some();
+        let none = if is_filtered {
+            "No agent is like that."
+        } else {
+            "No block says that it is an agent."
+        };
+        outln!("{none}");
+    }
     Ok(print(two.json, &agents))
 }
 

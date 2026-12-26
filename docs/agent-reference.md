@@ -12,7 +12,7 @@ the rules for mail, claims and approvals.
 New here? Start with [your agent](./agents.md).
 
 ```sh
-phux agent list                                       # every pane's agent and state
+phux agent list                                       # agents and their state; --json has every pane
 phux agent list --state blocked --state done          # agents needing a look
 phux agent list --query 'mini backend'                # words across inventory fields
 phux agent wait --any --until blocked --timeout 600   # until any agent needs you
@@ -49,7 +49,7 @@ where it came from.
 
 `agent prompt` and `agent wait` require a published
 [agent record](./program-sequences.md#the-agent-record). A pane can appear in
-`agent list` without one. If `explain` shows `no_agent_record`, check
+`agent list --json` without one. If `explain` shows `no_agent_record`, check
 [agent setup](./agents.md#agent-setup) and start a new agent session.
 
 The server publishes the state; `explain` shows which screen rules match.
