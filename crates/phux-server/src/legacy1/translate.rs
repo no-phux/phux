@@ -55,7 +55,7 @@ pub(super) fn translate(model: &Model, step: &Step<'_>) -> Result<Model, Off> {
         Old::ResourceRename { resource, name } => work.ask(Op::BlockRename {
             block: block_key(*resource),
             name: name.clone(),
-            apart: false,
+            apart: None,
         })?,
         Old::ResourceTerminate {
             resource,

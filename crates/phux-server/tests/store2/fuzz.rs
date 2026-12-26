@@ -123,7 +123,7 @@ fn still_takes_commits(path: &Path, what: &str, now: Stamp) {
         let op = Op::BlockRename {
             block,
             name,
-            apart: false,
+            apart: None,
         };
         let command = phux_core::block::Command { operation, op };
         let caller = crate::host::owner();

@@ -31,7 +31,7 @@ fn a_private_name_is_found_nowhere_but_in_backups() {
     server.ok(Op::BlockRename {
         block,
         name,
-        apart: false,
+        apart: None,
     });
     let backup = server.store.snapshot("before").unwrap();
     let path = server.path();

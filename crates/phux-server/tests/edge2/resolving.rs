@@ -1,7 +1,7 @@
 //! Which block some words mean.
 
 use phux_core::SessionKey;
-use phux_core::block::{Block, BlockKey, BlockRef, HostKey, Op, PlaceAt, Reach, Side, Why};
+use phux_core::block::{Apart, Block, BlockKey, BlockRef, HostKey, Op, PlaceAt, Reach, Side, Why};
 use phux_server::edge2::{Asker, Meant, No, Viewer, resolve};
 
 use crate::host::{Host, is_shared, new_block, session};
@@ -149,7 +149,7 @@ fn several_matches_name_no_hidden_block() {
             .ask(Op::BlockRename {
                 block,
                 name,
-                apart: false,
+                apart: None,
             })
             .unwrap();
     }
@@ -167,6 +167,10 @@ fn a_name_apart_counts_no_hidden_block() {
     let mut desk = desk();
     let (above, below) = (desk.above, desk.below);
     let guest = Viewer::only(&|_| true, &is_shared);
+    let apart = |had: Option<&str>| {
+        let had = had.map(str::to_owned);
+        Some(Apart { had })
+    };
     let mut called = |block, viewer: &Viewer<'_>, apart| {
         let name = Some("claude".to_owned());
         let op = Op::BlockRename { block, name, apart };
@@ -176,10 +180,13 @@ fn a_name_apart_counts_no_hidden_block() {
         done.unwrap();
         desk.host.model.block(block).unwrap().name.clone().unwrap()
     };
-    assert_eq!(called(below, &Viewer::owner(), false), "claude");
-    assert_eq!(called(above, &guest, true), "claude");
+    assert_eq!(called(below, &Viewer::owner(), None), "claude");
+    assert_eq!(called(above, &guest, apart(None)), "claude");
     // The owner sees both.
-    assert_eq!(called(above, &Viewer::owner(), true), "claude-2");
+    assert_eq!(
+        called(above, &Viewer::owner(), apart(Some("claude"))),
+        "claude-2"
+    );
 }
 
 /// A session is never turned into one of its blocks.
@@ -201,7 +208,7 @@ fn what_is_no_block_is_said_and_not_guessed() {
         .ask(Op::BlockRename {
             block,
             name,
-            apart: false,
+            apart: None,
         })
         .unwrap();
     let both = desk.ask("work", None, &Viewer::owner()).unwrap_err();
@@ -213,7 +220,7 @@ fn what_is_no_block_is_said_and_not_guessed() {
         .ask(Op::BlockRename {
             block,
             name,
-            apart: false,
+            apart: None,
         })
         .unwrap();
     assert_eq!(desk.find("tests"), Ok(vec![desk.above, desk.below]));

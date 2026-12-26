@@ -227,7 +227,7 @@ fn ops() -> Vec<Value> {
         json!({"set_divider": {"between": [block(1), block(2)], "share": 3333}}),
         json!({"set_front": {"block": block(1)}}),
         json!({"block_rename": {"block": block(1), "name": "n"}}),
-        json!({"block_rename": {"block": block(1), "name": "n", "apart": true}}),
+        json!({"block_rename": {"block": block(1), "name": "n", "apart": {"had": "o"}}}),
         json!({"block_tag": {"block": block(1), "add": ["build"], "remove": ["old"]}}),
         json!({"set_reach": {"block": block(1), "reach": "owner_only"}}),
         json!({"set_acts_for": {"block": block(1), "acts_for": "shared"}}),

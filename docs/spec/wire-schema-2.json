@@ -5274,6 +5274,19 @@
         }
       ]
     },
+    "Apart": {
+      "description": "How a block gets a name that no other block has ([`Op::BlockRename`]):\nwith `-2` or the next free number behind it. It keeps the one it has if\nthat is one of these.",
+      "properties": {
+        "had": {
+          "description": "The name that the sender gave it before. A block with any other one\nkeeps it: somebody chose that.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "Applied": {
       "additionalProperties": true,
       "description": "What a request did.",
@@ -9059,8 +9072,15 @@
             "block_rename": {
               "properties": {
                 "apart": {
-                  "description": "Add `-2` or the next free number when another block has the name.\nThe block keeps the name it has if that is one of these.",
-                  "type": "boolean"
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Apart"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Name it apart from all others."
                 },
                 "block": {
                   "$ref": "#/$defs/BlockKey",

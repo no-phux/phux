@@ -22,8 +22,14 @@ impl Work<'_> {
             Op::BlockRename { block, name, apart } => {
                 self.may_edit(Record::Block(*block))?;
                 let creator = self.caller.made(self.block(*block)?);
-                let name = match name {
-                    Some(name) if *apart => Some(self.name_apart(*block, name)?),
+                let name = match (name, apart) {
+                    (Some(name), Some(apart)) => {
+                        let held = self.block(*block)?.name.as_ref();
+                        if held.is_some() && held != apart.had.as_ref() {
+                            return Ok(());
+                        }
+                        Some(self.name_apart(*block, name)?)
+                    }
                     _ => name.clone(),
                 };
                 let mut block = self.block_mut(*block)?;

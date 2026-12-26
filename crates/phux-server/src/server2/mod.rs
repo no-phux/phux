@@ -266,7 +266,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
-    let ended = before::settle(&host, &go_on).await;
+    let mut ended = before::settle(&host, &go_on).await;
     host.with(|server, _| server.list_linked(linked::Linked::read(&config.dir)));
     let start = config.start;
     let own = config.dir.join(SOCKET);
@@ -299,11 +299,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
     // What went on in this process did not end with the one before.
-    let ended = if before.is_none() && start.again {
-        ended
-    } else {
-        Vec::new()
-    };
+    if before.is_some() || !start.again {
+        ended.clear();
+    }
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,

@@ -159,7 +159,7 @@ pub fn any_op(rng: &mut Rng, host: &Host) -> Option<Op> {
         5 => Op::BlockRename {
             block,
             name: Some(name),
-            apart: false,
+            apart: None,
         },
         6 | 7 => Op::SetReach {
             block,

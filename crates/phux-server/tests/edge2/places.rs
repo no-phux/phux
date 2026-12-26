@@ -213,7 +213,7 @@ fn ground() -> Ground {
     let rename = |block| Op::BlockRename {
         block,
         name: Some("x".to_owned()),
-        apart: false,
+        apart: None,
     };
     let mut operation = |op| host.ask(op).unwrap().operation.to_string();
     let hidden_close = operation(close(CloseTarget::Block(blocks[1]), 5000));

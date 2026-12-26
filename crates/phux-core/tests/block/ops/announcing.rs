@@ -31,7 +31,7 @@ fn a_reconnect_never_undoes_what_a_person_chose() {
     let renamed = host.ok(Op::BlockRename {
         block: talk,
         name: Some("mine".to_owned()),
-        apart: false,
+        apart: None,
     });
     let hidden = host.ok(Op::SetReach {
         block: talk,
@@ -47,7 +47,7 @@ fn a_reconnect_never_undoes_what_a_person_chose() {
     let rename = Op::BlockRename {
         block: talk,
         name: Some("theirs".to_owned()),
-        apart: false,
+        apart: None,
     };
     host.try_as(&creator(OUTSIDE, 3), rename).unwrap();
     assert_eq!(block(&host).name.as_deref(), Some("mine"));
@@ -222,7 +222,7 @@ fn a_block_that_returns_goes_on_from_its_old_revision() {
     host.ok(Op::BlockRename {
         block: talk,
         name: Some("a".to_owned()),
-        apart: false,
+        apart: None,
     });
     let last = host.model.block(talk).unwrap().revision;
     host.ended(talk, Outcome::Finished { ok: true });

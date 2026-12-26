@@ -151,7 +151,7 @@ fn a_retry_is_not_told_that_what_it_changed_does_not_exist() {
     let op = Op::BlockRename {
         block,
         name,
-        apart: false,
+        apart: None,
     };
     let op = serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap();
     let operation = host.operation();

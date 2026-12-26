@@ -83,7 +83,7 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
     // Nobody chose this name: an integration says the kind twice.
     let kind = record.kind.as_ref();
     if kind.is_some_and(|kind| kind.eq_ignore_ascii_case(&record.name)) {
-        record.name = name_apart(&mut two, key, record.name, had.name.as_deref()).await?;
+        record.name = name_apart(&mut two, key, record.name, had.name).await?;
         declared.name = Some(record.name.clone());
     } else {
         name_block(&mut two, key, Some(&record.name)).await?;
@@ -110,20 +110,25 @@ async fn name_apart(
     two: &mut Two,
     key: BlockKey,
     kind: String,
-    had: Option<&str>,
+    had: Option<String>,
 ) -> Result<String, Refusal> {
+    let session = two.view()?.session().key;
     let held = |two: &Two| {
-        let block = two.view()?.blocks().find(|block| block.key == key);
+        let mut blocks = two.view()?.blocks();
+        let block = blocks.find(|block| block.key == key);
         Ok::<_, Refusal>(block.and_then(|block| block.name.clone()))
     };
-    if held(two)?.is_some_and(|name| Some(name.as_str()) != had) {
+    if held(two)?.is_some_and(|held| Some(held) != had) {
         return Ok(kind);
     }
-    let session = two.view()?.session().key;
-    let request = Request::name_apart(key, kind.clone());
+    let request = Request::name_apart(key, kind.clone(), had);
     two.link.done(&request).await?;
     two.keep(session).await?;
-    Ok(held(two)?.unwrap_or(kind))
+    let is_its = |name: &String| {
+        let head = name.get(..kind.len());
+        head.is_some_and(|head| head.eq_ignore_ascii_case(&kind))
+    };
+    Ok(held(two)?.filter(is_its).unwrap_or(kind))
 }
 
 pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {

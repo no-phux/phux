@@ -93,7 +93,7 @@ fn undo_puts_everything_back_and_undoing_that_redoes_it() {
         Op::BlockRename {
             block: a,
             name: Some("x".to_owned()),
-            apart: false,
+            apart: None,
         },
         Op::BlockTag {
             block: a,
