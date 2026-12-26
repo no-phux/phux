@@ -136,6 +136,8 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent-pipe",
         // The Blood desktop app runs one for each connection to another machine.
         "phux host-pipe",
+        // `phux mcp` runs one for each pane of another machine that a tool works on.
+        "phux target-pipe",
         // The bundled agent-stats hooks and previously installed copies.
         "phux agent-stats-worker",
         "phux agent stats",
