@@ -51,8 +51,8 @@ adapter availability are in [plugins](./plugin-dialogue.md).
 
 ## Session inventory
 
-This is what a 1.x server answers. A 2.0 server lists `blocks[]` instead, with
-`schema_version: 5`: [what differs there](./scripting.md#on-a-20-server).
+This is for 1.x. A 2.0 server lists
+[`blocks[]`, schema 5](./scripting.md#on-a-20-server).
 
 `phux ls --json` (`schema_version: 4`) is scoped by `SESSION` to that session's
 local host group with `hosts_complete: false`. Check `unreachable[]` and
@@ -274,8 +274,7 @@ runs the loop against a throwaway server.
 
 ## Who is typing
 
-This section and the four after it are for 1.x: a 2.0 server does not say
-`controller`, `sized_by` or `ports` yet, and has none of these metadata keys.
+A 2.0 server has none of the metadata keys from here on.
 
 `phux resource show --json` carries `controller` for the connection that last
 typed into the pane (key/paste, attached or `send-keys`):
