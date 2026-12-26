@@ -97,9 +97,8 @@ phux agent answer --id Q7 --choice 2 %reviewer
   suggestions.
 - **`phux ask` asks the person.** On a phux 2.0 server
   `phux ask --wait --timeout 5m @3 'Deploy?'` prints the answer. If the time runs
-  out it exits 124 and the question stays open; `phux ask --result ID @3` prints
-  the answer later. A 1.x server refuses both flags and types the answer into
-  the pane.
+  out (exit 124), `phux ask --result ID @3` prints it later. A 1.x server
+  refuses both flags and types the answer into the pane.
 - `phux agent send-keys` refuses if the pane no longer runs the expected
   agent.
 - `phux agent questions @N` reads current questions from the server. For a
@@ -121,10 +120,9 @@ agent is ready.
 in the same directory and as its child; the palette's **Fork agent
 conversation** does the same for the focused pane. It works for agents whose
 integration declares `fork_args` (Claude Code, Codex, pi) and whose session id
-phux knows; otherwise it refuses and opens nothing. A phux 2.0
-server has no forks yet. Claude Code and pi forks
-resume after a server restart; Codex forks do not, because Codex picks the new
-id and does not report it.
+phux knows; otherwise it refuses and opens nothing. A phux 2.0 server has no
+forks yet. Claude Code and pi forks resume after a server restart; Codex forks
+do not, because Codex picks the new id and does not report it.
 
 The pi plugin (and OpenCode, opt-in with `PHUX_CONTEXT_AWARENESS=1`) adds a
 fleet summary of other agents' names, folders and states to the
