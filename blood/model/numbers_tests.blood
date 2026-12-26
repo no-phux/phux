@@ -1,0 +1,22 @@
+namespace numbers
+
+priv fn explore(bug: Bug) -> verify.Proof<Act> {
+    verify.spec<Numbers, State, Act>(Numbers { bug }).try_explore(.{ name: "numbers" }).verdict
+}
+
+test "no pane ever answers to the number of another, and each keeps its own" { explore(.None).assert_proved() }
+
+test "the server's test walks the graph of this model" {
+    provide { std.sys.Host } {
+        let file = "../../crates/phux-server/src/runtime/organization/tests/numbers.graph"
+        assert std.sys.Fs.read_text(file)? == models.graph(Numbers {})
+    }
+}
+
+test "each way to give a number twice is found" {
+    verify.assert_all_break([
+        verify.breaks("highest_stored", explore(.HighestStored), kind: .Some(.Custom("twice"))),
+        verify.breaks("forgets_waiting", explore(.ForgetsWaiting), kind: .Some(.Custom("twice"))),
+        verify.breaks("reserves_none", explore(.ReservesNone), kind: .Some(.Custom("moved"))),
+    ])
+}

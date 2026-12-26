@@ -1,0 +1,199 @@
+/// Which `@N` a pane gets, over crashes and restarts: crates/phux-server/src/state/id_space.rs, and
+/// the first free number that the store keeps (state/org/first_free.rs). A script, a link, a grant or
+/// a mail names a pane by it, so no other pane may ever answer to it.
+namespace numbers
+
+pub const PANES: u64 = 2
+pub const CRASHES: u64 = 1
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Pane {
+    /// The store has it, and this server has not started it.
+    Kept { saved: Option<u64> },
+    /// Its start is stored, and it has no number yet.
+    Starts { saved: Option<u64> },
+    Runs { number: u64, is_saved: bool },
+    Gone,
+}
+
+@derive(Eq, Ord, Hash)
+pub struct State {
+    pub panes: Vec<Pane>,
+    pub next: u64 = 1,
+    /// The first free number, as of the last commit.
+    pub kept: u64 = 1,
+    pub crashes: u64 = 0,
+    /// Whose every number was last, from 1.
+    pub owners: Vec<u64>,
+    /// A number went from one pane to another.
+    pub twice: bool = false,
+    /// A pane came back with another number than the one it had stored.
+    pub moved: bool = false,
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Act {
+    Make { pane: u64 },
+    /// A pane that was there before a crash starts again.
+    Relaunch { pane: u64 },
+    /// The pane runs, and everybody may see its number.
+    Give { pane: u64 },
+    /// The store learns the number.
+    Save { pane: u64 },
+    End { pane: u64 },
+    /// The server dies and another starts on what is stored.
+    Crash,
+}
+
+@derive(Eq, Copy)
+pub enum Bug {
+    None,
+    /// Go on after the highest number that is stored, as before the store kept the first free one.
+    HighestStored,
+    /// Keep the next number, and forget the panes that will take one before the next commit.
+    ForgetsWaiting,
+    /// Do not set a saved number aside for the pane that had it.
+    ReservesNone,
+}
+
+@derive(Copy)
+pub struct Numbers { pub bug: Bug = .None }
+
+/// The panes that take a new number when they run.
+priv fn waiting(s: State) -> u64 {
+    let all: u64 = 0
+    for pane in s.panes { if pane is .Kept { saved: .None } | .Starts { saved: .None } { all += 1 } }
+    all
+}
+
+/// Every write to the store takes the first free number along.
+priv fn commit(m: Numbers, mut s: State) {
+    s.kept = if m.bug is .ForgetsWaiting { s.next } else { s.next + waiting(s) }
+}
+
+priv fn give(m: Numbers, mut s: State, at: u64, saved: Option<u64>) {
+    let is_fresh = saved is .None || m.bug is .ReservesNone
+    let number = if is_fresh { s.next } else { saved ?? 0 }
+    if is_fresh { s.next += 1 }
+    if saved is .Some(had) && had != number { s.moved = true }
+    s.panes[at] = .Runs { number, is_saved: saved is .Some(_) }
+    for _ in s.owners.len()..number { s.owners.push(PANES) }
+    let owner = s.owners[number - 1]
+    if owner != PANES && owner != at { s.twice = true }
+    s.owners[number - 1] = at
+}
+
+priv fn crash(m: Numbers, mut s: State) {
+    let highest: u64 = 0
+    for pane in mut s.panes {
+        let saved: Option<u64> = match pane {
+            .Gone => continue,
+            .Kept { saved } | .Starts { saved } => saved,
+            .Runs { number, is_saved } => if is_saved { .Some(number) } else { .None },
+        }
+        highest = std.num.max(highest, saved ?? 0)
+        pane = .Kept { saved }
+    }
+    s.next = highest + 1
+    if !(m.bug is .HighestStored) { s.next = std.num.max(s.next, s.kept) }
+    s.crashes += 1
+}
+
+pub fn is_possible(s: State, act: Act) -> bool {
+    match act {
+        .Make { pane } => pane == s.panes.len(),
+        .Relaunch { pane } => pane < s.panes.len() && s.panes[pane] is .Kept { .. },
+        .Give { pane } => pane < s.panes.len() && s.panes[pane] is .Starts { .. },
+        .Save { pane } => pane < s.panes.len() && s.panes[pane] is .Runs { is_saved: false, .. },
+        .End { pane } => pane < s.panes.len() && s.panes[pane] is .Runs { .. },
+        .Crash => s.crashes < CRASHES,
+    }
+}
+
+pub fn does(m: Numbers, mut s: State, act: Act) {
+    match act {
+        .Make { pane: _ } => {
+            s.panes.push(.Starts { saved: .None })
+            commit(m, mut s)
+        },
+        .Relaunch { pane } => {
+            if s.panes[pane] is .Kept { saved } { s.panes[pane] = .Starts { saved } }
+            commit(m, mut s)
+        },
+        .Give { pane } => if s.panes[pane] is .Starts { saved } { give(m, mut s, pane, saved) },
+        .Save { pane } => {
+            if s.panes[pane] is .Runs { number, .. } { s.panes[pane] = .Runs { number, is_saved: true } }
+            commit(m, mut s)
+        },
+        .End { pane } => {
+            s.panes[pane] = .Gone
+            commit(m, mut s)
+        },
+        .Crash => crash(m, mut s),
+    }
+}
+
+pub fn first() -> State { State { panes: [], owners: [] } }
+
+pub fn acts() -> Vec<Act> {
+    let all: Vec<Act> = [.Crash]
+    for pane in 0..PANES {
+        all.push(.Make { pane })
+        all.push(.Relaunch { pane })
+        all.push(.Give { pane })
+        all.push(.Save { pane })
+        all.push(.End { pane })
+    }
+    all
+}
+
+/// For every pane its number, or how it is without one.
+pub fn seen(s: State) -> str {
+    let out = "@"
+    for pane in s.panes {
+        out.push(match pane {
+            .Kept { .. } | .Starts { .. } => ",-",
+            .Runs { number, .. } => ",$number",
+            .Gone => ",x",
+        })
+    }
+    out
+}
+
+impl verify.Model<State, Act> for Numbers {
+    fn init(_m: Numbers, mut out: Vec<State>) { out.push(first()) }
+
+    fn actions(_m: Numbers, _s: State, mut out: Vec<Act>) { out.append_move(acts()) }
+
+    fn step(m: Numbers, s: State, act: Act) -> Option<State> {
+        if !is_possible(s, act) { return .None }
+        let next = s.clone()
+        does(m, mut next, act)
+        .Some(next)
+    }
+
+    fn check(_m: Numbers, s: State, mut broken: Vec<verify.FailureId>) {
+        if s.twice { broken.push(verify.FailureId.invariant("numbers", .Custom("twice"))) }
+        if s.moved { broken.push(verify.FailureId.invariant("numbers", .Custom("moved"))) }
+    }
+}
+
+impl verify.Named<Act> for Numbers {
+    fn action_name(_m: Numbers, act: Act) -> str { letter(act) }
+}
+
+pub fn letter(act: Act) -> str {
+    match act {
+        .Make { pane } => "M$pane",
+        .Relaunch { pane } => "R$pane",
+        .Give { pane } => "G$pane",
+        .Save { pane } => "S$pane",
+        .End { pane } => "E$pane",
+        .Crash => "C",
+    }
+}
+
+impl models.Drawn<State, Act> for Numbers {
+    fn seen(_m: Numbers, s: State) -> str { seen(s) }
+    fn is_let(_m: Numbers, _s: State, _act: Act) -> bool { true }
+}
