@@ -237,6 +237,23 @@ jobs:
         if: inputs.channel == 'blood' && hashFiles('tools/src/blood/packed.ts') != ''
         run: bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
 
+      # As phux update does it, from the build that is out. It never goes back, so that one must be earlier.
+      - name: Upgrade the servers that people have
+        if: inputs.channel == 'blood' && matrix.target == 'x86_64-unknown-linux-gnu' && hashFiles('tools/src/blood/upgrades.ts') != ''
+        run: |
+          set -euo pipefail
+          # The verb is only in a phux that has the 2.0 server.
+          two() { "$1" preview-upgrade --help >/dev/null 2>&1; }
+          own=target/release/phux out="$PWD/.people/bin/phux"
+          two "$own" || { echo "::error::this phux has no 2.0 server"; exit 1; }
+          mkdir .people
+          HOME="$PWD/.people" sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
+          build="$("$out" --version)"
+          if ! git merge-base --is-ancestor "${build##*.}" HEAD~1; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
+          bun tools/main.ts blood-upgrades 1.x "$out" "$own"
+          if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade from one is shown"; exit 0; fi
+          bun tools/main.ts blood-upgrades 2.0 "$out" "$own"
+
       - &keep
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

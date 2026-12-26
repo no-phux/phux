@@ -1,24 +1,18 @@
-// Upgrades a 2.0 server from one build of the channel to another and back, ten times under load. What runs
-// in it goes on, and what is typed meanwhile arrives.
+// Upgrades a server from one build of the channel to a later one, and that one nine times to itself, all under
+// load. What runs in it goes on, and what is typed meanwhile arrives. Whoever goes back to the build of before
+// still has a 1.x server; that of an unfinished 2.0 may be too new for it.
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
 import { Home, run, until } from "./packed.ts";
 
 const TIMES = 10;
+/** What the socket of each server is called. It decides which one phux starts. */
+const SOCKETS: Readonly<Record<string, string>> = { "1.x": "phux.sock", "2.0": "phux2.sock" };
 const COUNTS = "i=0; while :; do i=$((i+1)); echo $i; sleep 0.005; done";
 const NOISE = "while :; do seq 1 3000; done";
-
-/** `phux` as the archive has it. */
-async function unpacked(archive: string, to: string): Promise<string> {
-  mkdirSync(to);
-  await run(["tar", "-xzf", resolve(archive), "-C", to, "--strip-components=1"], {
-    PATH: "/usr/bin:/bin",
-  });
-  return join(to, "phux");
-}
 
 /** Lines that phux said it took, and how many it said it did not: a command may meet the end of the server. */
 interface Typed {
@@ -52,19 +46,19 @@ function sameLines(what: string, got: readonly string[], wanted: readonly string
 }
 
 export async function upgradesCheck(
-  archives: readonly [string, string],
+  line: string,
+  older: string,
+  newer: string,
   say: (line: string) => void,
 ): Promise<void> {
-  const home = new Home(mkdtempSync(join(tmpdir(), "bu.")), "phux2.sock");
+  const socket = SOCKETS[line];
+  if (socket === undefined) throw new Failure(`${line} is neither 1.x nor 2.0`);
+  const home = new Home(mkdtempSync(join(tmpdir(), "bu.")), socket);
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
   const status = async () => table(JSON.parse(await phux("status", "--json")));
   try {
     mkdirSync(join(home.folder, "run"), { mode: 0o700 });
     mkdirSync(join(home.folder, "bin"));
-    const [older, newer] = await Promise.all(
-      archives.map((archive, n) => unpacked(archive, join(home.folder, `build${String(n)}`))),
-    );
-    if (older === undefined || newer === undefined) throw new Failure("two archives are needed");
     const place = (build: string) => {
       copyFileSync(build, `${home.phux}.next`);
       renameSync(`${home.phux}.next`, home.phux);
@@ -85,11 +79,16 @@ export async function upgradesCheck(
     const typing = types(home, "listens", stop);
     // It is waited for below; until then its failure is not lost, only late.
     typing.catch(() => undefined);
+    const count = async () =>
+      (await phux("snapshot", "--scrollback", "counts"))
+        .split("\n")
+        .map((line) => line.trim())
+        .filter((line) => /^\d+$/.test(line));
+    const before = (await count()).length;
     const pid = (await status())["pid"];
     try {
       for (let n = 1; n <= TIMES; n += 1) {
-        const build = n % 2 === 1 ? newer : older;
-        place(build);
+        place(newer);
         const named = (await phux("--version")).trim().split(" ").at(-1) ?? "";
         await phux("upgrade", "--json");
         const now = await status();
@@ -105,6 +104,7 @@ export async function upgradesCheck(
       stop.now = true;
     }
     const { took, failed } = await typing;
+    if (took.length < TIMES) throw new Failure(`only ${String(took.length)} lines typed`);
     const got = () => readFileSync(heard, "utf8").trimEnd().split("\n");
     await until(
       () => got().length >= took.length,
@@ -112,18 +112,26 @@ export async function upgradesCheck(
     );
     sameLines("typed", got(), took);
     say(
-      `ok  ${String(took.length)} lines typed over ${String(TIMES)} upgrades, each there once, and none of ${String(failed)} refused`,
+      `ok  ${line}: ${String(took.length)} lines typed over ${String(TIMES)} upgrades, each there once, and none of ${String(failed)} refused`,
     );
-    const counted = (await phux("snapshot", "--scrollback", "counts"))
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => /^\d+$/.test(line));
+    const counted = await count();
+    if (counted.length <= before || before === 0) {
+      throw new Failure(`the count went from ${String(before)} to ${String(counted.length)}`);
+    }
     sameLines(
       "counted",
       counted,
       counted.map((_, n) => String(n + 1)),
     );
-    say(`ok  a program that counts reached ${String(counted.length)} without a gap`);
+    say(`ok  ${line}: a program that counts reached ${String(counted.length)} without a gap`);
+    if (line !== "1.x") return;
+    place(older);
+    await phux("send-keys", "listens", "back", "Enter");
+    await until(
+      () => got().at(-1) === "back",
+      () => "what the build of before types",
+    );
+    say(`ok  ${line}: the build of before still uses the server`);
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
     rmSync(home.folder, { recursive: true, force: true });

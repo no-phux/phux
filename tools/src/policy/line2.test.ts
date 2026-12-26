@@ -56,18 +56,16 @@ test("only the blood channel is built with line2, and none with every feature", 
   );
   expect(scripts).toContain("packaging/build-release-binaries.sh");
   const named = scripts.filter((path) => /line2|phux2/.test(read(path)));
-  // The others test what the first one builds.
-  expect(named.toSorted()).toEqual([
-    "packaging/blood-desktop/install-proof.sh",
-    BUILD,
-    "packaging/test-release-cpu-baselines.sh",
-  ]);
+  // The others test what BUILD builds; the first only looks for the socket.
+  const look = "packaging/blood-desktop/install-proof.sh";
+  expect(named.toSorted()).toEqual([look, BUILD, "packaging/test-release-cpu-baselines.sh"]);
+  expect(read(look)).not.toContain("line2");
   const [before = "", ofBlood = "", after = ""] = read(BUILD).split(
     /^if \[\[ \$\{PHUX_BUILD_CHANNEL:-stable\} == blood \]\]; then$|^else$/m,
   );
   expect(ofBlood).toContain('features=(--features "phux/blood-tui,phux/line2")');
   for (const others of [before, after]) expect(others).not.toMatch(/line2|phux2/);
-  expect(read(BUILD)).not.toContain("--all-features");
+  expect(scripts.filter((path) => read(path).includes("--all-features"))).toEqual([]);
 });
 
 test("the check above would notice", () => {

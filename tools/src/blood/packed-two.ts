@@ -58,10 +58,16 @@ async function ordinary(folder: string, say: (line: string) => void): Promise<vo
     ["phux server --ensure", () => run([home.phux, "server", "--ensure"], home.env)],
     ["phux new", () => run([home.phux, "new", "--json", "-s", "usual"], home.env)],
   ];
+  const stop = () => run([home.phux, "server", "stop", "--yes"], home.env);
   for (const [what, start] of ways) {
-    await start();
-    if (!existsSync(socket)) throw new Failure(`${what} started no server at ${socket}`);
-    await run([home.phux, "server", "stop", "--yes"], home.env);
+    try {
+      await start();
+      if (!existsSync(socket)) throw new Failure(`${what} started no server at ${socket}`);
+    } catch (error) {
+      await stop().catch(() => "");
+      throw error;
+    }
+    await stop();
     const files = readdirSync(home.folder, { recursive: true, encoding: "utf8" });
     const two = files.filter((name) => /phux2|\.two(\/|$)/.test(name));
     if (two.length > 0) throw new Failure(`${what} left something of 2.0: ${two.join(", ")}`);

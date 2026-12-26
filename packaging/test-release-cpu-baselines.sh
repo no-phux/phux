@@ -55,17 +55,21 @@ fi
 # The rest is as on Linux, wherever this runs.
 printf '#!/bin/sh\necho Linux\n' > "$tmp/bin/uname"
 
-# Only the blood channel carries the Blood terminal client.
-if grep -Fq blood-tui <<<"$(build x86_64-unknown-linux-gnu)"; then
-  phux_error 'a build outside the blood channel asked for the Blood client'
-  exit 1
-fi
+GIT_DIR="$(git rev-parse --absolute-git-dir)"
+# Only the blood channel carries the Blood terminal client and the 2.0 server.
+for channel in stable next; do
+  output="$(export GIT_DIR PHUX_BUILD_CHANNEL="$channel" PHUX_BUILD_SHA=HEAD
+    build x86_64-unknown-linux-gnu)"
+  if grep -Eq 'blood-tui|line2|phux2|all-features' <<<"$output"; then
+    phux_error "$channel is built with what only the blood channel has"
+    exit 1
+  fi
+done
 mkdir -p "$tmp/engine/bin"
 touch "$tmp/engine/bin/bphux"
 # What the portability check asks about a client that needs nothing.
 printf '#!/bin/sh\n' > "$tmp/bin/readelf"
 chmod +x "$tmp/bin/readelf"
-GIT_DIR="$(git rev-parse --absolute-git-dir)"
 output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
   build aarch64-unknown-linux-gnu)"
 grep -Fq -- '--bin phux --features phux/blood-tui,phux/line2' <<<"$output"
