@@ -452,7 +452,6 @@ jobs:
     with:
       ref: ${{ github.sha }}
       phux: ${{ needs.plan.outputs.release == 'true' }}
-      built: ${{ needs.plan.outputs.built != '' }}
       signed: ${{ github.ref == 'refs/heads/BLOOD' }}
 
   # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.

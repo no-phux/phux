@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tests, scripts 1/2, scripts 2/2]
+        part: [tests, scripts]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -96,25 +96,17 @@ jobs:
           "$BLOOD" test net
       - name: Run the scripts
         if: matrix.part != 'tests'
-        env:
-          PART: ${{ matrix.part }}
         run: |
           export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk
           bun tools/main.ts desk build desk.main -o "$DESK"
           set -o pipefail
-          half=() count=0
-          for script in blood/desktop/scripts/*.desk; do
-            # Every other one, as the first or the second half.
-            count=$((count + 1))
-            [ "scripts $((count % 2 + 1))/2" != "$PART" ] || half+=("$script")
-          done
           # A skipped script fails here. One that may be skipped needs its reason: --may-skip NAME=REASON
-          bun tools/main.ts desk run --out "$RUNNER_TEMP/desktop" "${half[@]}" | tee "$RUNNER_TEMP/said"
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/desktop" blood/desktop/scripts/*.desk | tee "$RUNNER_TEMP/said"
           tail -n 1 "$RUNNER_TEMP/said" >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/keep-evidence
         if: always() && matrix.part != 'tests'
         with:
-          name: desktop-scripts-${{ strategy.job-index }}
+          name: desktop-scripts
           path: ${{ runner.temp }}/desktop
           if-no-files-found: ignore
           retention-days: 7
