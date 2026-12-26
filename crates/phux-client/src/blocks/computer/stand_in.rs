@@ -20,10 +20,8 @@ impl Computer {
     /// One that only does what the [`StandIn`] says.
     #[must_use]
     pub fn stand_in(wake: Wake) -> (Self, StandIn) {
-        let inner = Arc::new(Inner::new(wake));
-        let computer = Self {
-            inner: inner.clone(),
-        };
+        let computer = Self::new(wake);
+        let inner = computer.inner.clone();
         (computer, StandIn { inner })
     }
 }
@@ -31,8 +29,7 @@ impl Computer {
 impl StandIn {
     /// It answers.
     pub fn comes(&self, welcome: Welcome) {
-        let here = |shared: &mut super::inner::Shared| shared.state = State::Here(welcome);
-        self.inner.happened(News::Here, here);
+        self.inner.comes(welcome);
     }
 
     /// It goes, or was never there.

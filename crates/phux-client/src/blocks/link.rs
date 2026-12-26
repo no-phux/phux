@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use bytes::{Bytes, BytesMut};
+use bytes::Bytes;
 use phux_client_core::blocks::{At, Change, Heard, Mirror, Request, SessionView, Update};
 use phux_core::SessionKey;
 use phux_protocol::Version;
@@ -13,14 +13,12 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EventSent, Failed, ToClient};
-use phux_protocol::wire::frame::DetachReason;
-use phux_protocol::wire::framing::{FramingError, split_frame};
 use thiserror::Error;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::UnixStream;
 use tokio::time::timeout;
 
 use super::asker::Asker;
+use super::computer::owed::change;
+use super::line::Line;
 use super::only::NotOne;
 use super::same::{NotTheSame, changes, read, same};
 
@@ -36,6 +34,9 @@ pub enum LinkError {
     /// The server hung up, and maybe said why.
     #[error("the server ended the connection{}", .0.as_ref().map_or_default(|why| format!(": {why}")))]
     Over(Option<String>),
+    /// What this device shows is not taken there.
+    #[error("{0}")]
+    NotLetIn(String),
     /// Someone made this client leave. It is not to come back by itself.
     #[error("another client asked this one to leave")]
     Dismissed,
@@ -64,33 +65,18 @@ impl From<NotTheSame> for LinkError {
     }
 }
 
-impl From<FramingError> for LinkError {
-    fn from(why: FramingError) -> Self {
-        Self::Nonsense(why.to_string())
-    }
-}
-
 /// One connection to a 2.0 server on this machine, and the session it watches.
 ///
 /// It keeps the session's records current by itself: it reads them again
 /// when something was missed, and never hands on an update twice.
 #[derive(Debug)]
 pub struct Link {
-    stream: UnixStream,
-    bytes: BytesMut,
-    /// What is still to be sent. It outlives a call that was dropped.
-    out: BytesMut,
+    line: Line,
     /// How long a server may say nothing while a request waits.
     within: Duration,
     asked: u32,
     typed: u64,
-    client: u32,
     asker: Asker,
-    host: wire::HostKey,
-    server: wire::InstanceId,
-    protocol: Version,
-    program: String,
-    features: Vec<String>,
     session: Option<SessionKey>,
     mirror: Mirror,
     /// Changes of a commit that is not all here.
@@ -104,7 +90,7 @@ impl Link {
     ///
     /// [`LinkError`].
     pub async fn connect(socket: &Path, name: &str) -> Result<Self, LinkError> {
-        Self::new(socket).await?.greet(name).await
+        Ok(Self::new(Line::connect(socket, name).await?))
     }
 
     /// The same, with the server on `computer`, which the one on `socket` has
@@ -114,17 +100,7 @@ impl Link {
     ///
     /// As for [`Self::connect`].
     pub async fn through(socket: &Path, computer: &str, name: &str) -> Result<Self, LinkError> {
-        let mut link = Self::new(socket).await?;
-        let ask = ask::To {
-            request_id: 1,
-            computer: computer.to_owned(),
-        };
-        link.send(ask).await?;
-        match link.next().await? {
-            ToClient::Done(_) => link.greet(name).await,
-            ToClient::Failed(failed) => Err(LinkError::Refused(failed.into())),
-            _ => Err(LinkError::Nonsense("no way".to_owned())),
-        }
+        Ok(Self::new(Line::through(socket, computer, name).await?))
     }
 
     /// From now on a request fails with [`LinkError::Silent`] when the server
@@ -133,59 +109,27 @@ impl Link {
     #[must_use]
     pub const fn answers_within(mut self, within: Duration) -> Self {
         self.within = within;
+        self.line.way.stalls_after(within);
         self
     }
 
-    async fn new(socket: &Path) -> Result<Self, LinkError> {
-        phux_config::socket::refuse_dev_on_production(socket)
-            .map_err(|why| io::Error::new(io::ErrorKind::PermissionDenied, why))?;
-        phux_config::socket::refuse_shared_tmp(socket)?;
-        Ok(Self {
-            stream: UnixStream::connect(socket).await?,
-            bytes: BytesMut::new(),
-            out: BytesMut::new(),
+    fn new(line: Line) -> Self {
+        Self {
+            asker: Asker::new(line.hello.you.as_deref().map(|you| &**you)),
+            line,
             within: Duration::MAX,
             asked: 0,
             typed: 0,
-            client: 0,
-            asker: Asker::Unconfirmed,
-            host: wire::HostKey::from_bytes([0; 16]),
-            server: wire::InstanceId::from_bytes([0; 16]),
-            protocol: wire::VERSION,
-            program: String::new(),
-            features: Vec::new(),
             session: None,
             mirror: Mirror::new(),
             gathered: Vec::new(),
-        })
-    }
-
-    async fn greet(mut self, name: &str) -> Result<Self, LinkError> {
-        self.send(ask::Hello::new(name)).await?;
-        match self.next().await? {
-            ToClient::HelloOk(hello) => {
-                self.client = hello.client;
-                self.asker = Asker::new(hello.you.as_deref().map(|you| &**you));
-                self.host = hello.host;
-                self.server = hello.server;
-                self.protocol = Version {
-                    major: hello.major,
-                    minor: hello.minor,
-                    patch: hello.patch,
-                };
-                self.program = hello.program;
-                self.features = hello.features.unwrap_or_default();
-                Ok(self)
-            }
-            ToClient::Failed(failed) => Err(LinkError::Refused(failed.into())),
-            _ => Err(LinkError::Nonsense("no welcome".to_owned())),
         }
     }
 
     /// This client's number on the server.
     #[must_use]
     pub const fn client(&self) -> u32 {
-        self.client
+        self.line.hello.client
     }
 
     /// Who the server knows this caller to be.
@@ -197,30 +141,41 @@ impl Link {
     /// The version of the protocol the server speaks.
     #[must_use]
     pub const fn protocol(&self) -> Version {
-        self.protocol
+        let hello = &self.line.hello;
+        Version {
+            major: hello.major,
+            minor: hello.minor,
+            patch: hello.patch,
+        }
     }
 
     /// The server process, which is another one after a restart or an upgrade.
     #[must_use]
     pub const fn server(&self) -> wire::InstanceId {
-        self.server
+        self.line.hello.server
     }
 
     /// Which build the server is, as its program says it.
     #[must_use]
     pub fn version(&self) -> &str {
-        self.program.rsplit(' ').next().unwrap_or_default()
+        self.line
+            .hello
+            .program
+            .rsplit(' ')
+            .next()
+            .unwrap_or_default()
     }
 
     /// Whether the server says that this optional thing is on.
     pub(super) fn has(&self, feature: &str) -> bool {
-        self.features.iter().any(|has| has == feature)
+        let mut has = self.line.hello.features.iter().flatten();
+        has.any(|has| has == feature)
     }
 
     /// The server's process, where the system tells.
     #[must_use]
-    pub fn server_pid(&self) -> Option<i32> {
-        self.stream.peer_cred().ok()?.pid()
+    pub const fn server_pid(&self) -> Option<i32> {
+        self.line.way.peer_pid()
     }
 
     /// The session whose records are kept, if one is.
@@ -242,7 +197,7 @@ impl Link {
     /// [`LinkError::Nonsense`], which can't happen.
     pub fn block(&self, block: phux_core::block::BlockKey) -> Result<wire::BlockRef, LinkError> {
         Ok(wire::BlockRef {
-            host: self.host,
+            host: self.line.hello.host,
             block: same(&block)?,
         })
     }
@@ -253,29 +208,8 @@ impl Link {
     ///
     /// [`LinkError`].
     pub async fn send(&mut self, message: impl Into<FromClient>) -> Result<(), LinkError> {
-        self.queue(message)?;
-        self.flush().await
-    }
-
-    /// Put a message behind those that are still to be sent.
-    fn queue(&mut self, message: impl Into<FromClient>) -> Result<(), LinkError> {
-        let mut out = BytesMut::new();
-        let written = message.into().encode(&mut out);
-        written.map_err(|why| LinkError::Nonsense(why.to_string()))?;
-        self.out.extend_from_slice(&out);
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> Result<(), LinkError> {
-        while !self.out.is_empty() {
-            // It takes from `out` only what was written.
-            let writes = self.stream.write_buf(&mut self.out);
-            let written = timeout(self.within, writes).await;
-            if written.map_err(|_| LinkError::Silent(self.within))?? == 0 {
-                return Err(LinkError::Over(None));
-            }
-        }
-        Ok(())
+        self.line.queue(message)?;
+        Ok(self.line.way.flush().await?)
     }
 
     /// A number for the next request.
@@ -314,26 +248,8 @@ impl Link {
     ///
     /// [`LinkError`]. The link is over then.
     pub async fn next(&mut self) -> Result<ToClient, LinkError> {
-        // From here to the end nothing waits once a message is taken.
-        self.flush().await?;
-        let frame = loop {
-            if let Some(frame) = split_frame(&mut self.bytes)? {
-                break frame.freeze();
-            }
-            if self.stream.read_buf(&mut self.bytes).await? == 0 {
-                return Err(LinkError::Over(None));
-            }
-        };
-        let message = wire::FromServer::decode(&frame);
-        let message = message.map_err(|why| LinkError::Nonsense(why.to_string()))?;
-        let wire::FromServer::Client(message) = message else {
-            return Err(LinkError::Nonsense("that is for creators".to_owned()));
-        };
+        let message = self.line.next().await?;
         match &message {
-            ToClient::Detached(bye) if bye.reason == Some(DetachReason::Requested as u8) => {
-                return Err(LinkError::Dismissed);
-            }
-            ToClient::Detached(bye) => return Err(LinkError::Over(bye.message.clone())),
             ToClient::SessionViewed(viewed) => {
                 let view = viewed.view.read();
                 let view = view.map_err(|why| LinkError::Nonsense(why.to_string()))?;
@@ -351,20 +267,21 @@ impl Link {
         // How long the question is that waits to be sent, once it was asked.
         let mut ping = 0;
         loop {
-            let before = (self.out.len(), self.bytes.len());
+            let before = (self.line.way.waiting(), self.line.way.partial());
             if let Ok(message) = timeout(self.within / 2, self.next()).await {
                 return message;
             }
             // A long message that is still on its way is an answer too, but not
             // that the question went out.
-            if self.bytes.len() != before.1 || self.out.len() + ping < before.0 {
+            let now = (self.line.way.waiting(), self.line.way.partial());
+            if now.1 != before.1 || now.0 + ping < before.0 {
                 continue;
             }
             if ping > 0 {
                 return Err(LinkError::Silent(self.within));
             }
-            self.queue(ask::Ping { nonce: 0 })?;
-            ping = self.out.len() - before.0;
+            self.line.queue(ask::Ping { nonce: 0 })?;
+            ping = self.line.way.waiting() - now.0;
         }
     }
 
@@ -419,7 +336,7 @@ impl Link {
             name: None,
             asked_by: None,
         };
-        self.queue(read)
+        self.line.queue(read)
     }
 
     /// Watch a session from now on, and wait for its records.
@@ -432,7 +349,7 @@ impl Link {
         self.mirror = Mirror::new();
         self.gathered.clear();
         let on = wire::SessionOn {
-            host: self.host,
+            host: self.line.hello.host,
             session: same(&session)?,
         };
         let request_id = self.number();
@@ -472,21 +389,8 @@ impl Link {
         operation: wire::OperationId,
         request: &Request,
     ) -> Result<u32, LinkError> {
-        let options: Vec<_> = request
-            .options()
-            .iter()
-            .map(|options| wire::Opaque::new(&options.format, options.bytes.clone()))
-            .collect();
         let request_id = self.number();
-        let apply = ask::Apply {
-            request_id,
-            caller: None,
-            operation,
-            op: Box::new(same(request.op())?),
-            options: (!options.is_empty()).then_some(options),
-            asked_by: None,
-        };
-        self.send(apply).await?;
+        self.send(change(operation, request, request_id)?).await?;
         Ok(request_id)
     }
 

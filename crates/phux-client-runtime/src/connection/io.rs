@@ -48,6 +48,8 @@ mod child;
 mod link;
 mod read;
 mod stream;
+#[cfg(all(unix, feature = "line2"))]
+pub(crate) mod waits;
 
 pub(crate) use link::QuicLink;
 pub(crate) use stream::{StreamRead, StreamWrite};
