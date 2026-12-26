@@ -1,21 +1,43 @@
 //! What a person should know after an update, in the words of the build that
 //! was installed. The one that installs it was made before, and can't know.
 
+use std::io::Read as _;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::mpsc::channel;
+use std::time::Duration;
 
-/// Let the phux at `installed` say it. One that does not know how says nothing.
+/// No update waits longer for a sentence.
+const SAYS_WITHIN: Duration = Duration::from_secs(3);
+
+/// Let the phux at `installed` say it. One that does not know how, or does not
+/// come to it, says nothing.
 pub(super) fn ask(installed: &Path) {
+    if let Some(said) = said_by(installed, SAYS_WITHIN) {
+        outln!("{}", said.trim_end());
+    }
+}
+
+fn said_by(installed: &Path, within: Duration) -> Option<String> {
     let mut asked = Command::new(installed);
     asked.args(["update", "--after"]).stdin(Stdio::null());
     // In a pane this names the server of that pane.
     asked.env_remove("PHUX_SOCKET");
-    if let Ok(said) = asked.output()
-        && said.status.success()
-        && !said.stdout.is_empty()
-    {
-        outln!("{}", String::from_utf8_lossy(&said.stdout).trim_end());
+    asked.stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = asked.spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let (told, hears) = channel();
+    std::thread::spawn(move || {
+        let mut said = String::new();
+        let read = out.read_to_string(&mut said);
+        told.send(read.ok().map(|_| said))
+    });
+    let said = hears.recv_timeout(within).ok().flatten();
+    if said.is_none() {
+        drop(child.kill());
     }
+    let ended = child.wait().ok()?;
+    said.filter(|said| ended.success() && !said.is_empty())
 }
 
 /// Say it as the build that was just installed.
@@ -25,4 +47,33 @@ pub(super) fn say() -> ExitCode {
         outln!("{said}");
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    use super::*;
+
+    #[test]
+    fn an_update_never_hangs_for_a_sentence() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let says = |name: &str, script: &str, within| -> std::io::Result<_> {
+            let at = dir.path().join(name);
+            let mut file = std::fs::OpenOptions::new();
+            let mut file = file.write(true).create_new(true).mode(0o755).open(&at)?;
+            write!(file, "#!/bin/sh\n{script}\n")?;
+            drop(file);
+            Ok(said_by(&at, within))
+        };
+        let long = Duration::from_secs(60);
+        assert_eq!(says("new", "echo hello", long)?.as_deref(), Some("hello\n"));
+        assert_eq!(says("old", "echo no such flag; exit 2", long)?, None);
+        assert_eq!(
+            says("stuck", "exec tail -f /dev/null", Duration::ZERO)?,
+            None
+        );
+        Ok(())
+    }
 }
