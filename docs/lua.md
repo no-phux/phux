@@ -152,7 +152,9 @@ over SSH or QUIC, Lua runs without a server: its server calls fail.
 
 The Blood terminal client runs it in a process beside it:
 
-- `reload-config` reloads it. After a mistake the last good keys stay.
+- `reload-config` reloads it. After a mistake the last good keys stay. A script
+  still running after two seconds is stopped, unless it waits for your answer.
+- Server calls work over SSH and QUIC too, but not yet on a 2.0 server.
 - After three unanswered questions in a row more are `cancelled` until you run
   an action or key.
 - One layer is open at a time. Calls that change one, and
