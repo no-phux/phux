@@ -157,7 +157,7 @@ priv fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core
         }
     }
     if core.client.overlay is .Some(.Wait { .. }) { core.act(.Show { overlay: shown }); return }
-    if shown is .Card { title, lines } { core.say(if d.status == .Some(0) && e.then is .Decided { .. } { .Info } else { .Failure }, "${title}: ${lines[0]}") }
+    if shown is .Toast { title, lines } { core.say(if d.status == .Some(0) && e.then is .Decided { .. } { .Info } else { .Failure }, "${title}: ${lines[0]}") }
 }
 
 priv fn report(c: bphux.state.Client, note: str) -> bphux.state.Errand {
@@ -199,7 +199,7 @@ priv fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
         },
         .ShowAll => {
             if core.client.overlay is .Some(_) { if !last.is_empty() { core.say(.Info, last) } }
-            else { core.act(.Show { overlay: .Card { title: "phux", lines } }) }
+            else { core.act(.Show { overlay: .Sheet { title: "phux", lines, scroll: 0, keys: [], foot: "↑↓ scroll · esc" } }) }
         },
     }
 }

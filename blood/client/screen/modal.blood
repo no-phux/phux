@@ -41,7 +41,7 @@ priv fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str, status
     f.put(right, r.y, 0x256E, line)
     f.put(r.x, low, 0x2570, line)
     f.put(right, low, 0x256F, line)
-    if !title.is_empty() { let _ = f.write(r.x + 1, r.y, right, " ${title} ", sheet(t, ACCENT)) }
+    if !title.is_empty() { let _ = f.write(r.x + 1, r.y, right, " ${clip(title, r.w - std.num.min(r.w, 4))} ", sheet(t, ACCENT)) }
     let from = r.x + 1
     if !status.is_empty() { from = f.write(from, low, right, " ${status} ", sheet(t, DIM)) }
     let room = right - std.num.min(right, from + 1)

@@ -27,7 +27,7 @@ priv fn frames(out: std.bytes.Bytes) -> str {
     std.text.join(kinds, " ")
 }
 
-priv fn title(o: Option<bphux.state.Overlay>) -> str { if o is .Some(.Card { title, lines }) { "${title}: ${lines[0]}" } else { "" } }
+priv fn title(o: Option<bphux.state.Overlay>) -> str { if o is .Some(.Toast { title, lines }) { "${title}: ${lines[0]}" } else { "" } }
 
 test "a credential is approved only after its request was read again and is whole" {
     let bad = [("", "Stale approval"), (asked("ffffffffffffffffffffffffffffffff", "op://v/i/f"), "Credential details"), (asked(ID, "op://v/i/$$f"), "Credential details"), ("{}", "Credential details"),
