@@ -22,11 +22,15 @@ pub const MAX_SEARCH_HITS: u16 = 500;
 pub const MAX_SEARCH_LINE: usize = 512;
 
 /// What a `SEARCH` looks for, and where.
+///
+/// `P` is how a resource is named: by 1.x's handle, or by 2.0's
+/// `BlockRef`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SearchQuery {
+pub struct SearchQuery<P = ResourceId> {
     /// What to look through, all on one server and in this order; at most
     /// [`MAX_SEARCH_PANES`]. Of any kind: see [`SearchPage::skipped`].
-    pub panes: Vec<ResourceId>,
+    #[serde(alias = "blocks")]
+    pub panes: Vec<P>,
     /// Plain text on one line, of 1 to [`MAX_SEARCH_TEXT`] bytes.
     pub text: String,
     /// Tell capitals from small letters.
@@ -51,6 +55,20 @@ pub struct SearchAt {
     pub rows: u32,
     /// Hits it had already, which count toward [`SearchQuery::each`].
     pub hits: u16,
+}
+
+/// Whole lines that follow one another, as many as a resource reads in one turn.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextBlock {
+    /// The rows, with a newline after each that does not wrap into the next.
+    pub text: String,
+    /// The byte of `text` where each row begins.
+    pub starts: Vec<u32>,
+    /// Rows below the block.
+    pub up: u32,
+    /// The number of the last row now. It grows with each row printed, also when
+    /// the history is full.
+    pub last: u32,
 }
 
 /// A line that has the text.
@@ -108,7 +126,7 @@ pub enum SearchSkipReason {
     Unknown,
 }
 
-impl SearchQuery {
+impl<P> SearchQuery<P> {
     /// Whether every bound holds; the server refuses the rest.
     #[must_use]
     pub fn is_valid(&self) -> bool {
@@ -120,7 +138,9 @@ impl SearchQuery {
                 .after
                 .is_none_or(|at| usize::from(at.pane) < self.panes.len())
     }
+}
 
+impl SearchQuery {
     pub(crate) fn encode(&self, enc: &mut Encoder<'_>) {
         enc.write_str(&self.text);
         enc.write_u8(u8::from(self.exact));

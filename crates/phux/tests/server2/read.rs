@@ -7,18 +7,20 @@ use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::OperationId;
 use phux_core::block::{OnEnd, RunState};
 use phux_protocol::checkout::CheckoutAnswer;
+use phux_protocol::search::{SearchHit, SearchPage, SearchSkip, SearchSkipReason};
 use phux_protocol::v2::client::{AskAnswer, BlockRead};
-use phux_protocol::v2::host::{CHECKOUT, FILE, FOLDER, JSON, PIECE, REPLY};
+use phux_protocol::v2::host::{AGENTS, CHECKOUT, FILE, FOLDER, JSON, PIECE, REPLY, SEARCH};
 use phux_protocol::v2::server::{Failed, ToClient};
 use phux_protocol::v2::{self as wire, Open, Private};
 use phux_protocol::wire::frame::{ErrorCode, FrameKind, TYPE_DIRECTORY_LISTING};
 use serde_json::json;
 
+use crate::asks::Here;
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{command, made, session};
 use crate::server::Server;
 
-fn read(
+pub fn read(
     client: &mut Client,
     method: &str,
     args: &serde_json::Value,
@@ -80,6 +82,17 @@ fn the_host_tells_of_a_checkout_and_of_files() {
     let relative = read(&mut client, CHECKOUT, &relative).unwrap_err();
     assert_eq!(relative.code, ErrorCode::InvalidCommand);
 
+    // It waits until the folder is not as it was seen.
+    let wait = |seen: &str| ask(folder, json!({"op": "wait", "seen": seen}));
+    let stamp = |answer: wire::Opaque| match serde_json::from_slice(&answer.bytes).unwrap() {
+        CheckoutAnswer::Stamp { stamp } => stamp,
+        other => panic!("{other:?}"),
+    };
+    let seen = stamp(read(&mut client, CHECKOUT, &wait("")).unwrap());
+    std::fs::write(work.join("other.txt"), "x").unwrap();
+    let now = stamp(read(&mut client, CHECKOUT, &wait(&seen)).unwrap());
+    assert_ne!(now, seen);
+
     // Who only looks sees what is in the blocks, and no more of the machine.
     let mut looker = Client::that_looks(&server.socket());
     let status = ask(folder, json!({"op": "status"}));
@@ -88,6 +101,7 @@ fn the_host_tells_of_a_checkout_and_of_files() {
         (CHECKOUT, status),
         (FILE, part),
         (FOLDER, json!({"path": ""})),
+        (AGENTS, json!({})),
     ] {
         let no = read(&mut looker, method, &args).unwrap_err();
         assert_eq!(no.code, ErrorCode::PermissionDenied, "{method}");
@@ -119,6 +133,11 @@ fn folders_of_the_host_are_listed() {
 #[test]
 fn a_terminal_tells_what_runs_in_it() {
     let server = Server::new();
+    // Where the program of this server's terminals starts.
+    let mut git = Command::new("git");
+    git.args(["init", "-b", "topic"])
+        .current_dir(server.home.path());
+    assert!(git.output().unwrap().status.success());
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
     let program = command(&["/bin/sh", "-c", "printf ready; sleep 1000 & wait"]);
@@ -127,7 +146,9 @@ fn a_terminal_tells_what_runs_in_it() {
     client.shows(view, "ready");
     client.until("what runs", |client| {
         let occupant = client.occupants.get(&block);
-        occupant.is_some_and(|occupant| occupant.foreground == "sh")
+        occupant.is_some_and(|occupant| {
+            occupant.foreground == "sh" && occupant.branch.as_deref() == Some("topic")
+        })
     });
 }
 
@@ -202,4 +223,61 @@ fn a_question_ends_with_the_program_that_asked_it() {
         "it still asks: {:?}",
         live.map(|live| &live.asks)
     );
+}
+
+/// Every answer to a search, put together.
+fn search(client: &mut Client, blocks: &[wire::BlockRef], text: &str) -> SearchPage {
+    let mut all = SearchPage::default();
+    loop {
+        let ask = json!({
+            "blocks": blocks, "text": text, "exact": false, "each": 5000, "limit": 200,
+            "after": all.next,
+        });
+        let page = read(client, SEARCH, &ask).unwrap();
+        let page: SearchPage = serde_json::from_slice(&page.bytes).unwrap();
+        all.hits.extend(page.hits);
+        all.skipped.extend(page.skipped);
+        all.next = page.next;
+        if all.next.is_none() {
+            return all;
+        }
+    }
+}
+
+/// Every line once, newest first, for one that only looks too. A block that is
+/// not there is not told of, and one of a kind without text is.
+#[test]
+fn text_is_found_in_all_that_blocks_hold() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let count = "i=0; while [ $i -lt 900 ]; do i=$((i+1)); echo Row $i; done; printf ready; cat";
+    let program = command(&["/bin/sh", "-c", count]);
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(program))));
+    let view = client.open_view(block, Some((80, 24)));
+    client.shows(view, "ready");
+    let at = |block| wire::BlockRef {
+        host: wire::HostKey::from_bytes(*client.host.as_bytes()),
+        block,
+    };
+    let blocks = [at(wire::BlockKey::from_bytes([9; 16])), at(same(&block))];
+    let mut looker = Client::that_looks(&server.socket());
+    let page = search(&mut looker, &blocks, "row ");
+    let found: Vec<_> = page.hits.iter().map(|hit| hit.text.clone()).collect();
+    let rows: Vec<_> = (1..=900).rev().map(|row| format!("Row {row}")).collect();
+    assert_eq!(found, rows);
+    assert_eq!(page.skipped, []);
+    let SearchHit { pane, up, .. } = page.hits[0];
+    assert_eq!((pane, up), (1, 1));
+    let no = read(&mut looker, SEARCH, &json!({"blocks": blocks, "text": ""}));
+    assert_eq!(no.unwrap_err().code, ErrorCode::InvalidCommand);
+
+    let (here, mut client) = Here::new();
+    let block = wire::BlockRef {
+        host: same(&here.host),
+        block: same(&here.block),
+    };
+    let page = search(&mut client, &[block], "hello");
+    let why = SearchSkipReason::NoText;
+    assert_eq!(page.skipped, [SearchSkip { pane: 0, why }]);
 }

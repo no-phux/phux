@@ -27,11 +27,11 @@ const ANSWER: Duration = Duration::from_millis(50);
 static TURN: Semaphore = Semaphore::const_new(1);
 
 /// One answer to `query`. `resource` finds what is at a place in
-/// [`SearchQuery::panes`]: a Terminal, why there is nothing to read, or `None`
+/// [`SearchQuery::panes`]: what to read, why there is nothing to read, or `None`
 /// for one not to speak of.
-pub(crate) async fn page(
-    query: &SearchQuery,
-    resource: impl Fn(usize) -> Option<Result<TerminalHandle, SearchSkipReason>>,
+pub(crate) async fn page<P, R: Reads>(
+    query: &SearchQuery<P>,
+    resource: impl Fn(usize) -> Option<Result<R, SearchSkipReason>>,
 ) -> SearchPage {
     let deadline = Instant::now() + PAGE;
     let needle = fold(&query.text, query.exact);
@@ -45,7 +45,7 @@ pub(crate) async fn page(
         }
         let left = query.each.max(1).saturating_sub(at.hits);
         let found = match resource(usize::from(at.pane)).filter(|_| left > 0) {
-            Some(Ok(terminal)) => read(&terminal, at).await,
+            Some(Ok(resource)) => read(&resource, at).await,
             Some(Err(why)) => Err(why),
             None => Ok(None),
         };
@@ -81,28 +81,34 @@ pub(crate) async fn page(
     page
 }
 
-/// The block at `at`; `None` when the Terminal is gone or cannot be read, and
+/// The block at `at`; `None` when the resource is gone or cannot be read, and
 /// an error when it does not answer. The wait for a turn has no end of its own,
 /// so that each answer to a search gets on by a block.
-async fn read(
-    terminal: &TerminalHandle,
-    at: SearchAt,
-) -> Result<Option<TextBlock>, SearchSkipReason> {
+async fn read(resource: &impl Reads, at: SearchAt) -> Result<Option<TextBlock>, SearchSkipReason> {
     let _turn = TURN.acquire().await;
-    timeout(ANSWER, ask(terminal, at))
+    timeout(ANSWER, resource.text(at.up, at.rows))
         .await
-        .map_err(|_| SearchSkipReason::Silent)
+        .unwrap_or(Err(SearchSkipReason::Silent))
 }
 
-async fn ask(terminal: &TerminalHandle, at: SearchAt) -> Option<TextBlock> {
-    let (reply, block) = oneshot::channel();
-    let request = TextRequest {
-        up: at.up,
-        then: at.rows,
-        reply,
-    };
-    terminal.text.send(request).await.ok()?;
-    block.await.ok()?
+/// What text can be read of.
+pub(crate) trait Reads {
+    /// The lines that end `up` rows from the newest, as it was numbered `then`
+    /// (0: now). `None` when it is gone or cannot be read.
+    async fn text(&self, up: u32, then: u32) -> Result<Option<TextBlock>, SearchSkipReason>;
+}
+
+impl Reads for TerminalHandle {
+    async fn text(&self, up: u32, then: u32) -> Result<Option<TextBlock>, SearchSkipReason> {
+        let (reply, block) = oneshot::channel();
+        let request = TextRequest { up, then, reply };
+        let sent = self.text.send(request).await.is_ok();
+        Ok(if sent {
+            block.await.ok().flatten()
+        } else {
+            None
+        })
+    }
 }
 
 /// Adds at most `room` hits from `block`, the newest line first, and says

@@ -2,9 +2,8 @@
 
 ## The phux server
 
-Not on a 2.0 server: a program for a new pane, search in all panes, which agents are installed, what runs in a pane and its branch (so closing
-always asks, and undo has the newest close only), changes, files, pages and documents, and what is in the tabs of other
-sessions. A session that is not back yet is made anew by its name.
+Not on a 2.0 server: pages, documents and keeping the computer awake. There a pane learns of another branch once its own
+program settles, not when a pane beside it changes the branch. A session that is not back yet is made anew by its name.
 
 As phux wants it: a saved command is started again only by the person (`docs/recovery.md`); text from before a restart needs
 `[restore] scrollback`; theme, notifications and `[rune]` are shared with the Rust app, which also gives its own notices.

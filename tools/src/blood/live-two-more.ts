@@ -77,3 +77,47 @@ export async function plugins(
   keys("Enter");
   await step("which it takes with it", () => !told("overlay") && divided());
 }
+
+/** Another session: made, gone to and from, and ended. */
+export async function switches(
+  { keys, step }: Pick<Both, "keys" | "step">,
+  text: () => string,
+  divided: () => boolean,
+): Promise<void> {
+  keys("C-a", ":");
+  keys("session");
+  await step(
+    "the palette has what 2.0 can do and no more",
+    () => text().includes("New session…") && !text().includes("Restore sessions"),
+  );
+  keys("Escape");
+  await step("and goes away", () => !text().includes("New session…"));
+  keys("C-a", "C");
+  await step("a name for a session is asked for", () => text().includes("Session name"));
+  keys("side", "Enter");
+  await step("it is made and shown", () => /side \w{3} \d/.test(text()) && !divided());
+  await step("the list has both", () => /○ side/.test(text()) && /○ work/.test(text()));
+  keys("echo asi''de", "Enter");
+  await step("typing reaches it", () => text().includes("aside"));
+  keys("C-a", ")");
+  await step("and back", () => /work \w{3} \d/.test(text()) && divided());
+  keys("C-a", ":");
+  keys("all panes", "Enter");
+  await step("what to find in all sessions is asked", () => text().includes("Text to find"));
+  keys("aside", "Enter");
+  await step("and found in the other one", () => /aside +side @\d+ · \d+ up/.test(text()));
+  keys("Enter");
+  await step("which it goes to", () => text().includes("?aside") && !divided());
+  keys("q");
+  keys("C-a", ")");
+  await step("back from there", () => divided());
+  keys("C-a", "s");
+  keys("side", "Enter");
+  await step("the picker goes there", () => text().includes("aside") && !divided());
+  keys("C-a", ")");
+  await step("back once more", () => divided());
+  keys("C-a", "Q");
+  await step("ending it asks first", () => /kill session side/i.test(text()));
+  keys("y");
+  await step("and it leaves the list", () => !text().includes("side") && divided());
+}

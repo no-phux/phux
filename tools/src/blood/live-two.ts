@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
-import { PLUGIN, plugins, sizes } from "./live-two-more.ts";
+import { PLUGIN, plugins, sizes, switches } from "./live-two-more.ts";
 import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
@@ -155,36 +155,6 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     );
     keys("q");
     await step("and the newest are back", () => right().some((line) => line.trim() === "8000"));
-  };
-
-  /** Another session: made, gone to and from, and ended. */
-  const switches = async (): Promise<void> => {
-    keys("C-a", ":");
-    keys("session");
-    await step(
-      "the palette has what 2.0 can do and no more",
-      () => text().includes("New session…") && !text().includes("Restore sessions"),
-    );
-    keys("Escape");
-    await step("and goes away", () => !text().includes("New session…"));
-    keys("C-a", "C");
-    await step("a name for a session is asked for", () => text().includes("Session name"));
-    keys("side", "Enter");
-    await step("it is made and shown", () => /side \w{3} \d/.test(text()) && !divided());
-    await step("the list has both", () => /○ side/.test(text()) && /○ work/.test(text()));
-    keys("echo asi''de", "Enter");
-    await step("typing reaches it", () => text().includes("aside"));
-    keys("C-a", ")");
-    await step("and back", () => /work \w{3} \d/.test(text()) && divided());
-    keys("C-a", "s");
-    keys("side", "Enter");
-    await step("the picker goes there", () => text().includes("aside") && !divided());
-    keys("C-a", ")");
-    await step("back once more", () => divided());
-    keys("C-a", "Q");
-    await step("ending it asks first", () => /kill session side/i.test(text()));
-    keys("y");
-    await step("and it leaves the list", () => !text().includes("side") && divided());
   };
 
   /** A client in a terminal of its own, to see what it writes to it. */
@@ -415,7 +385,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await tells();
     await boxes();
     await plugins({ keys, step }, text, divided);
-    await switches();
+    await switches({ keys, step }, text, divided);
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));
     keys("stty -a", "Enter");

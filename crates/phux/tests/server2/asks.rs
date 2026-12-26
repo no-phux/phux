@@ -205,18 +205,18 @@ impl BlockIo for Asks {
 }
 
 /// A server with that creator, one block of it, and who watches.
-struct Here {
+pub struct Here {
     home: TempDir,
     heard: Arc<Heard>,
     stop: CancellationToken,
     thread: Option<JoinHandle<()>>,
-    host: HostKey,
+    pub host: HostKey,
     session: SessionKey,
-    block: BlockKey,
+    pub block: BlockKey,
 }
 
 impl Here {
-    fn new() -> (Self, Client) {
+    pub fn new() -> (Self, Client) {
         Self::that_waits(JUDGES_WITHIN)
     }
 

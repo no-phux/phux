@@ -34,7 +34,12 @@ pub(crate) async fn of_terminal(
     request: CheckoutRequest,
 ) -> CheckoutAnswer {
     if let CheckoutRequest::Wait { seen, path } = request {
-        return wait::wait(async || folder(terminal).await, &seen, path.map(PathBuf::from)).await;
+        return wait::wait(
+            async || folder(terminal).await,
+            &seen,
+            path.map(PathBuf::from),
+        )
+        .await;
     }
     match folder(terminal).await {
         Some(cwd) => run_bounded(cwd, request).await,

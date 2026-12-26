@@ -65,7 +65,7 @@ priv fn Core.hunt_on(mut c: Core) {
     if h.lines.len() >= h.most { h.todo.clear() }
     if !h.todo.is_empty() {
         let n = c.ask(.Hunt { run: c.hunting })
-        bphux.search(mut c.out, n, h, h.todo[0], h.after)
+        if c.two is .Some(_) { c.hunt_two(n, h) } else { bphux.search(mut c.out, n, h, h.todo[0], h.after) }
     }
     c.hunt = .Some(move h)
 }
@@ -90,6 +90,7 @@ pub fn Core.hunted(mut c: Core, run: u64, json: str, refused: str) {
 /// Looks in every pane of the server for the person, who is shown a menu of them.
 pub fn Core.find(mut c: Core, text: str) {
     c.end_hunt()
+    if c.two is .Some(_) { c.look_everywhere(); c.to_find = .Some(text.clone()); c.find_due(); return }
     let n = c.ask(.FindPanes { run: c.hunting, text: text.clone() })
     bphux.get_state(mut c.out, n)
 }

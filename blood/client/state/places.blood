@@ -77,11 +77,11 @@ pub fn Core.browse(mut c: Core, path: str) {
     c.ask_folder(n, path, "")
 }
 
-/// The server looks anew when this is asked, and tells what it finds. An older one, or 2.0, has no answer.
+/// The server looks anew when this is asked, and tells what it finds. An older one has no answer.
 pub fn Core.find_agents(mut c: Core) {
-    if c.two is .Some(_) { return }
-    bphux.watch_global(mut c.out, INSTALLED_KEY)
     let n = c.ask(.Installed)
+    if c.two is .Some(_) { bphux.two.ask_host(mut c.out, n, "host.agents", "{}"); return }
+    bphux.watch_global(mut c.out, INSTALLED_KEY)
     bphux.get_global(mut c.out, n, INSTALLED_KEY)
 }
 

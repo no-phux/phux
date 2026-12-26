@@ -10,6 +10,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EndWhy, ToClient};
 use phux_resource::creator::{Body, Cut, Item, RunAt, Tag};
 use tokio::task::LocalSet;
+use tokio_util::sync::CancellationToken;
 
 use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
 use crate::creators::Registry;
@@ -101,6 +102,7 @@ impl Waiting {
             known,
             server,
             "test".to_owned(),
+            "/bin/sh".to_owned(),
             Vec::new(),
             crate::server2::JUDGES_WITHIN,
         );
@@ -119,6 +121,7 @@ impl Waiting {
             wants: wire::Subscription::default(),
             streams: 1,
             out,
+            gone: CancellationToken::new(),
         };
         let view = View {
             block: AT.block,
