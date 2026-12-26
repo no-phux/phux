@@ -10,6 +10,7 @@ use phux_protocol::v2 as wire;
 use super::client::Client;
 use super::host::Server;
 use super::rights::On;
+use crate::edge2::OneSession;
 use crate::org_store::v2::{DataRefuse, Place};
 
 /// What a client says that it draws.
@@ -121,7 +122,7 @@ impl Server {
         &self,
         one: &Client,
         session: SessionKey,
-        view: &wire::SessionView,
+        view: &OneSession<'_>,
     ) -> Option<wire::Shown> {
         let store = self.registry.stored().store().map_err(DataRefuse::from);
         let was = store.and_then(|store| store.place(&one.caller.actor.principal, session));
@@ -129,16 +130,13 @@ impl Server {
             tracing::warn!(%why, "what was shown last can't be read");
             None
         })?;
-        let is_here = |key: &TabKey| {
-            let mut tabs = view.tabs.iter();
-            tabs.any(|tab| tab.key.as_bytes() == key.as_bytes())
-        };
-        let tab = self.known.tab(was.tab).filter(|tab| is_here(&tab.key))?;
-        let block = was.block.filter(|block| {
-            let mut rows = view.blocks.iter();
-            tab.blocks().any(|here| here == *block)
-                && rows.any(|row| row.block.key.as_bytes() == block.as_bytes())
-        });
+        let tab = self
+            .known
+            .tab(was.tab)
+            .filter(|tab| view.has_tab(tab.key))?;
+        let is_in_it = |block: &BlockKey| tab.blocks().any(|here| here == *block);
+        let block = was.block.filter(is_in_it);
+        let block = block.filter(|block| view.has_block(*block));
         Some(wire::Shown {
             tab: wire::TabKey::from_bytes(*tab.key.as_bytes()),
             block: block.map(|key| wire::BlockKey::from_bytes(*key.as_bytes())),

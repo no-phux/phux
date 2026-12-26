@@ -48,4 +48,4 @@ pub use live::{Followed, Live, MAX_REMEMBERED};
 pub use news::News;
 pub use resolve::{Asker, Meant, resolve};
 pub use seen::Viewer;
-pub use view::Moment;
+pub use view::{Moment, OneSession};

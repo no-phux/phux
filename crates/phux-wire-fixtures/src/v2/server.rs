@@ -14,7 +14,7 @@ use phux_protocol::wire::frame::ErrorCode;
 
 use super::blocks::{OPERATION, SERVER};
 use super::client::{LOG, SIZE, data, opaque, stream};
-use super::{HOST, here, sample, session};
+use super::{HOST, here, sample, session, written};
 
 pub(super) fn messages() -> Vec<ToClient> {
     let mut all = answers();
@@ -75,7 +75,7 @@ fn answers() -> Vec<ToClient> {
         .into(),
         SessionViewed {
             request_id: 4,
-            view: sample("SessionView", 0),
+            view: written(sample("SessionView", 0)),
             more: Some(true),
         }
         .into(),

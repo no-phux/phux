@@ -418,7 +418,7 @@ impl Client {
         let ToClient::SessionViewed(answer) = self.ask(asked).unwrap() else {
             panic!("that is no answer");
         };
-        *answer.view
+        answer.view.read().unwrap()
     }
 
     /// The same for a mirror.

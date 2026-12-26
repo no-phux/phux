@@ -13,7 +13,7 @@ fn guest() -> Viewer<'static> {
 }
 
 fn read(host: &Host, key: SessionKey, viewer: &Viewer<'_>) -> SessionView {
-    host.moment().session(key, viewer).unwrap().unwrap()
+    host.reads(key, viewer).unwrap()
 }
 
 fn close(host: &mut Host, target: CloseTarget) -> Done {
