@@ -231,6 +231,18 @@ fn asking_again_with_the_same_key_makes_nothing() {
     assert_eq!(again["replayed"], true);
 }
 
+/// Said as on 1.x, so that a script waits for no program that never ran.
+#[test]
+fn what_could_not_be_made_is_refused() {
+    let server = Server::new();
+    let made = |args: &[&str]| phux(&server, args).refusal().0;
+    let new = ["new", "--json", "-s", "work", "--"];
+    assert_eq!(made(&[&new[..], &["/no/such"]].concat()), "spawn_failed");
+    assert_eq!(made(&[&new[..], &["cat"]].concat()), "session_exists");
+    let spawn = ["spawn", "--json", "--session", "work", "--", "/no/such"];
+    assert_eq!(made(&spawn), "spawn_failed");
+}
+
 /// Without a target it is what a client shows, or the only block there is.
 #[test]
 fn a_verb_without_a_target_takes_what_is_shown() {
