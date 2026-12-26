@@ -94,9 +94,13 @@ use listeners::DISABLE_AUTO_LISTEN_ENV;
 #[cfg(test)]
 use listeners::remote::build_quic_listener_for;
 use listeners::remote::remote_certificate;
+#[cfg(feature = "line2")]
+pub(crate) use listeners::two::listeners_of;
 pub use listeners::{DEFAULT_QUIC_PORT, DEFAULT_WS_PORT};
 #[cfg(test)]
 use phux_protocol::wire::ListenerDisabledReason;
+#[cfg(feature = "line2")]
+pub(crate) use revocation::Watcher;
 pub use server::ServerRuntime;
 
 /// The wire form of a server-local client id, saturating at `u32::MAX`.

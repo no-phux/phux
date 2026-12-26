@@ -24,8 +24,10 @@ use super::super::super::client::{Out, Written};
 use super::super::super::fixture::a_host;
 use super::super::super::hold;
 use super::super::super::host::{Host, owner};
+use super::super::super::listeners::Who;
 
 use super::super::*;
+use crate::audit::AuditActor;
 use crate::policy::testing::{parse_scopes, scoped_grant};
 use crate::state::OsKeys;
 
@@ -117,7 +119,9 @@ pub(in crate::server2) struct Guest {
     asked: u32,
 }
 
-pub(super) fn same<T: serde::de::DeserializeOwned>(of: &impl serde::Serialize) -> Tested<T> {
+pub(in crate::server2) fn same<T: serde::de::DeserializeOwned>(
+    of: &impl serde::Serialize,
+) -> Tested<T> {
     Ok(serde_json::from_value(serde_json::to_value(of)?)?)
 }
 
@@ -202,9 +206,13 @@ impl Place {
         hello.only_looks = Some(only_looks);
         let mut caller = owner();
         caller.actor.principal = grant.principal().clone();
-        let id = self
-            .host
-            .with(|server, _| server.join(&hello, grant, caller, out));
+        let who = Who {
+            grant: grant.clone(),
+            bearer: None,
+            caller,
+            actor: AuditActor::server(),
+        };
+        let id = self.host.with(|server, _| server.join(&hello, who, out));
         let host = self.host.clone();
         Guest {
             host,
@@ -400,7 +408,7 @@ fn line(one: &ToClient) -> Option<String> {
     }
 }
 
-fn change(request: &Request, request_id: u32) -> Tested<FromClient> {
+pub(in crate::server2) fn change(request: &Request, request_id: u32) -> Tested<FromClient> {
     let options = request.options().iter();
     let options: Vec<_> = options
         .map(|options| wire::Opaque::new(&options.format, options.bytes.clone()))
@@ -463,7 +471,7 @@ pub(in crate::server2) fn send(block: wire::BlockRef, request_id: u32) -> FromCl
 }
 
 /// Take the keyboard, for an hour at most.
-pub(super) fn lease_an_hour(block: wire::BlockRef, request_id: u32) -> FromClient {
+pub(in crate::server2) fn lease_an_hour(block: wire::BlockRef, request_id: u32) -> FromClient {
     match lease(block, request_id) {
         FromClient::LeaseClaim(claim) => ask::LeaseClaim {
             for_ms: Some(3_600_000),

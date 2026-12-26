@@ -1,6 +1,6 @@
 //! A change that a client asks for: carried out, or only worked out.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 
 use phux_core::OperationId;
 use phux_core::Stamp;
@@ -14,8 +14,9 @@ use super::asks::{Answer, not_found};
 use super::audited::Deed;
 use super::host::Server;
 use super::keep::Stored;
+use super::listeners::Others;
 use super::rest::Rest;
-use super::rights::{On, may_go, not_approved, verb};
+use super::rights::{On, not_approved, verb};
 use crate::creators::{Apply, Opening, Registry};
 use crate::edge2::{Asked, No, applied};
 
@@ -94,6 +95,12 @@ impl Server {
         }
         let viewer = one.viewer();
         let held = Cell::new(false);
+        let others = Others {
+            here: &self.clients,
+            records: self.records.as_deref(),
+            known: &self.known,
+            paired: OnceCell::new(),
+        };
         let asked = Apply {
             operation: ask.operation,
             op: &ask.op,
@@ -106,7 +113,7 @@ impl Server {
                 held.set(held.get() || may.is_held(verb(asks)));
                 may.has(verb(asks))
             },
-            may_go: &|was, now| may_go(&one.rights, self.clients.values(), was, now),
+            may_go: &|was, now| others.may_go(&one.rights, was, now),
             may_open: &|need, block| one.rights.check(need, On::Block(block), "open that"),
             opening: Opening::default(),
         };

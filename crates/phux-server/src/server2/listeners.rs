@@ -1,0 +1,282 @@
+//! Where others than this user at this computer come in, and who does.
+//!
+//! The listeners are those of 1.x, with its certificate, its tokens and its
+//! records of who was paired. A connection has proved who it is before it gets
+//! here, and what it may do comes from its record. The socket of this user goes
+//! through the same function, [`Guests::who`], and nothing else decides.
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use phux_config::PolicyCfg;
+use phux_core::actor::Actor;
+use phux_core::block::{Block, Caller, Evidence, Model};
+use phux_protocol::policy::TransportType;
+use phux_protocol::wire::frame::ErrorCode;
+
+use super::client::Client;
+use super::host::Host;
+use super::rights::{self, Rights};
+use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
+use crate::auth::{BearerAdmission, ConnectionIdentity, Standing};
+use crate::edge2::No;
+use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
+use crate::runtime::{ServerEnv, listeners_of};
+use crate::transport::quic::QuicListener;
+use crate::workload::{RegistryObservation, ReloadingWorkloadRegistry};
+
+/// How many connections one device may have at once. Each may keep up to 32 MB
+/// waiting that it does not read.
+pub(super) const SEATS: usize = 32;
+
+/// Where a server is reached beside its socket. Nowhere by default.
+#[derive(Debug, Clone, Default)]
+pub struct Listen {
+    /// What the person's config says about others.
+    pub policy: PolicyCfg,
+    /// The addresses, and where the certificates, tokens and records are.
+    pub env: ServerEnv,
+}
+
+/// The listeners that are open, and who decides about whoever comes.
+pub(super) struct Listeners {
+    pub(super) policy: Arc<dyn PolicyEngine>,
+    pub(super) quic: Option<QuicListener>,
+}
+
+impl Listeners {
+    fn closed() -> Self {
+        Self {
+            policy: Arc::new(ScopedPolicy::local()),
+            quic: None,
+        }
+    }
+
+    /// Open what is asked for. One that can't be opened is left out, with a
+    /// word in the log. A server that `goes_on` from another keeps what runs in
+    /// it whatever the config says, and is then reached at its socket alone.
+    ///
+    /// # Errors
+    ///
+    /// The config and the addresses contradict each other, or the records of
+    /// who was paired can't be used.
+    pub(super) fn open(listen: Listen, goes_on: bool) -> Result<Self, super::Error> {
+        match listeners_of(listen.policy, listen.env, goes_on) {
+            Ok((policy, quic)) => Ok(Self { policy, quic }),
+            Err(why) if goes_on => {
+                tracing::error!(%why, "nobody else can connect until the config is mended");
+                Ok(Self::closed())
+            }
+            Err(why) => Err(super::Error::Listen(why.to_string())),
+        }
+    }
+}
+
+/// Who may come in, and how many are here of each.
+#[derive(Debug)]
+pub(super) struct Guests {
+    pub(super) policy: Arc<dyn PolicyEngine>,
+    seats: RefCell<BTreeMap<String, usize>>,
+}
+
+/// The place of one connection, until it is dropped.
+#[derive(Debug)]
+pub(super) struct Seat {
+    guests: Rc<Guests>,
+    /// The device that has it. The user's own programs need none.
+    of: Option<String>,
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        let Some(of) = &self.of else {
+            return;
+        };
+        let mut seats = self.guests.seats.borrow_mut();
+        let left = seats.get(of).map_or(0, |taken| taken.saturating_sub(1));
+        if left == 0 {
+            seats.remove(of);
+        } else {
+            seats.insert(of.clone(), left);
+        }
+    }
+}
+
+/// Someone who is let in.
+#[derive(Debug)]
+pub(super) struct Who {
+    pub(super) grant: ConnectionGrant,
+    /// The token it came with, which can be taken back too.
+    pub(super) bearer: Option<BearerAdmission>,
+    pub(super) caller: Caller,
+    /// The same for the audit log.
+    pub(super) actor: AuditActor,
+}
+
+impl Guests {
+    pub(super) fn new(policy: Arc<dyn PolicyEngine>) -> Rc<Self> {
+        Rc::new(Self {
+            policy,
+            seats: RefCell::default(),
+        })
+    }
+
+    /// `None` when that device has all it may have.
+    pub(super) fn seat(self: &Rc<Self>, identity: &ConnectionIdentity) -> Option<Seat> {
+        let of = is_outside(identity).then(|| {
+            let credential = identity.credential.as_ref();
+            credential.map_or_else(String::new, |credential| credential.id.clone())
+        });
+        if let Some(of) = &of {
+            let mut seats = self.seats.borrow_mut();
+            let taken = seats.entry(of.clone()).or_default();
+            if *taken >= SEATS {
+                return None;
+            }
+            *taken += 1;
+        }
+        Some(Seat {
+            guests: self.clone(),
+            of,
+        })
+    }
+
+    /// What that identity may do now, or `None` when it is not let in.
+    pub(super) async fn who(&self, host: &Host, identity: &ConnectionIdentity) -> Option<Who> {
+        let bearer = identity.bearer.clone();
+        let standing = bearer.as_ref().map(BearerAdmission::standing);
+        if standing.is_some_and(|now| !matches!(now, Some(Standing::Active { .. }))) {
+            return None;
+        }
+        let credential = identity.credential.as_ref();
+        let grant = self.policy.authorize_hello(&identity.peer, credential);
+        let grant = grant.await.ok()?;
+        let caller = if grant.is_owner() {
+            let pid = pid_of(identity);
+            host.with(|server, _| server.caller(pid))
+        } else {
+            Caller {
+                actor: Actor {
+                    principal: grant.principal().clone(),
+                    client: None,
+                    on_behalf_of: grant.on_behalf_of().cloned(),
+                },
+                block: None,
+                evidence: Evidence::Issued,
+                label: credential.and_then(|credential| credential.subject.clone()),
+                creator: None,
+            }
+        };
+        Some(Who {
+            grant,
+            bearer,
+            caller,
+            actor: audit_actor(identity),
+        })
+    }
+}
+
+pub(super) fn pid_of(identity: &ConnectionIdentity) -> Option<i32> {
+    identity.peer.pid.and_then(|pid| i32::try_from(pid).ok())
+}
+
+fn is_outside(identity: &ConnectionIdentity) -> bool {
+    identity.peer.transport != TransportType::UnixSocket
+}
+
+/// Write down that an outside connection was refused after it proved who it is.
+/// The listener does so for all others.
+pub(super) fn refused(identity: &ConnectionIdentity, why: &str) {
+    if let Some(from) = identity.peer.source_addr {
+        audit::refused(Transport::of(identity.peer.transport), from, why);
+    }
+}
+
+/// An outside connection in the audit log: when it came, and when it went.
+#[derive(Debug)]
+pub(super) struct Visit {
+    actor: AuditActor,
+    client: u32,
+    from: Option<String>,
+}
+
+impl Visit {
+    pub(super) fn begins(client: u32, identity: &ConnectionIdentity) -> Option<Self> {
+        is_outside(identity).then(|| {
+            let visit = Self {
+                actor: audit_actor(identity),
+                client,
+                from: identity.peer.source_addr.map(|from| from.to_string()),
+            };
+            visit.note(Kind::ConnectionOpen, "open");
+            visit
+        })
+    }
+
+    fn note(&self, kind: Kind, action: &str) {
+        let detail = serde_json::json!({ "client": self.client, "source": self.from });
+        let actor = self.actor.clone();
+        audit::emit(kind, actor, action, None, Outcome::Allowed, detail);
+    }
+}
+
+impl Drop for Visit {
+    fn drop(&mut self) {
+        self.note(Kind::ConnectionClose, "close");
+    }
+}
+
+/// What everyone may do who is paired, here or not. `None` when that can't be
+/// read now.
+pub(super) fn paired(registry: &ReloadingWorkloadRegistry) -> Option<Vec<ConnectionGrant>> {
+    let RegistryObservation::Loaded(records) = registry.observe() else {
+        return None;
+    };
+    let now = jiff::Timestamp::now().as_second();
+    let active = records.credentials().iter();
+    let active = active.filter(|record| record.is_active_at(now));
+    // One that gives nothing that can be read lets nobody in either.
+    let grants = active.filter_map(|record| ConnectionGrant::of_record(record, &records).ok());
+    Some(grants.collect())
+}
+
+/// Everyone who could gain by a move, whether they are here now or come later.
+pub(super) struct Others<'a> {
+    pub(super) here: &'a BTreeMap<u32, Client>,
+    pub(super) records: Option<&'a ReloadingWorkloadRegistry>,
+    pub(super) known: &'a Model,
+    /// Read for the first block of a move.
+    pub(super) paired: OnceCell<Result<Vec<Rights>, No>>,
+}
+
+impl Others<'_> {
+    /// Refuse who is not the owner to take a block where one of them may do
+    /// more with it.
+    pub(super) fn may_go(&self, mover: &Rights, was: &Block, now: &Block) -> Result<(), No> {
+        if mover.is_owners() {
+            return Ok(());
+        }
+        let paired = self.paired.get_or_init(|| self.read());
+        let paired = paired.as_ref().map_err(Clone::clone)?;
+        let here = self.here.values().map(|one| &one.rights);
+        rights::may_go(here.chain(paired), was, now)
+    }
+
+    fn read(&self) -> Result<Vec<Rights>, No> {
+        let Some(records) = self.records else {
+            return Ok(Vec::new());
+        };
+        let grants = paired(records).ok_or_else(|| {
+            let why = "it can't be read who is paired, so only the owner moves it now";
+            No::new(ErrorCode::PermissionDenied, "gives_rights", why)
+        })?;
+        let rights = grants.iter();
+        let rights = rights.map(|grant| Rights::new(grant, false, self.known));
+        Ok(rights.collect())
+    }
+}
+
+#[cfg(test)]
+mod tests;

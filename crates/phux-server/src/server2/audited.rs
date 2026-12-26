@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::client::Client;
 use super::host::Server;
-use crate::audit::{self, AuditActor, Entry, Kind, Outcome};
+use crate::audit::{self, AuditActor, Entry, Kind, Outcome, Transport};
 use crate::edge2::No;
 use crate::policy::principal_name;
 
@@ -24,9 +24,7 @@ pub(super) fn credential(one: &Client) -> Option<String> {
 
 /// Who did it. Nobody is the server itself.
 pub(super) fn actor(one: Option<&Client>) -> AuditActor {
-    let mut actor = AuditActor::server();
-    actor.credential = one.and_then(credential);
-    actor
+    one.map_or_else(AuditActor::server, |one| one.actor.clone())
 }
 
 /// One thing that a client did, for the log.
@@ -140,8 +138,12 @@ impl Deed {
     }
 }
 
-/// A client came, or is gone.
+/// A client came, or is gone. For one from outside `listeners::Visit` says it,
+/// also where not every read is written down.
 pub(super) fn record_connection(one: &Client, comes: bool) {
+    if matches!(one.actor.transport, Transport::Quic | Transport::Wss) {
+        return;
+    }
     let (kind, action) = if comes {
         (Kind::ConnectionOpen, "open")
     } else {

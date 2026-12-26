@@ -76,6 +76,12 @@ impl Leases {
         theirs.map(|(block, _)| *block).collect()
     }
 
+    /// Who left, and holds a block for a time.
+    pub(super) fn of_who_left(&self) -> impl Iterator<Item = (BlockKey, &PrincipalId)> + '_ {
+        let left = self.all.iter().filter(|(_, lease)| lease.is_left);
+        left.map(|(block, lease)| (*block, &lease.principal))
+    }
+
     pub(super) fn forget(&mut self, block: BlockKey) {
         self.all.remove(&block);
     }
