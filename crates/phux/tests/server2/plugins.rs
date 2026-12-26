@@ -162,7 +162,7 @@ fn a_plugin_runs_beside_the_server_and_ends_with_it() -> Tested {
     let log = phux(&server, &["plugin", "log", "--json"]).json();
     assert_eq!(
         Path::new(log["path"].as_str().ok_or("no path")?).parent(),
-        Some(server.dir().as_path())
+        state.ancestors().nth(3)
     );
     let ran = log["runs"].to_string();
     assert!(ran.contains("test.beside"), "{log}");

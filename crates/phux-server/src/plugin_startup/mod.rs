@@ -62,16 +62,15 @@ pub struct PluginStartupConfig {
     /// Catalog at process start. A reload replaces it from [`Self::reload`].
     pub catalog: StartupCatalog,
     /// The server's state directory. Logs and pidfiles live under
-    /// `plugin-startup/` here. Lifecycle lines append to `plugin-runs.jsonl`
-    /// in this directory.
-    /// The bounded local activation observation is a sibling profile file.
+    /// `plugin-startup/` here, and the bounded activation observation beside it.
     pub state_dir: PathBuf,
-    /// The state directory that holds what plugins themselves keep:
-    /// `plugin-state/` (`PHUX_PLUGIN_STATE_ROOT`), and `plugin-startup/` with
-    /// the legacy per-sidecar `PHUX_PLUGIN_STATE`. Actions,
-    /// panes and `phux plugin state-path` always use the profile's, so a
-    /// server whose own directory is another one still names that.
-    pub plugin_state: PathBuf,
+    /// The profile's state directory, which is the same one for most servers.
+    /// Clients run actions and panes with it too, so here is what a plugin
+    /// keeps, and `plugin-runs.jsonl` with every run.
+    ///
+    /// A plugin has `plugin-state/` (`PHUX_PLUGIN_STATE_ROOT`), and for each
+    /// sidecar the legacy `PHUX_PLUGIN_STATE` under `plugin-startup/`.
+    pub profile: PathBuf,
     /// Re-read on the config-reload doorbell. `None` keeps the start catalog.
     pub reload: Option<PluginStartupSource>,
 }
@@ -87,7 +86,7 @@ impl PluginStartupConfig {
             return fallback;
         }
         let mut hooks = self.catalog.hooks.clone().unwrap_or(fallback);
-        if observation::prepare_catalog(&self.catalog, &self.plugin_state).is_err() {
+        if observation::prepare_catalog(&self.catalog, &self.profile).is_err() {
             hooks.plugin_events.clear();
         }
         hooks
@@ -116,7 +115,7 @@ pub fn config_from(
     PluginStartupConfig {
         catalog,
         state_dir: state_dir.to_path_buf(),
-        plugin_state: state_dir.to_path_buf(),
+        profile: state_dir.to_path_buf(),
         reload: Some(PluginStartupSource::new(move || {
             let cfg = phux_config::loader::load_from(&path).map_err(|err| err.to_string())?;
             let mut catalog = plan::prepare_catalog(&path, &cfg.plugins)?;

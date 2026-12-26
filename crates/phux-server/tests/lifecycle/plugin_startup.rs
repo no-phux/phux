@@ -74,7 +74,7 @@ impl Running {
         let startup = PluginStartupConfig {
             catalog,
             state_dir: state.clone(),
-            plugin_state: state.clone(),
+            profile: state.clone(),
             reload,
         };
         let (shutdown, handle) = spawn_server_with(socket, None, move |cfg: &mut ServerConfig| {

@@ -184,7 +184,7 @@ impl Config {
         engine: Arc<dyn TerminalEngineFactory>,
     ) -> Self {
         let mut plugins = config_from(&loader::config_path(), &theirs.plugins, &dir);
-        plugins.plugin_state = phux_config::instance::state_dir();
+        plugins.profile = phux_config::instance::state_dir();
         Self {
             dir,
             name: phux_config::instance::local_host_name(),

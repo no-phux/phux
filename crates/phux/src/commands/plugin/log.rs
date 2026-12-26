@@ -23,7 +23,8 @@ pub(super) fn run_log(
     if let Some(id) = startup {
         return run_startup_log(id, limit, json, state);
     }
-    let path = state.join(run_log::RUN_LOG_FILE);
+    // One for the profile: clients write the actions there that they run.
+    let path = run_log::default_path();
     let records = match run_log::read(&path) {
         Ok(records) => records,
         Err(err) => {
