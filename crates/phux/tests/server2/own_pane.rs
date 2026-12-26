@@ -57,9 +57,11 @@ fn sandbox() -> Option<&'static str> {
                        --new-session --die-with-parent --proc /proc";
     let mut words = BOX.split(' ').filter(|word| !word.is_empty());
     let tried = Command::new(words.next()?).args(words).arg("true").output();
-    tried
-        .is_ok_and(|tried| tried.status.success())
-        .then_some(BOX)
+    let works = tried.is_ok_and(|tried| tried.status.success());
+    if !works {
+        eprintln!("not run, without a bwrap that works");
+    }
+    works.then_some(BOX)
 }
 
 #[test]

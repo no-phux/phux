@@ -15,8 +15,6 @@ use crate::commands::RelaunchArgs;
 use crate::commands::confirm::{NOT_CONFIRMED, confirmed_for};
 use crate::exit_codes::EXIT_FAILURE;
 
-const OUTSIDE: &str = "press Enter in it, or relaunch it from a terminal outside of phux";
-
 /// A command that only a person has run again needs `--approve-raw`, which
 /// shows it and waits for their yes. Anything else is just started.
 pub(super) async fn run(mut two: Two, args: RelaunchArgs) -> Done {
@@ -38,7 +36,8 @@ pub(super) async fn run(mut two: Two, args: RelaunchArgs) -> Done {
         let is_refused = read.needs_owner && !read.may_agree;
         if is_refused && *two.link.asker() == Asker::Unconfirmed {
             let why = "only a person has it run again, and phux can't tell which program asks";
-            return Err(unread(why, OUTSIDE));
+            let hint = "run phux's server where it sees your processes: not in another container";
+            return Err(unread(why, hint));
         }
         if let Err(code) = agree(key, target, &read, &args)? {
             return Ok(code);
@@ -80,7 +79,8 @@ fn agree(
     }
     if !read.may_agree {
         let why = format!("only a person has {target} run again, and not from inside of a block");
-        return Err(unread(&why, OUTSIDE));
+        let hint = "press Enter in it, or relaunch it from a terminal outside of phux";
+        return Err(unread(&why, hint));
     }
     if !args.approve_raw {
         let why = format!("only a person has {target} run again");
