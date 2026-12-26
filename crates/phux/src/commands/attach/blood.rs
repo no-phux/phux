@@ -56,10 +56,15 @@ const MMAP_FROM: &str = "MALLOC_MMAP_THRESHOLD_";
 
 /// A client that failed sooner than this never showed the session.
 const EARLY: Duration = Duration::from_secs(2);
+/// A client that crashes again sooner than this after it was started anew would
+/// go on doing so.
+const STEADY: Duration = Duration::from_secs(30);
 
 /// Run `client` until it ends. A named session the server does not hold is
 /// refused first, so the caller says so as it does for the built-in TUI. A
-/// client that fails is reported on the restored terminal and exits the
+/// client that crashes is started again in the session it showed, as everything
+/// else is on the server; but not one that crashed within [`STEADY`] of that,
+/// nor in the middle of a recording. A client that fails is reported on the restored terminal and exits the
 /// process. None: phux's own client could not attach, which has been said, and
 /// the caller goes on with the built-in TUI.
 pub(super) async fn attach(
@@ -68,12 +73,35 @@ pub(super) async fn attach(
     target: &AttachTarget,
     rec: Option<&RecordSpec>,
 ) -> Option<Result<AttachEnd, AttachError>> {
-    let (tap, recording) = match rec.map(|spec| record::start(&spec.cast_path)) {
+    let (mut tap, recording) = match rec.map(|spec| record::start(&spec.cast_path)) {
         Some(Ok((tap, recording))) => (Some(tap), Some(recording)),
         Some(Err(error)) => return Some(Err(error)),
         None => (None, None),
     };
-    let end = attached(client.path(), dial, target, tap).await;
+    let mut target = target.clone();
+    let mut restarted: Option<Instant> = None;
+    let end = loop {
+        let end = attached(
+            client.path(),
+            dial,
+            &target,
+            tap.take(),
+            restarted.is_some(),
+        )
+        .await;
+        match end {
+            Err(NotOver::Crashed { reason, session })
+                if rec.is_none() && restarted.is_none_or(|at| at.elapsed() > STEADY) =>
+            {
+                warn!("the Blood UI failed and starts again: {reason}");
+                if let Some(session) = session {
+                    target = AttachTarget::ByName(session);
+                }
+                restarted = Some(Instant::now());
+            }
+            end => break end,
+        }
+    };
     // The person has the terminal back, and hears of it once.
     if let Some(why) = recording.and_then(record::Recording::finish) {
         warn!("the recording is not complete: {why}");
@@ -94,7 +122,7 @@ pub(super) async fn attach(
             warn!("the Blood UI cannot attach ({reason}); using the Rust UI");
             None
         }
-        Err(NotOver::Client { reason, .. }) => {
+        Err(NotOver::Client { reason, .. } | NotOver::Crashed { reason, .. }) => {
             super::finalize_recording(rec);
             fail(client, &reason)
         }
@@ -108,6 +136,11 @@ enum NotOver {
     Refused(AttachError),
     /// The client cannot do it, or failed: `early` before it showed anything.
     Client { reason: String, early: bool },
+    /// It crashed while it showed `session`.
+    Crashed {
+        reason: String,
+        session: Option<String>,
+    },
     /// It goes on as an attach to another machine.
     Elsewhere(String),
 }
@@ -132,6 +165,7 @@ async fn attached(
     dial: &Dial,
     target: &AttachTarget,
     tap: Option<record::Tap>,
+    again: bool,
 ) -> Result<AttachEnd, NotOver> {
     if let (Dial::Uds(socket), AttachTarget::ByName(name)) = (dial, target)
         && let Ok(view) = phux_client::state::get_state(socket).await
@@ -140,7 +174,7 @@ async fn attached(
         return Err(AttachError::Refused(format!("no session named {name}")).into());
     }
     // Refused before anything is dialed.
-    let asked = arguments(target).map_err(NotOver::cannot)?;
+    let asked = arguments(target, again).map_err(NotOver::cannot)?;
     // Dialed before anything else, so that a server that cannot be reached is
     // said on an untouched terminal.
     let first = match dial {
@@ -176,6 +210,9 @@ async fn attached(
     let (ran, crash, ending) = run(client, &args, bridge, signals, tap).await;
     let elsewhere = std::fs::read_to_string(&handoff).ok();
     let _ = std::fs::remove_file(&handoff);
+    let place = handoff.with_extension("at");
+    let session = std::fs::read_to_string(&place).ok();
+    let _ = std::fs::remove_file(&place);
     match ending {
         Some(Ending::NeverAttached(error)) => return Err(error.into()),
         Some(Ending::Over(outcome)) => return Err(lost(dial, &outcome)),
@@ -202,10 +239,18 @@ async fn attached(
             Err(AttachError::Disconnected.into())
         }
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
-        Ok(status) => Err(NotOver::Client {
-            reason: crash.unwrap_or_else(|| format!("{} {}", client.display(), ending_of(status))),
-            early: started.elapsed() < EARLY && !ended_by_request(status),
-        }),
+        Ok(status) => {
+            let asked_to_end = ended_by_request(status);
+            let early = started.elapsed() < EARLY && !asked_to_end;
+            Err(match crash {
+                Some(reason) if !early && !asked_to_end => NotOver::Crashed { reason, session },
+                crash => NotOver::Client {
+                    reason: crash
+                        .unwrap_or_else(|| format!("{} {}", client.display(), ending_of(status))),
+                    early,
+                },
+            })
+        }
         Err(err) => Err(NotOver::cannot(format!(
             "could not run {}: {err}",
             client.display()
@@ -258,7 +303,8 @@ fn host_arguments(dial: &Dial) -> Vec<OsString> {
 }
 
 /// What this attach asks for, or the part the client has no way to be told.
-fn arguments(target: &AttachTarget) -> Result<Vec<OsString>, String> {
+/// `again`: another client was there before it.
+fn arguments(target: &AttachTarget, again: bool) -> Result<Vec<OsString>, String> {
     let mut args: Vec<OsString> = Vec::new();
     match target {
         AttachTarget::Last => {}
@@ -270,11 +316,15 @@ fn arguments(target: &AttachTarget) -> Result<Vec<OsString>, String> {
     let role = phux_tui::attach::attach_role();
     if role == RolePolicy::VIEWER {
         args.push("--viewer".into());
-    } else if role == RolePolicy::TAKEOVER {
+    } else if role == RolePolicy::TAKEOVER && !again {
+        // Taking the wheel is one deliberate act.
         args.push("--take".into());
     }
     if phux_tui::attach::size_locked() {
         args.push("--lock-size".into());
+    }
+    if again {
+        args.push("--again".into());
     }
     Ok(args)
 }
@@ -449,7 +499,7 @@ mod tests {
             ),
         ] {
             let told = told.into_iter().map(OsString::from).collect();
-            assert_eq!(arguments(&target), Ok(told));
+            assert_eq!(arguments(&target, false), Ok(told));
         }
     }
 
@@ -460,6 +510,6 @@ mod tests {
             command: None,
             cwd: None,
         };
-        assert!(arguments(&target).is_err());
+        assert!(arguments(&target, false).is_err());
     }
 }
