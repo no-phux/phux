@@ -50,8 +50,6 @@ impl Identity {
 
 pub(crate) struct Presentation {
     pub name: String,
-    /// A declared agent's concise name, else the resource's actual name.
-    pub caption: String,
     pub identity: Identity,
     pub detail: String,
 }
@@ -107,7 +105,6 @@ impl Addressable {
         };
         let agent_name = desk.activities.agent_name(&self.id);
         Presentation {
-            caption: agent_name.map_or_else(|| name.clone(), str::to_owned),
             name,
             identity: Identity {
                 kind: self.kind,
