@@ -11,6 +11,8 @@ priv const RETRY_NS: u64 = 500000000
 priv const TRIES: u64 = 20
 /// How long a server is waited for that said it starts again. launchd can hold one back for a minute.
 priv const RESTART_NS: u64 = 90000000000
+/// How long one that ended by itself is not started again.
+priv const RAISE_NS: u64 = 60000000000
 
 /// Tells the launcher that the server did not come back. It says the rest.
 priv const GONE: u8 = 69
@@ -131,6 +133,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
     let usual = if ui.far.name.is_empty() { RETRY_NS * TRIES } else { FAR_NS }
     let patience = usual
     let lost_ns = core.now_ns
+    let raised_ns: Option<u64> = .None
     // How often in a row a server refused the version it was greeted with.
     let refused: u64 = 0
     // Whether a session was shown. From then on nothing is started by coming back.
@@ -181,15 +184,26 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             },
         }
         // What is typed until then waits in the link.
+        // One for a 1.x server is never started from here.
+        let is_two = two is .Some(_) && path.ends_with("/phux2.sock")
         core.two = move two
         core.line_over()
         // Until a server answers, keep the last screen up and listen for the person leaving.
         loop {
             if at_once {
-                let again = dial(path)
-                if move again is .Ok(fd) {
-                    server = move fd
-                    break
+                match dial(path) {
+                    .Ok(fd) => {
+                        server = move fd
+                        break
+                    },
+                    .Err(e) => {
+                        let now = std.sys.Clock.now()
+                        if is_two && ui.far.name.is_empty() && fell(e.code) && !core.restarts && now >= (raised_ns ?? 0) + RAISE_NS {
+                            raised_ns = .Some(now)
+                            patience = std.num.max(patience, RAISE_NS)
+                            core.errands.push(raise())
+                        }
+                    },
                 }
                 // The launcher's own socket takes every connection while there is a launcher.
                 if !ui.far.name.is_empty() { return "phux ended, and with it the link to ${ui.far.name}" }
