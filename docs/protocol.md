@@ -230,9 +230,9 @@ and agent endpoints.
 ### Searching what panes hold
 
 `SEARCH` (tag `0x61`, `features_ext2.SEARCH`) looks for plain text on one line,
-1 to 512 bytes, in the screen and history of up to 1024 Terminals, in the order
+1 to 512 bytes, in all that up to 1024 resources of any kind still hold, in the order
 sent. Fields: resource ids, text, `exact` (capitals count), `each` (most hits
-per Terminal), `limit` (most hits per answer, up to 500), optional `after`. The
+per resource), `limit` (most hits per answer, up to 500), optional `after`. The
 answer is JSON in `CommandValue::Json`:
 
 ```json
@@ -241,15 +241,22 @@ answer is JSON in `CommandValue::Json`:
 ```
 
 - `pane` is a place in the ids sent. A hit is a line with its soft wraps joined,
-  cut to 512 bytes around the first match; `at` is that match's byte, `up` its
-  rows above the last row of the screen, `count` the matches in the line.
-- Newest line first, Terminal by Terminal. An answer comes after at most about
+  cut to 512 bytes around the first match; `at` is that match's byte, `up` how
+  far it is from the end as the answer was made (in a Terminal, rows above the
+  last row of the screen), `count` the
+  matches in the line.
+- Newest line first, resource by resource. An answer comes after at most about
   100 ms, so it can have no hits and a `next`. Send the same query with `after`
-  set to `next` to go on; not asking is how to cancel. The server keeps nothing.
+  set to `next` to go on; not asking is how to cancel.
+- `next` says what to skip, also when the Terminal prints meanwhile and its full
+  history loses rows: no row is looked through twice. Its fields are the server's.
 - Rows are read 256 at a time, one block for all searches, after the
   Terminal's keys and output. A line longer than 256 rows is searched in parts.
-- A Terminal that is gone, or that the grant may not `OBSERVE`, is skipped
-  without a word.
+- `skipped` lists what was not looked through, as `{"pane":1,"why":"no_text"}`:
+  `no_text` is a kind this server reads no text of (it reads Terminals), `silent`
+  one that gave no rows within 50 ms, as while it starts a client. Skip unknown
+  reasons. A resource that is gone, or that the grant may not `OBSERVE`, is
+  left out without a word.
 - All ids are of one server. A hub passes the query to a satellite with
   `SEARCH`, and refuses for one without.
 
