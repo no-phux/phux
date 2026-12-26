@@ -15,7 +15,7 @@ priv fn all_facts() -> desk.base.Facts {
 
 /// What `desktop.toml` is after it, and what came along.
 priv fn after(prefs: Option<str>, config: str, own: str) -> (str, Vec<(str, str)>) {
-    match moves(prefs, config, own, all_facts()) {
+    match moves(prefs, alone(config), own, all_facts()) {
         .Ok(.Some(m)) => (patch(own, m.edits), m.took.clone()),
         .Ok(.None) => (own.clone(), []),
         .Err(why) => (why, []),
@@ -24,17 +24,17 @@ priv fn after(prefs: Option<str>, config: str, own: str) -> (str, Vec<(str, str)
 
 test "the choices of the old app hold here until another is made" {
     let (own, took) = after(.Some(PREFS), "", "")
-    let r = read_of("", own)
+    let r = read_of([], own)
     assert r.fault.is_empty() && r.size == 15 && r.fonts == ["Iosevka", "Menlo"] && r.cursor is .Bar && r.copy && !r.notes && r.manner.line == 1.4
     assert r.theme_house == "phux" && r.theme_dark is .None
-    assert read_of("[rune]\nfont-size = 20\n[notifications]\nmode = \"system\"\n", own).size == 20
-    assert read_of("[notifications]\nmode = \"system\"\n", own).notes
+    assert read_of(alone("[rune]\nfont-size = 20\n[notifications]\nmode = \"system\"\n"), own).size == 20
+    assert read_of(alone("[notifications]\nmode = \"system\"\n"), own).notes
     assert took.contains(("Text size", "15 pt")) && took.contains(("Theme", "phux")) && took.contains(("Line height", "1.4"))
 }
 
 test "it is done once, and never over what was chosen here" {
     let (own, _) = after(.Some(PREFS), "", "appearance = \"light\"\n")
-    assert own.contains("[old-app]") && read_of("", own).theme_dark == .Some(false) && read_of("", own).theme_house.is_empty()
+    assert own.contains("[old-app]") && read_of([], own).theme_dark == .Some(false) && read_of([], own).theme_house.is_empty()
     assert after(.Some("{\"font_size\": 30}"), "", own).0 == own
 }
 
@@ -45,7 +45,7 @@ test "someone who never had the old app is told nothing" {
 }
 
 test "a file that is no list of choices is said and changes nothing" {
-    let said = moves(.Some("{ not json"), "", "", all_facts())
+    let said = moves(.Some("{ not json"), [], "", all_facts())
     assert if said is .Err(why) { why.contains("could not be read") } else { false }
 }
 
@@ -71,12 +71,12 @@ test "a key of the old app is spelled as this app has it, on both systems" {
 
 test "a wrong value of the old app is left out" {
     let (own, _) = after(.Some("{\"font_size\": 60, \"cursor_style\": \"ring\", \"theme\": \"file:mine\"}"), "", "")
-    assert read_of("", own).size == 13 && read_of("", own).fault.is_empty()
+    assert read_of([], own).size == 13 && read_of([], own).fault.is_empty()
 }
 
 test "what a state does is one choice here" {
     let (own, _) = after(.None, "[rune.activity.done]\nnotify = false\n[rune.activity.failed]\nnotify = false\nsound = \"Glass\"\n[rune]\nglass = 10\n", "")
-    assert !read_of("", own).ended
+    assert !read_of([], own).ended
 }
 
 test "a theme of the app is worn from the start, and goes when the usual look is chosen" {
@@ -102,9 +102,9 @@ test "a theme that phux knows is worn once its file has been read" {
 }
 
 test "a quick terminal is there when the person switched it on" {
-    assert has_quick("[rune]\nquick-terminal = \"ctrl+backquote\"\n", "", "", false)
-    assert has_quick("", "", "{\"quick_terminal\": true}", false) && has_quick("", "quick-key = \"alt-q\"", "", false)
+    assert has_quick(alone("[rune]\nquick-terminal = \"ctrl+backquote\"\n"), "", "", false)
+    assert has_quick([], "", "{\"quick_terminal\": true}", false) && has_quick([], "quick-key = \"alt-q\"", "", false)
     // The file wins over the choice in the app.
-    assert !has_quick("[rune]\nquick-terminal = \"none\"\n", "", "{\"quick_terminal\": true}", false)
-    assert !has_quick("[rune]\nfont-size = 12\n", "", "{\"quick_terminal_chord\": \"ctrl+backquote\"}", false)
+    assert !has_quick(alone("[rune]\nquick-terminal = \"none\"\n"), "", "{\"quick_terminal\": true}", false)
+    assert !has_quick(alone("[rune]\nfont-size = 12\n"), "", "{\"quick_terminal_chord\": \"ctrl+backquote\"}", false)
 }

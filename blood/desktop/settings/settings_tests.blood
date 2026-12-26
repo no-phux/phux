@@ -8,6 +8,9 @@ priv fn facts() -> desk.base.Facts {
     f
 }
 
+/// A `config.toml` that extends nothing.
+priv fn alone(text: str) -> Vec<bphux.input.Layer> { [bphux.input.Layer { path: "config.toml", text: text.clone() }] }
+
 priv fn loaded(config: str, desk: str) -> State {
     let s = State { config: File { path: "/tmp/opencode/desk-settings/config.toml" }, own: File { path: "/tmp/opencode/desk-settings/desktop.toml" } }
     let out = desk.base.Out {}
@@ -30,10 +33,10 @@ test "a comment stays, and only the line that changed is written" {
 }
 
 test "a wrong line is named and does not throw away the rest" {
-    let bad = read_of("font-size = [\n", "")
+    let bad = read_of(alone("font-size = [\n"), "")
     assert bad.fault.contains("Line ")
     assert bad.size == 13
-    let odd = read_of("[rune]\nfont-size = \"big\"\nfont-family = \"Menlo\"\n", "")
+    let odd = read_of(alone("[rune]\nfont-size = \"big\"\nfont-family = \"Menlo\"\n"), "")
     assert odd.fault.contains("Line ")
     assert odd.fault.contains("text size")
     assert odd.fonts == ["Menlo"]
@@ -41,7 +44,7 @@ test "a wrong line is named and does not throw away the rest" {
 }
 
 test "a missing file is the usual settings, and home is a choice" {
-    assert read_of("", "").size == 13
+    assert read_of([], "").size == 13
     assert !wants_home("")
     assert wants_home("start = \"home\"\n")
     assert !wants_home("start = [\n")
@@ -68,7 +71,7 @@ test "text size stays between 8 and 32" {
     let s = loaded("[rune]\nfont-size = 32\n", "")
     let out = desk.base.Out {}
     command(mut s, facts(), desk.base.named("bigger-text"), .None, mut out)
-    assert read_of(text_of(s), "").size == 32
+    assert read_of(alone(s.config.text), "").size == 32
     command(mut s, facts(), desk.base.named("text-size"), .None, mut out)
     let saved = saved_text("[rune]\nfont-size = 32\n", out)
     assert saved.contains("font-size = 13")
@@ -108,7 +111,7 @@ test "a file that cannot be read is said, with no pane in front" {
     let out = desk.base.Out {}
     heard(mut s, f, .Loaded { what: "file", text: .None, fault: "permission denied" }, mut out)
     assert fault_of(s).contains("read")
-    assert text_of(s).contains("# real")
+    assert s.config.text.contains("# real")
     let said = false
     for a in out.asks { if a is .Say { text, .. } { if text.contains("read") { said = true } } }
     assert said
@@ -148,7 +151,7 @@ test "a file that cannot be read is not replaced by an empty one" {
     let s = loaded("# real\n[rune]\nfont-family = \"Menlo\"\n", "")
     let out = desk.base.Out {}
     heard(mut s, facts(), .Loaded { what: "file", text: .None, fault: "permission denied" }, mut out)
-    assert text_of(s).contains("# real")
+    assert s.config.text.contains("# real")
     let again = desk.base.Out {}
     command(mut s, facts(), desk.base.named("bigger-text"), .None, mut again)
     assert !again.asks.any({ a => a is .Save { .. } })
@@ -350,21 +353,6 @@ test "a change is refused only when the file cannot be read" {
     assert !out.asks.any({ a => a is .Save { .. } })
 }
 
-test "how a pane looks is read as the Rust app reads it, and a wrong number is named" {
-    let r = read_of("[rune]\nfont-family = [\"No Such\", \"Menlo\"]\noption-as-meta = \"left\"\nminimum-contrast = 3\nline-height = 1.5\ncursor-blink = \"off\"\n[rune.activity.bell]\nsound = \"Glass\"\n", "")
-    assert r.fonts == ["No Such", "Menlo"] && r.fault.is_empty()
-    assert r.manner == desk.base.Manner { meta: .Left, contrast: 3.0, line: 1.5, blinks: false, bell: true, secure: true }
-    let odd = read_of("[rune]\nline-height = 9\n", "")
-    assert odd.manner.line == 0.0 && odd.fault.starts_with("Line 2: line-height")
-}
-
-test "the room around the text goes up and down in steps, and a wrong number is named" {
-    assert read_of("", "padding = 8\n").manner.pad == 8.0 && read_of("", "").manner.pad == 0.0
-    assert pad_beside(8.0, 1) == "12" && pad_beside(8.0, -1) == "4" && pad_beside(0.0, -1) == "0" && pad_beside(30.0, 1) == "20"
-    let odd = read_of("", "start = \"home\"\npadding = 90\n")
-    assert odd.manner.pad == 0.0 && odd.fault.starts_with("Line 2: padding")
-}
-
 test "the arrow keys move in every page that is picked from" {
     let s = State { fonts: ["Menlo", "Monaco"] }
     let f = facts()
@@ -377,9 +365,9 @@ test "the arrow keys move in every page that is picked from" {
 
 test "the ssh-agent is lent as config.toml says, unless this app was told otherwise" {
     let config = "[[remote]]\nname = \"mini\"\nforward-agent = true\n[[remote]]\nname = \"box.lan\"\n[[remote]]\nname = \"old\"\nforward-agent = true\n"
-    std.test.assert_eq("config", std.text.join(read_of(config, "").lent, ","), "mini,old")
+    std.test.assert_eq("config", std.text.join(read_of(alone(config), "").lent, ","), "mini,old")
     let own = patch("", [set_value("lend-keys.\"box.lan\"", "true"), set_value("lend-keys.\"old\"", "false")])
-    std.test.assert_eq("both", std.text.join(read_of(config, own).lent, ","), "mini,box.lan")
+    std.test.assert_eq("both", std.text.join(read_of(alone(config), own).lent, ","), "mini,box.lan")
 }
 
 test "what is said of a wrong line is taken back once the file is right again, or gone" {

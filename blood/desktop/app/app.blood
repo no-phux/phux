@@ -259,6 +259,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
             .Watch { area, what, path } => a.effects.push(.Watch { to: Asker { win, area, what }, path }),
+            .WatchConfig { area, what, path } => a.effects.push(.WatchConfig { to: Asker { win, area, what }, path }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Notice { note } => if !(a.notices is .None) { a.effects.push(.Notice { note }) },
             .Withdraw { id } => a.effects.push(.Withdraw { id }),

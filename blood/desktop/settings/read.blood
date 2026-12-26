@@ -43,41 +43,37 @@ pub struct Read {
     pub fault: str = "",
 }
 
-pub fn read_of(config: str, desk: str) -> Read {
+/// `layers` are `config.toml` and before it the files that it extends, the oldest first.
+pub fn read_of(layers: [bphux.input.Layer], desk: str) -> Read {
     let r = Read {}
-    r.shared(config, desk)
+    r.shared(layers, desk)
     r.own(desk)
     r
 }
 
 /// What `config.toml` says, and what the old app had where that says nothing.
-priv fn Read.shared(mut r: Read, config: str, desk: str) {
-    let doc = try { toml.parse(config)? } catch {
-        toml.Error { line, msg, .. } => {
-            r.fault = "Line ${line}: ${msg}. Fix that line in the file. The app keeps going."
-            toml.Value.Table { entries: [] }
-        },
-    }
+priv fn Read.shared(mut r: Read, layers: [bphux.input.Layer], desk: str) {
+    let doc = together(layers, mut r.fault)
     let rune = with_old(doc.get_table("rune") ?? toml.Value.Table { entries: [] }, desk)
     let theme = doc.get_table("theme") ?? toml.Value.Table { entries: [] }
     let defaults = doc.get_table("defaults") ?? toml.Value.Table { entries: [] }
     let notes = doc.get_table("notifications") ?? toml.Value.Table { entries: [] }
     r.fonts = fonts_of(rune)
-    r.look(config, rune)
+    r.look(layers, rune)
     if rune.get("font-size") is .Some(v) {
         let n: i64 = match v { .Int(n) => n, .Float(n) => n.round().to_i64(), _ => 0 }
         if n >= SIZE_LEAST && n <= SIZE_MOST { r.size = n }
-        else { r.fault = "Line ${line_of(config, "font-size")}: text size must be a number from 8 to 32. The usual size is in use." }
+        else { r.fault = "${place_of(layers, "font-size")}: text size must be a number from 8 to 32. The usual size is in use." }
     }
     match rune.get_str("cursor-style") ?? "block" {
         "block" | "program" => {},
         "bar" => { r.cursor = .Bar },
         "underline" => { r.cursor = .Underline },
-        _ => { r.fault = "Line ${line_of(config, "cursor-style")}: cursor must be block, bar or underline. Block is in use." },
+        _ => { r.fault = "${place_of(layers, "cursor-style")}: cursor must be block, bar or underline. Block is in use." },
     }
     if defaults.get("history-limit") is .Some(_) {
         if defaults.get_int("history-limit") is .Some(n) && n >= 100 && n <= 500000 { r.scrollback = n }
-        else { r.fault = "Line ${line_of(config, "history-limit")}: scrollback must be a number. 50000 is in use." }
+        else { r.fault = "${place_of(layers, "history-limit")}: scrollback must be a number. 50000 is in use." }
     }
     r.quick_old = rune.get_str("quick-terminal") ?? ""
     r.awake = defaults.get_str("keep-awake") ?? "off"
@@ -120,6 +116,35 @@ priv fn Read.own(mut r: Read, desk: str) {
         if CATALOG.any({ t => t.0 == id }) { r.theme_house = id }
         else { r.fault = "Line ${line_of(desk, "theme")} of desktop.toml: there is no theme ${id}. The usual one is in use." }
     }
+}
+
+/// The files as one, later ones over earlier ones. One with a mistake is left out, and `fault` names it.
+priv fn together(layers: [bphux.input.Layer], mut fault: str) -> toml.Value {
+    let doc = toml.Value.Table { entries: [] }
+    for i in 0..layers.len() {
+        doc = try { bphux.input.laid_over(doc, toml.parse(layers[i].text)?) } catch {
+            toml.Error { line, msg, .. } => {
+                fault = "${place(layers, i, line)}: ${msg}. Fix that line in the file. The app keeps going."
+                doc
+            },
+        }
+    }
+    doc
+}
+
+/// A line of `config.toml`, or of a file under it, which is named.
+priv fn place(layers: [bphux.input.Layer], i: u64, line: u64) -> str {
+    if i + 1 == layers.len() { "Line ${line}" } else { "Line ${line} of ${layers[i].path}" }
+}
+
+/// Where the value of `key` that counts is written.
+priv fn place_of(layers: [bphux.input.Layer], key: str) -> str {
+    let i = layers.len()
+    while i > 0 {
+        i -= 1
+        if layers[i].text.contains(key) { return place(layers, i, line_of(layers[i].text, key)) }
+    }
+    "config.toml"
 }
 
 priv fn line_of(text: str, key: str) -> u64 {

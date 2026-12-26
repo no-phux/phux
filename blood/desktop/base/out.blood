@@ -110,6 +110,8 @@ pub enum Ask {
     Load { area: str, what: str, path: str },
     /// Reads a file now, and again whenever there is something else in it. `heard` gets `Loaded` each time.
     Watch { area: str, what: str, path: str },
+    /// The same for a config, which other files can lie under. Those come first, as `Under`.
+    WatchConfig { area: str, what: str, path: str },
     /// Reads the file again, applies `edits` to that text, and writes it. A file that
     /// does not parse, or that could not be read, is left as it was. `heard` gets `Saved`.
     Save { area: str, what: str, path: str, edits: Vec<Edit> },
@@ -234,6 +236,8 @@ pub enum News {
     Ran { what: str, status: Option<i64>, out: str, err: str },
     /// None when it is not there, or could not be read. `fault` is empty only when it is not there.
     Loaded { what: str, text: Option<str>, fault: str },
+    /// The files that a config extends, the oldest first, and what is wrong with the list.
+    Under { layers: Vec<bphux.input.Layer>, problems: Vec<str> },
     /// The clipboard had something else than text.
     Copied { what: str, items: Copied },
     /// What became of a `Save`. An empty `fault` means `text` was written.
