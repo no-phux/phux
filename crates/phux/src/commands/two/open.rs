@@ -132,8 +132,9 @@ impl Two {
                     Err(why) => return Err(why),
                 };
                 let row = match &found {
-                    Some(found) => Some(self.row(found).await?),
-                    None => None,
+                    // It reads all of the session, for JSON alone.
+                    Some(found) if self.json => Some(self.row(found).await?),
+                    _ => None,
                 };
                 (found.map(|found| found.session), Some((made.alias, row)))
             }
