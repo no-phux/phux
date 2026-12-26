@@ -324,7 +324,13 @@ fn reply_for(
             EXIT_USAGE,
         ));
     }
-    Ok(Reply::Text(text.to_owned()))
+    if options.is_empty() {
+        return Ok(Reply::Text(text.to_owned()));
+    }
+    Ok(Reply::Choice {
+        chosen: [].into(),
+        custom: Some(text.to_owned()),
+    })
 }
 
 fn chosen(id: &str) -> Reply {
