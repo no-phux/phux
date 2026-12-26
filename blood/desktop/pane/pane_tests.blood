@@ -394,7 +394,9 @@ test "a link that a program asks for opens only by the button" {
     let out = desk.base.Out {}
     update(mut s, f, .Allow { on: on(), yes: true }, mut out)
     update(mut s, f, .Allow { on: on(), yes: false }, mut out)
-    assert out.asks.len() == 2 && out.asks[0] is .Input { act: .LinkAgree, .. } && out.asks[1] is .Input { act: .LinkDecline, .. }
+    assert out.asks.len() == 2 && out.asks[0] is .Input { act: .LinkAgree, .. } && out.asks[1] is .Input { act: .LinkNo, .. }
+    command(mut s, f, desk.base.named("allow"), .Some(on()), mut out)
+    assert out.asks.len() == 3 && out.asks[2] is .Input { act: .LinkAgree, .. }
 }
 
 test "two screens of different scale have each their own cells" {
