@@ -7,7 +7,7 @@ use phux_protocol::v2::client::{
     AgentRegister, Apply, AskAnswer, BlockCall, BlockRead, CallerAttach, CallerDetach,
     CreatorsRead, DataRead, DataWrite, Detach, FlavorsRead, HostRead, Input, LeaseClaim, Ping,
     ReceiptRead, Resize, Resolve, Seen, SendInput, SessionRead, Show, Showing, SizeClaim,
-    Subscribe, ViewClose, ViewOpen, ViewUp,
+    Subscribe, ViewClose, ViewOpen, ViewShown, ViewUp,
 };
 use phux_protocol::v2::{
     Act, Attribution, Data, FromClient, Hello, Hold, Kept, LogId, Opaque, Open, RunId, Secret,
@@ -145,7 +145,13 @@ fn views() -> Vec<FromClient> {
             after_run: Some(RunId(2)),
             after: Some(30),
             only_looks: Some(true),
+            answers: Some(true),
             asked_by: Some(asked_by().into()),
+        }
+        .into(),
+        ViewShown {
+            stream: stream(),
+            cut: 6,
         }
         .into(),
         ViewClose { stream: stream() }.into(),

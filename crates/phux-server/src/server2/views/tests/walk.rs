@@ -213,6 +213,7 @@ impl Play {
             looks: false,
             cuts: 0,
             state: State::Behind,
+            pace: None,
             turn: 0,
             up: None,
             ending: None,

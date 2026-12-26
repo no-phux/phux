@@ -6,7 +6,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady};
 use phux_resource::creator::{Body, RunAt, Size, Tag};
 
-use super::State;
+use super::{Pace, State};
 use crate::server2::client::Client;
 use crate::server2::host::Server;
 use crate::server2::same;
@@ -59,6 +59,16 @@ impl Server {
         }
     }
 
+    /// A client is done with a picture, and may get the next.
+    pub(in crate::server2) fn shown(&mut self, id: ViewId, cut: u32) {
+        // It crossed the end of the view, or nothing is paced here.
+        let pace = self.views.all.get_mut(&id);
+        if let Some(pace) = pace.and_then(|view| view.pace.as_mut()) {
+            pace.shown(cut);
+            self.renew(id);
+        }
+    }
+
     /// Send the newest to a view that has an older one. A client that reads
     /// slowly gets it once it has caught up, and never hears of those between.
     pub(super) fn renew(&mut self, id: ViewId) {
@@ -72,7 +82,10 @@ impl Server {
         let rest = self.registry.around();
         let newest = rest.newest(view.block, view.run, &view.output);
         if let Some(newest) = newest.filter(|newest| newest.version > *has) {
-            if client.out.is_full() || client.out.has_picture() {
+            let has_room = view.pace.as_mut().is_none_or(Pace::has_room);
+            // The last one is sent to who does not look too.
+            let may = has_room || view.ending.is_some();
+            if !may || client.out.is_full() || client.out.has_picture() {
                 return;
             }
             *has = newest.version;
@@ -88,6 +101,9 @@ impl Server {
                 body: &newest.value.body,
             };
             whole.send(client, id.1);
+            if let Some(pace) = &mut view.pace {
+                pace.sent(view.cuts);
+            }
         }
         if let Some(why) = view.ending {
             self.end_view(id, why, None);

@@ -79,6 +79,24 @@ test "what is shown stays until all of the next one is here, and one without end
     assert seen(c).starts_with("second")
 }
 
+test "the server is told what the person saw, and nothing of what stands nowhere" {
+    let c = shows_content("text/plain")?
+    c.contents_shown()
+    newest(mut c, "text/plain", 1, b"one")?
+    newest(mut c, "text/plain", 2, b"two")?
+    let _ = gone_out(mut c)
+    c.contents_shown()
+    c.contents_shown()
+    let told = gone_out(mut c)
+    assert told.len() == 1 && told[0].0 == bphux.two.VIEW_SHOWN
+    assert bphux.uint(told[0].1, 2) == 9 && bphux.uint(told[0].1, 4) == 2
+    // The tab goes behind another, and the third is drawn for nobody.
+    c.fit([Spot { pane: PaneId.local(2), rect: Rect { w: 40, h: 5 } }])
+    newest(mut c, "text/plain", 3, b"three")?
+    c.contents_shown()
+    assert !gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_SHOWN })
+}
+
 test "a picture is laid into the cells of its pane, and one that is no picture says so" {
     let c = shows_content("image/png")?
     assert seen(c).contains("Waiting")

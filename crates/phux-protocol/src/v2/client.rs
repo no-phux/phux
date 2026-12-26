@@ -199,8 +199,22 @@ messages! {
             /// Whether it only looks. It then never owns the size and can't
             /// type.
             only_looks: Option<bool> = 10,
+            /// For a snapshot: `VIEW_SHOWN` answers its pictures, so a few are
+            /// on their way at most. Absent, only what is written counts.
+            answers: Option<bool> = 12,
             /// Who asked another host for it.
             asked_by: Option<Box<Kept<Attribution>>> = 15,
+        }
+        /// Says that this client is done with a picture of a snapshot: it is
+        /// on the screen, or can't be drawn.
+        ///
+        /// While nobody can see the view it says nothing, and soon gets
+        /// nothing. The last picture of a run that ended comes all the same.
+        ViewShown = 0x73 "VIEW_SHOWN" {
+            /// The view.
+            stream: StreamId = 2,
+            /// The picture, and with it those before.
+            cut: u32 = 4,
         }
         /// Stops watching.
         ViewClose = 0x60 "VIEW_CLOSE" => "VIEW_END" {

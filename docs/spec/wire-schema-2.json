@@ -2063,6 +2063,13 @@
           "type": "flag"
         },
         {
+          "doc": "For a snapshot: `VIEW_SHOWN` answers its pictures, so a few are on their way at most. Absent, only what is written counts.",
+          "id": 12,
+          "name": "answers",
+          "required": false,
+          "type": "flag"
+        },
+        {
           "doc": "Who asked another host for it.",
           "id": 15,
           "name": "asked_by",
@@ -2882,6 +2889,28 @@
       "from": "client",
       "name": "SEEN",
       "type_byte": "0x71"
+    },
+    {
+      "doc": "Says that this client is done with a picture of a snapshot: it is on the screen, or can't be drawn. While nobody can see the view it says nothing, and soon gets nothing. The last picture of a run that ended comes all the same.",
+      "fields": [
+        {
+          "doc": "The view.",
+          "id": 2,
+          "name": "stream",
+          "required": true,
+          "type": "stream"
+        },
+        {
+          "doc": "The picture, and with it those before.",
+          "id": 4,
+          "name": "cut",
+          "required": true,
+          "type": "u32"
+        }
+      ],
+      "from": "client",
+      "name": "VIEW_SHOWN",
+      "type_byte": "0x73"
     },
     {
       "answer": "PONG",
