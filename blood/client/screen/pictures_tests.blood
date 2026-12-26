@@ -89,12 +89,12 @@ test "a picture that scrolls is moved, cut, and in the end removed" {
     d.draw()
     let (y, x) = top_of(d, 1)
     assert d.seen() == "16x64 at $y,$x 2x4 from 0,0 16x64\n"
-    d.feed(1, "\x1b[20;1H\n")
+    d.feed(1, "\x1b[20;1H\n\x1b[H")
     d.draw()
     assert d.seen() == "16x64 at $y,$x 2x3 from 0,16 16x48\n"
     // Not sent again for that.
     assert !d.wrote.contains("a=t")
-    d.feed(1, "\n\n\n\n")
+    d.feed(1, "\x1b[20;1H\n\n\n\n")
     d.draw()
     assert d.seen().is_empty() && d.kept() == 0
 }

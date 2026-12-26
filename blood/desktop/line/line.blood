@@ -219,7 +219,8 @@ pub fn Line.why(l: Line) -> Option<str> { match l.core.client.connection { .Lost
 /// What to say of a line that is not up.
 pub fn Line.notice(l: Line) -> Option<str> {
     match l.core.client.connection {
-        .Attached | .Connecting => .None,
+        .Attached => .None,
+        .Connecting => if l.server.slow { .Some("${if l.computer.is_empty() { "the server" } else { l.computer.clone() }} does not answer yet; what you type waits") } else { .None },
         .Lost { why, .. } => .Some(if l.server.stands is .Lost | .Trying { "${why}; trying again" } else { why.clone() }),
         .Ended { why } => .Some(if why.is_empty() { "this session ended" } else { why.clone() }),
     }

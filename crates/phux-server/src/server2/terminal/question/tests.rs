@@ -114,6 +114,7 @@ fn an_answer_is_typed_for_the_agent_that_asked_and_nobody_else() -> Result<(), S
         let mut question = Question::default();
         let ask = question.asks(Some(asked(&["yes"])), asker).1;
         let ask = ask.ok_or("it asks nothing")?;
+        assert_eq!(ask.answerable, asker.is_some());
         let verdict = question.answer(&yes_to(&ask), &typed, front);
         let is_taken = verdict == AnswerVerdict::Taken;
         assert_eq!(is_taken, is_typed, "{asker:?} {front:?} {verdict:?}");

@@ -10,6 +10,8 @@ pub fn steps() -> Vec<desk.base.Command> {
         desk.base.Command { name: "previous-tab", title: "Previous Tab", group: .Session, mac: "cmd-shift-[", linux: "ctrl-shift-pageup", does: "previous-tab" },
         desk.base.Command { name: "next-session", title: "Next Session", group: .Session, mac: "cmd-down", linux: "ctrl-alt-pagedown" },
         desk.base.Command { name: "previous-session", title: "Previous Session", group: .Session, mac: "cmd-up", linux: "ctrl-alt-pageup" },
+        desk.base.Command { name: "move-session-up", title: "Move Session Up", group: .Session, mac: "cmd-alt-shift-up", linux: "ctrl-alt-shift-pageup" },
+        desk.base.Command { name: "move-session-down", title: "Move Session Down", group: .Session, mac: "cmd-alt-shift-down", linux: "ctrl-alt-shift-pagedown" },
     ]
     for n in 1..10 { out.push(desk.base.Command { name: "tab-${n}", title: "Tab ${n}", group: .Session, mac: "cmd-${n}", linux: "alt-${n}", does: "select-tab index=${n - 1}" }) }
     out
@@ -22,9 +24,26 @@ pub fn step(f: desk.base.Facts, name: str, mut out: desk.base.Out) -> bool {
         "previous-pane" => step_pane(f, .Previous, mut out),
         "next-session" => step_session(f, .Next, mut out),
         "previous-session" => step_session(f, .Previous, mut out),
+        "move-session-up" => move_session(f, .Previous, mut out),
+        "move-session-down" => move_session(f, .Next, mut out),
         _ => return false,
     }
     true
+}
+
+/// The session with the keyboard changes places with the one above it in the list, or below.
+priv fn move_session(f: desk.base.Facts, step: Step, mut out: desk.base.Out) {
+    if f.at >= f.frames.len() { return }
+    let from: view desk.base.Frame = f.frames[f.at]
+    for c in f.computers {
+        if c.name != from.computer { continue }
+        let all: Vec<(str, str)> = []
+        for s in c.sessions { if s.key is .Some(key) { if !s.intake { all.push((s.name.clone(), key.clone())) } } }
+        let at = all.find_index({ x => x.0 == from.session }) ?? { return }
+        let to = beside(at, all.len(), step)
+        // Not from one end to the other.
+        if to != at && (to > at) == (step is .Next) { out.asks.push(.MoveSession { line: from.line, key: all[at].1.clone(), onto: all[to].1.clone() }) }
+    }
 }
 
 @derive(Copy)

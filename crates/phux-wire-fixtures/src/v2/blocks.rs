@@ -116,7 +116,7 @@ pub(super) fn blocks() -> Vec<Value> {
 pub(super) fn a_session() -> Value {
     json!({
         "key": session(1), "name": "work", "lifetime": "persistent", "awaiting": true,
-        "tabs": [tab(1), tab(2)], "view": 40, "created": 1, "needs": ["later"], "revision": 6,
+        "place": 4096, "tabs": [tab(1), tab(2)], "view": 40, "created": 1, "needs": ["later"], "revision": 6,
         "attrs": {
             "project": "p", "directory": "/work", "host_label": "studio",
             "repository": {
@@ -217,6 +217,7 @@ fn ops() -> Vec<Value> {
         json!({"session_rename": {"session": session(1), "name": "n"}}),
         json!({"session_set_lifetime": {"session": session(1), "lifetime": "persistent"}}),
         json!({"session_set_project": {"session": session(1), "project": "p"}}),
+        json!({"session_move": {"session": session(1), "before": session(2)}}),
         json!({"session_accept": {"session": session(1), "expected": 2}}),
         json!({"tab_open": {"session": session(1), "index": 1, "tab": new_tab()}}),
         json!({"tab_rename": {"tab": tab(1), "name": "n"}}),

@@ -40,11 +40,11 @@ priv fn delete_session(c: bphux.state.Client, a: Named) -> bphux.state.Action {
 priv fn session_actions(c: bphux.state.Client, a: Named) -> bphux.state.Action {
     let name = a.str_arg("name") ?? return unsupported("session-actions without a name")
     let switch: bphux.state.Action = if a.args.any({ e => e.key == "host" }) { unsupported("switch-session with a host") } else { .SwitchSession { name: name.clone() } }
-    menu("Session ${quoted(name)}", [
-        bphux.state.Choice { label: "Switch to session", action: switch },
-        bphux.state.Choice { label: "Kill session…", action: kill_session(c, a) },
-        bphux.state.Choice { label: "Delete empty session…", action: delete_session(c, a) },
-    ], 0)
+    let rows: Vec<bphux.state.Choice> = [bphux.state.Choice { label: "Switch to session", action: switch }]
+    if session_meant(c, a) is .Ok(s) { rows.append_move(move_rows(c, s.id)) }
+    rows.push(bphux.state.Choice { label: "Kill session…", action: kill_session(c, a) })
+    rows.push(bphux.state.Choice { label: "Delete empty session…", action: delete_session(c, a) })
+    menu("Session ${quoted(name)}", move rows, 0)
 }
 
 /// The same for a row of the session list or the sidebar.

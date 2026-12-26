@@ -140,6 +140,11 @@ impl Question {
         self.asked += 1;
         self.said.clone_from(&asked);
         let ask = asked.and_then(|asked| ask_of(asked, self.asked));
+        // No client offers what `answer` would refuse.
+        let ask = ask.map(|ask| Ask {
+            answerable: agent.is_some(),
+            ..ask
+        });
         let had = self.close();
         self.by = By::Program(agent);
         self.open.clone_from(&ask);

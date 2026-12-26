@@ -112,6 +112,20 @@ test "a terminal smaller than its pane is centered" {
     assert letterbox(bphux.state.Rect { x: 0, y: 0, w: 8, h: 4 }, 80, 24) == bphux.state.Rect { x: 0, y: 0, w: 8, h: 4 }
 }
 
+test "of a screen that another client made taller, the line that is worked on is shown" {
+    let s = Screen.new([], Outer {})
+    let c = two_panes(21, 8)
+    c.panes[0] = pane_with(1, 10, 9, "\x1b[1;1Htop\x1b[9;1Hlast")
+    c.tabs[0].focus = bphux.state.PaneId.local(1)
+    let f = s.frame(c, NOON)
+    assert f.text_at(0, 7) == "l" && f.cursor is .Some(at) && at.y == 7
+    assert s.hit(c, 0, 7) == .Pane { pane: bphux.state.PaneId.local(1), col: 0, row: 8 }
+    // Vim's cursor is where one writes; one that hides it is read from the top.
+    c.panes[0] = pane_with(1, 10, 9, "\x1b[?1049h\x1b[?25l\x1b[1;1Htop\x1b[9;1Hlast")
+    let f = s.frame(c, NOON)
+    assert f.text_at(0, 2) == "t"
+}
+
 test "the mouse finds what is drawn" {
     let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)

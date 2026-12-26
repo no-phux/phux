@@ -2,7 +2,7 @@
 //! knows better than whoever looks at its screen, so while it says something,
 //! that is what is told.
 
-use phux_protocol::v2::terminal::Detail;
+use phux_protocol::v2::terminal::{Detail, Occupant};
 use phux_resource::creator::{Activity, Progress, Status};
 use phux_terminal_api::agent_detect::ProgramStatusRecord;
 use tokio::sync::watch;
@@ -35,10 +35,17 @@ impl Own {
     pub(super) fn over(&self, told: &Told) -> Status {
         let status = told.status.clone();
         match self.0.borrow().first() {
-            Some(said) => with(status, said, &told.detail),
-            None => status,
+            Some(said) if !is_over(said, &told.detail) => with(status, said, &told.detail),
+            _ => status,
         }
     }
+}
+
+/// At the shell's prompt nothing works or waits any more: the program ended
+/// without a word, and this shell marks no prompt (OSC 133 `A`).
+fn is_over(said: &ProgramStatusRecord, found: &Detail) -> bool {
+    let at_prompt = |here: &Occupant| here.is_pane_shell && !here.line_mode;
+    matches!(said.state, "working" | "blocked") && found.occupant.as_ref().is_some_and(at_prompt)
 }
 
 fn with(mut status: Status, said: &ProgramStatusRecord, found: &Detail) -> Status {
@@ -107,6 +114,24 @@ mod tests {
 
         says.send_replace(Vec::new());
         assert_eq!(own.over(&told), told.status);
+    }
+
+    #[test]
+    fn a_program_that_is_gone_no_longer_asks() {
+        let (says, heard) = watch::channel(vec![said("blocked")]);
+        let own = Own::new(heard);
+        let mut told = Told::default();
+        told.detail.occupant = Some(Occupant {
+            is_pane_shell: true,
+            ..Occupant::default()
+        });
+        assert_eq!(own.over(&told).activity, Activity::Unknown);
+        says.send_replace(vec![said("done")]);
+        assert_eq!(own.over(&told).activity, Activity::Done);
+        // The shell runs a function that reads an answer.
+        says.send_replace(vec![said("blocked")]);
+        told.detail.occupant.get_or_insert_default().line_mode = true;
+        assert_eq!(own.over(&told).activity, Activity::NeedsYou);
     }
 
     #[test]

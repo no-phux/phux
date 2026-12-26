@@ -63,6 +63,7 @@ fn rows(case: &Case<'_>, moved: &BTreeSet<BlockKey>, out: &mut Faults) {
             block(case, was, is, out);
         }
     }
+    order(case, out);
     for was in case.before.sessions.values() {
         match case.after.sessions.get(&was.key) {
             Some(is) => session(case, was, is, out),
@@ -402,6 +403,28 @@ fn follows(case: &Case<'_>, is: &Block) -> bool {
     tied(case.before, movers, up).contains(&is.key)
 }
 
+/// A move takes one session out of the list and puts it where it was asked.
+fn order(case: &Case<'_>, out: &mut Faults) {
+    let Op::SessionMove { session, before } = case.op else {
+        return;
+    };
+    let listed = |view: &View| {
+        let mut all: Vec<_> = view.sessions.values().map(Session::standing).collect();
+        all.sort_unstable();
+        all.into_iter().map(|(_, key)| key).collect::<Vec<_>>()
+    };
+    let mut want = listed(case.before);
+    if *before != Some(*session) {
+        want.retain(|key| key != session);
+        let at = want.iter().position(|key| Some(*key) == *before);
+        want.insert(at.unwrap_or(want.len()), *session);
+    }
+    let is = listed(case.after);
+    hold(out, is == want, "a session stands where it was put", || {
+        format!("{is:?} instead of {want:?}")
+    });
+}
+
 fn session(case: &Case<'_>, was: &Session, is: &Session, out: &mut Faults) {
     let mut want = was.clone();
     let names = |key: &SessionKey| *key == was.key;
@@ -414,6 +437,8 @@ fn session(case: &Case<'_>, was: &Session, is: &Session, out: &mut Faults) {
             want.attrs.project_link.clone_from(project);
         }
         Op::SessionAccept { session, .. } if names(session) => want.awaiting = false,
+        // Those behind may make room; `order` says where all of them stand.
+        Op::SessionMove { .. } => want.place = is.place,
         _ => {}
     }
     let undone = case.undone;

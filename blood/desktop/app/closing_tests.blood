@@ -47,7 +47,7 @@ test "a close that is never answered leaves out what was typed, and says so" {
     a.now = a.early_wake() ?? { assert false; return }
     let _ = a.settle()
     std.test.assert_eq("late", left(mut a, 0), "")
-    assert a.early.is_empty() && a.lines[0].note() == LEFT_OUT
+    assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
 }
 
 test "going to another pane after a close waits its turn behind the keys" {

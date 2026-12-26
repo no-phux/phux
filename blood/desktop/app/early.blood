@@ -2,10 +2,11 @@
 /// keyboard is for gets all of it, in order, as soon as it can. No other pane ever does.
 namespace desk.app
 
-/// So much is kept for a connection.
-priv const MOST: u64 = 1024
+/// So much is kept for a connection: a key held down for minutes.
+priv const MOST: u64 = 8192
 priv const MOST_TEXT: u64 = 1048576
-/// How long it is kept, for a session that is still to be reached and for one that went away.
+/// How long it is kept, for a session that is still to be reached and for one that went away. The time in which a
+/// server took the connection and has yet to answer does not count.
 priv const REACH_NS: u64 = 60000000000
 priv const BACK_NS: u64 = 10000000000
 /// Who asks for the text of a paste.
@@ -89,6 +90,7 @@ priv fn App.is_rest(mut a: App, line: u32) -> bool {
 /// A key for the pane that has the keyboard in this window.
 pub fn App.typed(mut a: App, w: u64, key: bphux.state.Key) {
     let line = a.keyed(w) ?? { return }
+    if bphux.input.clears_line(key) && a.numbered(line) is .Some(n) { a.lines[n].deaf_ns = 0 }
     if a.is_rest(line) { return }
     if a.waits(line) is .Some(to) {
         // Whether a program wants to know that a key came up is not known yet.
@@ -171,11 +173,19 @@ pub fn App.hand_over(mut a: App) {
     }
 }
 
-priv fn App.is_late(a: App, e: Early) -> bool { a.now >= e.since + (if e.to is .First { REACH_NS } else { BACK_NS }) }
+/// When it is given up. None while its server is about to answer.
+priv fn App.late_at(a: App, e: Early) -> Option<u64> {
+    let since = e.since
+    if a.numbered(e.line) is .Some(n) {
+        if a.lines[n].server.greets(a.lines[n].core) { return .None }
+        since = std.num.max(since, a.lines[n].server.waited_ns)
+    }
+    .Some(since + (if e.to is .First { REACH_NS } else { BACK_NS }))
+}
 
 priv fn App.turn_of(mut a: App, i: u64) -> Turn {
     let e = a.early[i].clone()
-    let wait: Turn = if a.is_late(e) { .LeaveAllOut } else { .Wait }
+    let wait: Turn = if a.late_at(e) is .Some(t) && a.now >= t { .LeaveAllOut } else { .Wait }
     let n = a.numbered(e.line) ?? { return wait }
     if a.gives_up(n) { return .LeaveAllOut }
     if !a.lines[n].is_up() { return if e.to is .Next { .. } { .LeaveAllOut } else { wait } }
@@ -221,7 +231,7 @@ priv fn App.hand(mut a: App, e: Early) {
             if a.lines[n].core.client.pane(on.pane) is .Some(x) && x.is_content { a.type_into(n, on.pane, .Paste { text: std.bytes.of_str(text ?? "") }); return }
             let whole = if a.lines[n].core.client.pane(on.pane) is .Some(x) { x.replica.screen.modes().bracketed_paste } else { false }
             // Without its window nobody can be asked about it.
-            let w = a.window(e.win) ?? { a.lines[n].say(LEFT_OUT); return }
+            let w = a.window(e.win) ?? { a.lines[n].say(bphux.state.LEFT_OUT); return }
             let out = desk.base.Out {}
             let top = a.windows[w].top()
             desk.pane.paste_into(mut a.windows[w].areas.pane, on, text ?? "", whole, mut out)
@@ -258,9 +268,7 @@ priv fn App.leave_out(mut a: App, line: u32, all: bool) {
     if a.numbered(line) is .Some(n) { a.lines[n].deaf_ns = a.now + PAUSE_NS }
 }
 
-priv const LEFT_OUT: str = "Some of what you typed did not reach the pane, and was thrown away."
-
-priv fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(LEFT_OUT) } }
+priv fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(bphux.state.LEFT_OUT) } }
 
 /// When the first that waits is given up.
 pub fn App.early_wake(a: App) -> Option<u64> {
@@ -271,9 +279,9 @@ pub fn App.early_wake(a: App) -> Option<u64> {
         if seen.contains(e.line) { continue }
         seen.push(e.line)
         if a.asks_about_paste(e) { continue }
-        let at = e.since + (if e.to is .First { REACH_NS } else { BACK_NS })
-        if a.numbered(e.line) is .Some(n) && a.lines[n].core.awaits() is .Some(t) { at = t }
-        first = .Some(std.num.min(first ?? at, at))
+        let at = a.late_at(e)
+        if a.numbered(e.line) is .Some(n) && a.lines[n].core.awaits() is .Some(t) { at = .Some(t) }
+        if at is .Some(t) { first = .Some(std.num.min(first ?? t, t)) }
     }
     first
 }

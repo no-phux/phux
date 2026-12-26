@@ -115,6 +115,7 @@ pub fn session(n: u8) -> Session {
         name: format!("session {n}"),
         lifetime: SessionLifetime::Persistent,
         awaiting: false,
+        place: None,
         tabs: Vec::new(),
         view: 0,
         attrs: Attrs::default().into(),

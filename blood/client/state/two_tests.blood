@@ -207,6 +207,13 @@ test "a server that refuses the version is greeted with the other" {
     assert new.other_version
 }
 
+test "a computer that cannot be reached now has not ended the session" {
+    let c = Core.new(80, 24, [])
+    c.meet(bphux.two.Link.new("work", .Joins))
+    c.apply(bphux.ERROR, frame([(2, num(107, 2)), (3, std.bytes.of_str("ssh: connection refused"))]))?
+    assert c.unreached == "ssh: connection refused" && !(c.client.connection is .Ended { .. })
+}
+
 test "a program reads the clipboard once the person says yes" {
     let c = met()?
     open_first(mut c)?

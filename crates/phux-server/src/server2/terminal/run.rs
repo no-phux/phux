@@ -15,7 +15,7 @@ use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{TerminalHandle, TerminalResource as _};
-use phux_terminal_api::agent_detect::AgentDetectEvent;
+use phux_terminal_api::agent_detect::{AgentDetectEvent, is_ask_title};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -384,6 +384,8 @@ impl Follow {
     fn event(&mut self, event: AgentEvent) {
         let mut told = lock(&self.run.told);
         match event {
+            // A question is told of by itself. The work keeps its name meanwhile.
+            AgentEvent::TitleChanged { title } if is_ask_title(&title) => return,
             AgentEvent::TitleChanged { title } => told.status.title = found::line(&title),
             AgentEvent::CwdChanged { cwd } => {
                 let fits = cwd.len() <= MAX_DIRECTORY_BYTES;

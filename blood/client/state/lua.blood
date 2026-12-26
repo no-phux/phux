@@ -113,7 +113,7 @@ pub fn Core.wish(c: Core, w: bphux.lua.Wish) -> Wanted {
             .Never { why: "${w.pane} is not in this session" }
         },
         "show-session" => {
-            for s in c.client.sessions { if s.name == w.session || c.lua_session(s.id) == w.session { return .Act { action: .SwitchSession { name: s.name.clone() } } } }
+            for s in c.client.sessions { if s.name == w.session || c.order_key(s.id) == w.session { return .Act { action: .SwitchSession { name: s.name.clone() } } } }
             .Never { why: "there is no session ${w.session}" }
         },
         "find" => .Bound { name: if w.to == "sessions" { "session-picker" } else { "command-palette" }, args: "" },
