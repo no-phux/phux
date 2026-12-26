@@ -190,6 +190,8 @@ export async function returns(
   await step("what they showed last is still there", () =>
     left().some((line) => line.trim() === "left"),
   );
+  // The keyboard is where it was last, on the right.
+  keys("C-a", "h");
   // What is typed at once comes before the program runs, and is for it.
   keys("Enter", "echo at o''nce", "Enter");
   await step("Enter starts one again, with what was typed at once", () =>
