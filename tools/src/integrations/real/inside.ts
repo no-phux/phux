@@ -3,6 +3,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Agent, agents, command, HOME, PROJECT, write } from "./agents.ts";
@@ -11,6 +12,7 @@ import { serveModel } from "./model.ts";
 interface Told {
   readonly state?: string;
   readonly agent?: { readonly id: string };
+  readonly address?: string | null;
   readonly agent_session?: { readonly native_id: string } | null;
 }
 type Look<T> = () => T | false | undefined;
@@ -19,6 +21,8 @@ type Look<T> = () => T | false | undefined;
 const BEGUN = "/work/asked.begun";
 const OVER = "/work/asked.over";
 const PATIENCE_MS = 40_000;
+// What a person may wait longer for an answer when phux hangs.
+const HOLDS_UP_MS = 2_500;
 let pane = "";
 let sessions = 0;
 let server: ChildProcess;
@@ -223,13 +227,75 @@ async function leaves(agent: Agent): Promise<void> {
   passed("when it leaves, the pane is nobody's");
 }
 
-async function check(name: string, agent: Agent, isTwo: boolean): Promise<void> {
+/** A person names the pane and starts it there again: the name outlasts it. */
+async function named(name: string, agent: Agent): Promise<void> {
+  phux("agent", "set", pane, "--name", "reviewer");
+  const isNamed = (id: string) => about()?.address === "%reviewer" && about()?.agent?.id === id;
+  await type(name);
+  await until("it starts again", () => screen().includes(agent.ready));
+  await quiet();
+  await say("zeta");
+  await until("it is there under the name", () => isNamed(name));
+  await type(agent.fresh);
+  await quiet();
+  await say("eta");
+  if (!isNamed(name)) throw new Error(`${agent.fresh} took the name: ${JSON.stringify(about())}`);
+  await type(agent.quit);
+  // The kind may stay beside it: the next agent says its own.
+  await until("it has left", () => !about()?.agent_session);
+  await quiet();
+  if (about()?.address !== "%reviewer") {
+    throw new Error(`the name went too: ${JSON.stringify(about())}`);
+  }
+  passed("a name that a person gave stays when it starts, begins another one and leaves");
+}
+
+/** How long it takes to answer three prompts, and to leave, in ms. */
+async function takes(typed: string, agent: Agent): Promise<number[]> {
+  await type("clear");
+  await type(typed);
+  await until("it starts again", () => screen().includes(agent.ready));
+  await quiet();
+  const times: number[] = [];
+  const time = async (text: string, isDone: () => boolean): Promise<void> => {
+    phux("send-keys", pane, text);
+    await quiet();
+    const begun = Date.now();
+    phux("send-keys", pane, "Enter");
+    await until(`${typed}: ${text}`, isDone);
+    times.push(Date.now() - begun);
+    await quiet();
+  };
+  for (const word of ["theta", "iota", "kappa"]) {
+    await time(`say ${word}`, () => screen().includes(`ANSWER ${word}`));
+  }
+  await time(agent.quit, () => /^\$ *$/.test(screen().trimEnd().split("\n").at(-1) ?? ""));
+  return times;
+}
+
+/** A server that takes a connection and says nothing holds it up only for a moment. */
+async function hangs(name: string, agent: Agent, socket: string): Promise<void> {
+  mkdirSync("/work/hangs");
+  const silent = createServer((asks) => asks.unref()).listen(`/work/hangs/${socket}`);
+  await once(silent, "listening");
+  silent.unref();
+  const before = await takes(name, agent);
+  const after = await takes(`PHUX_SOCKET=/work/hangs/${socket} ${name}`, agent);
+  const said = `three answers and leaving take ${after.join(", ")} ms, and else ${before.join(", ")}`;
+  if (after.some((ms, at) => ms - (before[at] ?? 0) > HOLDS_UP_MS)) throw new Error(said);
+  passed(`with a server that hangs, ${said}`);
+}
+
+async function check(name: string, agent: Agent, socket: string): Promise<void> {
+  const isTwo = socket === "phux2.sock";
   await start(name, agent, true);
   const [first, second] = await twoConversations(name, agent);
   await backTo(first, second, agent);
   if (agent.asks !== false) await asks(isTwo);
   await anotherInside(first);
   await leaves(agent);
+  await named(name, agent);
+  await hangs(name, agent, socket);
   // Only a 2.0 server goes on where it was.
   if (isTwo) {
     await start(name, agent, false);
@@ -274,7 +340,7 @@ manifest = "${plugins}/../plugins/agent-tools/phux-plugin.toml"
   agent.prepare(named, plugins);
   await serve();
   try {
-    await check(name, agent, socket === "phux2.sock");
+    await check(name, agent, socket);
   } finally {
     server.kill("SIGKILL");
     await model.stop(true);
