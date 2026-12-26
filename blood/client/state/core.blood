@@ -257,6 +257,9 @@ pub fn Core.say(mut c: Core, level: Level, text: str) {
     c.client.notices.push(Notice { level, text: text.clone(), until_ns: c.now_ns + NOTICE_NS })
 }
 
+/// Whether the person was told of something wrong since then, and it still stands there.
+pub fn Core.warned_since(c: Core, at_ns: u64) -> bool { c.client.notices.any({ n => n.level != .Info && n.until_ns >= at_ns + NOTICE_NS }) }
+
 pub fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_index { p => p.id == id } }
 
 pub fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {

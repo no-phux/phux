@@ -73,7 +73,7 @@ pub fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.
 /// When a job or a command is next to be looked after.
 pub fn Ui.tend_at(ui: Ui, now_ns: u64) -> Option<u64> {
     let at = ui.jobs.wake(now_ns)
-    if ui.lua.wake() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if ui.lua.wake(now_ns) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     for i in 0..ui.due.len() { if !ui.jobs.busy(COMMANDS + i) { at = .Some(std.num.min(at ?? ui.due[i], ui.due[i])) } }
     at
 }

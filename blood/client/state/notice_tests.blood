@@ -1,0 +1,12 @@
+namespace bphux.state
+
+test "what went wrong since a reload is told from what is older and from what is only said" {
+    let c = a_core()
+    c.now_ns = 1000
+    c.say(.Warning, "older")
+    c.now_ns = 2000
+    c.say(.Info, "said")
+    assert !c.warned_since(2000) && c.warned_since(1000)
+    c.say(.Failure, "lua: a mistake")
+    assert c.warned_since(2000)
+}
