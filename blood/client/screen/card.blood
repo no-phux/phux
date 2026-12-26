@@ -30,7 +30,7 @@ pub fn Screen.welcome(s: Screen, sidebar: bool) -> Vec<str> {
 }
 
 /// The first key of the row `label`, or `unbound`, and what it is for.
-priv fn Screen.key_line(s: Screen, label: str, unbound: str, does: str) -> str {
+pub fn Screen.key_line(s: Screen, label: str, unbound: str, does: str) -> str {
     let keys = unbound.clone()
     for k in s.keys { if k.label == label { keys = "${s.look.prefix} ${first_word(k.keys)}" } }
     "  ${keys}${" ".repeat(10 - std.num.min(10, width(keys)))} ${does}"
