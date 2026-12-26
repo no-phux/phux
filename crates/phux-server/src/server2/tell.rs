@@ -69,7 +69,11 @@ impl Server {
                     let why = match state {
                         RunState::Ended | RunState::Failed => EndWhy::RunEnded,
                         RunState::Lost => EndWhy::CreatorAway,
-                        RunState::Starting | RunState::Running | RunState::Stopping => continue,
+                        RunState::Running => {
+                            self.tell_watched(*block, *run);
+                            continue;
+                        }
+                        RunState::Starting | RunState::Stopping => continue,
                     };
                     self.registry.around_mut().forget(*block, Some(*run));
                     self.end_views(*block, Some(*run), why);

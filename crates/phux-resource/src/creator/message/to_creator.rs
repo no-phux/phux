@@ -17,6 +17,7 @@ use crate::creator::input::Input;
 use crate::creator::linked::Start;
 use crate::creator::output::OpenView;
 use crate::creator::port::{Announced, Gone, RunAnswer, RunAt};
+use crate::creator::tag::Tag;
 use crate::creator::values::{Refused, Size, Stop};
 
 /// What core says to a creator.
@@ -107,6 +108,21 @@ pub enum ToCreator {
         at: RunAt,
         /// The size.
         size: Size,
+    },
+    /// Whether anyone looks at an output, on every change and once after each
+    /// start and `run_resumed`.
+    ///
+    /// Nobody looking stops no run and no work: only drawing for nobody does.
+    /// Once somebody looks again, show what is true then. A method that reads
+    /// is answered from that too, for whoever uses it needs no view.
+    BlockWatched {
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+        /// The output.
+        output: Tag,
+        /// Whether.
+        watched: bool,
     },
     /// Use a method that changes nothing. Answered with `block_result`.
     BlockRead(Asked),
