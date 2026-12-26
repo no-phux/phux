@@ -2,28 +2,21 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
 
 use phux_agent_session::parent::AgentParent;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::process::AgentInFront;
 use phux_core::{ExitOutcome, ProcIdentity};
-use phux_protocol::v2::host::TEXT;
-use phux_protocol::v2::terminal::{
-    CONVERSATION, Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older,
-};
+use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    Activity, Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy, Gone,
-    Input, InputVerdict, Local, MAX_DIRECTORY_BYTES, OpenView, Refused, Size, Started, Status,
-    Stop, StreamWriter, ViewFailed, ViewStart,
+    Activity, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status,
+    StreamWriter,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
-use phux_terminal_api::actor::{
-    ProcessFacetRequest, ResizeRequest, TerminalHandle, TerminalResource as _,
-};
+use phux_terminal_api::actor::{ProcessFacetRequest, TerminalHandle, TerminalResource as _};
 use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -37,12 +30,9 @@ use super::picture::draw;
 use super::question::Question;
 use super::says::{Said, Says};
 use super::signals::Signals;
-use super::start::cells;
-use super::text;
 use super::typing;
 use super::wants::Wants;
-use super::{FROZEN, Runs, SCREEN, Terminals, VT, carry, found, lock, named, ready, screen};
-use crate::server2::before;
+use super::{FROZEN, Runs, SCREEN, Terminals, found, lock};
 
 /// What was last said of a program.
 #[derive(Debug, Clone, Default)]
@@ -356,9 +346,16 @@ impl Follow {
         }
         let mut told = lock(&self.run.told);
         if let Some(activity) = found::tell(&mut told.detail, found) {
-            let is_new = told.status.activity != activity;
-            told.status.activity = activity;
-            if is_new && !matches!(activity, Activity::NeedsYou | Activity::Idle) {
+            let was = std::mem::replace(&mut told.status.activity, activity);
+            // At a prompt it may still wait for an answer, unless its session
+            // knows of a dialog that is gone.
+            let is_left = was == Activity::NeedsYou && self.run.session.load(Ordering::Relaxed);
+            let goes_on = match activity {
+                Activity::NeedsYou => false,
+                Activity::Idle => is_left,
+                _ => was != activity,
+            };
+            if goes_on {
                 went_on(&self.run.question, &self.run.port);
             }
         }
@@ -452,142 +449,6 @@ impl Follow {
     }
 }
 
-impl BlockIo for Run {
-    fn input(&self, input: Input) -> Option<InputVerdict> {
-        if self.is_over() {
-            return Some(InputVerdict::NotTaken);
-        }
-        self.typed.take(&input)
-    }
-
-    fn resize(&self, size: Size) -> Result<(), Refused> {
-        let (cols, rows) = cells(size)?;
-        let asked = ResizeRequest {
-            cols,
-            rows,
-            cell_px: size.cell,
-            resync_clients: true,
-            resync_only: false,
-            resync_for: None,
-        };
-        let told = self.terminal.resize.try_send(asked);
-        told.map_err(|_| Refused::new("its program is gone"))
-    }
-
-    fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        if call.method.as_str() == GET_SCREEN {
-            if let Some(left) = &*lock(&self.last) {
-                return left.call(call);
-            }
-            return Box::pin(screen::answer(self.terminal.clone(), call));
-        }
-        if call.method.as_str() == TEXT {
-            let left = lock(&self.last).clone();
-            return left.map_or_else(
-                || text::read(self.terminal.clone(), call.clone()),
-                |left| left.call(call.clone()),
-            );
-        }
-        if super::asks::is_one(&call) {
-            let (calls, question) = (self.calls.clone(), self.question.clone());
-            let done = super::asks::answer(&calls, &question, &self.port, &call);
-            return ready(done);
-        }
-        if self.is_over() {
-            return ready(Err(Refused::new("its program is gone").into()));
-        }
-        if call.method.as_str() == REPORT {
-            let (question, port) = (self.question.clone(), self.port.clone());
-            let went_on = move || went_on(&question, &port);
-            return Box::pin(super::report::answer(
-                self.agent.clone(),
-                self.session.clone(),
-                went_on,
-                call,
-            ));
-        }
-        if call.method.as_str() == CONVERSATION {
-            return ready(self.talks(&call));
-        }
-        Box::pin(
-            self.signals
-                .clone()
-                .call(self.terminal.clone(), self.typed.clone(), call),
-        )
-    }
-
-    fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {
-        if self.is_over() {
-            return ready(AnswerVerdict::TooLate);
-        }
-        let (question, typed) = (self.question.clone(), self.typed.clone());
-        let terminal = self.terminal.clone();
-        Box::pin(async move {
-            let front = agent_in_front(&terminal).await;
-            lock(&question).answer(&answer, &typed, front)
-        })
-    }
-
-    fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
-        if self.is_over() {
-            let left = lock(&self.last).clone();
-            return left.map_or_else(|| ready(Ok(None)), |left| left.carry());
-        }
-        let (typed, terminal) = (self.typed.clone(), self.terminal.clone());
-        let (question, told) = (self.question.clone(), self.told.clone());
-        let (calls, signals) = (self.calls.clone(), self.signals.clone());
-        Box::pin(carry::carry(
-            typed, terminal, question, told, calls, signals,
-        ))
-    }
-
-    fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {
-        ready(Ok(None))
-    }
-
-    /// The program is told as if its terminal were closed, and what it says
-    /// and shows until it is gone is still seen.
-    fn stop(&self, how: Stop) {
-        if self.is_over() {
-            return;
-        }
-        let Some(proc) = self.proc else {
-            self.token.cancel();
-            return;
-        };
-        match how {
-            Stop::Now => before::end(&proc, true),
-            Stop::Ask { within_ms } => {
-                let within = Duration::from_millis(within_ms.into());
-                before::end_within(proc, within, self.token.clone());
-            }
-        }
-    }
-
-    fn closed(&self, gone: Gone) {
-        self.stop(gone.how);
-    }
-
-    fn view(&self, open: OpenView) -> Local<Result<ViewStart, ViewFailed>> {
-        let left = lock(&self.last).clone();
-        if let Some(left) = left {
-            return left.view(open);
-        }
-        if !open.formats.contains(&named(VT)) {
-            return ready(Err(ViewFailed::NoFormat));
-        }
-        let older = open.up.and_then(|up| read_older(&up));
-        let lines = older.unwrap_or(USUAL_HISTORY);
-        let terminal = self.terminal.clone();
-        Box::pin(async move {
-            let drawn = draw(&terminal, lines).await;
-            let cut = drawn.ok_or_else(|| ViewFailed::Refused {
-                why: "it can't be drawn".to_owned(),
-            })?;
-            Ok(ViewStart::Shared { cut, adapt: None })
-        })
-    }
-}
-
+mod io;
 #[cfg(test)]
 mod tests;
