@@ -292,6 +292,41 @@ fn a_prompt_hears_the_same_word_again() {
     }
 }
 
+/// The next server knows neither from the screen.
+#[test]
+fn what_a_hook_said_and_who_waits_for_more_outlast_an_upgrade() {
+    let server = Server::new();
+    let at = with(
+        &server,
+        "work",
+        &[&claude(&server), "-c", "stty -icanon; cat"],
+    );
+    let state = || {
+        let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+        shown["agents"][0]["state"].clone()
+    };
+    until("it is seen", || (state() == "idle").then_some(()));
+    for (word, is_late) in [("done", false), ("blocked", true)] {
+        let hook = || phux(&server, &["agent", "report-state", &at, word]).ok();
+        hook();
+        until("the hook was heard", || (state() == word).then_some(()));
+        let mut asked = phux_command(server.home.path(), &server.socket());
+        let asked = asked.args(["agent", "prompt", &at, word, "--wait", "--timeout", "30"]);
+        let mut asked = asked.spawn().unwrap();
+        shows(&server, &at, word);
+        phux(&server, &["upgrade", "--json"]).ok();
+        if is_late {
+            // Longer than a program that just started is given to say something.
+            let idle = ["agent", "wait", "--until", "idle", "--timeout", "6", &at];
+            assert_eq!(phux(&server, &idle).code, Some(124), "it stays");
+            assert!(asked.try_wait().unwrap().is_none(), "nobody answered yet");
+        }
+        hook();
+        assert_eq!(asked.wait().unwrap().code(), Some(0), "{word}");
+        assert_eq!(state(), word);
+    }
+}
+
 /// `:q` is a command to an editor, which takes a paste for text. An agent has
 /// to get one, as it takes an Enter that comes at once with text for a line.
 #[test]
