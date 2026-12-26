@@ -28,6 +28,10 @@ pub const UNASK: &str = "unask";
 /// How an [`AskRef`] and an [`AskState`] are written: JSON.
 pub const ANSWER_ARGS: &str = "terminal.answer/1";
 
+/// How long a question about a link is open, so that no page opens for a
+/// program that went away meanwhile.
+pub const LINK_SECS: u64 = 60;
+
 /// What [`ASK`] is asked. The text is cleaned as a title question is: one
 /// plain line, and at most 16 suggestions that can be typed as one line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +50,14 @@ pub struct Asked {
     /// waits for its answer is open.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub for_program: bool,
+    /// A web page to open on the person's own machine, if they say yes. Goes
+    /// only to a host whose `HELLO_OK.features` names
+    /// [`OPEN_LINK`](crate::v2::OPEN_LINK). At most 2048 bytes, with a host and
+    /// without a user name. Whoever asks reads `yes` or `no`, and yes means that
+    /// the person agreed. It is asked for [`LINK_SECS`]. Refused with
+    /// suggestions or `for_program`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 /// Which question of [`ASK`] is meant.
@@ -95,12 +107,14 @@ mod tests {
             question: "Go?".to_owned(),
             suggestions: vec!["yes".to_owned(), "no".to_owned()],
             for_program: false,
+            link: None,
         };
         let text = serde_json::to_string(&asked)?;
         assert_eq!(serde_json::from_str::<Asked>(&text)?, asked);
         assert!(!text.contains("for_program"), "an older server has it not");
+        assert!(!text.contains("link"), "nor this");
         let bare: Asked = serde_json::from_str(r#"{"id":"q1","question":"Go?"}"#)?;
-        assert!(bare.suggestions.is_empty() && !bare.for_program);
+        assert!(bare.suggestions.is_empty() && !bare.for_program && bare.link.is_none());
         Ok(())
     }
 
