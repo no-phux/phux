@@ -1,0 +1,60 @@
+namespace desk.app
+
+/// Two sessions of two panes each, and the second one in view.
+priv fn day() -> [desk.base.Computer; 1] {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let sessions: Vec<desk.base.Session> = []
+    for name in ["a", "b"] { sessions.push(desk.base.Session { name: name.clone(), key: .Some("key-${name}"), line, known: true }) }
+    [desk.base.Computer { name: "", up: true, stands: .Here, sessions }]
+}
+
+priv fn stand_in(mut a: App, session: str) {
+    a.windows[0].facts.at = 0
+    a.windows[0].facts.frames = [desk.base.Frame { line: desk.base.LineId { n: 1, gen: 0 }, session: session.clone() }]
+}
+
+test "a session is folded until the person comes to it, and only that person's window tells" {
+    let a = app_with("")
+    stand_in(mut a, "b")
+    a.unfold_where(0, day())
+    a.fold("", "key-b", true)
+    // The one with the keyboard stays folded, as the person did that.
+    a.unfold_where(0, day())
+    assert a.folded.contains(("", "key-b"))
+    stand_in(mut a, "a")
+    a.unfold_where(0, day())
+    assert a.folded.contains(("", "key-b"))
+    stand_in(mut a, "b")
+    a.unfold_where(0, day())
+    assert a.folded.is_empty()
+}
+
+test "what is folded is on its own computer alone" {
+    let a = app_with("")
+    a.fold("", "key-a", true)
+    a.fold("", "key-a", true)
+    assert a.folded.len() == 1
+    let all: Vec<desk.base.Computer> = []
+    for c in day() { all.push(c.clone()) }
+    let far = all[0].clone()
+    far.name = "box"
+    all.push(far)
+    a.mark_folded(mut all)
+    assert all[0].sessions[0].folded && !all[0].sessions[1].folded && !all[1].sessions[0].folded
+    a.fold("", "key-a", false)
+    a.mark_folded(mut all)
+    assert !all[0].sessions[0].folded
+}
+
+test "it is folded still after a restart, unless the session is gone" {
+    let a = typing_app()
+    a.fold("", "key-a", true)
+    a.fold("", "key-old", true)
+    a.fold("box", "key-far", true)
+    let again = app_with(a.kept())
+    assert again.folded == a.folded && again.folded.len() == 3
+    let all: Vec<desk.base.Computer> = []
+    for c in day() { all.push(c.clone()) }
+    again.mark_folded(mut all)
+    assert again.folded == [("", "key-a"), ("box", "key-far")]
+}

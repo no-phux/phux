@@ -31,6 +31,8 @@ pub struct App {
     pub key_held: bool = false,
     /// Connections to whichever session was used last, until it is known which that is.
     pub any_line: Vec<u32> = [],
+    /// The sessions that the person folded, by computer and key.
+    pub folded: Vec<(str, str)> = [],
     /// What to say in connections that are still to be made.
     pub to_say: Vec<(u32, str)> = [],
     /// The app before this one crashed.
@@ -45,8 +47,9 @@ pub struct App {
     pub asked: Vec<Opening> = [],
     priv hosts: Vec<Host> = [],
     pub local: Local = .New,
-    /// What phux said when it found or started the server, until a window can tell of a 1.x one beside it.
-    pub beside: str = "",
+    /// Whether the server of this computer was there when that was last looked at.
+    priv up: bool = false,
+    pub old: Option<desk.base.Older> = .None,
     priv seeking: Option<Search> = .None,
     /// The pane that has the keyboard in a connection still to be made, by its lasting name.
     priv seek: Vec<(u32, str)> = [],
@@ -133,6 +136,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
             if to.area == HOSTS { a.hosts_said(news); return }
             if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
             if to.area == START { a.heard_start(news); return }
+            if to.area == OLD { a.heard_old(news); return }
             if to.area == PLUGINS { a.heard_plugins(news); return }
             if to.area == LUA { a.heard_lua(to.what, news); return }
             if to.area == WIDGET { a.heard_widget(to.what, news); return }
@@ -239,6 +243,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Shut { on, undo } => a.shut(w, on, undo),
             .Hide { on } => a.keep_running(w, on),
             .Divide { of, ratio } => a.divide(w, of, ratio),
+            .Fold { computer, key, on } => a.fold(computer, key, on),
             .MoveSession { line, key, onto } => if a.line(line) is .Some(n) { a.lines[n].core.move_session(key, onto) },
             .Open { over } => {
                 let top = a.windows[w].top()
@@ -276,7 +281,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .StartLost { computer, key } => a.start_lost(w, computer, key),
             .DismissLost { computer, key } => a.dismiss_lost(computer, key),
             .Connect { computer, starts } => a.connect(computer, starts),
-            .Computers => a.ask_hosts(),
+            .Computers => { a.ask_hosts(); a.ask_old() },
             .Restyle { kind, size } => a.restyle(kind, size),
             .Paint { ink } => a.paint(ink),
             .Lend { to } => a.lend(to),

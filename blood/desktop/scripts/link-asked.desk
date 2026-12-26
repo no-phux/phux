@@ -3,13 +3,13 @@
 focus
 size 1100 700
 wait $
-sh phux new -s far --json -- bash -c 'phux open-url "https://a.test/long?next=$(printf %0120d 7)" && echo "it was opened"; exec cat' > /dev/null
+sh phux spawn --session work -- bash -c 'phux open-url "https://a.test/long?next=$(printf %0120d 7)" && echo "it was opened"; exec cat' > /dev/null
 wait Waiting 1
 run waiting
 wait Open a link to a.test?
 gone wants to open a link
 shot link-asked-list.png
-click Open the link…
+click Open the link
 wait wants to open a link on this computer
 wait a.test, text
 wait 0007
@@ -21,11 +21,11 @@ wait link: https://a.test/long?next=0
 wait it was opened
 gone Waiting 1
 # Another one, refused from the list.
-sh phux new -s near --json -- bash -c 'phux open-url https://b.test/ || echo "it was refused"; exec cat' > /dev/null
+sh phux spawn --session work -- bash -c 'phux open-url https://b.test/ || echo "it was refused"; exec cat' > /dev/null
 wait Waiting 1
 run waiting
 wait Open a link to b.test?
 click No
 gone Waiting 1
-run show session=near
+run next-tab
 wait it was refused

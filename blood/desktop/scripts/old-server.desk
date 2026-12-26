@@ -1,0 +1,19 @@
+# only 2.0: a phux from before it runs beside it
+# A phux from before 2.0 goes on beside the one this app shows, which the app did not start itself.
+# before o="$(dirname "$PHUX_SOCKET")/phux.sock"; phux --socket "$o" new --json -s old -- sh -c 'echo I was here before; exec sh'; phux --socket "$o" ls > "$HOME/old"; phux ls
+focus
+size 1000 600
+wait still runs with 1 pane
+shot old-server.png
+click Show
+wait I was here before
+shot old-server-open.png
+run computers
+wait The phux from before 2.0
+key escape
+sh phux --socket "$(dirname "$PHUX_SOCKET")/phux.sock" server stop --yes; echo stop $?
+wait stop 0
+# The panel looks again each time.
+run computers
+wait This computer
+gone The phux from before 2.0

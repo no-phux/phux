@@ -11,9 +11,6 @@ pub struct State {
 /// `at` is the half that the pane would take.
 pub struct Landing { pub beside: desk.base.PaneRef, pub side: bphux.state.Direction, pub at: ui.Rect }
 
-/// Less than this is a click that slipped.
-priv const SLIP: f32 = 6.0
-
 pub enum Msg {
     Divide { of: desk.base.Edge, ratio: f32 },
     Run { name: str },
@@ -100,7 +97,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
 
 /// A pane is dragged by its header.
 pub fn carry(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, drag: ui.DragEvent, mut out: desk.base.Out) {
-    let far = drag.dx.abs() + drag.dy.abs() > SLIP
+    let far = desk.base.is_pulled(drag)
     let landing: Option<Landing> = if far && !(drag.kind is .Cancel) { land(f, on, drag.x, drag.y) } else { .None }
     if drag.kind is .End { if landing is .Some(l) { out.asks.push(.Move { on: on.clone(), beside: l.beside.clone(), side: l.side }) } }
     let over = drag.kind is .End | .Cancel

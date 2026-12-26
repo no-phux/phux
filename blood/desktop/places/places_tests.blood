@@ -14,6 +14,23 @@ test "a computer offers what can be done as it stands" {
     std.test.assert_eq("lost", words(State {}, with_box(.Lost, "no route to host"), "computer box"), "not reached: no route to host")
 }
 
+test "the phux from before 2.0 is there while it runs, and opens once in a session of its own" {
+    let f = with_box(.Here, "")
+    let line = f.computers[0].line
+    f.computers[0].sessions = [desk.base.Session { name: "work", line }, desk.base.Session { name: "New", line, intake: true }]
+    std.test.assert_eq("count", state_of(f.computers[0]), "1 session")
+    assert rows(State {}, f, "computers").len() == 2
+    f.computers[0].old = .Some(desk.base.Older { socket: "/r/phux.sock", holds: "3 panes", id: "7" })
+    std.test.assert_eq("row", rows(State {}, f, "computers")[1].detail, "still runs with 3 panes")
+    let s = State {}
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("open-old"), .None, mut out)
+    assert out.asks[1] is .Make { session: "phux-1", argv, .. } && argv == ["phux", "--socket", "/r/phux.sock", "attach"]
+    f.computers[0].sessions.push(desk.base.Session { name: "phux-1", line, tabs: [desk.base.Tab { index: 0, name: "phux" }] })
+    command(mut s, f, desk.base.named("open-old"), .None, mut out)
+    assert out.asks[3] is .Visit { session: "phux-1", .. }
+}
+
 test "a typed address is the first row, and phux is asked to set it up once" {
     let f = with_box(.Here, "")
     f.over = [desk.base.Over { area: "places", what: "computers" }]

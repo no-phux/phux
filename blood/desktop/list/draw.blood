@@ -6,6 +6,10 @@ priv const SOFT: f32 = 24.0
 priv const GAP: f32 = 5.0
 /// The room for the line that joins the panes of a tab.
 priv const JOIN: f32 = 4.0
+/// The room before the name of a session.
+priv const ARROW: f32 = 13.0
+/// The mark of the row with the keyboard ends so far from its left.
+priv const BAR: f32 = 7.0
 
 /// Draws the list. The strips above and below stay put; the tree between them scrolls.
 pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
@@ -30,19 +34,33 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
 priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     let all = rows(f)
     let tall = heights(all, f.look.size)
-    let start = shown_from(s.anchor, tall, room, current(f), s.seen != f.focus)
+    let start = start_of(s, f, tall, room)
     let end = window_end(start, tall, room)
     let used: f32 = 0.0
     for h in tall[start..end] { used += h }
     v.stack("tree", ui.Box.fill()) { mut v =>
-        here_ground(f, all, tall, start, end, mut v)
+        here_ground(s, f, all, tall, start, end, mut v)
         let window = ui.ListAt { first: start, end, anchor: start, top: 0.0, sticky: .None, count: all.len() }
-        v.list("rows", ui.Box { h: .Fill }, window) { mut v =>
-            for i in start..end { row(f, all[i], i, mut v) }
+        v.list("rows", ui.Box { h: .Fill, style: v.style(ui.Style { snap_children: !s.slides }) }, window) { mut v =>
+            for i in start..end { row(s, f, all[i], i, mut v) }
+            // A drag ends without a word when its row is gone, so that one stays, below what can be seen.
+            if pulled_row(s, all) is .Some(i) && (i < start || i >= end) {
+                v.spacer("below", .Fill, .Fixed { pt: std.num.max(room - used, 0.0) })
+                row(s, f, all[i], i, mut v)
+            }
         }
         v.on_input { move e => scrolled(e.kind) }
         if used > room || end < all.len() { more(f, room, mut v) }
+        if landing(s, f, all, tall, start) is .Some(l) { pulled_to(f, l, room, mut v) }
     }
+}
+
+/// The dragged session is dimmed, and a line says where it lands.
+priv fn pulled_to(f: desk.base.Facts, l: Landing, room: f32, mut v: ui.View<Msg>) {
+    let wide = if f.list is .Some(r) { r.w - 2.0 * PAD } else { 0.0 }
+    let (top, end) = (std.num.max(l.from, 0.0), std.num.min(l.from + l.high, room))
+    if end > top { desk.base.lifts(f, ui.Rect.new(0.0, top, wide, end - top), mut v) }
+    if l.to is .Some(to) && to.0 >= 0.0 && to.0 <= room { desk.base.lands(f, ui.Rect.new(0.0, to.0 - 1.0, wide, 2.0), mut v) }
 }
 
 /// What a plugin says of the panes. A press shows the pane.
@@ -98,33 +116,46 @@ priv fn head(f: desk.base.Facts, mut v: ui.View<Msg>) {
 }
 
 /// The ground of the row with the keyboard, and its mark.
-priv fn here_ground(f: desk.base.Facts, all: [Row], tall: [f32], start: u64, end: u64, mut v: ui.View<Msg>) {
+priv fn here_ground(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start: u64, end: u64, mut v: ui.View<Msg>) {
     let i = all.find_index({ r => r.here }) ?? { return }
     if i < start || i >= end { return }
     let top = space_above(all[i])
     for h in tall[start..i] { top += h }
-    desk.base.picked_ground(f, start, top, row_h(f.look.size), mut v) { mut v =>
+    desk.base.picked_ground(f, 0, s.slides, top, row_h(f.look.size), mut v) { mut v =>
         v.rect("bar", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: f.look.size }, style: v.style(ui.Style { bg: .Some(f.look.accent), radius: 1.5 }) })
     }
 }
 
-priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
+priv fn row(s: State, f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     // The space above is no part of what is marked.
-    v.col_at("row", i, ui.Box { h: .Fixed { pt: row_h(f.look.size) + space_above(r) }, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 } }) }) { mut v => words(f, r, i, mut v) }
-    v.on_input { move e => match e.kind {
-        .Down { clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
-        // Only what is on top hears the wheel; the list below it does not.
-        _ => scrolled(e.kind),
-    } }
+    let look = ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 }, animate: true, transition: .Curve(desk.base.MOVES), fade_enter: s.slides && r.depth > 1 }
+    v.stack_at("row", r.same(), ui.Box { h: .Fixed { pt: row_h(f.look.size) + space_above(r) }, style: v.style(look) }) { mut v =>
+        words(f, r, i, mut v)
+        if r.folded is .Some(on) && r.key is .Some(key) { arrow(f, r, on, key, mut v) }
+    }
+    // Only what is on top hears the wheel; the list below it does not.
+    v.on_input { move e => scrolled(e.kind) }
 }
 
-/// What can be dragged gets no click of its own, so a press that stayed there is one.
-priv fn dropped(f: desk.base.Facts, r: Row, i: u64, e: ui.DragEvent) -> Option<Msg> {
-    let all = rows(f)
-    let to = row_at(heights(all, f.look.size), i, e.dy)
-    if to != i { return .Some(.Drop { from: i, to: landed(all, i, to) }) }
-    let .Some(at) = r.to else { return .None }
-    if e.dx.abs() < 4.0 && e.dy.abs() < 4.0 { .Some(.Go { to: at.clone(), put: .Here }) } else { .None }
+/// Folds the session or unfolds it. It lies in the room before the name, and is seen while the session is folded or the
+/// pointer is in its row.
+priv fn arrow(f: desk.base.Facts, r: Row, folded: bool, key: str, mut v: ui.View<Msg>) {
+    v.stack("arrow", ui.Box { w: .Fixed { pt: ARROW }, h: .Fill }) { mut v =>
+        let sign = ui.Style { opacity: if folded { 1.0 } else { 0.0 }, hover_opacity: .Some(1.0), inherit_hover: true, animate: true, transition: .Curve(desk.base.MOVES) }
+        v.row("sign", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: BAR, top: 0.0, right: 0.0, bottom: 0.0 }, ..sign }) }) { mut v => v.canvas_static("chevron", ui.Size { w: 6.0, h: 8.0 }) { mut p => chevron(folded, f.look.quiet, mut p) } }
+        // Its name lies under the sign and has no colour.
+        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
+        v.button_box("press", if folded { "Unfold ${r.text}" } else { "Fold ${r.text}" }, .Fill, .Fill, look, .Fold { computer: r.computer.clone(), key: key.clone(), on: !folded })
+    }
+}
+
+/// Points down at what is unfolded.
+priv fn chevron(folded: bool, color: ui.Color, mut p: ui.canvas.Ctx) {
+    let ink = ui.canvas.StrokeStyle { width: 1.4, ink: color }
+    let at = [ui.canvas.Pt.new(1.5, 1.5), ui.canvas.Pt.new(4.0, 4.0), ui.canvas.Pt.new(1.5, 6.5)]
+    if !folded { at = [ui.canvas.Pt.new(0.5, 2.75), ui.canvas.Pt.new(3.0, 5.25), ui.canvas.Pt.new(5.5, 2.75)] }
+    p.line(at[0], at[1], ink)
+    p.line(at[1], at[2], ink)
 }
 
 /// A notch of a wheel is three rows, and a finger's step one.
@@ -140,7 +171,7 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
         // On what takes the click: a press goes to the innermost, and the row around it would never hear of it.
-        if r.drag { v.on_drag { e => if e.kind is .End { dropped(f, r, i, e) } else { .None } } }
+        if r.drag && r.key is .Some(key) { v.on_drag { e => .Some(.Pull { computer: r.computer.clone(), key: key.clone(), drag: e }) } }
         if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
         if r.join != .Alone { joined(f, r.join, mut v) }
         // What runs stands out from the folder it runs in.
@@ -152,6 +183,11 @@ priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
         if r.help is .Some(help) { help_button(f, help, r.computer, mut v) }
         if !state.is_empty() { v.text("state", state, v.style(ink(f, mark_ink(f, r.mark)))) }
     }
+    // Here and not on the whole row: two quick clicks on its arrow fold it and unfold it.
+    if r.to is .Some(_) { v.on_input { move e => match e.kind {
+        .Down { clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
+        _ => scrolled(e.kind),
+    } } }
 }
 
 /// `vim · src` is what runs and the folder, and `shell @7` what runs and its number.

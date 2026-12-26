@@ -1,0 +1,207 @@
+/// What the list shows, from top to bottom.
+namespace desk.list
+
+@derive(Copy, Eq, Show)
+pub enum Join { Alone, First, Between, Last }
+
+/// One row, as it is drawn. `here` is the pane that has the keyboard, and no other row.
+pub struct Row {
+    pub text: str,
+    /// The only pane of a session, in the session's own row, or the folder that its panes are in.
+    pub also: str = "",
+    /// Stands apart from the row above.
+    pub apart: bool = false,
+    pub depth: u64,
+    /// Shares its tab with the rows beside it.
+    pub join: Join = .Alone,
+    pub here: bool = false,
+    pub mark: desk.base.Mark = .Quiet,
+    /// For how long, once that is a minute or more.
+    pub lasts: str = "",
+    pub to: Option<desk.base.Place> = .None,
+    pub key: Option<str> = .None,
+    pub computer: str = "",
+    pub line: desk.base.LineId = desk.base.LineId { n: 0, gen: 0 },
+    pub session: str = "",
+    pub tab: Option<u64> = .None,
+    pub pane: Option<bphux.state.PaneId> = .None,
+    /// Whether the person folded this session, where there is something to fold.
+    pub folded: Option<bool> = .None,
+    /// A session row can be dragged. A pane row can be named, in place.
+    pub drag: bool = false,
+    pub names: bool = false,
+    /// Closed with "Keep it running". Drawn quieter; going to it brings it back.
+    pub dim: bool = false,
+    /// Nothing runs there.
+    pub idle: bool = false,
+    /// The lasting name of a pane that did not come back. A click tells what ran there.
+    pub lost: Option<str> = .None,
+    /// The computer wants a person to sign in. Empty otherwise.
+    pub help: Option<Help> = .None,
+}
+
+/// The rows from top to bottom. A tab with one pane is one row.
+pub fn rows(f: desk.base.Facts) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for c in f.computers {
+        out.push(Row { text: computer_label(c), depth: 0, computer: c.name.clone(), help: help_for(c) })
+        let from = out.len()
+        let short = false
+        for s in c.sessions {
+            // Sessions of one row stand together, as the panes of one do.
+            let was = short
+            short = !s.intake && is_short(s)
+            if short { out.push(short_row(f, c, s, !was)); continue }
+            if s.intake { push_intake(f, s, mut out); continue }
+            let empty = s.tabs.is_empty() && s.hidden.is_empty() && s.lost.is_empty()
+            let head = Row { text: s.name.clone(), also: s.folder.clone(), depth: 1, apart: true, key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), drag: s.key is .Some(_), to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }
+            if !empty && s.key is .Some(_) { head.folded = .Some(s.folded) }
+            if head.folded == .Some(true) { short = true; head.apart = !was; sum_up(f, s, mut head); out.push(head); continue }
+            out.push(head)
+            for t in s.tabs { push_tab(f, s, t, mut out) }
+            for h in s.hidden { push_hidden(s, h, s.hidden, mut out) }
+            for p in s.lost { out.push(Row { text: p.name.clone(), depth: 2, dim: true, mark: .Lost, computer: c.name.clone(), line: s.line, session: s.name.clone(), lost: .Some(p.key.clone()) }) }
+            // An empty session says why it is empty.
+            if empty { out.push(Row { text: if s.known { "no panes" } else { "not loaded yet" }, depth: 2, computer: c.name.clone(), line: s.line, session: s.name.clone(), dim: true, to: .Some(desk.base.Place { line: s.line, session: s.name.clone() }) }) }
+        }
+        // Of a computer that is away nobody knows what still works or asks.
+        if !c.up { for i in from..out.len() { out[i].dim = true; out[i].lasts = ""; if !(out[i].mark is .Hidden | .Lost) { out[i].mark = .Quiet } } }
+    }
+    out
+}
+
+/// A folded session says what the loudest of its panes would. If that one needs a person, the row leads to it.
+priv fn sum_up(f: desk.base.Facts, s: desk.base.Session, mut to: Row) {
+    let panes = s.hidden.clone()
+    for t in s.tabs { for p in t.panes { panes.push(p.clone()) } }
+    let n = panes.len() + s.lost.len()
+    to.also = if n == 1 { "1 pane" } else { "${n} panes" }
+    // These did not come back when the server started anew.
+    if !s.lost.is_empty() { to.also.push(", ${s.lost.len()} not running") }
+    for p in panes {
+        if f.focus == .Some(p.pane.clone()) { to.here = true }
+        if rank(p.mark) <= rank(to.mark) { continue }
+        to.mark = p.mark
+        to.lasts = p.lasts.clone()
+        if rank(p.mark) >= rank(.Failed) { to.to = .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }) }
+    }
+}
+
+/// The same for this row wherever it is in the list, so that a row that moves is seen to do so.
+pub fn Row.same(r: Row) -> u64 {
+    // A session stays the same one when it gets a second pane, and on another connection.
+    if r.depth == 1 && r.key is .Some(key) { return named("${r.computer} ${key}") }
+    let pane = if r.pane is .Some(p) { p.address() } else { "" }
+    let who = r.key ?? r.lost ?? (if r.pane is .None { "${r.session} ${r.text}" } else { "" })
+    named("${r.computer} ${r.line.n} ${r.depth} ${who} ${pane}")
+}
+
+priv fn named(text: str) -> u64 { std.hash.crc32c(std.bytes.of_str(text)).to_u64() }
+
+/// What a program made and no session was named for. Going to it puts it into the session in view.
+priv fn push_intake(f: desk.base.Facts, s: desk.base.Session, mut out: Vec<Row>) {
+    out.push(Row { text: "New", also: "not in a session yet", depth: 1, apart: true, line: s.line, session: s.name.clone() })
+    let inside: Vec<Row> = []
+    for t in s.tabs { push_tab(f, s, t, mut inside) }
+    for h in s.hidden { push_hidden(s, h, s.hidden, mut inside) }
+    for r in mut inside { r.dim = false; if r.mark is .Hidden { r.mark = .Quiet } }
+    out.append_move(inside)
+}
+
+/// How long the name of a session can be with its pane beside it.
+priv const SHORT: u64 = 20
+
+priv fn is_short(s: desk.base.Session) -> bool {
+    if !s.hidden.is_empty() || !s.lost.is_empty() || s.tabs.len() != 1 || s.name.len() > SHORT { return false }
+    // A status like "working" can crowd the task out of a shared row.
+    let panes: view Vec<desk.base.PaneRow> = s.tabs[0].panes
+    panes.len() == 1 && panes[0].agent is .None
+}
+
+priv fn short_row(f: desk.base.Facts, c: desk.base.Computer, s: desk.base.Session, apart: bool) -> Row {
+    let p: view desk.base.PaneRow = s.tabs[0].panes[0]
+    let pane = p.pane.pane.clone()
+    Row {
+        text: s.name.clone(), also: s.tabs[0].name.clone(), depth: 1, apart, here: pane_here(f, s.tabs[0].panes), mark: p.mark, lasts: p.lasts.clone(), idle: p.idle,
+        to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(pane.clone()) }),
+        key: s.key.clone(), computer: c.name.clone(), line: s.line, session: s.name.clone(), pane: .Some(pane), drag: s.key is .Some(_), names: true,
+    }
+}
+
+priv fn computer_name(name: str) -> str { if name.is_empty() { "This computer" } else { name.clone() } }
+
+/// How a computer stands, in a word. Trying and Login never say offline.
+priv fn stand_word(c: desk.base.Computer) -> str {
+    match c.stands {
+        .Trying => "trying",
+        .Here => "",
+        .Lost => "not reached",
+        .Login => "sign in",
+        .Refused => "refused",
+        .Old => "too old",
+        .Empty => "nothing open",
+        .Paused => "paused",
+    }
+}
+
+priv fn computer_label(c: desk.base.Computer) -> str {
+    let name = computer_name(c.name)
+    let word = stand_word(c)
+    if word.is_empty() { name } else { "${name} · ${word}" }
+}
+
+/// What a person can do about a computer that is not there. This one has its own message for that.
+priv fn help_for(c: desk.base.Computer) -> Option<Help> {
+    if c.name.is_empty() || c.up { return .None }
+    match c.stands { .Login => .Some(.SignIn), .Lost => .Some(.TryNow), .Trying | .Here | .Refused | .Old | .Empty | .Paused => .None }
+}
+
+/// A pane that was closed with "Keep it running". A visit shows it again.
+priv fn push_hidden(s: desk.base.Session, p: desk.base.PaneRow, hidden: [desk.base.PaneRow], mut out: Vec<Row>) {
+    let named = p.name.clone()
+    let name = if named.is_empty() { "Running" } else { named }
+    out.push(Row {
+        text: name, depth: 2, dim: true, names: true, mark: .Hidden,
+        to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
+        line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()),
+    })
+}
+
+priv fn push_tab(f: desk.base.Facts, s: desk.base.Session, t: desk.base.Tab, mut out: Vec<Row>) {
+    let several = t.panes.len() >= 2
+    let pane: Option<bphux.state.PaneId> = if t.panes.is_empty() { .None } else { .Some(t.panes[0].pane.pane.clone()) }
+    let here = !several && pane_here(f, t.panes)
+    if !several || !t.unnamed { out.push(Row {
+        text: t.name.clone(), depth: 2, here, idle: t.panes.len() == 1 && t.panes[0].idle, mark: if several { loudest(t.panes) } else { mark_of(t.panes) }, lasts: if t.panes.len() == 1 { t.panes[0].lasts.clone() } else { "" },
+        to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), tab: .Some(t.index) }),
+        line: s.line, session: s.name.clone(), tab: .Some(t.index), pane, names: !several,
+    }) }
+    if !several { return }
+    for i in 0..t.panes.len() {
+        let p: view desk.base.PaneRow = t.panes[i]
+        let join: Join = if !t.unnamed { .Alone } else if i == 0 { .First } else if i + 1 == t.panes.len() { .Last } else { .Between }
+        out.push(Row {
+            text: p.name.clone(), depth: if t.unnamed { 2 } else { 3 }, join, idle: p.idle, here: f.focus == .Some(p.pane.clone()), mark: p.mark, lasts: p.lasts.clone(),
+            to: .Some(desk.base.Place { line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }),
+            line: s.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()), names: true,
+        })
+    }
+}
+
+/// The keyboard mark is the focused pane, or the one row of a tab that holds only that pane.
+priv fn pane_here(f: desk.base.Facts, panes: [desk.base.PaneRow]) -> bool {
+    if panes.len() != 1 { return false }
+    f.focus == .Some(panes[0].pane.clone())
+}
+
+priv fn mark_of(panes: [desk.base.PaneRow]) -> desk.base.Mark { if panes.is_empty() { .Quiet } else { panes[0].mark } }
+
+priv fn loudest(panes: [desk.base.PaneRow]) -> desk.base.Mark {
+    let best: desk.base.Mark = .Quiet
+    for p in panes { if rank(p.mark) > rank(best) { best = p.mark } }
+    best
+}
+
+priv fn rank(mark: desk.base.Mark) -> u64 {
+    match mark { .Quiet | .Hidden | .Lost | .Ended => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
+}

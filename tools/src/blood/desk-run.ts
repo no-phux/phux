@@ -254,6 +254,8 @@ async function runOne(path: string, options: Options): Promise<Ending> {
   } finally {
     await stopOthers(server, join(folder, "home"), SOCKETS[options.line]);
     await server.stop();
+    // One from before 2.0, which a script started beside it.
+    await stopAt(server, join(folder, "phux.sock"));
     // The app may have started another in its place.
     await stopAt(server, server.env["PHUX_SOCKET"] ?? "");
     rmSync(folder, { recursive: true, force: true });
