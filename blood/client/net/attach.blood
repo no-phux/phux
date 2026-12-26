@@ -331,22 +331,6 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
     }
 }
 
-/// When to look again if nothing happens until then. `active_ns` is when something last did.
-priv fn Ui.wait_until(ui: Ui, core: bphux.state.Core, now: u64, active_ns: u64, until: Option<u64>) -> u64 needs { std.sys.Clock } {
-    let wait = now + look_after(now, active_ns, std.sys.Clock.wall().ns.to_u64())
-    if ui.dirty { wait = std.num.min(wait, ui.pace.at()) }
-    if ui.look.screen.pictures.busy() { wait = now }
-    if ui.look.screen.pictures.heal_at(core.client.focused) is .Some(t) { wait = std.num.min(wait, t) }
-    if ui.input.wake() is .Some(t) { wait = std.num.min(wait, t) }
-    if core.wake() is .Some(t) { wait = std.num.min(wait, t) }
-    if core.packs_ns is .Some(t) { wait = std.num.min(wait, t) }
-    if ui.typing.wake(now) is .Some(t) { wait = std.num.min(wait, t) }
-    if ui.notifier.wake() is .Some(t) { wait = std.num.min(wait, t) }
-    if ui.tend_at(now) is .Some(t) { wait = std.num.min(wait, t) }
-    if until is .Some(t) { wait = std.num.min(wait, t) }
-    wait
-}
-
 /// Takes the window's size. Says whether it has another number of cells.
 priv fn Ui.fit_window(mut ui: Ui, s: std.sys.Winsize, mut core: bphux.state.Core) -> bool {
     let resized = false
