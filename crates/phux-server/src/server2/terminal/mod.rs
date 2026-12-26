@@ -33,7 +33,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use phux_config::ScrollbackLimits;
-use phux_core::block::{BlockKey, CreatorName, EndsWith, Facts, FlavorName, Opaque, RunId};
+use phux_core::block::{
+    BlockKey, CreatorName, EndsWith, Facts, FlavorName, FlavorRef, Opaque, RunId,
+};
 use phux_protocol::caps::TerminalDefaultColors;
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
@@ -56,6 +58,8 @@ pub(super) struct Terminals {
     engine: Arc<dyn TerminalEngineFactory>,
     /// The person's own.
     shell: String,
+    /// Whether it is started as a login shell.
+    login: bool,
     /// Whether their notifications are for the person.
     notes: bool,
     /// How much each one keeps of what it showed.
@@ -101,10 +105,17 @@ fn no_such_method(call: &Call) -> CallFailed {
     CallFailed::Refused { why }
 }
 
+/// Whether one is started again after the server before ended: a shell is, but
+/// nobody runs a command a second time without being asked.
+pub(super) fn starts_by_itself(made_by: &FlavorRef) -> bool {
+    let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
+    made_by.creator.as_str() == CREATOR && base.as_str() == SHELL
+}
+
 impl Terminals {
     pub(super) fn new(
         engine: Arc<dyn TerminalEngineFactory>,
-        shell: String,
+        (shell, login): (String, bool),
         notes: bool,
         history: ScrollbackLimits,
         socket: PathBuf,
@@ -112,6 +123,7 @@ impl Terminals {
         Self {
             engine,
             shell,
+            login,
             notes,
             history,
             socket,

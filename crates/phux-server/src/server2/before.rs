@@ -18,8 +18,8 @@ const STOPS_WITHIN: Duration = Duration::from_millis(1_000);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// Settle every run on record that this process did not start, but for those
-/// that `go_on` in it.
-pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) {
+/// that `go_on` in it. The blocks of those that ended with it.
+pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> Vec<BlockKey> {
     let left = host.with(|server, _| {
         let left = server.known.after_restart(server.id);
         left.filter(|(block, run, _)| !go_on.contains(&(*block, *run)))
@@ -27,6 +27,7 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) {
     });
     // One wait for all of them: they lost their terminals together.
     let until = tokio::time::Instant::now() + GOING;
+    let mut over = Vec::new();
     for (block, run, fate) in left {
         let op = match fate {
             Fate::Stays => continue,
@@ -47,8 +48,11 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) {
                 }
             }
         };
-        report(host, &op);
+        if report(host, &op) && matches!(op, Op::RunEnded { .. }) {
+            over.push(block);
+        }
     }
+    over
 }
 
 const fn ended(block: BlockKey, run: RunId) -> Op {
@@ -59,12 +63,13 @@ const fn ended(block: BlockKey, run: RunId) -> Op {
     }
 }
 
-fn report(host: &Host, op: &Op) {
-    let done = host.with(|server, now| server.settle(op, now));
-    if let Err(why) = done {
+fn report(host: &Host, op: &Op) -> bool {
+    let done = host.with(|server, now| server.settle(op, Vec::new(), now));
+    if let Err(why) = &done {
         // It stays as it was, and is settled at the next start.
         tracing::warn!(%why, ?op, "a run of before can't be settled");
     }
+    done.is_ok()
 }
 
 fn is_there(proc: &ProcIdentity) -> bool {

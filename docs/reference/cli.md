@@ -8068,6 +8068,9 @@ Run a server in the foreground
 Binds a Unix domain socket, pre-seeds a session whose first pane runs the user's
 `$SHELL`, and serves clients until Ctrl-C.
 
+Preview: with `--socket DIR/phux2.sock` this is a phux 2.0 server. Some commands
+do not work on it yet, and say so.
+
 Usage: phux server [FLAGS] [SUBCOMMAND]
 
 Commands:

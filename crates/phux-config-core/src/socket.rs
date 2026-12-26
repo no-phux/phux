@@ -16,7 +16,7 @@ mod line_two;
 mod path_len;
 mod shared_tmp;
 pub use denied::denied_remedy;
-pub use line_two::{LINE_TWO_SOCKET, is_line_two};
+pub use line_two::{DEFAULT_SOCKET, LINE_ONE_SOCKET, LINE_TWO_SOCKET, is_line_two};
 pub use path_len::{MAX_SOCKET_PATH_LEN, path_too_long, path_too_long_message};
 pub use shared_tmp::refuse_shared_tmp;
 
@@ -53,7 +53,7 @@ pub fn default_socket_path() -> PathBuf {
 /// the init system listens unless its unit pins another path.
 #[must_use]
 pub fn profile_socket_path() -> PathBuf {
-    instance::runtime_dir().join("phux.sock")
+    instance::runtime_dir().join(DEFAULT_SOCKET)
 }
 
 /// Whether two paths name one socket, through symlinked directories (`/tmp`

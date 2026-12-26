@@ -5,6 +5,14 @@ use std::path::Path;
 /// What the socket of a 2.0 server is called in its directory.
 pub const LINE_TWO_SOCKET: &str = "phux2.sock";
 
+/// What the socket of a 1.x server is called there. Both may run at once.
+pub const LINE_ONE_SOCKET: &str = "phux.sock";
+
+/// The socket of a person who names none, and so which server `phux` starts:
+/// [`LINE_ONE_SOCKET`] is a 1.x one and [`LINE_TWO_SOCKET`] a 2.0 one. Nothing
+/// else decides it.
+pub const DEFAULT_SOCKET: &str = LINE_ONE_SOCKET;
+
 /// Whether a 2.0 server listens on `socket`, or would: every one has a socket
 /// of this name, and another path only leads to it. So nobody has to connect
 /// to find out.

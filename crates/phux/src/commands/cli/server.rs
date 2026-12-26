@@ -7,6 +7,9 @@ use usage::{Args, Subcommands};
 ///
 /// Binds a Unix domain socket, pre-seeds a session whose first pane runs
 /// the user's `$SHELL`, and serves clients until Ctrl-C.
+///
+/// Preview: with `--socket DIR/phux2.sock` this is a phux 2.0 server. Some
+/// commands do not work on it yet, and say so.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "one independent CLI flag per bool, as the verb declares them"

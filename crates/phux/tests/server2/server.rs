@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use phux_config::KeepAwake;
 use phux_resource::creator::Creator;
 use phux_server::hub::SatelliteSource;
-use phux_server::server2::{Config, SOCKET, serve};
+use phux_server::server2::{Config, SOCKET, Start, serve};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
@@ -224,6 +224,7 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
         ssh: "ssh".into(),
         stop,
         again: None,
+        start: Start::default(),
     };
     let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
     served.unwrap();

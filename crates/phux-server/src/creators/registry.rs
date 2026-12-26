@@ -326,6 +326,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.conns.get_mut(&id)?.registered.as_mut()
     }
 
+    /// Whether a creator is there and can start things.
+    #[must_use]
+    pub fn is_ready(&self, creator: &CreatorName) -> bool {
+        self.ready.get(creator).is_some_and(|up| !up.is_empty())
+    }
+
     /// The newest registration of a creator that starts things.
     pub(super) fn newest(&self, creator: &CreatorName) -> Option<(ConnId, &Registration)> {
         newest_of(&self.conns, creator)

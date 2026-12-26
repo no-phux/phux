@@ -75,6 +75,7 @@ mod keep;
 mod keys;
 mod lease;
 mod machine;
+mod old;
 mod others;
 mod place;
 mod rest;
@@ -83,6 +84,7 @@ mod search;
 mod send;
 mod sizes;
 mod socket;
+mod start;
 mod tell;
 mod terminal;
 mod typing;
@@ -112,18 +114,22 @@ use crate::creators::{Linked, Registry};
 use crate::hub::SatelliteSource;
 use crate::keep_awake;
 use crate::org_store::v2::{self, Seed, Store};
+use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
 use first::First;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
+use place::Address;
 use rest::Rest;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
 pub use handover::Again;
-pub use place::SOCKET;
+pub use old::Old;
+pub use place::{SOCKET, dir_of};
+pub use start::Start;
 pub use terminal::{
     BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
 };
@@ -164,6 +170,40 @@ pub struct Config {
     /// How the program that takes its place is started. Without it, nothing
     /// does.
     pub again: Option<Again>,
+    /// What it does that another does not.
+    pub start: Start,
+}
+
+impl Config {
+    /// A server in `dir` that does what the person's config says, alone.
+    #[must_use]
+    pub fn of(
+        theirs: &phux_config::Config,
+        dir: PathBuf,
+        engine: Arc<dyn TerminalEngineFactory>,
+    ) -> Self {
+        Self {
+            dir,
+            name: phux_config::instance::local_host_name(),
+            engine,
+            shell: resolve_shell(theirs.defaults.shell.as_deref()),
+            first: FirstSession::of(&theirs.defaults),
+            awake: theirs.defaults.keep_awake,
+            agent: theirs.forward.agent,
+            notes: theirs.notifications.from_programs == FromPrograms::Notes,
+            history: theirs.defaults.scrollback_limits(),
+            creators: Vec::new(),
+            judges_within: JUDGES_WITHIN,
+            linked: SatelliteSource::new(|| {
+                let config = loader::load().map_err(|why| why.to_string())?;
+                Ok(config.satellites)
+            }),
+            ssh: ServerEnv::from_process().ssh_program(),
+            stop: CancellationToken::new(),
+            again: None,
+            start: Start::default(),
+        }
+    }
 }
 
 /// Why the server did not start, or stopped.
@@ -211,19 +251,25 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
-    before::settle(&host, &go_on).await;
-    let socket = std::path::absolute(config.dir.join(SOCKET))?;
+    let ended = before::settle(&host, &go_on).await;
+    let start = config.start;
+    let own = config.dir.join(SOCKET);
+    let socket = start.socket.as_deref().unwrap_or(&own);
+    let address = match before {
+        Some(_) => Address::keep(socket)?,
+        None => Address::claim(socket)?,
+    };
     if config.agent {
-        ssh_agent::start(&host, &socket, &config.stop);
+        ssh_agent::start(&host, address.path(), &config.stop);
     }
     let agent = host.broker(|broker| broker.socket.clone());
     host.with(|server, _| server.registry.set_ssh_agent(agent));
     let terminals = Terminals::new(
         config.engine,
-        config.shell,
+        (config.shell, start.login),
         config.notes,
         config.history,
-        socket,
+        address.path().to_owned(),
     );
     let terminals = Arc::new(terminals);
     let (first, mut pump) = hold(&host, terminals.clone(), before.as_mut());
@@ -236,16 +282,20 @@ pub async fn serve(config: Config) -> Result<(), Error> {
 
     host.with(|server, _| server.awake.configured = config.awake);
     keep_awake::spawn(host.clone(), &config.stop);
-    let listener = Rc::new(match before {
-        Some(before) => before.went_on(&host, &go_on).await,
-        // The store's lock is held, so whatever socket is there is a dead one.
-        None => place::listen(&config.dir)?,
+    let alone_for = start.alone_for;
+    let listener = Rc::new(if let Some(before) = before {
+        before.went_on(&host, &go_on).await
+    } else {
+        start::cold(&host, start, ended, &address).await?
     });
     let ways = way::Ways::new(config.linked, config.ssh);
     let accept = || {
         let taken = socket::accept(host.clone(), ways.clone(), listener.clone());
         tokio::task::spawn_local(taken)
     };
+    if let Some(within) = alone_for {
+        tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
+    }
     let mut accepts = accept();
     let ended = loop {
         let asked = tokio::select! {
@@ -278,7 +328,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     terminals.shut(LAST_WORDS).await;
     keep_awake::release();
-    drop(std::fs::remove_file(config.dir.join(SOCKET)));
+    address.leave();
     ended
 }
 
@@ -372,8 +422,6 @@ pub fn run(
     engine: Arc<dyn TerminalEngineFactory>,
     again: Again,
 ) -> Result<(), Error> {
-    use tokio::signal::unix::{SignalKind, signal};
-
     // Only fails when there is one already, which is then as good.
     drop(
         tracing_subscriber::fmt()
@@ -385,30 +433,25 @@ pub fn run(
         path: loader::config_path(),
         why,
     })?;
+    until_signal(Config {
+        name,
+        again: Some(again),
+        ..Config::of(&theirs, dir, engine)
+    })
+}
+
+/// Serve on this thread until the system asks it to end.
+///
+/// # Errors
+///
+/// [`enum@Error`].
+pub fn until_signal(config: Config) -> Result<(), Error> {
+    use tokio::signal::unix::{SignalKind, signal};
+
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let stop = CancellationToken::new();
-    let config = Config {
-        dir,
-        name,
-        engine,
-        shell: resolve_shell(theirs.defaults.shell.as_deref()),
-        first: FirstSession::of(&theirs.defaults),
-        awake: theirs.defaults.keep_awake,
-        agent: theirs.forward.agent,
-        notes: theirs.notifications.from_programs == FromPrograms::Notes,
-        history: theirs.defaults.scrollback_limits(),
-        creators: Vec::new(),
-        judges_within: JUDGES_WITHIN,
-        linked: SatelliteSource::new(|| {
-            let config = loader::load().map_err(|why| why.to_string())?;
-            Ok(config.satellites)
-        }),
-        ssh: std::env::var_os("PHUX_SSH").unwrap_or_else(|| "ssh".into()),
-        stop: stop.clone(),
-        again: Some(again),
-    };
+    let stop = config.stop.clone();
     tokio::task::LocalSet::new().block_on(&runtime, async move {
         let (mut term, mut int) = (
             signal(SignalKind::terminate())?,

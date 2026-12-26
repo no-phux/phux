@@ -1,0 +1,142 @@
+//! `phux server` when the server is a 2.0 one.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use phux_client::blocks::terminal;
+use phux_client_core::blocks::{OpenTab, Request};
+use phux_core::block::{Op, Opaque};
+use phux_core::resource::TerminalLaunch;
+use phux_core::{Attrs, SessionLifetime};
+use phux_server::server2::{Again, Config, Start, dir_of, until_signal};
+
+use super::run::{load_config, log_startup, prepare_process, report_shutdown};
+use super::startup;
+use crate::commands::ServerArgs;
+use crate::commands::service::SERVICE_MANAGED_ENV;
+
+/// Be the server until it is to end.
+pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
+    // A server of a service was started by nobody who reads this, and without
+    // it no session is there after a reboot.
+    let by_service = std::env::var_os(SERVICE_MANAGED_ENV).is_some();
+    if let Err(code) = without(args, by_service || args.resume.is_some()) {
+        return code;
+    }
+    match prepared(args, socket, by_service) {
+        Ok(config) => {
+            info!("server: phux 2.0 (Ctrl-C to stop)");
+            report_shutdown(until_signal(config))
+        }
+        Err(code) => code,
+    }
+}
+
+/// What a 2.0 server can't do yet. Whoever asks to be reached from elsewhere
+/// is not to believe that they are.
+fn without(args: &ServerArgs, goes_on: bool) -> Result<(), ExitCode> {
+    let asked = [
+        ("--listen", args.listen.is_some()),
+        ("--quic", args.quic.is_some()),
+        ("--connect", args.connect.is_some()),
+        ("--hub", args.hub),
+        ("--autosave", args.autosave.is_some()),
+    ];
+    for (flag, _) in asked.into_iter().filter(|(_, asked)| *asked) {
+        if !goes_on {
+            error!("a 2.0 server can't do `{flag}` yet");
+            hint!("start it without `{flag}`");
+            return Err(ExitCode::from(crate::exit_codes::EXIT_USAGE));
+        }
+        tracing::warn!("a 2.0 server can't do `{flag}` yet; it goes on without it");
+    }
+    Ok(())
+}
+
+fn prepared(
+    args: &ServerArgs,
+    socket: Option<PathBuf>,
+    by_service: bool,
+) -> Result<Config, ExitCode> {
+    // Before anything can start a thread.
+    let again = Again::of_this_process().map_err(|why| {
+        error!("server: {why}");
+        ExitCode::FAILURE
+    })?;
+    let socket = prepare_process(socket, args.daemonize, args.resume)?;
+    startup::private_state_dir();
+    let theirs = load_config()?;
+    startup::shell_integration(theirs.defaults.shell_integration);
+    let no_screen = || startup::no_screen(|key| std::env::var_os(key));
+    startup::browser_shim(theirs.defaults.browser_shim.unwrap_or_else(no_screen));
+    startup::pane_env(&theirs.defaults.env);
+    log_startup(&socket);
+
+    let engine = Arc::new(phux_terminal::TerminalEngine);
+    let config = Config::of(&theirs, dir_of(&socket), engine);
+    let start = Start {
+        first: first(args, &config.shell)?,
+        socket: Some(socket),
+        again: theirs.restore.on_start,
+        login: by_service,
+        alone_for: (args.exit_after_idle).map(|limit| Duration::from_secs(limit.secs_ceil())),
+    };
+    Ok(Config {
+        start,
+        again: Some(again),
+        ..config
+    })
+}
+
+/// The session that is to be there, unless it is.
+fn first(args: &ServerArgs, shell: &str) -> Result<Option<(Op, Vec<Opaque>)>, ExitCode> {
+    if args.no_seed {
+        return Ok(None);
+    }
+    let words = args
+        .seed_command
+        .iter()
+        .flat_map(|text| [shell, "-c", text])
+        .map(str::to_owned);
+    let opening = terminal(TerminalLaunch {
+        argv: words.collect(),
+        cwd: args.seed_cwd.clone(),
+        ..TerminalLaunch::default()
+    });
+    let opening = opening.map_err(|why| {
+        error!("server: {why}");
+        ExitCode::FAILURE
+    })?;
+    let name = args.session.clone();
+    let tab = OpenTab::of(opening);
+    let first =
+        Request::ensure_session(name, SessionLifetime::Persistent, Attrs::default(), &[tab]);
+    Ok(Some(first.into_parts()))
+}
+
+/// Ask the server on `socket` to end, as the system would. `None` when nobody
+/// knows which process it is.
+pub(crate) async fn ask_to_end(socket: &Path) -> Option<()> {
+    use nix::sys::signal::{Signal, kill};
+
+    let link = crate::commands::two::connect(socket).await.ok()?;
+    let pid = nix::unistd::Pid::from_raw(link.server_pid()?);
+    kill(pid, Signal::SIGTERM).ok()
+}
+
+/// How many blocks run on the server of `socket`, and the names of its
+/// sessions. `None` when it does not say.
+pub(super) fn runs(socket: &Path) -> Option<(usize, Vec<String>)> {
+    let runtime = crate::commands::cli_runtime().ok()?;
+    let host = runtime.block_on(async {
+        let mut link = crate::commands::two::connect(socket).await.ok()?;
+        link.host().await.ok()
+    })?;
+    let here = host.sessions.iter().filter(|line| line.host == host.host);
+    let (blocks, names): (Vec<_>, _) = here
+        .map(|line| (line.blocks as usize, line.session.name.clone()))
+        .unzip();
+    Some((blocks.into_iter().sum(), names))
+}

@@ -7,7 +7,7 @@ use phux_core::activation::SessionLifetime;
 use serde::Serialize;
 
 use super::aim::SessionLine;
-use super::{Done, LinkError, Two, not_yet, without};
+use super::{Done, LinkError, Two, not_yet, old, without};
 use crate::commands::LsArgs;
 use crate::human::{Table, name_cell};
 
@@ -90,6 +90,7 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
         print_names(args.session.is_some(), &sessions, &blocks);
     } else {
         print_tables(args.session.is_some(), &sessions, &blocks);
+        old::say(&two.socket);
     }
     Ok(ExitCode::SUCCESS)
 }

@@ -66,7 +66,7 @@ const MOST_WAITING: usize = 16 * 1024;
 type Key = (BlockKey, RunId);
 
 /// `false` when it never was.
-async fn until(within: Duration, mut is_so: impl FnMut() -> bool) -> bool {
+pub(super) async fn until(within: Duration, mut is_so: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + within;
     while !is_so() {
         if Instant::now() >= end {

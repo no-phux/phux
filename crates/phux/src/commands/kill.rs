@@ -92,6 +92,20 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
         phux_config::socket::SocketState::Live => {}
     }
 
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(&socket_path) {
+        return rt.block_on(async {
+            if super::server::two::ask_to_end(&socket_path).await.is_none() {
+                error!(
+                    "the server at {} was not asked to end",
+                    socket_path.display()
+                );
+                return ExitCode::FAILURE;
+            }
+            until_gone(&socket_path).await
+        });
+    }
+
     rt.block_on(async move {
         let mut conn = match ServerTarget::local(&socket_path).connect().await {
             Ok(conn) => conn,
@@ -116,25 +130,29 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
             }
         }
 
-        // Wait for the socket to stop answering, not merely for the ack: the
-        // caller's next act is often to start a replacement, and returning
-        // while the old server still holds the socket makes that fail.
-        let start = std::time::Instant::now();
-        while start.elapsed() < SHUTDOWN_DEADLINE {
-            if phux_config::socket::probe(&socket_path) != phux_config::socket::SocketState::Live {
-                let _ = phux_config::socket::reap_stale(&socket_path);
-                ok!("server stopped");
-                return ExitCode::SUCCESS;
-            }
-            tokio::time::sleep(super::server::socket_poll_interval(start.elapsed())).await;
-        }
-        error!(
-            "server acknowledged the stop but is still listening on {} after {}s",
-            socket_path.display(),
-            SHUTDOWN_DEADLINE.as_secs()
-        );
-        ExitCode::FAILURE
+        until_gone(&socket_path).await
     })
+}
+
+/// Wait for the socket to stop answering, not merely for the ack: the caller's
+/// next act is often to start a replacement, and returning while the old server
+/// still holds the socket makes that fail.
+async fn until_gone(socket_path: &std::path::Path) -> ExitCode {
+    let start = std::time::Instant::now();
+    while start.elapsed() < SHUTDOWN_DEADLINE {
+        if phux_config::socket::probe(socket_path) != phux_config::socket::SocketState::Live {
+            let _ = phux_config::socket::reap_stale(socket_path);
+            ok!("server stopped");
+            return ExitCode::SUCCESS;
+        }
+        tokio::time::sleep(super::server::socket_poll_interval(start.elapsed())).await;
+    }
+    error!(
+        "the server was asked to end but is still listening on {} after {}s",
+        socket_path.display(),
+        SHUTDOWN_DEADLINE.as_secs()
+    );
+    ExitCode::FAILURE
 }
 
 /// How long `--server` waits for the socket to stop answering after the ack;

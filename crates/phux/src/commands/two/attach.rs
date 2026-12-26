@@ -28,6 +28,13 @@ pub(super) async fn run(mut two: Two, args: AttachArgs) -> Done {
     two.show_session(&name).await
 }
 
+/// For one who names nothing at all.
+pub(super) async fn alone(mut two: Two, rec: bool) -> Done {
+    without(&[("--rec", rec)])?;
+    let name = two.only_session().await?;
+    two.show_session(&name).await
+}
+
 impl Two {
     /// The session for one who names none.
     async fn only_session(&mut self) -> Result<String, Refusal> {

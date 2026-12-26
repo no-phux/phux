@@ -326,6 +326,7 @@ impl super::host::Server {
             zoomed: None,
         };
         self.clients.insert(id, client);
+        self.count.send_replace(self.clients.len());
         let news = self.live.client(line);
         self.announce(&news);
         id
@@ -338,6 +339,7 @@ impl super::host::Server {
         if let Some(one) = self.clients.remove(&id) {
             one.gone.cancel();
         }
+        self.count.send_replace(self.clients.len());
         for view in self.views.of_client(id) {
             self.end_view(view, wire::EndWhy::Asked, None);
         }

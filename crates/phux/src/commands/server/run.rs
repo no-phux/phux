@@ -72,7 +72,7 @@ pub(super) fn select_connectors(
 
 /// Arm the process-wide server concerns and resolve the socket path, or
 /// report why the server refuses to start, before any config or runtime work.
-fn prepare_process(
+pub(super) fn prepare_process(
     socket: Option<PathBuf>,
     daemonize: bool,
     resume: Option<std::os::fd::RawFd>,
@@ -126,7 +126,7 @@ fn prepare_process(
 /// mid-startup cannot yield a torn read. A missing file yields defaults; a file
 /// that fails to load is fatal, because silently dropping hooks and policy
 /// behind a normal banner is worse than refusing to start.
-fn load_config() -> Result<phux_config::Config, ExitCode> {
+pub(super) fn load_config() -> Result<phux_config::Config, ExitCode> {
     crate::commands::config::bundled::with_builtins(load_config_once()?, load_config_once)
         .inspect(phux_server::telemetry::configure_resync_logs)
         .inspect(phux_server::configure_block_model)
@@ -191,7 +191,7 @@ fn listener_summary(
 }
 
 /// Report how the runtime stopped and map it to the process exit code.
-fn report_shutdown<E: std::fmt::Display>(result: Result<(), E>) -> ExitCode {
+pub(super) fn report_shutdown<E: std::fmt::Display>(result: Result<(), E>) -> ExitCode {
     match result {
         Ok(()) => {
             info!("server: shutting down cleanly");

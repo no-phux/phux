@@ -19,6 +19,7 @@ mod change;
 mod look;
 mod ls;
 mod named;
+mod old;
 mod open;
 mod paste;
 mod place;
@@ -40,8 +41,10 @@ use phux_client::blocks::{Link, LinkError};
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::v2::server::Failure;
 use phux_protocol::wire::frame::ErrorCode;
+use tokio::runtime::Runtime;
 
 use crate::commands::json_err::{CliError, Refusal, codes};
+use crate::commands::server::ensure_server_unseeded;
 use crate::commands::{Command, LuaAction, LuaArgs, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
@@ -58,8 +61,8 @@ pub(crate) struct Two {
 
 type Done = Result<ExitCode, Refusal>;
 
-/// Run `command` if `socket` is one of a 2.0 server. `Err` gives it back: it is
-/// not, or this is nothing a server is asked for.
+/// Run `command` if `socket` is one of a 2.0 server. `Err` gives it
+/// back: it is not, or this is nothing a server is asked for.
 pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, Box<Command>> {
     if socketless_verb(&command).is_some()
         || verb_remote(&command).is_some()
@@ -69,22 +72,53 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         return Err(Box::new(command));
     }
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
-    let json = crate::json_output_requested();
-    let Ok(runtime) = super::build_cli_runtime() else {
-        // The verb says so itself.
+    let starts = matches!(command, Command::Attach(_) | Command::New(_));
+    let Some((runtime, two)) = there(socket, starts) else {
         return Err(Box::new(command));
     };
-    let done = match runtime.block_on(reach(&socket)) {
-        Ok(None) => return Err(Box::new(command)),
-        Ok(Some(link)) => {
-            let two = Two { link, json, socket };
-            runtime.block_on(verb(two, command))
+    Ok(done(runtime, two, |two| verb(two, command)))
+}
+
+/// `phux` alone, which shows a session. `None` when `socket` is not one of a
+/// 2.0 server.
+pub(crate) fn alone(socket: Option<&Path>, rec: bool) -> Option<ExitCode> {
+    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
+    let (runtime, two) = there(socket, true)?;
+    Some(done(runtime, two, |two| attach::alone(two, rec)))
+}
+
+/// The 2.0 server on `socket`, or why it can't be asked. `None` when it is
+/// none. Whoever wants to see or make a session (`starts`) is not told to start
+/// the server of this computer first, as on a 1.x one.
+fn there(socket: PathBuf, starts: bool) -> Option<(Runtime, Result<Two, Refusal>)> {
+    let json = crate::json_output_requested();
+    // The verb says so itself when there is none.
+    let runtime = super::build_cli_runtime().ok()?;
+    let is_here = is_line_two(&socket) && super::attach::far::asked_at(&socket).is_none();
+    if starts && is_here {
+        if let Err(why) = ensure_server_unseeded(&socket, json) {
+            let message = format!("the server at {} did not start: {why}", socket.display());
+            let no = Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE);
+            return Some((runtime, Err(no)));
         }
-        Err(refusal) => Err(refusal),
-    };
+        if !json {
+            old::say(&socket);
+        }
+    }
+    let link = runtime.block_on(reach(&socket)).transpose()?;
+    let two = link.map(|link| Two { link, json, socket });
+    Some((runtime, two))
+}
+
+fn done<F: Future<Output = Done>>(
+    runtime: Runtime,
+    two: Result<Two, Refusal>,
+    verb: impl FnOnce(Two) -> F,
+) -> ExitCode {
+    let done = two.and_then(|two| runtime.block_on(verb(two)));
     // A read of the terminal may still wait for a key.
     runtime.shutdown_background();
-    Ok(done.unwrap_or_else(|refusal| refusal.emit(json)))
+    done.unwrap_or_else(|refusal| refusal.emit(crate::json_output_requested()))
 }
 
 /// An attach that names its server by more than the socket.
@@ -158,7 +192,7 @@ fn old() -> Refusal {
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
 }
 
-async fn connect(socket: &Path) -> Result<Link, Refusal> {
+pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
     let why = match tokio::time::timeout(WELCOME, Link::connect(socket, "phux")).await {
         Ok(Ok(link)) => return Ok(link),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => old(),
