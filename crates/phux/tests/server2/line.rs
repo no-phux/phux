@@ -128,6 +128,34 @@ fn it_starts_again_with_what_was_there() -> Tested {
     Ok(())
 }
 
+/// Who is attached then waits for the next one.
+#[test]
+fn a_restart_says_that_it_comes_back() -> Tested {
+    let here = Computer::new()?;
+    let mut server = here.starts(&["--session", "work"])?;
+    let mut attached = Client::new(&here.socket());
+    here.does(&["server", "restart"])?;
+    assert_eq!(attached.last_words(), "the server is starting again");
+    assert!(server.wait()?.success());
+    Ok(())
+}
+
+/// Not when it only said goodbye: the next command would reach what dies.
+#[test]
+fn kill_server_waits_for_the_end() -> Tested {
+    let here = Computer::new()?;
+    let slow = "trap '' HUP TERM; touch slow; while :; do read x || sleep 1; done";
+    let mut server = here.starts(&["--session", "work", "--seed-command", slow])?;
+    let is_slow = here.home.path().join("slow");
+    until("a program that does not go", || {
+        is_slow.exists().then_some(())
+    });
+    here.does(&["kill", "--server"])?;
+    assert!(UnixStream::connect(here.socket()).is_err());
+    assert!(server.wait()?.success());
+    Ok(())
+}
+
 /// Its programs go on, the person hears of them, and only the person ends
 /// them.
 #[test]

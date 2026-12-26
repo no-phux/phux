@@ -32,6 +32,7 @@ use phux_core::{FreshKeys as _, InstanceId, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::host::{Ends, UpgradeAnswer, UpgradeAsked};
+use phux_protocol::wire::frame::DetachReason;
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -78,12 +79,21 @@ pub(super) async fn until(within: Duration, mut is_so: impl FnMut() -> bool) -> 
     true
 }
 
+/// How soon the end comes for which [`RETURNS`](wire::host::RETURNS) was said.
+const RETURNS_WITHIN: Duration = Duration::from_secs(10);
+
 /// The server ends. Its clients hear so and hang up: one that only lost its
 /// connection would try again.
 pub(super) async fn part(host: &Host) {
     host.with(|server, _| {
+        let said = server.returns;
+        let why = if said.is_some_and(|said| said.elapsed() < RETURNS_WITHIN) {
+            DetachReason::Restarting
+        } else {
+            DetachReason::ServerShutdown
+        };
         for client in server.clients.values() {
-            client.out.part();
+            client.out.part(why);
         }
     });
     until(LEAVES_WITHIN, || {
