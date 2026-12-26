@@ -78,6 +78,20 @@ pub(super) async fn until(within: Duration, mut is_so: impl FnMut() -> bool) -> 
     true
 }
 
+/// The server ends. Its clients hear so and hang up: one that only lost its
+/// connection would try again.
+pub(super) async fn part(host: &Host) {
+    host.with(|server, _| {
+        for client in server.clients.values() {
+            client.out.part();
+        }
+    });
+    until(LEAVES_WITHIN, || {
+        host.with(|server, _| server.clients.is_empty())
+    })
+    .await;
+}
+
 /// Someone asked for it, and the new program can run here.
 pub(super) struct Asked {
     program: PinnedExecutable,

@@ -245,6 +245,23 @@ fn a_program_that_nobody_collects_has_ended() {
 }
 
 #[test]
+fn a_server_that_is_ended_tells_its_clients() {
+    let mut server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let one = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(sh()))));
+    let mut other = Client::new(&server.socket());
+    client.until("it runs", |client| {
+        state(client, one) == Some(RunState::Running)
+    });
+    assert!(server.end().success());
+    for client in [&mut client, &mut other] {
+        assert_eq!(client.last_words(), "the server is shutting down");
+        assert!(client.is_over());
+    }
+}
+
+#[test]
 fn a_block_that_ends_says_how_and_keeps_its_last_picture() {
     let server = Server::new();
     let mut client = Client::new(&server.socket());
