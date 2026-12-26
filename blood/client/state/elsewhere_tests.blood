@@ -43,7 +43,8 @@ test "the tabs and panes of another session are known, and asked for once" {
     assert tabs.len() == 1 && tabs[0].name == "work" && tabs[0].panes == [at(8), at(9)]
     assert c.session_of(at(9)) == .Some("there")
     c.titled_elsewhere(at(9), true, "/src/phux")
-    c.record(at(9), OCCUPANT_KEY, b"{\"foreground\":\"make\"}")
+    c.record(at(9), OCCUPANT_KEY, b"{\"foreground\":\"make\",\"command\":\"make\\ttest\"}")
+    assert c.pane_elsewhere(at(9)) is .Some(p) && p.command == "make test"
     std.test.assert_eq("names", "${named(c, 8)}, ${named(c, 9)}", "build, make")
     c.out.clear()
     c.watch_elsewhere(all, id16(0))

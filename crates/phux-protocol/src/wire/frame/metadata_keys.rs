@@ -194,7 +194,8 @@ pub const RESOURCE_ASKED_KEY: &str = "phux.agent.asked/v1";
 pub const RESOURCE_AGENT_SESSION_KEY: &str = "phux.agent-session/v1";
 
 /// Conventional Terminal-scoped metadata key for the server-observed
-/// foreground process and available-shell answer.
+/// foreground process, last command and branch
+/// (`docs/building.md#what-runs-in-a-pane`).
 ///
 /// It also carries the `icon` a program in the pane set
 /// (`OSC 1337 ; SetUserVar=phux_icon`). Clients may read and subscribe to

@@ -369,14 +369,7 @@ async fn the_icon_rides_the_occupant_record() {
         let occupant = |fg: &str| {
             AgentDetectEvent::Occupant(PaneOccupant {
                 foreground: fg.to_owned(),
-                is_pane_shell: false,
-                background: false,
-                password: false,
-                line_mode: false,
-                icon: None,
-                script: None,
-                host: false,
-                group: 0,
+                ..PaneOccupant::default()
             })
         };
         let record = || {

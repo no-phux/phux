@@ -4,14 +4,9 @@ use phux_resource::proc_query::LineModes;
 fn shell(password: bool) -> PaneOccupant {
     PaneOccupant {
         foreground: "sudo".to_owned(),
-        is_pane_shell: false,
-        background: false,
         password,
         line_mode: password,
-        icon: None,
-        script: None,
-        host: false,
-        group: 0,
+        ..PaneOccupant::default()
     }
 }
 
