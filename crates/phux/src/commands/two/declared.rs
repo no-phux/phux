@@ -38,7 +38,7 @@ impl Declared {
 impl Two {
     /// What was said of the agent in `key`. Nothing when that can't be read
     /// here: another program may have kept something of its own there.
-    pub(super) async fn declared(&mut self, key: BlockKey) -> Result<Option<Declared>, Refusal> {
+    pub(super) async fn said_of(&mut self, key: BlockKey) -> Result<Option<Declared>, Refusal> {
         let at = DataAt::Block(same(&key).map_err(LinkError::from)?);
         let rows = self.link.data_read(at, KEY, false).await?;
         let value = rows.into_iter().next().and_then(|row| row.value);

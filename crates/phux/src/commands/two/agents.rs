@@ -63,7 +63,7 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
     let (at, key) = resolve(&mut two, target).await?;
     let kind = match &flags.kind {
         Some(kind) => Some(kind.clone()),
-        None => two.declared(key).await?.and_then(|had| had.kind),
+        None => two.said_of(key).await?.and_then(|had| had.kind),
     };
     let declared = Declared {
         kind,
@@ -165,7 +165,7 @@ pub(super) async fn all(two: &mut Two) -> Result<Vec<One>, Refusal> {
         let mut here = read_all(two.view()?);
         // One that somebody said something of has the name that he gave it.
         for one in here.iter_mut().filter(|one| one.is_named) {
-            if let Some(declared) = two.declared(one.key).await? {
+            if let Some(declared) = two.said_of(one.key).await? {
                 one.tell(declared);
             }
         }

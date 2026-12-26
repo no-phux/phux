@@ -39,7 +39,7 @@ pub(super) async fn wait(mut two: Two, target: Option<&str>, flags: &WaitFlags) 
         return any(two, &until, deadline).await;
     }
     let (at, key) = resolve(&mut two, target).await?;
-    let declared = two.declared(key).await?;
+    let declared = two.said_of(key).await?;
     let record = two.agent(key, declared.as_ref())?;
     let record = record.ok_or_else(|| no_record(&at))?;
     let waited = two.transition(key, record, &until, deadline).await?;
@@ -188,7 +188,7 @@ impl Sent<'_> {
         let events = events.map_err(refuse)?;
         validate_batch(&events).map_err(refuse)?;
         let key = watched(two, &found).await?;
-        let declared = two.declared(key).await?;
+        let declared = two.said_of(key).await?;
         let expected = |two: &Two| {
             let agent = two.agent(key, declared.as_ref())?;
             let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
@@ -261,7 +261,7 @@ impl Two {
             polls: 0,
             pushes: 0,
         };
-        let declared = self.declared(key).await?;
+        let declared = self.said_of(key).await?;
         loop {
             let now = self.agent(key, declared.as_ref())?;
             let verdict = tracker.observe(now.as_ref());

@@ -117,6 +117,8 @@ fn flavor() -> Flavor {
         options_format: named(OPTIONS),
         outputs: Vec::new(),
         input: Vec::new(),
+        // It takes none.
+        input_need: Need::of(&[Verb::Input]),
         methods: vec![
             // Whoever may bind a pane may report for it, as in 1.x.
             method(ADD, Effect::Write, Verb::Bind, Repeat::Once),
