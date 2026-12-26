@@ -137,7 +137,8 @@ pub fn Ui.reload(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) need
     ui.look.keys(ui.input)
     // The mouse may have been turned on or off.
     std.os.write_all(output, std.bytes.of_str("${bphux.input.modes_off()}${ui.input.modes_on()}"))?
-    if ui.input.problems.is_empty() { core.say(.Info, "config reloaded") }
+    // The bar shows the newest only, and what is wrong with the Lua matters more.
+    if ui.input.problems.is_empty() && !core.warned_since(ui.since_ns) { core.say(.Info, "config reloaded") }
     ui.report(mut core)
 }
 
@@ -209,7 +210,7 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
         ui.dirty = true
     } }
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
-    while ((core.placed && ui.renew is .No && !ui.lua.loading) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
+    while ((core.placed && ui.renew is .No && ui.lua.reads(now) is .None) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }
         // The answer to a key is drawn when it comes. A pane that was scrolled back moves now.
         let changes = acts.any({ a => !(a is .SendKey { .. } | .SendMouse { .. } | .Paste { .. }) }) || scrolled(core.client)
@@ -233,7 +234,7 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
 pub fn Ui.take_config(mut ui: Ui, output: std.os.Fd, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.os.Errno } {
     if std.mem.take(mut core.reload) { ui.since_ns = core.now_ns; ui.renew = if ui.ask_plugins(core.now_ns) { .Asked } else { .Due }; ui.load_lua(core.now_ns) }
     // A plugin may be another by now.
-    if ui.renew is .Due && (!ui.lua.loading || core.now_ns > ui.since_ns + PATIENCE_NS) { core.end_talk(); ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
+    if ui.renew is .Due && ui.lua.reads(core.now_ns) is .None { core.end_talk(); ui.renew = .No; ui.reload(output, mut core)?; ui.dirty = true }
 }
 
 /// Reads typed bytes, and the terminal's answers about its colours and clipboard from among them.

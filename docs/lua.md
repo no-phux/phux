@@ -84,9 +84,7 @@ The file also describes the JSON documents for `phux api call` as
 `phux api call execution.result`. `rex.call` takes the Rex methods provided
 by its host, such as `session.list`.
 
-`phux lua types --check rex.d.lua` exits 1 if the file is stale. The
-workspace tests check the copy in `crates/phux/lua/rex.d.lua`. Regenerate
-it with `target/debug/phux lua types > crates/phux/lua/rex.d.lua`.
+`phux lua types --check rex.d.lua` exits 1 if the file is stale.
 
 ## In the terminal client
 
@@ -152,7 +150,9 @@ over SSH or QUIC, Lua runs without a server: its server calls fail.
 
 The Blood terminal client runs it in a process beside it:
 
-- `reload-config` reloads it. After a mistake the last good keys stay.
+- `reload-config` reloads it. After a mistake the last good keys stay. A script
+  that still runs after two seconds is stopped, unless it waits for your answer.
+- Server calls also work with another machine; on a 2.0 server they fail for now.
 - After three unanswered questions in a row more are `cancelled` until you run
   an action or key.
 - One layer is open at a time. Calls that change one, and

@@ -25,6 +25,8 @@ rex.bind("walk/q", "client.mode.exit")
 rex.bind("ctrl+alt+o", function()
   rex.log("warn", "hello " .. tostring(rex.ui.input{ title = "Your name", placeholder = "Ada" }))
 end)
+rex.bind("ctrl+alt+l", function() rex.log("warn", "off it goes") while true do end end)
+rex.bind("ctrl+alt+p", function() while true do rex.log("warn", "on and on") end end)
 rex.bind("ctrl+alt+d", "pane.split", { direction = "right" })
 `;
 
@@ -99,6 +101,20 @@ export async function luaCheck(
     await step("windows are made", () => text().includes("New windows returned"));
     keys("Escape");
     await step("with all their panes", () => server.panes(WORK).length === 5);
+
+    for (const [key, said] of [
+      ["C-M-l", "off it goes"],
+      ["C-M-p", "on and on"],
+    ] as const) {
+      keys(key);
+      await step(`${key} runs without an end`, () => text().includes(said));
+      keys("C-M-r");
+      await step("reading the file again stops it", () => text().includes("what still ran was"));
+      keys("C-M-o");
+      await step("and the keys work again", () => text().includes("Your name"));
+      keys("Escape");
+      await step("the question is gone", () => !text().includes("Your name"));
+    }
 
     writeFileSync(join(config, "init.lua"), "this is no lua");
     keys("C-M-r");
