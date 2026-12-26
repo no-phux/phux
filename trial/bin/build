@@ -1,0 +1,2 @@
+#!/bin/bash
+i=0; while :; do i=$((i+1)); echo "   Compiling crate-$i v0.$((i%9)).$((i%7)) ($PWD)"; [ $((i%200)) = 0 ] && { echo "    Finished dev in 3.2s"; sleep 3; } || sleep 0.0${2:-5}; done
