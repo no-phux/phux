@@ -1,9 +1,13 @@
 /// Every case paints onto a real emulator and reads the cells back.
 namespace bphux.screen
 
+/// `paint` may change what it is given.
+priv fn copy(f: Frame) -> Frame { Frame { cols: f.cols, rows: f.rows, cells: f.cells.clone(), clusters: f.clusters.clone(), cursor: f.cursor } }
+
 priv fn show(mut t: vt.Terminal, was: Frame, now: Frame, fresh: bool) -> u64 {
     let out = std.bytes.Bytes.new()
-    paint(was, now, fresh, mut out)
+    let (before, after) = (copy(was), copy(now))
+    paint(mut before, mut after, fresh, mut out)
     t.feed(out)
     out.len()
 }
@@ -120,7 +124,7 @@ test "the cursor moves without redrawing" {
     let now = Frame.new(10, 2)
     now.cursor = .Some(Cursor { x: 3, y: 1, code: 6 })
     let out = std.bytes.Bytes.new()
-    paint(was, now, false, mut out)
+    paint(mut was, mut now, false, mut out)
     assert (out.to_str() ?? "") == "\x1b[2;4H\x1b[6 q\x1b[?25h"
 }
 
