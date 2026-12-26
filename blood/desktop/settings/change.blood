@@ -1,0 +1,71 @@
+/// What one setting writes when it is changed, and what is told at once.
+namespace desk.settings
+
+/// The server does it for its own computer. The file is for its next start, and it is told now.
+priv fn keep_awake(mut s: State, f: desk.base.Facts, mode: str, mut out: desk.base.Out) {
+    write_config(mut s, f, [set_string("defaults.keep-awake", mode)], mut out)
+    for c in f.computers { if c.name.is_empty() && c.up { out.input(c.line, .KeepAwake { mode: mode.clone() }) } }
+}
+
+priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let rows = rows_of(s, f.mac)
+    if s.at >= rows.len() { return }
+    match rows[s.at] {
+        "meta" => write_config(mut s, f, [set_string("rune.option-as-meta", meta_beside(read_now(s).manner.meta, by))], mut out),
+        "size" => command(mut s, f, desk.base.named(if by < 0 { "smaller-text" } else { "bigger-text" }), .None, mut out),
+        "scrollback" => step_scroll(mut s, f, by, mut out),
+        "padding" => write_desk(mut s, f, [set_value("padding", pad_beside(read_now(s).manner.pad, by))], mut out),
+        _ => {},
+    }
+}
+
+priv const SCROLLS: [i64; 4] = [2000, 10000, 50000, 100000]
+
+priv fn step_scroll(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let now = read_now(s).scrollback
+    let i: u64 = 0
+    for k in 0..SCROLLS.len() { if SCROLLS[k] <= now { i = k } }
+    let next = if by < 0 { if i == 0 { 0 } else { i - 1 } } else { std.num.min(i + 1, SCROLLS.len() - 1) }
+    if SCROLLS[next] == now { return }
+    write_config(mut s, f, [set_value("defaults.history-limit", "${SCROLLS[next]}")], mut out)
+}
+
+priv fn keep_cursor(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let shapes: [(str, vt.CursorShape); 3] = [("block", .Block), ("bar", .Bar), ("underline", .Underline)]
+    if s.pick >= shapes.len() { return }
+    let (name, shape) = shapes[s.pick]
+    write_config(mut s, f, [set_string("rune.cursor-style", name)], mut out)
+    out.asks.push(.Cursor { shape })
+    out.asks.push(.Close)
+}
+
+priv fn cursor_at(shape: vt.CursorShape) -> u64 { if shape is .Bar { 1 } else if shape is .Underline { 2 } else { 0 } }
+
+priv fn bind_key(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out) {
+    let name = desk.base.argument(act, "command")
+    let spell = desk.base.argument(act, "chord")
+    if name.is_empty() { return }
+    let key = if name.contains(":") { "keys.\"${name}\"" } else { "keys.${name}" }
+    if spell == "usual" || spell.is_empty() { write_desk(mut s, f, [drop_key(key)], mut out); return }
+    write_desk(mut s, f, [set_string(key, spell)], mut out)
+}
+
+/// Writes down all that a plugin may do from now on, as words with blanks between them.
+priv fn let_plugin(mut s: State, f: desk.base.Facts, id: str, may: str, mut out: desk.base.Out) {
+    if id.is_empty() || id.contains("\"") { return }
+    let all = [std.json.encode(w) for w in may.split(" ") if !w.is_empty()]
+    write_desk(mut s, f, [if all.is_empty() { drop_key("plugins.\"${id}\"") } else { set_value("plugins.\"${id}\"", "[${std.text.join(all, ", ")}]") }], mut out)
+}
+
+/// The keys of all commands, after there are others.
+pub fn rebind(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let Bound { one, more } = keys_of(f, s.own.text)
+    out.asks.push(.Rebind { keys: one, after: more })
+}
+
+/// Lets the panes of that computer use the ssh-agent of this one, or no more.
+priv fn lend_keys(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
+    if !f.computers.any({ c => c.name == name && !name.is_empty() }) { return }
+    let lent = f.computers.any({ c => c.name == name && c.lent })
+    write_desk(mut s, f, [set_value("lend-keys.\"${name}\"", if lent { "false" } else { "true" })], mut out)
+}
