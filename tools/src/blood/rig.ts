@@ -85,7 +85,8 @@ export class Server {
     chmodSync(join(folder, "srv"), 0o700);
     // Nothing of the caller's environment, which may belong to a live phux.
     const env = {
-      PATH: "/usr/local/bin:/usr/bin:/bin",
+      // The program of `phux server` puts its folder there itself; the bare 2.0 one has no `phux` beside it.
+      PATH: `${two === undefined ? "" : `${join(folder, "bin")}:`}/usr/local/bin:/usr/bin:/bin`,
       HOME: join(folder, "home"),
       XDG_CONFIG_HOME: join(folder, "config"),
       XDG_STATE_HOME: join(folder, "state"),

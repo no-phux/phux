@@ -134,7 +134,7 @@ async function drive(
     await server.create("work");
   }
   const bin = join(folder, "bin");
-  mkdirSync(bin);
+  mkdirSync(bin, { recursive: true });
   symlinkSync(phux, join(bin, "phux"));
   // Only this server's environment: one of the person's own is never reached.
   const env: Record<string, string> = {
