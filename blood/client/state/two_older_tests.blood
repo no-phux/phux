@@ -94,3 +94,15 @@ test "a picture as a server draws it has all of its history" {
     assert c.client.panes[i].replica.screen.scrollback_len() == 1021
     assert c.client.panes[i].replica.left_out
 }
+
+test "older lines of a program that ended are asked for with a new view" {
+    let c = cut_short()?
+    c.apply(bphux.two.VIEW_END, frame([(2, num(9, 8)), (4, num(2, 1))]))?
+    c.act(.Scroll { pane: PaneId.local(1), rows: 5000 })
+    c.settle()
+    let out = gone_out(mut c)
+    let i = out.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; return }
+    let up = bphux.field(out[i].1, 12) ?? b""
+    assert up.len == 5 && up[0] == 1 && bphux.uint(out[i].1, 1) > 0
+    assert ups(mut c) == 0
+}
