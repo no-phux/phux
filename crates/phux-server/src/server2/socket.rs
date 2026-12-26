@@ -17,6 +17,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::audited::record_connection;
 use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
@@ -341,6 +342,7 @@ impl super::host::Server {
             block: None,
             zoomed: None,
         };
+        record_connection(&client, true);
         self.clients.insert(id, client);
         self.count.send_replace(self.clients.len());
         let news = self.live.client(line);
@@ -355,6 +357,7 @@ impl super::host::Server {
         self.withdraw_approvals_of(id);
         self.shows_no_more(id);
         if let Some(one) = self.clients.remove(&id) {
+            record_connection(&one, false);
             one.gone.cancel();
         }
         self.count.send_replace(self.clients.len());
