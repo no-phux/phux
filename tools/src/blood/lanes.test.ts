@@ -10,6 +10,7 @@ const chosen = (paths: string[] | undefined, released = false): string =>
 
 test("a change runs only the jobs that it can break", () => {
   expect(chosen(["blood/client/src/app.blood"])).toBe("client desktop engine");
+  expect(chosen(["blood/dev/bench.blood"])).toBe("client desktop engine");
   expect(chosen(["blood/desktop/app/app.blood"])).toBe("desktop engine");
   expect(chosen(["tools/src/blood/live.ts", "docs/install.md"])).toBe("client engine");
   expect(chosen(["docs/install.md"])).toBe("");

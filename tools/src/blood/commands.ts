@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { bench } from "./bench.ts";
 import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskRun } from "./desk-run.ts";
@@ -41,24 +40,11 @@ export const commands: Record<string, Command> = {
       return lint(filesToJudge(), "Quick");
     },
   },
-  "blood-bench": {
-    summary: "Run a Blood package's benchmarks against what its bench.json records",
-    usage: "PACKAGE [--save]",
-    help: "It fails when one allocates over a tenth more than recorded; its time is only printed. --save records what it finds. BLOOD names the compiler.",
-    run(args) {
-      const { values, positionals } = parseArgs({
-        args,
-        allowPositionals: true,
-        options: { save: { type: "boolean", default: false } },
-      });
-      return bench(required(positionals[0], "PACKAGE"), values.save);
-    },
-  },
   "blood-lint": {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/client, blood/desktop and blood/engine. Findings from before this gate\n" +
+      "Without FILE all of blood/client, blood/desktop, blood/dev and blood/engine. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
