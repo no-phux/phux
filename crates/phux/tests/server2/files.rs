@@ -66,21 +66,15 @@ fn git_reads_the_folder_a_block_tells() {
     assert_eq!(none.0, "no_such_target");
 }
 
-/// A block that has not told a folder is refused in the 1.x words.
+/// The answer is git's, in the words that 1.x has.
 #[test]
-fn a_block_that_tells_no_folder_is_refused() {
+fn a_folder_that_is_no_repository_says_so() {
     let server = Server::new();
     let at = with(&server, "quiet", &["cat"]);
     let said = phux(&server, &["git", "status", "--json", &at]);
     assert_eq!(said.code, Some(1), "{said:?}");
     let answer: serde_json::Value = serde_json::from_str(&said.out).expect(&said.out);
-    assert_eq!(answer["answer"]["code"], "cwd_unknown");
-    assert!(
-        answer["answer"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("not known")
-    );
+    assert_eq!(answer["answer"]["code"], "not_a_repository");
 }
 
 #[test]
