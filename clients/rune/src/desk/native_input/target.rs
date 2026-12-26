@@ -278,7 +278,13 @@ fn terminal(d: &Desk, connection: &str) -> Option<Target> {
         return None;
     }
     let shown = d.connection.shown.as_ref()?;
-    if d.is_document(&shown.resource) || crate::features::draws(d, &shown.resource).is_some() {
+    let id = &shown.resource;
+    if d.is_document(id) {
+        // A screen that takes input types as a terminal does.
+        return (d.document_input_frame(id).is_some())
+            .then(|| Target::Terminal(format!("{connection}:{id}")));
+    }
+    if crate::features::draws(d, id).is_some() {
         return None;
     }
     Some(Target::Terminal(format!(
