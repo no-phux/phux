@@ -1,0 +1,179 @@
+//! What a 2.0 server runs beside itself: the person's hooks, and what plugins
+//! declare.
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+
+use phux_protocol::v2::client::Showing;
+
+use crate::cli::{phux, with};
+use crate::client::Client;
+use crate::person::configure;
+use crate::server::{Server, runs, until};
+
+type Tested = Result<(), Box<dyn Error>>;
+
+/// Hooks that write down what they were told, a line for each.
+const EVENTS: [&str; 5] = [
+    "after-new-pane",
+    "pane-exit",
+    "client-attached",
+    "client-detached",
+    "focus-changed",
+];
+
+fn hooks() -> String {
+    let say = "echo $PHUX_EVENT,$PHUX_TERMINAL_ID,$PHUX_SESSION,$PHUX_EXIT_CODE >> $HOME/heard";
+    let hook =
+        |event| format!("[[hooks.{event}]]\naction = {{ kind = \"run\", command = \"{say}\" }}\n");
+    EVENTS.iter().map(hook).collect()
+}
+
+fn hears(home: &Path, line: &str) {
+    until(line, || {
+        let heard = std::fs::read_to_string(home.join("heard")).ok()?;
+        heard.lines().any(|had| had == line).then_some(())
+    });
+}
+
+/// A session as requests name it.
+fn key(server: &Server, name: &str) -> Result<phux_protocol::v2::SessionKey, Box<dyn Error>> {
+    let listed = phux(server, &["ls", "--json", name]).json();
+    let key = listed["sessions"][0]["key"].clone();
+    Ok(serde_json::from_value(key)?)
+}
+
+#[test]
+fn a_hook_hears_what_it_did_on_1x() -> Tested {
+    let home = tempfile::tempdir()?;
+    configure(home.path(), &hooks())?;
+    let server = Server::at(home);
+    let home = server.home.path();
+
+    let at = with(&server, "work", &["cat"]);
+    let number = at.trim_start_matches('@');
+    hears(home, &format!("after-new-pane,{number},work,"));
+
+    let work = key(&server, "work")?;
+    let mut client = Client::new(&server.socket());
+    client.send(Showing {
+        session: Some(work),
+        tab: None,
+        block: Some(serde_json::from_value(
+            phux(&server, &["ls", "--json", "work"]).json()["blocks"][0]["id"].clone(),
+        )?),
+        zoomed: None,
+        visible: None,
+    });
+    hears(home, "client-attached,,work,");
+    hears(home, &format!("focus-changed,{number},,"));
+    drop(client);
+    hears(home, "client-detached,,work,");
+
+    let ends = with(&server, "short", &["sh", "-c", "exit 3"]);
+    hears(
+        home,
+        &format!("pane-exit,{},,3", ends.trim_start_matches('@')),
+    );
+    let closed = phux(&server, &["kill", "--yes", &at]);
+    assert_eq!(closed.code, Some(0), "{closed:?}");
+    hears(home, &format!("pane-exit,{number},,"));
+
+    // A command only connects. It shows nothing, so nobody attached.
+    let heard = std::fs::read_to_string(home.join("heard"))?;
+    let attached = heard
+        .lines()
+        .filter(|line| line.starts_with("client-attached"));
+    assert_eq!(attached.count(), 1, "{heard}");
+    Ok(())
+}
+
+/// What a file says, once it is all there.
+fn line(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.strip_suffix('\n').map(str::to_owned)
+}
+
+/// A plugin with a script that goes on, and a command on an event.
+fn plugin(home: &Path) -> Tested {
+    let root = home.join("plugin");
+    std::fs::create_dir(&root)?;
+    std::fs::write(
+        root.join("phux-plugin.toml"),
+        r#"id = "test.beside"
+name = "Beside"
+version = "0.1.0"
+min_phux_version = "0.0.2"
+
+[[startup]]
+id = "stays"
+command = ["sh", "-c", 'echo $$ > "$PHUX_PLUGIN_STATE/pid"; echo "$PHUX_SOCKET" > "$HOME/socket"; echo "$PHUX_PLUGIN_STATE" > "$HOME/state"; exec sleep 600']
+
+[[events]]
+id = "new"
+title = "A new block"
+on = "after-new-pane"
+command = ["sh", "-c", 'echo "$PHUX_PLUGIN_ID,$PHUX_TERMINAL_ID" >> "$HOME/heard"']
+"#,
+    )?;
+    let manifest = root.join("phux-plugin.toml");
+    configure(
+        home,
+        &format!("[[plugins]]\nmanifest = '{}'\n", manifest.display()),
+    )?;
+    Ok(())
+}
+
+#[test]
+fn a_plugin_runs_beside_the_server_and_ends_with_it() -> Tested {
+    let home = tempfile::tempdir()?;
+    plugin(home.path())?;
+    let mut server = Server::at(home);
+    let home = server.home.path().to_path_buf();
+    let state = PathBuf::from(until("its state", || line(&home.join("state"))));
+    assert!(state.starts_with(server.dir().canonicalize()?), "{state:?}");
+    let pid = || line(&state.join("pid"))?.parse::<u32>().ok();
+    let first = until("it runs", pid);
+    let socket = until("a socket", || line(&home.join("socket")));
+    assert_eq!(Path::new(&socket), server.socket());
+
+    server.restart();
+    assert!(!runs(first), "it outlived its server");
+    until("another", || pid().filter(|&pid| pid != first && runs(pid)));
+    Ok(())
+}
+
+/// The server that takes over runs its own, and hears what happens then.
+#[test]
+fn a_new_server_starts_the_plugin_again() -> Tested {
+    let home = tempfile::tempdir()?;
+    plugin(home.path())?;
+    let server = Server::at(home);
+    let home = server.home.path().to_path_buf();
+    let state = PathBuf::from(until("its state", || line(&home.join("state"))));
+    let pid = || line(&state.join("pid"))?.parse::<u32>().ok();
+    let first = until("it runs", pid);
+    let at = with(&server, "work", &["cat"]);
+    hears(
+        &home,
+        &format!("test.beside,{}", at.trim_start_matches('@')),
+    );
+
+    let said = phux(&server, &["upgrade", "--json"]);
+    assert_eq!(said.code, Some(0), "{said:?}");
+    until("another", || pid().filter(|&pid| pid != first && runs(pid)));
+    assert!(!runs(first), "two of it would run");
+
+    let next = with(&server, "next", &["cat"]);
+    hears(
+        &home,
+        &format!("test.beside,{}", next.trim_start_matches('@')),
+    );
+    let heard = std::fs::read_to_string(home.join("heard"))?;
+    assert_eq!(
+        heard.lines().count(),
+        2,
+        "what was there is not new: {heard}"
+    );
+    Ok(())
+}
