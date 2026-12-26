@@ -47,10 +47,12 @@ const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // an entry point takes pointers that may be null, and goes on under the same names with those that are not.
 const ENGINE_DIRECTORY = join(ROOT, "blood/engine");
 const ENGINE: Place = { cwd: ENGINE_DIRECTORY, root: ENGINE_DIRECTORY, from: "blood/engine" };
+const DEV_DIRECTORY = join(ROOT, "blood/dev");
+const DEV: Place = { cwd: DEV_DIRECTORY, root: DEV_DIRECTORY, from: "blood/dev" };
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
-  if (!/^blood\/(?:client|desktop|engine)\/.*\.blood$/.test(file)) return false;
+  if (!/^blood\/(?:client|desktop|dev|engine)\/.*\.blood$/.test(file)) return false;
   // These two are not in the workspace.
   if (/^blood\/desktop\/(?:workspace|patches)\//.test(file)) return false;
   return !file.endsWith("/package.blood") && !file.includes("/.");
@@ -210,14 +212,19 @@ type Depth = "Whole" | "Quick";
 
 function findingsIn(files: readonly string[], depth: Depth, limit?: number): Finding[] {
   const engine = files.filter((file) => file.startsWith(`${ENGINE.from}/`));
-  const desk = files.filter((file) => !engine.includes(file));
+  const dev = files.filter((file) => file.startsWith(`${DEV.from}/`));
+  const desk = files.filter((file) => !engine.includes(file) && !dev.includes(file));
   if (desk.length > 0) workspace();
   if (desk.length > 0 && depth === "Quick") settle("blood-lint.json", SOON);
   if (engine.length > 0) {
     const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: ENGINE.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }
-  return [...lintAt(DESK, desk, limit), ...lintAt(ENGINE, engine, limit)];
+  return [
+    ...lintAt(DESK, desk, limit),
+    ...lintAt(DEV, dev, limit),
+    ...lintAt(ENGINE, engine, limit),
+  ];
 }
 
 /** Those of our Blood files that git names. */
@@ -268,7 +275,7 @@ export function lint(files: readonly string[] = allFiles(), depth: Depth = "Whol
 export function lintGiven(paths: readonly string[]): number {
   const files = paths.map((path) => relative(ROOT, resolve(path)));
   const other = files.find((file) => !isOurs(file) || !existsSync(join(ROOT, file)));
-  if (other !== undefined) throw new Failure(`${other}: no Blood file of the three packages`);
+  if (other !== undefined) throw new Failure(`${other}: no Blood file of the four packages`);
   return lint(files);
 }
 

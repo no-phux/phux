@@ -59,7 +59,7 @@ priv fn ask_close(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.Vie
 
 /// Whether to end something. `keep` is what the other answer is called.
 priv fn question(s: State, f: desk.base.Facts, text: str, keep: str, mut v: ui.View<Msg>) {
-    desk.base.dialog(f, .Middle, ASK_W, desk.base.ASKS, 18.0, mut v, |mut v: ui.View<Msg>| {
+    desk.base.dialog(f, text, .Middle, ASK_W, desk.base.ASKS, 18.0, mut v, |mut v: ui.View<Msg>| {
         v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(desk.base.BODY, f.look.text)))
         v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v =>
             desk.base.button(f, "end", "End", if s.ends { .Main } else { .Calm }, mut v, .Answer { ends: .Some(true) })
@@ -81,7 +81,7 @@ priv const LABEL_W: f32 = 80.0
 
 /// The proposals are below all fields, so that no field moves as one types.
 priv fn form(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    desk.base.dialog(f, .High, FORM_W, desk.base.ASKS, 8.0, mut v, |mut v: ui.View<Msg>| {
+    desk.base.dialog(f, "New Pane", .High, FORM_W, desk.base.ASKS, 8.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.dialog_title(f, "New Pane", mut v)
         let labels: [(str, str); 4] = [("Folder", "Home"), ("Run", "Your shell"), ("Session", "Name of the session"), ("Computer", "Name of the computer")]
         for i in 0..labels.len { field(s, f, i, labels[i].0, labels[i].1, mut v) }

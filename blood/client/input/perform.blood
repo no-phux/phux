@@ -35,13 +35,6 @@ priv fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
     .Some(names[if ahead { (i + 1) % n } else { (i + n - 1) % n }].clone())
 }
 
-priv fn pane_label(p: bphux.state.PaneId) -> str { if p.host.is_empty() { "@${p.id.to_u64()}" } else { "${p.host}/@${p.id.to_u64()}" } }
-
-/// What names the pane on this computer: one of the machine that the session is on begins with it.
-priv fn address(c: bphux.state.Client, p: bphux.state.PaneId) -> str {
-    if p.host.is_empty() && !c.away.is_empty() { "${c.away}/${pane_label(p)}" } else { pane_label(p) }
-}
-
 /// A session of a linked machine is not attached to: its active pane is opened in a tab here.
 priv fn far_session(c: bphux.state.Client, host: str, name: str) -> bphux.state.Action {
     for m in c.machines {
@@ -86,7 +79,7 @@ priv fn on_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: 
         "split-pane" => split_pane(c, focus, a),
         "kill-pane" => {
             let .Some(p) = focus else { return .None }
-            .Some(confirm("Kill pane ${pane_label(p)} and its program?", .ClosePane { pane: p.clone() }))
+            .Some(confirm("Kill pane ${p.address()} and its program?", .ClosePane { pane: p.clone() }))
         },
         "move-pane" => move_pane(c, focus, a),
         // Its program keeps running, in no tab.
@@ -113,8 +106,8 @@ priv fn on_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: 
         "give-input" => .Some(.GiveInput),
         "display-panes" => .Some(.Show { overlay: .PaneNumbers }),
         "signal-terminal" => if signal_of(a) is .Some(signal) { .Some(.Signal { signal }) } else { .Some(unsupported("signal-terminal without a signal")) },
-        "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: address(c, p) }) } else { .None },
-        "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${address(c, p)}" }) } else { .None },
+        "copy-pane-id" => if focus is .Some(p) { .Some(.CopyText { text: p.address(c.away) }) } else { .None },
+        "copy-pane-link" => if focus is .Some(p) { .Some(.CopyText { text: "phux://pane/${p.address(c.away)}" }) } else { .None },
         _ => on_text(c, focus, last, a),
     }
 }
@@ -250,7 +243,7 @@ priv fn split_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, a: 
         _ => return .Some(unsupported("split-pane without a direction")),
     }
     if a.str_arg("resource") is .Some(text) {
-        let .Some(there) = pane_named(text) else { return .Some(.Say { text: "\"${text}\" is not a pane; nothing changed" }) }
+        let .Some(there) = bphux.state.pane_named(text) else { return .Some(.Say { text: "\"${text}\" is not a pane; nothing changed" }) }
         return .Some(.OpenPane { pane: there, dir: .Some(dir), name: "" })
     }
     let host = a.str_arg("host") ?? ""

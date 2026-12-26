@@ -33,7 +33,7 @@ pub(crate) struct CliAdapter {
     program: OsString,
 }
 
-/// The `phux` binary installed beside this adapter, else `phux` on `PATH`.
+/// The `phux` binary that this is, or the one that replaced it, else `phux` on `PATH`.
 pub(crate) fn phux_program() -> OsString {
     std::env::current_exe()
         .ok()
@@ -178,8 +178,8 @@ impl CliAdapter {
         spawn_record::note(&self.program);
         let mut child = Command::new(&self.program)
             .args(args)
-            // A server it starts would hand this to every agent in it.
-            .env_remove(crate::successor::SUCCESSOR_ENV)
+            // From `packaging/phux-mcp`. A server started here would hand it to every agent in it.
+            .env_remove("PHUX_MCP_PID")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -47,11 +47,11 @@ pub(crate) fn of_build() -> Channel {
 }
 
 /// Git SHA baked into a next or blood build, if any.
-pub(crate) const fn build_sha() -> Option<&'static str> {
-    match option_env!("PHUX_BUILD_SHA") {
-        Some(sha) if !sha.is_empty() => Some(sha),
-        _ => None,
-    }
+///
+/// `packaging/blood-desktop/proof-phux.sh` writes another over it in a copy, so the compiler may not
+/// take it apart into instructions.
+pub(crate) fn build_sha() -> Option<&'static str> {
+    std::hint::black_box(option_env!("PHUX_BUILD_SHA")).filter(|sha| !sha.is_empty())
 }
 
 /// `--channel` wins; then `<bindir>/.phux-channel`; then the baked-in

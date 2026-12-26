@@ -71,14 +71,13 @@ install_archive() {
     "$INSTALLER_SH" "$ROOT/scripts/install.sh" --version "$VERSION" --os linux --arch x86_64 \
       --install-dir "$dest" >/dev/null
   grep -Fxq ok "$dest/phux"
-  grep -Fxq ok "$dest/phux-mcp"
+  cmp "$dest/phux-mcp" "${3:-$ROOT/packaging/phux-mcp}" >/dev/null
 }
 
 BINS="$TMP/bins"
 mkdir -p "$BINS"
 printf 'ok\n' > "$BINS/phux"
-printf 'ok\n' > "$BINS/phux-mcp"
-chmod 755 "$BINS/phux" "$BINS/phux-mcp"
+chmod 755 "$BINS/phux"
 
 PACKED="$TMP/packed"
 mkdir "$PACKED"
@@ -104,8 +103,7 @@ grep -Fq 'missing release doc' "$TMP/missing.err"
 ENGINE="$TMP/engine"
 mkdir -p "$ENGINE/bins" "$ENGINE/docs"
 printf 'ok\0write.blood:91\0' > "$ENGINE/bins/phux"
-printf 'ok\n' > "$ENGINE/bins/phux-mcp"
-chmod 755 "$ENGINE/bins/phux" "$ENGINE/bins/phux-mcp"
+chmod 755 "$ENGINE/bins/phux"
 bash "$ROOT/packaging/pack-release.sh" \
   --id "$VERSION" --target "$TARGET" --bin-dir "$ENGINE/bins" --out-dir "$ENGINE/out"
 tar -xOzf "$ENGINE/out/${STAGE}.tar.gz" "$STAGE/THIRD-PARTY-NOTICES.md" > "$TMP/packed-notices"
@@ -139,7 +137,7 @@ tar -czf "$OLD/${STAGE}.tar.gz" -C "$OLD" "$STAGE"
     shasum -a 256 "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
   fi
 )
-install_archive "$OLD" "$TMP/from-old"
+install_archive "$OLD" "$TMP/from-old" "$OLD/$STAGE/phux-mcp"
 
 # A stranger file is still refused.
 HOSTILE="$TMP/hostile"

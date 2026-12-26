@@ -110,13 +110,16 @@ test("the blood channel is built beside the tests and published only after all o
   const waits = needsOf(publish);
   // The app has a publish of its own, which waits for its tests.
   const judges = JUDGES.filter((id) => id !== "desktop" && id !== "windows");
-  expect([...judges, "cli"].filter((id) => !waits.includes(id))).toEqual([]);
+  expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   const gate = str(publish["if"]) ?? "";
-  for (const part of ["!failure()", "!cancelled()", "needs.cli.result == 'success'"]) {
+  const built = ["needs.cli.result == 'success'", "needs.cli-mac.result == 'success'"];
+  for (const part of ["!failure()", "!cancelled()", ...built]) {
     expect(gate).toContain(part);
   }
   expect(needsOf(job(blood, "cli"))).toEqual(["plan", "engine"]);
+  // A Mac builds its own engine, and is what everybody waits for.
+  expect(needsOf(job(blood, "cli-mac"))).toEqual(["plan"]);
   // next.yml publishes the same channel.
   expect(table(publish["concurrency"])["group"]).toBe("next-blood");
   // A push waits for no other run before that.
@@ -138,7 +141,7 @@ test("a run says what it has proven only when nothing in it failed, and from eve
   }
 });
 
-test("the desktop app never holds the client up, and does not wait for it either", () => {
+test("the desktop app never holds the client up, and is tried with the phux of its run", () => {
   const blood = workflow("blood.yml");
   const app = ["desktop", "windows", "desk", "desk-proof", "publish-desk"];
   for (const [id, lane] of Object.entries(jobs(blood))) {
@@ -153,6 +156,10 @@ test("the desktop app never holds the client up, and does not wait for it either
   expect(needsOf(publish)).toEqual(
     "plan engine test-build client desktop windows desk desk-proof".split(" "),
   );
+  const proof = job(blood, "desk-proof");
+  expect(needsOf(proof)).toEqual(["plan", "desk", "cli", "cli-mac"]);
+  expect(proof["if"]).toBe("${{ !failure() && !cancelled() && needs.desk.result == 'success' }}");
+  expect(table(proof["with"])["phux"]).toBe("${{ needs.plan.outputs.release == 'true' }}");
   const gate = str(publish["if"]) ?? "";
   for (const part of ["!failure()", "== 'refs/heads/BLOOD'", "vars.BLOOD_DESKTOP == 'on'"]) {
     expect(gate).toContain(part);
@@ -163,7 +170,7 @@ test("the desktop app never holds the client up, and does not wait for it either
 test("only BLOOD signs and publishes", () => {
   const blood = workflow("blood.yml");
   expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/BLOOD'");
-  for (const id of ["cli", "desk"]) {
+  for (const id of ["cli-mac", "desk"]) {
     const secrets = Object.entries(table(job(blood, id)["secrets"]));
     expect(secrets.length).toBe(5);
     for (const [name, value] of secrets) {
@@ -171,7 +178,8 @@ test("only BLOOD signs and publishes", () => {
     }
     expect(table(job(blood, id)["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/BLOOD' }}");
   }
-  // What tries the app has no secrets.
+  // Nothing for Linux is signed by Apple, and what tries the app has no secrets.
+  expect(job(blood, "cli")["secrets"]).toBeUndefined();
   expect(job(blood, "desk-proof")["secrets"]).toBeUndefined();
   // A release that somebody downloads is always signed.
   for (const [file, id] of [

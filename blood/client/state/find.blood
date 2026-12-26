@@ -31,7 +31,6 @@ priv struct FindPage { hits: Vec<FindHit> = [], next: Option<FindFrom> = .None }
 
 /// The most panes that the server takes at once.
 priv const MOST_PANES: u64 = 1024
-priv const NO_SEARCH: str = "The phux server is older and cannot search. Restart it."
 
 /// Nothing more will be found.
 pub fn Hunt.done(h: Hunt) -> bool { h.todo.is_empty() }
@@ -42,7 +41,7 @@ pub fn Core.hunt_in(mut c: Core, move h: Hunt, panes: [PaneId]) {
         let i = h.todo.find_index({ g => g[0].host == p.host && g.len() < MOST_PANES })
         if i is .Some(i) { h.todo[i].push(p.clone()) } else { h.todo.push([p.clone()]) }
     }
-    if !c.can.search { h.refused = NO_SEARCH; h.todo.clear() }
+    if !c.can.search { h.refused = c.needs_newer("Searching in panes"); h.todo.clear() }
     c.hunting += 1
     c.hunt = .Some(move h)
     c.hunt_on()

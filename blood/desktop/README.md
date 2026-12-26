@@ -20,6 +20,10 @@ signs in, calls back on a socket of ours, says how it went in one line, and then
 
 What `ui`, `phux` or the protocol cannot do is in `GAPS.md`. Add to it instead of working around it.
 
+Look in Blood first: `ui.terminal` draws, searches and selects, `ui.motion` moves, `md` and `diff` read. Ours stay: the
+splits, since the server holds them for all clients, and the dialogs and buttons, since `ui.kit` has colours of its own
+where ours follow the terminal's.
+
 ## An area
 
 An area is a folder. It changes its own state, and nothing else. It sees `Facts` (`base/facts.blood`), which
@@ -46,7 +50,8 @@ Rules:
 - To search every pane, ask `Search` with the text. `Facts.search` has the hits, newest first in each pane, and
   grows as the servers answer. An empty text or closing the finder ends it.
 - To open something, ask for `Open` with your area's name and a word for `what`. The one on top has
-  the keyboard; Escape and a click beside it close it. The node that takes its keys is called `keys`.
+  the keyboard; Escape and a click beside it close it. The node that takes its keys is
+  called `keys`, and a line to type in is `base.TYPED`.
 - A key goes to the pane that has the keyboard on screen: ask `Type`. When that pane is still coming, or away with its
   connection, `app/early.blood` keeps it for that pane alone, in order, and says so when it had to throw it away. A paste
   asks `Give`.

@@ -21,7 +21,7 @@ pub linear struct Edge {
     /// The programs that are the way to another computer, by tag, and the line each is for.
     priv ways: Vec<(u64, u32)>,
     /// Ports of other computers that are here, for links.
-    priv carried: Vec<Carried> = [],
+    priv ports: bphux.net.Ports<desk.app.Reach> = bphux.net.Ports.new(),
     /// The sign-in that is going on.
     priv signs: Option<SignIn> = .None,
     /// The programs that speak for the ssh-agent, by tag, and the line each is for.
@@ -150,6 +150,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
         e.ways.push((tag, l.id.n))
     }
     let done = e.jobs.look(now_ns)
+    if !done.is_empty() { a.behind = true }
     e.hear_lua(mut out)
     e.speak_for_agent(mut a)
     for l in mut a.lines { with_acting(mut l) { mut x, mut core => let _ = x.tend(mut e.jobs, mut core) } }

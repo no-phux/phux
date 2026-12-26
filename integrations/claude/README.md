@@ -2,8 +2,7 @@
 
 This first-party Claude Code plugin exposes the bundled `phux mcp` server and
 publishes lifecycle metadata for Claude sessions in phux panes. It requires
-`phux` (with its `phux-mcp` companion beside it or on `PATH`) and a running
-local phux server.
+`phux` and a running local phux server.
 
 ```sh
 claude plugin marketplace add no-phux/phux

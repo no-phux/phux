@@ -1,6 +1,28 @@
 /// Works out, once after every change, what the areas are told and what the servers are.
 namespace desk.app
 
+/// What a turn of the loop leaves to do. Most turns bring no more than text that programs printed, and then the lists are
+/// as they were, however many panes there are. `told`: something else happened.
+pub fn App.catch_up(mut a: App, told: bool) -> bool {
+    let said = false
+    for l in mut a.lines { if std.mem.take(mut l.core.touched) { said = true } }
+    if said { let _ = a.settle(); return true }
+    if told || a.behind || a.windows.any({ w => !(w.between is .No) }) || a.lines.any({ l => l.core.approvals_due }) { return a.settle() }
+    if !std.mem.take(mut a.typed) && !a.lines.any({ l => l.core.printed }) { return false }
+    // Whether a question can still be answered is seen by what is on the screen of its pane.
+    if !a.windows.is_empty() && [q.doubtful for q in a.waiting()] != [q.doubtful for q in a.windows[0].facts.waiting] { return a.settle() }
+    let called = a.names_shown()
+    let at: u64 = 0
+    for w in 0..a.windows.len() {
+        if a.arrange(w) { let _ = a.settle(); return true }
+        // The panes are the same ones, and so are their names.
+        for f in mut a.windows[w].facts.frames { for t in mut f.tiles { t.name = called[at].clone(); at += 1 } }
+        a.windows[w].facts.selection = selection_in(a.panes, a.windows[w].facts.frames)
+    }
+    a.ask_branches()
+    false
+}
+
 /// True when the windows have to be drawn again though the person did nothing.
 pub fn App.settle(mut a: App) -> bool {
     let changed = a.settle_once()
@@ -205,28 +227,6 @@ pub fn App.go_on_from(mut a: App, w: u64, on: desk.base.PaneRef) {
     let panes: u64 = 0
     for t in a.lines[n].core.client.tabs { for s in t.root.slots() { if s.pane() != on.pane { panes += 1 } } }
     if panes == 0 { a.leave_ended(w) }
-}
-
-/// The last session of a window has no pane any more: to the pane before, or else to any that there is. An
-/// empty session with nothing beside it stays, and offers a new pane. One that is gone gives way to another.
-priv fn App.leave_ended(mut a: App, w: u64) {
-    if a.go_back(w) { return }
-    let n = a.showing(w) ?? { return }
-    let computer = a.lines[n].computer.clone()
-    let ended = a.lines[n].core.client.session.name.clone()
-    let line = a.lines[n].id
-    if session_with_panes(a.windows[w].facts.computers, computer, ended) is .Some(name) {
-        a.visit(w, computer, name, .Some(desk.base.Place { line, session: name.clone(), tab: .Some(0) }), .Here)
-    } else if a.lines[n].server.left {
-        let at = a.windows[w].facts.at
-        let next = a.dial(computer, .Last)
-        a.windows[w].frames[at] = a.windows[w].frames[at].with(next)
-    }
-}
-
-priv fn session_with_panes(all: [desk.base.Computer], computer: str, but: str) -> Option<str> {
-    for c in all { if c.name == computer { for s in c.sessions { if s.name != but && !s.tabs.is_empty() { return .Some(s.name.clone()) } } } }
-    .None
 }
 
 /// Lays one window out. True when it has to be drawn again at once; new text in a pane only sets `flowed`.

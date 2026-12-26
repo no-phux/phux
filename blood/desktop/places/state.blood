@@ -128,7 +128,9 @@ pub fn State.open(mut s: State, what: str, mut out: desk.base.Out) {
     s.at = 0
     s.typed = ""
     if s.doing.is_empty() { s.said = ""; s.failed = false }
-    out.asks.push(.Open { over: desk.base.Over { area: "places", what: what.clone() } })
+    let over = desk.base.Over { area: "places", what: what.clone() }
+    if what == "computers" { over.keys = desk.base.TYPED.clone() }
+    out.asks.push(.Open { over })
 }
 
 /// Runs phux. One thing at a time: what is said here is about the last one.

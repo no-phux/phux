@@ -233,6 +233,13 @@ pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
 
 pub fn Core.tell_colors(mut c: Core) { if c.client.connection is .Attached && c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) } }
 
+/// What to say when the server does not know `what`, and what brings a newer one without losing panes.
+pub fn Core.needs_newer(c: Core, what: str) -> str {
+    if c.two is .Some(_) { "${what} does not work on a phux 2.0 server yet." }
+    else if c.client.away.is_empty() { "${what} needs a newer phux server. Run `phux upgrade`; it keeps the panes." }
+    else { "${what} needs a newer phux on ${c.client.away}. Run `phux update` there; it keeps the panes." }
+}
+
 pub fn Core.say(mut c: Core, level: Level, text: str) {
     // The same again keeps the one there is.
     if c.client.notices.find_index({ n => n.level == level && n.text == text }) is .Some(i) { let _ = c.client.notices.remove(i) ?? { return } }

@@ -116,8 +116,8 @@ shasum -a 256 -c "$asset.sha256"
 ```
 
 Require the expected filename and a successful match before extracting.
-The same release publishes CycloneDX inventories `phux-$tag.cdx.json`
-and `phux-mcp-$tag.cdx.json`. Inspect each with
+The same release publishes the CycloneDX inventory `phux-$tag.cdx.json`.
+Inspect it with
 `jq -r '.components[] | [.name,.version,.purl] | @tsv' FILE`.
 The inventory describes dependencies; checksum verification authenticates
 the artifact. Neither establishes independent review of the build

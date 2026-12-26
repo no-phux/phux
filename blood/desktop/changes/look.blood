@@ -23,12 +23,7 @@ priv fn State.narrow(mut s: State, f: desk.base.Facts, kept: Option<File>) {
 }
 
 /// Without its last letter.
-priv fn shorter(text: str) -> str {
-    let out = ""
-    let last = ""
-    for c in text.chars() { out.push(last); last = std.text.from_scalar(c) }
-    out
-}
+priv fn shorter(text: str) -> str { if text.is_empty() { "" } else { text[..text.floor_char_boundary(text.len() - 1)].clone() } }
 
 priv fn seek(mut s: State, f: desk.base.Facts, move text: str, mut out: desk.base.Out) {
     let kept = s.file()

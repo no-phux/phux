@@ -22,7 +22,7 @@ const ENGINE = [
 /** The Rust side of the engine's C calls. C passes structs differently on each processor. */
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
-  "blood/{client,model}/**",
+  "blood/{client,dev,model}/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",
   "just/{blood,test}.just",
@@ -31,7 +31,7 @@ const CLIENT = [
 const DESKTOP = [
   ".github/{workflows/blood-desktop.yml,actions/{desk-libs,wgpu-native}/**}",
   ".config/wgpu-native.json",
-  "blood/{desktop,client}/**",
+  "blood/{desktop,client,dev}/**",
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock}.ts",
 ];

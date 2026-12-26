@@ -11,7 +11,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     let page = page(s, o.what)
     let rows = rows_of(s, f.mac)
     let (title, n) = page.clone() ?? ("Settings", rows.len())
-    desk.base.dialog(f, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
+    desk.base.dialog(f, title, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.list_title(f, title, mut v)
         let fault = fault_of(s)
         if !fault.is_empty() { v.text("fault", fault, v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 4.0), ..desk.base.lines(desk.base.SMALL, f.look.bad) })) }

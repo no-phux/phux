@@ -10,6 +10,10 @@ on:
         description: The commit that the packages were built from.
         required: true
         type: string
+      phux:
+        description: This run built phux too, as cli-TARGET. Else the app is tried with the one that is out.
+        required: true
+        type: boolean
       signed:
         description: The Mac app has Apple's certificate and notarization, and Gatekeeper must take it.
         required: false
@@ -21,43 +25,45 @@ permissions:
   contents: read
 
 jobs:
-  # Beside the app's build, for when phux has changed.
-  phux-linux:
-    strategy: &systems
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-    runs-on: ${{ matrix.os }}
+  mac:
+    runs-on: macos-26
     timeout-minutes: 45
+    env:
+      TARGET: aarch64-apple-darwin
     steps:
       - &source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - &kit
-        uses: ./.github/actions/proof-kit
-        with:
-          github-token: ${{ github.token }}
-          unsigned: ${{ runner.os == 'macOS' && !inputs.signed }}
-
-  mac:
-    # One job builds phux and does the rest: Macs are few, and nobody waits for this.
-    runs-on: macos-26
-    timeout-minutes: 75
-    steps:
-      - *source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desk-aarch64-apple-darwin
           path: ${{ runner.temp }}/dist
       - name: Install minisign
         run: brew install --quiet minisign
-      - *kit
+      # The phux that this app goes out with. The channel names the one that is out.
+      - &kit
+        name: Make a copy of phux that takes a key of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWN: ${{ inputs.phux }}
+          REF: ${{ inputs.ref }}
+          UNSIGNED: ${{ inputs.signed && '0' || '1' }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
+          archive="phux-blood.$REF-$TARGET.tar.gz"
+          if [ "$OWN" = true ]; then
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET"
+          else
+            gh release download channels -R "$GITHUB_REPOSITORY" --pattern blood.json
+            named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" blood.json; }
+            archive="$(named name)"
+            gh release download blood -R "$GITHUB_REPOSITORY" --pattern "$archive"
+            echo "$(named sha256)  $archive" | shasum -a 256 --check
+          fi
+          bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit"
       - name: Install Phux, the app that must stay as it is
         env:
           GH_TOKEN: ${{ github.token }}
@@ -148,23 +154,33 @@ jobs:
           retention-days: 14
 
   linux:
-    needs: phux-linux
-    strategy: *systems
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
     steps:
       - *source
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desk-${{ matrix.target }}
           path: ${{ runner.temp }}/dist
+      - name: Install a screen for it
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils xvfb xdotool imagemagick sway grim wtype \
+            mesa-vulkan-drivers fonts-dejavu-core at-spi2-core dbus-daemon libglib2.0-bin
       - *kit
       - name: Install, use, update, go back and remove
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils xvfb xdotool imagemagick sway grim wtype \
-            mesa-vulkan-drivers fonts-dejavu-core at-spi2-core dbus-daemon libglib2.0-bin
           # The app must open without this one, which few machines have.
           if ldconfig -p | grep xcb-imdkit; then exit 1; fi
           desktop-file-validate packaging/blood-desktop/sh.phux.blood.desktop
