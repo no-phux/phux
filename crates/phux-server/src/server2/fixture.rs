@@ -7,11 +7,11 @@ use phux_protocol::v2 as wire;
 use tokio_util::sync::CancellationToken;
 
 use super::client::{Client, Out};
-use super::first::First;
 use super::handover::Door;
 use super::host::{Host, owner};
 use super::keep::Stored;
 use super::rest::Rest;
+use super::settings::{Current, Settings};
 use crate::creators::Registry;
 use crate::edge2::Viewer;
 use crate::state::{OsKeys, now_stamp};
@@ -28,7 +28,7 @@ pub(super) fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::
         registry,
         server,
         "test".to_owned(),
-        First::new(phux_config::FirstSession::default(), "/bin/sh".to_owned()),
+        Current::new(Settings::fixed(&phux_config::Config::default())),
         Vec::new(),
         super::JUDGES_WITHIN,
         Door::new(None).0,

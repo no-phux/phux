@@ -10,8 +10,8 @@ use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
     AGENTS, AWAKE, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
-    KeepAwakeAsked, PATHS, PIECE, PathsAsked, REPLY, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY,
-    SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
+    KeepAwakeAsked, PATHS, PIECE, PathsAsked, RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT,
+    SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
@@ -21,6 +21,7 @@ use serde::de::DeserializeOwned;
 use super::host::Host;
 use super::keys;
 use super::search;
+use super::settings;
 use super::terminal::named;
 use crate::about;
 use crate::creators::Method;
@@ -35,7 +36,8 @@ type Answered = Result<Opaque, CallFailed>;
 
 /// Each that reads takes the right to type, but for two: whoever has it could
 /// run the same in a shell, and nobody else reads more of the machine than what
-/// its blocks show. Only who may do everything replaces the server.
+/// its blocks show. Only who may do everything replaces the server, or
+/// makes it read the config again.
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
@@ -51,14 +53,14 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         repeat: Repeat::Safe,
         timeout_ms: WITHIN_MS,
     };
-    let upgrade = MethodSpec {
+    let whole = |name, repeat| MethodSpec {
         effect: Effect::Write,
         need: Need {
             verbs: Verbs::ALL,
             class: None,
         },
-        repeat: Repeat::Once,
-        ..method((UPGRADE, Verb::Input))
+        repeat,
+        ..method((name, Verb::Input))
     };
     let types = [
         AGENTS, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, PATHS, SSH_NEXT, SSH_REPLY,
@@ -66,7 +68,8 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let types = types.map(|name| (name, Verb::Input));
     let looks = [AWAKE, SEARCH].map(|name| (name, Verb::Observe));
     let reads = types.into_iter().chain(looks).map(method);
-    reads.chain([upgrade]).collect()
+    let wholes = [whole(RELOAD, Repeat::Safe), whole(UPGRADE, Repeat::Once)];
+    reads.chain(wholes).collect()
 });
 
 pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
@@ -123,6 +126,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
                 result,
             }))
         }
+        RELOAD => json(&settings::reload(&host).await.map_err(refused)?),
         UPGRADE => {
             let ask: UpgradeAsked = asked(&call)?;
             let door = host.with(|server, _| server.door.clone());
@@ -193,7 +197,7 @@ async fn checkout(ask: CheckoutAsked) -> Answered {
 }
 
 async fn agents(host: &Host) -> Answered {
-    let shell = host.with(|server, _| server.first.shell.clone());
+    let shell = host.with(|server, _| server.settings.now().shell);
     let found = about::agents::installed(&shell, false).await;
     json(&found.ok_or_else(|| CallFailed::Failed {
         why: "the shell did not say what it would run".to_owned(),

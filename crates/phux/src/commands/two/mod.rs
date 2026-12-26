@@ -16,6 +16,7 @@ mod aim;
 mod asks;
 mod attach;
 mod change;
+mod doctor;
 mod download;
 mod git;
 mod look;
@@ -33,6 +34,7 @@ mod wait;
 mod watch;
 mod wheel;
 
+pub(crate) use doctor::doctor;
 pub(crate) use named::{names, session_of};
 
 use std::path::{Path, PathBuf};

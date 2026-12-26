@@ -32,7 +32,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use phux_config::ScrollbackLimits;
 use phux_core::block::{
     BlockKey, CreatorName, EndsWith, Facts, FlavorName, FlavorRef, Opaque, RunId,
 };
@@ -45,6 +44,7 @@ use phux_resource::creator::{
 };
 use phux_terminal_api::TerminalEngineFactory;
 
+use super::settings::Current;
 use run::Run;
 
 pub use phux_protocol::v2::terminal::{
@@ -56,14 +56,9 @@ pub use phux_protocol::v2::terminal::{
 #[derive(Debug)]
 pub(super) struct Terminals {
     engine: Arc<dyn TerminalEngineFactory>,
-    /// The person's own.
-    shell: String,
-    /// Whether it is started as a login shell.
+    settings: Current,
+    /// Whether shells are started as login shells.
     login: bool,
-    /// Whether their notifications are for the person.
-    notes: bool,
-    /// How much each one keeps of what it showed.
-    history: ScrollbackLimits,
     /// Where `phux` finds this server from inside.
     socket: PathBuf,
     runs: Runs,
@@ -115,17 +110,14 @@ pub(super) fn starts_by_itself(made_by: &FlavorRef) -> bool {
 impl Terminals {
     pub(super) fn new(
         engine: Arc<dyn TerminalEngineFactory>,
-        (shell, login): (String, bool),
-        notes: bool,
-        history: ScrollbackLimits,
+        settings: Current,
+        login: bool,
         socket: PathBuf,
     ) -> Self {
         Self {
             engine,
-            shell,
+            settings,
             login,
-            notes,
-            history,
             socket,
             runs: Runs::default(),
             colors: LastColors::default(),

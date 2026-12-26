@@ -119,6 +119,7 @@ pub(in crate::runtime) fn spawn_shutdown_folder<F>(
 /// and report on their own.
 pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<ReloadedConfig, String> {
     let reread = state.with_mut(|s| s.config_sections_mut().clone()).reread();
+    let reread = reread.and_then(Result::ok);
     let satellites = crate::hub::reload_satellites(state);
     let uplinks = crate::uplink::reload_uplinks(state);
     crate::plugin_startup::request_reload(state);
@@ -128,7 +129,7 @@ pub(in crate::runtime) fn reload_config(state: &SharedState) -> Result<ReloadedC
         not_applied.extend_from_slice(&reread.waiting);
         let changed = reread.changed.clone();
         state.with_mut(|s| {
-            s.config_mut().take_defaults(&reread.defaults);
+            s.config_mut().take_defaults(&reread.config.defaults);
             s.config_sections_mut().commit(reread);
         });
         crate::keep_awake::nudge();

@@ -117,7 +117,7 @@ impl Run {
             events: engine.events,
             found: engine.agent_state,
             branch: Branch::default(),
-            says: Says::new(of.notes.then_some(engine.program_note)),
+            says: Says::new(of.settings.now().notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
             runs: of.runs.clone(),

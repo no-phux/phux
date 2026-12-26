@@ -82,6 +82,7 @@ mod rest;
 mod same;
 mod search;
 mod send;
+mod settings;
 mod sizes;
 mod socket;
 mod start;
@@ -98,8 +99,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_config::shell::resolve_shell;
-use phux_config::{FirstSession, FromPrograms, KeepAwake, ScrollbackLimits, loader};
+use phux_config::loader;
 use phux_core::InstanceId;
 use phux_core::block::{CreatorName, HostKey, Model};
 use phux_core::{FreshKeys as _, SessionKey, Stamp};
@@ -117,18 +117,19 @@ use crate::org_store::v2::{self, Seed, Store};
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
-use first::First;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
 use place::Address;
 use rest::Rest;
+use settings::Current;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
 pub use handover::Again;
 pub use old::Old;
 pub use place::{SOCKET, dir_of};
+pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
     BELL, COMMAND, CREATOR, EVENT, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
@@ -144,18 +145,8 @@ pub struct Config {
     pub name: String,
     /// What draws terminals.
     pub engine: Arc<dyn TerminalEngineFactory>,
-    /// What runs in a terminal that was opened with nothing to run.
-    pub shell: String,
-    /// The first session, for a client that leaves it to the server.
-    pub first: FirstSession,
-    /// When the computer is kept awake, until a client says otherwise.
-    pub awake: KeepAwake,
-    /// Whether programs here may use the ssh keys of a client that offers them.
-    pub agent: bool,
-    /// Whether what a program notifies of (OSC 9 and 777) is for the person.
-    pub notes: bool,
-    /// How much a terminal keeps of what it showed.
-    pub history: ScrollbackLimits,
+    /// What the person's config says.
+    pub settings: Settings,
     /// More creators that are built into it, beside the one of terminals.
     pub creators: Vec<Arc<dyn Creator>>,
     /// How long a creator gets to judge an answer before its sender hears
@@ -186,12 +177,7 @@ impl Config {
             dir,
             name: phux_config::instance::local_host_name(),
             engine,
-            shell: resolve_shell(theirs.defaults.shell.as_deref()),
-            first: FirstSession::of(&theirs.defaults),
-            awake: theirs.defaults.keep_awake,
-            agent: theirs.forward.agent,
-            notes: theirs.notifications.from_programs == FromPrograms::Notes,
-            history: theirs.defaults.scrollback_limits(),
+            settings: Settings::of(theirs),
             creators: Vec::new(),
             judges_within: JUDGES_WITHIN,
             linked: SatelliteSource::new(|| {
@@ -259,16 +245,16 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         Some(_) => Address::keep(socket)?,
         None => Address::claim(socket)?,
     };
-    if config.agent {
+    let settings = host.with(|server, _| server.settings.clone());
+    if settings.now().agent {
         ssh_agent::start(&host, address.path(), &config.stop);
     }
     let agent = host.broker(|broker| broker.socket.clone());
     host.with(|server, _| server.registry.set_ssh_agent(agent));
     let terminals = Terminals::new(
         config.engine,
-        (config.shell, start.login),
-        config.notes,
-        config.history,
+        settings,
+        start.login,
         address.path().to_owned(),
     );
     let terminals = Arc::new(terminals);
@@ -280,7 +266,6 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
-    host.with(|server, _| server.awake.configured = config.awake);
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
     let listener = Rc::new(if let Some(before) = before {
@@ -356,7 +341,7 @@ fn host(config: &Config, door: Door) -> Result<Host, Error> {
         registry,
         id,
         config.name.clone(),
-        First::new(config.first.clone(), config.shell.clone()),
+        Current::new(config.settings.clone()),
         opened.claimed,
         config.judges_within,
         door,

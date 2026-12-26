@@ -1,0 +1,98 @@
+//! What the server takes from the person's config, and takes again when it is
+//! told to read it again.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use phux_config::shell::resolve_shell;
+use phux_config::{Config, FirstSession, FromPrograms, KeepAwake, ScrollbackLimits, loader};
+use phux_protocol::v2::host::Reloaded;
+
+use super::host::Host;
+use crate::keep_awake;
+use crate::runtime::ConfigSections;
+
+/// What the server goes by. What already runs keeps what it was started with.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// What runs in a terminal that was opened with nothing to run.
+    pub shell: String,
+    /// The first session, for a client that leaves it to the server.
+    pub(super) first: FirstSession,
+    /// When the computer is kept awake, until a client says otherwise.
+    pub(super) awake: KeepAwake,
+    /// Whether programs here may use the ssh keys of a client that offers them.
+    /// Only counts when the server starts.
+    pub(super) agent: bool,
+    /// Whether what a program notifies of (OSC 9 and 777) is for the person.
+    pub(super) notes: bool,
+    /// How much a terminal keeps of what it showed.
+    pub(super) history: ScrollbackLimits,
+    sections: ConfigSections,
+}
+
+impl Settings {
+    /// What `config` says, for a server that can't read it again.
+    #[must_use]
+    pub fn fixed(config: &Config) -> Self {
+        Self {
+            shell: resolve_shell(config.defaults.shell.as_deref()),
+            first: FirstSession::of(&config.defaults),
+            awake: config.defaults.keep_awake,
+            agent: config.forward.agent,
+            notes: config.notifications.from_programs == FromPrograms::Notes,
+            history: config.defaults.scrollback_limits(),
+            sections: ConfigSections::default(),
+        }
+    }
+
+    /// What `config` says, which the person's files said just now.
+    #[must_use]
+    pub fn of(config: &Config) -> Self {
+        let read = || loader::load().map_err(|why| why.to_string());
+        Self {
+            sections: ConfigSections::new(config, read),
+            ..Self::fixed(config)
+        }
+    }
+}
+
+/// The settings that count now. Every clone is the same one.
+#[derive(Debug, Clone)]
+pub(super) struct Current(Arc<Mutex<Settings>>);
+
+impl Current {
+    pub(super) fn new(settings: Settings) -> Self {
+        Self(Arc::new(Mutex::new(settings)))
+    }
+
+    pub(super) fn now(&self) -> Settings {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn take(&self, settings: Settings) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = settings;
+    }
+}
+
+/// Read the person's files again. While they are wrong nothing changes.
+pub(super) async fn reload(host: &Host) -> Result<Reloaded, String> {
+    let settings = host.with(|server, _| server.settings.clone());
+    let mut sections = settings.now().sections;
+    let again = sections.clone();
+    let read = tokio::task::spawn_blocking(move || again.reread()).await;
+    let read = read.map_err(|why| why.to_string())?;
+    let read = read.unwrap_or_else(|| Err("this server follows no file".to_owned()))?;
+
+    let answer = Reloaded {
+        changed: read.changed.clone(),
+        waiting: read.waiting.clone(),
+    };
+    let next = Settings::fixed(&read.config);
+    sections.commit(read);
+    settings.take(Settings { sections, ..next });
+    keep_awake::nudge();
+    Ok(answer)
+}
