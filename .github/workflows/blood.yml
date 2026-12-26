@@ -105,7 +105,7 @@ jobs:
         run: bun tools/main.ts desk-plan "$GITHUB_SHA"
       # With the variable BLOOD_BUILT off, each landing builds its own.
       - id: built
-        if: steps.release.outputs.phux == 'true' && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_BUILT != 'off'
+        if: steps.release.outputs.phux == 'true' && vars.BLOOD_BUILT != 'off'
         uses: ./.github/actions/blood-built
         with:
           github-token: ${{ github.token }}
