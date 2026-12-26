@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
-use phux_core::{OperationId, PrincipalId, SessionKey};
+use phux_core::{OperationId, PrincipalId, SessionKey, Stamp};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2::client::{AskAnswer, FromClient, Hold, ViewOpen};
@@ -23,6 +23,7 @@ use phux_resource::creator::{
     ViewFailed, ViewStart,
 };
 use phux_server::server2::{JUDGES_WITHIN, SOCKET};
+use phux_server::state::now_stamp;
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -154,6 +155,11 @@ impl BlockIo for Asks {
         if word == "another" {
             self.core.ask(question(2));
         }
+        if word == "soon" {
+            let mut ask = question(2);
+            ask.until = Some(Stamp(now_stamp().0 + 500));
+            self.core.ask(ask);
+        }
         Box::pin(async move {
             match word.as_str() {
                 "later" => heard.goes_on.notified().await,
@@ -163,7 +169,7 @@ impl BlockIo for Asks {
                     std::future::pending::<()>().await;
                 }
                 "lost" => return AnswerVerdict::Unknown,
-                "wrong" | "another" => {
+                "wrong" | "another" | "soon" => {
                     let why = "not that one".to_owned();
                     return AnswerVerdict::Refused { why };
                 }
@@ -485,6 +491,17 @@ fn a_late_verdict_closes_the_question() {
     let over = here.verdict(&mut client, new_id(), 1, "good");
     assert_eq!(over, Verdict::TooLate);
     assert_eq!(here.heard.count(), 1);
+}
+
+/// Its creator says no more, as one does that was killed.
+#[test]
+fn a_question_ends_with_its_time() {
+    let (here, mut client) = Here::that_waits(SHORT);
+    let refused = here.verdict(&mut client, new_id(), 1, "soon");
+    assert_eq!(refused, Verdict::Refused);
+    here.asks(&mut client, Some(2));
+    here.asks(&mut client, None);
+    here.asks(&mut here.joined(), None);
 }
 
 /// No client hears it either, not even in an event.
