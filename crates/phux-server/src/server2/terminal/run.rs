@@ -87,6 +87,8 @@ pub(super) struct Run {
     asked: Asked,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
+    /// The block is gone, so nobody looks at what the program leaves.
+    closed: AtomicBool,
     /// The program is gone.
     over: AtomicBool,
     /// What it last looked like, once it is over.
@@ -151,6 +153,7 @@ impl Run {
             proc: engine.proc,
             asked: Asked::default(),
             token: engine.token.clone(),
+            closed: AtomicBool::new(false),
             over: AtomicBool::new(false),
             last: Mutex::new(None),
         });
@@ -481,8 +484,11 @@ impl Follow {
         }
         self.run.keep();
         self.redraw(CutWhy::Final).await;
-        let last = Left::of(&self.run.terminal).await;
-        *lock(&self.run.last) = last;
+        if !self.run.closed.load(Ordering::Relaxed) {
+            // It draws all the history, which takes a while.
+            let last = Left::of(&self.run.terminal).await;
+            *lock(&self.run.last) = last;
+        }
         self.run.over.store(true, Ordering::Relaxed);
         self.run.token.cancel();
         // Whoever holds the block still holds this.

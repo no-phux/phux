@@ -156,6 +156,7 @@ impl BlockIo for Run {
     }
 
     fn closed(&self, gone: Gone) {
+        self.closed.store(true, Ordering::Relaxed);
         self.stop(gone.how);
     }
 
