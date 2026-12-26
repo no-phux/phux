@@ -16,7 +16,24 @@ impl LinkTransport for NetLinkTransport {
         spec: &DialSpec,
         token: Option<String>,
     ) -> Result<NetLinkConn, String> {
-        let result: Result<NetLinkConn, String> = match spec {
+        let mut conn = self.dial(host, spec, token).await?;
+        // HELLO/profile negotiation is mandatory on every transport,
+        // including the SSH bridge.
+        let selection = negotiate_link(&mut conn, self.bootstrap).await?;
+        conn.install_negotiated(selection)?;
+        Ok(conn)
+    }
+}
+
+impl NetLinkTransport {
+    /// A connection on which nothing was said yet.
+    pub(super) async fn dial(
+        &self,
+        host: &SatelliteHost,
+        spec: &DialSpec,
+        token: Option<String>,
+    ) -> Result<NetLinkConn, String> {
+        match spec {
             DialSpec::Inbound => self.adopt_inbound(host).await,
             DialSpec::Quic {
                 host,
@@ -82,14 +99,7 @@ impl LinkTransport for NetLinkTransport {
                 debug_assert!(token.is_none(), "ssh dials carry no bearer token");
                 ssh_link(&self.ssh_program, ssh_argv(user.as_deref(), host, *port))
             }
-        };
-        let mut conn = result?;
-
-        // HELLO/profile negotiation is mandatory on every transport,
-        // including the SSH bridge.
-        let selection = negotiate_link(&mut conn, self.bootstrap).await?;
-        conn.install_negotiated(selection)?;
-        Ok(conn)
+        }
     }
 }
 

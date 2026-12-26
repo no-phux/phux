@@ -78,8 +78,10 @@ mod tell;
 mod terminal;
 mod typing;
 mod views;
+mod way;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -95,6 +97,7 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
 use crate::creators::{Linked, Registry};
+use crate::hub::SatelliteSource;
 use crate::org_store::v2::{self, Seed, Store};
 use crate::state::{OsKeys, now_stamp};
 use first::First;
@@ -130,6 +133,10 @@ pub struct Config {
     /// How long a creator gets to judge an answer before its sender hears
     /// that nobody knows.
     pub judges_within: Duration,
+    /// Reads which computers are linked, each time one is asked for.
+    pub linked: SatelliteSource,
+    /// The program that reaches those behind ssh.
+    pub ssh: OsString,
     /// Ends the server.
     pub stop: CancellationToken,
 }
@@ -210,7 +217,8 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
-    let accepts = tokio::task::spawn_local(socket::accept(host.clone(), listener));
+    let ways = way::Ways::new(config.linked, config.ssh);
+    let accepts = tokio::task::spawn_local(socket::accept(host.clone(), ways, listener));
     let ended = tokio::select! {
         () = config.stop.cancelled() => Ok(()),
         // Without its one creator there is nothing left to serve.
@@ -291,6 +299,11 @@ pub fn run(
         notes: theirs.notifications.from_programs == FromPrograms::Notes,
         creators: Vec::new(),
         judges_within: JUDGES_WITHIN,
+        linked: SatelliteSource::new(|| {
+            let config = loader::load().map_err(|why| why.to_string())?;
+            Ok(config.satellites)
+        }),
+        ssh: std::env::var_os("PHUX_SSH").unwrap_or_else(|| "ssh".into()),
         stop: stop.clone(),
     };
     tokio::task::LocalSet::new().block_on(&runtime, async move {

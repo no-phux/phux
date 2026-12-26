@@ -52,6 +52,12 @@ pub(crate) fn run_attach_rec(
     // `--socket` says local; it goes through the same repair ladder as `--remote`.
     if socket.is_none()
         && let Some(name) = session.as_deref()
+        && let Some(target) = super::far::linked(name)
+    {
+        return super::remote::run_attach_linked(&target, None, rec);
+    }
+    if socket.is_none()
+        && let Some(name) = session.as_deref()
         && let Some(entry) = host_registry::find(name)
     {
         return crate::commands::remote_target::run_registered(name, entry, rec);
@@ -253,6 +259,7 @@ pub(crate) fn missing_session_without_tty(
     let socket_path = socket.map_or_else(default_socket_path, std::path::Path::to_path_buf);
     if socket.is_none()
         && (host_registry::find(name).is_some()
+            || super::far::linked(name).is_some()
             || crate::commands::attach::far::split(name, &socket_path)
                 .map_or(true, |found| found.is_some()))
     {

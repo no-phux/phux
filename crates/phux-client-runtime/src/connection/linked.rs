@@ -1,0 +1,39 @@
+//! A computer that the 2.0 server here has linked: the server is asked for it,
+//! and the connection is one to that computer from then on.
+
+use bytes::BytesMut;
+use phux_protocol::v2::FromServer;
+use phux_protocol::v2::client::{FromClient, To};
+use phux_protocol::v2::server::ToClient;
+
+use super::establish::DialFailure;
+use super::io::Io;
+
+pub(super) async fn pass_on(mut io: Io, computer: &str) -> Result<Io, DialFailure> {
+    let ask = To {
+        request_id: 1,
+        computer: computer.to_owned(),
+    };
+    let not_reached =
+        |why: &str| DialFailure::Linked(format!("'{computer}' is not reached: {why}"));
+    let mut frame = BytesMut::new();
+    FromClient::from(ask)
+        .encode(&mut frame)
+        .map_err(|why| not_reached(&why.to_string()))?;
+    if io.write_frame(&frame).await.is_err() {
+        return Err(not_reached("the server here hung up"));
+    }
+    // Nothing comes after the answer until the client has said HELLO.
+    let answer = match io.read_frames().await {
+        Ok(Some(frames)) => frames.into_iter().next(),
+        Ok(None) | Err(_) => None,
+    };
+    let answer = answer.map(|frame| FromServer::decode(&frame));
+    match answer {
+        Some(Ok(FromServer::Client(ToClient::Done(_)))) => Ok(io),
+        Some(Ok(FromServer::Client(ToClient::Failed(failed)))) => {
+            Err(DialFailure::Linked(failed.message))
+        }
+        _ => Err(not_reached("the server here passes no connections on")),
+    }
+}

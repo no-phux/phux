@@ -11,13 +11,13 @@ use crate::cli::Said;
 use crate::server::{Server, built, until};
 
 /// A server of either protocol.
-enum Any {
+pub enum Any {
     One { home: TempDir, child: Child },
     Two(Server),
 }
 
 impl Any {
-    fn start(protocol: u8) -> Self {
+    pub fn start(protocol: u8) -> Self {
         if protocol == 2 {
             return Self::Two(Server::new());
         }
@@ -34,21 +34,21 @@ impl Any {
         Self::One { home, child }
     }
 
-    fn home(&self) -> &Path {
+    pub fn home(&self) -> &Path {
         match self {
             Self::One { home, .. } => home.path(),
             Self::Two(server) => server.home.path(),
         }
     }
 
-    fn socket(&self) -> PathBuf {
+    pub fn socket(&self) -> PathBuf {
         match self {
             Self::One { home, .. } => home.path().join("phux.sock"),
             Self::Two(server) => server.socket(),
         }
     }
 
-    fn says(&self, args: &[&str]) -> Said {
+    pub fn says(&self, args: &[&str]) -> Said {
         let output = command(self.home(), &self.socket())
             .args(args)
             .output()
@@ -60,7 +60,7 @@ impl Any {
         }
     }
 
-    fn does(&self, args: &[&str]) -> String {
+    pub fn does(&self, args: &[&str]) -> String {
         let said = self.says(args);
         assert_eq!(said.code, Some(0), "{args:?}: {said:?}");
         said.out
@@ -68,6 +68,15 @@ impl Any {
 
     /// Add `there` as `box`.
     fn adds(&self, there: &Self) {
+        self.knows("remote", there);
+    }
+
+    /// Have the server here reach `there` as `box`.
+    pub fn links(&self, there: &Self) {
+        self.knows("satellites", there);
+    }
+
+    fn knows(&self, as_one_of: &str, there: &Self) {
         let ssh = format!(
             "#!/bin/sh\nexec '{}' stdio-bridge --socket '{}'\n",
             Path::new(&built("phux")).display(),
@@ -78,8 +87,8 @@ impl Any {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
         let config = self.home().join(".config/phux");
         std::fs::create_dir_all(&config).unwrap();
-        let added = "[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\n";
-        std::fs::write(config.join("config.toml"), added).unwrap();
+        let known = format!("[[{as_one_of}]]\nname = \"box\"\nendpoint = \"ssh://box\"\n");
+        std::fs::write(config.join("config.toml"), known).unwrap();
     }
 }
 

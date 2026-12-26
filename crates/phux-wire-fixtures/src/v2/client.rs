@@ -7,7 +7,7 @@ use phux_protocol::v2::client::{
     AgentRegister, Apply, AskAnswer, BlockCall, BlockRead, CallerAttach, CallerDetach,
     CreatorsRead, DataRead, DataWrite, Detach, DetachClients, FlavorsRead, HostRead, Input,
     LeaseClaim, Ping, ReceiptRead, Resize, Resolve, Seen, SendInput, SessionRead, Show, Showing,
-    SizeClaim, Subscribe, ViewClose, ViewOpen, ViewUp,
+    SizeClaim, Subscribe, To, ViewClose, ViewOpen, ViewUp,
 };
 use phux_protocol::v2::{
     Act, Attribution, Data, FromClient, Hello, Hold, Kept, LogId, Opaque, Open, RunId, Secret,
@@ -67,6 +67,11 @@ pub(super) fn messages() -> Vec<FromClient> {
 fn asks() -> Vec<FromClient> {
     vec![
         hello().into(),
+        To {
+            request_id: 24,
+            computer: "box".to_owned(),
+        }
+        .into(),
         Ping { nonce: 42 }.into(),
         Detach {}.into(),
         Apply {
