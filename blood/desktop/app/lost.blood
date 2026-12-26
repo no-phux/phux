@@ -79,6 +79,8 @@ pub fn App.tell_lost(mut a: App, front: u64, computers: [desk.base.Computer]) {
     for c in computers {
         let new: Vec<desk.base.Lost> = []
         for s in c.sessions { for x in s.lost { if !a.told.contains(x.key) { new.push(x.clone()) } } }
+        // One button at a time: that of the old server goes first.
+        if a.lines[n].offer == .Some("open-old") { return }
         // What they are called comes a moment after them.
         if new.is_empty() || new.any({ x => x.command is .None && x.fault is .None }) { continue }
         for x in new { a.told.push(x.key.clone()) }
@@ -97,7 +99,7 @@ priv fn App.told_enough(mut a: App, front: u64, computers: [desk.base.Computer])
     let open = a.windows[front].top() is .Some(o) && o.what == "not-back"
     if a.missing.is_empty() || !open && computers.any({ c => c.sessions.any({ s => !s.lost.is_empty() }) }) { return }
     for text in std.mem.take(mut a.missing) { for l in mut a.lines { l.unsay(text) } }
-    for l in mut a.lines { l.offer = .None }
+    for l in mut a.lines { if l.offer == .Some("not-back") { l.offer = .None } }
 }
 
 /// The newest of them, for the file.

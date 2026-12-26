@@ -129,14 +129,17 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
 /// The session that shows the phux from before 2.0.
 priv const OLD: str = "phux-1"
 
+/// An attach starts a server where none is, and this one may have ended since, also when the pane is started again.
+priv const ATTACH: str = "phux --socket \"$$1\" ls > /dev/null 2>&1 && exec phux --socket \"$$1\" attach; echo 'The phux from before 2.0 has ended.'"
+
 /// That phux draws itself in a pane, with all that it has.
 priv fn open_old(f: desk.base.Facts, mut out: desk.base.Out) {
     for c in f.computers {
         let .Some(old) = c.old else { continue }
         // The word that it runs has done its work.
-        out.asks.push(.Run { act: desk.base.named("put-away"), on: .None })
+        out.asks.push(.Unsay { text: old.says.clone() })
         if c.sessions.any({ s => s.name == OLD && !s.tabs.is_empty() }) { out.asks.push(.Visit { computer: "", session: OLD.clone(), put: .Here }) }
-        else { out.asks.push(.Make { computer: "", session: OLD.clone(), cwd: "", argv: ["phux", "--socket", old.socket.clone(), "attach"], put: .Here }) }
+        else { out.asks.push(.Make { computer: "", session: OLD.clone(), cwd: "", argv: ["/bin/sh", "-c", ATTACH.clone(), "sh", old.socket.clone()], put: .Here }) }
     }
 }
 
