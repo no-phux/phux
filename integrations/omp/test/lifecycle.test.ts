@@ -107,22 +107,18 @@ describe("OMP host lifecycle", () => {
     expect(f.mutations()).toEqual([]);
   });
 
-  test("a name that a person gave stays when OMP comes, changes its session and goes", async () => {
-    const f = fixture(); const host = sdk(f.cli);
-    const named = (record: object) => { f.pane.sources = [{ kind: "agent_record", signal: "", confidence: 1, observed: JSON.stringify(record) }]; };
-    const record = () => JSON.parse(f.pane.sources[0].observed);
-    named({ name: "reviewer", kind: "claude", attention: "high" });
-    await host.event("session_start");
-    expect(record()).toEqual({ name: "reviewer", attention: "high", kind: "omp", session: "omp:one" });
-    host.setId("two"); await host.event("session_switch");
-    expect(record()).toEqual({ name: "reviewer", attention: "high", kind: "omp", session: "omp:two" });
-    // Named once more, which replaces the whole record. OMP goes on.
-    named({ name: "critic" });
-    await host.event("agent_start");
-    expect(f.calls.filter(call => call.verb === "prompt")).toHaveLength(1);
-    await host.event("session_shutdown");
-    expect(record()).toEqual({ name: "critic" });
-    expect(f.mutations().map(call => call.verb)).not.toContain("clear");
+  // As a 2.0 server keeps it: the name is not the one that OMP asked for.
+  test("reports in a pane that a person named", async () => {
+    const f = fixture();
+    const set = f.cli.agentSet;
+    f.cli.agentSet = (target, record) => set(target, { ...record, name: "reviewer" });
+    const observed = (record: object) => [{ kind: "agent_record", signal: "", confidence: 1, observed: JSON.stringify(record) }];
+    f.pane.sources = observed({ name: "reviewer", attention: "high" });
+    const host = sdk(f.cli);
+    await host.event("session_start"); await host.event("agent_start"); await host.event("agent_end");
+    host.setId("two"); await host.event("session_switch"); await host.event("session_shutdown");
+    expect(f.mutations().map(call => call.verb)).toEqual(
+      ["set", "open", "session_start", "prompt", "stop", "session_end", "close", "set", "open", "session_start", "session_end", "close", "clear"]);
   });
 
   test("adopt exact child; replacement fences emits and close and declaration clear", async () => {
