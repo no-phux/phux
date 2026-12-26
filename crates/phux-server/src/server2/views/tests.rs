@@ -14,7 +14,7 @@ use phux_resource::creator::{
 };
 use tokio::task::LocalSet;
 
-use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
+use super::{BEHIND_BYTES, COMES_WITHIN, Held, Pace, State, View, ViewId};
 use crate::creators::Registry;
 use crate::edge2::Viewer;
 use crate::server2::client::{Client, Out, Written};
@@ -146,6 +146,7 @@ impl Waiting {
                 asked: 1,
                 ..held(Some(3), &[4])
             }),
+            pace: None,
             turn: 0,
             up: None,
             ending: None,
@@ -257,6 +258,50 @@ async fn what_shows_its_newest_skips_those_between() -> Tested {
     LocalSet::new().run_until(shows).await
 }
 
+/// Of what a client did not say it has shown two are on their way, whatever
+/// it reads: they may lie in a line, or nobody sees them. The last picture
+/// of a run comes all the same.
+#[tokio::test(start_paused = true)]
+async fn a_picture_waits_for_the_client_to_show_those_before() -> Tested {
+    let paced = async {
+        let mut waiting = Waiting::new()?;
+        waiting.host.with(|server, _| {
+            if let Some(view) = server.views.all.get_mut(&waiting.id) {
+                view.state = State::Shows(0);
+                view.cuts = 0;
+                view.pace = Some(Pace::new());
+            }
+        });
+        let mut sent = Vec::new();
+        for _ in 0..5 {
+            waiting.shows(vec![0; 10])?;
+            sent.extend(waiting.sent()?);
+            waiting.written.wrote(100);
+            waiting.host.with(|server, _| server.caught_up(1));
+        }
+        assert_eq!(
+            sent,
+            ["picture after 1", "ready", "picture after 2", "ready"]
+        );
+        // One it never got, and one it has.
+        waiting.host.with(|server, _| server.shown(waiting.id, 7));
+        assert_eq!(waiting.sent()?, [""; 0]);
+        waiting.host.with(|server, _| server.shown(waiting.id, 1));
+        assert_eq!(waiting.sent()?, ["picture after 5", "ready"]);
+        waiting.written.wrote(100);
+        waiting.shows(vec![0; 10])?;
+        assert_eq!(waiting.sent()?, [""; 0]);
+        let ended = EndWhy::RunEnded;
+        waiting
+            .host
+            .with(|server, _| server.end_views(AT.block, Some(AT.run), ended));
+        let last = ["picture after 6", "ready", "RunEnded at Some(6)"];
+        assert_eq!(waiting.sent()?, last);
+        Ok(())
+    };
+    LocalSet::new().run_until(paced).await
+}
+
 /// Two that change all the time are sent in turn, one at a time, so that
 /// neither keeps the other or what is typed from the client.
 #[tokio::test(start_paused = true)]
@@ -272,6 +317,7 @@ async fn what_shows_its_newest_takes_turns() -> Tested {
                 format: one.format.clone(),
                 input: Vec::new(),
                 state: State::Shows(0),
+                pace: None,
                 up: None,
                 ..one
             };
@@ -351,6 +397,7 @@ async fn a_small_picture_does_not_wait_for_a_large_one() -> Tested {
                 cuts: 0,
                 state: State::Waits(held(None, &[])),
                 up: None,
+                pace: None,
                 ending: None,
             };
             server.views.all.insert(beside, view);
