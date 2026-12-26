@@ -44,7 +44,7 @@ priv fn session_json() -> str {
 priv fn met() -> Fake fails { std.Malformed } {
     let a = app_with("")
     let c = bphux.state.Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    c.meet(bphux.two.Link.new("last", bphux.Launch {}))
+    c.meet(bphux.two.Link.new("last", .Makes { what: bphux.Launch {} }))
     c.apply(bphux.HELLO_OK, frame([(5, raw(HOST)), (12, raw(HOST)), (13, num(4, 4))]))?
     c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${HOST.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?

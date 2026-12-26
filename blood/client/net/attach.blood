@@ -102,6 +102,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     let pictures = std.bytes.Bytes.new()
     ui.look.screen.pictures.leave(mut pictures)
     std.os.write_all(output, pictures) ?? {}
+    if away && core.no_session { why = "${why}; `phux new NAME --remote ${ui.far.name}` begins one" }
     let state = ui.state.clone()
     ui.acting.drop_talk(mut ui.jobs, state, "")
     ui.close()
@@ -153,14 +154,14 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 target = move to
                 at_once = true
                 ui.typing.anew()
-                if two is .Some(_) { two = .Some(link_to(target, two)) }
+                if two is .Some(_) { two = .Some(link_to(target, two, ui.far.name)) }
             },
             .Other => {
                 refused += 1
                 if refused > 1 { return "the server speaks no version of phux's protocol that this client does" }
                 at_once = true
                 ui.typing.anew()
-                two = if two is .Some(_) { .None } else { .Some(link_to(target, .None)) }
+                two = if two is .Some(_) { .None } else { .Some(link_to(target, .None, ui.far.name)) }
             },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
@@ -197,7 +198,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    if two is .Some(_) { two = .Some(link_to(target, two)) }
+                    if two is .Some(_) { two = .Some(link_to(target, two, ui.far.name)) }
                 },
                 .Lost { .. } | .Other => {},
             }

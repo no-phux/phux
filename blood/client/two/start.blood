@@ -1,0 +1,53 @@
+/// Which session a connection goes to, and whether it may start one. Who only connects starts nothing.
+namespace bphux.two
+
+pub enum Start {
+    /// Shows what is there, on a computer that is not this one.
+    Joins,
+    /// Shows what is there, and has a shell when nothing is: phux was opened on this computer.
+    Begins,
+    /// A new session was asked for, with this in it.
+    Makes { what: bphux.Launch },
+}
+
+/// The session of a server that has none.
+priv const FIRST: str = "main"
+
+/// Asks for the session, or for the list to find it in.
+pub fn Link.settle_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
+    match l.start {
+        .Makes { what } => l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, what)) },
+        .Joins | .Begins => { l.stage = .Choosing; l.list(mut out) },
+    }
+}
+
+/// The list is here. No name means the session that somebody shows, or the first with anything in it.
+pub fn Link.choose(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
+    let found = if l.name.is_empty() { l.sessions.liveliest() } else { l.sessions.named(l.name) }
+    if found is .Some(session) { l.watch(mut out, session); return .Nothing }
+    if !l.name.is_empty() { return .NoSession { why: "there is no session ${l.name}" } }
+    if !l.may_fill() { return .NoSession { why: "nothing is open there" } }
+    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(FIRST, bphux.Launch {})) }
+    .Nothing
+}
+
+priv fn Link.may_fill(l: Link) -> bool { !(l.start is .Joins) && !l.watches }
+
+/// A session is made with a shell. One that was there may have nothing left in it.
+pub fn Link.fill(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) -> News {
+    if !l.may_fill() { return .NoSession { why: "nothing is open in that session" } }
+    let .Some(s) = l.session else { return .Changed }
+    let n = l.ask(mut out, seed, open_tab(s, .None, bphux.Launch {}, ""))
+    l.own.asked_focus(n)
+    .Changed
+}
+
+priv fn Sessions.liveliest(s: Sessions) -> Option<Key> {
+    let first: Option<Key> = .None
+    for l in s.lines {
+        if l.tabs == 0 { continue }
+        if s.clients_of(l.key) > 0 { return .Some(l.key) }
+        if first is .None { first = .Some(l.key) }
+    }
+    first
+}

@@ -117,6 +117,8 @@ pub enum Stands {
     Refused,
     /// One phux is too old for the other. `why` says which.
     Old,
+    /// It answers, and nothing is open there. Going there starts nothing.
+    Empty,
     /// The person has put it aside; nothing tries to reach it.
     Paused,
 }

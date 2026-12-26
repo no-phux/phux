@@ -54,7 +54,7 @@ test "the session that takes in what names none shows when it has something" {
 /// A core that wants the session of that name and has read a list of two, the newer one first.
 priv fn finds(name: str) -> Core fails { std.Malformed } {
     let c = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    c.meet(bphux.net.link_to(.Name { name: name.clone() }, .None))
+    c.meet(bphux.net.link_to(.Name { name: name.clone() }, .None, ""))
     let _ = gone_out(mut c)
     c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     let out = gone_out(mut c)
@@ -104,7 +104,7 @@ test "a session of the list is gone to by its key, and another by its name" {
     let l = std.mem.take(mut c.two) ?? { return }
     for name in ["side", "new"] {
         let to = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-        to.meet(l.towards(name, bphux.Launch {}))
+        to.meet(l.towards(name, .Makes { what: bphux.Launch {} }))
         let _ = gone_out(mut to)
         to.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
         let first = gone_out(mut to)[0]
