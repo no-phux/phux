@@ -134,6 +134,7 @@ fn sound() -> Option<Model> {
         name: "one".to_owned(),
         lifetime: SessionLifetime::Persistent,
         awaiting: false,
+        place: None,
         tabs: vec![tab(1), tab(2)],
         view: 0,
         attrs: Attrs::default().into(),

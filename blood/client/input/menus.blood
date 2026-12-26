@@ -33,6 +33,7 @@ priv fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: K
         if !carried_out(act) { continue }
         rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: move act })
     }
+    for r in move_rows(c, c.session.id) { rows.push(bphux.state.Choice { label: "${r.label} (${c.session.name})", ..r }) }
     for i in 0..c.tabs.len() { if i != c.active { rows.push(bphux.state.Choice { label: "Tab ${i}: ${bphux.screen.tab_name(c, c.tabs[i])}", detail: "", action: .SelectTab { index: i } }) } }
     for s in bphux.state.picker_order(c, true) { if s.id != c.session.id { rows.push(bphux.state.Choice { label: "Session: ${s.name}", detail: tab_count(s.tabs), action: .SwitchSession { name: s.name.clone() } }) } }
     for row in plugin_choices(c.plugins, map) { rows.push(row.clone()) }
@@ -92,6 +93,15 @@ priv fn tab_menu(c: bphux.state.Client) -> bphux.state.Action {
 /// Nothing for a session whose tabs were never laid out: `phux new` made it and nobody looked yet.
 priv fn tab_count(n: u64) -> str { if n == 0 { "" } else if n == 1 { "1 tab" } else { "${n} tabs" } }
 
+/// Moving a session in the list, as far as there is one to move it over.
+priv fn move_rows(c: bphux.state.Client, id: u32) -> Vec<bphux.state.Choice> {
+    let rows: Vec<bphux.state.Choice> = []
+    for r in [("Move session up", false), ("Move session down", true)] {
+        if bphux.state.next_to(c, id, r.1) is .Some(onto) { rows.push(bphux.state.Choice { label: r.0.clone(), detail: "", action: .MoveSession { id, onto } }) }
+    }
+    rows
+}
+
 priv fn session_menu(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for s in bphux.state.picker_order(c, true) {
@@ -141,7 +151,11 @@ priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) 
         }
     }
     if next is .None { next = first.clone() }
-    let .Some(id) = next else { return .None }
+    question_of(c, next ?? { return .None })
+}
+
+/// What `id` asks, with its answers. One that only rang is gone to.
+priv fn question_of(c: bphux.state.Client, id: bphux.state.PaneId) -> Option<bphux.state.Action> {
     let .Some(p) = c.pane(id) else { return .None }
     let .Some(q) = p.ask else { return .Some(.FocusPane { pane: id.clone() }) }
     let rows: Vec<bphux.state.Choice> = []
@@ -150,7 +164,8 @@ priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) 
         let send: bphux.state.Action = .Answer { pane: id.clone(), id: q.id.clone(), text: .Some(text.clone()) }
         // A row cuts a long one, which is then read whole before it goes.
         let act = if bphux.screen.width(text) > 40 { bphux.state.Action.Show { overlay: .Confirm { text: text.clone(), yes: send } } } else { send }
-        rows.push(bphux.state.Choice { label: text.clone(), action: act })
+        let n = rows.len() + 1
+        rows.push(bphux.state.Choice { label: text.clone(), action: act, digit: if n < 10 { n } else { 0 } })
     }
     rows.append_cloned(q.choices)
     rows.push(bphux.state.Choice { label: "Dismiss the question", action: .Answer { pane: id.clone(), id: q.id.clone(), text: .None } })

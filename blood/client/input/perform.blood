@@ -25,10 +25,13 @@ priv fn confirm(text: str, yes: bphux.state.Action) -> bphux.state.Action {
     .Show { overlay: .Confirm { text: text.clone(), yes: yes.clone() } }
 }
 
-/// The session after this one by name, or before it, going round.
+/// The session after this one in the sidebar's order, or before it, going round.
 priv fn session_along(c: bphux.state.Client, ahead: bool) -> Option<str> {
-    let names = [s.name.clone() for s in c.sessions]
-    names.sort()
+    let rows = bphux.state.sidebar_order(c)
+    let names: Vec<str> = []
+    for b in bphux.state.blocks(rows) {
+        match b { .Single { index } => names.push(rows[index].name.clone()), .Group { members, .. } => for m in members { names.push(rows[m.0].name.clone()) } }
+    }
     let n = names.len()
     if n < 2 { return .None }
     let i = names.find_index({ x => x == c.session.name }) ?? return .None

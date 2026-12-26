@@ -109,6 +109,15 @@ pub enum Op {
         /// The project.
         project: Option<String>,
     },
+    /// Put a session in front of another of this host, or last.
+    ///
+    /// The order is everyone's, so it takes the right to organize the host.
+    SessionMove {
+        /// The session.
+        session: SessionKey,
+        /// The one it goes in front of; last if left out.
+        before: Option<SessionKey>,
+    },
     /// Accept an imported session ([`super::Session::awaiting`]).
     SessionAccept {
         /// The session.

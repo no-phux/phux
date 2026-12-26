@@ -20,4 +20,6 @@ pub struct Copy {
     pub search_back: bool = true,
     /// The last search found nothing.
     pub missed: bool = false,
+    /// Of a screen taller than its place, the row that was on top when this was asked for.
+    pub first: Option<u64> = .None,
 }

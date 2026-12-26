@@ -2,7 +2,8 @@
 namespace bphux.state
 
 /// One line of a menu, and what choosing it does.
-pub struct Choice { pub label: str, pub detail: str = "", pub action: Action }
+/// `digit` is the key that takes it at once, 0 for none.
+pub struct Choice { pub label: str, pub detail: str = "", pub action: Action, pub digit: u64 = 0 }
 
 /// What covers the panes and takes the keys.
 pub enum Overlay {

@@ -35,16 +35,16 @@ priv fn Frame.row_of(f: Frame, was: Stood, key: vt.RowKey, guess: u64) -> Option
 }
 
 /// Draws a pane as `draw_cells` does, with what `last` has of it.
-priv fn draw_again(mut f: Frame, last: Frame, p: bphux.state.Pane, r: bphux.state.Rect, dim: bool) {
+priv fn draw_again(mut f: Frame, last: Frame, p: bphux.state.Pane, part: Part, dim: bool) {
     let t: view vt.Terminal = p.replica.screen
-    let inner = letterbox(r, t.cols(), t.rows())
+    let inner = part.at
     let now = Stood { terminal: t.instance_id(), inner, dim, first: f.keys.len() }
     // A color the program changed is in no row's key.
     let own_colors = !t.palette.overrides.is_empty()
     let was: Option<Stood> = if own_colors { .None } else { last.where_stood(now) }
     let moved: u64 = 0
     for y in 0..inner.h {
-        let key = t.row_key(y)
+        let key = t.row_key(part.first + y)
         let found: Option<u64> = if was is .Some(w) { last.row_of(w, key, y + moved) } else { .None }
         if found is .Some(from) && was is .Some(w) {
             moved = from - std.num.min(from, y)
@@ -52,7 +52,7 @@ priv fn draw_again(mut f: Frame, last: Frame, p: bphux.state.Pane, r: bphux.stat
             f.marks.push(last.marks[w.first + from])
         } else {
             let texts = f.clusters.len()
-            draw_line(mut f, t, inner, y, y, Marks { dim })
+            draw_line(mut f, t, part, y, y, Marks { dim })
             // Its glyphs are numbers in this frame's own list.
             if f.clusters.len() != texts { key = no_key() }
             let at = (inner.y + y) * f.cols + inner.x

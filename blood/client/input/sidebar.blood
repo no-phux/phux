@@ -13,6 +13,10 @@ pub fn Input.keep_cursor(mut i: Input, c: bphux.state.Client, s: bphux.screen.Sc
     let .SidebarCursor { row } = o else { return }
     if row == FIRST_ROW && !c.sidebar_open() && s.side_fits(c) { i.out.push(.ToggleSidebar); return }
     let stops = s.side_stops(c)
+    if !i.moving.is_empty() {
+        let at = stops.find_index({ t => is_session(t.1, i.moving) })
+        if at is .Some(n) { if stops[n].0 != row { i.out.push(in_sidebar(stops[n].0)) }; return }
+    }
     if stops.is_empty() {
         i.out.push(.Dismiss)
         if row == FIRST_ROW { i.out.push(.Say { text: "no room for the sidebar" }) }
@@ -31,7 +35,17 @@ pub fn Input.keep_cursor(mut i: Input, c: bphux.state.Client, s: bphux.screen.Sc
 pub fn Input.sidebar_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, row: u64, k: bphux.state.Key) {
     if k.mods & (CTRL | ALT | SUPER) != 0 { return }
     let stops = s.side_stops(c)
+    i.moving = ""
     let at = stops.find_index({ t => t.0 == row }) ?? { i.out.push(.Dismiss); return }
+    if k.mods & SHIFT != 0 && (k.code == K_UP || k.code == K_DOWN || k.code == K_K || k.code == K_J) {
+        let .Session { name } = stops[at].1 else { return }
+        let session = c.sessions.find_index({ x => x.name == name }) ?? { return }
+        let id = c.sessions[session].id
+        if c.recent_first { i.out.push(.Say { text: "sessions are listed by use: `recent-first` is set in the config" }); return }
+        i.moving = name.clone()
+        if bphux.state.next_to(c, id, k.code == K_DOWN || k.code == K_J) is .Some(onto) { i.out.push(.MoveSession { id, onto }) }
+        return
+    }
     match k.code {
         K_UP | K_K => i.out.push(in_sidebar(stops[at - std.num.min(at, 1)].0)),
         K_DOWN | K_J => i.out.push(in_sidebar(stops[std.num.min(at + 1, stops.len() - 1)].0)),
@@ -44,6 +58,29 @@ pub fn Input.sidebar_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Sc
     }
 }
 
+priv fn is_session(hit: bphux.screen.Hit, name: str) -> bool { if hit is .Session { name: other } { other == name } else { false } }
+
+/// A press on a session goes to it when it comes up there, and moves it when it comes up on another. The
+/// row it would go to is lit meanwhile.
+pub fn Input.drag_session(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, m: bphux.state.Mouse, name: str, moved: bool) {
+    if m.kind is .Down { return }
+    let ends = m.kind is .Up
+    let hit = s.hit(c, m.col, m.row)
+    let away = !is_session(hit, name)
+    i.drag = if ends { .None } else { .Session { name: name.clone(), moved: moved || away } }
+    let at = c.sessions.find_index({ x => x.name == name }) ?? { return }
+    let id = c.sessions[at].id
+    let onto = id
+    if hit is .Session { name: other } { if c.sessions.find_index({ x => x.name == other }) is .Some(n) { onto = c.sessions[n].id } }
+    let over = onto != id && bphux.state.beside(c, id).contains(onto)
+    if ends || !over { if c.overlay is .Some(.SidebarCursor { .. }) { i.out.push(.Dismiss) } }
+    if ends {
+        if over { i.out.push(.MoveSession { id, onto }) } else if !away && !moved { i.choose(c, hit) }
+    } else if over {
+        for t in s.side_stops(c) { if t.1 == hit { i.out.push(in_sidebar(t.0)) } }
+    }
+}
+
 /// Does what a left click on `hit` does, for the parts that are not a pane's own cells.
 pub fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) {
     match hit {
@@ -53,7 +90,7 @@ pub fn Input.choose(mut i: Input, c: bphux.state.Client, hit: bphux.screen.Hit) 
         .Button { action } => i.run(c, focus_of(c), Named.bare(canonical_action(action))),
         .Scope { scope } => i.out.push(.ShowAgents { scope }),
         .Machine { host } => i.out.push(.ShowAgentsOn { host: host.clone() }),
-        .Far { session, pane } => i.travel(c, pane, session, "", 0),
+        .Far { session, pane } => i.travel(c, pane, session, .Pane),
         .Project { key } => i.out.push(.FoldProject { key: key.clone() }),
         .Divider { .. } | .Row { .. } | .Answer { .. } | .Overlay | .Nothing => {},
     }

@@ -109,3 +109,49 @@ test "toggle-project-group folds the project it names" {
     r.send("\x1bOQ")
     std.test.assert_eq("said ${r.said()}", r.said(), "toggle-project-group without a project is not in this client yet")
 }
+
+priv fn Rig.moves(r: Rig) -> str {
+    let out = ""
+    for a in r.did { if a is .MoveSession { id, onto } { out.push("${id}>${onto} ") } }
+    out
+}
+
+/// Where a session's row is on the terminal.
+priv fn Rig.row_of(r: Rig, name: str) -> (u64, u64) {
+    for y in 0..r.core.client.rows { if is_session(r.screen.hit(r.core.client, 4, y), name) { return (4, y) } }
+    (0, 0)
+}
+
+test "a session is dragged over another, and a press without a drag goes to it" {
+    let r = Rig.wide("")
+    r.core.act(.ToggleSidebar)
+    let (one, two) = (r.core.client.sessions[0].id, r.core.client.sessions[1].id)
+    let (from, to) = (r.row_of("one"), r.row_of("two"))
+    r.send("${sgr(0, from.0, from.1, true)}${sgr(32, to.0, to.1, true)}")
+    std.test.assert_eq("lit ${r.stop()}", r.stop(), "session two")
+    r.send(sgr(0, to.0, to.1, false))
+    assert r.moves() == "${one}>${two} " && r.core.client.overlay is .None && !r.did.any({ a => a is .SwitchSession { .. } })
+    // Out over the panes and up there: nothing. Neither when it comes back.
+    r.drag(0, from, (90, 10))
+    r.send("${sgr(0, to.0, to.1, true)}${sgr(32, 90, 10, true)}${sgr(0, to.0, to.1, false)}")
+    assert r.moves() == "" && !r.did.any({ a => a is .SwitchSession { .. } })
+    r.press(0, to.0, to.1)
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
+
+test "Shift with an arrow moves the session under the cursor, which stays on it" {
+    let r = Rig.wide("")
+    r.send("\x01e")
+    for _ in 0..60u64 { if r.stop() != "session one" { r.send("k") } }
+    let (one, two) = (r.core.client.sessions[0].id, r.core.client.sessions[1].id)
+    r.send("\x1b[1;2A")
+    assert r.moves() == ""
+    r.send("\x1b[1;2B")
+    assert r.moves() == "${one}>${two} "
+    r.core.client.sessions[0].place = 1
+    r.core.client.sessions[1].place = 0
+    r.send("")
+    std.test.assert_eq("at ${r.stop()}", r.stop(), "session one")
+    r.send("K")
+    assert r.moves() == "${one}>${two} "
+}

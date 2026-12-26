@@ -19,6 +19,11 @@ priv const OPENS_NS: u64 = 60000000000
 /// While it is waited for, whether it still runs is looked at this often.
 priv const LOOK_NS: u64 = 200000000
 
+/// How long a server that took the connection may be silent before that is said.
+priv const GREETS_NS: u64 = 1000000000
+/// And before the person may cut it off. It is not cut off by itself.
+priv const STUCK_NS: u64 = 60000000000
+
 /// How long a session that is not there is looked for once its server has come back. A server that starts
 /// again brings its sessions back one after the other.
 priv const RETURNS_NS: u64 = 10000000000
@@ -51,6 +56,16 @@ pub struct Server {
     priv dials: u64 = 0,
     /// It refused the version it was greeted with.
     pub refused: bool = false,
+    priv asked_ns: u64 = 0,
+    /// It took the connection a while ago and has not answered. One that is upgraded with much in it can take a
+    /// minute, so it is waited for as long as the connection stands.
+    pub slow: bool = false,
+    pub stuck: bool = false,
+    /// The person wants another connection instead of that one.
+    priv renews: bool = false,
+    /// It is waited for, since `asked_ns`, and when it last was.
+    priv waits: bool = false,
+    pub waited_ns: u64 = 0,
     /// More came than one turn may read.
     priv more: bool = false,
     /// The person left the session: there is no next connection.
@@ -99,6 +114,7 @@ pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
     if s.door >= 0 { return .Some(now_ns + LOOK_NS) }
     if s.fd < 0 { return if s.stands is .Login | .Refused | .Old { .None } else { .Some(s.retry_ns) } }
     let far = s.ways.wake(now_ns)
+    if s.waits && !s.stuck { let at = s.asked_ns + (if s.slow { STUCK_NS } else { GREETS_NS }); far = .Some(std.num.min(far ?? at, at)) }
     if s.tx.len() > 0 { .Some(std.num.min(far ?? now_ns + FULL_NS, now_ns + FULL_NS)) } else { far }
 }
 
@@ -106,9 +122,11 @@ pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
 pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if s.left { return false }
     core.now_ns = std.sys.Clock.now()
+    if std.mem.take(mut s.renews) && s.fd >= 0 { s.close(); s.retry_ns = 0 }
     if s.door >= 0 { return s.wait_at_door(mut core) }
     if s.fd < 0 { return if core.now_ns < s.retry_ns || s.stands is .Login | .Refused | .Old { false } else { s.dial(mut core) } }
     if s.asking { return s.hear_way(mut core) }
+    if !core.placed { s.waited_ns = core.now_ns }
     // Keys go before anything is read, which may take a while.
     s.send(mut core)
     let rests = if s.rests_ns is .Some(until) { core.now_ns < until } else { false }
@@ -116,8 +134,17 @@ pub fn Server.turn(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io
     core.settle()
     s.send(mut core)
     if !rests { s.ways.turn(mut core); heard = std.mem.take(mut core.touched) || heard }
-    s.follow(mut core) || heard
+    s.waits = s.greets(core)
+    let slow = s.waits && core.now_ns >= s.asked_ns + GREETS_NS
+    let stuck = s.waits && core.now_ns >= s.asked_ns + STUCK_NS
+    let turned = slow != s.slow || stuck != s.stuck
+    s.slow = slow
+    s.stuck = stuck
+    s.follow(mut core) || heard || turned
 }
+
+/// It took the connection and has not answered yet.
+pub fn Server.greets(s: Server, core: bphux.state.Core) -> bool { s.is_open() && !core.placed }
 
 pub fn Server.dial(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if !s.host.is_empty() { return s.open_door(mut core) }
@@ -152,6 +179,9 @@ pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { I
     if s.dials > 0 { core = bphux.net.renewed(mut core, move two, role) }
     core.client.away = s.host.clone()
     s.dials += 1
+    s.asked_ns = core.now_ns
+    s.waited_ns = core.now_ns
+    s.waits = true
     bphux.net.ask_for(mut core, s.target, s.typing.resumes(), bphux.Offer { opens: true, packs: true })
     s.send(mut core)
     true
@@ -159,7 +189,7 @@ pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { I
 
 pub fn Server.wait(mut s: Server, now_ns: u64) {
     // Each try to another computer costs a program and a good deal of network.
-    s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 8) }
+    s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 6) }
     s.tries += 1
 }
 
@@ -168,6 +198,9 @@ pub fn Server.close(mut s: Server) needs { std.os.Libc } {
     if s.fd >= 0 { std.os.close_quiet(std.os.from_raw(s.fd)) }
     s.fd = -1
     s.more = false
+    s.waits = false
+    s.slow = false
+    s.stuck = false
     s.asking = false
     s.shut_door()
 }
@@ -259,6 +292,8 @@ pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .N
 /// Goes where the person or the server says: another session, another version of the protocol, away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
     if core.placed && s.fd >= 0 { s.refused = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
+    let unreached = std.mem.take(mut core.unreached)
+    if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
     if core.other_version {
         if s.refused {
             core.other_version = false

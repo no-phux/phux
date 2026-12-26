@@ -10,15 +10,65 @@ pub const NO_PLACE: u64 = 0xFFFFFFFF
 
 /// The stored key of the session `id`, or empty when this connection has not heard it.
 pub fn Core.order_key(c: Core, id: u32) -> str {
+    if c.two is .Some(l) {
+        for s in l.sessions.lines { if id_of_two(s.key) == id { return s.key.text() } }
+        return ""
+    }
     let .Some(i) = c.keys.find_index({ k => k.0 == id }) else { return "" }
     bphux.key_text(c.keys[i].1)
 }
 
-/// What Lua calls a session that is listed here.
-pub fn Core.lua_session(c: Core, id: u32) -> str {
-    let .Some(l) = c.two else { return c.order_key(id) }
-    for s in l.sessions.lines { if id_of_two(s.key) == id { return s.key.text() } }
-    ""
+/// Puts a session where another stands. That one and those between make room.
+pub fn Core.move_session(mut c: Core, key: str, onto: str) {
+    let keys: Vec<str> = []
+    for s in by_place(c.client.sessions) { if !s.intake { keys.push(c.order_key(s.id)) } }
+    // One without a key is not known by it to anybody else.
+    let a = keys.find_index({ k => k == key && !k.is_empty() }) ?? { c.say(.Warning, "this session cannot be moved yet: the server has not listed it"); return }
+    let b = keys.find_index({ k => k == onto }) ?? { return }
+    if a == b { return }
+    let .Some(session) = two_key(key) else { return }
+    if c.two is .None { c.keep_order(moved(keys, a, b)); return }
+    let before = if a > b { b } else { b + 1 }
+    c.ask_two(bphux.two.move_session(session, if before < keys.len() { two_key(keys[before]) } else { .None }))
+}
+
+priv fn two_key(text: str) -> Option<bphux.two.Key> { (try bphux.two.Key.parse(text)).ok() }
+
+/// `from` is taken out and put at `to`. The others keep their order.
+priv fn moved(keys: [str], from: u64, to: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..keys.len() { if i != from { out.push(keys[i].clone()) } }
+    out.insert(std.num.min(to, out.len()), keys[from].clone()) ?? {}
+    out
+}
+
+priv fn by_place(rows: [SessionRow]) -> Vec<SessionRow> {
+    let out = rows.to_vec()
+    out.sort_by { (a: SessionRow, b: SessionRow) -> std.Ordering => a.place.cmp(b.place) }
+    out
+}
+
+/// The sessions among which `id` can be moved, in order: those of its project, or those in none. With
+/// `recent-first` the list has an order that nobody makes.
+pub fn beside(c: Client, id: u32) -> Vec<u32> {
+    if c.recent_first { return [] }
+    let rows = by_place(c.sessions)
+    rows.retain { r => !r.intake }
+    let alone: Vec<u32> = []
+    for b in blocks(rows) {
+        match b {
+            .Single { index } => alone.push(rows[index].id),
+            .Group { members, .. } => { if members.any({ m => rows[m.0].id == id }) { return [rows[m.0].id for m in members] } },
+        }
+    }
+    if alone.contains(id) { alone } else { [] }
+}
+
+/// The session above `id` or below it, to move it over. None at the ends.
+pub fn next_to(c: Client, id: u32, down: bool) -> Option<u32> {
+    let all = beside(c, id)
+    let at = all.find_index({ x => x == id })?
+    if down { if at + 1 < all.len() { .Some(all[at + 1]) } else { .None } } else if at > 0 { .Some(all[at - 1]) } else { .None }
 }
 
 /// Writes the order people dragged, and takes it here at once. Keys it does not name follow it.

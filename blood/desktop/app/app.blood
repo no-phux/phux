@@ -193,6 +193,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
     let out = desk.base.Out {}
     match move msg {
         .Window { info } => {
+            if info.focused && !a.windows[w].facts.window.focused { for l in mut a.lines { l.server.try_sooner(a.now) } }
             a.windows[w].facts.window = info
             if info.focused { a.keyed_win = a.windows[w].id }
             a.quick_focus(w)
@@ -238,7 +239,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Shut { on, undo } => a.shut(w, on, undo),
             .Hide { on } => a.keep_running(w, on),
             .Divide { of, ratio } => a.divide(w, of, ratio),
-            .Order { line, keys } => if a.line(line) is .Some(n) { a.lines[n].core.keep_order(keys) },
+            .MoveSession { line, key, onto } => if a.line(line) is .Some(n) { a.lines[n].core.move_session(key, onto) },
             .Open { over } => {
                 let top = a.windows[w].top()
                 // The same thing, open again, moves the keyboard. It does not stack.

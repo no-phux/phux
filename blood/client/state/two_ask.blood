@@ -230,6 +230,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         .KillSession => c.end_session_two(c.client.session.id, false),
         .KillSessionId { id } => c.end_session_two(id, false),
         .DeleteSession { id } => c.end_session_two(id, true),
+        .MoveSession { id, onto } => c.move_session(c.order_key(id), c.order_key(onto)),
         .RenameSession { name } => { if !name.is_empty() { c.ask_two(bphux.two.rename(.Session { key: s }, name)) } },
         _ => return false,
     }

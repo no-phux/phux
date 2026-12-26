@@ -129,14 +129,14 @@ priv fn has_pictures(p: bphux.state.Pane) -> bool { p.replica.drawable() && p.re
 
 /// Adds the pictures of `p`, whose terminal is drawn at `r`. Those under a cell of a `layer` above
 /// their own are taken away for as long.
-pub fn Pictures.want(mut s: Pictures, f: Frame, p: bphux.state.Pane, r: bphux.state.Rect, layer: u8) {
+pub fn Pictures.want(mut s: Pictures, f: Frame, p: bphux.state.Pane, part: Part, layer: u8) {
     let t: view vt.Terminal = p.replica.screen
     let store: view vt.KittyGraphicsStore = t.sink.kitty
     if store.placement_count() == 0 { return }
     let alternate = t.is_alt_screen()
-    let inner = letterbox(r, t.cols(), t.rows())
+    let inner = part.at
     let cell = cell_of(t)
-    let first: i64 = if alternate { 0 } else { (t.primary.evicted_rows + top_row(p)).to_i64() }
+    let first = part.first.to_i64() + if alternate { 0 } else { (t.primary.evicted_rows + top_row(p)).to_i64() }
     for img in store.images {
         let version = version_of(t, img)
         if p.replica.awaits(img.id) { continue }
@@ -330,16 +330,16 @@ priv const PLACEHOLDER: u32 = 0x10EEEE
 
 /// Gives the cells in which `p` shows a picture with characters the number it has here. The number is
 /// the cell's colour, and a third mark holds its highest byte, which is 0 for all of this client's.
-pub fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, r: bphux.state.Rect) {
+pub fn Pictures.dye(mut s: Pictures, mut f: Frame, p: bphux.state.Pane, part: Part) {
     let t: view vt.Terminal = p.replica.screen
     if !t.sink.kitty.placements.any({ q => q.anchor is .Virtual }) { return }
-    let inner = letterbox(r, t.cols(), t.rows())
-    for y in 0..inner.h {
+    let inner = part.at
+    for y in part.first..part.first + inner.h {
         for x in 0..inner.w {
             if first_of(t, y, x, inner.w) != PLACEHOLDER { continue }
             let marks = t.grapheme_at(y, x)
             let .Some(image) = image_of(t, y, x, marks) else { continue }
-            let at = (inner.y + y) * f.cols + inner.x + x
+            let at = (inner.y + y - part.first) * f.cols + inner.x + x
             let .Some(id) = s.promise(p.id, image) else { continue }
             f.cells[at].style.fg = vt.PackedColor.rgb((id >> 16).to_u8(), ((id >> 8) & 255).to_u8(), (id & 255).to_u8())
             let text = ""

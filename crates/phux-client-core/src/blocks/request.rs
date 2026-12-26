@@ -362,6 +362,12 @@ impl Request {
         Self::plain(Op::SessionRename { session, name })
     }
 
+    /// Put a session in front of another of its host, or last.
+    #[must_use]
+    pub const fn move_session(session: SessionKey, before: Option<SessionKey>) -> Self {
+        Self::plain(Op::SessionMove { session, before })
+    }
+
     /// Change whether a session survives empty.
     #[must_use]
     pub const fn set_lifetime(session: SessionKey, lifetime: SessionLifetime) -> Self {

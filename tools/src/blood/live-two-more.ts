@@ -178,7 +178,7 @@ export async function returns(
   keys("Enter", "echo st''ray", "Enter");
   boot();
   await step("what was typed for a program that has ended is left out", () =>
-    text().includes("Left out: what you typed"),
+    text().includes("did not arrive. Pause"),
   );
   await step(
     "and is attached to again when it returns",

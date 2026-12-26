@@ -35,7 +35,7 @@ fn a_question_is_asked_and_stays_open() {
     // Nobody can say who would read it there.
     let said = answer(&server, &at, "deploy", "yes");
     assert_ne!(said.code, Some(0), "{said:?}");
-    assert!(said.err.contains("does not work"), "{said:?}");
+    assert!(said.err.contains("answered here"), "{said:?}");
     assert_eq!(open_in(&server, &at)["id"], "deploy");
 }
 

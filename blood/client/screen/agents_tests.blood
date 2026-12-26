@@ -23,6 +23,34 @@ test "agents of other sessions stand where their session does, and count for the
     assert listed(.NeedsYou) == "early:before 0"
 }
 
+test "an agent is listed by its work once it names it, and what asks by its question" {
+    let c = bphux.state.Client.new(80, 24)
+    c.session = bphux.state.SessionRow { id: 1, name: "here" }
+    c.sessions = [c.session.clone(), bphux.state.SessionRow { id: 2, name: "there" }]
+    let busy = pane_with(1, 40, 10, "")
+    busy.agent = "claude"
+    busy.program_title = "Fix the login"
+    let script = pane_with(2, 40, 10, "")
+    script.ask = .Some(bphux.state.Question { id: "q", text: "Deploy?" })
+    c.panes = [busy, script]
+    c.tabs = [tab_of("a", leaf_of(1), 1), tab_of("b", leaf_of(2), 2)]
+    c.far_agents = [bphux.state.FarAgent { title: "Cart totals", ..far_agent(2, "there", "", "claude", "working") }, far_agent(2, "there", "", "pi", "working")]
+    let names = std.text.join([a.name.clone() for a in side_data(c).agents], ", ")
+    std.test.assert_eq("names ${names}", names, "Fix the login, Deploy?, Cart totals, pi")
+}
+
+test "all that waits is counted in the bar, in this session and the others" {
+    let c = bphux.state.Client.new(80, 24)
+    let blocked = pane_with(1, 40, 10, "")
+    blocked.agent = "claude"
+    blocked.agent_state = "blocked"
+    c.panes = [blocked]
+    c.waiting = [(bphux.state.PaneId.local(8), "two"), (bphux.state.PaneId.local(9), "three")]
+    let s = Screen.new([], Outer {})
+    let chip = chips_of(s.look, c, 80).waiting
+    std.test.assert_eq("chip ${chip}", chip.contains("3"), true)
+}
+
 priv fn on_machines(on: str) -> SideData {
     let c = bphux.state.Client.new(80, 24)
     c.session = bphux.state.SessionRow { id: 2, name: "here" }
