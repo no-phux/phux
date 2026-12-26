@@ -113,6 +113,8 @@ pub struct Pane {
     pub down: bool = false,
     /// Why its program does not run, written under what it showed last. Empty while it runs.
     pub stopped: str = "",
+    /// That is written there.
+    pub noted: bool = false,
     /// Lines above what is here cannot be had.
     pub history_lost: bool = false,
     /// Another client that typed into it just now.
