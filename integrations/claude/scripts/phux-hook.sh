@@ -32,7 +32,7 @@ status=$("$phux" status --json 2>/dev/null) || exit 0
 case $status in
   *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
 esac
-# A phux of another protocol major gets no reports: a command could mean
+# A phux of a protocol major above 2 gets no reports: a command could mean
 # something else there. One that does not name its protocol is not refused.
 major=
 case $status in
@@ -44,7 +44,7 @@ case $status in
     major=${major%%[!0-9]*}
     ;;
 esac
-if [ "${major:-1}" != 1 ]; then
+if [ "${major:-1}" != 1 ] && [ "$major" != 2 ]; then
   # Once per session in this pane, whichever hook finds out: phux may be
   # updated under a running Claude. Only one hook gets to make the directory.
   # Another server can have a pane of the same number.
@@ -54,10 +54,10 @@ if [ "${major:-1}" != 1 ]; then
     rmdir "$told" 2>/dev/null
   elif mkdir "$told" 2>/dev/null || [ "$1" = start ]; then
     # Claude shows a `systemMessage` to the person and not to the model.
-    if [ "$major" -gt 1 ]; then
-      printf '{"systemMessage":"The phux plugin needs updating: phux speaks protocol %s and this plugin speaks 1. Run `claude plugin update phux@phux`, then restart Claude."}\n' "$major"
+    if [ "$major" -gt 2 ]; then
+      printf '{"systemMessage":"The phux plugin needs updating: phux speaks protocol %s and this plugin speaks 1 and 2. Run `claude plugin update phux@phux`, then restart Claude."}\n' "$major"
     else
-      printf '{"systemMessage":"phux needs updating: it speaks protocol %s and this plugin speaks 1. Run `phux update`."}\n' "$major"
+      printf '{"systemMessage":"phux needs updating: it speaks protocol %s and this plugin speaks 1 and 2. Run `phux update`."}\n' "$major"
     fi
   fi
   exit 0
@@ -65,6 +65,8 @@ fi
 case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac
+# A 2.0 server lists no features: every one keeps the sessions of agents.
+[ "${major:-1}" != 2 ] || streams=yes
 
 # Payload fields as `phux agent hook-payload` prints them: one line of
 # shell-safe tokens, `-` when absent. A phux without the helper leaves

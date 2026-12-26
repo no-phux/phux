@@ -1,8 +1,8 @@
 import { PhuxError } from "./errors.js";
 import { nodeProcessRunner, type ProcessRunner, type RunRequest } from "./runner.js";
 
-/** The phux protocol major whose commands and documents this integration knows. */
-export const PROTOCOL_MAJOR = 1;
+/** The phux protocol majors whose commands and documents this integration knows. */
+export const PROTOCOL_MAJORS: readonly number[] = [1, 2];
 
 /** How long one answer holds, so a phux updated under a running agent is noticed. */
 const RECHECK_MS = 30_000;
@@ -27,11 +27,11 @@ export function protocolMajor(stdout: string | null, field: "protocol" | "client
   }
 }
 
-/** Which side to update, or undefined when phux speaks this major or does not say. */
+/** Which side to update, or undefined when phux speaks one of these majors or does not say. */
 export function otherMajorProblem(major: number | undefined): string | undefined {
-  if (major === undefined || major === PROTOCOL_MAJOR) return undefined;
-  const found = `phux speaks protocol ${major} and this integration speaks ${PROTOCOL_MAJOR}`;
-  return major > PROTOCOL_MAJOR
+  if (major === undefined || PROTOCOL_MAJORS.includes(major)) return undefined;
+  const found = `phux speaks protocol ${major} and this integration speaks ${PROTOCOL_MAJORS.join(" and ")}`;
+  return major > Math.max(...PROTOCOL_MAJORS)
     ? `This phux integration needs updating: ${found}. ${updateIntegration}, then restart this agent`
     : `phux needs updating: ${found}. Run \`phux update\``;
 }
