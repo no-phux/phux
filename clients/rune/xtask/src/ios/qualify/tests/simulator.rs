@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::super::lane::*;
 use super::super::reports::SESSION;
+use super::super::server::came_up;
 use super::super::simulator::*;
 use super::super::supervise;
 use super::lane::args;
@@ -422,6 +423,21 @@ fn server_pid_receipt_failure_still_stops_owned_server() {
     );
     assert_eq!(read(&fixture.out("cleanup.json")), json!({"errors": []}));
     assert!(fixture.simctl().is_empty());
+}
+
+#[test]
+fn a_server_must_be_the_one_that_was_asked_for() {
+    let one = "phux: info: server: listening on /tmp/s (Ctrl-C to stop)\n";
+    let two = "phux: info: server: phux 2.0 (Ctrl-C to stop)\n";
+    for (line_two, log, right) in [
+        (false, one, true),
+        (true, two, true),
+        (true, one, false),
+        (false, two, false),
+        (true, "", false),
+    ] {
+        assert_eq!(came_up(line_two, log).is_ok(), right, "{line_two} {log}");
+    }
 }
 
 #[test]
