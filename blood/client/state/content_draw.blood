@@ -113,8 +113,6 @@ pub fn Core.takes_nothing(mut c: Core, i: u64) {
     c.say(.Warning, "This pane only shows something, so nothing is typed there")
 }
 
-priv const SHIFT_ONLY: u16 = 1
-
 priv fn page_input(k: Key) -> Option<PageInput> {
     let key: Option<PageKey> = match k.code {
         bphux.input.K_ENTER => .Some(.Enter), bphux.input.K_TAB => .Some(.Tab), bphux.input.K_BACKSPACE => .Some(.Backspace), bphux.input.K_ESCAPE => .Some(.Escape),
@@ -122,7 +120,7 @@ priv fn page_input(k: Key) -> Option<PageInput> {
         _ => .None,
     }
     if key is .Some(x) { return .Some(.Key { key: x }) }
-    if k.text.is_empty() || (k.mods & ~SHIFT_ONLY) != 0 { .None } else { .Some(.Type { text: k.text.clone() }) }
+    if k.text.is_empty() || (k.mods & bphux.input.CHORD_MODS & ~bphux.input.SHIFT) != 0 { .None } else { .Some(.Type { text: k.text.clone() }) }
 }
 
 /// Where a key takes a text, `rows` high.
