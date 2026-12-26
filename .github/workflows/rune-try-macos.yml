@@ -26,7 +26,7 @@ jobs:
           set -euo pipefail
           for run in "$OLDER" "$NEWER"; do
             gh run download "$run" -n cli-aarch64-apple-darwin -D "$RUNNER_TEMP/$run"
-            tar -xzf "$RUNNER_TEMP/$run"/phux-*-aarch64-apple-darwin.tar.gz -C "$RUNNER_TEMP/$run" --strip-components=1
+            tar -xzf "$RUNNER_TEMP/$run"/phux-blood.*-aarch64-apple-darwin.tar.gz -C "$RUNNER_TEMP/$run" --strip-components=1
             "$RUNNER_TEMP/$run/phux" --version
           done
           for line in 1.x 2.0 2.0 2.0; do
