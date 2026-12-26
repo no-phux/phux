@@ -106,7 +106,7 @@ jobs:
       # With BLOOD_BUILT off, or when this fails, a landing builds its own.
       - id: built
         continue-on-error: true
-        if: steps.release.outputs.phux == 'true' && github.ref == 'refs/heads/BLOOD' && vars.BLOOD_BUILT != 'off'
+        if: steps.release.outputs.phux == 'true' && vars.BLOOD_BUILT != 'off'
         uses: ./.github/actions/blood-built
         with:
           github-token: ${{ github.token }}
