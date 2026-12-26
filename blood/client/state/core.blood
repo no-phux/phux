@@ -169,6 +169,8 @@ pub struct Core {
     priv sized: Vec<Sized> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
+    /// Whether what this client draws on can show a picture.
+    pub shows_pictures: bool = true,
     /// The attach ended because the server stops. Another one may take its place.
     pub stopping: bool = false,
     /// The layout has been read once, so there is something to show.

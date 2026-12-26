@@ -94,7 +94,7 @@ pub fn Decoder.flush(mut d: Decoder, mut out: Vec<Event>) {
 /// - `ESC _`: `G` kitty graphics, `25a1` glyphs.
 /// - `ESC X` and `ESC ^`: no terminal sends them.
 ///
-/// The client itself asks for OSC 10 and 11 and for the cursor's shape (`1$r`), and passes on a
+/// The client itself asks for OSC 10 and 11, the cursor's shape (`1$r`) and pictures (`G`), and passes on a
 /// pane's OSC 52. A digit right after Alt+Shift+P is taken for an answer: that loses the keys up
 /// to the next Escape, where the other mistake would type an answer into a shell.
 priv fn begins_answer(opener: u8, b: u8) -> bool {
@@ -134,7 +134,7 @@ priv fn Decoder.byte(mut d: Decoder, b: u8, mut out: Vec<Event>) {
             } else if b == 7 { d.end_text(opener, mut out) }
             else if b == 27 { d.at = .TextEscape { opener } }
             else if opener == ']' && d.held.len() < STRING_MAX { d.held.push_byte(b) }
-            else if opener == 'P' && d.held.len() < SETTING_MAX { d.held.push_byte(b) }
+            else if (opener == 'P' || opener == '_') && d.held.len() < SETTING_MAX { d.held.push_byte(b) }
             // Only the first byte of the others matters: it says a string really began.
             else if d.held.is_empty() { d.held.push_byte(b) }
         },
@@ -301,6 +301,7 @@ priv fn Decoder.end_text(mut d: Decoder, opener: u8, mut out: Vec<Event>) {
         if s.len() == 6 && s.starts_with(b"1$r") && s.ends_with(b" q") && s[3] >= '0' && s[3] <= '6' { out.push(.CursorShape { code: s[3] - '0' }) }
         return
     }
+    if opener == '_' && d.held.view_of() == b"Gi=31;OK" { out.push(.ShowsPictures); return }
     if opener != ']' || d.held.len() >= STRING_MAX { return }
     let s = d.held.view_of()
     if s.starts_with(b"52;") {
