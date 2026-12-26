@@ -2,7 +2,8 @@
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
 //! block: one only tells which folder it is in, whatever kind it is. Each only
-//! reads, and is asked in [`JSON`].
+//! reads, and is asked in [`JSON`]. All of them take `Input`, for they show
+//! what no pane does: a client that only looks gets none.
 
 use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};

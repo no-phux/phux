@@ -73,3 +73,27 @@ test "a 2.0 server is asked the same, and its answers are for whoever asked" {
     let _ = c.check_out(PaneId.local(1), .Status)
     assert c.checked[3].answer is .Refused { .. } && gone_out(mut c).is_empty()
 }
+
+test "files, folders and Git of another computer are not asked of this server" {
+    let c = Core.new(81, 24, [1])
+    c.elsewhere.on = false
+    c.meet(bphux.two.Link.new("work", bphux.Launch {}))
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json().replace("\"home\":\"here\"", "\"home\":{\"on\":\"${T.text()}\"}")))]))?
+    c.client.panes[0].cwd = "/w"
+    let _ = gone_out(mut c)
+    for ask in [CheckoutAsk.Status, .File { path: "/w/a" }] { let _ = c.check_out(PaneId.local(1), ask) }
+    assert gone_out(mut c).is_empty() && c.checked.len() == 2 && c.checked.all({ x => x.answer is .Refused { .. } })
+}
+
+test "who only watches is told so in place of files and folders" {
+    let c = met_as(bphux.VIEWER)?
+    let _ = gone_out(mut c)
+    let _ = c.check_out(PaneId.local(1), .File { path: "/a" })
+    c.act(.Browse { path: "" })
+    c.act(.LockSize { locked: true })
+    assert gone_out(mut c).is_empty() && c.checked[0].answer is .Refused { .. }
+    let .Some(no) = std.mem.take(mut c.browsed) else { assert false; return }
+    assert no.1.refused is .Some(_) && !c.locked
+}

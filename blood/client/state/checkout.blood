@@ -101,9 +101,19 @@ priv fn Core.folder_of(c: Core, pane: PaneId) -> str {
     if c.pane_elsewhere(pane) is .Some(p) { p.cwd.clone() } else { "" }
 }
 
+/// Why the machine of a 2.0 server is not asked about `pane`, or empty. The same path on another machine is another file.
+pub fn Core.host_cannot(c: Core, pane: Option<PaneId>) -> str {
+    if c.two is .None { return "" }
+    if c.role == bphux.VIEWER { return "You only watch here, so no files or folders are read." }
+    if pane is .Some(p) { if !c.is_here_two(p) { return "This pane is on another computer, where this server cannot look." } }
+    ""
+}
+
 /// The same questions to the machine of a 2.0 server.
 priv fn Core.check_out_two(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
     let n = c.ask(.Checkout)
+    let why = c.host_cannot(.Some(pane.clone()))
+    if !why.is_empty() { c.waiting.retain { w => w.request != n }; c.checked.push(CheckedOut { request: n, answer: .Refused { why } }); return n }
     if ask is .File { .. } { bphux.two.ask_host(mut c.out, n, "host.file", question_json(ask)); return n }
     let folder = c.folder_of(pane)
     if !folder.is_empty() {

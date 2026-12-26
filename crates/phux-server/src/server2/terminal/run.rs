@@ -231,12 +231,12 @@ async fn draw_with(
 }
 
 /// Whether the program the terminal was started with is the one that reads what
-/// is typed, as the system has it now.
+/// is typed, as the system has it now. When nobody can say, it may be.
 async fn is_child_in_front(terminal: &TerminalHandle) -> bool {
     let (reply, process) = oneshot::channel();
     let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
     let Some(process) = asked.ok().and(process.await.ok()) else {
-        return false;
+        return true;
     };
     let child = process.child.map(|child| child.pid);
     child.is_some() && process.foreground.map(|front| front.pgid) == child

@@ -19,6 +19,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator;
 use phux_resource::creator::{Delivery, InputVerdict, Tag};
 
+use super::calls::has;
 use super::client::Client;
 use super::host::{Server, owner};
 use super::same;
@@ -326,6 +327,9 @@ impl Server {
         let flavor = self.registry.flavor_of(key).ok_or_else(away)?;
         let output = flavor.output(&ask.output);
         let output = output.ok_or_else(|| not_found("that output"))?;
+        if !has(one.may, &output.watch) {
+            return Err(not_allowed(&format!("look at {} here", output.name)));
+        }
         if output.delivery != Delivery::Stream {
             return Err(not_yet("logs and snapshots"));
         }

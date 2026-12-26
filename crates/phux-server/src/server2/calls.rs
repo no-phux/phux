@@ -14,7 +14,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
 use phux_protocol::v2::server::{BlockResult, Failure};
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec};
+use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need};
 use tokio::sync::oneshot::error::RecvError;
 
 use super::asks::not_allowed;
@@ -100,11 +100,21 @@ fn fits(spec: &MethodSpec, ask: &Use) -> Result<(), No> {
     }
 }
 
+/// Whether `may` is all that a creator says something takes. What reaches past
+/// the block is not for who only looks.
+pub(super) fn has(may: Verbs, need: &Need) -> bool {
+    need.verbs.iter().all(|verb| may.contains(verb)) && (need.class.is_none() || may.mutates())
+}
+
 /// Refuse a method to who lacks what it was declared to take. One that only
 /// looks changes nothing, whatever a creator declares.
 fn may_use(spec: &MethodSpec, may: Verbs) -> Result<(), No> {
+    let need = Need {
+        verbs: spec.needs(),
+        class: spec.need.class,
+    };
     let changes = spec.effect != Effect::Read;
-    if spec.needs().iter().all(|verb| may.contains(verb)) && (may.mutates() || !changes) {
+    if has(may, &need) && (may.mutates() || !changes) {
         return Ok(());
     }
     Err(not_allowed(&format!("use {} here", spec.name)))
@@ -244,7 +254,7 @@ fn lost(only_reads: bool, why: &str) -> No {
 #[cfg(test)]
 mod tests {
     use phux_protocol::kinds::Verb;
-    use phux_resource::creator::{Need, Repeat};
+    use phux_resource::creator::Repeat;
 
     use super::*;
 

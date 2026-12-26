@@ -8,9 +8,11 @@ priv struct Looking { request: u32, until_ns: u64, host: str, paths: bool }
 
 /// Whether the server can say. When not, the list that waits for it is put away.
 priv fn Core.can_look(mut c: Core, able: bool, host: str) -> bool {
-    if able && (host.is_empty() || c.can.list_far) { return true }
+    let pane: Option<PaneId> = if c.client.overlay is .Some(.Paths { pane, .. }) { .Some(pane.clone()) } else { .None }
+    let why = c.host_cannot(pane)
+    if why.is_empty() && able && (host.is_empty() || c.can.list_far) { return true }
     c.client.overlay = .None
-    c.say(.Warning, if able { "this server cannot list folders on ${host}" } else { "this server is too old to list folders" })
+    c.say(.Warning, if !why.is_empty() { why } else if able { "this server cannot list folders on ${host}" } else { "this server is too old to list folders" })
     false
 }
 
@@ -68,7 +70,8 @@ pub fn Core.find_paths(mut c: Core, root: str, query: str, host: str) {
 
 /// For a client that has its own list. A server that cannot look gives an answer that says so.
 pub fn Core.browse(mut c: Core, path: str) {
-    if !c.can.list { c.browsed = .Some((path.clone(), Folder { path: path.clone(), refused: .Some((3, "this server cannot list folders")) })); return }
+    let why = if c.can.list { c.host_cannot(.None) } else { "this server cannot list folders" }
+    if !why.is_empty() { c.browsed = .Some((path.clone(), Folder { path: path.clone(), refused: .Some((3, why.clone())) })); return }
     let n = c.number()
     c.browsing = .Some((n, path.clone()))
     c.ask_folder(n, path, "")
