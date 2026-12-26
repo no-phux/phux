@@ -137,6 +137,8 @@ impl SweepEnv {
         cmd.env("HOME", self.dir.path().join("home"))
             .env(phux::AUTO_SPAWN_IDLE_ENV, SWEEP_IDLE_EXIT)
             .env("PHUX_WORK_IDLE_EXIT_SECS", SWEEP_IDLE_EXIT)
+            // `phux channel` asks GitHub, whose slowness is no finding about phux.
+            .env("https_proxy", "http://127.0.0.1:1")
             .current_dir(self.dir.path().join("cwd"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

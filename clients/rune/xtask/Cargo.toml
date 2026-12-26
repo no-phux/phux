@@ -46,6 +46,8 @@ unused_must_use = "deny"
 missing_debug_implementations = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }
 unreachable_pub = "warn"
+# Rune exception: Apple's linker says that the test program's unwind table is large, and nobody can mend that.
+linker_messages = "allow"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

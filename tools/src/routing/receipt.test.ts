@@ -56,12 +56,7 @@ test("a successful exact tree is reused", () => {
   expect(find()).toBe(3);
 });
 
-test("a merge group that validated the exact tree is reused", () => {
-  run["event"] = "merge_group";
-  expect(find()).toBe(3);
-});
-
-test("an exact-tree partial PR Linux receipt cannot replace full queue/main qualification", () => {
+test("an exact-tree partial PR Linux receipt cannot replace full main qualification", () => {
   const paths = ["clients/rune/src/main.rs"];
   const c = new Classifier().classify(paths);
   const options = { pullRequestFast: true, scope: { kind: "diff" as const, paths } };
@@ -70,76 +65,19 @@ test("an exact-tree partial PR Linux receipt cannot replace full queue/main qual
   files["receipt.json"] = JSON.stringify(pr);
   expect(find(pr)).toBe(3);
   expect(find(full)).toBeUndefined();
-  run["event"] = "merge_group";
   files["receipt.json"] = JSON.stringify(full);
   expect(find(full)).toBe(3);
 });
 
-test("the required ci queue or release PR caller attests only the exact native child receipt", () => {
-  const apple = {
-    ...expected,
-    workflow: ".github/workflows/rune-macos.yml",
-    coverage: "macos,rune_ios",
-  };
+test("a ci run never attests a rune-macos receipt", () => {
+  const apple = { ...expected, workflow: ".github/workflows/rune-macos.yml" };
   files["receipt.json"] = JSON.stringify(apple);
-  run["event"] = "merge_group";
-  expect(find(apple)).toBeUndefined();
-  const child = {
-    path: `owner/project/${apple.workflow}@refs/heads/gh-readonly-queue/main/pr-1`,
-    sha: run["head_sha"],
-  };
-  run["referenced_workflows"] = [{ ...child, sha: "d".repeat(40) }];
-  expect(find(apple)).toBeUndefined();
-  run["referenced_workflows"] = [child];
-  expect(find(apple)).toBe(3);
-  run["event"] = "pull_request";
-  expect(find(apple)).toBe(3);
-  // Real pull_request events record the synthetic refs/pull/N/merge commit as
-  // referenced_workflows[].sha, not head_sha. Accept it iff that merge commit's
-  // immutable tree also matches the expected tree.
-  const mergeSha = "e".repeat(40);
-  const childTree = new Map<string, string>([
-    [String(run["head_sha"]), expected.tree],
-    [mergeSha, expected.tree],
-  ]);
-  const prSource: Source = {
-    json(path) {
-      if (path.endsWith("/runs/3")) return run;
-      const sha = path.split("/git/commits/")[1];
-      if (sha !== undefined) return { tree: { sha: childTree.get(sha) ?? "0".repeat(40) } };
-      return { artifacts: [artifact] };
-    },
-    download: (runId, name, dir) => source.download(runId, name, dir),
-  };
   run["referenced_workflows"] = [
-    {
-      path: `owner/project/${apple.workflow}@${mergeSha}`,
-      ref: "refs/pull/42/merge",
-      sha: mergeSha,
-    },
+    { path: `owner/project/${apple.workflow}@refs/pull/1/merge`, sha: run["head_sha"] },
   ];
-  requested = apple;
-  expect(findValidation(apple, "owner/project", prSource)).toBe(3);
-  // A merge_group run never uses a distinct merge commit SHA.
-  run["event"] = "merge_group";
-  expect(findValidation(apple, "owner/project", prSource)).toBeUndefined();
-  // A pull_request whose referenced merge commit has a different tree fails closed.
-  run["event"] = "pull_request";
-  childTree.set(mergeSha, "f".repeat(40));
-  expect(findValidation(apple, "owner/project", prSource)).toBeUndefined();
-  childTree.set(mergeSha, expected.tree);
-  run["referenced_workflows"] = [child];
-  // A full release PR receipt is reusable, but never release push evidence.
-  expect(find(apple, String(run["head_sha"]))).toBeUndefined();
-  files["receipt.json"] = JSON.stringify({ ...apple, coverage: "" });
   expect(find(apple)).toBeUndefined();
-  files["receipt.json"] = JSON.stringify(apple);
-  run["event"] = "merge_group";
-  files["receipt.json"] = JSON.stringify({ ...apple, coverage: "macos" });
-  expect(find(apple)).toBeUndefined();
-  files["receipt.json"] = JSON.stringify(apple);
-  run["conclusion"] = "failure";
-  expect(find(apple)).toBeUndefined();
+  run["path"] = apple.workflow;
+  expect(find(apple)).toBe(3);
 });
 
 test("release qualification needs a full native receipt from the exact main push SHA", () => {

@@ -1,6 +1,6 @@
 [package]
 name = "phux-rune"
-version = "0.1.106"
+version = "0.1.107"
 description = "The phux desktop client, built on the Rune UI framework."
 edition = "2024"
 publish = false
@@ -189,6 +189,8 @@ unused_must_use = "deny"
 missing_debug_implementations = "warn"
 rust_2018_idioms = { level = "warn", priority = -1 }
 unreachable_pub = "warn"
+# Rune exception: Apple's linker says that the test program's unwind table is large, and nobody can mend that.
+linker_messages = "allow"
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
