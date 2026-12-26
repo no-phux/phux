@@ -111,9 +111,8 @@ keys work as keys bound in `config.toml` do:
   An invalid `key` reports an error and matches nothing.
 - `phux config reload` also checks the Lua file. If key discovery fails,
   the previous settings stay active. Run `phux lua check` for details.
-- The client reads the file's keys on its own thread and gives it 3
-  seconds: a file that runs longer, or waits on a slow `rex.exec` at load,
-  loses the keys after that point. The Lua thread allows 30 seconds.
+- The client gives the file 3 seconds to name its keys: one that runs
+  longer, or waits on a slow `rex.exec` at load, loses those after that. The Lua thread allows 30 seconds.
 
 What only a client can do runs in the client that ran the action, since
 phux keeps focus, zoom, and floating panes in each client:
@@ -141,26 +140,23 @@ to filter, or set `value` to start with a filter; `placeholder` hints at what
 to type when the field is empty, and `confirm` labels the submit action. With
 `multiple = true`, Tab toggles a check and Enter returns checked IDs in list
 order, including hidden rows; if nothing is checked, Enter returns the
-highlighted ID. For a single choice, `allow_other = true` accepts unmatched
+highlighted ID. For one choice, `allow_other = true` accepts unmatched
 text as `{ text = ... }`.
 
 A question waits until no other question is on screen. Dismissal returns
-`cancelled`. The timeout includes time in the queue and defaults to 300 seconds
+`cancelled`. Its timeout counts from the queue and defaults to 300 seconds
 (maximum 3,600). Errors from an action show on the status bar.
 
 Lua reaches the server over the socket the client attached through. Attached
 over SSH or QUIC, Lua runs without a server: its server calls fail.
 
-The Blood terminal client runs the file in a process beside it, and the same
-keys, questions and actions work there. It differs in these ways:
+The Blood terminal client runs it in a process beside it:
 
-- Reload the file with `reload-config`. If it has a mistake, the last good
-  keys and actions stay.
-- After three questions in a row that you close without an answer, further
-  ones are answered with `cancelled` at once until you run an action or key.
-- One layer is open at a time; a new one takes the place of the popup.
-  `session.resize_layer`, `session.raise_layer`, `session.lower_layer`,
-  `session.set_layer_state` and `session.float_block` are `unsupported`.
+- `reload-config` reloads it. After a mistake the last good keys stay.
+- After three unanswered questions in a row more are `cancelled` until you run
+  an action or key.
+- One layer is open at a time. Calls that change one, and
+  `session.float_block`, are `unsupported`.
 
 ## In the desktop app
 
