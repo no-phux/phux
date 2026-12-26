@@ -97,14 +97,9 @@ impl AgentDetector {
                     lines,
                 });
                 if evaluation.freeze {
-                    // A pager or picker carries no state: freeze and publish
-                    // nothing. Drop any idle hold (its exits live in
-                    // `settle_idle`, which this skips) and realign `current`
-                    // with the frozen badge so a later skipped scan holds it.
-                    self.pending_idle = None;
-                    self.current = self.published.as_ref().map(|r| r.state);
+                    // A pager or picker carries no state.
                     trace!(%kind, "agent-detect: screen carries no state; frozen");
-                    return DetectOutcome::Quiet;
+                    return self.stay();
                 }
                 trace!(
                     %kind,
@@ -126,9 +121,7 @@ impl AgentDetector {
             self.hook_holds = false;
         }
         if self.hook_holds {
-            self.pending_idle = None;
-            self.current = self.published.as_ref().map(|r| r.state);
-            return DetectOutcome::Quiet;
+            return self.stay();
         }
 
         // 4. Asymmetric hysteresis.

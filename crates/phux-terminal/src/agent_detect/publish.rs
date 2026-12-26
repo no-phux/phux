@@ -100,6 +100,15 @@ impl AgentDetector {
         None
     }
 
+    /// Publish nothing. An idle hold is dropped, since its exits live in
+    /// `settle_idle`, which this skips, and `current` is what was published, so
+    /// that a later skipped scan holds it.
+    pub(super) fn stay(&mut self) -> DetectOutcome {
+        self.pending_idle = None;
+        self.current = self.published.as_ref().map(|r| r.state);
+        DetectOutcome::Quiet
+    }
+
     /// The `working -> idle` hold. Returns whether `Idle` may be published now.
     pub(super) fn settle_idle(&mut self, now: Instant, visible_idle: bool) -> bool {
         let releasing_work = self
