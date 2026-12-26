@@ -71,6 +71,7 @@ VIEW_OPEN
   8 0000000000000002
   9 000000000000001e
   10 01
+  12 64617461
   13 01
   15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 VIEW_SHOWN

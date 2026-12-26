@@ -96,6 +96,7 @@ impl Here {
                 after_run: None,
                 after: None,
                 only_looks: None,
+                up: None,
                 answers: None,
                 asked_by: None,
             };

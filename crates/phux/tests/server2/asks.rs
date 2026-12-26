@@ -593,6 +593,7 @@ fn an_output_that_takes_more_than_looking_is_not_for_who_only_looks() {
                 after_run: None,
                 after: None,
                 only_looks: None,
+                up: None,
                 answers: None,
                 asked_by: None,
             };
