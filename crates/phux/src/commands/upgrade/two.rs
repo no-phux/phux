@@ -11,12 +11,15 @@ use super::{LiveUpgrade, UpgradeAck, UpgradeEnv as _};
 /// How long a server has for its welcome.
 const WELCOME: Duration = Duration::from_secs(5);
 
+/// How long an upgrade takes before a person is told.
+const LONG: Duration = Duration::from_secs(5);
+
 impl LiveUpgrade<'_> {
     /// What can't go on is named first, and ends only with the person's word.
     pub(super) fn send_two(&mut self) -> Result<UpgradeAck, AttachError> {
         let mut may_end = Vec::new();
         loop {
-            let asked = upgrade(self.socket, &may_end);
+            let asked = told(upgrade(self.socket, &may_end));
             let ends = match self.runtime.block_on(asked) {
                 Ok(Upgraded::Done) => return Ok(UpgradeAck::Upgrading),
                 Ok(Upgraded::Ends(ends)) => ends,
@@ -43,6 +46,18 @@ impl LiveUpgrade<'_> {
         let link = self.runtime.block_on(link).ok()?.ok()?;
         Some(link.version().to_owned())
     }
+}
+
+/// Say once that it takes long, as nothing ends the wait but its end.
+async fn told<T>(upgrade: impl Future<Output = T>) -> T {
+    let mut upgrade = std::pin::pin!(upgrade);
+    if let Ok(done) = tokio::time::timeout(LONG, &mut upgrade).await {
+        return done;
+    }
+    eprintln!(
+        "phux: the new server is still taking over what the panes hold; it does so without this command too"
+    );
+    upgrade.await
 }
 
 /// `one (why), two (why)`
