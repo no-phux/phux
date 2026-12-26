@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use phux_agent_session::parent::{AgentParent, AgentParentRequest};
+use phux_agent_session::parent::AgentParent;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY};
@@ -351,11 +351,8 @@ impl Follow {
             told.status.activity = activity;
             self.withdraw(over);
         }
-        if found::is_another_agent(&had, &told.detail)
-            && let Some(agent) = &self.run.agent
-        {
-            // A read of its output alone begins here.
-            let _ = agent.mailbox.try_send(AgentParentRequest::AgentStarted);
+        if let Some(agent) = &self.run.agent {
+            found::mark_start(&had, &told.detail, agent);
         }
         self.tell_detail(told);
     }
