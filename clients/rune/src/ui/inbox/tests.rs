@@ -86,6 +86,8 @@ fn approval() -> Approval {
         method: "SIGNAL_TERMINAL".into(),
         signal: Some("TERM".into()),
         subjects: vec!["terminal:release-verification-arm64-worker".into()],
+        says: None,
+        sent: None,
         credential: None,
         requested_at_ms: now,
         // Created anew for every frame case; remains "5m" during its export.

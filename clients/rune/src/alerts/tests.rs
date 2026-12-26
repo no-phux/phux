@@ -135,6 +135,8 @@ fn held() -> Item {
         method: "KILL_RESOURCE".to_owned(),
         signal: None,
         subjects: Vec::new(),
+        says: None,
+        sent: None,
         credential: None,
         requested_at_ms: 0,
         expires_at_ms: 0,

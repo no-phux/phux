@@ -240,6 +240,8 @@ mod tests {
             method: method.to_owned(),
             signal: signal.map(str::to_owned),
             subjects: Vec::new(),
+            says: None,
+            sent: None,
             credential: None,
             requested_at_ms: 0,
             expires_at_ms: 0,
