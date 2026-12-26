@@ -1,0 +1,183 @@
+//! A computer you added, from one 2.0 server to another. The way there is `phux stdio-bridge`, started by a stand-in for ssh.
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+use tempfile::TempDir;
+
+use crate::cli::Said;
+use crate::server::{Server, built, until};
+
+/// A server of either protocol.
+enum Any {
+    One { home: TempDir, child: Child },
+    Two(Server),
+}
+
+impl Any {
+    fn start(protocol: u8) -> Self {
+        if protocol == 2 {
+            return Self::Two(Server::new());
+        }
+        let home = tempfile::tempdir().unwrap();
+        let socket = home.path().join("phux.sock");
+        let child = command(home.path(), &socket)
+            .args(["server", "--no-seed"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        until("a socket", || UnixStream::connect(&socket).ok());
+        Self::One { home, child }
+    }
+
+    fn home(&self) -> &Path {
+        match self {
+            Self::One { home, .. } => home.path(),
+            Self::Two(server) => server.home.path(),
+        }
+    }
+
+    fn socket(&self) -> PathBuf {
+        match self {
+            Self::One { home, .. } => home.path().join("phux.sock"),
+            Self::Two(server) => server.socket(),
+        }
+    }
+
+    fn says(&self, args: &[&str]) -> Said {
+        let output = command(self.home(), &self.socket())
+            .args(args)
+            .output()
+            .unwrap();
+        Said {
+            code: output.status.code(),
+            out: String::from_utf8(output.stdout).unwrap(),
+            err: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+
+    fn does(&self, args: &[&str]) -> String {
+        let said = self.says(args);
+        assert_eq!(said.code, Some(0), "{args:?}: {said:?}");
+        said.out
+    }
+
+    /// Add `there` as `box`.
+    fn adds(&self, there: &Self) {
+        let ssh = format!(
+            "#!/bin/sh\nexec '{}' stdio-bridge --socket '{}'\n",
+            Path::new(&built("phux")).display(),
+            there.socket().display()
+        );
+        let path = self.home().join("ssh");
+        std::fs::write(&path, ssh).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let config = self.home().join(".config/phux");
+        std::fs::create_dir_all(&config).unwrap();
+        let added = "[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\n";
+        std::fs::write(config.join("config.toml"), added).unwrap();
+    }
+}
+
+impl Drop for Any {
+    fn drop(&mut self) {
+        if let Self::One { child, .. } = self {
+            drop(child.kill());
+            drop(child.wait());
+        }
+    }
+}
+
+fn command(home: &Path, socket: &Path) -> Command {
+    let mut command = Command::new(built("phux"));
+    command
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+        .env("SHELL", "/bin/sh")
+        .env("PHUX_SOCKET", socket)
+        .env("PHUX_SSH", home.join("ssh"))
+        .current_dir(home);
+    command
+}
+
+#[test]
+fn a_block_on_an_added_computer_is_reached() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.adds(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    near.does(&["send-keys", "box/@1", "typed", "Enter"]);
+    until("what was typed", || {
+        near.does(&["snapshot", "box/@1"])
+            .contains("typed")
+            .then_some(())
+    });
+    for list in [&["ls", "box"][..], &["ls", "--remote", "box"]] {
+        assert!(near.does(list).contains("work"));
+    }
+    for name in [&["snapshot", "box/work"][..], &["ls", "box/work"]] {
+        near.does(name);
+    }
+
+    // A session here goes first, and a change never goes by a name.
+    near.does(&["new", "--json", "-s", "box", "--", "/bin/cat"]);
+    assert!(!near.does(&["ls", "box"]).contains("work"));
+    let said = near.says(&["kill", "box/work", "--yes"]);
+    assert!(said.err.contains("by its number"), "{said:?}");
+    assert!(far.does(&["ls"]).contains("work"));
+    near.does(&["kill", "box/@1", "--yes"]);
+    until("it ends there", || {
+        (far.says(&["snapshot", "@1"]).code != Some(0)).then_some(())
+    });
+    near.does(&["snapshot", "box"]);
+}
+
+#[test]
+fn a_computer_that_runs_1x_is_to_be_updated() {
+    let near = Any::start(2);
+    let far = Any::start(1);
+    near.adds(&far);
+    for args in [&["ls", "box"][..], &["snapshot", "box/@1"]] {
+        let said = near.says(args);
+        assert!(said.err.contains("'box' runs phux 1.x"), "{said:?}");
+    }
+}
+
+#[test]
+fn a_server_on_another_computer_is_not_ended_from_here() {
+    for protocol in [1, 2] {
+        let near = Any::start(protocol);
+        let far = Any::start(protocol);
+        near.adds(&far);
+        let said = near.says(&["kill", "--server", "--remote", "box"]);
+        assert_eq!(said.code, Some(2), "{said:?}");
+        assert!(said.err.contains("local-socket only"), "{said:?}");
+        far.does(&["ls"]);
+    }
+}
+
+#[test]
+fn what_is_opened_there_does_not_start_in_the_folder_here() {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.adds(&far);
+    let print = ["--", "/bin/sh", "-c", "pwd; exec cat"];
+    near.does(
+        &[
+            &["new", "--remote", "box", "--json", "-s", "work"][..],
+            &print,
+        ]
+        .concat(),
+    );
+    let there = far.home().file_name().unwrap().to_str().unwrap();
+    let shown = until("the folder", || {
+        let shown = far.does(&["snapshot", "@1"]);
+        shown.contains('/').then_some(shown)
+    });
+    assert!(shown.contains(there), "{shown}");
+}

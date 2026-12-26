@@ -28,6 +28,13 @@ pub(super) fn fits_here(text: &str, computer: &str, socket: &Path) -> Result<boo
 }
 
 async fn names_here(text: &str, socket: &Path) -> Result<bool, String> {
+    #[cfg(feature = "line2")]
+    if let Some(found) = crate::commands::two::names(text, socket)
+        .await
+        .map_err(|why| why.err.message)?
+    {
+        return Ok(found);
+    }
     let selector = selector::parse(text).map_err(|why| why.to_string())?;
     let mut conn = match Connection::connect(socket).await {
         Ok(conn) => conn,
