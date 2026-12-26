@@ -2,6 +2,7 @@
 
 use phux_client::blocks::{LinkError, same};
 use phux_client::ports::{ListeningPort, PortsRecord};
+use phux_client_core::blocks::ClientRef;
 use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{PORTS, PORTS_JSON};
@@ -17,7 +18,7 @@ pub(super) struct Client {
 }
 
 impl Client {
-    fn of(client: &wire::ClientRef) -> Self {
+    fn of(client: &ClientRef) -> Self {
         Self {
             client: client.id,
             client_name: client.name.clone(),
@@ -43,7 +44,7 @@ pub(super) async fn read(two: &mut Two, of: &wire::Match) -> Result<Around, Refu
     let lease = live.and_then(|live| live.lease.as_ref());
     let size = live.and_then(|live| live.size.as_ref()?.owner.as_ref());
     let controller = lease.map(|lease| Client::of(&lease.holder));
-    let sized_by = size.map(|owner| Client::of(owner));
+    let sized_by = size.map(Client::of);
     let listening = ports(two, of).await?;
     let more_ports = listening.as_ref().is_some_and(|record| record.more);
     Ok(Around {
@@ -61,7 +62,7 @@ async fn ports(two: &mut Two, of: &wire::Match) -> Result<Option<PortsRecord>, R
         return Ok(None);
     }
     let nothing = wire::Opaque {
-        format: PORTS_JSON.to_owned(),
+        format: PORTS_JSON.into(),
         bytes: Vec::new().into(),
     };
     match two.link.read_block(of.block, PORTS, nothing).await {

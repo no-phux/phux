@@ -41,7 +41,7 @@ pub(super) async fn run(mut two: Two, target: &str, tab: bool) -> Done {
     let pane = ResourceId::local(found.alias.0);
     let record = talks.map(|(provider, native_id)| {
         let owner = resolve_resume_owner(&provider)?;
-        AgentSessionRecord::new(&owner.plugin_id, &owner.integration_id, native_id)
+        AgentSessionRecord::new(&owner.plugin_id, &owner.integration_id, &native_id)
     });
     let planned = record.transpose().and_then(|record| {
         plan(&pane, record.as_ref(), |integration| {
