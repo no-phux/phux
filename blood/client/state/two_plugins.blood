@@ -14,12 +14,12 @@ pub fn Core.open_plugin_pane_two(mut c: Core, plugin: str, pane: str) {
         },
         .Tab => {
             c.expect_tabs(1)
-            c.open_two(bphux.two.run_in_tab(s, launch, entry.title))
+            c.open_two(bphux.two.open_tab(s, .None, launch, entry.title))
         },
         .Split | .Zoomed => {
             let .Some(from) = c.focused() else { return }
             let .Some(spot) = c.room_two(from, .Horizontal) else { return }
-            c.open_two(bphux.two.run_beside(spot, bphux.two.RIGHT, launch, entry.title))
+            c.open_two(bphux.two.open_beside(spot, bphux.two.RIGHT, launch, entry.title))
             // As if it were pressed as soon as the pane is there.
             if entry.place is .Zoomed { let _ = c.type_ahead(.ToggleZoom) }
         },
