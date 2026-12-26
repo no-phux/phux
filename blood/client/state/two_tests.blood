@@ -152,3 +152,45 @@ test "a server that refuses the version is greeted with the other" {
     new.apply(bphux.ERROR, refusal)?
     assert new.other_version
 }
+
+priv fn last_words(mut c: Core) fails { std.Malformed } {
+    c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(0, 4))]))?
+    c.apply(bphux.two.OUTPUT, frame([(2, num(9, 8)), (4, num(0, 4)), (5, num(8, 8)), (6, std.bytes.of_str("lo\r\nlast words"))]))?
+}
+
+priv fn view_ends(mut c: Core) fails { std.Malformed } { c.apply(bphux.two.VIEW_END, frame([(2, num(9, 8)), (4, num(2, 1))]))? }
+
+priv fn first_shows(c: Core) -> Vec<str> {
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    ["${line.trim()}" for line in c.client.panes[i].replica.text().split("\n") if !line.trim().is_empty()]
+}
+
+test "a program's last words come before the note that it ended, whichever the server says first" {
+    for ends_first in [true, false] {
+        let c = met()?
+        open_first(mut c)?
+        if ends_first { first_runs(mut c, 5, 1, false)?; last_words(mut c)? } else { last_words(mut c)?; first_runs(mut c, 5, 1, false)? }
+        assert first_shows(c) == ["$ hello", "last words"]
+        view_ends(mut c)?
+        let shown = first_shows(c)
+        // The note takes the two lowest rows, so the first one moved up and away.
+        assert shown == ["last words", "This ended. Press Enter to start it", "again."]
+        // The server says more of the session, and the note stands there once.
+        first_runs(mut c, 6, 1, false)?
+        assert first_shows(c) == shown
+    }
+}
+
+test "the end of a view says nothing of a program that was started again before it" {
+    let c = met()?
+    open_first(mut c)?
+    first_runs(mut c, 5, 1, false)?
+    last_words(mut c)?
+    first_runs(mut c, 6, 2, true)?
+    let _ = gone_out(mut c)
+    view_ends(mut c)?
+    assert c.client.notices.is_empty() && first_shows(c) == ["$ hello", "last words"]
+    // Its new run is looked at.
+    first_runs(mut c, 7, 2, true)?
+    assert gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
+}

@@ -36,6 +36,14 @@ pub fn Link.block_of(l: Link, stream: u64) -> Option<Key> {
     .None
 }
 
+/// Whether a program is over and what it showed last may still be on its way. The end of its view
+/// comes after all of that.
+pub fn Link.is_ending(l: Link, v: View, block: Key) -> bool {
+    let .Some(i) = l.look_at(block) else { return false }
+    let comes = match l.looks[i].view { .Asked { .. } | .Open { .. } => true, .None | .Over => false }
+    comes && (match v.row(block) { .Some(r) => match r.block.run { .Some(run) => run.state == "ended", .None => false }, .None => false })
+}
+
 /// How many keys and pastes still wait for a view, and go with this connection.
 pub fn Link.unopened(l: Link) -> u64 {
     let n: u64 = 0

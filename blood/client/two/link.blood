@@ -59,7 +59,7 @@ pub enum News {
     /// Part of what a block shows.
     Picture { block: Key },
     /// Nothing more comes of a block, or it never came.
-    Over { block: Key, why: str },
+    Over { block: Key, why: str, ended: bool = false },
     /// Something for the person to read.
     Say { text: str },
     /// A program wants the person told of something, wherever they are. The session changed too.
@@ -116,13 +116,16 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == VIEW_END {
         l.end(block)
         let why = std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")
-        return .Over { block, why: if why.is_empty() { end_of(bphux.uint(body, 4)) } else { why } }
+        let end = bphux.uint(body, 4)
+        return .Over { block, why: if why.is_empty() { end_of(end) } else { why }, ended: end == RUN_ENDED }
     }
     .Nothing
 }
 
+priv const RUN_ENDED: u64 = 2
+
 priv fn end_of(why: u64) -> str {
-    if why == 2 { "it ended" }
+    if why == RUN_ENDED { "it ended" }
     else if why == 3 { "it is gone" }
     else if why == 4 { "what runs it is away" }
     else if why == 5 { "its host cannot be reached" }
