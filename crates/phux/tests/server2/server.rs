@@ -121,6 +121,7 @@ impl Server {
         drop(std::fs::remove_file(dir.join(SOCKET)));
         let built = built("phux2-server");
         let by = by.map_or(built.as_os_str(), Path::as_os_str);
+        std::fs::create_dir_all(home.join("tmp")).unwrap();
         let mut command = program_at(by, home, &dir);
         let child = command.stderr(Stdio::inherit()).spawn().unwrap();
         // The file is there a moment before anyone listens.

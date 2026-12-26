@@ -24,6 +24,7 @@ mod attach;
 mod change;
 mod declared;
 mod doctor;
+mod document;
 mod download;
 mod fork;
 mod git;
