@@ -53,14 +53,14 @@ async function lacking(phux: string, script: string): Promise<string> {
 
 /**
  * Why a script is not for this system or server, as it says with `# only linux: WHY` or
- * `# only 2.0: WHY`; empty when it is.
+ * `# only 2.0: WHY`, empty when it is.
  */
 export function elsewhere(
   text: string,
   system: string = process.platform,
   server: keyof typeof SOCKETS = "1.x",
 ): string {
-  const [, only = system, why = ""] = /^# only (linux|darwin|2\.0): (\S.*)$/m.exec(text) ?? [];
+  const [, only = system, why = ""] = /^# only (linux|darwin|1\.x|2\.0): (\S.*)$/m.exec(text) ?? [];
   return only === system || only === server ? "" : `only for ${only}: ${why}`;
 }
 

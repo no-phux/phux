@@ -33,6 +33,7 @@ test("a script for one system runs there alone, and says why", () => {
   const newer = "# only 2.0: a creator\nfocus\n";
   expect(elsewhere(newer, "linux")).toBe("only for 2.0: a creator");
   expect(elsewhere(newer, "linux", "2.0")).toBe("");
+  expect(elsewhere("# only 1.x: a list\n", "linux", "2.0")).toBe("only for 1.x: a list");
   const other = { name: "screenshot", status: "elsewhere", why: "only for linux: x" } as const;
   expect(isGood([passed, other], none, "ci")).toBe(true);
 });
