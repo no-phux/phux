@@ -105,6 +105,7 @@ pub(super) fn open(request_id: u32, block: BlockRef, size: Size) -> ViewOpen {
         after_run: None,
         after: None,
         only_looks: None,
+        answers: None,
         asked_by: None,
     }
 }

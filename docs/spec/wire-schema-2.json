@@ -2063,6 +2063,13 @@
           "type": "flag"
         },
         {
+          "doc": "For a snapshot: `VIEW_SHOWN` answers its pictures, so a few are on their way at most. Absent, only what is written counts.",
+          "id": 12,
+          "name": "answers",
+          "required": false,
+          "type": "flag"
+        },
+        {
           "doc": "Who asked another host for it.",
           "id": 15,
           "name": "asked_by",

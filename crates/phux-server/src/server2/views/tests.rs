@@ -14,7 +14,7 @@ use phux_resource::creator::{
 };
 use tokio::task::LocalSet;
 
-use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
+use super::{BEHIND_BYTES, COMES_WITHIN, Held, Pace, State, View, ViewId};
 use crate::creators::Registry;
 use crate::edge2::Viewer;
 use crate::server2::client::{Client, Out, Written};
@@ -148,6 +148,7 @@ impl Waiting {
                 asked: 1,
                 ..held(Some(3), &[4])
             }),
+            pace: None,
             turn: 0,
             up: None,
             ending: None,
@@ -235,6 +236,24 @@ impl Waiting {
     }
 }
 
+/// Another view of what `of` shows.
+fn like(of: &View, state: State) -> View {
+    View {
+        block: of.block,
+        run: of.run,
+        output: of.output.clone(),
+        format: of.format.clone(),
+        input: Vec::new(),
+        looks: false,
+        cuts: 0,
+        state,
+        pace: None,
+        turn: 0,
+        up: None,
+        ending: None,
+    }
+}
+
 /// A client that reads slowly gets the newest of what shows only that, and
 /// nothing between. The last one is still shown when its run ends.
 #[tokio::test(start_paused = true)]
@@ -264,6 +283,50 @@ async fn what_shows_its_newest_skips_those_between() -> Tested {
     LocalSet::new().run_until(shows).await
 }
 
+/// Of what a client did not say it has shown two are on their way, whatever
+/// it reads: they may lie in a line, or nobody sees them. The last picture
+/// of a run comes all the same.
+#[tokio::test(start_paused = true)]
+async fn a_picture_waits_for_the_client_to_show_those_before() -> Tested {
+    let paced = async {
+        let mut waiting = Waiting::new()?;
+        waiting.host.with(|server, _| {
+            if let Some(view) = server.views.all.get_mut(&waiting.id) {
+                view.state = State::Shows(0);
+                view.cuts = 0;
+                view.pace = Some(Pace::new());
+            }
+        });
+        let mut sent = Vec::new();
+        for _ in 0..5 {
+            waiting.shows(vec![0; 10])?;
+            sent.extend(waiting.sent()?);
+            waiting.written.wrote(100);
+            waiting.host.with(|server, _| server.caught_up(1));
+        }
+        assert_eq!(
+            sent,
+            ["picture after 1", "ready", "picture after 2", "ready"]
+        );
+        // One it never got, and one it has.
+        waiting.host.with(|server, _| server.shown(waiting.id, 7));
+        assert_eq!(waiting.sent()?, [""; 0]);
+        waiting.host.with(|server, _| server.shown(waiting.id, 1));
+        assert_eq!(waiting.sent()?, ["picture after 5", "ready"]);
+        waiting.written.wrote(100);
+        waiting.shows(vec![0; 10])?;
+        assert_eq!(waiting.sent()?, [""; 0]);
+        let ended = EndWhy::RunEnded;
+        waiting
+            .host
+            .with(|server, _| server.end_views(AT.block, Some(AT.run), ended));
+        let last = ["picture after 6", "ready", "RunEnded at Some(6)"];
+        assert_eq!(waiting.sent()?, last);
+        Ok(())
+    };
+    LocalSet::new().run_until(paced).await
+}
+
 /// Two that change all the time are sent in turn, one at a time, so that
 /// neither keeps the other or what is typed from the client.
 #[tokio::test(start_paused = true)]
@@ -273,15 +336,7 @@ async fn what_shows_its_newest_takes_turns() -> Tested {
         waiting.host.with(|server, _| -> Tested {
             let mut one = server.views.all.remove(&waiting.id).ok_or("no view")?;
             one.state = State::Shows(0);
-            let two = View {
-                run: one.run,
-                output: one.output.clone(),
-                format: one.format.clone(),
-                input: Vec::new(),
-                state: State::Shows(0),
-                up: None,
-                ..one
-            };
+            let two = like(&one, State::Shows(0));
             server.views.all.insert(waiting.id, one);
             let second = StreamId::new(2).ok_or("no stream")?;
             server.views.all.insert((1, second), two);
@@ -311,17 +366,8 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
         waiting.host.with(|server, _| {
             let of = &server.views.all[&waiting.id];
             let view = View {
-                block: of.block,
-                run: of.run,
-                output: of.output.clone(),
-                format: of.format.clone(),
-                input: Vec::new(),
-                looks: false,
-                cuts: 0,
-                state: State::Shows(0),
                 turn: 7,
-                up: None,
-                ending: None,
+                ..like(of, State::Shows(0))
             };
             server.views.all.insert(tile, view);
         });
@@ -392,19 +438,7 @@ async fn a_small_picture_does_not_wait_for_a_large_one() -> Tested {
         let (small, key) = (cut(9)?, Body::default());
         waiting.host.with(|server, _| {
             let of = &server.views.all[&waiting.id];
-            let view = View {
-                block: of.block,
-                run: of.run,
-                output: of.output.clone(),
-                format: of.format.clone(),
-                input: Vec::new(),
-                looks: false,
-                cuts: 0,
-                state: State::Waits(held(None, &[])),
-                turn: 0,
-                up: None,
-                ending: None,
-            };
+            let view = like(of, State::Waits(held(None, &[])));
             server.views.all.insert(beside, view);
             server.cut(beside, &small);
             server.chunk(beside, 10, &key);

@@ -5,7 +5,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::v2::keys::BlockRef;
 use crate::v2::names::CreatorName;
+use crate::v2::open::Kept;
+use crate::v2::party::Attribution;
 use crate::v2::value::open_byte;
+
+/// The field that every request has in common, for a hub to fill in.
+pub(super) type AskedBy = Option<Box<Kept<Attribution>>>;
 
 open_byte! {
     /// What kind of input it is. The server needs this to resume typing after

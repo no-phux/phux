@@ -139,8 +139,17 @@ priv fn seconds() -> i64 needs { std.sys.Clock } {
     t.ns / 1000000000
 }
 
+/// What plugins add to the bar stands beside the names of the tabs, as they are drawn.
+priv fn lay_sections(mut core: bphux.state.Core) {
+    if core.client.plugins.is_empty() && core.client.sections.is_empty() { return }
+    let names: Vec<str> = []
+    for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }
+    core.lay_sections(names)
+}
+
 /// Draws what changed, and tells the server the sizes the drawing came to.
 pub fn Look.paint(mut l: Look, output: std.os.Fd, mut core: bphux.state.Core) needs { std.os.Libc, std.os.ExitCleanup, std.sys.Clock } fails { std.os.Errno } {
+    lay_sections(mut core)
     let out = std.mem.take(mut core.tty)
     if core.placed || core.client.connection is .Lost { .. } {
         if core.redraw { l.screen.reset() }
