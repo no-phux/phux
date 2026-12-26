@@ -63,7 +63,7 @@ priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: std.json.Value, o
         },
         "show-tab" => {
             let wanted = text_of(v, "tab")
-            let i = a.lines[n].core.client.tabs.find_index({ t => bphux.state.hex_of(t.id) == wanted }) ?? { return "that tab is not in this session" }
+            let i = a.lines[n].core.client.tabs.find_index({ t => std.enc.hex_str(t.id) == wanted }) ?? { return "that tab is not in this session" }
             a.lines[n].core.act(.SelectTab { index: i })
         },
         "close-tab" => { let index = a.lines[n].core.client.active; a.lines[n].core.act(.CloseTab { index }) },

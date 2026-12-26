@@ -6,8 +6,8 @@ priv enum Way {
     /// Not asked for on this connection.
     None,
     Asked { request: u32 },
-    /// `events` is the number of the event form, if it takes any.
-    Open { stream: u64, events: Option<u64> },
+    /// `events` and `plain` are the numbers of the event form and of plain bytes, if it takes any.
+    Open { stream: u64, events: Option<u64>, plain: Option<u64> },
     /// Refused, or over. It is asked for again once the block has another run.
     Over,
 }
@@ -96,7 +96,7 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
         .Over => l.looks[i].of != of,
         .Asked { .. } => false,
         .Open { stream, .. } => {
-            if l.looks[i].told != (cols, rows, l.cell) { resize_view(mut out, stream, cols, rows, l.cell); l.looks[i].told = (cols, rows, l.cell) }
+            l.resize(mut out, i, stream)
             false
         },
     }
@@ -109,18 +109,29 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
     if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
 }
 
-pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
-    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return }
-    l.looks[i].view = .Open { stream: o.stream, events: o.events }
+/// Tells the server the size that a view has here now. That of a client which only looks counts for nothing there.
+priv fn Link.resize(mut l: Link, mut out: std.bytes.Bytes, i: u64, stream: u64) {
     let (cols, rows) = l.looks[i].size
-    if l.looks[i].told != (cols, rows, l.cell) { resize_view(mut out, o.stream, cols, rows, l.cell); l.looks[i].told = (cols, rows, l.cell) }
+    if l.watches || l.looks[i].told == (cols, rows, l.cell) { return }
+    resize_view(mut out, stream, cols, rows, l.cell)
+    l.looks[i].told = (cols, rows, l.cell)
+}
+
+/// The block it is of, and whether what was typed for it is thrown away.
+pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) -> Option<(Key, bool)> {
+    let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return .None }
+    l.looks[i].view = .Open { stream: o.stream, events: o.events, plain: o.plain }
+    l.resize(mut out, i, o.stream)
     let block = l.looks[i].block
     // One that is only here for what was typed into it does not hold the size.
     if l.locked && l.drawn().contains(block) { l.claim(mut out, block) }
-    if l.looks[i].starts is .Some(_) { return }
+    if l.takes && l.drawn().contains(block) { l.take_keyboard(mut out, block, true) }
+    if l.looks[i].starts is .Some(_) { return .Some((block, false)) }
+    let lost = o.events is .None && !l.watches && l.looks[i].waits()
     for h in std.mem.take(mut l.looks[i].held) { l.put(mut out, block, h.0, h.1) }
     // The person has gone elsewhere since.
     if !l.drawn().contains(block) { l.trim(mut out) }
+    .Some((block, lost))
 }
 
 /// Starts a view over: something of it was lost.
@@ -134,6 +145,7 @@ pub fn Link.look_again(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
 
 /// Gives a block an event, or keeps it for when its view is open.
 pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, event: [u8]) {
+    if l.watches { return }
     let i = l.look_at(block) ?? {
         // One that has just come is typed into before it has a size.
         if !l.drawn().contains(block) { return }
@@ -145,7 +157,14 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
         if l.looks[i].held.len() < MOST_HELD_INPUT { l.looks[i].held.push((act, event.to_vec())) }
         return
     }
-    if l.looks[i].view is .Open { stream, events: .Some(format) } { l.typed += 1; input(mut out, stream, l.typed, act, format, event) }
+    if l.looks[i].view is .Open { stream, events: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, act, format, event) }
+}
+
+/// Answers a program of a block that asked the terminal something, in the bytes a terminal answers with.
+pub fn Link.give(mut l: Link, mut out: std.bytes.Bytes, block: Key, bytes: [u8]) {
+    if l.watches { return }
+    let .Some(i) = l.look_at(block) else { return }
+    if l.looks[i].view is .Open { stream, plain: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, PROGRAM, format, bytes) }
 }
 
 /// Starts a block again. What is typed from now on is for the program that starts.

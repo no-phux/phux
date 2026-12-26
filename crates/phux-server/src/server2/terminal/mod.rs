@@ -10,7 +10,9 @@
 //! as events ([`EVENT`]), which the engine encodes for the modes the program
 //! is in. Both go in as they came, one after the other.
 
+mod found;
 mod last;
+mod question;
 mod run;
 mod says;
 mod signals;
@@ -54,8 +56,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A name this module wrote itself.
-fn named<T: std::str::FromStr>(text: &str) -> T {
+/// A name this server wrote itself.
+pub(super) fn named<T: std::str::FromStr>(text: &str) -> T {
     let name = text.parse();
     name.unwrap_or_else(|_| unreachable!("{text} is a good name"))
 }

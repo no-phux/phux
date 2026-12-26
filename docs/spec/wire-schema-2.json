@@ -542,6 +542,13 @@
           "name": "max_chunk_bytes",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Whether it only looks. Whatever it asks for that changes anything is then refused.",
+          "id": 20,
+          "name": "only_looks",
+          "required": false,
+          "type": "flag"
         }
       ],
       "from": "client",
@@ -10851,6 +10858,9 @@
           "default": "unknown",
           "description": "What it is doing.",
           "x-open": true
+        },
+        "detail": {
+          "description": "More about it, as its creator writes that: at most 4096 bytes."
         },
         "directory": {
           "description": "The directory it is in.",

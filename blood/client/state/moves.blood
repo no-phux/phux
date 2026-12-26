@@ -28,9 +28,13 @@ pub fn Pane.runs(p: Pane) -> str {
 
 /// The panes of this session that run and that no tab shows.
 pub fn Core.hidden(c: Core) -> Vec<(PaneId, str)> {
+    if c.two is .Some(_) {
+        let all = c.hidden_two()
+        return [(p.id.clone(), p.title.clone()) for p in c.client.panes if all.any({ k => k.bytes() == p.key })]
+    }
     let out: Vec<(PaneId, str)> = []
     for m in c.members {
-        if m.kind != 0 || m.session != c.session { continue }
+        if m.is_beside() || m.session != c.session { continue }
         let .Some(id) = m.live else { continue }
         if c.entry_of(id) is .Some(_) || c.is_popup(id) || c.closed.contains(id) || c.returning.contains(id) { continue }
         out.push((id.clone(), m.name.clone()))
@@ -47,12 +51,12 @@ pub fn Core.go_to_pane(mut c: Core, id: PaneId) {
 
 /// What a pane is called on this server for good, to be written down. Empty while it is not known.
 pub fn Core.lasting(c: Core, id: PaneId) -> str {
-    if c.pane_at(id) is .Some(i) { hex_of(c.client.panes[i].key) } else { "" }
+    if c.pane_at(id) is .Some(i) { std.enc.hex_str(c.client.panes[i].key) } else { "" }
 }
 
 /// The pane that `lasting` called so.
 pub fn Core.called(c: Core, lasting: str) -> Option<PaneId> {
-    for p in c.client.panes { if !p.key.is_empty() && hex_of(p.key) == lasting { return .Some(p.id.clone()) } }
+    for p in c.client.panes { if !p.key.is_empty() && std.enc.hex_str(p.key) == lasting { return .Some(p.id.clone()) } }
     .None
 }
 

@@ -32,6 +32,8 @@ pub fn Core.settle(mut c: Core) {
     c.settle_stopped()
     c.settle_expected()
     c.settle_history()
+    c.watch_contents()
+    c.draw_contents()
     c.pack_history()
     c.trim_pictures(MOST_PICTURES)
     c.fit_popup()

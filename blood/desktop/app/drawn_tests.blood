@@ -44,7 +44,7 @@ priv fn session_json() -> str {
 priv fn met() -> Fake fails { std.Malformed } {
     let a = app_with("")
     let c = bphux.state.Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    c.meet(bphux.two.Link.new("last"))
+    c.meet(bphux.two.Link.new("last", bphux.Launch {}))
     c.apply(bphux.HELLO_OK, frame([(5, raw(HOST)), (12, raw(HOST)), (13, num(4, 4))]))?
     c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${HOST.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
@@ -91,7 +91,7 @@ priv fn Fake.open(mut s: Fake, asked: [u8]) fails { std.Malformed } {
     size.push_u32_be(23)
     size.push_u32_be(0)
     size.push_str("cells")
-    s.app.lines[0].core.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked, 1) ?? b"").to_vec()), (2, num(n, 8)), (7, input.view_of().to_vec())]))?
+    s.app.lines[0].core.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked, 1) ?? b"").to_vec()), (2, num(n, 8)), (5, std.bytes.of_str(bphux.two.VT)), (7, input.view_of().to_vec())]))?
     s.app.lines[0].core.apply(bphux.two.CUT_BEGIN, frame([(2, num(n, 8)), (4, num(0, 4)), (5, num(7, 8)), (6, size.view_of().to_vec())]))?
     s.app.lines[0].core.apply(bphux.two.CUT_CHUNK, frame([(2, num(n, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str("view ${s.opened}\r\n$ "))]))?
     s.app.lines[0].core.apply(bphux.two.CUT_READY, frame([(2, num(n, 8)), (4, num(0, 4))]))?

@@ -240,8 +240,8 @@ async fn relay_request(
     relay.list_directory(path).await
 }
 
-/// Refuse an oversized path, then list under the server-wide cap.
-async fn list_request(path: String) -> DirectoryListingResult {
+/// The folders in one of this host's. Refuses an oversized path, then lists under the server-wide cap.
+pub(crate) async fn list_request(path: String) -> DirectoryListingResult {
     check_path_len(&path)?;
     list_bounded(&LISTINGS, path).await
 }

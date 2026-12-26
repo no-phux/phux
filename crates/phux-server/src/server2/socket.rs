@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
+use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello};
 use phux_protocol::v2::server::{Detached, HelloOk};
@@ -217,6 +218,12 @@ impl super::host::Server {
             platform: hello.platform.clone(),
             // Everyone here is the owner, until there are others.
             sees: Viewer::owner(),
+            may: if hello.only_looks == Some(true) {
+                Verbs::of(&[Verb::Inventory, Verb::Observe])
+            } else {
+                Verbs::ALL
+            },
+            calls: 0,
             kind: PrincipalKind::Human,
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),

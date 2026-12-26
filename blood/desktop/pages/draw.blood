@@ -115,7 +115,7 @@ priv fn page_key(key: ui.KeyIn, mods: ui.Mods, mac: bool, drives: bool) -> Optio
         return .Some(match ch { 'c' | 'C' => .Use { input: .Copy }, 'v' | 'V' => .Paste, 'a' | 'A' => .Use { input: .SelectAll }, _ => return .None })
     }
     if mods.opt { return .None }
-    let of: bphux.state.MirrorKey = match key {
+    let of: bphux.state.PageKey = match key {
         .Enter => .Enter, .Tab => .Tab, .Backspace => .Backspace, .Up => .Up, .Down => .Down, .Left => .Left, .Right => .Right,
         .Escape => if drives { .Escape } else { return .Some(.Close) },
         .PageDown => return .Some(.Use { input: .Scroll { right: 0, down: PAGE } }),

@@ -53,9 +53,17 @@ priv enum Why {
 priv struct Waiting { request: u32, why: Why }
 
 pub fn Core.ask(mut c: Core, move why: Why) -> u32 {
-    c.request += 1
-    c.waiting.push(Waiting { request: c.request, why })
-    c.request
+    let n = c.number()
+    c.waiting.push(Waiting { request: n, why })
+    n
+}
+
+/// A number for a request. Those to a 2.0 server are counted where it is greeted and followed.
+pub fn Core.number(mut c: Core) -> u32 {
+    let .Some(l) = std.mem.take(mut c.two) else { c.request += 1; return c.request }
+    let n = l.number()
+    c.two = .Some(move l)
+    n
 }
 
 /// The id of the change request `n` makes: the server does it once however often it arrives.

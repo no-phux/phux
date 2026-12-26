@@ -11,9 +11,7 @@ Wanted from it, each with code of ours that goes when it comes:
 - **That a question's program is gone.** Known only for shells that turn line mode off at their prompt, so not for dash.
 - **That a file was written.** Changes are read again when the agent stops, the folder is another, or the person asks.
 
-Not on a 2.0 server: a program for a new pane, search in all panes, what runs in a pane (so closing
-always asks, and undo has the newest close only), changes, files, pages and documents, and what is in the tabs of other
-sessions. A session that is not back yet is made anew by its name.
+Not on a 2.0 server: search in all panes, pages and documents, and keeping the computer awake.
 
 As phux wants it: a saved command is started again only by the person (`docs/recovery.md`); text from before a restart needs
 `[restore] scrollback`; theme, notifications and `[rune]` are shared with the Rust app, which also gives its own notices.

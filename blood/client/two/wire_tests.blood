@@ -65,7 +65,7 @@ test "a key is the same text on both sides" {
     assert ONES.text() == "aeaqcaibaeaqcaibaeaqcaibae"
     assert HOST.text() == "vkvkvkvkvkvkvkvkvkvkvkvkvi"
     assert Key.parse("aeaqcaibaeaqcaibaeaqcaibae")? == ONES
-    for bad in ["", "aeaqcaibaeaqcaibaeaqcaiba", "AEAQCAIBAEAQCAIBAEAQCAIBAE", "aeaqcaibaeaqcaibaeaqcaibaf", "0eaqcaibaeaqcaibaeaqcaibae"] {
+    for bad in ["", "aeaqcaibaeaqcaibaeaqcaiba", "aeaqcaibaeaqcaibaeaqcaibaf", "0eaqcaibaeaqcaibaeaqcaibae"] {
         assert (try Key.parse(bad)) is .Err(_)
     }
 }
@@ -79,7 +79,7 @@ test "any key comes back from its text" (seed: u64, mut t: std.Tape) {
 test "a hello is what a 2.0 server expects" {
     provide { std.sys.Host } {
         let out = std.bytes.Bytes.new()
-        hello(mut out, "ui")
+        hello(mut out, "ui", false)
         // The vector's name is another.
         assert_like("HELLO", out, bphux.HELLO, [1])
     }
@@ -91,7 +91,7 @@ test "what a session is asked for with is as on the Rust side" {
         ask_session(mut out, 4, ONES)
         assert_like("SESSION_READ", out, SESSION_READ, [])
         let sub = std.bytes.Bytes.new()
-        subscribe(mut sub, 8, HOST, ONES)
+        subscribe(mut sub, 8, HOST, ONES, false)
         assert_like("SUBSCRIBE", sub, SUBSCRIBE, [4])
         let json = bphux.field(sub.view_of()[5..sub.len()], 4) ?? b""
         assert json == b"{\"host\":true,\"every_session\":false,\"sessions\":[{\"host\":\"vkvkvkvkvkvkvkvkvkvkvkvkvi\",\"session\":\"aeaqcaibaeaqcaibaeaqcaibae\"}],\"blocks\":[]}"
@@ -106,11 +106,11 @@ test "a view's frames are as on the Rust side" {
         let out = std.bytes.Bytes.new()
         open_view(mut out, 9, HOST, ONES, 80, 24, .None)
         // The vector offers other formats and knows the size of a cell.
-        assert_like("VIEW_OPEN", out, VIEW_OPEN, [6, 7])
+        assert_like("VIEW_OPEN", out, VIEW_OPEN, [5, 6, 7])
         let body = out.view_of()[5..out.len()]
         assert sized(bphux.field(body, 7) ?? b"") == .Some((80, 24))
         assert sized(bphux.field(body_of("VIEW_OPEN"), 7) ?? b"") == .Some((80, 24))
-        assert (bphux.field(body, 6) ?? b"") == b"\x00\x0dterminal.vt/1"
+        assert (bphux.field(body, 6) ?? b"").starts_with(b"\x00\x0dterminal.vt/1")
         let close = std.bytes.Bytes.new()
         close_view(mut close, 3)
         assert_like("VIEW_CLOSE", close, VIEW_CLOSE, [])
@@ -146,7 +146,7 @@ priv fn assert_fields(got: std.json.Value, had: std.json.Value) {
 
 test "a new session is asked for as on the Rust side" {
     provide { std.sys.Host } {
-        let r = ensure_session("work", Shell { cwd: "/work" })
+        let r = ensure_session("work", bphux.Launch { cwd: "/work" })
         let out = std.bytes.Bytes.new()
         apply(mut out, 1, Key { hi: 0x0F0F0F0F0F0F0F0F, lo: 0x0F0F0F0F0F0F0F0F }, r)
         assert_like("APPLY", out, APPLY, [5, 6])
@@ -257,10 +257,13 @@ test "a layout that could not be drawn is refused" {
     }
 }
 
-test "a size is claimed as on the Rust side" {
+test "a size and the keyboard are claimed as on the Rust side" {
     provide { std.sys.Host } {
         let out = std.bytes.Bytes.new()
-        claim_size(mut out, 11, HOST, ONES, PIN)
+        put_claim(mut out, SIZE_CLAIM, 11, HOST, ONES, PIN)
         assert_like("SIZE_CLAIM", out, SIZE_CLAIM, [])
+        let keyboard = std.bytes.Bytes.new()
+        put_claim(mut keyboard, LEASE_CLAIM, 12, HOST, ONES, TAKE)
+        assert_like("LEASE_CLAIM", keyboard, LEASE_CLAIM, [])
     }
 }

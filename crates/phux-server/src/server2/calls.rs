@@ -1,27 +1,46 @@
-//! Methods a creator declares for its blocks: `BLOCK_READ` and `BLOCK_CALL`.
+//! Methods a creator declares, for its blocks or for itself: `BLOCK_READ` and
+//! `BLOCK_CALL`.
 //!
 //! What was declared is checked here, before the creator hears of it: that
-//! there is such a method, whether it only reads, whether it has to be
+//! there is such a method, whether this client may use it, whether it only reads, whether it has to be
 //! confirmed, and whether someone else alone may type now.
 
 use std::time::Duration;
 
 use phux_core::OperationId;
-use phux_core::block::{BlockKey, Opaque};
+use phux_core::block::{BlockKey, CreatorName, Opaque};
+use phux_protocol::kinds::Verbs;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
 use phux_protocol::v2::server::{BlockResult, Failure};
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::{CallFailed, Effect, MethodSpec};
+use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need};
+use tokio::sync::oneshot::error::RecvError;
 
-use super::asks::{not_found, not_yet};
+use super::asks::not_allowed;
 use super::host::{Server, owner};
+use super::machine;
 use crate::creators::Method;
 use crate::edge2::No;
 
 /// What a creator gets beyond the time its method has, to say itself that it
 /// took too long.
 const SLACK: Duration = Duration::from_millis(500);
+
+/// Most answers that one client waits for at a time.
+const MOST_CALLS: usize = 8;
+
+/// Whose method it is.
+#[derive(Debug)]
+enum Whose {
+    Block(BlockKey),
+    Creator(CreatorName),
+    /// The machine this server runs on.
+    Host,
+}
+
+/// The result, or nothing when whoever has the method went away.
+type Waiting = Local<Result<Result<Opaque, CallFailed>, RecvError>>;
 
 /// One use of a method, as it was asked for.
 #[derive(Debug)]
@@ -81,20 +100,51 @@ fn fits(spec: &MethodSpec, ask: &Use) -> Result<(), No> {
     }
 }
 
+/// Whether `may` is all that a creator says something takes. What reaches past
+/// the block is not for who only looks.
+pub(super) fn has(may: Verbs, need: &Need) -> bool {
+    need.verbs.iter().all(|verb| may.contains(verb)) && (need.class.is_none() || may.mutates())
+}
+
+/// Refuse a method to who lacks what it was declared to take. One that only
+/// looks changes nothing, whatever a creator declares.
+fn may_use(spec: &MethodSpec, may: Verbs) -> Result<(), No> {
+    let need = Need {
+        verbs: spec.needs(),
+        class: spec.need.class,
+    };
+    let changes = spec.effect != Effect::Read;
+    if has(may, &need) && (may.mutates() || !changes) {
+        return Ok(());
+    }
+    Err(not_allowed(&format!("use {} here", spec.name)))
+}
+
+fn creator(name: &wire::CreatorName) -> Result<CreatorName, No> {
+    let name: Result<CreatorName, _> = name.as_str().parse();
+    name.map_err(|why| No::new(ErrorCode::InvalidCommand, "wrong_name", why.to_string()))
+}
+
 impl Server {
     /// Carry out `BLOCK_READ` or `BLOCK_CALL`.
     pub(super) fn use_method(&mut self, client: u32, ask: Use) -> Result<(), No> {
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
-        let block = match &ask.to {
-            Target::Block(block) => self.seen_block(one, *block)?.key,
-            Target::Host => return Err(not_yet("methods of the host")),
-            Target::Creator(_) => return Err(not_yet("methods of a creator")),
+        let whose = match &ask.to {
+            Target::Block(block) => Whose::Block(self.seen_block(one, *block)?.key),
+            Target::Creator(name) => Whose::Creator(creator(name)?),
+            Target::Host => Whose::Host,
         };
-        let spec = self.method_of(block, &ask.method)?;
+        let spec = self.method_of(&whose, &ask.method)?;
+        may_use(spec, one.may)?;
         fits(spec, &ask)?;
+        if one.calls >= MOST_CALLS {
+            let why = "this client waits for too many answers";
+            return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
+        }
         if spec.drives
+            && let Whose::Block(block) = whose
             && let Some(no) = self.held_from(block, client)
         {
             return Err(no);
@@ -113,10 +163,18 @@ impl Server {
                 .operation
                 .map(|id| OperationId::from_bytes(*id.as_bytes())),
         };
-        let mut waiting = self.registry.call(block, method).map_err(failed)?;
-        let Some(host) = self.host() else {
+        let mut waiting: Waiting = match &whose {
+            Whose::Block(block) => Box::pin(self.registry.call(*block, method).map_err(failed)?),
+            Whose::Creator(name) => {
+                let waiting = self.registry.call_creator(name, method);
+                Box::pin(waiting.map_err(failed)?)
+            }
+            Whose::Host => Box::pin(async { Ok(machine::answer(method).await) }),
+        };
+        let (Some(host), Some(one)) = (self.host(), self.clients.get_mut(&client)) else {
             return Ok(());
         };
+        one.calls += 1;
         let (request_id, operation) = (ask.request_id, ask.operation);
         tokio::task::spawn_local(async move {
             let said = tokio::time::timeout(within, &mut waiting).await;
@@ -126,16 +184,19 @@ impl Server {
                 Ok(Err(_)) => Err(lost(operation.is_none(), "its creator went away")),
                 Err(_) => Err(lost(operation.is_none(), "it took too long")),
             };
-            host.with(|server, _| match result {
-                Ok(result) => {
-                    let result = BlockResult {
+            host.with(|server, _| {
+                let Some(one) = server.clients.get_mut(&client) else {
+                    return;
+                };
+                one.calls -= 1;
+                match result {
+                    Ok(result) => one.out.say(BlockResult {
                         request_id,
                         result: wire::Opaque::new(&result.format, result.bytes),
                         operation,
-                    };
-                    server.say(client, result);
+                    }),
+                    Err(no) => one.out.say(no.failed(Some(request_id), operation)),
                 }
-                Err(no) => server.say(client, no.failed(Some(request_id), operation)),
             });
             if is_late {
                 // Still taken when it comes: it was asked for.
@@ -145,11 +206,23 @@ impl Server {
         Ok(())
     }
 
-    fn method_of(&self, block: BlockKey, name: &str) -> Result<&MethodSpec, No> {
-        let flavor = self.registry.flavor_of(block);
-        let flavor = flavor.ok_or_else(|| not_found("the creator of that block"))?;
-        let method = flavor.method(name);
-        method.ok_or_else(|| not_found("that method"))
+    fn method_of(&self, whose: &Whose, name: &str) -> Result<&MethodSpec, No> {
+        let method = match whose {
+            Whose::Block(block) => {
+                let flavor = self.registry.flavor_of(*block);
+                flavor.and_then(|flavor| flavor.method(name))
+            }
+            Whose::Creator(creator) => {
+                let declared = self.registry.declared_by(creator);
+                declared.and_then(|declared| declared.method(name))
+            }
+            Whose::Host => machine::method(name),
+        };
+        // A newer client may ask for one, and shows this to a person.
+        method.ok_or_else(|| {
+            let why = format!("this server does not know {name} here");
+            No::new(ErrorCode::NotFound, "not_found", why)
+        })
     }
 }
 
@@ -181,12 +254,29 @@ fn lost(only_reads: bool, why: &str) -> No {
 #[cfg(test)]
 mod tests {
     use phux_protocol::kinds::Verb;
-    use phux_resource::creator::{Need, Repeat};
+    use phux_resource::creator::Repeat;
 
     use super::*;
 
-    fn is_refused(effect: Effect, is_call: bool, is_confirmed: bool) -> Option<String> {
-        let spec = MethodSpec {
+    /// A creator may ask for too little, and one that only looks still
+    /// changes nothing.
+    #[test]
+    fn who_only_looks_calls_nothing_that_changes_something() {
+        let looks = Verbs::of(&[Verb::Inventory, Verb::Observe]);
+        let types = looks.union(Verbs::of(&[Verb::Input]));
+        for (effect, is_let) in [(Effect::Read, true), (Effect::Write, false)] {
+            let spec = MethodSpec {
+                need: Need::of(&[Verb::Observe]),
+                ..spec(effect)
+            };
+            assert_eq!(may_use(&spec, looks).is_ok(), is_let, "{effect:?}");
+            assert!(may_use(&spec, types).is_ok(), "{effect:?}");
+        }
+        assert!(may_use(&spec(Effect::Read), looks).is_err());
+    }
+
+    fn spec(effect: Effect) -> MethodSpec {
+        MethodSpec {
             name: "do".parse().unwrap_or_else(|_| unreachable!("a good name")),
             effect,
             need: Need::of(&[Verb::Input]),
@@ -195,7 +285,10 @@ mod tests {
             result_schema: None,
             repeat: Repeat::Once,
             timeout_ms: 1,
-        };
+        }
+    }
+
+    fn is_refused(effect: Effect, is_call: bool, is_confirmed: bool) -> Option<String> {
         let ask = Use {
             request_id: 1,
             to: Target::Host,
@@ -205,7 +298,7 @@ mod tests {
             is_confirmed,
             within_ms: None,
         };
-        fits(&spec, &ask).err().map(|no| no.refusal.reason)
+        fits(&spec(effect), &ask).err().map(|no| no.refusal.reason)
     }
 
     #[test]

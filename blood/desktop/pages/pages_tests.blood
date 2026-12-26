@@ -21,10 +21,10 @@ priv fn opened(f: desk.base.Facts) -> State {
     s
 }
 
-priv fn does(mut s: State, f: desk.base.Facts, move m: Msg) -> Vec<bphux.state.MirrorInput> {
+priv fn does(mut s: State, f: desk.base.Facts, move m: Msg) -> Vec<bphux.state.PageInput> {
     let out = desk.base.Out {}
     update(mut s, f, move m, mut out)
-    let all: Vec<bphux.state.MirrorInput> = []
+    let all: Vec<bphux.state.PageInput> = []
     for x in out.asks { if x is .Drive { input, .. } { all.push(input.clone()) } }
     all
 }

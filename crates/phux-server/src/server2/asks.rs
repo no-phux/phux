@@ -3,31 +3,29 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{Block, BlockKey, Command, Op};
-use phux_core::{FreshKeys as _, OperationId, SessionKey, Stamp};
+use phux_core::{OperationId, SessionKey, Stamp};
 use phux_protocol::ids::StreamId;
+use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{
-    Apply as ApplyAsked, FromClient, HostRead, Input, Resize, SessionRead, Showing, SizeClaim,
-    Subscribe, ViewOpen,
+    Apply as ApplyAsked, FromClient, HostRead, SessionRead, Showing, SizeClaim, Subscribe, ViewOpen,
 };
 use phux_protocol::v2::server::{
     AppliedOk, DeliveryKind, Done, EndWhy, Failure, HostViewed, Pong, SessionViewed, ViewOpened,
-    ViewRefused,
 };
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator;
-use phux_resource::creator::{Delivery, InputVerdict, Tag};
+use phux_resource::creator::{Delivery, Flavor, OutputSpec, Tag};
 
+use super::calls::has;
 use super::client::Client;
 use super::host::{Server, owner};
 use super::same;
-use super::sizes::ViewId;
 use super::views::{State, View};
 use crate::creators::{Apply, Opening};
 use crate::edge2::{Moment, No, applied};
-use crate::state::OsKeys;
 
-type Answer = Result<(), No>;
+pub(super) type Answer = Result<(), No>;
 
 pub(super) fn not_found(what: &str) -> No {
     No::new(
@@ -42,6 +40,45 @@ pub(super) fn not_yet(what: &str) -> No {
     No::new(ErrorCode::Unsupported, "not_yet", why)
 }
 
+pub(super) fn not_allowed(what: &str) -> No {
+    let why = format!("you may not {what}");
+    No::new(ErrorCode::PermissionDenied, "not_allowed", why)
+}
+
+/// What sending this takes, and in words. What takes something else for each
+/// record, method or view is judged where that is known. Anything new is not
+/// for who only looks until it is put here.
+const fn takes(message: &FromClient) -> Option<(Verb, &'static str)> {
+    match message {
+        FromClient::Hello(_)
+        | FromClient::Ping(_)
+        | FromClient::Detach(_)
+        | FromClient::Apply(_)
+        | FromClient::ReceiptRead(_)
+        | FromClient::HostRead(_)
+        | FromClient::SessionRead(_)
+        | FromClient::Resolve(_)
+        | FromClient::FlavorsRead(_)
+        | FromClient::CreatorsRead(_)
+        | FromClient::Subscribe(_)
+        | FromClient::ViewOpen(_)
+        | FromClient::ViewClose(_)
+        | FromClient::ViewUp(_)
+        | FromClient::Input(_)
+        | FromClient::Resize(_)
+        | FromClient::Showing(_)
+        | FromClient::BlockRead(_)
+        | FromClient::BlockCall(_)
+        | FromClient::DataRead(_) => None,
+        FromClient::LeaseClaim(_) => Some((Verb::Input, "take the keyboard")),
+        FromClient::AskAnswer(_) => Some((Verb::Input, "answer it")),
+        FromClient::SendInput(_) => Some((Verb::Input, "type into it")),
+        FromClient::SizeClaim(_) => Some((Verb::Bind, "say how large it is")),
+        FromClient::Seen(_) => Some((Verb::Bind, "say what was seen")),
+        _ => Some((Verb::Bind, "do that")),
+    }
+}
+
 impl Server {
     /// Carry out one message of a client that said hello. `false`: it is
     /// done.
@@ -53,15 +90,43 @@ impl Server {
             _ => None,
         };
         let name = message.spec().name;
-        let answer = match message {
-            FromClient::Detach(_) => return false,
+        let answer = if matches!(message, FromClient::Detach(_)) {
+            return false;
+        } else if is_for_another {
+            // For another person, which nobody here can be yet. Doing it as
+            // the owner would be worse than not at all.
+            Err(not_yet("requests for another caller"))
+        } else {
+            let may = self.may_send(client, &message);
+            may.and_then(|()| self.carry_out(client, message, now))
+        };
+        if let Err(no) = answer {
+            if request.is_none() {
+                tracing::warn!(name, why = no.message, "a client's message was not taken");
+            } else {
+                self.say(client, no.failed(request, operation));
+            }
+        }
+        true
+    }
+
+    fn may_send(&self, client: u32, message: &FromClient) -> Answer {
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        match takes(message) {
+            Some((verb, what)) if !one.may.contains(verb) => Err(not_allowed(what)),
+            _ => Ok(()),
+        }
+    }
+
+    fn carry_out(&mut self, client: u32, message: FromClient, now: Stamp) -> Answer {
+        let name = message.spec().name;
+        match message {
             FromClient::Ping(ping) => {
                 self.say(client, Pong { nonce: ping.nonce });
                 Ok(())
             }
-            // For another person, which nobody here can be yet. Doing it as
-            // the owner would be worse than not at all.
-            _ if is_for_another => Err(not_yet("requests for another caller")),
             FromClient::Apply(ask) => self.apply(client, ask, now),
             FromClient::HostRead(ask) => self.host_read(client, &ask),
             FromClient::SessionRead(ask) => self.session_read(client, &ask),
@@ -101,15 +166,7 @@ impl Server {
             }
             FromClient::AskAnswer(ask) => self.answer(client, &ask, now),
             _ => Err(not_yet(name)),
-        };
-        if let Err(no) = answer {
-            if request.is_none() {
-                tracing::warn!(name, why = no.message, "a client's message was not taken");
-            } else {
-                self.say(client, no.failed(request, operation));
-            }
         }
-        true
     }
 
     pub(super) fn say(&self, client: u32, message: impl Into<wire::ToClient>) {
@@ -157,7 +214,7 @@ impl Server {
             options: ask.options.unwrap_or_default(),
             caller: &caller,
             viewer: &viewer,
-            may: &|_, _| true,
+            may: &|verb, _| one.may_do(verb),
             opening: Opening::default(),
         };
         let asked = self.registry.apply_for(asked, now)?;
@@ -262,22 +319,18 @@ impl Server {
                 "nothing of it is left",
             )
         };
-        let (run, state) = run.ok_or_else(away)?;
+        let (run, run_state) = run.ok_or_else(away)?;
         let flavor = self.registry.flavor_of(key).ok_or_else(away)?;
-        let output = flavor.output(&ask.output);
-        let output = output.ok_or_else(|| not_found("that output"))?;
-        if output.delivery != Delivery::Stream {
-            return Err(not_yet("logs and snapshots"));
+        let (output, format) = to_show(flavor, ask)?;
+        if !has(one.may, &output.watch) {
+            return Err(not_allowed(&format!("look at {} here", output.name)));
         }
-        let format = ask.formats.iter().find_map(|wanted| {
-            let mut formats = output.formats.iter();
-            formats.find(|format| format.as_str() == wanted)
-        });
-        let format = format.ok_or_else(|| No {
-            outcome: Failure::NoFormat,
-            ..No::new(ErrorCode::Unsupported, "no_format", "no format in common")
-        })?;
-        let looks = ask.only_looks == Some(true);
+        let (state, delivery) = match output.delivery {
+            Delivery::Stream => (State::Behind, DeliveryKind::Stream),
+            Delivery::Snapshot => (State::Shows(0), DeliveryKind::Snapshot),
+            Delivery::Log => return Err(not_yet("logs")),
+        };
+        let looks = ask.only_looks == Some(true) || !one.may.contains(Verb::Input);
         let view = View {
             block: key,
             run,
@@ -288,12 +341,16 @@ impl Server {
             } else {
                 flavor.input.clone()
             },
+            looks,
             cuts: 0,
-            state: State::Behind,
+            state,
             up: None,
-            ending: (!state.may_be_running()).then_some(EndWhy::RunEnded),
+            ending: (!run_state.may_be_running()).then_some(EndWhy::RunEnded),
         };
+        // A client learns only now what the block counts its size in.
         let size = ask.size.as_ref().filter(|_| !looks);
+        let size = size.and_then(same::size_of);
+        let size = size.filter(|size| size.unit == flavor.size);
         let size = size.map(|size| fits(size, flavor.size)).transpose()?;
         let stream = StreamId::new(one.streams + 1).ok_or_else(missing)?;
         let id = (client, stream);
@@ -302,7 +359,7 @@ impl Server {
             ViewOpened {
                 request_id: ask.request_id,
                 stream,
-                delivery: DeliveryKind::Stream,
+                delivery,
                 format: view.format.to_string(),
                 run: wire::RunId(run.0),
                 input: view.input.iter().map(Tag::to_string).collect(),
@@ -316,93 +373,8 @@ impl Server {
         if let Some(size) = size {
             self.sized(key, id, size);
         }
-        self.draw(id);
+        self.begin(id);
         Ok(())
-    }
-
-    fn input(&mut self, id: ViewId, input: Input) {
-        // It crossed the end of the view.
-        let Some(view) = self.views.all.get(&id) else {
-            return;
-        };
-        let block = view.block;
-        let Some(format) = view.input.get(usize::from(input.format)).cloned() else {
-            let why = "this view takes no such input";
-            return self.refuse_input(id, input.seq, "no_input", why);
-        };
-        if let Some(no) = self.held_from(block, id.0) {
-            return self.refuse_with(id, input.seq, no);
-        }
-        if input.act.is_typing() {
-            self.typed_in(block, id);
-        }
-        let sent = creator::Input {
-            format,
-            body: input.bytes.0.into(),
-            act: same::act(input.act),
-            operation: Some(OperationId::from_bytes(OsKeys.fresh())),
-            quiet_ms: None,
-        };
-        let waiting = match self.registry.input(block, sent) {
-            Ok(waiting) => waiting,
-            Err(why) => return self.refuse_input(id, input.seq, "not_taken", &why.why),
-        };
-        let (Some(waiting), Some(host)) = (waiting, self.host()) else {
-            return;
-        };
-        tokio::task::spawn_local(async move {
-            let (reason, why) = match waiting.await {
-                Ok(InputVerdict::Taken) => return,
-                Ok(InputVerdict::Refused { why }) => ("refused", why),
-                Ok(InputVerdict::NotTaken) => ("not_taken", "there was no room for it".to_owned()),
-                Ok(InputVerdict::Unknown) | Err(_) => {
-                    let why = "nobody can tell whether it arrived";
-                    ("unknown", why.to_owned())
-                }
-            };
-            host.with(|server, _| server.refuse_input(id, input.seq, reason, &why));
-        });
-    }
-
-    fn refuse_input(&self, id: ViewId, seq: u64, reason: &str, why: &str) {
-        self.refuse_with(id, seq, No::new(ErrorCode::InvalidCommand, reason, why));
-    }
-
-    fn refuse_with(&self, id: ViewId, seq: u64, no: No) {
-        let refused = ViewRefused {
-            stream: id.1,
-            input: Some(seq),
-            refusal: no.refusal,
-            message: no.message,
-        };
-        self.say(id.0, refused);
-    }
-
-    fn resize(&mut self, id: ViewId, resize: &Resize) {
-        let Some(view) = self.views.all.get(&id) else {
-            return;
-        };
-        let block = view.block;
-        // One that only looks never has a word in it.
-        let unit = self.registry.flavor_of(block).map(|flavor| flavor.size);
-        let size = unit.filter(|_| !view.input.is_empty());
-        let size = size.and_then(|unit| fits(&resize.size, unit).ok());
-        if let Some(size) = size {
-            self.sized(block, id, size);
-        } else {
-            let no = No::new(
-                ErrorCode::InvalidCommand,
-                "wrong_size",
-                "that is no size for it",
-            );
-            let refused = ViewRefused {
-                stream: id.1,
-                input: None,
-                refusal: no.refusal,
-                message: no.message,
-            };
-            self.say(id.0, refused);
-        }
     }
 
     fn showing(&mut self, client: u32, showing: Showing) {
@@ -427,7 +399,10 @@ impl Server {
             .collect();
         let news = self.live.client(line);
         self.announce(&news);
-        let seen = self.clients.get(&client).map(|one| {
+        // A person's looking takes marks away for all of their clients.
+        let marks = self.clients.get(&client);
+        let marks = marks.filter(|one| one.may.contains(Verb::Bind));
+        let seen = marks.map(|one| {
             let viewer = one.viewer();
             self.live.showing(&self.known, client, &viewer, visible)
         });
@@ -438,12 +413,10 @@ impl Server {
 }
 
 /// A size a block of this unit can have.
-fn fits(size: &wire::Size, unit: creator::SizeUnit) -> Result<creator::Size, No> {
-    let size = same::size_of(size).filter(|size| {
-        size.unit == unit
-            && (1..=10_000).contains(&size.width)
-            && (1..=10_000).contains(&size.height)
-    });
+pub(super) fn fits(size: creator::Size, unit: creator::SizeUnit) -> Result<creator::Size, No> {
+    let fits = size.unit == unit
+        && (1..=10_000).contains(&size.width)
+        && (1..=10_000).contains(&size.height);
     let no = || {
         No::new(
             ErrorCode::InvalidCommand,
@@ -451,7 +424,40 @@ fn fits(size: &wire::Size, unit: creator::SizeUnit) -> Result<creator::Size, No>
             "that is no size for it",
         )
     };
-    size.ok_or_else(no)
+    fits.then_some(size).ok_or_else(no)
+}
+
+/// The output a client asks for, and the format it gets it in. One that names
+/// none wants whatever there is to look at: the first that is in a format it
+/// knows.
+fn to_show<'a>(flavor: &'a Flavor, ask: &ViewOpen) -> Result<(&'a OutputSpec, &'a Tag), No> {
+    let outputs = flavor.outputs.iter();
+    let wanted: Vec<_> = if ask.output.is_empty() {
+        outputs
+            .filter(|one| one.delivery != Delivery::Log)
+            .collect()
+    } else {
+        outputs.filter(|one| one.name == *ask.output).collect()
+    };
+    if wanted.is_empty() {
+        return Err(not_found("that output"));
+    }
+    let known = |output: &'a OutputSpec| {
+        ask.formats.iter().find_map(|wanted| {
+            let mut formats = output.formats.iter();
+            formats.find(|format| format.as_str() == wanted)
+        })
+    };
+    let found = wanted.iter().find_map(|one| Some((*one, known(one)?)));
+    found.ok_or_else(|| {
+        let formats = wanted.iter().flat_map(|one| &one.formats);
+        let formats: Vec<_> = formats.map(Tag::as_str).collect();
+        let why = format!("it comes as {}", formats.join(" or "));
+        No {
+            outcome: Failure::NoFormat,
+            ..No::new(ErrorCode::Unsupported, "no_format", why)
+        }
+    })
 }
 
 /// The number to answer with, and whether it is asked for someone other than

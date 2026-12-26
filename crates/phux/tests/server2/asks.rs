@@ -11,15 +11,16 @@ use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaqu
 use phux_core::{OperationId, PrincipalId, SessionKey};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::kinds::Verb;
-use phux_protocol::v2::client::{AskAnswer, FromClient};
+use phux_protocol::v2::client::{AskAnswer, FromClient, Hold, ViewOpen};
 use phux_protocol::v2::server::{Answered, Failed, Failure, ToClient};
 use phux_protocol::v2::terminal::Signal;
 use phux_protocol::v2::{BlockRef, Open, Private, Reply as Says, Verdict};
+use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Ask, AskForm, BlockIo, BlockPort, Call, CallFailed, Creator,
     CreatorPort, Declaration, Effect, Gone, Input, InputVerdict, Local, MethodSpec, Need, OpenView,
-    Refused, Repeat, Reply, Resume, Review, Size, Start, StartFailed, Started, Stop, ViewFailed,
-    ViewStart,
+    OutputSpec, Refused, Repeat, Reply, Resume, Review, Size, Start, StartFailed, Started, Stop,
+    ViewFailed, ViewStart,
 };
 use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, serve};
 use tempfile::TempDir;
@@ -34,6 +35,8 @@ const QUESTION: &str = "word";
 
 /// For a creator that does not say in time.
 const SHORT: Duration = Duration::from_millis(100);
+
+const KEYS: &str = "keys";
 
 /// A method that has no result until its creator goes on.
 const WAIT: &str = "wait";
@@ -78,6 +81,13 @@ impl Creator for Asker {
         let mut declaration = self.echo.declare();
         for flavor in &mut declaration.flavors {
             flavor.facts.converses = true;
+            // One that shows more than who only looks may see.
+            let keys = OutputSpec {
+                name: KEYS.parse().unwrap(),
+                watch: Need::of(&[Verb::Input]),
+                ..flavor.outputs[0].clone()
+            };
+            flavor.outputs.push(keys);
             flavor.methods.push(MethodSpec {
                 name: WAIT.parse().unwrap(),
                 effect: Effect::Write,
@@ -215,7 +225,18 @@ impl Here {
         let home = tempfile::tempdir().unwrap();
         let (heard, stop) = (Arc::new(Heard::default()), CancellationToken::new());
         let (theirs, dir, stops) = (heard.clone(), home.path().join("two"), stop.clone());
-        let thread = std::thread::spawn(move || run(dir, theirs, stops, within));
+        let thread = std::thread::spawn(move || {
+            let echo = Echo::default();
+            run(
+                dir,
+                Arc::new(Asker {
+                    echo,
+                    heard: theirs,
+                }),
+                stops,
+                within,
+            );
+        });
         let socket = home.path().join("two").join(SOCKET);
         let mut client = Client::new(&socket);
         let session = session(&mut client, "work");
@@ -310,19 +331,19 @@ impl Drop for Here {
     }
 }
 
-fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken, judges_within: Duration) {
+/// A 2.0 server in this thread, with one more creator.
+pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges_within: Duration) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let echo = Echo::default();
     let config = Config {
         dir,
         name: "here".to_owned(),
         engine: Arc::new(phux_terminal::TerminalEngine),
         shell: "/bin/sh".to_owned(),
         notes: false,
-        creators: vec![Arc::new(Asker { echo, heard })],
+        creators: vec![more],
         judges_within,
         stop,
     };
@@ -372,6 +393,23 @@ fn an_answer_closes_the_question_for_everyone() {
     let owner = Party::Principal(PrincipalId::Owner.into());
     assert_eq!(by.party.known(), Some(&owner));
     assert_eq!(by.evidence.known(), Some(&Evidence::Issued));
+}
+
+/// An answer is typed, so only who may type gives one.
+#[test]
+fn whoever_has_the_keyboard_alone_answers() {
+    let (here, mut client) = Here::new();
+    let mut other = here.joined();
+    client.lease(here.block, Hold::Take, None).unwrap();
+    let no = here.says(&mut other, new_id(), 1, "good").unwrap_err();
+    assert_eq!(no.code, ErrorCode::InputLeaseHeld);
+    assert_eq!(no.refusal.unwrap().held_by.unwrap().id, client.id);
+    assert_eq!(here.heard.count(), 0, "it went to the creator");
+    here.asks(&mut other, Some(1));
+    assert_eq!(
+        here.verdict(&mut client, new_id(), 1, "good"),
+        Verdict::Taken
+    );
 }
 
 #[test]
@@ -524,4 +562,46 @@ fn a_method_that_never_ends_holds_up_nobody() {
         here.verdict(&mut client, new_id(), 1, "good"),
         Verdict::Taken
     );
+}
+
+/// A creator says what looking at each of its outputs takes.
+#[test]
+fn an_output_that_takes_more_than_looking_is_not_for_who_only_looks() {
+    let (here, mut owner) = Here::new();
+    let formats = Echo::default().declare().flavors[0].outputs[0]
+        .formats
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    let open = |client: &mut Client, output: &str| {
+        let block = BlockRef {
+            host: same(&here.host),
+            block: same(&here.block),
+        };
+        client.ask(|request_id| {
+            let open = ViewOpen {
+                request_id,
+                caller: None,
+                block,
+                output: output.to_owned(),
+                formats: formats.clone(),
+                size: None,
+                after_log: None,
+                after_run: None,
+                after: None,
+                only_looks: None,
+                asked_by: None,
+            };
+            open.into()
+        })
+    };
+    let mut looker = Client::that_looks(&here.home.path().join("two").join(SOCKET));
+    looker.watch(here.session);
+    let first = Echo::default().declare().flavors[0].outputs[0]
+        .name
+        .to_string();
+    open(&mut looker, &first).unwrap();
+    let no = open(&mut looker, KEYS).unwrap_err();
+    assert_eq!(no.code, ErrorCode::PermissionDenied, "{no:?}");
+    open(&mut owner, KEYS).unwrap();
 }

@@ -145,7 +145,12 @@ impl Server {
         let question = (block, asked, ask.revision);
         let waiter = (client, ask.request_id);
         match self.answers.ask(id, &question, waiter) {
-            Known::New => {}
+            // An answer is typed, or as good as that.
+            Known::New => {
+                if let Some(no) = self.held_from(block, client) {
+                    return Err(no);
+                }
+            }
             Known::Sent => return Ok(()),
             Known::Judged(verdict) => {
                 self.say_judged(waiter, id, verdict);

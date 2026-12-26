@@ -1,0 +1,63 @@
+namespace bphux.state
+
+priv const FAR_BLOCK: bphux.two.Key = bphux.two.Key { hi: 1, lo: 78 }
+
+/// The session "side" with one shell in a tab "logs".
+priv fn side_json() -> str {
+    let tab = "{\"key\":\"${T.text()}\",\"session\":\"${OTHER.text()}\",\"name\":\"logs\",\"locked\":false,\"layout\":${leaf_json(FAR_BLOCK)}}"
+    let block = block_json(FAR_BLOCK, 8).replace("\"session\":\"${S.text()}\"", "\"session\":\"${OTHER.text()}\"")
+    "{\"host\":\"${S.text()}\",\"server\":\"${S.text()}\",\"view\":1,\"live\":0,\"session\":{\"key\":\"${OTHER.text()}\",\"name\":\"side\",\"tabs\":[\"${T.text()}\"]},\"tabs\":[${tab}],\"blocks\":[${block}],\"closes\":[],\"left\":[]}"
+}
+
+/// A core that lists all sessions, and has read both.
+priv fn looking() -> Core fails { std.Malformed } {
+    let c = listed_two()?
+    let _ = gone_out(mut c)
+    c.look_everywhere()
+    let out = gone_out(mut c)
+    assert out.len() == 2 && out[0].0 == bphux.two.SUBSCRIBE && text_of(out[0].1, 4).contains("\"every_session\":true")
+    assert out[1].0 == bphux.two.SESSION_READ && (bphux.field(out[1].1, 4) ?? b"").to_vec() == OTHER.bytes().view_of().to_vec()
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, (bphux.field(out[1].1, 1) ?? b"").to_vec()), (4, std.bytes.of_str(side_json()))]))?
+    c
+}
+
+priv fn said_there(mut c: Core, live: u64, change: str) fails { std.Malformed } {
+    c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, OTHER.bytes().view_of().to_vec()), (7, num(live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
+}
+
+test "a session that is not shown has its tabs, and says what runs in them" {
+    let c = looking()?
+    let id = id_of_two(OTHER)
+    assert c.knows_elsewhere(id) && c.tabs_elsewhere(id).len() == 1
+    assert c.tabs_elsewhere(id)[0].name == "logs" && c.tabs_elsewhere(id)[0].panes == [PaneId.local(8)]
+    said_there(mut c, 1, "{\"status\":{\"block\":\"${FAR_BLOCK.text()}\",\"status\":{\"directory\":\"/srv\",\"activity\":\"working\",\"detail\":{\"agent\":\"claude\",\"occupant\":{\"foreground\":\"node\"}}}}}")?
+    assert c.pane_elsewhere(PaneId.local(8)) is .Some(p) && p.cwd == "/srv" && p.foreground == "node"
+    assert c.agent_elsewhere(PaneId.local(8)) == ("claude", "working") && c.session_of(PaneId.local(8)) == .Some("side")
+    // This session is as it was.
+    assert c.client.tabs.len() == 1 && c.client.panes.len() == 2
+}
+
+test "a question in a session that is not shown is listed, answered and gone" {
+    let c = looking()?
+    said_there(mut c, 1, "{\"ask\":{\"block\":\"${FAR_BLOCK.text()}\",\"ask\":{\"id\":\"q\",\"title\":\"Go on?\",\"revision\":1,\"form\":\"confirm\",\"answerable\":true}}}")?
+    assert c.client.far_agents.len() == 1 && c.client.far_agents[0].asks && c.client.far_agents[0].session == "side"
+    assert c.client.sessions[1].blocked == 1
+    said_there(mut c, 2, "{\"ask_over\":{\"block\":\"${FAR_BLOCK.text()}\",\"ask\":\"q\"}}")?
+    assert c.client.far_agents.is_empty() && c.client.sessions[1].blocked == 0
+}
+
+test "a pane of another session is closed there" {
+    let c = looking()?
+    c.act(.ClosePanes { panes: [PaneId.local(8)], undo: true })
+    let ops = asked(mut c)
+    assert ops.len() == 1 && ops[0].contains(FAR_BLOCK.text())
+}
+
+test "a session that is not shown is read again after a gap, and forgotten when it is gone" {
+    let c = looking()?
+    said_there(mut c, 3, "{\"unseen\":{\"block\":\"${FAR_BLOCK.text()}\"}}")?
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.SESSION_READ
+    of_list(mut c, 6, "{\"line_gone\":{\"host\":\"${S.text()}\",\"session\":\"${OTHER.text()}\"}}")?
+    assert !c.knows_elsewhere(id_of_two(OTHER)) && c.elsewhere.panes.is_empty() && c.peers.is_empty()
+}

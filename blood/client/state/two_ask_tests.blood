@@ -78,7 +78,7 @@ test "a split waits for its pane, which gets the keyboard and what was typed for
     let form = std.bytes.Bytes.new()
     form.push_u16_be(16)
     form.push_str("terminal.event/1")
-    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asks[ask].1, 1) ?? b"").to_vec()), (2, num(12, 8)), (7, form.view_of().to_vec())]))?
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asks[ask].1, 1) ?? b"").to_vec()), (2, num(12, 8)), (5, std.bytes.of_str(bphux.two.VT)), (7, form.view_of().to_vec())]))?
     let typed: u64 = 0
     for f in gone_out(mut c) { if f.0 == bphux.two.INPUT { if (bphux.field(f.1, 7) ?? b"").starts_with(b"\x00") { typed += 1 } } }
     assert typed == 2
@@ -131,4 +131,18 @@ test "a block that is asked to close gets no key, and has them when the server r
     assert keys_out(mut c) == 0 && c.awaits() is .Some(_)
     c.apply(bphux.ERROR, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (2, num(9, 2)), (3, std.bytes.of_str("no"))]))?
     assert keys_out(mut c) == 2 && c.awaits() is .None
+}
+
+test "an older close is taken back by its own name, and one that landed by none" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    for (block, close, live) in [(A, OTHER, 5u64), (B, BOX, 6u64)] {
+        let closing = "{\"closing\":{\"close\":\"${close.text()}\",\"target\":{\"block\":\"${block.text()}\"},\"until\":9}}"
+        c.apply(bphux.two.EVENT, frame([(4, S.bytes().view_of().to_vec()), (5, S.bytes().view_of().to_vec()), (6, num(live, 8)), (8, std.bytes.of_str("{\"change\":${closing}}"))]))?
+    }
+    c.act(.Reopen { panes: [PaneId.local(1)] })
+    let ops = asked(mut c)
+    assert ops.len() == 1 && ops[0].contains("undo_close") && ops[0].contains(OTHER.text())
+    c.act(.Reopen { panes: [PaneId.local(9)] })
+    assert asked(mut c).is_empty()
 }

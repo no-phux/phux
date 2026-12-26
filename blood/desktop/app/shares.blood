@@ -14,8 +14,7 @@ pub struct Painted { pub of: Shown, pub version: u64, pub size: Option<(u64, u64
 /// What a window has of it.
 pub struct Hung { pub of: Shown, pub version: u64, pub image: ui.ImageId, pub w: u64, pub h: u64 }
 
-/// Whether a document is a picture. Its bytes say for themselves which kind.
-priv fn is_picture(m: bphux.state.Mirror) -> bool { m.kind is .Picture || m.media.lower().starts_with("image/") && !m.media.contains("svg") }
+priv fn is_picture(m: bphux.state.Content) -> bool { m.body() is .Picture }
 
 /// All that programs publish on the connections a window shows.
 priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
@@ -28,11 +27,11 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
             for x in a.windows[w].facts.shares { if x.on.line.n == f.line && !out.any({ y => y.on == x.on }) { out.push(desk.base.Share { away: true, drives: false, ..x.clone() }) } }
             continue
         }
-        for m in a.lines[n].core.mirrors {
+        for m in a.lines[n].core.contents {
             let on = desk.base.PaneRef { line, pane: m.id.clone() }
             if out.any({ x => x.on == on }) { continue }
             let parent: Option<desk.base.PaneRef> = if m.parent is .Some(p) { .Some(desk.base.PaneRef { line, pane: p.clone() }) } else { .None }
-            out.push(desk.base.Share { on, parent, picture: is_picture(m), name: m.name.clone(), media: m.media.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), drives: a.lines[n].core.drives(m.id), version: m.version })
+            out.push(desk.base.Share { on, parent, picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), drives: a.lines[n].core.drives(m.id), version: m.version })
         }
     }
     out
@@ -48,8 +47,8 @@ pub fn App.tend_shares(mut a: App) -> bool {
     for w in a.windows { shown.append_move(w.shares_shown()) }
     for l in mut a.lines {
         let line = l.id
-        l.core.watch_mirrors([on.pane.clone() for on in shown if on.line == line])
-        if std.mem.take(mut l.core.mirror_copy) is .Some(text) { a.effects.push(.Copy { text }) }
+        l.core.show_beside([on.pane.clone() for on in shown if on.line == line])
+        if std.mem.take(mut l.core.content_copy) is .Some(text) { a.effects.push(.Copy { text }) }
     }
     let any = false
     for w in 0..a.windows.len() { for on in a.windows[w].shares_shown() { if a.tell_document(w, on) { any = true } } }
@@ -71,15 +70,15 @@ priv fn App.tell_document(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
     let k = a.windows[w].areas.pages.pages.find_index({ p => p.on == on }) ?? { return false }
     a.windows[w].areas.pages.pages[k].rests = false
     let n = a.line(on.line) ?? { return false }
-    let i = a.lines[n].core.mirror_at(on.pane) ?? { return false }
-    let m: view bphux.state.Mirror = a.lines[n].core.mirrors[i]
+    let i = a.lines[n].core.content_at(on.pane) ?? { return false }
+    let m: view bphux.state.Content = a.lines[n].core.contents[i]
     // Out of sight it is not sent, and is counted anew after that.
     if m.version == 0 { a.windows[w].areas.pages.pages[k].version = 0 }
     if is_picture(m) || m.version == 0 || m.version == a.windows[w].areas.pages.pages[k].version { return false }
     if a.now < a.windows[w].areas.pages.pages[k].rests_ns { a.windows[w].areas.pages.pages[k].rests = true; return false }
     if m.bytes.len() > LARGE { a.windows[w].areas.pages.pages[k].rests_ns = a.now + REST_NS }
     let whole = std.bytes.is_valid_utf8(m.bytes) && !m.bytes.any({ b => b == 0 })
-    let news = desk.base.News.Published { on: on.clone(), version: m.version, media: m.media.clone(), text: if whole { .Some(std.text.from_utf8_lossy(m.bytes)) } else { .None } }
+    let news = desk.base.News.Published { on: on.clone(), version: m.version, media: m.format.clone(), text: if whole { .Some(std.text.from_utf8_lossy(m.bytes)) } else { .None } }
     a.heard(w, Asker { win: a.windows[w].id, area: "pages", what: "" }, move news)
     true
 }
@@ -95,8 +94,8 @@ pub fn App.to_paint(mut a: App) -> Option<Sketch> {
                 continue
             }
             let n = a.line(of.on.line) ?? { continue }
-            let i = a.lines[n].core.mirror_at(of.on.pane) ?? { continue }
-            let m: view bphux.state.Mirror = a.lines[n].core.mirrors[i]
+            let i = a.lines[n].core.content_at(of.on.pane) ?? { continue }
+            let m: view bphux.state.Content = a.lines[n].core.contents[i]
             if is_picture(m) && m.version != had && !m.bytes.is_empty() { return .Some(Sketch { of: of.clone(), version: m.version, bytes: m.bytes.clone() }) }
         }
     }

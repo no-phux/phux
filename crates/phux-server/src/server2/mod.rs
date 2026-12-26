@@ -63,6 +63,7 @@ mod client;
 mod host;
 mod keep;
 mod lease;
+mod machine;
 mod place;
 mod rest;
 mod same;
@@ -70,6 +71,7 @@ mod sizes;
 mod socket;
 mod tell;
 mod terminal;
+mod typing;
 mod views;
 
 use std::collections::BTreeMap;
@@ -176,7 +178,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let id = InstanceId::from_bytes(keys.fresh());
     let known = opened.model.clone();
     let stored = Stored::new(opened.store, opened.journal_seq);
-    let registry = Registry::new(opened.model, stored, Rest::default(), id, Box::new(OsKeys));
+    let registry = Registry::new(opened.model, stored, Rest::new(id), id, Box::new(OsKeys));
     let registry = registry.map_err(|why| Error::Records(why.to_string()))?;
     let host = Host::new(
         registry,

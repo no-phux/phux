@@ -8,7 +8,7 @@ use bytes::Bytes;
 use phux_core::block::{BlockKey, RunId};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady, EndWhy, Output, ViewEnd};
+use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady, EndWhy, Output, Snapshot, ViewEnd};
 use phux_resource::creator::{Body, Cut, Item, OpenView, RunAt, Tag, ViewFailed};
 
 use super::client::BEHIND_BYTES;
@@ -44,6 +44,8 @@ pub(super) struct View {
     pub(super) format: Tag,
     /// What may be sent into it, by position. Empty: it only looks.
     pub(super) input: Vec<Tag>,
+    /// It has no say in how large the block is.
+    pub(super) looks: bool,
     /// How many pictures it had.
     pub(super) cuts: u32,
     pub(super) state: State,
@@ -62,6 +64,9 @@ pub(super) enum State {
     Follows(u64),
     /// Its client reads too slowly. It gets a picture when it caught up.
     Behind,
+    /// Its output shows only its newest, and it has this one of them. 0: none
+    /// yet.
+    Shows(u64),
 }
 
 /// What came while a view waited.
@@ -156,13 +161,53 @@ impl Server {
         }
     }
 
+    /// An output that shows only its newest has a new one.
+    pub(super) fn renewed(&mut self, at: RunAt, output: &Tag) {
+        for id in self.views.of_block(at.block, Some(at.run)) {
+            let view = self.views.all.get(&id);
+            if view.is_some_and(|view| view.output == *output) {
+                self.renew(id);
+            }
+        }
+    }
+
+    /// Send the newest to a view that has an older one. A client that reads
+    /// slowly gets it once it has caught up, and never hears of those between.
+    fn renew(&mut self, id: ViewId) {
+        let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
+        else {
+            return;
+        };
+        let State::Shows(has) = &mut view.state else {
+            return;
+        };
+        let rest = self.registry.around();
+        let newest = rest.newest(view.block, view.run, &view.output);
+        if let Some(newest) = newest.filter(|newest| newest.version > *has) {
+            if client.out.is_full() {
+                return;
+            }
+            *has = newest.version;
+            client.out.say_picture(Snapshot {
+                stream: id.1,
+                version: newest.version,
+                size: newest.value.size.map(same::size),
+                format: newest.value.format.as_str().into(),
+                body: wire::Data(Bytes::clone(&newest.value.body)),
+            });
+        }
+        if let Some(why) = view.ending {
+            self.end_view(id, why, None);
+        }
+    }
+
     fn chunk(&mut self, id: ViewId, seq: u64, body: &Body) {
         let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
         else {
             return;
         };
         match &mut view.state {
-            State::Behind => {}
+            State::Behind | State::Shows(_) => {}
             State::Waits(held) => {
                 held.keep(seq, body.clone());
                 if let Some(cut) = held.drawn.take_if(|cut| cut.after <= seq) {
@@ -219,7 +264,7 @@ impl Server {
                 }
                 std::mem::take(&mut held.chunks)
             }
-            State::Follows(_) | State::Behind => VecDeque::new(),
+            State::Follows(_) | State::Behind | State::Shows(_) => VecDeque::new(),
         };
         view.cuts += 1;
         view.state = State::Follows(cut.after);
@@ -252,8 +297,18 @@ impl Server {
         self.end_if_done(id);
     }
 
+    /// Begin a view: with the newest there is, or with a picture.
+    pub(super) fn begin(&mut self, id: ViewId) {
+        let view = self.views.all.get(&id);
+        if view.is_some_and(|view| matches!(view.state, State::Shows(_))) {
+            self.renew(id);
+        } else {
+            self.draw(id);
+        }
+    }
+
     /// Ask for a picture for a view, which waits for it.
-    pub(super) fn draw(&mut self, id: ViewId) {
+    fn draw(&mut self, id: ViewId) {
         let Some(view) = self.views.all.get_mut(&id) else {
             return;
         };
@@ -265,7 +320,7 @@ impl Server {
                 from: Some(last),
                 ..Held::default()
             },
-            State::Behind => Held::default(),
+            State::Behind | State::Shows(_) => Held::default(),
         };
         held.asked = asked;
         held.drawn = None;
@@ -293,7 +348,8 @@ impl Server {
         let Some(view) = self.views.all.get_mut(&id) else {
             return;
         };
-        if up.len() > UP_BYTES || view.ending.is_some() {
+        let is_drawn = !matches!(view.state, State::Shows(_));
+        if up.len() > UP_BYTES || view.ending.is_some() || !is_drawn {
             return;
         }
         view.up = Some(up.into());
@@ -363,8 +419,8 @@ impl Server {
     pub(super) fn caught_up(&mut self, client: u32) {
         for id in self.views.of_client(client) {
             let view = self.views.all.get(&id);
-            if view.is_some_and(|view| matches!(view.state, State::Behind)) {
-                self.draw(id);
+            if view.is_some_and(|view| matches!(view.state, State::Behind | State::Shows(_))) {
+                self.begin(id);
             }
         }
     }
@@ -379,13 +435,14 @@ impl Server {
             view.ending = Some(why);
             let drawn = match &mut view.state {
                 State::Waits(held) => held.drawn.take(),
-                State::Follows(_) | State::Behind => None,
+                State::Follows(_) | State::Behind | State::Shows(_) => None,
             };
             if let Some(cut) = drawn {
                 // Nothing more comes before it.
                 self.cut(id, &cut);
             }
             if why == EndWhy::RunEnded {
+                self.renew(id);
                 self.end_if_done(id);
             } else {
                 self.end_view(id, why, None);
@@ -410,7 +467,7 @@ impl Server {
                 stream: id.1,
                 why,
                 last: match view.state {
-                    State::Follows(last) => Some(last),
+                    State::Follows(last) | State::Shows(last) => Some(last),
                     State::Waits(_) | State::Behind => None,
                 },
                 message,

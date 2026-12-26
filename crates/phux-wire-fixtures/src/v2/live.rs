@@ -13,6 +13,7 @@ pub(super) fn status(activity: &str) -> Value {
     json!({
         "title": "t", "activity": activity, "directory": "/work",
         "progress": {"done": 1, "total": 2}, "note": "n",
+        "detail": {"made up": [1, {"by": "its creator"}]},
     })
 }
 

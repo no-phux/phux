@@ -1,7 +1,7 @@
 //! A client: protocol 2 on a socket, and the records and requests every 2.0
 //! client has from [`phux_client_core::blocks`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -18,8 +18,10 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::server::{EndWhy, ToClient};
-use phux_protocol::v2::terminal::{SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes};
+use phux_protocol::v2::server::{EndWhy, Snapshot, ToClient};
+use phux_protocol::v2::terminal::{
+    Detail, Occupant, SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes,
+};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -69,8 +71,12 @@ pub struct Client {
     pub mirror: Mirror,
     changes: Vec<Change>,
     pub views: BTreeMap<StreamId, Screen>,
+    /// What came of outputs that show only their newest, oldest first.
+    pub newest: VecDeque<Snapshot>,
     /// What creators said of their own: the block, the name and the body.
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
+    /// What was last told to run in each block.
+    pub occupants: BTreeMap<BlockKey, Occupant>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
     /// Bytes read so far.
@@ -81,6 +87,17 @@ pub struct Client {
 
 impl Client {
     pub fn new(socket: &Path) -> Self {
+        Self::greets(socket, ask::Hello::new("a test"))
+    }
+
+    /// One that says it only looks.
+    pub fn that_looks(socket: &Path) -> Self {
+        let mut hello = ask::Hello::new("a test");
+        hello.only_looks = Some(true);
+        Self::greets(socket, hello)
+    }
+
+    fn greets(socket: &Path, hello: ask::Hello) -> Self {
         // The file is there a moment before anyone listens.
         let stream = until("a server", || UnixStream::connect(socket).ok());
         stream.set_read_timeout(Some(SOON)).unwrap();
@@ -95,12 +112,14 @@ impl Client {
             mirror: Mirror::new(),
             changes: Vec::new(),
             views: BTreeMap::new(),
+            newest: VecDeque::new(),
             said: Vec::new(),
+            occupants: BTreeMap::new(),
             refused: Vec::new(),
             read: 0,
             output: Vec::new(),
         };
-        client.send(ask::Hello::new("a test"));
+        client.send(hello);
         let ToClient::HelloOk(hello) = client.hear() else {
             panic!("no welcome");
         };
@@ -180,7 +199,8 @@ impl Client {
                 self.output.extend_from_slice(&output.bytes.0);
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
-            ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
+            ToClient::Snapshot(newest) => self.newest.push_back(newest.clone()),
+            ToClient::ViewEnd(end) => self.views.entry(end.stream).or_default().end = Some(end.why),
             ToClient::ViewRefused(refused) => self.refused.push(refused.clone()),
             _ => {}
         }
@@ -196,6 +216,12 @@ impl Client {
         if let Some(wire::Change::Custom { block, name }) = event.event.change.known() {
             let body = event.body.clone().unwrap();
             self.said.push((same(block), name.clone(), body));
+        }
+        if let Some(wire::Change::Status { block, status }) = event.event.change.known()
+            && let Some(detail) = &status.detail
+            && let Some(occupant) = same::<Detail>(detail).occupant
+        {
+            self.occupants.insert(same(block), occupant);
         }
         self.changes
             .extend(change(event.event.change.known().unwrap()));

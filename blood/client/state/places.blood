@@ -8,42 +8,79 @@ priv struct Looking { request: u32, until_ns: u64, host: str, paths: bool }
 
 /// Whether the server can say. When not, the list that waits for it is put away.
 priv fn Core.can_look(mut c: Core, able: bool, host: str) -> bool {
-    if able && (host.is_empty() || c.can.list_far) { return true }
+    let pane: Option<PaneId> = if c.client.overlay is .Some(.Paths { pane, .. }) { .Some(pane.clone()) } else { .None }
+    let why = c.host_cannot(pane)
+    if why.is_empty() && able && (host.is_empty() || c.can.list_far) { return true }
     c.client.overlay = .None
-    c.say(.Warning, if able { "this server cannot list folders on ${host}" } else { c.needs_newer("Listing folders") })
+    c.say(.Warning, if !why.is_empty() { why } else if able { "this server cannot list folders on ${host}" } else { c.needs_newer("Listing folders") })
     false
 }
 
 priv fn Core.look_for(mut c: Core, host: str, paths: bool) -> u32 {
-    c.request += 1
-    c.looking = .Some(Looking { request: c.request, until_ns: c.now_ns + ANSWER_NS, host: host.clone(), paths })
-    c.request
+    let n = c.number()
+    c.looking = .Some(Looking { request: n, until_ns: c.now_ns + ANSWER_NS, host: host.clone(), paths })
+    n
+}
+
+priv fn Core.ask_folder(mut c: Core, n: u32, path: str, host: str) {
+    if c.two is .None { bphux.list_directory(mut c.out, n, path, host); return }
+    bphux.two.ask_host(mut c.out, n, "host.folder", "{\"path\":${std.json.encode(path)}}")
+}
+
+/// What is in `root`, or with a `query` what matches it anywhere beneath.
+pub fn Core.ask_paths(mut c: Core, n: u32, root: str, query: str, host: str) {
+    if c.two is .None { bphux.query_paths(mut c.out, n, root, query, host); return }
+    bphux.two.ask_host(mut c.out, n, "host.paths", "{\"root\":${std.json.encode(root)},\"query\":${std.json.encode(query)},\"recursive\":${!query.is_empty()}}")
+}
+
+/// Takes the answer of a 2.0 server to one of them. False when it answers something else.
+pub fn Core.looked_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+    let n = bphux.uint(body, 1).to_u32()
+    let browses = if c.browsing is .Some(b) { b.0 == n } else { false }
+    let talks = if c.talking.waits is .Paths { request, .. } { request == n } else { false }
+    let paths: Option<bool> = if c.looking is .Some(l) { if l.request == n { .Some(l.paths) } else { .None } } else { .None }
+    if !browses && !talks && paths is .None { return false }
+    if kind != bphux.ERROR {
+        let of = if talks || paths == .Some(true) { bphux.PATH_RESULTS } else { bphux.DIRECTORY_LISTING }
+        c.place_frame(of, n, bphux.two.block_result(body)?.1)?
+        return true
+    }
+    let why = one_line(text_of(body, 3))
+    if browses { c.not_browsed(why) }
+    else if talks { let _ = c.talk_found(n, PathsFound { root: "", refused: why }) }
+    else if c.looked(n) is .Some(l) { c.look_failed(l, why) }
+    true
+}
+
+priv fn Core.not_browsed(mut c: Core, why: str) {
+    if std.mem.take(mut c.browsing) is .Some(b) { c.browsed = .Some((b.1.clone(), Folder { path: b.1.clone(), refused: .Some((3, why.clone())) })) }
 }
 
 pub fn Core.list_folder(mut c: Core, path: str, host: str) {
     if !c.can_look(c.can.list, host) { return }
     let n = c.look_for(host, false)
-    bphux.list_directory(mut c.out, n, path, host)
+    c.ask_folder(n, path, host)
 }
 
 pub fn Core.find_paths(mut c: Core, root: str, query: str, host: str) {
     if !c.can_look(c.can.paths, host) { return }
     let n = c.look_for(host, true)
-    bphux.query_paths(mut c.out, n, root, query, host)
+    c.ask_paths(n, root, query, host)
 }
 
 /// For a client that has its own list. A server that cannot look gives an answer that says so.
 pub fn Core.browse(mut c: Core, path: str) {
-    if !c.can.list { c.browsed = .Some((path.clone(), Folder { path: path.clone(), refused: .Some((3, c.needs_newer("Listing folders"))) })); return }
-    c.request += 1
-    c.browsing = .Some((c.request, path.clone()))
-    bphux.list_directory(mut c.out, c.request, path, "")
+    let why = if c.can.list { c.host_cannot(.None) } else { c.needs_newer("Listing folders") }
+    if !why.is_empty() { c.browsed = .Some((path.clone(), Folder { path: path.clone(), refused: .Some((3, why.clone())) })); return }
+    let n = c.number()
+    c.browsing = .Some((n, path.clone()))
+    c.ask_folder(n, path, "")
 }
 
 /// Whether this answers `browse`. The home directory is known from then on.
-priv fn Core.browse_said(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+priv fn Core.browse_said(mut c: Core, kind: u8, request: u32, body: [u8]) -> bool fails { std.Malformed } {
     let .Some(b) = c.browsing.clone() else { return false }
-    if kind != bphux.DIRECTORY_LISTING || bphux.uint(body, 1).to_u32() != b.0 { return false }
+    if kind != bphux.DIRECTORY_LISTING || request != b.0 { return false }
     c.browsing = .None
     let f = bphux.read_listing(body)?
     if b.1.is_empty() && f.refused is .None { c.client.home = f.path.clone() }
@@ -71,10 +108,11 @@ priv fn Core.found_paths(mut c: Core, move f: PathsFound) {
     }
 }
 
-pub fn Core.place_frame(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
-    if c.browse_said(kind, body)? { return }
-    if kind == bphux.PATH_RESULTS && c.talking.waits is .Paths { .. } { if c.talk_found(bphux.uint(body, 1).to_u32(), bphux.read_paths(body)?) { return } }
-    let l = c.looked(bphux.uint(body, 1).to_u32()) ?? { return }
+/// `request` is the one that `body` answers.
+pub fn Core.place_frame(mut c: Core, kind: u8, request: u32, body: [u8]) fails { std.Malformed } {
+    if c.browse_said(kind, request, body)? { return }
+    if kind == bphux.PATH_RESULTS && c.talking.waits is .Paths { .. } { if c.talk_found(request, bphux.read_paths(body)?) { return } }
+    let l = c.looked(request) ?? { return }
     if kind == bphux.PATH_RESULTS { c.found_paths(bphux.read_paths(body)?) } else { c.listed_folder(l, bphux.read_listing(body)?) }
 }
 

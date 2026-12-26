@@ -116,7 +116,7 @@ test "the dialogue ends with the pane it is about" {
 }
 
 test "keys are written as the server's tools write them" {
-    assert key_text(id16(0)) == "aaaaaaaaaaaaaaaaaaaaaaaaaa" && key_text([255, 255, 255, 255, 255]) == "77777777" && key_text([1]) == "ae" && hex_of([10, 255]) == "0aff"
+    assert bphux.key_text(id16(0)) == "aaaaaaaaaaaaaaaaaaaaaaaaaa" && bphux.key_text([255, 255, 255, 255, 255]) == "77777777" && bphux.key_text([1]) == "ae"
     assert clean("a\x1bbc", 2) == "a "
     assert head("aé", 2) == "a" && head("aé", 3) == "aé"
 }

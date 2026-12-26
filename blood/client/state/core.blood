@@ -37,9 +37,11 @@ pub struct Core {
     priv link_no_ns: Option<u64> = .None,
     pub opening: Option<Opening> = .None,
     pub signing: Signing = Signing {},
-    /// What programs publish, and what was copied from it, for the app to take.
-    pub mirrors: Vec<Mirror> = [],
-    pub mirror_copy: Option<str> = .None,
+    /// What is shown that is no terminal, and what was copied from it, for the app to take.
+    pub contents: Vec<Content> = [],
+    pub content_copy: Option<str> = .None,
+    /// Those that the app shows beside the tab.
+    priv beside: Vec<PaneId> = [],
     priv early: Vec<Early> = [],
     /// The server announced an approval, and the list has not been read since.
     pub approvals_due: bool = false,

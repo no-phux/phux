@@ -10,6 +10,30 @@ pub struct Spot { pub pane: PaneId, pub rect: Rect }
 @derive(Copy, Eq)
 priv struct Step { dir: SplitDir, second: bool }
 
+/// The terminal this slot shows.
+pub fn Slot.pane(s: Slot) -> view PaneId { s.entries[s.shown].pane }
+
+/// Every slot of the tree, left to right.
+pub fn Node.slots(n: Node) -> Vec<view Slot> {
+    let out: Vec<view Slot> = []
+    let todo: Vec<view Node> = [n]
+    while (try todo.pop()) is .Ok(at) {
+        match at {
+            .Leaf { slot } => {
+                let s: view Slot = slot
+                out.push(s)
+            },
+            .Split { first, second, .. } => {
+                let b: view Node = second
+                let a: view Node = first
+                todo.push(b)
+                todo.push(a)
+            },
+        }
+    }
+    out
+}
+
 priv const MIN_COLS: u64 = 2
 priv const MIN_ROWS: u64 = 1
 
