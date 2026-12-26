@@ -323,7 +323,7 @@ messages! {
             zoomed: Option<bool> = 7,
             /// Every block drawn now. Nothing in them is unseen while they
             /// are here. Empty: the screen is off, or shows something else.
-            /// Absent: it is not known, and counts as nothing.
+            /// Absent: not known, so nothing.
             visible: Option<Vec<BlockKey>> = 8,
         }
         /// Says what a person looked at elsewhere, as in a notification.
