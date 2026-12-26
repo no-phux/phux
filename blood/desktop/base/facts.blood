@@ -142,6 +142,16 @@ pub struct Computer {
     pub agents: Vec<str> = [],
     /// Its panes may use this computer's ssh-agent.
     pub lent: bool = false,
+    pub old: Option<Older> = .None,
+}
+
+/// A phux 1.x server that still runs beside the one of this computer.
+pub struct Older {
+    pub socket: str,
+    /// "3 panes".
+    pub holds: str,
+    /// Another one has another.
+    pub id: str,
 }
 
 /// Where a session stands when the stored order does not name it. Those follow the ones it does.

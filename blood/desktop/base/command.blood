@@ -13,7 +13,7 @@ pub enum Group { Pane, Session, Window, App, Plugin }
 
 /// What has to be there for a command to mean something. One that lacks it is dimmed, with the reason.
 @derive(Copy, Eq, Show)
-pub enum Needs { Nothing, Pane, Split, Selection, Document, Undo, Kept, Lost, Waiting, Sign, Ended, PluginAsks, PluginFailed, Wanted }
+pub enum Needs { Nothing, Pane, Split, Selection, Document, Undo, Kept, Lost, Waiting, Sign, Ended, PluginAsks, PluginFailed, Wanted, Old }
 
 pub struct Command {
     /// As a config and a script write it: `split-right`.
@@ -77,6 +77,7 @@ pub fn why_not(f: Facts, needs: Needs) -> str {
         .Lost => if f.lost() { "" } else { "every pane came back" },
         .Waiting => if f.waiting_n() > 0 { "" } else { "nothing is waiting" },
         .Ended => if f.focus is .Some(p) && f.tile(p) is .Some(t) && t.ended { "" } else { "its program still runs" },
+        .Old => if f.computers.any({ c => c.old is .Some(_) }) { "" } else { "no phux from before 2.0 runs" },
         .Sign => if f.sign is .Some(_) { "" } else { "nothing asks for a key" },
         .PluginAsks => if f.plugin_card is .Some(.May { .. }) { "" } else { "no plugin asks for anything" },
         .PluginFailed => if f.plugin_card is .Some(.Failed { .. }) { "" } else { "no plugin failed" },

@@ -1,0 +1,34 @@
+namespace desk.app
+
+priv fn old_asks(a: App) -> u64 { a.effects.count({ e => if e is .Exec { to, .. } { to.area == OLD } else { false } }) }
+
+priv fn hear_old(mut a: App, text: str) {
+    a.heard_old(.Ran { what: "", status: .Some(0), out: text.clone(), err: "" })
+    let _ = a.settle()
+}
+
+test "a 1.x server beside this one is asked for whenever this one is new, said once, and can be found until it ends" {
+    let a = app_with("")
+    a.lines[0].core.client.connection = .Attached
+    a.lines[0].core.placed = true
+    let _ = a.settle()
+    let _ = a.settle()
+    assert old_asks(a) == 1
+    let old = "{\"old_server\":{\"socket\":\"/r/phux.sock\",\"pid\":7,\"panes\":3}}"
+    hear_old(mut a, old)
+    assert a.lines[0].note().contains("with 3 panes") && a.lines[0].offer == .Some("open-old")
+    assert desk.base.why_not(a.windows[0].facts, .Old).is_empty()
+    // The words go with it.
+    hear_old(mut a, "{\"old_server\":null}")
+    assert a.lines[0].note().is_empty() && a.lines[0].offer is .None
+    hear_old(mut a, old)
+    assert a.lines[0].note().is_empty() && a.lines[0].offer is .None
+    // Another one, after this server was started anew.
+    a.lines[0].core.client.connection = .Lost { why: "closed", tries: 1 }
+    let _ = a.settle()
+    a.lines[0].core.client.connection = .Attached
+    let _ = a.settle()
+    assert old_asks(a) == 2
+    hear_old(mut a, "{\"old_server\":null}")
+    assert !desk.base.why_not(a.windows[0].facts, .Old).is_empty()
+}

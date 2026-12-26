@@ -1,0 +1,33 @@
+/// The phux 1.x server that can go on beside a 2.0 one. Its panes are not in this app, and without a word they
+/// would seem lost.
+namespace desk.app
+
+/// Who asks for it. No area has this name.
+pub const OLD: str = "old"
+
+pub fn App.ask_old(mut a: App) { a.effects.push(.Exec { to: Asker { win: 0, area: OLD, what: "" }, args: ["phux", "status", "--json"], cwd: "" }) }
+
+pub fn App.heard_old(mut a: App, news: desk.base.News) {
+    let .Ran { status: .Some(0), out, .. } = news else { return }
+    let socket = word_in(out, ["old_server", "socket"])
+    if socket.is_empty() {
+        let gone = std.mem.take(mut a.old) ?? { return }
+        for l in mut a.lines { if l.offer == .Some("open-old") { l.unsay(old_words(gone)); l.offer = .None } }
+        return
+    }
+    let many = word_in(out, ["old_server", "panes"])
+    let holds = if many.is_empty() { "its programs" } else { "${many} ${if many == "1" { "pane" } else { "panes" }}" }
+    a.old = .Some(desk.base.Older { socket, holds, id: "phux 1.x ${word_in(out, ["old_server", "pid"])}" })
+}
+
+priv fn old_words(old: desk.base.Older) -> str { "The phux from before 2.0 still runs with ${old.holds}. What runs there goes on until it ends." }
+
+/// Once of each, in the window in front. The computers panel has it for as long as it runs.
+pub fn App.tell_old(mut a: App) {
+    let .Some(old) = a.old else { return }
+    if a.told.contains(old.id) { return }
+    let n = a.showing(a.front() ?? { return }) ?? { return }
+    a.told.push(old.id.clone())
+    a.lines[n].say(old_words(old))
+    a.lines[n].offer = .Some("open-old")
+}
