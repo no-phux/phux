@@ -146,6 +146,11 @@ async fn a_sequence_that_was_cut_goes_on() -> Tested {
             let (handle, _token) =
                 run(r"stty -echo; printf 'old\na\033[3'; read x; printf '1mred\n'; read x")?;
             until(&handle, |lines| lines == ["old", "a"]).await?;
+            // Whoever attaches now gets the start of the sequence, too.
+            let (reply, picture) = oneshot::channel();
+            let terminal = handle.terminal()?;
+            terminal.snapshot.send(whole_snapshot(reply)).await?;
+            assert!(picture.await??.0.bytes.ends_with(b"\x1b[3"));
 
             let mut handoff = request_upgrade(&handle, wants).await;
             assert_eq!(handoff.engine.is_none(), wants == Wants::Picture);
