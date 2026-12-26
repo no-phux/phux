@@ -59,7 +59,8 @@ pub(crate) struct ServerArgs {
     pub(crate) log_level: Option<tracing::level_filters::LevelFilter>,
 
     /// Name of the pre-seeded session. Matches what
-    /// `phux attach <name>` will request.
+    /// `phux attach <name>` will request. A 2.0 server seeds none when it has
+    /// sessions from before.
     #[usage(long, default = "default")]
     pub(crate) session: String,
 
