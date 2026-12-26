@@ -54,15 +54,27 @@ priv fn put_uint(mut body: std.bytes.Bytes, id: u64, value: u64, width: u64) { b
 
 priv fn put_key(mut body: std.bytes.Bytes, id: u64, k: Key) { bphux.put_field(mut body, id, k.bytes()) }
 
-/// Who `looks` is let do nothing else by the server.
-pub fn hello(mut out: std.bytes.Bytes, name: str, looks: bool) {
+/// A word of a hello: this client can open a page for the person at it.
+priv const OPEN_LINK: str = "open_link"
+
+/// What the person at this client can do. Who looks is let do nothing else by the server.
+@derive(Copy, Eq)
+pub enum Person { Looks, Acts, OpensPages }
+
+pub fn hello(mut out: std.bytes.Bytes, name: str, who: Person) {
     let body = std.bytes.Bytes.new()
     bphux.put_field(mut body, 1, std.bytes.of_str(name))
     put_uint(mut body, 2, 2, 2)
     put_uint(mut body, 3, 0, 2)
     put_uint(mut body, 4, 0, 2)
     bphux.put_field(mut body, 5, CAPS_1X)
-    if looks { bphux.put_field(mut body, 20, [1]) }
+    if who is .OpensPages {
+        let words = std.bytes.Bytes.new()
+        words.push_u16_be(OPEN_LINK.len().to_u16())
+        words.push_str(OPEN_LINK)
+        bphux.put_field(mut body, 18, words)
+    }
+    if who is .Looks { bphux.put_field(mut body, 20, [1]) }
     bphux.put_frame(mut out, bphux.HELLO, body)
 }
 
