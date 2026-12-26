@@ -1,8 +1,14 @@
-# keeps windows
-# The app before this one ended without a quit. This start brings its window back, and says so.
-# before mkdir -p "$(dirname "$DESK_STATE")"; printf '{"windows":[{"list":false,"frames":[{"session":"work"}]}]}' > "$DESK_STATE"; : > "$DESK_STATE.sock"
+# A pane whose program ended stays with what it showed. A shell can take its place, in the same folder.
 focus
-size 1000 640
-wait phux ended unexpectedly last time.
 wait $
-shot ended.png
+sh phux spawn --retain --cwd /usr/share --session work --json -- sh -c 'echo last-$((40+2)); exit 3'
+wait ended 0
+wait 5 of 5
+click 5 of 5
+wait last-42
+wait exited 3
+click New Shell
+gone last-42
+type echo in-$PWD-$((1+1)); cat
+key enter
+wait in-/usr/share-2

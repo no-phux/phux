@@ -1,0 +1,8 @@
+# keeps windows
+# The app before this one ended without a quit. This start brings its window back, and says so.
+# before mkdir -p "$(dirname "$DESK_STATE")"; printf '{"windows":[{"list":false,"frames":[{"session":"work"}]}]}' > "$DESK_STATE"; : > "$DESK_STATE.sock"
+focus
+size 1000 640
+wait phux ended unexpectedly last time.
+wait $
+shot unexpected.png

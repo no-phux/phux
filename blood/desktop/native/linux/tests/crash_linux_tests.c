@@ -32,6 +32,7 @@ static void failed_exec(int status) {
 }
 
 static void act(const char *what) {
+    if (strcmp(what, "nohup") == 0) (void)signal(SIGHUP, SIG_IGN);
     arm(what);
     if (strcmp(what, "quit") == 0) exit(0);
     if (strcmp(what, "leave") == 0) _exit(3);
@@ -44,6 +45,14 @@ static void act(const char *what) {
     /* As Blood does for a trap. */
     if (strcmp(what, "trap") == 0) _exit(101);
     if (strcmp(what, "end") == 0) (void)raise(SIGTERM);
+    if (strcmp(what, "end late") == 0) {
+        phux_native_quits();
+        (void)raise(SIGTERM);
+    }
+    if (strcmp(what, "nohup") == 0) {
+        (void)raise(SIGHUP);
+        exit(0);
+    }
     if (strcmp(what, "signal") == 0) (void)raise(SIGSEGV);
     if (strcmp(what, "abort") == 0) abort();
     exit(92);
@@ -91,6 +100,8 @@ int main(int argc, char **argv) {
     close(fd);
     check("quit", 0, false);
     check("end", -SIGTERM, false);
+    check("end late", -SIGTERM, false);
+    check("nohup", 0, false);
     check("leave", 3, true);
     check("child", 0, false);
     check("after quit", -SIGSEGV, true);
