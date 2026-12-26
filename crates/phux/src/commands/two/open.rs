@@ -60,6 +60,13 @@ pub(super) fn opening(
     })
 }
 
+/// Nothing, for a block that has gone: a program that ends at once may take it
+/// away at any point.
+fn or_gone<T>(why: Refusal) -> Result<Option<T>, Refusal> {
+    let is_gone = why.err.code == codes::NO_SUCH_TARGET;
+    if is_gone { Ok(None) } else { Err(why) }
+}
+
 /// What a session made for a folder of this computer records of it.
 pub(super) fn attrs_at(cwd: &Path) -> Attrs {
     let host = crate::commands::ls::local_hostname();
@@ -127,13 +134,9 @@ impl Two {
             None => (applied.session, None),
             Some(made) => {
                 let words = format!("^{}", made.block.block);
-                let found = match self.block(&words).await {
-                    Ok(found) => Some(found),
-                    Err(why) if why.err.code == codes::NO_SUCH_TARGET => None,
-                    Err(why) => return Err(why),
-                };
+                let found = self.block(&words).await.map(Some).or_else(or_gone)?;
                 let row = match &found {
-                    Some(found) => Some(self.row(found).await?),
+                    Some(found) => self.row(found).await.map(Some).or_else(or_gone)?,
                     None => None,
                 };
                 (found.map(|found| found.session), Some((made.alias, row)))
