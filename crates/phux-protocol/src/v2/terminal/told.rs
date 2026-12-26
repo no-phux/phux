@@ -49,20 +49,6 @@ pub enum NoteLevel {
     Error,
 }
 
-/// What [`ASK`](super::ASK) is asked. The text is cleaned as a title question
-/// is: one plain line, and at most 16 suggestions that can be typed as one line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Asked {
-    /// Names it within the run. 1 to 128 bytes, and no control character.
-    /// Asking again under this id while it is open replaces that question.
-    pub id: String,
-    /// The question.
-    pub question: String,
-    /// Suggested answers, in the order they are offered.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub suggestions: Vec<String>,
-}
-
 /// A conversation of an agent, as the agent itself names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Conversation {

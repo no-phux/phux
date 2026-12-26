@@ -471,8 +471,9 @@ impl Two {
         Ok(())
     }
 
-    /// Let the block that the agent runs in ask what the record asks, if it is
-    /// of a kind that takes this. The record is kept either way.
+    /// Let the block that the agent runs in tell what the record asks, if it is
+    /// of a kind that takes this. The agent shows it in a dialog of its own. The
+    /// record is kept either way.
     async fn tell_host(&mut self, session: &Found, added: &Added) -> Result<(), Refusal> {
         let Some((host, _)) = &session.host else {
             return Ok(());
@@ -482,8 +483,11 @@ impl Two {
         };
         let args = json(ASK_ARGS, asked)?;
         let host = self.link.block(*host)?;
+        // It is refused while somebody waits for the answer to another question.
+        let is_refused = |why: &LinkError| matches!(why, LinkError::Refused(no) if no.code == ErrorCode::InvalidCommand);
         if let Err(why) = self.link.call_block(host, ASK, args, false).await
             && !is_missing(&why)
+            && !is_refused(&why)
         {
             warn!("the record is kept, but its pane does not ask it: {why}");
         }

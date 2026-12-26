@@ -184,6 +184,27 @@ each with non-whitespace text. SDK-owned panes require their native
 controller. A pane whose shell is at its prompt refuses a question: nothing there
 would read the answer. While a title question is open, `title` is the `phux-ask` line; a
 `phux ask` question sets no title and is read with `phux agent questions @1`.
+There, on a 2.0 server, `question` is one line, and one that does not fit in it
+is whole in `body`.
+
+On a 2.0 server whoever asks reads the answer, and phux types it nowhere:
+
+```sh
+answer=$(phux ask --wait --id deploy-7 --suggest yes --suggest no . "Deploy to staging?")
+```
+
+| `phux ask` exits | When |
+| --- | --- |
+| 0 | It is answered: stdout has the answer, and with `--json` the document has `answer` |
+| 1 | The question was taken back (`not_answered`); Ctrl-C does that too |
+| 124 | `--timeout` ran out (`timed_out`); the question stays open |
+
+Without `--wait` it ends at once, and `phux ask --result deploy-7 .` prints the
+answer later. The server keeps the last 16 in memory, and through an upgrade,
+but not in its store or a log. A hook whose agent shows a dialog of its own adds
+`--for-program`: people are told, and answer in that pane. phux types nothing
+into a dialog. MCP `phux_ask` has `wait` and `timeout_secs`.
+
 `--surface @7` (MCP `surface`) names a screen to use to answer, a document
 resource such as a mirrored `pixel_surface`; the event and acknowledgement then
 carry `surface`, and clients offer to open it.
@@ -261,7 +282,8 @@ typed into the pane (key/paste, attached or `send-keys`):
 `phux_run`), or `phux-mcp/<v>`. `route` is `phux whoami`'s `auth_route`;
 `remote` is false for owner socket and loopback; `platform` is the client's
 `HELLO` word (`[a-z0-9-]{1,16}`), absent if none. `controller` clears when the
-connection closes; through a hub it names the hub. `phux watch` emits
+connection closes; through a hub it names the hub. On a 2.0 server it is
+whoever has the keyboard to itself, and `null` while nobody does. `phux watch` emits
 `controller_changed`. Use it to pick a prompt, never to grant anything.
 
 ## Who sized a pane
@@ -297,7 +319,8 @@ One entry per bound `(family, address, port)`, sorted by port, at most 64;
 workers sharing one socket are one, naming the lowest `pid`. `address` tells
 loopback (`127.0.0.1`, `::1`) from any interface (`0.0.0.0`, `::`). `[]` means
 none; `null` means not sampled yet, older server, other platform, or an
-unreadable process tree (`exec sudo`). The server samples the pane's process
+unreadable process tree (`exec sudo`). A 2.0 server
+looks when it is asked, and says `more_ports: true` when there are more. The server samples the pane's process
 tree on identity rechecks (about five seconds; sooner on foreground changes),
 and `[]` once the pane process exits. The list can be five seconds old: `pid`
 is for telling entries apart, never for signalling.

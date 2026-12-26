@@ -40,7 +40,7 @@ pub(super) async fn run(mut two: Two, args: RelaunchArgs) -> Done {
         // The server says why not. It would do so too if it ended meanwhile.
         Request::run_again(key, seen, None)
     };
-    two.link.done(&request).await?;
+    two.done(&request).await?;
     if two.json {
         return Ok(crate::output::json(&json!({
             "schema_version": 1,

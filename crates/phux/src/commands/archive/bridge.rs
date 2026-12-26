@@ -18,8 +18,8 @@ use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 /// The enabled integration that owns resume for one provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResumeOwner {
-    pub(super) plugin_id: String,
-    pub(super) integration_id: String,
+    pub(crate) plugin_id: String,
+    pub(crate) integration_id: String,
 }
 
 /// A pane's unique live `AgentSession` that names a provider-native id.

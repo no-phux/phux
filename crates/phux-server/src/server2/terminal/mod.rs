@@ -21,7 +21,9 @@ mod last;
 mod left;
 mod own;
 mod picture;
+mod ports;
 mod question;
+mod reader;
 mod report;
 mod run;
 mod says;
@@ -164,6 +166,7 @@ impl Terminals {
                 asks::methods(),
                 vec![
                     clipboard::method(),
+                    ports::method(),
                     report::method(),
                     screen::method(),
                     text::method(),
@@ -175,6 +178,7 @@ impl Terminals {
                 .into(),
             size: SizeUnit::Cells,
             uses_ssh_keys: true,
+            knows_reader: true,
             // The same that conversion gives a 1.x terminal.
             facts: Facts {
                 placeable: true,
