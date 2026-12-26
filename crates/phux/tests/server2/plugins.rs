@@ -277,7 +277,7 @@ path = "asks.lua"
 "#;
     std::fs::write(&manifest, text)?;
     let script = r#"
-rex.on("phux.data_changed", function(event) print("heard", event.key) end)
+rex.on("phux.data_changed", function(event) print("heard", event.data.key) end)
 local _, why = rex.call("block.call", { block_id = "block:1", method = "end" })
 print(why, #rex.call("session.list").sessions)
 local kept = rex.call("phux.data.set", { key = "test.asks/own", value = "mine" })

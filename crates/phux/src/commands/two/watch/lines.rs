@@ -147,10 +147,8 @@ impl Known {
             Change::BlockGone { left, .. } if is_moved(left.as_deref()) => Vec::new(),
             Change::BlockGone { block, left } => {
                 let had = self.blocks.remove(block);
-                let code = left.as_deref().and_then(|left| left_with(left.why.known()));
-                had.map(|had| pane_closed(&had.at, code))
-                    .into_iter()
-                    .collect()
+                let end = left.as_deref().and_then(|left| left_with(left.why.known()));
+                had.map_or_default(|had| ended(&had, end))
             }
             Change::Status { block, status } => self.status(*block, status),
             Change::Ask { block, ask } => {
@@ -304,11 +302,22 @@ fn is_moved(left: Option<&wire::Kept<wire::Left>>) -> bool {
     matches!(why, Some(wire::LeftWhy::Moved { .. }))
 }
 
-fn left_with(why: Option<&wire::LeftWhy>) -> Option<i32> {
+/// A block that goes with its program is told of once by the server, and here
+/// twice as on 1.x: the program is over, and the pane is closed.
+fn ended(had: &Had, end: Option<(&'static str, Option<i32>)>) -> Vec<Line> {
+    let untold = end.filter(|_| had.outcome.is_none());
+    let over = untold.map(|(word, code)| Line::exit(&had.at, word, code));
+    let code = end.and_then(|(_, code)| code);
+    over.into_iter()
+        .chain([pane_closed(&had.at, code)])
+        .collect()
+}
+
+fn left_with(why: Option<&wire::LeftWhy>) -> Option<(&'static str, Option<i32>)> {
     let wire::LeftWhy::Ended { outcome } = why? else {
         return None;
     };
-    over(outcome.known()?)?.1
+    over(outcome.known()?)
 }
 
 const fn activity(activity: Activity) -> Option<&'static str> {
