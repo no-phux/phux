@@ -64,7 +64,7 @@ pub(crate) fn run_notify(
             Box::pin(async move {
                 let (held, degradation) = phux_client::note::post(conn, 100, &pane, value).await?;
                 warn_interleaved_degradation(&degradation);
-                let selector = phux_client::selector::format_terminal_id(&pane);
+                let selector = crate::commands::attach::far::address(&pane);
                 if !held && !holds_a_note(conn, &pane).await? {
                     return Ok(json_err::Refusal::new(
                         codes::AGENT_RECORD_UNCONFIRMED,
@@ -139,7 +139,7 @@ pub(crate) fn run_notify_mode(
                         phux_client::note::set_mode(conn, request_id, &pane, mode).await?;
                     request_id = request_id.wrapping_add(2);
                     warn_interleaved_degradation(&degradation);
-                    let selector = phux_client::selector::format_terminal_id(&pane);
+                    let selector = crate::commands::attach::far::address(&pane);
                     if !held {
                         return Ok(json_err::Refusal::new(
                             codes::AGENT_RECORD_UNCONFIRMED,

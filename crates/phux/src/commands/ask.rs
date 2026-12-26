@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use crate::commands::attach::far::address;
 use phux_client::ask::AskedPayload;
 use phux_client::attach::AttachError;
 use phux_client::read::Verb;
-use phux_client::selector::format_terminal_id;
 use phux_protocol::ResourceId;
 
 use crate::commands::targets::own_or_focused;
@@ -83,11 +83,7 @@ fn print_success(pane: &ResourceId, payload: &AskedPayload, json: bool) -> ExitC
 }
 
 fn success_text(pane: &ResourceId, payload: &AskedPayload) -> String {
-    format!(
-        "reported ask {} to {}",
-        payload.id,
-        format_terminal_id(pane)
-    )
+    format!("reported ask {} to {}", payload.id, address(pane))
 }
 
 #[cfg(test)]

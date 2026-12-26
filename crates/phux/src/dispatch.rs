@@ -6,6 +6,25 @@ use std::process::ExitCode;
 use crate::commands::{self, Command};
 use crate::skill;
 
+/// Run `command` on the computer its target is on.
+pub(crate) fn dispatch(
+    mut command: Option<Command>,
+    socket: Option<std::path::PathBuf>,
+    root_rec: &commands::RecOpts,
+    root_remote: Option<String>,
+) -> ExitCode {
+    let far = match command
+        .as_mut()
+        .map(|command| commands::attach::far::open(command, socket.as_deref()))
+        .transpose()
+    {
+        Ok(far) => far.flatten(),
+        Err(code) => return code,
+    };
+    let socket = far.as_ref().map(|far| far.socket().to_owned()).or(socket);
+    run(command, socket, root_rec, root_remote)
+}
+
 /// The verb table: one arm per subcommand. `socket` is the shared root
 /// global; `root_rec` and `root_remote` are read only by the naked (`None`)
 /// arm.
@@ -13,7 +32,7 @@ use crate::skill;
     clippy::too_many_lines,
     reason = "one match arm per CLI subcommand; the dispatch is a flat verb table, clearer whole than split."
 )]
-pub(crate) fn dispatch(
+fn run(
     command: Option<Command>,
     socket: Option<std::path::PathBuf>,
     root_rec: &commands::RecOpts,

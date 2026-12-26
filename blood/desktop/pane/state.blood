@@ -69,6 +69,8 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "paste", title: "Paste", group: .Pane, mac: "cmd-v", linux: "ctrl-shift-v", needs: .Pane, menu: true },
         desk.base.Command { name: "open-under", title: "Open Link", group: .Pane, given: "link" },
         desk.base.Command { name: "copy-under", title: "Copy Link", group: .Pane, given: "link" },
+        desk.base.Command { name: "copy-pane-id", title: "Copy Address", group: .Pane, also: "id name reference", needs: .Pane, menu: true },
+        desk.base.Command { name: "copy-pane-link", title: "Copy Link to This Pane", group: .Pane, also: "address url share", needs: .Pane },
         desk.base.Command { name: "open-with", title: "Open with a Plugin", group: .Pane, given: "id" },
         desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Pane, menu: true },
         desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane },
@@ -105,6 +107,10 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     if act.name == "paste" { s.into = .Some(p.clone()); out.asks.push(.Paste { area: "pane", what: "paste" }); return }
     if act.name == "select-all" { out.asks.push(.Touch { on: p.clone(), touch: .SelectAll }); return }
     if act.name == "ask-link" { follow(mut s, f, p, .Url(desk.base.argument(act, "url")), false, mut out); return }
+    if act.name == "copy-pane-id" || act.name == "copy-pane-link" {
+        if f.address(p) is .Some(address) { out.asks.push(.Copy { text: if act.name == "copy-pane-id" { address } else { "phux://pane/${address}" } }) }
+        return
+    }
     if act.name == "copy-mode" { out.asks.push(.Touch { on: p.clone(), touch: .CopyMode }); return }
     let page = if f.tile(p) is .Some(t) { std.num.max(t.rows, 2).to_i64() - 1 } else { return }
     match act.name {

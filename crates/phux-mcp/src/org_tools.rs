@@ -129,16 +129,19 @@ async fn resolve(
         }
         _ => {}
     }
-    let (snapshot, _) = phux_client::state::get_state_on(conn).await?.into_parts();
+    let (snapshot, degradation) = phux_client::state::get_state_on(conn).await?.into_parts();
     let ids = phux_client::state::resolve_targets_on(conn, &parsed, &snapshot)
         .await
         .map_err(|err| crate::tools::agent_resolve_error(&err))?;
     let [id] = ids.as_slice() else {
-        return Err(ToolError::new(if ids.is_empty() {
-            format!("no such target: {text}")
-        } else {
-            format!("'{text}' names {} panes; {verb} takes one", ids.len())
-        }));
+        if ids.is_empty() {
+            let miss = phux_client::selector::Miss::new(&parsed, &snapshot, degradation);
+            return Err(crate::tools::missed(text, &miss));
+        }
+        return Err(ToolError::new(format!(
+            "'{text}' names {} panes; {verb} takes one",
+            ids.len()
+        )));
     };
     inventory
         .resource_by_live(id)

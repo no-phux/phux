@@ -135,7 +135,7 @@ pub enum WorkloadError {
     /// `session:<key>` and `resource:<key>` name the same records durably.
     /// `index` is 1-based.
     #[error(
-        "workload scope {index}: group: and terminal: selectors name ids that restart with the server, so a registry cannot hold them; name the record with session:<key> or resource:<key>"
+        "workload scope {index}: group: and terminal: selectors name numbers, which are not lasting names, so a registry cannot hold them; name the record with session:<key> or resource:<key>"
     )]
     UnstableSelector {
         /// Position of the scope among those supplied, counting from 1.
