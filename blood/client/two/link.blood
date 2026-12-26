@@ -6,8 +6,8 @@ namespace bphux.two
 @derive(Copy, Eq, Show)
 priv enum Stage {
     Greeting,
-    /// The list is read, to find the session by its name: it is not made.
-    Finding,
+    /// The sessions are read, to find the one that is meant.
+    Choosing,
     /// The session is asked for by name, in that request.
     Naming { request: u32 },
     /// It is followed. Its first read may not have come.
@@ -15,11 +15,9 @@ priv enum Stage {
 }
 
 pub struct Link {
-    /// The session's name, as asked for, and what its first pane runs when it is made for that.
+    /// The session's name, as asked for. Empty for the one that is there.
     pub name: str,
-    priv first: bphux.Launch = bphux.Launch {},
-    /// Only one that is there already is meant.
-    pub finds: bool = false,
+    priv start: Start = .Joins,
     pub host: Key = Key {},
     /// The server process. Every event of this connection is from it.
     priv server: Key = Key {},
@@ -62,10 +60,10 @@ pub enum News {
     Changed,
     /// The server said that this session is no more.
     Gone,
+    /// There is nothing to show, and none was to be started.
+    NoSession { why: str },
     /// Before the session is there, nothing can go on without what was refused.
     Refused { why: str },
-    /// No session has the name that was meant.
-    NoSession,
     /// Part of what a block shows.
     Picture { block: Key },
     /// A view is open. `lost`: something was typed for it that it does not take.
@@ -78,10 +76,11 @@ pub enum News {
     Note { block: Key, note: Note },
 }
 
-pub fn Link.new(name: str, first: bphux.Launch) -> Link { Link { name: name.clone(), first: first.clone() } }
+pub fn Link.new(name: str, start: Start) -> Link { Link { name: name.clone(), start: start.clone() } }
 
 /// The same client on a new connection: it goes on where it was once the session is read again.
 pub fn Link.renew(mut l: Link) {
+    if l.session is .Some(_) { l.start = .Joins }
     l.stage = .Greeting
     l.arriving = Arriving {}
     l.others.clear()
@@ -123,7 +122,7 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == ANSWERED { return l.answered(body) }
     if kind == bphux.ERROR { return l.refused(mut out, seed, bphux.uint(body, 1).to_u32(), std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")) }
     if kind == APPLIED { return l.done(mut out, seed, body)? }
-    if kind == HOST_VIEW { return l.listed(mut out, body)? }
+    if kind == HOST_VIEW { return l.listed(mut out, seed, body)? }
     if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
     if kind == EVENT { return l.event(mut out, body) }
     if kind == VIEW_OPENED {
@@ -163,8 +162,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     l.server = w.server
     l.own.us = .Some(w.client)
     if l.session is .Some(s) { l.watch(mut out, s); l.reply_again(mut out); return }
-    if l.finds { l.stage = .Finding; l.list(mut out); return }
-    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, l.first)) }
+    l.settle_on(mut out, seed)
 }
 
 /// Listens first and reads then, so that nothing falls in between.
@@ -189,7 +187,7 @@ pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: 
             return .Over { block, why: why.clone() }
         }
     }
-    if l.mirror.view is .None || l.stage is .Greeting | .Finding { return .Refused { why: why.clone() } }
+    if l.mirror.view is .None || l.stage is .Greeting | .Choosing { return .Refused { why: why.clone() } }
     // It was there before this connection, and is not now.
     if l.other_refused(request) { return .Nothing }
     if request != 0 && request == l.arriving.reading { let _ = l.mirror.end(); return .Gone }
@@ -217,12 +215,10 @@ pub fn Link.done(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) 
 pub fn Link.read(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News fails { std.Malformed } {
     if l.read_other(mut out, body)? is .Some(news) { return news }
     let news = l.heard(mut out, l.arriving.read(mut l.mirror, body)?)
-    // A session is made with a shell. One that was there may have nothing left in it.
     if l.filled || !(news is .Changed) { return news }
     l.filled = true
     let empty = if l.mirror.view is .Some(v) { v.tabs.is_empty() } else { false }
-    if empty { if l.session is .Some(s) { let n = l.ask(mut out, seed, open_tab(s, .None, bphux.Launch {}, "")); l.own.asked_focus(n) } }
-    news
+    if empty { l.fill(mut out, seed) } else { news }
 }
 
 pub fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {

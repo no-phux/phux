@@ -224,6 +224,39 @@ fn attach_over_ssh_falls_back_when_the_host_cannot_bootstrap() {
     );
 }
 
+/// The far phux draws then, and it has to be told as well.
+#[test]
+#[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
+fn who_only_looks_does_so_through_the_fallback_too() {
+    let home = Home::new(Remote::TooOld, "127.0.0.1");
+    let args = ["attach", "--viewer", "--ssh", "me@box"];
+    let seen = home.run_until(&args, "FAKE SSH FALLBACK");
+    assert!(seen.contains("-t me@box phux attach --viewer"), "{seen}");
+}
+
+#[test]
+#[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
+fn a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_only_looks() {
+    let home = Home::new(Remote::Current, "192.0.2.1");
+    let phux = |args: &[&str]| {
+        let mut command = common::phux_cmd(crate::runner::phux_bin());
+        let output = command.envs(home.env()).args(args).output().expect("phux");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    // Not even a server.
+    let seen = home.run_until(&["attach", "--viewer"], "no server at");
+    assert!(seen.contains("no server at"), "{seen}");
+
+    let args = ["attach", "--viewer", "--ssh", "me@box"];
+    home.run_until(&args, "FAKE SSH FALLBACK");
+    assert_eq!(phux(&["ls", "--quiet"]), "");
+
+    let seen = home.run_until(&["attach", "--ssh", "me@box"], "\u{1b}[?1049h");
+    assert!(seen.contains("\u{1b}[?1049h"), "the local TUI drew: {seen}");
+    assert_ne!(phux(&["ls", "--quiet"]), "");
+}
+
 /// When UDP cannot reach the listener, the local client attaches through
 /// the ssh stdio bridge instead of hanging on a dial that cannot complete.
 #[test]

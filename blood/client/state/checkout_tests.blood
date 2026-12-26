@@ -77,7 +77,7 @@ test "a 2.0 server is asked the same, and its answers are for whoever asked" {
 test "files, folders and Git of another computer are not asked of this server" {
     let c = Core.new(81, 24, [1])
     c.elsewhere.on = false
-    c.meet(bphux.two.Link.new("work", bphux.Launch {}))
+    c.meet(bphux.two.Link.new("work", .Makes { what: bphux.Launch {} }))
     c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json().replace("\"home\":\"here\"", "\"home\":{\"on\":\"${T.text()}\"}")))]))?
