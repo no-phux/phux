@@ -42,6 +42,9 @@ test "a start that failed says why, and can be tried again" {
     let _ = a.settle()
     assert a.windows[0].facts.frames[0].notice == .Some("phux could not be started: no room")
     assert a.windows[0].facts.frames[0].help == .Some("Try Again")
+    a.heard_start(.Ran { what: "", status: .Some(1), out: "", err: "{\"error\":{\"code\":\"x\",\"message\":\"no folder\"}}" })
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].notice == .Some("phux could not be started: no folder")
 }
 
 test "a computer without the program phux is told so" {
