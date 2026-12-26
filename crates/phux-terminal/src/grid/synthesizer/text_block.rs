@@ -20,9 +20,19 @@ const WRAPPED: u32 = 256;
 /// one for each that is printed.
 #[derive(Debug, Default)]
 pub struct RowCount {
-    /// On the last row when it was numbered. It moves with that row.
-    pin: Option<(TrackedGridRef<'static>, Screen)>,
+    pin: Option<Pin>,
     number: u32,
+}
+
+/// On the cursor's row when the last one was numbered. It moves with that row.
+/// Blank rows below the cursor go when the window gets smaller, but not one
+/// that is pinned: text would leave the view in its place.
+#[derive(Debug)]
+struct Pin {
+    on: TrackedGridRef<'static>,
+    screen: Screen,
+    /// Rows from it to the last one.
+    below: u32,
 }
 
 impl RowCount {
@@ -35,11 +45,19 @@ impl RowCount {
     ) -> Result<u32, SynthesisError> {
         let screen = terminal.active_screen()?;
         let y = rows.saturating_sub(1);
-        let was = self.pin.take().filter(|(_, on)| *on == screen);
-        let was = was.and_then(|(pin, _)| pin.point(Space::Screen).ok()?);
-        let new = was.map_or(rows, |was| y.saturating_sub(was.y));
+        let was = self.pin.take().filter(|pin| pin.screen == screen);
+        let was = was.and_then(|pin| {
+            let on = pin.on.point(Space::Screen).ok()??;
+            Some(on.y.saturating_add(pin.below))
+        });
+        // Fewer than before when blank rows at the end went.
+        let new = was.map_or(rows, |was| y.wrapping_sub(was));
         self.number = self.number.wrapping_add(new);
-        self.pin = Some((terminal.track_grid_ref(at(0, y))?, screen));
+
+        let of_view = u32::from(terminal.rows()?);
+        let below = of_view.saturating_sub(1 + u32::from(terminal.cursor_y()?));
+        let on = terminal.track_grid_ref(at(0, y.saturating_sub(below)))?;
+        self.pin = Some(Pin { on, screen, below });
         Ok(self.number)
     }
 }
@@ -58,9 +76,9 @@ pub fn text_block(
     let printed = if then == 0 {
         0
     } else {
-        last.wrapping_sub(then)
+        last.wrapping_sub(then).cast_signed()
     };
-    let up = up.saturating_add(printed).min(rows);
+    let up = up.saturating_add_signed(printed).min(rows);
     let end = rows - up;
     let mut block = TextBlock {
         up,
