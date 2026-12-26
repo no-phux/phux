@@ -290,7 +290,7 @@ impl SatelliteSource {
         Self(std::sync::Arc::new(read))
     }
 
-    fn read(&self) -> Result<Vec<SatelliteConfigEntry>, String> {
+    pub(crate) fn read(&self) -> Result<Vec<SatelliteConfigEntry>, String> {
         (self.0)()
     }
 

@@ -38,3 +38,4 @@ mod signals;
 mod tiles;
 mod verbs;
 mod watch;
+mod ways;

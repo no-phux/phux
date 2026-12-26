@@ -40,6 +40,8 @@ pub fn program(home: &Path, dir: &Path) -> Command {
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
         .env("SHELL", "/bin/sh")
+        // Its way to a linked computer; a test writes it.
+        .env("PHUX_SSH", home.join("ssh"))
         // A home inside the temporary directory is a sandbox, which the server
         // does not guard. This one is to count as a real one.
         .env("TMPDIR", home.join("tmp"))
