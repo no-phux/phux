@@ -428,6 +428,7 @@ fn input(event: &InputEvent) -> Input {
         act: InputAct::Program,
         operation: None,
         quiet_ms: None,
+        for_reader: None,
     }
 }
 

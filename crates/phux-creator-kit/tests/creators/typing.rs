@@ -198,6 +198,7 @@ fn typed(format: &Tag, text: &'static str) -> Input {
         act: InputAct::Typed,
         operation: None,
         quiet_ms: None,
+        for_reader: None,
     }
 }
 

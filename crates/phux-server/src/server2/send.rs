@@ -93,6 +93,11 @@ impl Sent {
     }
 }
 
+fn no_reader(agent: &str) -> No {
+    let why = format!("the agent it was for, {agent}, does not read there now; nothing was typed");
+    No::new(ErrorCode::PreconditionFailed, "no_reader", why)
+}
+
 impl Server {
     /// Carry out `SEND_INPUT`. The answer follows once the block said what
     /// became of it.
@@ -108,6 +113,10 @@ impl Server {
             return Ok(());
         }
         let format = self.takes(block, ask.input.format.as_str())?;
+        let for_reader = match ask.for_reader {
+            Some(agent) => self.for_reader(block, agent)?,
+            None => None,
+        };
         if let Some(no) = self.held_from(block, client) {
             return Err(no);
         }
@@ -121,6 +130,7 @@ impl Server {
             act: same::act(ask.act),
             operation: Some(operation),
             quiet_ms: ask.quiet_ms,
+            for_reader,
         };
         let waiting = self.registry.input(block, input);
         let waiting =
@@ -181,6 +191,29 @@ impl Server {
         })
     }
 
+    /// What the creator of `block` must look at itself before it takes input
+    /// for `agent`. Nothing, when the block is that agent.
+    fn for_reader(&self, block: BlockKey, agent: String) -> Result<Option<String>, No> {
+        let flavor = self.registry.flavor_of(block);
+        let flavor = flavor.ok_or_else(|| not_found("the creator of that block"))?;
+        if flavor.knows_reader {
+            return Ok(Some(agent));
+        }
+        if !flavor.facts.converses {
+            let why = "nobody can say there which agent reads it, so nothing was sent";
+            return Err(No::new(ErrorCode::Unsupported, "not_supported", why));
+        }
+        let detail = self.registry.status(block).detail;
+        let is = detail
+            .as_ref()
+            .and_then(|detail| detail.get("agent")?.as_str());
+        if is == Some(agent.as_str()) {
+            Ok(None)
+        } else {
+            Err(no_reader(&agent))
+        }
+    }
+
     fn waiting_for(&self, block: BlockKey) -> usize {
         let waits = |one: &&One| one.block == block && matches!(one.became, Became::Waiting(_));
         self.sent.0.iter().filter(waits).count()
@@ -230,6 +263,7 @@ impl Server {
                 let why = "there was no room for it, or someone had just typed";
                 No::new(ErrorCode::PreconditionFailed, "not_taken", why)
             }
+            InputVerdict::NoReader { name } => no_reader(name),
             InputVerdict::Unknown => No {
                 outcome: Failure::Unknown,
                 ..No::new(

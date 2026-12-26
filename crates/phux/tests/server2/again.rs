@@ -40,6 +40,7 @@ fn types(client: &mut Client, block: BlockKey, id: OperationId, line: &str) -> b
             act: Act::Typed,
             input: wire::Opaque::new(TYPED, line.as_bytes().to_vec()),
             quiet_ms: None,
+            for_reader: None,
             asked_by: None,
         };
         sent.into()
