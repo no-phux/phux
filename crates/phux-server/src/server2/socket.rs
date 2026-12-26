@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
-use phux_core::Verb;
 use phux_core::block::Caller;
+use phux_protocol::kinds::Verb;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
 use phux_protocol::v2::server::{Detached, HelloOk};
