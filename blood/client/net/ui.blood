@@ -36,10 +36,9 @@ pub linear struct Ui {
     /// The plugins' actions still running, and how many there have been.
     priv acting: Acting = Acting {},
     priv actions: u64 = 0,
-    /// The links waiting for a port of the server's machine, and the ports that are here.
-    priv awaited: Vec<Awaited> = [],
+    /// The ports of the server's machine, with the links that wait for them.
+    priv ports: Ports<bphux.state.Opening> = Ports.new(),
     priv agent: Serving = Serving {},
-    priv ports: Vec<u16> = [],
     priv renew: Renew = .No,
     /// The project groups folded in the sidebar.
     priv folded: Vec<str> = [],
