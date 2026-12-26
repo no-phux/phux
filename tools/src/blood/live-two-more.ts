@@ -132,7 +132,7 @@ export async function switches(
   keys("session");
   await step(
     "the palette has what 2.0 can do and no more",
-    () => text().includes("New session…") && !text().includes("Restore sessions"),
+    () => text().includes("New session…") && !text().includes("Organize this session"),
   );
   keys("Escape");
   await step("and goes away", () => !text().includes("New session…"));
