@@ -172,7 +172,12 @@ impl Creator for Films {
         }))
     }
 
-    fn review(&self, _: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
+    fn review(
+        &self,
+        _: &FlavorName,
+        saved: &Opaque,
+        _: Option<&Opaque>,
+    ) -> Result<Review, Refused> {
         Ok(Review {
             options: saved.clone(),
             summary: StartSummary::default(),

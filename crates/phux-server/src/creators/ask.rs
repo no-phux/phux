@@ -183,7 +183,8 @@ pub struct Method {
 /// that was asked is gone. How long to wait is the caller's to say: dropping
 /// the receiver gives up.
 impl<K: Keep, A: Around> Registry<K, A> {
-    /// Ask what saved options would run.
+    /// Ask what a block with these options would run, which an earlier run of
+    /// kept this.
     ///
     /// # Errors
     ///
@@ -193,6 +194,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         creator: &CreatorName,
         flavor: &FlavorName,
         saved: Opaque,
+        kept: Option<Opaque>,
     ) -> Result<Receiver<Result<Review, Refused>>, Refused> {
         let asked = self.newest(creator).map(|(id, _)| id);
         let id = asked.ok_or_else(away)?;
@@ -206,9 +208,28 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 request,
                 flavor,
                 saved,
+                kept,
             },
         );
         Ok(recv)
+    }
+
+    /// Ask what a block would run if it were started now.
+    ///
+    /// # Errors
+    ///
+    /// Its creator is away, or how to start it is not on record.
+    pub fn review_block(
+        &mut self,
+        block: BlockKey,
+    ) -> Result<Receiver<Result<Review, Refused>>, Refused> {
+        let gone = || Refused::new("how to start it is not on record");
+        let payload = self.keep.payload(block);
+        let payload = payload.map_err(|error| Refused::new(error.to_string()))?;
+        let payload = payload.ok_or_else(gone)?;
+        let of = self.model.block(block).ok_or_else(gone)?;
+        let (creator, flavor) = (of.made_by.creator.clone(), base_of(of).clone());
+        self.review(&creator, &flavor, payload.options, payload.saved)
     }
 
     /// Use a method of a block.

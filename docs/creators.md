@@ -577,6 +577,19 @@ one gets a `run_answered`:
 If phux offers a run in `runs` that you know has ended, send `run_resumed` and
 then `block_ended` again. phux had not written the end down.
 
+What ended with the server or a reboot is started again by the next server, if
+you agree to it: its flavor has `"can_run_again": true`, and you answer the
+`review_start` that comes first. It has the `saved` options, and in `kept` what
+the run before left with `block_keep`. Answer `start_review` with:
+
+- `options`: what to start. phux starts exactly these, so put in how to go on;
+- `summary`: `argv`, `directory` and `env_names`, for a person to read;
+- `needs_owner`: `true` when the owner has to say yes first. Say so for
+  anything they would not want to run a second time without being asked.
+
+You may be asked at any time, and nobody may start it after all. While you are
+away it stays ended.
+
 `access` in `block_start` is that run's own way into phux. Hand it to the
 program you start, and put it nowhere else.
 

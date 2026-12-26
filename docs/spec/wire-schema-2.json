@@ -3812,10 +3812,17 @@
           "type": "text"
         },
         {
-          "doc": "The saved options.",
+          "doc": "How it is started.",
           "id": 8,
           "name": "options",
           "required": true,
+          "type": "opaque"
+        },
+        {
+          "doc": "What an earlier run of it left with `BLOCK_KEEP`. It may say how to go on.",
+          "id": 9,
+          "name": "saved",
+          "required": false,
           "type": "opaque"
         }
       ],
@@ -9323,7 +9330,7 @@
                 },
                 "options_digest": {
                   "default": null,
-                  "description": "SHA-256 of new options; absent keeps the stored ones.",
+                  "description": "SHA-256 of new options, or of those that `host.review` said would\nrun, which then need not come with it. Absent runs what its creator\nsays now.",
                   "pattern": "^[a-z2-7]{52}$",
                   "type": [
                     "string",

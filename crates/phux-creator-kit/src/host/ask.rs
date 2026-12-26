@@ -126,6 +126,7 @@ impl Host {
             request,
             flavor: flavor.clone(),
             saved,
+            kept: None,
         };
         let id = self.see(|state| state.conn_of(creator));
         match self.ask_creator(id, Wait::Request(request), message).await {

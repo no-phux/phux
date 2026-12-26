@@ -435,6 +435,7 @@ fn asked() -> Vec<ToCreator> {
             generation: GENERATION,
             flavor: read("wide".into()),
             options: opaque(),
+            saved: Some(opaque().into()),
         }
         .into(),
     ]

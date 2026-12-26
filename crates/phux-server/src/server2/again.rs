@@ -1,0 +1,311 @@
+//! A block that is started again: what it would run, who has to say yes to
+//! that, and that nothing else is started.
+//!
+//! Its creator says what would run, for it alone knows what goes on where it
+//! was. It says too whether that is for the owner to agree to. What a person
+//! read is kept here with the block as it was, and their yes starts these
+//! bytes, whatever the creator would say by then.
+
+use std::path::Path;
+use std::time::Duration;
+
+use phux_core::actor::PrincipalKind;
+use phux_core::block::{Block, BlockKey, Op, Opaque};
+use phux_core::{Revision, Stamp};
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::Apply;
+use phux_protocol::v2::host::{ReviewAsked, Reviewed};
+use phux_protocol::wire::frame::ErrorCode;
+use phux_resource::creator::{Refused, Review, StartSummary, Status};
+use sha2::{Digest, Sha256};
+
+use super::asks::{Answer, not_found};
+use super::calls::MOST_CALLS;
+use super::client::Client;
+use super::host::{Host, Server};
+use super::same;
+use crate::creators::Registry;
+use crate::edge2::No;
+
+/// How long a creator may take to say what would run.
+const SAYS_WITHIN: Duration = Duration::from_secs(5);
+
+/// Most bytes of a command line, a folder and names that are answered. Longer
+/// ones could not be read before a yes.
+const MOST_READ: usize = 256 * 1024;
+
+/// What a person read of a block.
+#[derive(Debug)]
+pub(super) struct Read {
+    revision: Revision,
+    review: Review,
+}
+
+/// A request to start a block again that came without the options.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Again {
+    block: BlockKey,
+    /// What they are, for who read them.
+    digest: Option<[u8; 32]>,
+}
+
+impl Again {
+    pub(super) fn of(ask: &Apply) -> Option<Self> {
+        let wire::Op::RunAgain {
+            block,
+            options_digest,
+            ..
+        } = &*ask.op
+        else {
+            return None;
+        };
+        let has_none = ask.options.as_ref().is_none_or(Vec::is_empty);
+        has_none.then(|| Self {
+            block: BlockKey::from_bytes(*block.as_bytes()),
+            digest: *options_digest,
+        })
+    }
+}
+
+fn digest(options: &Opaque) -> [u8; 32] {
+    Sha256::digest(&options.bytes).into()
+}
+
+fn is_over(block: &Block) -> bool {
+    let run = block.run.as_ref();
+    run.is_none_or(|run| !run.state.may_be_running())
+}
+
+/// Ask its creator what a block would run now.
+async fn ask(host: &Host, block: BlockKey) -> Result<(Revision, Review), Refused> {
+    let gone = || Refused::new("it has just gone");
+    let (revision, says) = host.with(|server, _| {
+        let revision = server.registry.model().block(block).map(|of| of.revision);
+        let says = server.registry.review_block(block)?;
+        Ok((revision.ok_or_else(gone)?, says))
+    })?;
+    let said = tokio::time::timeout(SAYS_WITHIN, says).await;
+    let said = said.map_err(|_| Refused::new("its creator did not say in time what would run"))?;
+    let review = said.map_err(|_| Refused::new("its creator went away"))??;
+    Ok((revision, review))
+}
+
+/// Answer what a block would run. The client may do everything, but it is not
+/// told of what it may not see.
+pub(super) async fn read(
+    host: &Host,
+    client: u32,
+    asked: ReviewAsked,
+) -> Result<Reviewed, Refused> {
+    let block = BlockKey::from_bytes(*asked.block.as_bytes());
+    let may = host.with(|server, _| {
+        let one = server.clients.get(&client);
+        let row = one.and_then(|one| server.known_to(one, block));
+        let row = row.ok_or_else(|| not_found("that block"))?;
+        if is_over(row) {
+            Ok(())
+        } else {
+            let why = "it is still running";
+            Err(No::new(ErrorCode::PreconditionFailed, "still_running", why))
+        }
+    });
+    may.map_err(|no| Refused::new(no.message))?;
+    let (revision, review) = ask(host, block).await?;
+    let said = &review.summary;
+    let texts = said.argv.iter().chain(&said.env_names).map(String::len);
+    let folder = said.directory.as_deref().map(Path::to_string_lossy);
+    let length = texts.sum::<usize>() + folder.as_ref().map_or(0, |folder| folder.len());
+    if length > MOST_READ {
+        return Err(Refused::new("what it would run is too long to show"));
+    }
+    let answer = Reviewed {
+        argv: said.argv.clone(),
+        directory: folder.map(Into::into),
+        env_names: said.env_names.clone(),
+        needs_owner: review.needs_owner,
+        revision: wire::Revision(revision.0),
+        options_digest: digest(&review.options),
+    };
+    host.with(|server, _| server.read.insert(block, Read { revision, review }));
+    Ok(answer)
+}
+
+/// Whether this is the owner, and not a program that runs in a block of theirs.
+fn is_the_owner(one: &Client) -> bool {
+    one.rights.is_owners() && one.caller.block.is_none() && one.kind == PrincipalKind::Human
+}
+
+fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
+    if !review.needs_owner || is_the_owner(one) {
+        return Ok(());
+    }
+    let at = block.alias.0;
+    let why = format!(
+        "@{at} would run a command again, and only a person may say so: press Enter in it, and \
+         not from inside of another block"
+    );
+    Err(No::new(ErrorCode::PreconditionFailed, "needs_owner", why))
+}
+
+impl Server {
+    /// The block, if this client may know of it.
+    fn known_to(&self, one: &Client, block: BlockKey) -> Option<&Block> {
+        let row = self.known.block(block)?;
+        one.viewer().sees_row(row).then_some(row)
+    }
+
+    /// Start a block again with what the client read, or with what its creator
+    /// says now.
+    pub(super) fn run_again(
+        &mut self,
+        client: u32,
+        mut ask: Apply,
+        again: Again,
+        now: Stamp,
+    ) -> Answer {
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        let row = self.known_to(one, again.block);
+        let row = row.ok_or_else(|| not_found("that block"))?;
+        if let Some(wanted) = again.digest {
+            let read = self.read.get(&again.block);
+            let read = read.filter(|read| digest(&read.review.options) == wanted);
+            let read = read.ok_or_else(|| {
+                let why =
+                    "what it would run was not read, or may have changed since: read it again";
+                No::new(ErrorCode::PreconditionFailed, "not_reviewed", why)
+            })?;
+            may_start(one, row, &read.review)?;
+            let options = &read.review.options;
+            ask.options = Some(vec![wire::Opaque::new(
+                &options.format,
+                options.bytes.clone(),
+            )]);
+            return self.apply_with(client, ask, None, now);
+        }
+        let may_all = !one.rights.holds();
+        // What is refused, or waits for the owner, does so before its creator
+        // is asked.
+        self.change(client, (ask.clone(), None), now, Registry::would)?;
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        if one.calls >= MOST_CALLS {
+            let why = "this client waits for too many answers";
+            return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
+        }
+        let Some(host) = self.host() else {
+            return Ok(());
+        };
+        if let Some(one) = self.clients.get_mut(&client) {
+            one.calls += 1;
+        }
+        tokio::task::spawn_local(async move {
+            let said = self::ask(&host, again.block).await;
+            host.with(|server, now| server.said(client, ask, (again.block, may_all), said, now));
+        });
+        Ok(())
+    }
+
+    /// Its creator said what it would run.
+    fn said(
+        &mut self,
+        client: u32,
+        ask: Apply,
+        (block, may_all): (BlockKey, bool),
+        said: Result<(Revision, Review), Refused>,
+        now: Stamp,
+    ) {
+        let Some(one) = self.clients.get_mut(&client) else {
+            return;
+        };
+        one.calls -= 1;
+        let (request, operation) = (ask.request_id, ask.operation);
+        // The owner approved this while it was asked for: that still holds.
+        let is_approved = may_all && one.rights.holds();
+        let start = |server: &mut Self| server.start_said(client, ask, block, said, now);
+        let done = if is_approved {
+            self.as_approved(client, start)
+        } else {
+            start(self)
+        };
+        if let Err(no) = done {
+            self.say(client, no.failed(Some(request), Some(operation)));
+        }
+    }
+
+    fn start_said(
+        &mut self,
+        client: u32,
+        ask: Apply,
+        block: BlockKey,
+        said: Result<(Revision, Review), Refused>,
+        now: Stamp,
+    ) -> Answer {
+        let (_, review) =
+            said.map_err(|why| No::new(ErrorCode::PreconditionFailed, "not_reviewed", why.why))?;
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        let row = self.known_to(one, block);
+        may_start(one, row.ok_or_else(|| not_found("that block"))?, &review)?;
+        self.apply_with(client, ask, Some(review.options), now)
+    }
+
+    /// Forget what was read of blocks that are not as they were.
+    pub(super) fn forget_read(&mut self) {
+        let known = &self.known;
+        self.read.retain(|block, read| {
+            let row = known.block(*block);
+            row.is_some_and(|row| row.revision == read.revision)
+        });
+    }
+}
+
+/// After a start of the server: start `ended` again where nobody has to agree
+/// to that, once. Every other block that is over says what it would run,
+/// without the arguments, as these may hold a secret.
+pub(super) async fn stopped(host: &Host, ended: &[BlockKey]) {
+    let over: Vec<_> = host.with(|server, _| {
+        let over = server.known.blocks().filter(|block| is_over(block));
+        over.map(|block| block.key).collect()
+    });
+    for block in over {
+        match ask(host, block).await {
+            Ok((_, review)) if review.needs_owner || !ended.contains(&block) => {
+                host.with(|server, now| server.name_stopped(block, review.summary, now));
+            }
+            Ok((expected, review)) => by_itself(host, block, expected, review.options),
+            Err(why) => tracing::info!(%block, why = why.why, "a block stays as it ended"),
+        }
+    }
+}
+
+fn by_itself(host: &Host, block: BlockKey, expected: Revision, options: Opaque) {
+    let op = Op::RunAgain {
+        block,
+        expected,
+        options_digest: Some(digest(&options)),
+    };
+    let done = host.with(|server, now| server.settle(&op, vec![options], now));
+    if let Err(why) = done {
+        tracing::warn!(%block, %why, "a block was not started again");
+    }
+}
+
+impl Server {
+    /// The program itself said this while it ran, and nobody else does now.
+    fn name_stopped(&mut self, block: BlockKey, said: StartSummary, now: Stamp) {
+        let program = said.argv.first().map(Path::new);
+        let name = program.and_then(Path::file_name);
+        let status = Status {
+            title: name.map(|name| name.to_string_lossy().into_owned()),
+            directory: said.directory,
+            ..Status::default()
+        };
+        let status = same::status(&status).into();
+        let news = self.live.status(&self.known, block, status, now);
+        self.announce(&news);
+    }
+}

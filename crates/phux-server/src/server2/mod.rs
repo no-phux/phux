@@ -55,6 +55,7 @@
 //! [`Viewer`]: crate::edge2::Viewer
 //! [`edge2`]: crate::edge2
 
+mod again;
 mod agents;
 mod answers;
 mod approvals;
@@ -295,7 +296,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     keep_awake::spawn(host.clone(), &config.stop);
     let alone_for = start.alone_for;
     let listener = Rc::new(if let Some(before) = before {
-        before.went_on(&host, &go_on).await
+        let listener = before.went_on(&host, &go_on).await;
+        again::stopped(&host, &[]).await;
+        listener
     } else {
         start::cold(&host, start, ended, &address).await?
     });

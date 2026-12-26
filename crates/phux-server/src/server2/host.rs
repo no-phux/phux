@@ -5,11 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use phux_core::block::{Applied, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
+use phux_core::block::{Applied, BlockKey, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
 use phux_core::{Actor, FreshKeys as _, InstanceId, OperationId, Stamp};
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use super::again::Read;
 use super::agents::Told;
 use super::answers::Answers;
 use super::approvals::Approvals;
@@ -67,6 +68,8 @@ pub(super) struct Server {
     pub(super) leases: Leases,
     pub(super) closing: Closing,
     pub(super) young: Young,
+    /// What people read of blocks that they may start again.
+    pub(super) read: BTreeMap<BlockKey, Read>,
     /// Requests that were carried out and whose answers are lost.
     pub(super) claimed: BTreeSet<OperationId>,
     pub(super) answers: Answers,
@@ -123,6 +126,7 @@ impl Host {
                 leases: Leases::default(),
                 closing: Closing::default(),
                 young,
+                read: BTreeMap::new(),
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
                 answers: Answers::new(judges_within),
                 sent: Sent::default(),

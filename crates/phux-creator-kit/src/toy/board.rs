@@ -186,7 +186,12 @@ impl Creator for Board {
         )))
     }
 
-    fn review(&self, _: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
+    fn review(
+        &self,
+        _: &FlavorName,
+        saved: &Opaque,
+        _: Option<&Opaque>,
+    ) -> Result<Review, Refused> {
         if *saved.format != *OPTIONS {
             return Err(Refused::new("not a picture"));
         }

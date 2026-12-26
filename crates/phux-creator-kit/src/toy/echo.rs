@@ -196,7 +196,12 @@ impl Creator for Echo {
         now(self.begin(&start, core, shown, None))
     }
 
-    fn review(&self, _: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
+    fn review(
+        &self,
+        _: &FlavorName,
+        saved: &Opaque,
+        _: Option<&Opaque>,
+    ) -> Result<Review, Refused> {
         if *saved.format != *OPTIONS {
             return Err(Refused::new("not a greeting"));
         }
