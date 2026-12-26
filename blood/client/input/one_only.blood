@@ -3,8 +3,8 @@
 namespace bphux.input
 
 /// By the action's config name.
-priv const ONE_ONLY: [str; 6] = [
-    "fork-agent", "new-worktree", "restore-sessions", "organize", "organize-session", "organize-undo",
+priv const ONE_ONLY: [str; 4] = [
+    "fork-agent", "organize", "organize-session", "organize-undo",
 ]
 
 /// Whether the session at hand has this action.
