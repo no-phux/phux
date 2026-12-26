@@ -26,9 +26,23 @@ run_phux() {
 
 # One answer says what the server is. It has a `pane_problem` when this
 # process does not run in the pane its environment names: nothing here is about
-# that pane then. PHUX_TIMEOUT bounds each answer, since the hook has 5 s.
-export PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}"
-status=$("$phux" status --json 2>/dev/null) || exit 0
+# that pane then. PHUX_TIMEOUT bounds each answer, since the person
+# waits for it.
+#
+# One that hangs is left alone for a minute by what comes with each prompt and
+# tool, here and in the mail's hook. The others ask it again.
+export PHUX_TIMEOUT="${PHUX_TIMEOUT:-1}"
+hangs=${PLUGIN_DATA:+$PLUGIN_DATA/hangs}
+case $1:$hangs in
+  working:?* | tool-*:?*) [ -z "$(find "$hangs" ! -mmin +1 2>/dev/null)" ] || exit 0 ;;
+esac
+status=$("$phux" status --json 2>/dev/null)
+case $?:$hangs in
+  0:*) [ ! -e "$hangs" ] || rm -f "$hangs" ;;
+  # It did not answer in time.
+  4:?*) { mkdir -p "${hangs%/*}" && : > "$hangs"; } 2>/dev/null; exit 0 ;;
+  *) exit 0 ;;
+esac
 case $status in
   *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
 esac

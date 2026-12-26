@@ -1,9 +1,11 @@
 import type { ExecutionOptions } from "./adapter.js";
+import { PhuxError } from "./errors.js";
 import type { AgentPane, AgentSessionIdentity, AgentStateList } from "./schemas.js";
 
 export const PHUX_CONTEXT_CUSTOM_TYPE = "phux-context";
 export const PHUX_CONTEXT_VERSION = 1 as const;
 export const DEFAULT_CONTEXT_TIMEOUT_MS = 1_000;
+const ASK_AGAIN_MS = 60_000;
 export const DEFAULT_CONTEXT_MAX_BYTES = 8 * 1_024;
 export const DEFAULT_CONTEXT_MAX_PANES = 64;
 export const DEFAULT_CONTEXT_CHECKPOINT_INTERVAL = 8;
@@ -106,6 +108,8 @@ export class PhuxContextAwareness {
   private readonly checkpointInterval: number;
   private readonly streams = new Map<string, StreamState>();
   private readonly tails = new Map<string, Promise<void>>();
+  /** What a server that hangs came to, until it is asked again. */
+  private hung: { readonly reason: string; readonly until: number } | undefined;
 
   constructor(
     private readonly adapter: PhuxAwarenessAdapter,
@@ -238,6 +242,11 @@ export class PhuxContextAwareness {
   ): Promise<FleetProjection> {
     const self = normalizeTerminalIdentity(identity.self);
     const selected = normalizeOptional(identity.selected);
+    const unavailable = (reason: string): FleetProjection =>
+      ({ availability: "unavailable", self, selected, panes: [], omitted: 0, reason });
+    // A prompt waits for this, so not every one asks a server that hangs.
+    if (this.hung !== undefined && Date.now() < this.hung.until) return unavailable(this.hung.reason);
+    this.hung = undefined;
     try {
       const result = await this.adapter.agentList({
         ...(signal === undefined ? {} : { signal }),
@@ -271,14 +280,9 @@ export class PhuxContextAwareness {
         omitted: sorted.length - panes.length,
       };
     } catch (error) {
-      return {
-        availability: "unavailable",
-        self,
-        selected,
-        panes: [],
-        omitted: 0,
-        reason: cleanString(error instanceof Error ? error.message : String(error), 240),
-      };
+      const reason = cleanString(error instanceof Error ? error.message : String(error), 240);
+      if (error instanceof PhuxError && error.code === "timeout") this.hung = { reason, until: Date.now() + ASK_AGAIN_MS };
+      return unavailable(reason);
     }
   }
 }

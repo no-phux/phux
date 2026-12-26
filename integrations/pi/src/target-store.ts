@@ -104,10 +104,13 @@ export class PhuxTargetStore {
     this.publishAvailableSelection();
   }
 
-  async refresh(signal?: AbortSignal): Promise<PhuxTargetSnapshot> {
+  async refresh(signal?: AbortSignal, timeoutMs?: number): Promise<PhuxTargetSnapshot> {
     signal?.throwIfAborted();
     try {
-      const result = await this.inventory.agentList(signal === undefined ? {} : { signal });
+      const result = await this.inventory.agentList({
+        ...(signal === undefined ? {} : { signal }),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      });
       signal?.throwIfAborted();
       this.panesValue = result.agents;
       const selection = this.snapshotValue.selection;

@@ -60,7 +60,8 @@ export function registerPhuxExtension(
 
   const restore = async (ctx: ExtensionContext): Promise<void> => {
     store.restoreFromBranch(ctx.sessionManager.getBranch());
-    await store.refresh(ctx.signal);
+    // Pi takes no prompt before this is over.
+    await store.refresh(ctx.signal, 1_000);
     updateStatus(ctx);
   };
 
