@@ -129,10 +129,16 @@ priv fn draw_legend(mut f: Frame, look: Look, keys: Vec<KeyRow>, area: bphux.sta
     let r = bphux.state.Rect { x: area.x + (area.w - w) / 2, y: area.y + area.h - std.num.min(h + 1, area.h), w, h }
     draw_box(mut f, t, r, look.prefix, "", "esc")
     if w < 4 { return }
-    let end = r.x + w - 2
-    let low = r.y + h - 1
-    if n == 0 && r.y + 1 < low { let _ = f.write(r.x + 2, r.y + 1, end, clip(none, w - 4), sheet(t, DIM)) }
-    for i in 0..n {
+    if n == 0 { if h > 2 { let _ = f.write(r.x + 2, r.y + 1, r.x + w - 2, clip(none, w - 4), sheet(t, DIM)) }; return }
+    draw_columns(mut f, t, r, keys, l)
+}
+
+/// The columns, inside the box `r`.
+priv fn draw_columns(mut f: Frame, t: Theme, r: bphux.state.Rect, keys: Vec<KeyRow>, l: Legend) {
+    let cell = l.key_w + 2 + l.label_w
+    let end = r.x + r.w - 2
+    let low = r.y + r.h - 1
+    for i in 0..l.columns.len() {
         let x = r.x + 2 + i * (cell + COLUMN_GAP)
         for j in 0..l.columns[i].len() {
             let y = r.y + 1 + j

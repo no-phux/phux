@@ -92,6 +92,8 @@ pub enum Event {
     CursorShape { code: u8 },
     /// It can show pictures by Kitty's protocol.
     ShowsPictures,
+    /// The terminal knows margins at the sides (DECLRMM).
+    Margins,
     /// The terminal changed between light and dark.
     SchemeChanged,
 }

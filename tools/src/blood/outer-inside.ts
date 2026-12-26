@@ -8,7 +8,7 @@
 import { renameSync, writeFileSync } from "node:fs";
 
 const MODES = [1, 9, 12, 25, 47, 66, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 1047, 1049];
-const LATER = [2004, 2026, 2031];
+const LATER = [69, 2004, 2026, 2031];
 const ASKED = [...MODES, ...LATER].map((mode) => `\x1b[?${mode}$p`).join("");
 /** The kitty flags, the cursor's shape and colour, and last what every terminal answers. */
 const ALL = `${ASKED}\x1b[?u\x1bP$q q\x1b\\\x1b]12;?\x1b\\\x1b[c`;

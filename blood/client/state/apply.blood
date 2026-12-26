@@ -1,6 +1,9 @@
 /// Server frames, applied.
 namespace bphux.state
 
+/// Frames that change no picture by themselves, or say so where they are read.
+priv fn seen_to(kind: u8) -> bool { kind == bphux.EVENT || kind == bphux.BOOTSTRAP_CHUNK || kind == bphux.HISTORY_PAGE }
+
 /// Applies one frame: `kind` and the body after it.
 pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
     if kind == bphux.PACKED {
@@ -8,7 +11,7 @@ pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
         c.apply(inner[0], inner[1..])?
         return
     }
-    if kind == bphux.RESOURCE_OUTPUT || (kind == bphux.two.OUTPUT && c.two is .Some(_)) { c.printed = true } else if kind != bphux.EVENT || c.two is .Some(_) { c.touched = true }
+    if kind == bphux.RESOURCE_OUTPUT || (kind == bphux.two.OUTPUT && c.two is .Some(_)) { c.printed = true } else if c.two is .Some(_) || !seen_to(kind) { c.touched = true }
     if c.two is .Some(_) { c.frame_two(kind, body)?; return }
     if kind == bphux.ATTACHED { c.attached(body)? }
     else if kind == bphux.HELLO_OK {

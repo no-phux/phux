@@ -245,6 +245,9 @@ pub fn Replica.drop_picture(mut r: Replica) {
     let _ = r.screen.sink.kitty.execute(std.bytes.of_str("a=d,d=I,i=$id,q=2"), 0, 0, 0, vt.RowId.new(0), r.screen.is_alt_screen(), r.screen.size(), .None)
 }
 
+/// Whether older rows were asked for and have not come.
+pub fn Replica.asks_older(r: Replica) -> bool { if r.older is .Some(o) { o.asked } else { false } }
+
 /// Whether the pixels of a picture are still to come.
 pub fn Replica.awaits(r: Replica, image: u32) -> bool { r.pictures.awaits(r.screen.sink.kitty, image) }
 

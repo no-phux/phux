@@ -1,0 +1,91 @@
+namespace desk.paper
+
+priv fn facts() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.cell = ui.Size { w: 10.0, h: 20.0 }
+    f
+}
+
+/// 40 columns and 5 rows.
+priv const ROOM: ui.Size = ui.Size { w: 416.0, h: 100.0 }
+
+priv fn reader(text: str, markdown: bool) -> Reader {
+    let r = Reader {}
+    r.set(facts(), ROOM, text, markdown)
+    r
+}
+
+/// Does it, and gives back what went to the clipboard.
+priv fn does(mut r: Reader, move m: Reading) -> str {
+    let out = desk.base.Out {}
+    let _ = update(mut r, facts(), ROOM, move m, mut out)
+    for x in out.asks { if x is .Copy { text } { return text.clone() } }
+    ""
+}
+
+/// The middle of the cell, a little to its left.
+priv fn press(col: u64, row: u64, clicks: u32) -> Reading { .Press { x: 8.0 + col.to_f32() * 10.0 + 1.0, y: row.to_f32() * 20.0 + 5.0, clicks } }
+
+priv fn drag(col: u64, row: u64) -> Reading { .Drag { x: 8.0 + col.to_f32() * 10.0 + 1.0, y: row.to_f32() * 20.0 + 5.0 } }
+
+test "what is marked is copied with the breaks of the document and not those of the window" {
+    let r = reader("# Plan\n\nSome **bold words** and enough of them that the line is broken here.\n\n- first\n- second\n", true)
+    assert r.paper.rows.len() > 6
+    let _ = does(mut r, press(5, 2, 1))
+    let _ = does(mut r, .Scroll { rows: 3 })
+    let _ = does(mut r, drag(20, 20))
+    let _ = does(mut r, .Lift)
+    // A mouse that only moves marks nothing.
+    let _ = does(mut r, drag(0, 0))
+    let text = does(mut r, .Copy)
+    assert text.starts_with("bold words and enough of them that the line is broken here.\n\n") && text.contains("first\n") && text.ends_with("second")
+    // The same is marked in a narrower room.
+    r.fit(facts(), ui.Size { w: 216.0, h: 100.0 })
+    std.test.assert_eq("narrow", does(mut r, .Copy), text)
+}
+
+test "two clicks mark a word and three the line, and nothing marked is all of it" {
+    let r = reader("one tw\u{00f6} three\nfour", false)
+    std.test.assert_eq("all", does(mut r, .Copy), "one tw\u{00f6} three\nfour")
+    let _ = does(mut r, press(5, 0, 2))
+    std.test.assert_eq("word", does(mut r, .Copy), "tw\u{00f6}")
+    let _ = does(mut r, press(5, 0, 3))
+    std.test.assert_eq("line", does(mut r, .Copy), "one tw\u{00f6} three")
+    let _ = does(mut r, press(5, 0, 1))
+    assert r.marked is .None
+}
+
+test "a match is found over a break of the window, and shown" {
+    let r = reader("${std.text.join(["some line of text" for _ in 0..30], "\n")}\nthe needle is a long way down and Needle again\n", false)
+    let _ = does(mut r, .Find)
+    let _ = does(mut r, .Finding(.Look { text: "needle" }))
+    let s = r.sought ?? { assert false; return }
+    assert s.hits.len() == 2 && s.at == 0 && r.top > 20
+    // Around at the end, and a capital counts.
+    let _ = does(mut r, .Finding(.Step { older: false }))
+    let _ = does(mut r, .Finding(.Step { older: false }))
+    let _ = does(mut r, .Finding(.Look { text: "Needle" }))
+    let t = r.sought ?? { assert false; return }
+    assert t.hits.len() == 1 && t.at == 0
+    let _ = does(mut r, .Finding(.Look { text: "down and Needle" }))
+    assert r.sought is .Some(u) && u.hits.len() == 1
+    let _ = does(mut r, .Finding(.End))
+    assert r.sought is .None
+}
+
+test "a match does not go from one paragraph into the next, and a cell of a table has its own" {
+    let r = reader("over\n\nland\n\n| a | b |\n| --- | --- |\n| over | land |\n", true)
+    let _ = does(mut r, .Find)
+    let _ = does(mut r, .Finding(.Look { text: "overland" }))
+    assert r.sought is .Some(s) && s.hits.is_empty()
+    let _ = does(mut r, .Finding(.Look { text: "land" }))
+    assert r.sought is .Some(t) && t.hits.len() == 2
+}
+
+test "the other way of showing it stays at the same line" {
+    let r = reader("${std.text.join(["para ${i}\n" for i in 0..60], "\n")}", true)
+    let _ = does(mut r, .Scroll { rows: 40 })
+    let line = r.paper.rows[r.top].line
+    let _ = does(mut r, .Source)
+    assert r.paper.rows[r.top].line >= line && r.paper.rows[r.top].line <= line + 1
+}

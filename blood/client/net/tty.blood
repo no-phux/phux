@@ -11,13 +11,13 @@ priv const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J"
 /// Whether it can show a picture of one point, which it does not do. Only one that knows Kitty's graphics answers.
 priv const ASK_PICTURES: str = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
 
-/// Pictures, what shape the cursor has, which kitty flags took, and the colours. Answers come in order, so
+/// Pictures, margins at the sides, what shape the cursor has, which kitty flags took, and the colours. Answers come in order, so
 /// the others are known once the colours are.
-priv const ASK: str = "${ASK_PICTURES}\x1bP$$q q\x1b\\\x1b[?u${ASK_COLORS}"
+priv const ASK: str = "${ASK_PICTURES}\x1b[?69$$p\x1bP$$q q\x1b\\\x1b[?u${ASK_COLORS}"
 
 /// Undoes `ENTER`, whatever reports are on, and the colour a program gave the cursor. The reports go
 /// first: some belong to the alternate screen. The cursor's shape is not here but in `shaped`.
-priv fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0m\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+priv fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0m\x1b[?69l\x1b[r\x1b[?25h\x1b[?1049l\x1b[23;2t" }
 
 /// The cursor as it was before; 0 is the terminal's own, for one that does not say.
 priv fn shaped(shape: u8) -> str { "\x1b[${shape} q" }

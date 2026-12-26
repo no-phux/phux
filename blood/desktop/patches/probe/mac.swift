@@ -12,6 +12,23 @@ func fail(_ said: String) -> Never {
 }
 func pause(_ ms: UInt32) { usleep(ms * 1000) }
 
+/// Keys and clicks go to whatever is in front, which can be a person's own terminal. Only the app under test gets
+/// them, unless PROBE_ANYWHERE says that the step is about other programs.
+let anywhere = ProcessInfo.processInfo.environment["PROBE_ANYWHERE"] == "1"
+func checkKeys() {
+  if anywhere { return }
+  let top = onScreen().first { $0.level == 0 }
+  let front = NSWorkspace.shared.frontmostApplication
+  if top?.pid != pid || front?.processIdentifier != pid { fail("no key sent: \(front?.localizedName ?? "nothing") is in front, with a window of \(top?.name ?? "nothing") on top") }
+}
+func checkClick(_ at: CGPoint) {
+  if anywhere { return }
+  // From the Dock's level up there are clear windows as large as the screen, which let clicks through.
+  let below = Int(CGWindowLevelForKey(.dockWindow))
+  let top = onScreen().first { $0.level >= 0 && $0.level < below && $0.frame.contains(at) }
+  guard let top, top.pid == pid || top.pid == getpid() else { fail("no click sent: \(top?.name ?? "nothing") is at \(at)") }
+}
+
 /// The window's frame, from the top left of the screen.
 func window() -> CGRect {
   let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
@@ -21,6 +38,7 @@ func window() -> CGRect {
   fail("no window")
 }
 func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEventFlags = [], clicks: Int = 1) {
+  if type != .mouseMoved && type != .leftMouseDragged && type != .leftMouseUp { checkClick(at) }
   let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: CGMouseButton(rawValue: UInt32(button))!)!
   event.flags = flags
   event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(button))
@@ -31,6 +49,7 @@ func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEven
 /// Letters as a person types them, whatever the keyboard's layout.
 func type(_ text: String) {
   for letter in text {
+    checkKeys()
     let units = Array(String(letter).utf16)
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)!
@@ -53,6 +72,7 @@ func chord(_ name: String) {
   let held: [String: CGEventFlags] = ["cmd": .maskCommand, "shift": .maskShift, "alt": .maskAlternate, "ctrl": .maskControl]
   var flags: CGEventFlags = []
   for word in words.dropLast() { flags.insert(held[word]!) }
+  checkKeys()
   for down in [true, false] {
     let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[words.last!]!, keyDown: down)!
     event.flags = flags
@@ -83,15 +103,35 @@ func resize(_ width: Double, _ height: Double) {
   let said = AXUIElementSetAttributeValue(front as! AXUIElement, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
   if said != .success { fail("the window took no size: \(said.rawValue)") }
 }
+func place(_ x: Double, _ y: Double) {
+  guard let front = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute) else { fail("no window in front") }
+  var at = CGPoint(x: x, y: y)
+  let said = AXUIElementSetAttributeValue(front as! AXUIElement, kAXPositionAttribute as CFString, AXValueCreate(.cgPoint, &at)!)
+  if said != .success { fail("the window did not move: \(said.rawValue)") }
+}
+/// Holds the button from one place of the window to another, as when text is marked.
+func mark(_ from: CGPoint, _ to: CGPoint) {
+  post(.mouseMoved, from)
+  post(.leftMouseDown, from)
+  for step in 1...12 {
+    let part = CGFloat(step) / 12
+    post(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+  }
+  post(.leftMouseUp, to)
+}
 func spot() -> CGPoint { CGPoint(x: Double(args[3])!, y: Double(args[4])!) }
-/// A click on the middle of what a screen reader calls so.
-func click(_ name: String) {
+/// Where the thing is that a screen reader calls so.
+func frame(of name: String) -> CGRect {
   let named: (AXUIElement) -> Bool = { element in
     [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute].contains { attribute(element, $0) as? String == name }
   }
   guard let found = find(AXUIElementCreateApplication(pid), 40, named), let place = attribute(found, "AXFrame") else { fail("nothing called \(name)") }
   var frame = CGRect.zero
   AXValueGetValue(place as! AXValue, .cgRect, &frame)
+  return frame
+}
+func click(_ name: String) {
+  let frame = frame(of: name)
   tap(CGPoint(x: frame.midX, y: frame.midY))
 }
 
@@ -237,6 +277,12 @@ case "click": click(args[3])
 case "tap": tap(spot())
 case "press": press(part(args[3], args[4]), args.count > 5 ? Int(args[5])! : 1)
 case "size": resize(Double(args[3])!, Double(args[4])!)
+case "place": place(Double(args[3])!, Double(args[4])!)
+// From before the first letter of one text to after the last of another.
+case "mark":
+  let from = frame(of: args[3]), to = frame(of: args[4])
+  print("marks from \(from) to \(to)")
+  mark(CGPoint(x: from.minX + 1, y: from.midY), CGPoint(x: to.maxX - 1, y: to.midY))
 case "frame": print("\(Int(window().width)) x \(Int(window().height))")
 case "red": red()
 case "shade": shade(args[3])

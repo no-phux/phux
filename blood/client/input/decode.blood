@@ -3,6 +3,10 @@
 ///
 /// One Escape is a key and also the start of every sequence. After a short silence (`wait`) the
 /// caller says so with `flush`.
+///
+/// Blood's `terminal` has a decoder too, that reads keys as well as this one. It drops the answers about the
+/// clipboard and the cursor's shape and urxvt's mouse, and takes Alt+] or Alt+Shift+P with a key close behind it
+/// for the start of an answer.
 namespace bphux.input
 
 /// A CSI sequence longer than this is noise.

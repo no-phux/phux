@@ -10,24 +10,28 @@ pub struct Held { x: u32, y: u32, px: f32, py: f32 }
 @derive(Copy, Eq)
 pub enum Shows { Drawn, Source }
 
+/// One thing that a program publishes, as far as it was read. Wherever it is shown, this goes with it.
+pub struct Page {
+    pub on: desk.base.PaneRef,
+    /// Which one of it is in the reader. 0: none that the server sends now, and what was read before stays.
+    pub version: u64 = 0,
+    pub known: bool = false,
+    /// A large document is not read again before this, and one waits for it.
+    pub rests_ns: u64 = 0,
+    pub rests: bool = false,
+    pub held: Option<Held> = .None,
+    /// Why there is no text.
+    pub note: str = "",
+    pub reader: desk.paper.Reader = desk.paper.Reader.new(),
+}
+
 pub struct State {
     pub open: bool = false,
-    /// What is shown.
+    /// What the panel shows.
     pub on: Option<desk.base.PaneRef> = .None,
     /// The pane with the keyboard when that was chosen.
     pub beside: Option<desk.base.PaneRef> = .None,
-    pub held: Option<Held> = .None,
-    /// The document, as it came and as rows.
-    pub raw: str = "",
-    pub paper: desk.paper.Paper = desk.paper.Paper.none(),
-    pub shows: Shows = .Drawn,
-    pub note: str = "",
-    /// Which one that is. 0: none yet.
-    pub version: u64 = 0,
-    pub top: u64 = 0,
-    pub rest: f32 = 0.0,
-    /// What the last key did, until the next one.
-    pub said: str = "",
+    pub pages: Vec<Page> = [],
 }
 
 pub enum Msg {
@@ -42,18 +46,9 @@ pub enum Msg {
     Use { input: bphux.state.PageInput },
     Paste,
     HandBack,
-    /// In a document.
-    Scroll { rows: i64 },
-    Turn { points: f32 },
-    End { last: Last },
-    Source,
-    Copy,
-    Paper(desk.paper.Msg),
+    Read(desk.paper.Reading),
     Close,
 }
-
-@derive(Copy, Eq)
-pub enum Last { Top, Bottom }
 
 pub fn commands() -> Vec<desk.base.Command> {
     [desk.base.Command { name: "pages", title: "Show or Hide Pages and Documents", group: .Window, also: "browser web markdown", mac: "cmd-shift-p", linux: "ctrl-shift-p", menu: true }]
@@ -64,34 +59,51 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     if act.name != "pages" { return }
     if s.open && has_keys(f) { shut(mut s, mut out); return }
     s.open = true
-    s.said = ""
+    if s.at() is .Some(i) { s.pages[i].reader.said = "" }
     if on is .Some(p) && f.shares_of(p).len() > 0 { s.choose(f, p) }
     take(mut out)
 }
 
 pub fn has_keys(f: desk.base.Facts) -> bool { if f.over.is_empty() { false } else { f.over[f.over.len() - 1].area == "pages" } }
 
-priv fn take(mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "pages", keys: "keys" } }) }
+priv fn take(mut out: desk.base.Out) { keys_to("keys", mut out) }
+
+priv fn keys_to(keys: str, mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "pages", keys: keys.clone() } }) }
+
+/// Where the page is that the panel shows.
+priv fn State.at(s: State) -> Option<u64> {
+    let on = s.on.clone()?
+    s.pages.find_index({ p => p.on == on })
+}
+
+pub fn State.page(s: State) -> Option<view Page> {
+    let i = s.at()?
+    .Some(s.pages[i])
+}
 
 priv fn shut(mut s: State, mut out: desk.base.Out) { s.open = false; out.asks.push(.Close) }
 
 /// Once after every change. A pane that publishes something is followed; beside any other the last one stays.
 pub fn look(mut s: State, f: desk.base.Facts) {
-    if !s.open { return }
-    if s.on is .Some(p) {
-        if f.share(p) is .None {
-            // After its computer was away it is the same one, and the person is where they were.
-            let now = f.today(p)
-            if now != p && f.share(now) is .Some(_) { s.on = .Some(now); s.version = 0 } else { s.show(.None) }
+    // After its computer was away it is the same one, and the person is where they were.
+    for p in mut s.pages {
+        let now = f.today(p.on)
+        if now != p.on && f.share(p.on) is .None && f.share(now) is .Some(_) {
+            if s.on == .Some(p.on.clone()) { s.on = .Some(now.clone()) }
+            p.on = now
+            p.version = 0
         }
     }
+    s.pages.retain { p => f.share(p.on) is .Some(_) }
+    if !s.open { return }
+    if s.on is .Some(p) { if f.share(p) is .None { s.show(.None) } }
     let moved = f.focus != s.beside
     if f.focus is .Some(p) && (moved || s.on is .None) {
         s.beside = .Some(p.clone())
         s.choose(f, p)
     }
     if s.on is .None && !f.shares.is_empty() { s.show(.Some(f.shares[0].on.clone())) }
-    if s.paper.fit(columns(f)) { s.top = std.num.min(s.top, s.last_top(f)) }
+    if s.at() is .Some(i) { s.pages[i].reader.fit(f, room(f)) }
 }
 
 /// The first of that pane, unless one of it is there. A page comes before a document.
@@ -103,15 +115,8 @@ priv fn State.choose(mut s: State, f: desk.base.Facts, pane: desk.base.PaneRef) 
 }
 
 priv fn State.show(mut s: State, on: Option<desk.base.PaneRef>) {
-    if s.on == on { return }
     s.on = on.clone()
-    s.raw = ""
-    s.paper = desk.paper.Paper.none()
-    s.note = ""
-    s.version = 0
-    s.top = 0
-    s.held = .None
-    s.said = ""
+    if on is .Some(p) { if !s.pages.any({ x => x.on == p }) { s.pages.push(Page { on: p.clone() }) } }
 }
 
 pub fn State.share(s: State, f: desk.base.Facts) -> Option<view desk.base.Share> {
@@ -124,35 +129,25 @@ pub fn may_use(x: desk.base.Share) -> bool { x.takes && !x.gone && !x.away && x.
 
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
-        .Published { on, version, media, text } => if s.on == .Some(on.clone()) { s.version = version; s.read(f, media, text) },
+        .Published { on, version, media, text } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.read(f, media, text) } },
         .Loaded { what: "paste", text: .Some(text), .. } => s.apply(.Paste { text }, mut out),
         _ => {},
     }
 }
 
-/// A newer one of the same document stays where the person reads.
-priv fn State.read(mut s: State, f: desk.base.Facts, media: str, text: Option<str>) {
-    s.note = if text is .None { "This document has no text to show (${bphux.state.one_line(media)})." } else { "" }
-    s.raw = if text is .Some(t) { t.clone() } else { "" }
-    if s.raw.is_empty() && s.note.is_empty() { s.note = "This document is empty." }
-    s.set(f, is_markdown(media))
-}
-
-pub fn is_markdown(media: str) -> bool { media.lower().starts_with("text/markdown") }
-
-priv fn State.set(mut s: State, f: desk.base.Facts, drawn: bool) {
-    s.paper = if drawn && s.shows is .Drawn { desk.paper.Paper.of(s.raw) } else { desk.paper.Paper.plain(s.raw) }
-    let _ = s.paper.fit(columns(f))
-    s.top = std.num.min(s.top, s.last_top(f))
+priv fn Page.read(mut p: Page, f: desk.base.Facts, media: str, text: Option<str>) {
+    p.note = if text is .Some(t) { if t.is_empty() { "This document is empty." } else { "" } } else { "This document has no text to show (${bphux.state.one_line(media)})." }
+    p.reader.set(f, room(f), text ?? "", media.lower().starts_with("text/markdown"))
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
-    if !(msg is .Turn { .. } | .Wheel { .. } | .Lift { .. }) { s.said = "" }
     match move msg {
         .Take => take(mut out),
         .Next => s.next(f),
-        .Press { x, y, scale } => { take(mut out); s.held = .Some(Held { x: pixel(x, scale), y: pixel(y, scale), px: x, py: y }) },
-        .Lift { x, y, scale } => if std.mem.take(mut s.held) is .Some(h) {
+        .Press { x, y, scale } => { take(mut out); if s.at() is .Some(i) { s.pages[i].held = .Some(Held { x: pixel(x, scale), y: pixel(y, scale), px: x, py: y }) } },
+        .Lift { x, y, scale } => {
+            let i = s.at() ?? { return }
+            let .Some(h) = std.mem.take(mut s.pages[i].held) else { return }
             let far = std.num.max((x - h.px).abs(), (y - h.py).abs())
             s.apply(if far < DRAG { .Click { x: h.x, y: h.y } } else { .Drag { x: h.x, y: h.y, to_x: pixel(x, scale), to_y: pixel(y, scale) } }, mut out)
         },
@@ -160,14 +155,22 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Use { input } => s.apply(input, mut out),
         .Paste => out.asks.push(.Paste { area: "pages", what: "paste" }),
         .HandBack => if s.on is .Some(p) { out.asks.push(.HandBack { on: p.clone() }) },
-        .Scroll { rows } => s.scroll(f, rows),
-        .Turn { points } => { s.rest += points / std.num.max(f.cell.h, 1.0); let by = s.rest.trunc(); s.rest -= by; s.scroll(f, by.to_i64()) },
-        .End { last } => s.top = if last is .Top { 0 } else { s.last_top(f) },
-        .Source => if s.share(f) is .Some(x) && is_markdown(x.media) { s.shows = if s.shows is .Drawn { .Source } else { .Drawn }; s.top = 0; s.set(f, true) },
-        .Copy => if !s.raw.is_empty() { out.asks.push(.Copy { text: s.raw.clone() }); s.said = "Copied this document." },
-        .Paper(m) => match m { .Follow { n } => { take(mut out); s.follow(f, n, mut out) } },
+        .Read(m) => s.reads(f, move m, mut out),
         .Close => if has_keys(f) { shut(mut s, mut out) } else { s.open = false },
     }
+}
+
+/// Where the field to find in a document is.
+priv const FIELD: str = "keys/text/find/bar/keys"
+
+priv fn State.reads(mut s: State, f: desk.base.Facts, move does: desk.paper.Reading, mut out: desk.base.Out) {
+    match does {
+        .Press { .. } | .Finding(.End) | .Link(_) => take(mut out),
+        .Find => keys_to(FIELD, mut out),
+        _ => {},
+    }
+    let i = s.at() ?? { return }
+    if desk.paper.update(mut s.pages[i].reader, f, room(f), move does, mut out) is .Some(link) { s.follow(f, link, mut out) }
 }
 
 /// Less than this is a click that shook.
@@ -190,24 +193,12 @@ priv fn State.next(mut s: State, f: desk.base.Facts) {
     s.show(.Some(all[(at + 1) % all.len()].on.clone()))
 }
 
-priv fn State.scroll(mut s: State, f: desk.base.Facts, by: i64) {
-    let to = if by < 0 { s.top - std.num.min(s.top, (-by).to_u64()) } else { s.top + by.to_u64() }
-    s.top = std.num.min(to, s.last_top(f))
-}
-
-priv fn State.last_top(s: State, f: desk.base.Facts) -> u64 { let (n, fit) = (s.paper.rows.len(), rows_shown(f)); if n > fit { n - fit } else { 0 } }
-
-/// Within the document, to a file beside the pane that shows it, or anywhere else after a question.
-priv fn State.follow(mut s: State, f: desk.base.Facts, n: u64, mut out: desk.base.Out) {
-    let to = if n > 0 && n <= s.paper.links.len() { s.paper.links[n - 1].clone() } else { return }
-    if to.starts_with("#") {
-        if s.paper.row_named(to[1..]) is .Some(k) { s.top = std.num.min(k, s.last_top(f)) } else { s.said = "There is no such heading." }
-        return
-    }
+/// To a file beside the pane that shows it, or anywhere else after a question.
+priv fn State.follow(s: State, f: desk.base.Facts, to: str, mut out: desk.base.Out) {
     let .Some(x) = s.share(f) else { return }
     let .Some(pane) = x.parent.clone() else { return }
     let cwd = if f.tile(pane) is .Some(t) { t.cwd.clone() } else { "" }
-    let (name, key, value) = if desk.paper.file_of(to, "${cwd}/x") is .Some(path) { ("view-file", "file", path) } else { ("ask-link", "url", to) }
+    let (name, key, value) = if desk.paper.file_of(to, "${cwd}/x") is .Some(path) { ("view-file", "file", path) } else { ("ask-link", "url", to.clone()) }
     out.asks.push(.Run { act: bphux.input.Named { name, args: [toml.Entry { key, value: .Str(value) }] }, on: .Some(pane) })
 }
 
@@ -217,15 +208,14 @@ pub const HEAD: f32 = 34.0
 pub const FOOT: f32 = 24.0
 pub const EDGE: f32 = 8.0
 
-priv fn dock(f: desk.base.Facts) -> ui.Rect { f.dock ?? ui.Rect.new(0.0, 0.0, 480.0, 600.0) }
+/// What the panel leaves for a page.
+priv fn room(f: desk.base.Facts) -> ui.Size {
+    let at = f.dock ?? ui.Rect.new(0.0, 0.0, 480.0, 600.0)
+    ui.Size { w: at.w, h: std.num.max(at.h - 2.0 * HEAD - FOOT, 1.0) }
+}
 
-pub fn rows_shown(f: desk.base.Facts) -> u64 { std.num.max(((dock(f).h - 2.0 * HEAD - FOOT) / std.num.max(f.cell.h, 1.0)).to_u64(), 1) }
-
-priv fn columns(f: desk.base.Facts) -> u64 { ((dock(f).w - 2.0 * EDGE) / std.num.max(f.cell.w, 1.0)).to_u64() }
-
-/// How large a picture of `w` by `h` pixels is drawn: all of it, and never larger than it is.
-pub fn fitted(f: desk.base.Facts, w: u64, h: u64) -> ui.Size {
-    let room = ui.Size { w: std.num.max(dock(f).w, 1.0), h: std.num.max(dock(f).h - 2.0 * HEAD - FOOT, 1.0) }
-    let by = std.num.min(std.num.min(room.w / std.num.max(w, 1).to_f32(), room.h / std.num.max(h, 1).to_f32()), 1.0)
+/// How large a picture of `w` by `h` pixels is drawn there: all of it, and never larger than it is.
+pub fn fitted(room: ui.Size, w: u64, h: u64) -> ui.Size {
+    let by = std.num.min(std.num.min(std.num.max(room.w, 1.0) / std.num.max(w, 1).to_f32(), std.num.max(room.h, 1.0) / std.num.max(h, 1).to_f32()), 1.0)
     ui.Size { w: std.num.max((w.to_f32() * by).floor(), 1.0), h: std.num.max((h.to_f32() * by).floor(), 1.0) }
 }

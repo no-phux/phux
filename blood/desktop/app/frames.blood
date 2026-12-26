@@ -33,12 +33,8 @@ pub struct Window {
     pub areas: Areas = Areas {},
     /// What is to be said over it, as of the last change.
     pub cards: Vec<desk.base.Card> = [],
-    /// The picture that this window has of a page, and of which one.
-    pub hung: Option<Hung> = .None,
-    pub hung_of: Option<Shown> = .None,
-    /// A large document is not read again before this, and one waits for it.
-    pub rests_ns: u64 = 0,
-    pub rests: bool = false,
+    /// The pictures that this window has, of pages and files.
+    pub hung: Vec<Hung> = [],
     /// The panes that had the keyboard, each once, the last one last.
     priv trail: Vec<Past> = [],
     /// What fills the window whenever it has the keyboard, by its lasting name.

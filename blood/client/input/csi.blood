@@ -56,6 +56,10 @@ priv fn read_csi(params: [u8], final: u8, mut out: Vec<Event>) {
         out.push(.SchemeChanged)
         return
     }
+    if final == 'y' && (params == b"?69;1$" || params == b"?69;2$") {
+        out.push(.Margins)
+        return
+    }
     let body = if marked { params[1..] } else { params }
     if body.is_empty() && (final == 'I' || final == 'O') {
         out.push(.Focus { gained: final == 'I' })

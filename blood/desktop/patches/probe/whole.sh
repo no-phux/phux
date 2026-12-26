@@ -5,7 +5,9 @@ set -uo pipefail
 desk=$1 phux=$2 out=$3
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
-app="$out/Phux Blood.app"
+# Not the name of the app itself, which a person may have open.
+name="Phux Proof"
+app="$out/$name.app"
 mkdir -p "$app/Contents/MacOS"
 cp "$desk" "$app/Contents/MacOS/phux-desk"
 cat >"$app/Contents/Info.plist" <<'PLIST'
@@ -13,7 +15,7 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>sh.phux.desk-proof</string>
-<key>CFBundleName</key><string>Phux Blood</string>
+<key>CFBundleName</key><string>Phux Proof</string>
 <key>CFBundleExecutable</key><string>phux-desk</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.0.1</string>
@@ -45,7 +47,8 @@ leave() {
   rm -rf "$home"
   server='' pid=''
 }
-shot() { n=$((n + 1)); screencapture -x "$out/$mode-$(printf %02d "$n")-$1.png"; }
+# NO_SHOTS=1 for a computer where taking a picture makes the system ask somebody for the right to.
+shot() { [ -n "${NO_SHOTS:-}" ] && return; n=$((n + 1)); screencapture -x "$out/$mode-$(printf %02d "$n")-$1.png"; }
 act() { "$out/mac" "$1" "$pid" "${@:2}" 2>&1; }
 result() { if [ "$1" = 0 ]; then echo "ok    $mode: $2"; else echo "FAIL  $mode: $2"; failed=1; fi; }
 # TEXT within 8 seconds: in what a screen reader gets, on the pane's screen, or in what COMMAND prints.
@@ -60,6 +63,7 @@ looks() {
 }
 . "$here/closing.sh"
 . "$here/mouse.sh"
+. "$here/document.sh"
 . "$here/quick.sh"
 . "$here/keys-mac.sh"
 begin() {
@@ -124,6 +128,17 @@ if [ "${ONLY:-}" = mouse ]; then
   exit "$failed"
 fi
 
+if [ "${ONLY:-}" = document ]; then
+  mode=document
+  settle_in
+  begin
+  reads "the window shows the session" work
+  document
+  act chord cmd-q
+  tail -n 20 "$out/$mode.log"
+  exit "$failed"
+fi
+
 # What is typed right after something closes, ten times over.
 if [ "${ONLY:-}" = closing ]; then
   mode=closing
@@ -141,10 +156,12 @@ if [ "${ONLY:-}" = quick ]; then
   settle_in
   begin
   reads "the window shows the session" work
+  export PROBE_ANYWHERE=1
   quick
   quick_space
   quick_alone
   no_prompt after
+  unset PROBE_ANYWHERE
   act chord cmd-q
   for _ in $(seq 25); do kill -0 "$pid" 2>/dev/null || break; sleep 0.2; done
   if kill -0 "$pid" 2>/dev/null; then result 1 "it quits"; else result 0 "it quits"; fi
@@ -251,10 +268,10 @@ for mode in dark light; do
   [ "$mode" = dark ] && keys
   closings
   unseen
-  [ "$mode" = dark ] && { quick; quick_alone; quick_icon; no_prompt after; }
+  [ "$mode" = dark ] && { export PROBE_ANYWHERE=1; quick; quick_alone; quick_icon; no_prompt after; unset PROBE_ANYWHERE; }
   shot closed
   osascript -e 'tell application "Finder" to activate'
-  act dockmenu "Phux Blood" "New Window"
+  act dockmenu "$name" "New Window"
   sleep 2
   shot dock-menu
   act chord cmd-q

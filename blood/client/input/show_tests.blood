@@ -24,7 +24,7 @@ priv fn show_event(e: Event, mut out: std.bytes.Bytes) {
             put_hex(mut out, data)
         },
         // phux's parser keeps these apart from the events, so they are not in the golden text.
-        .Clipboard { .. } | .HostColor { .. } | .CursorShape { .. } | .ShowsPictures | .SchemeChanged => {},
+        .Clipboard { .. } | .HostColor { .. } | .CursorShape { .. } | .ShowsPictures | .Margins | .SchemeChanged => {},
     }
 }
 

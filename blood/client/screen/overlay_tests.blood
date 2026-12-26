@@ -227,3 +227,16 @@ test "a short key list uses its height for keys" {
         std.test.assert_eq("${h}", l.columns[0].len(), h - 3)
     }
 }
+
+test "help shows every key side by side where they fit, and one to a line where not" {
+    let keys: Vec<KeyRow> = []
+    for group in ["Pane", "Tab", "phux"] { for i in 0..12u64 { keys.push(KeyRow { group: group.clone(), keys: "${i}", label: "Do the thing ${i} of ${group}" }) } }
+    for (w, h, columns) in [(100u64, 34u64, 2u64), (100, 18, 3), (100, 60, 0), (40, 34, 0), (100, 10, 0)] {
+        let got = all_columns(keys, bphux.state.Rect { x: 20, y: 1, w, h })
+        assert (got is .Some(_)) == (columns > 0)
+        let .Some(l) = got else { continue }
+        let shown: u64 = 0
+        for c in l.columns { assert c.len() + 4 <= h; for e in c { if e is .Key { .. } { shown += 1 } } }
+        assert l.columns.len() == columns && shown == keys.len()
+    }
+}

@@ -240,6 +240,7 @@ pub fn Ui.read(mut ui: Ui, bytes: [u8], mut core: bphux.state.Core) {
             ui.look.color(background, rgb_of(value))
             core.host_colors(ui.look.colors())
         }
+        if e is .Margins { ui.look.screen.margins = true }
         if e is .CursorShape { code } { ui.asked.shape = code }
         if e is .ShowsPictures { ui.asked.pictures = true; core.shows_pictures = true }
         if e is .SchemeChanged { core.tty.push_str(ASK_COLORS); ui.asked.ask(core.now_ns); ui.dirty = true }
