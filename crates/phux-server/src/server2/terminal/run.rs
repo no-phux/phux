@@ -447,7 +447,11 @@ impl BlockIo for Run {
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
         }
-        Box::pin(self.signals.clone().call(self.terminal.clone(), call))
+        Box::pin(
+            self.signals
+                .clone()
+                .call(self.terminal.clone(), self.typed.clone(), call),
+        )
     }
 
     fn answer(&self, answer: Answer) -> Local<AnswerVerdict> {

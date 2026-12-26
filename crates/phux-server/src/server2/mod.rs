@@ -59,6 +59,7 @@ mod answers;
 mod approvals;
 mod asker;
 mod asks;
+mod audited;
 mod awake;
 mod before;
 mod calls;

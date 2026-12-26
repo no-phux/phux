@@ -18,6 +18,7 @@ use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need, Refuse
 use tokio::sync::oneshot::error::RecvError;
 
 use super::asks::{not_allowed, not_found};
+use super::audited::record_call;
 use super::client::Client;
 use super::host::Server;
 use super::machine;
@@ -40,6 +41,17 @@ enum Whose {
     Creator(CreatorName),
     /// The machine this server runs on.
     Host,
+}
+
+impl Whose {
+    /// How the audit log names it.
+    fn recorded(&self) -> String {
+        match self {
+            Self::Block(block) => format!("resource:{block}"),
+            Self::Creator(name) => name.to_string(),
+            Self::Host => "host".to_owned(),
+        }
+    }
 }
 
 /// The result, or nothing when whoever has the method went away.
@@ -129,22 +141,7 @@ impl Server {
             Target::Host => Whose::Host,
         };
         let spec = self.method_of(&whose, &ask.method)?;
-        may_use(spec, &one.rights, self.on(&whose))?;
-        if matches!(whose, Whose::Host) && machine::is_owners(&ask.method) && !one.rights.approves()
-        {
-            return Err(not_allowed("decide what waits for the owner"));
-        }
-        fits(spec, &ask)?;
-        if one.calls >= MOST_CALLS {
-            let why = "this client waits for too many answers";
-            return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
-        }
-        if spec.drives
-            && let Whose::Block(block) = whose
-            && let Some(no) = self.held_from(block, client)
-        {
-            return Err(no);
-        }
+        self.may_begin(one, &whose, spec, &ask)?;
         let longest = Duration::from_millis(spec.timeout_ms.into()) + SLACK;
         let within = ask.within_ms.map(|ms| Duration::from_millis(ms.into()));
         let within = within.map_or(longest, |within| within.min(longest));
@@ -163,6 +160,9 @@ impl Server {
         let Some(host) = self.host() else {
             return Ok(());
         };
+        if spec.effect != Effect::Read {
+            record_call(one, whose.recorded(), &ask.method, method.args.bytes.len());
+        }
         let mut waiting: Waiting = match &whose {
             Whose::Block(block) => Box::pin(self.registry.call(*block, method).map_err(failed)?),
             Whose::Creator(name) => {
@@ -218,6 +218,33 @@ impl Server {
                 drop(waiting.await);
             }
         });
+        Ok(())
+    }
+
+    /// Refuse a use that this client has no right to, or that can't be now.
+    fn may_begin(
+        &self,
+        one: &Client,
+        whose: &Whose,
+        spec: &MethodSpec,
+        ask: &Use,
+    ) -> Result<(), No> {
+        may_use(spec, &one.rights, self.on(whose))?;
+        if matches!(whose, Whose::Host) && machine::is_owners(&ask.method) && !one.rights.approves()
+        {
+            return Err(not_allowed("decide what waits for the owner"));
+        }
+        fits(spec, ask)?;
+        if one.calls >= MOST_CALLS {
+            let why = "this client waits for too many answers";
+            return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
+        }
+        if spec.drives
+            && let Whose::Block(block) = whose
+            && let Some(no) = self.held_from(*block, one.id)
+        {
+            return Err(no);
+        }
         Ok(())
     }
 
