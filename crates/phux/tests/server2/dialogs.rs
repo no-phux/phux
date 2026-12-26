@@ -57,6 +57,28 @@ while IFS= read -r line; do printf '\033]7501;%s\033\\' "$line"; done
     assert_eq!(ended, ["working", "idle", "working", "working", "working"]);
 }
 
+/// The hook starts with the dialog, so it can be heard first.
+#[test]
+fn a_question_that_comes_before_the_report_ends_with_it() {
+    let server = Server::new();
+    let says = |state: &str| format!("printf '\\033]7501;state={state}\\007'; read -r line; ");
+    let script = [says("working"), says("blocked"), says("idle")].concat();
+    let at = with(&server, "work", &[&claude(&server), "-c", &script]);
+    let does = |wanted: &str| until(wanted, || (state(&server, &at) == wanted).then_some(()));
+    does("working");
+    until("the agent in front", || {
+        let ask = ["ask", "--for-program", &at, "Go?"];
+        (phux(&server, &ask).code == Some(0)).then_some(())
+    });
+    for (next, asks) in [("blocked", true), ("idle", false)] {
+        phux(&server, &["send-keys", &at, "Enter"]).ok();
+        does(next);
+        until(next, || {
+            (open_in(&server, &at)["id"].is_null() != asks).then_some(())
+        });
+    }
+}
+
 /// Whoever ran `phux ask` in the agent's block still waits.
 #[test]
 fn what_somebody_asks_stays_while_the_agent_goes_on() {
