@@ -360,7 +360,9 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       capture(["stty", flag, tty, "cols", `${cols}`, "rows", `${rows}`]);
 
     start();
-    await step("the client begins a session where there is none", () => text().includes("+ session"));
+    await step("the client begins a session where there is none", () =>
+      text().includes("+ session"),
+    );
     keys("Enter");
     keys("stty size; echo fir''st", "Enter");
     await step("typing reaches its shell", () => /^\W*first/m.test(text()));

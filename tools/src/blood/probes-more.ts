@@ -1,7 +1,7 @@
 // What was there before the attach, a client that falls behind, and the last of the settings.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { answered, focused, has, ready, secondTab, type Probe } from "./probe.ts";
+import { answered, focused, has, listens, ready, secondTab, type Probe } from "./probe.ts";
 import { eventually, expect, until, type Client } from "./rig.ts";
 
 /** Another client on the session, which learns by asking what the first was told as it happened. */
@@ -81,6 +81,7 @@ export const MORE: Record<string, Probe> = {
     covers: ["frame:COMMAND_RESULT"],
     async run(c) {
       const pane = await ready(c);
+      await listens(c, pane);
       await c.server.run("ask", pane, "--suggest", "yes", "Was it here before?");
       const other = await newcomer(c);
       await eventually(async () => {
