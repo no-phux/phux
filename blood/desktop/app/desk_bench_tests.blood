@@ -90,7 +90,7 @@ priv fn moving(n: u64) -> Moving {
     a.lines[0].core.client.connection = .Attached
     for i in 1..=n {
         a.lines[0].core.client.panes[i].key = raw(picture_block(i))
-        a.lines[0].core.shows(picture_block(i), "image/png", false)
+        a.lines[0].core.shows(picture_block(i), "image/png", .Nothing)
     }
     Moving { d: Desk { app: move a, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) } }
 }

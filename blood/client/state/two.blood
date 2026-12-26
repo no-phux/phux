@@ -40,7 +40,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         c.detached(bphux.uint(body, 1), text_of(body, 2))
         return
     }
-    if kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR { if c.host_said(kind, body)? || c.looked_two(kind, body)? { return } }
+    if kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR { if c.host_said(kind, body)? || c.looked_two(kind, body)? || c.drove_two(kind, body)? { return } }
     // The older version was refused before; this server knows neither.
     if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = true; return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
@@ -55,7 +55,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         .NoSession { why } => { c.no_session = true; c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
         .Picture { block } => if !c.newest(block, kind, body) { c.picture(block, kind, body) },
-        .Shows { block, format, lost } => c.shows(block, format, lost),
+        .Shows { block, format, takes } => c.shows(block, format, takes),
         .Note { block, note } => { c.show_two(); c.note_two(block, note) },
         .Over { block, why, ended } => c.view_over(block, one_line(why), ended),
     }
@@ -210,6 +210,7 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
         c.client.panes[i].id = PaneId.local(number_of(v, k))
         c.client.panes[i].title = r.block.name.clone()
         c.client.panes[i].program_title = if r.live.status is .Some(s) { s.title.clone() } else { "" }
+        c.content_says(i, if r.live.status is .Some(s) { s.note } else { "" })
         c.client.panes[i].cwd = if r.live.status is .Some(s) { s.directory.clone() } else { "" }
         c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(c.is_us(h.0)) } else { .None }
         c.client.panes[i].down = r.live.down is .Some(_)

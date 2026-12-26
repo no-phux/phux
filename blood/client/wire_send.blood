@@ -285,7 +285,7 @@ pub fn document_input(mut out: std.bytes.Bytes, request: u32, p: bphux.state.Pan
         .Click { x, y } => { i.push_byte(1); i.push_u32_be(x); i.push_u32_be(y) },
         .Type { text } => { i.push_byte(2); put_text(mut i, text) },
         .Key { key } => { i.push_byte(3); i.push_byte(match key { .Enter => 0, .Tab => 1, .Backspace => 2, .Escape => 3, .Up => 4, .Down => 5, .Left => 6, .Right => 7 }) },
-        .Scroll { right, down } => { i.push_byte(4); i.push_u64_be(signed(right)); i.push_u64_be(signed(down)) },
+        .Scroll { right, down, .. } => { i.push_byte(4); i.push_u64_be(signed(right)); i.push_u64_be(signed(down)) },
         .Paste { text } => { i.push_byte(5); put_text(mut i, text); i.push_byte(1) },
         .Copy => { i.push_byte(6); i.push_u32_be(0) },
         .Drag { x, y, to_x, to_y } => { i.push_byte(9); for at in [x, y, to_x, to_y] { i.push_u32_be(at) } },

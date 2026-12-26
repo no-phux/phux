@@ -37,6 +37,8 @@ pub struct Link {
     pub cell: Option<(u64, u64)> = .None,
     /// Red, green and blue of text and of what is behind it, for programs that ask. Empty while nobody knows.
     priv colors: Vec<u8> = [],
+    /// What it is drawn on. None: a terminal, of which this is guessed from the cell.
+    pub display: Option<Display> = .None,
     /// Every terminal keeps the size it has here.
     priv locked: bool = false,
     /// Nothing this client does reaches a program, so it only watches.
@@ -55,6 +57,10 @@ pub struct Link {
     priv unsure: Vec<Asked> = [],
 }
 
+/// Whether a block takes keys and the pointer. `Lost`: it does not, and something was typed before that was known.
+@derive(Copy)
+pub enum Takes { Events, Nothing, Lost }
+
 /// What a frame came to.
 pub enum News {
     Nothing,
@@ -68,8 +74,8 @@ pub enum News {
     Refused { why: str },
     /// Part of what a block shows.
     Picture { block: Key },
-    /// A view is open. `lost`: something was typed for it that it does not take.
-    Shows { block: Key, format: str, lost: bool },
+    /// A view is open.
+    Shows { block: Key, format: str, takes: Takes },
     /// Nothing more comes of a block, or it never came.
     Over { block: Key, why: str, ended: bool = false },
     /// Something for the person to read.
@@ -120,6 +126,11 @@ pub fn Link.call_host(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], method:
     call_host(mut out, n, operation(seed, n), method, form, args)
 }
 
+/// `n` is the number of the request.
+pub fn Link.ask_block(l: Link, mut out: std.bytes.Bytes, seed: [u8], n: u32, block: Key, method: str, args: str, reads: bool) {
+    ask_block(mut out, n, operation(seed, n), l.host, block, method, args, reads)
+}
+
 pub fn Link.signal(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, signal: str, ends: bool) {
     let n = l.number()
     send_signal(mut out, n, operation(seed, n), l.host, block, signal, ends)
@@ -137,10 +148,12 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == EVENT { return l.event(mut out, body) }
     if kind == VIEW_OPENED {
         let .Some((block, lost)) = l.opened(mut out, opened(body)?) else { return .Nothing }
-        return .Shows { block, format: std.text.from_utf8_lossy(bphux.field(body, 5) ?? b""), lost }
+        return .Shows { block, format: std.text.from_utf8_lossy(bphux.field(body, 5) ?? b""), takes: if lost { .Lost } else if l.takes_events(block) { .Events } else { .Nothing } }
     }
     let block = l.block_of(bphux.uint(body, 2)) ?? { return .Nothing }
     if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT { return .Picture { block } }
+    // One that is about nothing that was typed is about a size. What has none keeps its own.
+    if kind == VIEW_REFUSED && bphux.field(body, 4) is .None { return .Nothing }
     if kind == VIEW_REFUSED { return .Say { text: "Not all that was typed arrived: ${std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")}" } }
     if kind == VIEW_END {
         // The session says that it left. It may come back.

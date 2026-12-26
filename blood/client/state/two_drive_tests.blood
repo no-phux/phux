@@ -1,0 +1,83 @@
+namespace bphux.state
+
+/// The first pane is a picture that takes keys, on a dense display.
+priv fn uses_page() -> Core fails { std.Malformed } {
+    let c = met()?
+    c.cell = .Some((16, 40))
+    c.display = .Some(bphux.two.Display { cell: (15.6, 40.0), dense: 200, foot: 48.0 })
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 21, w: 40, h: 5 } }])
+    let asked = gone_out(mut c)
+    let first = asked.find_index({ f => f.0 == bphux.two.VIEW_OPEN }) ?? { assert false; 0 }
+    let takes = long_word("terminal.event/1")
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, b"image/jpeg".to_vec()), (7, takes.view_of().to_vec())]))?
+    c.settle()
+    c
+}
+
+/// A word with its length before it.
+priv fn long_word(text: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_u16_be(text.len.to_u16())
+    out.push_str(text)
+    out
+}
+
+/// The bodies of what went out of this kind.
+priv fn out_of(mut c: Core, kind: u8) -> Vec<Vec<u8>> { [f.1.clone() for f in gone_out(mut c) if f.0 == kind] }
+
+test "what is no terminal is told its pixels and how dense they are, without the row below it" {
+    let c = uses_page()?
+    let told = out_of(mut c, bphux.two.RESIZE)
+    assert told.len() == 1
+    let size = bphux.field(told[0], 4) ?? b""
+    let at: u64 = 0
+    assert [bphux.read_uint(size, mut at, 4)?, bphux.read_uint(size, mut at, 4)?] == [312, 152]
+    at += 4
+    assert bphux.read_uint(size, mut at, 2)? == 200 && size[at..size.len] == b"pixels"
+    c.settle()
+    assert out_of(mut c, bphux.two.RESIZE).is_empty()
+}
+
+test "keys, pastes and the mouse go to it as to a program" {
+    let c = uses_page()?
+    let _ = gone_out(mut c)
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    c.act(.SendKey { key: Key { press: .Release, code: 20 } })
+    c.act(.Paste { text: b"two".to_vec() })
+    c.act(.SendMouse { pane: PaneId.local(1), mouse: Mouse { kind: .Down, button: 1, col: 2, row: 1 } })
+    let kinds = [bphux.uint(i, 5) for i in out_of(mut c, bphux.two.INPUT)]
+    assert kinds == [bphux.two.TYPED.to_u64(), bphux.two.TYPED.to_u64(), bphux.two.PASTED.to_u64(), bphux.two.POINTER.to_u64()]
+    assert c.client.notices.is_empty()
+}
+
+test "a click and a drag are at the pixels of the picture" {
+    let c = uses_page()?
+    let _ = gone_out(mut c)
+    c.drive(PaneId.local(1), .Click { x: 300, y: 7 })
+    assert out_of(mut c, bphux.two.INPUT).len() == 3
+    c.drive(PaneId.local(1), .Drag { x: 100, y: 80, to_x: 20, to_y: 88 })
+    let all = out_of(mut c, bphux.two.INPUT)
+    assert all.len() == 10
+    // The kind of event, what happened, which button and the modifiers are before the place.
+    let half = bphux.field(all[4], 7) ?? b""
+    let at: u64 = 11
+    assert std.f64.from_bits(bphux.read_uint(half, mut at, 8)?) == 60.0 && std.f64.from_bits(bphux.read_uint(half, mut at, 8)?) == 84.0
+}
+
+test "a page is asked for the rest by name, and what is marked there is copied" {
+    let c = uses_page()?
+    let _ = gone_out(mut c)
+    c.drive(PaneId.local(1), .Visit { url: "phux.sh/\"" })
+    c.drive(PaneId.local(1), .Scroll { right: 0, down: -90 })
+    let calls = out_of(mut c, bphux.two.BLOCK_CALL)
+    assert [std.text.from_utf8_lossy(bphux.field(x, 5) ?? b"") for x in calls] == ["navigate", "scroll"]
+    assert std.text.from_utf8_lossy(bphux.field(calls[1], 6) ?? b"").ends_with("{\"dx\":0,\"dy\":-90}")
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(calls[0], 1) ?? b"").to_vec()), (2, num(1, 2)), (3, b"no such page".to_vec())]))?
+    assert c.contents[0].says == "no such page"
+    c.drive(PaneId.local(1), .Copy)
+    let asked = out_of(mut c, bphux.two.BLOCK_READ)
+    let answer = long_word("application/json")
+    answer.push_str("{\"text\":\"marked\"}")
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, (bphux.field(asked[0], 1) ?? b"").to_vec()), (4, answer.view_of().to_vec())]))?
+    assert c.content_copy == .Some("marked")
+}
