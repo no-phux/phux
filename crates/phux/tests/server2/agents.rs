@@ -310,6 +310,25 @@ fn a_name_that_somebody_chose_stays_until_somebody_takes_it_away() {
         phux(&server, &["agent", "clear", &at]).ok();
         is("", "", "");
     }
+    // A wrapper's name goes with its agent, and is not put over a chosen one.
+    let fox = ["agent", "set", &at, "--name", "fox"];
+    let wrapped = [
+        ("fox", &fox[..]),
+        ("claude", &[&fox[..], &["--kind", "claude"]].concat()),
+    ];
+    for (kind, set) in wrapped {
+        hook(kind, set);
+        assert_eq!(record().0, "fox");
+        hook(kind, &["agent", "clear", &at]);
+        is("", "", "");
+        comes("codex");
+        is("codex", "codex", "");
+        phux(&server, &["agent", "clear", &at]).ok();
+        phux(&server, &["agent", "set", &at, "--name", "reviewer"]).ok();
+        hook(kind, set);
+        assert_eq!(record().0, "reviewer");
+        phux(&server, &["agent", "clear", &at]).ok();
+    }
     // Nobody chose this one.
     comes("claude");
     is("claude", "claude", "");
