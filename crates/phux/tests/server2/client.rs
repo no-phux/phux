@@ -386,6 +386,16 @@ impl Client {
     }
 
     pub fn open_view(&mut self, block: BlockKey, size: Option<(u32, u32)>) -> StreamId {
+        self.open_view_with(block, size, None)
+    }
+
+    /// With what it would say in `VIEW_UP`.
+    pub fn open_view_with(
+        &mut self,
+        block: BlockKey,
+        size: Option<(u32, u32)>,
+        up: Option<Bytes>,
+    ) -> StreamId {
         let block = wire::BlockRef {
             host: same(&self.host),
             block: same(&block),
@@ -402,6 +412,7 @@ impl Client {
                 after_run: None,
                 after: None,
                 only_looks: size.is_none().then_some(true),
+                up: up.map(wire::Data),
                 asked_by: None,
             };
             open.into()

@@ -21,7 +21,7 @@ use super::calls::has;
 use super::client::Client;
 use super::host::Server;
 use super::same;
-use super::views::{State, View};
+use super::views::{State, UP_BYTES, View};
 use crate::creators::{Apply, Opening};
 use crate::edge2::{Moment, No, applied};
 
@@ -350,6 +350,7 @@ impl Server {
             ..No::new(ErrorCode::Unsupported, "no_format", "no format in common")
         })?;
         let looks = ask.only_looks == Some(true) || !one.may.contains(Verb::Input);
+        let up = ask.up.as_ref().filter(|up| up.0.len() <= UP_BYTES);
         let view = View {
             block: key,
             run,
@@ -362,7 +363,7 @@ impl Server {
             },
             cuts: 0,
             state: State::Behind,
-            up: None,
+            up: up.map(|up| up.0.clone().into()),
             ending: (!state.may_be_running()).then_some(EndWhy::RunEnded),
         };
         let size = ask.size.as_ref().filter(|_| !looks);

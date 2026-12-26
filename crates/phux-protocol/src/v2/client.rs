@@ -199,6 +199,9 @@ messages! {
             /// Whether it only looks. It then never owns the size and can't
             /// type.
             only_looks: Option<bool> = 10,
+            /// What it would say in `VIEW_UP` at once, for the first picture. What
+            /// ended has only that one.
+            up: Option<Data> = 12,
             /// Who asked another host for it.
             asked_by: Option<Box<Kept<Attribution>>> = 15,
         }

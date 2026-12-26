@@ -64,7 +64,34 @@ pub(super) struct Run {
     /// The program is gone.
     over: AtomicBool,
     /// What it last looked like, once it is over.
-    last: Mutex<Option<Cut>>,
+    last: Mutex<Option<Ended>>,
+}
+
+/// What an ended program leaves to look at.
+#[derive(Debug)]
+struct Ended {
+    usual: Cut,
+    /// With all the history that fits, when the usual one leaves some out.
+    whole: Option<Cut>,
+}
+
+impl Ended {
+    async fn of(terminal: &TerminalHandle) -> Option<Self> {
+        let usual = draw(terminal, USUAL_HISTORY).await?;
+        let whole = if usual.leaves_out {
+            draw(terminal, 0).await
+        } else {
+            None
+        };
+        Some(Self { usual, whole })
+    }
+
+    /// The one that has so many lines of history, 0 for all.
+    fn with(&self, lines: u32) -> Cut {
+        let is_usual = (1..=USUAL_HISTORY).contains(&lines);
+        let whole = self.whole.as_ref().filter(|_| !is_usual);
+        whole.unwrap_or(&self.usual).clone()
+    }
 }
 
 impl Run {
@@ -131,21 +158,12 @@ impl Run {
     pub(super) fn let_go(&self) {
         self.token.cancel();
     }
-
-    /// What it looks like now, or did last.
-    async fn picture(&self) -> Option<Cut> {
-        let last = lock(&self.last).clone();
-        draw(&self.terminal, last, USUAL_HISTORY).await
-    }
 }
 
-/// `last`, or what a terminal looks like now with so many lines of history, 0
+/// What a terminal looks like now with so many lines of history, 0
 /// for all, or with as many as fit. Images go only when no history is left to
 /// leave out.
-async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Option<Cut> {
-    if last.is_some() {
-        return last;
-    }
+async fn draw(terminal: &TerminalHandle, lines: u32) -> Option<Cut> {
     let steps = match lines {
         0 => MOST_HISTORY,
         lines => lines.clamp(USUAL_HISTORY, MOST_HISTORY),
@@ -353,7 +371,7 @@ impl Follow {
 
     /// Start over for everyone.
     async fn redraw(&mut self, why: CutWhy) {
-        let Some(cut) = self.run.picture().await else {
+        let Some(cut) = draw(&self.run.terminal, USUAL_HISTORY).await else {
             return;
         };
         if let Some(mut screen) = self.screen.take() {
@@ -449,7 +467,8 @@ impl Follow {
         self.says.rest(&self.run.port);
         self.keep();
         self.redraw(CutWhy::Final).await;
-        *lock(&self.run.last) = self.run.picture().await;
+        let last = Ended::of(&self.run.terminal).await;
+        *lock(&self.run.last) = last;
         self.run.over.store(true, Ordering::Relaxed);
         self.run.token.cancel();
         // Whoever holds the block still holds this.
@@ -554,10 +573,15 @@ impl BlockIo for Run {
         if !open.formats.contains(&named(VT)) {
             return ready(Err(ViewFailed::NoFormat));
         }
-        let (terminal, last) = (self.terminal.clone(), lock(&self.last).clone());
         let older = open.up.and_then(|up| read_older(&up));
+        let lines = older.unwrap_or(USUAL_HISTORY);
+        let last = lock(&self.last).as_ref().map(|last| last.with(lines));
+        let terminal = self.terminal.clone();
         Box::pin(async move {
-            let drawn = draw(&terminal, last, older.unwrap_or(USUAL_HISTORY)).await;
+            let drawn = match last {
+                Some(last) => Some(last),
+                None => draw(&terminal, lines).await,
+            };
             let cut = drawn.ok_or_else(|| ViewFailed::Refused {
                 why: "it can't be drawn".to_owned(),
             })?;
