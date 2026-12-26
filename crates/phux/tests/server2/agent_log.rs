@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::io::{BufRead as _, BufReader};
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{FlavorRef, Opaque, PlaceAt, Why};
@@ -134,7 +134,7 @@ fn a_record_says_what_the_agent_does() {
     assert_eq!(asks().as_deref(), Some("Go?"));
     // Its hook asks as well, with words that say nothing, and takes neither
     // back.
-    for goes_on in ["tool_end", "stop"] {
+    for goes_on in ["tool_start", "stop"] {
         emit(&server, &at, "ask", &json!({}));
         does("blocked");
         let asked = phux(&server, &["ask", &at, "Claude needs attention"]);
@@ -161,8 +161,11 @@ while read -r line; do :; done
         for _ in 0..4 {
             let typed = phux(&server, &["send-keys", &at, "x"]);
             assert_eq!(typed.code, Some(0), "{typed:?}");
-            std::thread::sleep(Duration::from_millis(400));
-            assert_eq!(state(&server, &at), wanted);
+            let end = Instant::now() + Duration::from_millis(400);
+            until("a while", || {
+                assert_eq!(state(&server, &at), wanted);
+                (Instant::now() > end).then_some(())
+            });
         }
     };
     does("blocked");
