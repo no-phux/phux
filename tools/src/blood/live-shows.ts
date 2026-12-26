@@ -147,7 +147,7 @@ export async function showsCheck(
     );
     keys("C-a", "j");
     keys("C-a", "x");
-    await step("closing it asks", () => text().includes(`Close ${words}?`));
+    await step("closing it asks", () => text().includes(`Kill pane ${words} (`));
     keys("y");
     await step("and it goes", () => !text().includes("looked at 1"));
   } finally {
