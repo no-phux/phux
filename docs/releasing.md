@@ -97,8 +97,8 @@ when its inputs changed since the commit `next.json` names.
 [Blood](https://github.com/anomalyco/blood) terminal engine, until that branch
 merges. A push to `BLOOD` starts `blood.yml`, which builds the archives beside
 the tests and publishes them to `blood.json` when every test is green. It leaves
-out what the change cannot affect. These builds use thin LTO, which takes less
-time than the full LTO of `next` and stable.
+out what the change cannot affect. These builds optimize each crate by itself. The
+full LTO of `next` and stable takes longer.
 
 GitHub runs schedules from `main` only, so `next.yml` there starts `blood.yml`
 every four hours with everything in it, and Blood's newest compiler. By

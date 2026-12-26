@@ -56,8 +56,9 @@ fi
 features=()
 if [[ ${PHUX_BUILD_CHANNEL:-stable} == blood ]]; then
   # It ships with each push. A numbered release takes the time for whole-program optimization, which is
-  # most of a Mac's 40 minutes.
-  export CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+  # most of a Mac's 40 minutes. This is Cargo's own default: each crate is optimized as a whole, not all
+  # of them together. Measured, that is as fast for a person, and a quarter less to wait for.
+  export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
   PHUX_BLOOD_CLIENT="${PHUX_BLOOD_CLIENT:-$GHOSTTY_DIR/bin/bphux}"
   if [[ ! -f $PHUX_BLOOD_CLIENT ]]; then
     PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"

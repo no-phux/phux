@@ -212,6 +212,8 @@ jobs:
         with:
           shared-key: release-deps
           cache-targets: "false"
+          # A branch's own copy would serve only a second run on that branch, and takes the Mac 24 s.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - &compile
         name: Build
