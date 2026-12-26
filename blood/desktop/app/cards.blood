@@ -23,10 +23,20 @@ pub fn Window.cards_now(w: Window) -> Vec<desk.base.Card> {
     let out: Vec<desk.base.Card> = []
     if f.sign is .Some(q) { out.push(desk.base.Card { of: .Sign, high: desk.places.sign_high(f, q, wide) }) }
     for x in f.frames { for t in x.tiles { if t.wants is .Some(_) { out.push(desk.base.Card { of: .Wants { on: t.pane.clone() }, high: desk.pane.wants_high(f, t, wide) }) } } }
-    for i in 0..f.frames.len() { if f.frames[i].has_card() { out.push(desk.base.Card { of: .Frame { at: i }, high: desk.splits.message_high(f, f.frames[i], wide) }) } }
+    w.messages(true, wide, mut out)
     if f.sign is .None && f.plugin_card is .Some(c) { out.push(desk.base.Card { of: .Plugin, high: desk.plugins.card_high(f, c, wide) }) }
+    w.messages(false, wide, mut out)
     if desk.make.says_undo(w.areas.make, f) is .Some(undo) { out.push(desk.base.Card { of: .Undo, high: desk.make.undo_high(f, undo, wide) }) }
     out
+}
+
+/// What is wrong with the connections of the frames, or else their plain notes. Between the two stands what failed or
+/// asks: a note that nobody has read yet does not keep it out of sight.
+priv fn Window.messages(w: Window, wrong: bool, wide: f32, mut out: Vec<desk.base.Card>) {
+    let f: view desk.base.Facts = w.facts
+    for i in 0..f.frames.len() {
+        if f.frames[i].has_card() && (f.frames[i].notice is .Some(_)) == wrong { out.push(desk.base.Card { of: .Frame { at: i }, high: desk.splits.message_high(f, f.frames[i], wide) }) }
+    }
 }
 
 /// The cards that have room in that height, and how much they take. The first one always has.
