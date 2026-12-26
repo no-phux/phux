@@ -3631,6 +3631,7 @@ dependencies = [
  "phux-frozen",
  "phux-lua",
  "phux-mcp",
+ "phux-page",
  "phux-perf",
  "phux-plugin",
  "phux-producer",
@@ -4029,6 +4030,24 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "phux-page"
+version = "0.192.0"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "phux-client",
+ "phux-client-core",
+ "phux-core",
+ "phux-protocol",
+ "phux-resource",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

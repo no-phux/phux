@@ -1,0 +1,35 @@
+[package]
+name = "phux-page"
+description = "Browser pages as blocks of phux 2.0: a creator of its own, outside of the server."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# As everything of 2.0, it is built only when that is asked for.
+default = []
+line2 = ["phux-client/line2", "phux-protocol/line2"]
+
+[dependencies]
+phux-core.workspace = true
+phux-client = { path = "../phux-client", default-features = false }
+phux-client-core.workspace = true
+phux-protocol.workspace = true
+phux-resource.workspace = true
+# The browser gives its pictures as base64.
+base64.workspace = true
+bytes.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["process", "io-util", "net", "rt", "sync", "time", "macros"] }
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

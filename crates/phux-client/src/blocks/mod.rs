@@ -18,6 +18,7 @@
 //! records for a client that draws.
 
 mod asker;
+mod document;
 mod launch;
 mod link;
 mod only;
@@ -28,6 +29,7 @@ pub mod search;
 mod upgrade;
 
 pub use asker::{Asker, AskerError};
+pub use document::{COPY, LOOK, TREE};
 pub use launch::terminal;
 pub use link::{Link, LinkError};
 pub use only::{Candidate, NotOne, only_one};
