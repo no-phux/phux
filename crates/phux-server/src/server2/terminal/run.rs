@@ -33,7 +33,7 @@ use super::signals::Signals;
 use super::start::cells;
 use super::text;
 use super::typing;
-use super::{FROZEN, Runs, SCREEN, VT, carry, found, lock, named, ready, screen};
+use super::{FROZEN, Runs, SCREEN, Terminals, VT, carry, found, lock, named, ready, screen};
 use crate::server2::before;
 
 /// A picture has a multiple of this many lines of history, so that few are
@@ -81,18 +81,17 @@ impl Run {
     /// nothing it says is lost: the engine reads it only once this has
     /// subscribed.
     pub(super) fn begin(
+        of: &Terminals,
         key: (BlockKey, RunId),
         engine: EngineBundle,
         port: BlockPort,
         told: Told,
         question: Question,
-        notes: bool,
-        runs: Runs,
     ) -> Result<Arc<Self>, String> {
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
         let (typed, queue) = typing::Queue::new();
-        let typing = typing::write(terminal.ordered_input.clone(), port.clone(), queue);
+        let typing = typing::write(terminal.clone(), of.colors.clone(), port.clone(), queue);
         let run = Arc::new(Self {
             key,
             port,
@@ -112,10 +111,10 @@ impl Run {
             events: engine.events,
             found: engine.agent_state,
             branch: Branch::default(),
-            says: Says::new(notes.then_some(engine.program_note)),
+            says: Says::new(of.notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
-            runs,
+            runs: of.runs.clone(),
         };
         tokio::task::spawn_local(engine.run);
         tokio::task::spawn_local(typing);

@@ -196,6 +196,12 @@
     "`formats` are bytes that this protocol only carries: the ones a client of a terminal reads and writes. A creator may have others."
   ],
   "formats": {
+    "terminal.colors/1": {
+      "doc": [
+        "What a viewer draws text in that has no color of its own, for programs that ask, in INPUT with the act of focus: red, green and blue of the text, then of what is behind it, a byte each.",
+        "Whoever said it last is believed. Send it when the view opens, when they change, and when the view gets the keyboard."
+      ]
+    },
     "terminal.event/1": {
       "0 key": [
         "action: u32",
