@@ -1,5 +1,6 @@
 //! Ports that a client reaches through the server, and the other way round.
 
+use std::collections::BTreeSet;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixListener;
@@ -442,12 +443,13 @@ fn who_copies_much_still_types() -> Tested {
         let (mut there, _) = port.accept()?;
         std::thread::spawn(move || while there.write_all(&vec![7; MOST_BYTES]).is_ok() {});
     }
-    let mut asked = 10_000;
+    let mut waits = BTreeSet::new();
     for _ in 0..AT_ONCE {
         for id in &open {
-            asked += 1;
+            let request_id = 10_000 + u32::try_from(waits.len())?;
+            waits.insert(request_id);
             client.send(BlockRead {
-                request_id: asked,
+                request_id,
                 caller: None,
                 to: Box::new(wire::Target::Host),
                 method: READ.to_owned(),
@@ -457,6 +459,13 @@ fn who_copies_much_still_types() -> Tested {
         }
     }
     client.type_in(view, "typed\r");
+    while !waits.is_empty() {
+        match client.hear() {
+            ToClient::BlockResult(piece) => assert!(waits.remove(&piece.request_id)),
+            ToClient::Failed(no) => return Err(no.message.into()),
+            _ => {}
+        }
+    }
     client.shows(view, "typed");
     // And other calls are answered.
     assert!(listed(&mut client).is_empty());
