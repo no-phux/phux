@@ -350,3 +350,44 @@ fn a_script_hears_what_happens_in_every_session() {
     assert_eq!(done["closed"]["block_id"], done["block"]);
     assert_eq!(done["gone"]["session_id"], *session);
 }
+
+#[test]
+fn a_script_keeps_values_and_hears_when_they_change() {
+    let server = Server::new();
+    let block = with(&server, "work", &["cat"]);
+    let script = r#"
+        local block = "BLOCK"
+        rex.wait("phux.data_changed", 0) -- From here on it hears.
+        local get = function(at) return call("phux.data.get", at) end
+        local none = get({ key = "test/a" })
+        call("phux.data.set", { key = "test/a", value = "one", revision = 0 })
+        call("phux.data.set", { key = "test/b", value = { two = 2 } })
+        call("phux.data.set", { key = "test/a", value = "of the block", block_id = block })
+        local _, stale = rex.call("phux.data.set", { key = "test/a", value = "x", revision = 0 })
+        local all = call("phux.data.list", { prefix = "test/" }).values
+        call("phux.data.set", { key = "test/a" })
+        local heard = {}
+        for i = 1, 4 do
+          local event, ctx = rex.wait("phux.data_changed", {}, 20)
+          assert(event, i)
+          heard[i] = { event.key, event.revision, ctx.block_id or "server" }
+        end
+        return { none = none, all = all, stale = stale, heard = heard,
+          of_block = get({ key = "test/a", block_id = block }), gone = get({ key = "test/a" }) }
+        "#;
+    let done = told(&server, &script.replace("BLOCK", &id(&block)));
+    let none = json!({ "key": "test/a", "revision": 0 });
+    assert_eq!([&done["none"], &done["gone"]], [&none, &none], "{done}");
+    let one = json!({ "key": "test/a", "value": "one", "revision": 1 });
+    let two = json!({ "key": "test/b", "value": r#"{"two":2}"#, "revision": 2 });
+    assert_eq!(done["all"], json!([one, two]));
+    assert!(done["stale"].to_string().contains("conflict"), "{done}");
+    assert_eq!(done["of_block"]["value"], "of the block");
+    let heard = json!([
+        ["test/a", 1, "server"],
+        ["test/b", 2, "server"],
+        ["test/a", 3, id(&block)],
+        ["test/a", 0, "server"],
+    ]);
+    assert_eq!(done["heard"], heard);
+}

@@ -226,7 +226,9 @@ pub(super) fn reason(why: &LinkError) -> Option<&str> {
 /// What went wrong, in Rex's codes.
 pub(super) fn refused(why: &LinkError) -> ApiError {
     let code = match why {
-        LinkError::Refused(_) if reason(why) == Some("name_taken") => "conflict",
+        LinkError::Refused(_) if matches!(reason(why), Some("name_taken" | "changed")) => {
+            "conflict"
+        }
         LinkError::Refused(failed) => match failed.code {
             ErrorCode::NotFound => "not_found",
             ErrorCode::PermissionDenied => "permission_denied",

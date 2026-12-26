@@ -5,13 +5,20 @@ use std::collections::BTreeMap;
 use phux_protocol::v2::server::EventSent;
 use phux_protocol::v2::terminal::{self, Detail};
 use phux_protocol::v2::{
-    self as wire, BlockKey, Change, LeftWhy, Open, Outcome, RunState, SessionKey, TabKey,
+    self as wire, BlockKey, Change, DataAt, LeftWhy, Open, Outcome, RunState, SessionKey, TabKey,
 };
 use serde_json::{Value, json};
 
 use crate::host::HostEvent;
 use crate::rex::events::{event, exited};
 use crate::two::view::unnamed;
+
+const DATA: &str = "phux.data_changed";
+
+/// Any value may be another than the one that was read.
+pub(super) fn any_data() -> HostEvent {
+    event(DATA, None, None, json!({}))
+}
 
 #[derive(Debug, Default)]
 pub(super) struct Known {
@@ -137,6 +144,10 @@ fn window_id(session: SessionKey, tab: TabKey) -> String {
 impl Known {
     /// What a message of the server means to a script.
     pub(super) fn hear(&mut self, sent: &EventSent) -> Vec<HostEvent> {
+        if let Some(Change::Data { at, key, revision }) = sent.event.change.known() {
+            let told = self.data(sent.session, at, key, *revision);
+            return told.into_iter().collect();
+        }
         let (Some(at), Some(change)) = (sent.session, sent.event.change.known()) else {
             return Vec::new();
         };
@@ -146,6 +157,25 @@ impl Known {
             out.extend(self.viewed(at, view));
         }
         out
+    }
+
+    /// `None` for a block that no script has heard of yet.
+    fn data(
+        &self,
+        session: Option<SessionKey>,
+        at: &DataAt,
+        key: &str,
+        revision: Option<u64>,
+    ) -> Option<HostEvent> {
+        let block = match at {
+            DataAt::Block(block) => Some(self.blocks.get(block)?.id.clone()),
+            _ => None,
+        };
+        let mut fields = json!({ "key": key, "revision": revision.unwrap_or(0) });
+        if let (DataAt::Tab(tab), Some(session)) = (at, session) {
+            fields["window_id"] = window_id(session, *tab).into();
+        }
+        Some(event(DATA, session.map(session_id), block, fields))
     }
 
     fn change(

@@ -57,6 +57,9 @@ fn run_inner(
         .ok_or_else(|| "no phux server socket".to_owned())?;
     let server =
         connected(&socket).map_err(|e| format!("connecting to {}: {e}", socket.display()))?;
+    let own = std::env::var("PHUX_PLUGIN_ID").unwrap_or_default();
+    let own = (!capabilities.is_all()).then(|| format!("{own}/"));
+    let host = PluginHost { server, own };
     let options = Options {
         listen_all: true,
         rex_bin: phux_lua::shim::install(),
@@ -64,8 +67,7 @@ fn run_inner(
         budget: Budget::PLUGIN,
         ..Options::default()
     };
-    let runtime = Runtime::new(Kind::Script, Rc::new(PluginHost(server)), options)
-        .map_err(|e| e.to_string())?;
+    let runtime = Runtime::new(Kind::Script, Rc::new(host), options).map_err(|e| e.to_string())?;
     let prelude = runtime.run_script_str("print", PRINT);
     if let Some(error) = prelude.error {
         return Err(error);
@@ -102,20 +104,38 @@ fn granted(json: Option<&str>, plugin_root: &Path) -> Result<Capabilities, Strin
 }
 
 /// The server. No client and no configuration actions: an event script reacts, it is not pressed.
-struct PluginHost(Rc<dyn Host>);
+struct PluginHost {
+    server: Rc<dyn Host>,
+    /// How the keys of its values begin. None when it may use everyone's.
+    own: Option<String>,
+}
 
 impl Host for PluginHost {
     fn call(&self, method: &str, args: Args) -> Result<Value, ApiError> {
-        self.0.call(method, args)
+        if let (Some(own), true) = (&self.own, method.starts_with("phux.data.")) {
+            only_own(own, &args)?;
+        }
+        self.server.call(method, args)
     }
 
     fn listen(&self, listen: &Listen, events: EventSink) -> Result<(), ApiError> {
-        self.0.listen(listen, events)
+        self.server.listen(listen, events)
     }
 
     fn log(&self, level: Level, message: &str) {
         log(level, message);
     }
+}
+
+/// A script without every grant neither reads nor changes the values of others.
+fn only_own(own: &str, args: &Args) -> Result<(), ApiError> {
+    let named = args.get("key").or_else(|| args.get("prefix"));
+    let named = named.and_then(Value::as_str);
+    if named.is_some_and(|key| key.starts_with(own)) {
+        return Ok(());
+    }
+    let why = format!("without every grant, a key or prefix has to begin with {own:?}");
+    Err(ApiError::new("permission_denied", why))
 }
 
 /// One stamped line on stderr, which the server sends to the script's log.

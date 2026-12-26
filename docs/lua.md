@@ -307,6 +307,21 @@ On a phux 2.0 server, scripts reach blocks of every kind:
 In a plugin, `block.call` and the flavors of other creators need every
 [grant](./plugins.md#lua-script-grants): phux cannot tell what they reach.
 
+A 2.0 server also keeps values for scripts, as text of at most 64 KiB:
+
+| Method | Arguments | Result |
+| --- | --- | --- |
+| `phux.data.get` | `key` | `key`, `value`, `revision`. Without a value, `revision` is 0. |
+| `phux.data.list` | `prefix?` | `values`, each like the result of `get` |
+| `phux.data.set` | `key`, `value?`, `revision?` | Nothing. A table is kept as JSON. Without `value`, the key is removed. |
+
+- A value belongs to the server, or to the `session_id`, `window_id` or
+  `block_id` you pass, and is removed with it.
+- Pass the `revision` you read to `phux.data.set` to have it refused with
+  `conflict` when the value changed since. Zero means that no value is there.
+- A plugin's keys begin with its ID and a slash, such as `acme.notes/open`. A
+  plugin without every grant can use no others.
+
 ### Script events
 
 For `rex.on(name, function(ctx, event) ... end)` and `rex.wait`, `ctx.origin`
@@ -328,7 +343,11 @@ Server [config hooks](./reference/hooks.md) use separate names and keys.
 | `terminal.child_exited` | `exit_code`, plus `error` for nonzero status. Sent before `block_closed` when status is known. |
 | `terminal.bell` | No additional fields |
 
-On a 2.0 server, a program that rings often is heard once a second. An event
+On a 2.0 server, `phux.data_changed` has the `key` and `revision` of a value
+that was set, or revision zero when it was removed; read the value to see it.
+Without a `key`, phux cannot tell which values changed, so read yours again.
+
+A program that rings often is heard once a second there. An event
 that another creator declares arrives as `CREATOR.EVENT` with its JSON fields.
 After an [upgrade](./reference/cli.md#phux-upgrade), a plugin's script starts
 again: it hears what happens from then on, and not what happened in between.

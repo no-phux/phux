@@ -5,6 +5,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use phux_protocol::v2::client::Showing;
+use serde_json::{Value, json};
 
 use crate::cli::{phux, with};
 use crate::client::Client;
@@ -265,6 +266,10 @@ path = "asks.lua"
     let script = r#"
 local _, why = rex.call("block.call", { block_id = "block:1", method = "end" })
 print(why, #rex.call("session.list").sessions)
+local kept = rex.call("phux.data.set", { key = "test.asks/own", value = "mine" })
+local _, other = rex.call("phux.data.get", { key = "test.else/own" })
+local _, all = rex.call("phux.data.list", {})
+print(kept and "kept", other, all)
 rex.stop(0)
 "#;
     std::fs::write(root.join("asks.lua"), script)?;
@@ -273,7 +278,26 @@ rex.stop(0)
     let server = Server::at(home);
     until("its refusal", || {
         let said = phux(&server, &["plugin", "log", "--startup=asks"]).out;
-        said.contains("capability denied").then_some(())
+        let refused = said.matches("permission_denied").count();
+        (refused == 2 && said.contains("kept\t") && said.contains("capability denied"))
+            .then_some(())
     });
     Ok(())
+}
+
+/// Where a script finds what the bundled plugins publish.
+#[test]
+fn what_usage_and_agent_stats_publish_is_a_value_of_the_server() {
+    let server = Server::new();
+    let kept = |key: &str| {
+        let read = format!("return assert(rex.call('phux.data.get', {{ key = '{key}' }}))");
+        let row = phux(&server, &["lua", "do", "--json", "-e", &read]).json();
+        serde_json::from_str::<Value>(row["value"].as_str().unwrap_or_default()).ok()
+    };
+    let usage = phux(&server, &["agent", "usage", "--publish", "--json"]).json();
+    assert_eq!(kept("com.phux.usage/v1"), Some(usage));
+    let stats = phux(&server, &["agent-stats-worker", "--publish"]);
+    assert_eq!(stats.code, Some(0), "{stats:?}");
+    let stats = kept("com.phux.agent-stats/v1");
+    assert_eq!(stats, Some(json!({ "v": 1, "agents": {} })));
 }

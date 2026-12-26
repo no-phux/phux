@@ -29,6 +29,7 @@ use crate::rex::CLIENT_METHODS;
 use crate::rex::terminal::PREFIX;
 
 mod change;
+mod data;
 mod events;
 mod ids;
 mod line;
@@ -96,6 +97,9 @@ async fn dispatch(line: &mut Line, method: &str, args: Args) -> Result<Value, Ap
         return terminal::call(line, method, args).await;
     }
     let args = &args;
+    if let Some(method) = method.strip_prefix(data::PREFIX) {
+        return data::call(line, method, args).await;
+    }
     match method {
         "server.status" => server::status(line).await,
         "server.version" => Ok(crate::rex::version()),

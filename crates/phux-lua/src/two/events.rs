@@ -23,7 +23,7 @@ use crate::rex::events::Filter;
 
 mod known;
 
-use known::Known;
+use known::{Known, any_data};
 
 /// Until a server that is gone is looked for again.
 const RETRY: Duration = Duration::from_secs(1);
@@ -113,6 +113,8 @@ impl Follower {
             caller: None,
             to: Box::new(wire::Subscription {
                 every_session: true,
+                // Values of the host change there.
+                host: true,
                 ..wire::Subscription::default()
             }),
             asked_by: None,
@@ -126,9 +128,13 @@ impl Follower {
                 ToClient::HostViewed(part) if part.request_id == reading.host => {
                     let more = part.more == Some(true);
                     let news = reading.sessions(&mut link, &mut self.known, &part.view, more);
-                    news.await?
+                    let mut news = news.await?;
+                    // Which values changed until now, nobody can say.
+                    news.extend((!more).then(any_data));
+                    news
                 }
                 ToClient::SessionViewed(part) => reading.session(&mut self.known, part),
+                ToClient::EventSent(event) if is_data(&event) => self.known.hear(&event),
                 ToClient::EventSent(event) if reading.is_ahead_of(&event) => Vec::new(),
                 ToClient::EventSent(event) if is_missed(&event) => {
                     reading.host(&mut link).await?;
@@ -152,6 +158,11 @@ impl Follower {
         let mut heard = news.into_iter().filter(|event| self.filter.admits(event));
         heard.all(|event| self.sink.send(event))
     }
+}
+
+/// A value stands for itself: no reading of a session has it.
+fn is_data(event: &EventSent) -> bool {
+    matches!(event.event.change.known(), Some(Change::Data { .. }))
 }
 
 fn is_missed(event: &EventSent) -> bool {
