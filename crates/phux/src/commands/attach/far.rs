@@ -358,7 +358,13 @@ pub(crate) fn split_path(text: &str) -> Result<Option<(&str, &str)>, Refusal> {
 /// the command the targets there. `None` when they are on this computer, or
 /// `--socket` or `--remote` says where they are.
 pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Option<Far>, ExitCode> {
-    if socket.is_some() || crate::commands::verb_remote(command).is_some() {
+    if socket.is_some() {
+        return Ok(None);
+    }
+    if let Some(far) = by_remote(command)? {
+        return Ok(Some(far));
+    }
+    if crate::commands::verb_remote(command).is_some() {
         return Ok(None);
     }
     let ends = match command {
@@ -375,6 +381,7 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
         // Two that take something else than a target: `HOST:/path`, `@N:PORT`.
         Command::Download(args) => (by_path(&mut args.source, ends), args.json),
         Command::Forward(args) => (by_port(args.pane.as_mut(), ends), false),
+        Command::Ls(args) => (by_list(&mut args.session, &here), args.json.json),
         _ => {
             if let Some((target, why, json)) = targets::only_here(command) {
                 return stays_here(target, why, &here)
@@ -387,6 +394,52 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
         }
     };
     far.map_err(|refusal| refusal.emit(json))
+}
+
+/// `--remote BOX`, when ssh is the way to that computer.
+fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
+    // A UI that is shown over the way ends by itself.
+    let ends = match command {
+        Command::New(args) if !args.json => Ends::Never,
+        _ => Ends::OnEvery,
+    };
+    let Some((remote, json)) = targets::remote(command) else {
+        return Ok(None);
+    };
+    let over_ssh = |name: &String| {
+        remote::find(name).is_some_and(|entry| entry.endpoint.starts_with("ssh://"))
+    };
+    let Some(computer) = remote.take_if(|name| over_ssh(name)) else {
+        return Ok(None);
+    };
+    Far::open(&computer, Takes::Targets, ends)
+        .map(Some)
+        .map_err(|refusal| refusal.emit(json))
+}
+
+/// `phux ls BOX` and `phux ls BOX/SESSION`. A session here goes first.
+fn by_list(session: &mut Option<String>, socket: &Path) -> Result<Option<Far>, Refusal> {
+    let Some(text) = session.as_deref() else {
+        return Ok(None);
+    };
+    let (computer, there) = if !text.contains('/') && is_added(text)? {
+        if here::fits_here(text, text, socket)? {
+            return Ok(None);
+        }
+        (text.to_owned(), None)
+    } else if let Some((computer, there)) = split(text, socket)? {
+        (computer, Some(there))
+    } else {
+        return Ok(None);
+    };
+    *session = there;
+    Far::open(&computer, Takes::Targets, Ends::OnEvery).map(Some)
+}
+
+/// Whether what `phux attach` is given names an added computer, or may.
+#[cfg(feature = "line2")]
+pub(crate) fn is_elsewhere(text: &str) -> bool {
+    remote::find(text).is_some() || !matches!(split(text, &default_socket_path()), Ok(None))
 }
 
 fn by_path(source: &mut String, ends: Ends) -> Result<Option<Far>, Refusal> {

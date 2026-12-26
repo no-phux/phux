@@ -11,6 +11,7 @@ use serde_json::json;
 
 use super::aim::read;
 use super::{Done, EXIT_USAGE, Refusal, Two, codes};
+use crate::commands::attach::far;
 use crate::commands::{InsertPaneArgs, MvArgs, SlotAction, SlotArgs, SpawnSplit, SwapPaneArgs};
 
 /// Next to a block, divided as the arguments say.
@@ -74,7 +75,7 @@ impl Two {
     ) -> Done {
         self.link.done(request).await?;
         if !self.json {
-            outln!("{summary}");
+            outln!("{summary}{}", far::on_there());
             return Ok(ExitCode::SUCCESS);
         }
         let mut said = json!({ "schema_version": 1, "operation": operation });

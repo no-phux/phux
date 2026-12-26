@@ -18,6 +18,7 @@ use phux_protocol::v2::words::Target;
 use super::aim::{SessionLine, read};
 use super::open::named;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
+use crate::commands::attach::far::{asked, on_there};
 use crate::commands::confirm::confirmed_for;
 use crate::commands::kill::nothing_to_kill;
 use crate::commands::{DetachArgs, KillArgs, LockArgs, RenameArgs, RmArgs, UnlockArgs};
@@ -114,7 +115,12 @@ pub(super) async fn rename(mut two: Two, args: RenameArgs) -> Done {
     if two.json {
         return Ok(crate::output::json(&rename_document(&args.target, &name)));
     }
-    outln!("renamed {} to {}", quoted(&args.target), quoted(&name));
+    outln!(
+        "renamed {}{} to {}",
+        quoted(&args.target),
+        on_there(),
+        quoted(&name)
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -148,7 +154,7 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
             "key": tab.to_string(),
         })));
     }
-    outln!("{verb}ed {}", quoted(target));
+    outln!("{verb}ed {}{}", quoted(target), on_there());
     Ok(ExitCode::SUCCESS)
 }
 
@@ -176,7 +182,11 @@ pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     } else {
         String::new()
     };
-    if let Err(code) = confirmed_for(json, args.yes, &format!("kill {target}{several}")) {
+    if let Err(code) = confirmed_for(
+        json,
+        args.yes,
+        &format!("kill {target}{}{several}", on_there()),
+    ) {
         return Ok(code);
     }
     two.make(operation, &Request::close(thing.close(), 0))
@@ -190,7 +200,7 @@ fn killed(json: bool, target: &str, members: Option<u32>) -> ExitCode {
     if json {
         return crate::output::json(&KillDocument::new(target, members, members));
     }
-    outln!("killed {target}");
+    outln!("killed {target}{}", on_there());
     ExitCode::SUCCESS
 }
 
@@ -200,6 +210,12 @@ const GOING: Duration = Duration::from_secs(10);
 /// End the server itself, which keeps what it knows for the next one. The
 /// process is the one at the other end of this connection.
 async fn stop_server(mut two: Two) -> Done {
+    // There the other end is only the way to it.
+    if let Some(computer) = asked() {
+        let message = format!("the server on '{computer}' can only be ended there");
+        let remedy = "run `phux kill --server` on that computer";
+        return Err(Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE));
+    }
     let pid = two.link.server_pid().map(Pid::from_raw);
     let ended = pid.is_some_and(|pid| kill_process(pid, Signal::SIGTERM).is_ok());
     if !ended {
@@ -220,7 +236,7 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
     let json = two.json;
     let target = &args.target;
     let thing = two.thing(target).await?;
-    if let Err(code) = confirmed_for(json, args.yes, &format!("remove {target}")) {
+    if let Err(code) = confirmed_for(json, args.yes, &format!("remove {target}{}", on_there())) {
         return Ok(code);
     }
     let ends = two.view()?.takes_along(thing.close()).ends.len();
@@ -240,7 +256,7 @@ pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
             "target": target,
         })));
     }
-    outln!("removed {}", quoted(target));
+    outln!("removed {}{}", quoted(target), on_there());
     Ok(ExitCode::SUCCESS)
 }
 
@@ -258,7 +274,7 @@ pub(super) async fn detach(mut two: Two, args: DetachArgs) -> Done {
     let whom = args.session.as_ref().map_or_else(
         || "detach every client".to_owned(),
         |name| format!("detach the clients of {name}"),
-    );
+    ) + &on_there();
     if let Err(code) = confirmed_for(two.json, args.yes, &whom) {
         return Ok(code);
     }
