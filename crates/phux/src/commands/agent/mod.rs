@@ -1,7 +1,7 @@
 mod action;
 pub(crate) mod action_flags;
 mod answer;
-mod fork;
+pub(crate) mod fork;
 mod hook_payload;
 mod hook_recap;
 mod hook_transcript;

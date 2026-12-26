@@ -27,6 +27,18 @@ fn plugin(server: &Server) {
     fs::write(config.join("config.toml"), plugins).unwrap();
 }
 
+/// Its conversation can be forked under an id that phux gives.
+fn talks(server: &Server) {
+    let template = server.home.path().join("plugin/integrations/fake.toml");
+    let session = "\n[session_identity]\nmode = \"native-or-phux\"\n\
+                   native_env = \"PHUX_CLAUDE_SESSION_ID\"\nrestore = \"external-cli\"\n\
+                   resume_args = [\"${PHUX_AGENT_SESSION_ID}\"]\n\
+                   fresh_args = [\"--as\", \"${PHUX_AGENT_SESSION_ID}\"]\n\
+                   fork_args = [\"--from\", \"${PHUX_AGENT_SESSION_ID}\"]\n";
+    let was = fs::read_to_string(&template).unwrap();
+    fs::write(&template, was + session).unwrap();
+}
+
 fn start(server: &Server, name: &str, at: &str, more: &[&str]) -> Said {
     let args = [
         "agent", "start", name, "--json", "--kind", "claude", "--target", at,
@@ -63,6 +75,49 @@ fn an_agent_starts_in_a_shell_and_is_waited_for() {
     assert_eq!(again.0, "agent_pane_busy");
     let taken = start(&server, "helper", &other, &["--force"]).refusal();
     assert_eq!(taken.0, "agent_name_taken");
+}
+
+/// The copy runs beside it, or in a tab, with the id of the conversation.
+#[test]
+fn a_conversation_is_forked_beside_its_agent() {
+    let server = Server::new();
+    plugin(&server);
+    talks(&server);
+    let at = with(&server, "work", &["cat"]);
+    let fork = |more: &[&str]| {
+        let args = ["agent", "fork", "--json", &at];
+        phux(&server, &[&args, more].concat())
+    };
+    let none = fork(&[]).refusal();
+    assert_eq!(none.0, "fork_unsupported");
+    let open = [
+        "agent",
+        "session",
+        "open",
+        "--provider",
+        "claude",
+        "--native-id",
+        "thread-7",
+        &at,
+    ];
+    let opened = phux(&server, &open);
+    assert_eq!(opened.code, Some(0), "{opened:?}");
+
+    for (more, place) in [(&[][..], "split"), (&["--tab"], "tab")] {
+        let forked = fork(more).json();
+        assert_eq!(forked["placement"], place, "{forked}");
+        assert_eq!(forked["parent"], at.as_str());
+        let argv = forked["argv"].as_array().unwrap();
+        let more: Vec<_> = argv[3..].iter().filter_map(|one| one.as_str()).collect();
+        assert!(matches!(more[..], ["--from", "thread-7", "--as", id] if id != "thread-7"));
+        shows(&server, &format!("@{}", forked["terminal_id"]), "it-runs");
+    }
+    let tabs = phux(&server, &["ls", "--json", "work"]).json();
+    let blocks = tabs["blocks"].as_array().unwrap();
+    let in_first = blocks
+        .iter()
+        .filter(|block| block["place"]["tab"] == blocks[0]["place"]["tab"]);
+    assert_eq!(in_first.count(), 2, "{tabs}");
 }
 
 /// What is refused has typed nothing and named nothing.

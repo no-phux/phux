@@ -18,8 +18,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agent_log, agents, codes, not_yet, start, turn,
-    without,
+    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agent_log, agents, codes, fork, not_yet, start,
+    turn, without,
 };
 use crate::commands::agent::AgentAction;
 use crate::commands::{AgentArgs, NoteLevelArg, NotifyArgs};
@@ -141,6 +141,12 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
         } => {
             two.json |= flags.json;
             turn::send_keys(two, &target, &keys, &flags).await
+        }
+        AgentAction::Fork {
+            target, tab, json, ..
+        } => {
+            two.json |= json;
+            fork::run(two, &target, tab).await
         }
         AgentAction::Session { action } => agent_log::session(two, action).await,
         AgentAction::Emit { target, flags } => {

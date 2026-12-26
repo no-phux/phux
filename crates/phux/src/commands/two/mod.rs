@@ -25,6 +25,7 @@ mod change;
 mod declared;
 mod doctor;
 mod download;
+mod fork;
 mod git;
 mod launch;
 mod look;
