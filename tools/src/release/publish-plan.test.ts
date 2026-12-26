@@ -113,6 +113,16 @@ describe("decide", () => {
     expect(plan.delete.toSorted()).toEqual(["pi-v0.24.0", "v0.39.0"]);
   });
 
+  test("a red draft holds back neither the next version nor its own deletion after it", () => {
+    const stuck = [rel("v0.40.0", false, "pub"), rel("v0.41.0", true, "red")];
+    const next = decide([...stuck, rel("v0.42.0", true, "new")], greenOnly("new"), {
+      eventSha: "new",
+    });
+    expect(next).toMatchObject({ publish: ["v0.42.0"], delete: [] });
+    const after = decide([...stuck, rel("v0.42.0", false, "new")], greenOnly("new"));
+    expect(after).toMatchObject({ publish: [], delete: ["v0.41.0"] });
+  });
+
   test("reconcile ships each component's newest green draft", () => {
     const releases = [
       rel("pi-v0.1.0", false, "pub"),
