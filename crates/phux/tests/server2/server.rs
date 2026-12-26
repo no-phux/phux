@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use phux_config::KeepAwake;
 use phux_resource::creator::Creator;
 use phux_server::hub::SatelliteSource;
-use phux_server::server2::{Config, SOCKET, Start, serve};
+use phux_server::server2::{Config, SOCKET, Settings, Start, serve};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
@@ -208,18 +208,16 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
         .enable_all()
         .build()
         .unwrap();
+    let mut theirs = phux_config::Config::default();
+    theirs.defaults.shell = Some("/bin/sh".to_owned());
+    theirs.defaults.keep_awake = KeepAwake::Off;
     let config = Config {
         dir,
         name: "here".to_owned(),
         engine: Arc::new(phux_terminal::TerminalEngine),
-        shell: "/bin/sh".to_owned(),
-        first: phux_config::FirstSession::default(),
-        notes: false,
-        history: phux_config::ScrollbackLimits::default(),
+        settings: Settings::fixed(&theirs),
         creators: vec![more],
         judges_within,
-        awake: KeepAwake::Off,
-        agent: false,
         linked: SatelliteSource::new(|| Ok(Vec::new())),
         ssh: "ssh".into(),
         stop,

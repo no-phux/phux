@@ -13,13 +13,13 @@ use super::answers::Answers;
 use super::awake::Awake;
 use super::client::Client;
 use super::closing::Closing;
-use super::first::First;
 use super::handover::{Door, Waits};
 use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
 use super::rest::Rest;
 use super::send::Sent;
+use super::settings::Current;
 use super::sizes::Sizes;
 use super::views::Views;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
@@ -48,7 +48,7 @@ pub(super) struct Server {
     pub(super) live: Live,
     pub(super) id: InstanceId,
     pub(super) name: String,
-    pub(super) first: First,
+    pub(super) settings: Current,
     pub(super) awake: Awake,
     pub(super) keys: Broker<Offer>,
     pub(super) clients: BTreeMap<u32, Client>,
@@ -82,7 +82,7 @@ impl Host {
         registry: Registry<Stored, Rest>,
         id: InstanceId,
         name: String,
-        first: First,
+        settings: Current,
         claimed: Vec<Claimed>,
         judges_within: Duration,
         door: Door,
@@ -98,7 +98,7 @@ impl Host {
                 live: Live::default(),
                 id,
                 name,
-                first,
+                settings,
                 awake: Awake::default(),
                 keys: Broker::default(),
                 clients: BTreeMap::new(),

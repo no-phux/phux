@@ -45,7 +45,7 @@ pub(crate) struct Reread {
     pub(crate) changed: Vec<String>,
     /// Why each changed setting that waits for the next start does.
     pub(crate) waiting: Vec<String>,
-    pub(crate) defaults: phux_config::DefaultsCfg,
+    pub(crate) config: phux_config::Config,
     next: Map<String, Value>,
 }
 
@@ -70,20 +70,25 @@ impl ConfigSections {
         }
     }
 
-    /// Re-read the config. `None` without a reader or when that fails.
-    pub(crate) fn reread(&self) -> Option<Reread> {
-        let config = (self.read.as_ref()?)().ok()?;
+    /// Re-read the config. `None` without a reader, `Err` says what is wrong
+    /// with it.
+    pub(crate) fn reread(&self) -> Option<Result<Reread, String>> {
+        let read = self.read.as_ref()?;
+        Some(read().map(|config| self.compared(config)))
+    }
+
+    fn compared(&self, config: phux_config::Config) -> Reread {
         let next = sections(&config);
-        Some(Reread {
+        Reread {
             changed: changed(&self.last, &next),
             waiting: AT_START
                 .iter()
                 .filter(|key| setting(&self.boot, key) != setting(&next, key))
                 .map(|key| format!("{key} is read when the server starts"))
                 .collect(),
-            defaults: config.defaults,
+            config,
             next,
-        })
+        }
     }
 
     /// Remember `reread` as the applied config.
@@ -143,12 +148,12 @@ mod tests {
     fn the_baseline_moves_only_on_commit() -> Result<(), String> {
         let boot = parse("")?;
         let mut tracker = ConfigSections::new(&boot, || parse("[labs]\nresync-logs = true\n"));
-        let first = tracker.reread().ok_or("re-read")?;
+        let first = tracker.reread().ok_or("re-read")??;
         assert_eq!(first.changed, ["labs"]);
-        let again = tracker.reread().ok_or("re-read")?;
+        let again = tracker.reread().ok_or("re-read")??;
         assert_eq!(again.changed, ["labs"]);
         tracker.commit(first);
-        let after = tracker.reread().ok_or("re-read")?;
+        let after = tracker.reread().ok_or("re-read")??;
         assert!(after.changed.is_empty() && after.waiting.is_empty());
         assert!(ConfigSections::default().reread().is_none());
         Ok(())
@@ -164,7 +169,7 @@ mod tests {
             "defaults.retain-on-exit is read when the server starts",
         ];
         for _ in 0..2 {
-            let reread = tracker.reread().ok_or("re-read")?;
+            let reread = tracker.reread().ok_or("re-read")??;
             assert_eq!(reread.waiting, waits);
             tracker.commit(reread);
         }

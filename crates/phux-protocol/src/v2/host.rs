@@ -2,7 +2,7 @@
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
 //! block, but for [`SEARCH`]: one only tells which folder it is in, whatever kind
-//! it is. Each but [`KEEP_AWAKE`] and [`SSH_REPLY`] only reads, and is asked in
+//! it is. Each but [`KEEP_AWAKE`], [`RELOAD`], [`SSH_REPLY`] and [`UPGRADE`] only reads, and is asked in
 //! [`JSON`]. All but [`SEARCH`] take
 //! `Input`, for they show what no pane does: a client that only looks gets none.
 
@@ -32,6 +32,10 @@ pub const PATHS: &str = "host.paths";
 /// runs goes on in it. Asked an [`UpgradeAsked`], it answers an
 /// [`UpgradeAnswer`] in [`JSON`].
 pub const UPGRADE: &str = "host.upgrade";
+/// The server reads the person's config again. Asked `{}`, it answers a
+/// [`Reloaded`] in [`JSON`]. A config that is wrong is refused, and the one
+/// before goes on.
+pub const RELOAD: &str = "host.reload";
 /// Text in all that blocks still hold. Asked a [`SearchAsked`], it answers a
 /// [`SearchPage`](crate::search::SearchPage) in [`JSON`]. What is no block, or
 /// one that this client may not see, is left out without a word.
@@ -159,6 +163,16 @@ pub struct PathsAsked {
     pub query: String,
     /// Look beneath it too.
     pub recursive: bool,
+}
+
+/// What [`RELOAD`] answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reloaded {
+    /// The sections of the config that are not as they were.
+    pub changed: Vec<String>,
+    /// What only counts when the server starts again, a sentence for each.
+    #[serde(default)]
+    pub waiting: Vec<String>,
 }
 
 /// What [`UPGRADE`] is asked.

@@ -1,28 +1,17 @@
 //! The first session, when a client leaves it to the server: it asks for one
 //! without a name.
 
-use phux_config::{DEFAULT_SESSION_NAME, FirstSession, NameRng};
+use phux_config::{DEFAULT_SESSION_NAME, NameRng};
 use phux_core::block::RESERVED;
 use phux_core::resource::{LaunchSpec, TerminalLaunch};
 use phux_protocol::v2::client::Apply;
 use phux_protocol::v2::{LayoutNode, NewBlock, NewTab, Op, Opaque};
 use sha2::{Digest, Sha256};
 
+use super::settings::Settings;
 use super::{COMMAND, CREATOR, OPTIONS, SHELL};
 
-/// What the person's config says of it.
-#[derive(Debug)]
-pub(super) struct First {
-    names: FirstSession,
-    /// What runs in a terminal that was opened with nothing to run.
-    pub(super) shell: String,
-}
-
-impl First {
-    pub(super) const fn new(names: FirstSession, shell: String) -> Self {
-        Self { names, shell }
-    }
-
+impl Settings {
     /// Give the session its name, and the shell in it what the config runs
     /// there. The same request comes out the same each time it is sent.
     pub(super) fn choose(&self, ask: &mut Apply) {
@@ -38,12 +27,12 @@ impl First {
         let mut seed = [0; 8];
         seed.copy_from_slice(&ask.operation.as_bytes()[8..]);
         let mut rng = NameRng::seeded(u64::from_be_bytes(seed));
-        *name = self.names.name(cwd.as_deref(), &mut rng);
+        *name = self.first.name(cwd.as_deref(), &mut rng);
         if RESERVED.contains(&name.as_str()) {
             DEFAULT_SESSION_NAME.clone_into(name);
         }
 
-        let (Some(text), Some((block, options, mut launch))) = (&self.names.command, shell) else {
+        let (Some(text), Some((block, options, mut launch))) = (&self.first.command, shell) else {
             return;
         };
         launch.argv = vec![self.shell.clone(), "-c".to_owned(), text.clone()];

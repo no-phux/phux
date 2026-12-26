@@ -254,6 +254,21 @@ impl Link {
         serde_json::from_slice(&answer.bytes).map_err(|why| LinkError::Nonsense(why.to_string()))
     }
 
+    /// Have that machine do something, with JSON for JSON.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn call_host(
+        &mut self,
+        method: &str,
+        args: &serde_json::Value,
+    ) -> Result<serde_json::Value, LinkError> {
+        let args = wire::Opaque::new(JSON, args.to_string());
+        let answer = self.call(wire::Target::Host, method, args, false).await?;
+        serde_json::from_slice(&answer.bytes).map_err(|why| LinkError::Nonsense(why.to_string()))
+    }
+
     /// One piece of a file on that machine.
     ///
     /// # Errors

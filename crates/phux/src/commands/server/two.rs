@@ -77,7 +77,7 @@ fn prepared(
     let engine = Arc::new(phux_terminal::TerminalEngine);
     let config = Config::of(&theirs, dir_of(&socket), engine);
     let start = Start {
-        first: first(args, &config.shell)?,
+        first: first(args, &config.settings.shell)?,
         socket: Some(socket),
         again: theirs.restore.on_start,
         login: by_service,

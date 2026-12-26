@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use phux_client::agent::document::V1;
 use phux_client::diagnostics::{DoctorCheck, DoctorDocument};
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{default_socket_path, is_line_two};
 
 use crate::commands::cli_runtime;
 
@@ -36,7 +36,7 @@ use credentials::{check_client_certs, check_token_store, check_workload_authorit
 use permissions::check_permissions;
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
-use render::count;
+pub(crate) use render::count;
 use server_health::check_server_health;
 use state::check_state;
 use supervision::check_supervision;
@@ -84,7 +84,7 @@ pub(crate) struct Check {
 }
 
 impl Check {
-    fn pass(name: &'static str, detail: impl Into<String>) -> Self {
+    pub(crate) fn pass(name: &'static str, detail: impl Into<String>) -> Self {
         Self {
             name,
             status: Status::Pass,
@@ -102,7 +102,11 @@ impl Check {
         }
     }
 
-    fn fail(name: &'static str, detail: impl Into<String>, hint: impl Into<String>) -> Self {
+    pub(crate) fn fail(
+        name: &'static str,
+        detail: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
         Self {
             name,
             status: Status::Fail,
@@ -124,24 +128,30 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
         check_socket_path(&socket_path),
         check_server(&socket_path),
     ];
-    // Several server-health conditions can hold at once; each is reported.
-    checks.extend(check_server_health(&socket_path));
     checks.extend(check_supervision(&socket_path));
-    checks.extend(check_permissions(&socket_path));
+    // The rest of these a 2.0 server is not asked.
+    let is_one = !is_line_two(&socket_path);
+    if is_one {
+        // Several server-health conditions can hold at once; each is reported.
+        checks.extend(check_server_health(&socket_path));
+        checks.extend(check_permissions(&socket_path));
+        checks.push(plugins::check(&socket_path));
+    }
     checks.extend([
-        plugins::check(&socket_path),
         check_agent_shim(),
         check_skill(),
         check_remote_cert(),
         check_token_store(),
         check_workload_authority(),
         check_client_certs(),
-        check_remote_listeners(&socket_path),
-        check_remote_reachable(&socket_path),
         check_logs(),
         check_audit(&socket_path),
     ]);
-    checks.extend(check_remote_replies(&socket_path));
+    if is_one {
+        checks.push(check_remote_listeners(&socket_path));
+        checks.push(check_remote_reachable(&socket_path));
+        checks.extend(check_remote_replies(&socket_path));
+    }
     checks.extend(check_remote_cert_chain());
     let policy = phux_config::machine_policy::MachinePolicy::read();
     checks.extend(check_machine_policy(&policy));
@@ -300,6 +310,10 @@ pub(super) fn check_server(socket_path: &std::path::Path) -> Check {
         );
     };
 
+    #[cfg(feature = "line2")]
+    if is_line_two(socket_path) {
+        return rt.block_on(super::two::doctor(socket_path));
+    }
     match rt.block_on(phux_client::state::get_state(socket_path)) {
         Ok(view) => {
             let sessions = count(view.snapshot().sessions.len(), "session", "sessions");

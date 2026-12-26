@@ -462,7 +462,7 @@ fn finish(socket: Option<PathBuf>, hyprland: bool) {
     if let Ok(rt) = crate::commands::cli_runtime()
         && rt
             .block_on(super::config::ring_config_reload(&socket_path))
-            .is_ok()
+            .is_ok_and(|done| done.is_told())
     {
         outln!("reloaded attached phux clients");
     }

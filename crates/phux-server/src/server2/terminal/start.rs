@@ -130,9 +130,10 @@ impl Terminals {
         let (cols, rows) = size.unwrap_or((COLS, ROWS));
         let saved = start.saved.as_ref();
         let near = start.hints.directory.clone();
+        let shell = self.settings.now().shell;
         let command = command(
             launch,
-            (&self.shell, self.login),
+            (&shell, self.login),
             last::directory(saved),
             near,
             &self.socket,
@@ -178,7 +179,7 @@ impl Terminals {
             cols,
             rows,
             source,
-            scrollback: self.history,
+            scrollback: self.settings.now().history,
             token: CancellationToken::new(),
             default_colors: *lock(&self.colors),
             reports: EngineReports {

@@ -8,9 +8,7 @@ use crate::keep_awake::{Held, Wants};
 /// What the person wants, and what came of it.
 #[derive(Debug, Default)]
 pub(super) struct Awake {
-    /// What the configuration says.
-    pub(super) configured: KeepAwake,
-    /// What a client chose instead.
+    /// What a client chose instead of what the configuration says.
     pub(super) asked: Option<KeepAwake>,
     pub(super) held: Option<Held>,
 }
@@ -20,7 +18,7 @@ impl Wants for Host {
         self.with(|server, _| {
             let awake = &server.awake;
             (
-                awake.asked.unwrap_or(awake.configured),
+                awake.asked.unwrap_or_else(|| server.settings.now().awake),
                 server.live.working(),
             )
         })
