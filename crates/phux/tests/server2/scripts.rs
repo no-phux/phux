@@ -160,3 +160,38 @@ fn a_script_is_told_what_to_do_about_a_refusal() -> Tested {
     }
     Ok(())
 }
+
+/// A name that would be read as something else names nothing.
+#[test]
+fn a_session_gets_no_name_that_can_not_be_said() {
+    let server = Server::new();
+    for name in ["a:b", "@7", "#x"] {
+        let said = phux(&server, &["new", "--json", "-s", name, "--", "cat"]);
+        assert_eq!(said.code, Some(2), "{name}: {said:?}");
+        assert_eq!(said.refusal().0, "invalid_session_name", "{name}");
+    }
+}
+
+/// A script sets how long it waits, and is told what to do next.
+#[test]
+fn a_silent_server_is_waited_for_as_long_as_was_said() -> Tested {
+    let home = tempfile::tempdir()?;
+    let socket = home.path().join("phux2.sock");
+    let _silent = std::os::unix::net::UnixListener::bind(&socket)?;
+    let ls = |within: &str| {
+        let mut ls = phux_command(home.path(), &socket);
+        ls.args(["ls", "--json"])
+            .env("PHUX_TIMEOUT", within)
+            .output()
+    };
+    let said = ls("0.2")?;
+    assert_eq!(said.status.code(), Some(4), "{said:?}");
+    let error: Value = serde_json::from_slice(&said.stderr)?;
+    assert_eq!(error["error"]["code"], "timeout");
+    let message = error["error"]["message"].as_str().ok_or("a message")?;
+    assert!(message.contains("0.2"), "{message}");
+    assert_ne!(error["remedy"], "", "{error}");
+    let said = ls("abc")?;
+    assert_eq!(said.status.code(), Some(2), "{said:?}");
+    Ok(())
+}
