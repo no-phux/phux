@@ -10,11 +10,28 @@ use phux_core::block::BlockKey;
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Hold;
-use phux_resource::creator::Size;
+use phux_protocol::wire::frame::ErrorCode;
+use phux_resource::creator::{Size, SizeUnit};
 
 use super::client::Client;
 use super::host::Server;
 use super::same;
+use crate::edge2::No;
+
+/// A size a block of this unit can have.
+pub(super) fn fits(size: Size, unit: SizeUnit) -> Result<Size, No> {
+    let fits = size.unit == unit
+        && (1..=10_000).contains(&size.width)
+        && (1..=10_000).contains(&size.height);
+    let no = || {
+        No::new(
+            ErrorCode::InvalidCommand,
+            "wrong_size",
+            "that is no size for it",
+        )
+    };
+    fits.then_some(size).ok_or_else(no)
+}
 
 /// A view, by its client and its number.
 pub(super) type ViewId = (u32, StreamId);

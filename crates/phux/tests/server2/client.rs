@@ -506,11 +506,6 @@ impl Client {
         assert_eq!(answer.format, "terminal.vt/1");
         answer.stream
     }
-
-    /// Hear until a view shows this.
-    pub fn shows(&mut self, stream: StreamId, text: &str) {
-        self.until(text, |client| client.views[&stream].text().contains(text));
-    }
 }
 
 pub fn rand_bytes() -> [u8; 16] {

@@ -17,6 +17,11 @@ use phux_protocol::v2::terminal::{
 use super::{Client, cells, same};
 
 impl Client {
+    /// Hear until a view shows this.
+    pub fn shows(&mut self, stream: StreamId, text: &str) {
+        self.until(text, |client| client.views[&stream].text().contains(text));
+    }
+
     pub fn type_in(&mut self, stream: StreamId, text: &str) {
         assert!(self.still_types(stream, text), "the server is there");
     }

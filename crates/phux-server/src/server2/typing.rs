@@ -8,10 +8,10 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator;
 use phux_resource::creator::InputVerdict;
 
-use super::asks::fits;
 use super::host::Server;
 use super::same;
 use super::sizes::ViewId;
+use super::sizes::fits;
 use crate::edge2::No;
 use crate::state::OsKeys;
 

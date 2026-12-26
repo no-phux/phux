@@ -16,7 +16,7 @@ mod machine_policy;
 use listeners::with_network_listeners;
 
 /// The fatal message for a config that exists but fails to load, shared by
-/// stderr and the server log.
+/// stderr and the log.
 pub(super) fn broken_config_message(path: &Path, err: &impl std::fmt::Display) -> String {
     let path = path.display().to_string();
     let err = err.to_string();
