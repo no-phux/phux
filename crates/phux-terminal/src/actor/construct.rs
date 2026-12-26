@@ -131,24 +131,9 @@ impl TerminalActor {
         default_colors: Option<phux_protocol::caps::TerminalDefaultColors>,
         hangup: HangupPolicy,
     ) -> Result<TerminalActorBundle, TerminalActorError> {
-        let mut terminal = {
-            let mut terminal = GhosttyTerminal::new(cols, rows)?;
-            // The canonical image geometry must match the fallback winsize
-            // before a client donates real cell metrics.
-            terminal.resize(
-                cols,
-                rows,
-                u32::from(DEFAULT_CELL_PX.0),
-                u32::from(DEFAULT_CELL_PX.1),
-            )?;
-            terminal.set_scrollback_max_lines(Some(scrollback.lines as usize))?;
-            terminal
-        };
-        // Install the byte limit too: libghostty applies whichever bound is
-        // hit first, and its constructor default would otherwise decide.
-        terminal.set_scrollback_max_bytes(Some(scrollback.bytes as usize))?;
-        terminal.set_continuation_max_bytes(64 * 1024 * 1024)?;
-        phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;
+        // The canonical image geometry must match the fallback winsize
+        // before a client donates real cell metrics.
+        let mut terminal = Self::fresh_terminal(cols, rows, DEFAULT_CELL_PX, scrollback)?;
         if let Some(colors) = default_colors {
             Self::install_default_colors(&mut terminal, colors)?;
         }
@@ -281,6 +266,7 @@ impl TerminalActor {
             program_note_sink: None,
             keep: None,
             packing: super::pack::Packing::default(),
+            revival: super::revive::Revival::new(scrollback, default_colors),
             agent_detect: None,
             agent_state_sink: None,
             live_session_probe: None,
@@ -346,6 +332,24 @@ impl TerminalActor {
             exit_notify: Some(core_channels.exit_notify),
             proc,
         })
+    }
+
+    /// An empty terminal of this size, with the limits and image storage of a pane.
+    pub(super) fn fresh_terminal(
+        cols: u16,
+        rows: u16,
+        cell_px: (u16, u16),
+        scrollback: ScrollbackLimits,
+    ) -> Result<GhosttyTerminal<'static>, libghostty_vt::Error> {
+        let mut terminal = GhosttyTerminal::new(cols, rows)?;
+        terminal.resize(cols, rows, u32::from(cell_px.0), u32::from(cell_px.1))?;
+        terminal.set_scrollback_max_lines(Some(scrollback.lines as usize))?;
+        // Install the byte limit too: libghostty applies whichever bound is
+        // hit first, and its constructor default would otherwise decide.
+        terminal.set_scrollback_max_bytes(Some(scrollback.bytes as usize))?;
+        terminal.set_continuation_max_bytes(64 * 1024 * 1024)?;
+        phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;
+        Ok(terminal)
     }
 
     /// Set the colours that OSC 10 and 11 answer. A program that asked to

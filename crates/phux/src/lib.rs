@@ -220,6 +220,8 @@ fn preparse_endpoint(args: &[std::ffi::OsString]) -> Option<ExitCode> {
 /// tee. Bind the returned guard for `main`'s lifetime so logs flush. Init
 /// failure is non-fatal.
 fn init_tracing(cli: &Cli) -> Option<phux_server::telemetry::WorkerGuard> {
+    // The engine takes its logger before the first terminal, and never later.
+    phux_terminal::log_engine_failures();
     if is_interactive_client(cli) {
         // The client uses a synchronous file writer (no guard) so its trace
         // survives the `process::exit` detach path; see `init_client`.

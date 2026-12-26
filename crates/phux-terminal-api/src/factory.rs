@@ -46,6 +46,9 @@ pub struct KeepScrollback {
     /// Takes the styled text, at most [`KEPT_SCROLLBACK_MAX_BYTES`], once
     /// output settles and when the engine stops.
     pub save: std::rc::Rc<dyn Fn(Vec<u8>)>,
+    /// What shows the last save again above an empty screen of this many
+    /// rows, for an engine that lost it. Empty when there is none.
+    pub load: std::rc::Rc<dyn Fn(u16) -> Vec<u8>>,
 }
 impl std::fmt::Debug for KeepScrollback {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

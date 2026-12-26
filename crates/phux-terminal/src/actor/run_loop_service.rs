@@ -10,7 +10,7 @@ use tokio::time::Sleep;
 
 use super::{RunLoopState, TerminalActor, sleep_until};
 
-const SERVICE_SLOTS: usize = 17;
+const SERVICE_SLOTS: usize = 18;
 
 #[derive(Default)]
 pub(super) struct ServiceRotation {
@@ -166,6 +166,10 @@ impl TerminalActor {
             15 => sleep_until(self.packing_at())
                 .now_or_never()
                 .map(|()| self.service_packing())
+                .is_some(),
+            17 => sleep_until(self.growing_at())
+                .now_or_never()
+                .map(|()| self.grow_back())
                 .is_some(),
             _ => false,
         }

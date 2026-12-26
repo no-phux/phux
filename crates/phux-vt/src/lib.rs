@@ -34,6 +34,14 @@ pub mod snapshot;
 
 pub use cell::{cell_color, cell_style};
 
+/// Send what the engine says about its own failures to `tracing`. Call this
+/// before the first terminal is made: the engine takes no logger later.
+pub fn log_failures() {
+    if let Err(error) = libghostty_vt::sys::LOGGER.install(&libghostty_vt::sys::TracingLogger) {
+        tracing::warn!(%error, "the terminal engine's failures are not logged");
+    }
+}
+
 /// A formatter over `selection` of `terminal`.
 ///
 /// libghostty checks only that the selection was made on `terminal`; callers

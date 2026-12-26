@@ -24,6 +24,7 @@ mod cursor_color_e2e;
 #[cfg(feature = "decision-inbox")]
 mod decision;
 mod ending_signals_e2e;
+mod engine_failure_e2e;
 mod far_host_e2e;
 mod far_links_e2e;
 mod far_ssh_e2e;

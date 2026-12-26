@@ -191,6 +191,7 @@ impl Keeper {
     ) -> KeepScrollback {
         let keeper = Arc::clone(self);
         let state = state.clone();
+        let shown = state.clone();
         KeepScrollback {
             lines: self.lines,
             save: Rc::new(move |text| {
@@ -199,6 +200,7 @@ impl Keeper {
                     keeper.push(key, Some(text));
                 }
             }),
+            load: Rc::new(move |rows| seed(&shown, resource, rows)),
         }
     }
 

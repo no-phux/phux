@@ -46,6 +46,7 @@ pub mod pty {
 /// The terminal library, for the host's tests to replay what it sends.
 #[cfg(feature = "test-support")]
 pub use libghostty_vt as vt;
+pub use phux_vt::log_failures as log_engine_failures;
 
 /// The terminal library's error, carried by input encoding.
 pub use libghostty_vt::Error as VtError;
