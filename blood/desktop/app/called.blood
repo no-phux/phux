@@ -10,7 +10,7 @@ pub fn called(p: view bphux.state.Pane) -> str {
     let given = p.title.trim()
     if !given.is_empty() { return given }
     if !p.agent.is_empty() { return bphux.screen.agent_label(p.program_title, p.agent, p.cwd) }
-    if p.own_shell { last_ran(p.command) } else { program(p.script, p.foreground) }
+    if p.own_shell { last_ran(p.command) } else { own_name(program(p.script, p.foreground), p.program_title) }
 }
 
 priv fn last_ran(command: str) -> str { ui.tokens.fit(command, LONGEST, .Right) }
@@ -20,8 +20,11 @@ priv fn called_elsewhere(p: bphux.state.OtherPane, agent: str) -> str {
     let given = p.title.trim()
     if !given.is_empty() { return given }
     if !agent.is_empty() { return bphux.screen.agent_label(p.program_title, agent, p.cwd) }
-    if p.own_shell { last_ran(p.command) } else { program(p.script, p.foreground) }
+    if p.own_shell { last_ran(p.command) } else { own_name(program(p.script, p.foreground), p.program_title) }
 }
+
+/// What runs no program is called what it calls itself.
+priv fn own_name(runs: str, title: str) -> str { if runs.is_empty() { bphux.state.one_line(title).trim() } else { runs.clone() } }
 
 /// `bash` says nothing about a pane that builds.
 priv fn program(script: str, name: str) -> str { if script.is_empty() { name.clone() } else { script.clone() } }

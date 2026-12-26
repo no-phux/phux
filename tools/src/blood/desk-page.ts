@@ -15,6 +15,15 @@ import { deskRun } from "./desk-run.ts";
 
 const PAGE = join(ROOT, "blood/desktop/scripts/page");
 
+/** Fills in what a script does not know. */
+function script(folder: string, name: string, known: Record<string, string>): string {
+  let text = readFileSync(join(PAGE, name), "utf8").replaceAll("@SAID@", join(folder, "said"));
+  for (const [word, value] of Object.entries(known)) text = text.replaceAll(`@${word}@`, value);
+  const path = join(folder, name);
+  writeFileSync(path, text);
+  return path;
+}
+
 /** The port that Chrome chose for its DevTools, which it writes into its profile. */
 async function devtools(chrome: Bun.Subprocess, profile: string): Promise<string> {
   const file = join(profile, "DevToolsActivePort");
@@ -27,7 +36,41 @@ async function devtools(chrome: Bun.Subprocess, profile: string): Promise<string
   throw new Failure("Chrome did not start; what it said is above");
 }
 
-/** Serves the page, starts Chrome on it, and runs the script. `CHROME` names another browser. */
+/** What a run has: the browser, a folder of its own, and the address of the page. */
+type Run = { readonly browser: string; readonly folder: string; readonly site: string };
+
+/** Starts Chrome on the page, and has a 1.x server mirror it. */
+async function mirrored({ browser, folder, site }: Run): Promise<number> {
+  const profile = join(folder, "profile");
+  // Its sandbox stays on. Where it cannot start with it, this fails.
+  const chrome = Bun.spawn(
+    [
+      browser,
+      "--headless=new",
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--window-size=1280,900",
+      site,
+    ],
+    { stdio: ["ignore", "inherit", "inherit"] },
+  );
+  try {
+    const port = await devtools(chrome, profile);
+    return await deskRun([script(folder, "chrome.desk", { PORT: port })]);
+  } finally {
+    chrome.kill();
+    await chrome.exited;
+  }
+}
+
+/** Has a 2.0 server open the page as a tile. `CHROME_ARGS` is what else the browser needs here. */
+async function asTile({ browser, folder, site }: Run): Promise<number> {
+  const args = process.env["CHROME_ARGS"] ?? "";
+  return await deskRun([script(folder, "two.desk", { CHROME: browser, ARGS: args, SITE: site })]);
+}
+
+/** Serves the page and runs the script that uses it. `CHROME` names another browser. */
 export async function deskPage(): Promise<number> {
   const browser = process.env["CHROME"] ?? Bun.which("google-chrome");
   if (browser === null) throw new Failure("no google-chrome; set CHROME");
@@ -44,31 +87,12 @@ export async function deskPage(): Promise<number> {
       return new Response("");
     },
   });
-  const profile = join(folder, "profile");
-  // Its sandbox stays on. Where it cannot start with it, this fails.
-  const chrome = Bun.spawn(
-    [
-      browser,
-      "--headless=new",
-      "--remote-debugging-port=0",
-      `--user-data-dir=${profile}`,
-      "--no-first-run",
-      "--window-size=1280,900",
-      site.url.href,
-    ],
-    { stdio: ["ignore", "inherit", "inherit"] },
-  );
+  const opens = process.env["PHUX2_SERVER"] === undefined ? mirrored : asTile;
   try {
-    const port = await devtools(chrome, profile);
-    const text = readFileSync(join(PAGE, "chrome.desk"), "utf8");
-    const script = join(folder, "chrome.desk");
-    writeFileSync(script, text.replaceAll("@PORT@", port).replaceAll("@SAID@", said));
-    const code = await deskRun([script]);
+    const code = await opens({ browser, folder, site: site.url.href });
     process.stdout.write(`the page said:\n${readFileSync(said, "utf8")}`);
     return code;
   } finally {
-    chrome.kill();
-    await chrome.exited;
     await site.stop(true);
     rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   }

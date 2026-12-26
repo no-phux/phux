@@ -1,0 +1,31 @@
+# A page of a real browser as a tile of a 2.0 server, used by hand. `desk page` says where the browser and the page
+# are, and what the page heard. The picture of the page begins at 229 578.
+focus
+size 1400 1100
+wait $
+sh phux spawn --target @2 --app "@CHROME@" --browser "@SITE@" -- @ARGS@ > /dev/null
+wait Shop, a picture
+wait @SITE@
+# The link, 300 150 on the page.
+click 529 728
+wait @SITE@basket
+# The field, 400 330 on the page.
+click 629 908
+type hello
+key enter
+sh until grep -q 'typed hello, key Enter' "@SAID@"; do sleep 0.1; done
+scroll 700 750 -200
+sh until grep -q 'at [1-9]' "@SAID@"; do sleep 0.1; done
+# A command of the app stays the app's. Out of sight and back again, the page is as it was.
+run new-tab
+gone Shop, a picture
+run previous-tab
+wait Shop, a picture
+type !
+sh until grep -q 'typed hello!' "@SAID@"; do sleep 0.1; done
+sh phux agent page navigate @3 "@SITE@"
+wait @SITE@
+sh phux agent page click @3 300 150
+wait @SITE@basket
+gone Not all that was typed
+shot page.png
