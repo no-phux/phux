@@ -320,6 +320,9 @@ pub(crate) struct AgentPipeArgs {
 // Its help is declared on the `Command::HostPipe` variant.
 #[derive(Debug, Args)]
 pub(crate) struct HostPipeArgs {
+    /// Start the machine's server if none runs. For a person who opens it.
+    #[usage(long)]
+    pub(crate) start: bool,
     /// The machine, as its `[[remote]]` entry names it.
     #[usage(value_name = "NAME")]
     pub(crate) host: String,

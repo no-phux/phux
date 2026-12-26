@@ -2,7 +2,8 @@
 //! there starts one.
 
 use std::error::Error;
-use std::os::unix::net::UnixStream;
+use std::io::Read as _;
+use std::os::unix::net::{UnixListener, UnixStream};
 
 use crate::box_there::Any;
 use crate::line::Computer;
@@ -85,4 +86,30 @@ fn a_computer_nobody_added_is_not_set_up_without_a_word() {
     desk.types(b"n\r");
     desk.shows("phux host add nobox");
     assert_eq!(near.ran_there(), "");
+}
+
+/// The desktop app calls so by itself, and otherwise when a person opens the
+/// computer.
+#[test]
+fn an_app_says_whether_a_person_goes_there() -> Tested {
+    let (near, far) = (Any::start(2), Computer::new()?);
+    near.knows("remote", &far.command(&[]));
+    let door = near.home().join("door");
+    let listener = UnixListener::bind(&door)?;
+    let door = door.to_str().ok_or("no door")?;
+    let mut pipe = near.command(&["host-pipe", "--", "box", door]).spawn()?;
+    let mut said = String::new();
+    listener.accept()?.0.read_to_string(&mut said)?;
+    assert_eq!(said.trim(), format!("refused {NONE}"));
+    pipe.wait()?;
+    assert!(!near.ran_there().contains(STARTS));
+
+    let mut pipe = near
+        .command(&["host-pipe", "--start", "--", "box", door])
+        .spawn()?;
+    let (way, _) = listener.accept()?;
+    until("a server there", || UnixStream::connect(far.socket()).ok());
+    drop(way);
+    pipe.wait()?;
+    Ok(())
 }
