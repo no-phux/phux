@@ -36,7 +36,7 @@ pub(super) fn tell(detail: &mut Detail, found: AgentDetectEvent) -> Option<Activ
             detail.agent = None;
             return Some(Activity::Unknown);
         }
-        // `Settled` is for the branch of its folder, which no status says yet.
+        // `Settled` is for whoever asks for the branch.
         AgentDetectEvent::AskSentinel(_)
         | AgentDetectEvent::Ports(_)
         | AgentDetectEvent::Settled(_) => {}

@@ -252,7 +252,8 @@ fn text_is_found_in_all_that_blocks_hold() {
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
     let count = "i=0; while [ $i -lt 900 ]; do i=$((i+1)); echo Row $i; done; printf ready; cat";
-    let program = command(&["/bin/sh", "-c", count]);
+    let mut program = command(&["/bin/sh", "-c", count]);
+    program.block.on_end = OnEnd::Keep;
     let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(program))));
     let view = client.open_view(block, Some((80, 24)));
     client.shows(view, "ready");
@@ -269,6 +270,12 @@ fn text_is_found_in_all_that_blocks_hold() {
     assert_eq!(page.skipped, []);
     let SearchHit { pane, up, .. } = page.hits[0];
     assert_eq!((pane, up), (1, 1));
+    // Its program ends, and a person still sees the rows.
+    client.type_in(view, "\x04");
+    client.until("the end", |client| client.views[&view].end.is_some());
+    let page = search(&mut looker, &blocks, "row ");
+    let found: Vec<_> = page.hits.iter().map(|hit| hit.text.clone()).collect();
+    assert_eq!((found, page.skipped), (rows, Vec::new()));
     let no = read(&mut looker, SEARCH, &json!({"blocks": blocks, "text": ""}));
     assert_eq!(no.unwrap_err().code, ErrorCode::InvalidCommand);
 

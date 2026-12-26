@@ -1,7 +1,7 @@
 //! One program in a terminal.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
@@ -31,7 +31,7 @@ use super::question::Question;
 use super::says::Says;
 use super::signals::Signals;
 use super::start::cells;
-use super::text;
+use super::text::{self, Kept};
 use super::typing;
 use super::{FROZEN, Runs, SCREEN, VT, found, lock, named, ready, screen};
 use crate::server2::before;
@@ -65,6 +65,8 @@ pub(super) struct Run {
     over: AtomicBool,
     /// What it last looked like, once it is over.
     last: Mutex<Option<Cut>>,
+    /// The same as text.
+    text: Arc<OnceLock<Kept>>,
 }
 
 impl Run {
@@ -94,6 +96,7 @@ impl Run {
             token: engine.token.clone(),
             over: AtomicBool::new(false),
             last: Mutex::new(None),
+            text: Arc::default(),
         });
         let follow = Follow {
             output: engine.handle.output.subscribe(),
@@ -451,6 +454,9 @@ impl Follow {
         self.keep();
         self.redraw(CutWhy::Final).await;
         *lock(&self.run.last) = self.run.picture().await;
+        let text = Kept::of(&self.run.terminal, USUAL_HISTORY).await;
+        // It ends once.
+        drop(self.run.text.set(text));
         self.run.over.store(true, Ordering::Relaxed);
         self.run.token.cancel();
         // Whoever holds the block still holds this.
@@ -495,7 +501,7 @@ impl BlockIo for Run {
             return Box::pin(screen::answer(self.terminal.clone(), call));
         }
         if call.method.as_str() == TEXT {
-            return Box::pin(text::read(self.terminal.clone(), call));
+            return Box::pin(text::read(self.terminal.clone(), self.text.clone(), call));
         }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
