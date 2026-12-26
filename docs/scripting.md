@@ -387,7 +387,7 @@ refused by name with `unsupported_server`, exit 2.
 | `resource methods`: `facet` | `effect` |
 | A command without a target | One that only looks takes the pane in front, else the one last shown to you, and names it. One that writes, types or ends takes its own pane or refuses; `notify` also takes the pane in front |
 | `work:1`, `work:1.0`: a tab's number | `work:logs`, the tab's name, or a key |
-| `phux restore`, `phux relaunch` | Start shells and agents again. Any other command waits for a person, outside of phux: `phux relaunch --approve-raw @N` |
+| `phux restore`, `phux relaunch` | Start shells again, and agents whose conversation phux knows. Any other command waits for a person: Enter in the pane, or `phux relaunch --approve-raw @N` outside of phux |
 | `watch` words `agent_state`, `idle`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#on-a-20-server) |
 | `notify --id` | Each note stands by itself |
 | `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |
