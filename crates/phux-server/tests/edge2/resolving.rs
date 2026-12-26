@@ -1,9 +1,11 @@
 //! Which block some words mean.
 
-use phux_core::SessionKey;
 use phux_core::block::{Apart, Block, BlockKey, BlockRef, HostKey, Op, PlaceAt, Reach, Side, Why};
+use phux_core::{Attrs, SessionKey, SessionLifetime, Stamp};
+use phux_protocol::v2 as wire;
 use phux_server::edge2::{Asker, Meant, No, Viewer, resolve};
 
+use crate::facts;
 use crate::host::{Host, is_shared, new_block, session};
 
 /// `left | (above / below)`, in a session called `work`.
@@ -305,4 +307,48 @@ fn another_hosts_words_go_there_without_its_name() {
     };
     let found = keys(resolve("self", None, &asker, &desk.host.model));
     assert_eq!(found, no("not_found"));
+}
+
+/// Who comes without a list says at most a name, and gets the same session
+/// that the list would have led it to.
+#[test]
+fn a_session_is_meant_by_its_name_or_by_who_is_in_it() {
+    let mut host = Host::new();
+    host.ask(Op::SessionCreate {
+        name: "empty".to_owned(),
+        lifetime: SessionLifetime::Persistent,
+        attrs: Attrs::default(),
+        tabs: Vec::new(),
+    })
+    .unwrap();
+    let owner = Viewer::owner();
+    assert_eq!(host.moment().meant("", &owner, &[]), None);
+    let empty = host.moment().meant("empty", &owner, &[]);
+    assert!(empty.is_some());
+
+    host.now += 10;
+    let (old, _) = session(&mut host, "old", &[Reach::OwnerOnly]);
+    host.now += 10;
+    let (new, _) = session(&mut host, "new", &[Reach::Granted]);
+    assert_eq!(host.moment().meant("", &owner, &[]), Some(old));
+    assert_eq!(host.moment().meant("new", &owner, &[]), Some(new));
+    assert_eq!(host.moment().meant("none", &owner, &[]), None);
+
+    let mut line = facts::client_line(1, false);
+    line.session = Some(wire::SessionKey::from_bytes(*new.as_bytes()));
+    host.live.client(line);
+    assert_eq!(host.moment().meant("", &owner, &[]), Some(new));
+
+    // Where this person was last goes before what anybody shows.
+    let shown = [(new, Stamp(1)), (old, Stamp(2)), (empty.unwrap(), Stamp(3))];
+    assert_eq!(host.moment().meant("", &owner, &shown), Some(old));
+
+    // A guest has what it may see of them, and hears of nothing else.
+    let is_new = |key| key == new;
+    let guest = Viewer::only(&is_new, &is_shared);
+    assert_eq!(host.moment().meant("", &guest, &[]), Some(new));
+    assert_eq!(host.moment().meant("old", &guest, &[]), None);
+    let is_old = |key| key == old;
+    let elsewhere = Viewer::only(&is_old, &is_shared);
+    assert_eq!(host.moment().meant("", &elsewhere, &[]), None);
 }
