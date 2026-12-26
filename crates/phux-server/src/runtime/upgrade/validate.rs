@@ -469,8 +469,14 @@ fn probe_binary(exe: &Path, args: &[&str]) -> Result<(), UpgradeError> {
 }
 
 fn files_have_same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
-    let mut fa = std::fs::File::open(a)?;
-    let mut fb = std::fs::File::open(b)?;
+    have_same_bytes(&std::fs::File::open(a)?, &std::fs::File::open(b)?)
+}
+
+/// Whether two files that were just opened are the same to the end.
+pub(crate) fn have_same_bytes(
+    mut fa: &std::fs::File,
+    mut fb: &std::fs::File,
+) -> std::io::Result<bool> {
     if fa.metadata()?.len() != fb.metadata()?.len() {
         return Ok(false);
     }

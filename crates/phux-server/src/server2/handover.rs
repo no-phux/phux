@@ -14,6 +14,7 @@
 mod before;
 mod file;
 mod memory;
+mod program;
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -23,7 +24,6 @@ use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use futures_util::future::join_all;
@@ -49,6 +49,7 @@ pub(super) use before::Before;
 use file::Typed;
 pub(crate) use file::preflight;
 use memory::Memory;
+use program::{Checked, take_name};
 
 /// How long a creator has to say what it carries of its runs.
 const CARRIES_WITHIN: Duration = Duration::from_secs(5);
@@ -149,6 +150,7 @@ impl Again {
         if again.resume.is_some() {
             again.env = InheritedUpgradeEnv::take_from_env();
             cleanup_executable_snapshot(again.env.snapshot_dir.as_deref());
+            take_name(again.env.source_exe.as_deref());
         }
         Ok(again)
     }
@@ -189,7 +191,7 @@ fn failed(why: impl std::fmt::Display) -> Not {
 
 /// All that the new program gets.
 struct Ready {
-    program: PinnedExecutable,
+    program: Checked,
     file: File,
     /// Closes the descriptors again for what is started later, if it fails.
     _open: FdFlagsGuard,
@@ -250,8 +252,7 @@ impl Upgrade<'_> {
             preflight_blob(&program.path, &mut file)?;
             // It reads all of the program, so it is not done at the very end,
             // where somebody may be typing.
-            program.exec_path()?;
-            Ok::<_, UpgradeError>((program, file))
+            Ok::<_, UpgradeError>((Checked::of(program)?, file))
         });
         let (program, file) = checked.await.map_err(failed)?.map_err(failed)?;
         let mut open = FdFlagsGuard::new();
@@ -305,12 +306,12 @@ impl Upgrade<'_> {
         ready.file.rewind()?;
         // What keeps the computer awake watches this process, which stays.
         crate::keep_awake::release();
-        Err(Command::new(&ready.program.source_path)
+        Err((ready.program.command()?)
             .args(&self.again.args)
             .arg(RESUME)
             .arg(ready.file.as_raw_fd().to_string())
-            .env(SOURCE_EXE_ENV, &ready.program.source_path)
-            .env(SNAPSHOT_DIR_ENV, ready.program.dir.path())
+            .env(SOURCE_EXE_ENV, ready.program.installed())
+            .env(SNAPSHOT_DIR_ENV, ready.program.copy())
             .exec())
     }
 }

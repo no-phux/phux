@@ -26,8 +26,8 @@ mod tests;
 pub(super) mod validate;
 
 pub(crate) use validate::{
-    InheritedUpgradeEnv, PinnedExecutable, cleanup_executable_snapshot, pin_validated_executable,
-    preflight_blob,
+    InheritedUpgradeEnv, PinnedExecutable, cleanup_executable_snapshot, have_same_bytes,
+    pin_validated_executable, preflight_blob,
 };
 
 const PANE_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
