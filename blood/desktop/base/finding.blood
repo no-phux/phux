@@ -1,0 +1,52 @@
+/// The bar to find a text, for whatever has one: a pane or a document.
+namespace desk.base
+
+pub enum Finding {
+    Look { text: str },
+    /// Whether capitals count.
+    Case,
+    Step { older: bool },
+    End,
+}
+
+/// Where Return goes: in a pane back in time, in a document on.
+@derive(Copy, Eq)
+pub enum Order { Back, On }
+
+/// How much counts of what is looked for: a capital that was typed does, as in most editors.
+pub fn is_exact(text: str, exact: bool) -> bool { exact || text != text.lower() }
+
+pub const FIND_BAR: f32 = 30.0
+pub const FIND_WIDE: f32 = 390.0
+
+/// `now` is the match in view and how many there are, when that is known. The field is `bar/keys`.
+pub fn find_bar(f: Facts, text: str, exact: bool, now: Option<(u64, u64)>, order: Order, room: f32, mut v: ui.View<Finding>) {
+    v.row("bar", ui.Box { w: .Fixed { pt: std.num.min(FIND_WIDE, room) }, h: .Fixed { pt: FIND_BAR }, gap: 4.0, align: .Center, style: v.style(ui.Style { radius: ROUND, pad: ui.Insets.xy(2.0, 2.0), ..raised(f) }) }) { mut v =>
+        v.field("keys", "Find", text, ui.FieldSpec { w: .Fill, h: .Fixed { pt: BUTTON }, style: v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), ..field_look(f, true, f.look.text) }) }, |move text: str| -> Finding { .Look { text } })
+        // Of the field itself: on a Mac a field keeps the arrow keys from the keys of the window.
+        v.on_key(.Up, ui.Mods {}, .Step { older: true })
+        v.on_key(.Down, ui.Mods {}, .Step { older: false })
+        v.on_key(.Escape, ui.Mods {}, .End)
+        v.text("count", counted(text, now), v.style(words(SMALL, f.look.quiet)))
+        tool(f, "case", "Aa", "Match capitals", .Case, exact, mut v)
+        tool(f, "older", "\u{2191}", if order is .Back { "Older match" } else { "Match above" }, .Step { older: true }, false, mut v)
+        tool(f, "newer", "\u{2193}", if order is .Back { "Newer match" } else { "Match below" }, .Step { older: false }, false, mut v)
+        tool(f, "done", "\u{00d7}", "Close", .End, false, mut v)
+    }
+    v.key(.Enter, ui.Mods {}, .Step { older: order is .Back })
+    v.key(.Enter, ui.Mods { shift: true }, .Step { older: order is .On })
+    v.key(.Up, ui.Mods {}, .Step { older: true })
+    v.key(.Down, ui.Mods {}, .Step { older: false })
+}
+
+priv fn counted(text: str, now: Option<(u64, u64)>) -> str {
+    if text.is_empty() { return "" }
+    let .Some(n) = now else { return "" }
+    if n.1 == 0 { "none" } else { "${n.0} of ${n.1}" }
+}
+
+priv fn tool(f: Facts, key: str, label: str, says: str, move msg: Finding, on: bool, mut v: ui.View<Finding>) {
+    let look = ui.Style { pad: ui.Insets.xy(7.0, 0.0), ..row_ground(f, on) }
+    v.button_box(key, label, .Hug, .Fixed { pt: BUTTON }, v.style(with_words(look, SMALL, if on { f.look.text } else { f.look.quiet })), move msg)
+    v.describe(0, says)
+}

@@ -46,9 +46,9 @@ pub struct Facts {
     /// How wide and how high a character is in the panes.
     pub cell: ui.Size = ui.Size { w: 8.0, h: 16.0 },
     pub faces: Faces = Faces {},
-    /// What programs publish on the connections in view, and the picture of the one that is shown.
+    /// What programs publish on the connections in view, and the pictures that this window shows.
     pub shares: Vec<Share> = [],
-    pub picture: Option<Picture> = .None,
+    pub pictures: Vec<Picture> = [],
     /// Where the button that shows it again is, when it is not.
     pub show: Option<ui.Rect> = .None,
     /// What is open over the window, the topmost last. That one has the keyboard.
@@ -399,13 +399,17 @@ pub struct Share {
     pub away: bool = false,
 }
 
-/// No width when it could not be read.
-@derive(Copy)
-pub struct Picture { pub image: ui.ImageId, pub w: u64, pub h: u64 }
+/// Of a page, or of the file at that path on the computer of the pane `on`. No width when it could not be read.
+pub struct Picture { pub on: PaneRef, pub file: Option<str>, pub image: ui.ImageId, pub w: u64, pub h: u64 }
 
 pub fn Facts.share(f: Facts, on: PaneRef) -> Option<view Share> {
     let i = f.shares.find_index({ x => x.on == on })?
     .Some(f.shares[i])
+}
+
+pub fn Facts.picture_of(f: Facts, on: PaneRef, file: Option<str>) -> Option<view Picture> {
+    let i = f.pictures.find_index({ p => p.on == on && p.file == file })?
+    .Some(f.pictures[i])
 }
 
 pub fn Facts.shares_of(f: Facts, pane: PaneRef) -> Vec<Share> { [x.clone() for x in f.shares if x.parent == .Some(pane.clone())] }

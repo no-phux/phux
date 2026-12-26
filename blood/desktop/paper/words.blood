@@ -1,0 +1,100 @@
+/// The text of a document by its bytes: what is at a place, what is between two, and where a word is.
+namespace desk.paper
+
+/// The first byte at or below that row, or the end.
+pub fn Paper.byte_of(p: Paper, row: u64) -> u64 {
+    for i in row..p.rows.len() { let r = p.rows[i]; if r.from < r.to { return p.parts[r.from].from } }
+    p.text.len()
+}
+
+/// The row that has the byte, or the last one.
+pub fn Paper.row_with(p: Paper, at: u64) -> u64 {
+    p.rows.find_index({ r => p.parts[r.from..r.to].any({ x => at >= x.from && at < x.to }) }) ?? p.rows.len().saturating_sub(1)
+}
+
+/// The byte before which a click at that cell is.
+pub fn Paper.byte_at(p: Paper, row: u64, col: u64) -> u64 {
+    if row >= p.rows.len() { return p.text.len() }
+    let r = p.rows[row]
+    if r.from == r.to { return p.byte_of(row) }
+    let part = p.parts[r.from]
+    for x in p.parts[r.from..r.to] { if x.at <= col { part = x } }
+    let (at, cell) = (part.from, part.at)
+    let run = bphux.screen.Joining.new()
+    for ch in p.text[part.from..part.to].chars() {
+        let wide = run.take(ch) ?? 1
+        if wide > 0 && cell + wide > col { return at }
+        cell += wide
+        at += scalar_len(ch)
+    }
+    part.to
+}
+
+/// The letters around a byte.
+pub fn Paper.word_at(p: Paper, at: u64) -> Option<Span> {
+    let part = p.part_with(at)?
+    let raw = std.bytes.of_str(p.text)
+    let b = raw.view_of()
+    let (from, to) = (at, at)
+    while from > part.from && is_word(b[from - 1]) { from -= 1 }
+    while to < part.to && is_word(b[to]) { to += 1 }
+    if from == to { .None } else { .Some(Span { from, to }) }
+}
+
+/// Every byte of a letter outside ASCII counts as one of a word.
+priv fn is_word(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b >= 128 }
+
+pub fn Paper.line_at(p: Paper, at: u64) -> Option<Span> {
+    let _ = p.part_with(at)?
+    let r = p.rows[p.row_with(at)]
+    .Some(Span { from: p.parts[r.from].from, to: p.parts[r.to - 1].to })
+}
+
+priv fn Paper.part_with(p: Paper, at: u64) -> Option<Part> {
+    let i = p.parts.find_index({ x => at >= x.from && at < x.to })?
+    .Some(p.parts[i])
+}
+
+/// The text between, with the line breaks of the document and not those of the window.
+pub fn Paper.words_in(p: Paper, s: Span) -> str {
+    let out = ""
+    let breaks: u64 = 0
+    for r in p.rows {
+        if r.from == r.to { if !out.is_empty() { breaks += 1 }; continue }
+        let end: Option<u64> = .None
+        for x in p.parts[r.from..r.to] {
+            let (from, to) = (std.num.max(x.from, s.from), std.num.min(x.to, s.to))
+            if from >= to { continue }
+            if end is .Some(e) { for _ in e..x.at { out.push(" ") } } else { for _ in 0..breaks { out.push("\n") }; breaks = 0 }
+            out.push(p.text[from..to])
+            end = .Some(std.num.max(x.at + x.wide, end ?? 0))
+        }
+        if end is .Some(_) && (r.last || r.kind is .Cells { .. }) { breaks = 1 }
+    }
+    out
+}
+
+/// Each place that has the text, within one paragraph or cell.
+pub fn Paper.find(p: Paper, text: str, exact: bool) -> Vec<Span> {
+    let out: Vec<Span> = []
+    if text.is_empty() { return out }
+    for x in p.items {
+        if x.kind is .Cells { .. } { for i in x.from..x.to { p.find_in(p.cells[i].from, p.cells[i].to, text, exact, mut out) } } else { p.find_in(x.from, x.to, text, exact, mut out) }
+    }
+    out
+}
+
+priv fn Paper.find_in(p: Paper, from: u64, to: u64, text: str, exact: bool, mut out: Vec<Span>) {
+    if from >= to { return }
+    let start = p.runs[from].from
+    let raw = p.text[start..p.runs[to - 1].to]
+    let small = raw.lower()
+    // A letter may be longer as a small one. Its bytes would then be others.
+    let body = if exact || small.len() != raw.len() { raw } else { small[0..] }
+    let at: u64 = 0
+    while at < body.len() {
+        let n = body[at..].find(text) ?? { return }
+        out.push(Span { from: start + at + n, to: start + at + n + text.len() })
+        at += n + text.len()
+    }
+}
