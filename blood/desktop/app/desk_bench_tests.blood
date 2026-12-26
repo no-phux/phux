@@ -95,12 +95,14 @@ priv fn moving(n: u64) -> Moving {
     Moving { d: Desk { app: move a, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) } }
 }
 
-priv fn Moving.comes(mut m: Moving, i: u64) {
+priv fn Moving.comes(mut m: Moving, i: u64) { m.comes_as(i, "image/png", [137, 80, 78, 71]) }
+
+priv fn Moving.comes_as(mut m: Moving, i: u64, format: str, bytes: [u8]) {
     m.sent += 1
     m.d.app.now += 1000
     let block = picture_block(i)
-    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_BEGIN, frame([(4, num(m.sent, 4)), (7, std.bytes.of_str("image/png"))]))
-    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_CHUNK, frame([(4, num(m.sent, 4)), (6, [137, 80, 78, 71])]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_BEGIN, frame([(4, num(m.sent, 4)), (7, std.bytes.of_str(format))]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_CHUNK, frame([(4, num(m.sent, 4)), (6, bytes.to_vec())]))
     let _ = m.d.app.lines[0].core.newest(block, bphux.two.CUT_READY, frame([(4, num(m.sent, 4))]))
     let _ = m.d.app.catch_up(true)
 }
@@ -161,6 +163,22 @@ test "the server is told of a picture once it was drawn, and pictures rest while
     assert m.d.app.to_paint() is .None && !m.d.app.tell_seen()
     m.d.app.windows[0].seen = true
     assert m.d.app.to_paint() is .Some(_)
+}
+
+test "the server is told of what took the place of a picture" {
+    let kinds: Vec<(str, Vec<u8>)> = [("text/plain", b"done".to_vec()), ("image/png", [])]
+    for (format, bytes) in kinds {
+        let m = moving(1)
+        m.comes(1)
+        let _ = m.hangs()
+        for _ in 0..2u64 { let _ = m.d.app.tell_seen() }
+        for _ in 0..4u64 {
+            m.d.app.lines[0].core.out.clear()
+            m.comes_as(1, format, bytes)
+            for _ in 0..2u64 { let _ = m.d.app.catch_up(true); m.d.shows(); let _ = m.d.app.tell_seen() }
+            assert !m.d.app.lines[0].core.out.is_empty()
+        }
+    }
 }
 
 /// The next picture of a tile, from the server's word to the window, without its pixels.
