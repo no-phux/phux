@@ -224,6 +224,7 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
 /// What the server that a block runs on says of it.
 pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, r: bphux.two.Row) {
     let status = r.live.status
+    c.client.panes[i].flavor = r.block.flavor.clone()
     c.client.panes[i].program_title = if status is .Some(s) { s.title.clone() } else { "" }
     c.client.panes[i].cwd = if status is .Some(s) { s.directory.clone() } else { "" }
     c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(l.own.us == .Some(h.0)) } else { .None }

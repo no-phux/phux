@@ -136,7 +136,7 @@ priv fn row_elsewhere(l: desk.line.Line, id: bphux.state.PaneId) -> desk.base.Pa
         row.given = !p.title.trim().is_empty()
         row.idle = p.own_shell && !row.given && agent.is_empty()
         row.asks = p.ask is .Some(_) && !p.asker_gone
-        row.mark = mark_from(row.asks, state)
+        row.mark = match mark_from(row.asks, state) { .Quiet | .Working if p.ended is .Some(_) => .Ended, m => m }
     }
     row
 }
@@ -191,6 +191,7 @@ priv fn mark_of(p: view bphux.state.Pane) -> desk.base.Mark {
         .Some(.Failed) => .Failed,
         .Some(.Done) => .Finished,
         _ if p.bell => .Rang,
+        _ if !p.stopped.is_empty() => .Ended,
         .Some(.Working) => .Working,
         _ => .Quiet,
     }

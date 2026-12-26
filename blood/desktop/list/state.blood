@@ -294,7 +294,7 @@ priv fn loudest(panes: [desk.base.PaneRow]) -> desk.base.Mark {
 }
 
 priv fn rank(mark: desk.base.Mark) -> u64 {
-    match mark { .Quiet | .Hidden | .Lost => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
+    match mark { .Quiet | .Hidden | .Lost | .Ended => 0, .Working => 1, .Rang => 2, .Finished => 3, .Failed => 4, .Asks => 5 }
 }
 
 /// The first tree row in view. `follow` brings `current` in; a scroll the person made is kept until then.

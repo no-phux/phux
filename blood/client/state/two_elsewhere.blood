@@ -50,6 +50,7 @@ priv fn Core.other_pane(c: Core, l: bphux.two.Link, v: bphux.two.View, r: bphux.
         command: status.detail.occupant.command.clone(),
         asker_gone: status.detail.occupant.shell_waits(),
         ask: c.question_two(l, r.block.key, r.live.asks),
+        ended: if v.stopped(r.block.key) is .Some(_) { .Some(r.block.flavor.clone()) } else { .None },
     }
 }
 

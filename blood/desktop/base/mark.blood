@@ -9,6 +9,8 @@ pub enum Mark {
     Hidden,
     /// It ended with the server.
     Lost,
+    /// It ended, and its pane is kept.
+    Ended,
     Working,
     /// Its bell rang and nobody has looked.
     Rang,
@@ -22,6 +24,7 @@ pub fn Mark.word(m: Mark) -> str {
         .Quiet => "",
         .Hidden => "hidden",
         .Lost => "did not come back",
+        .Ended => "ended",
         .Working => "working",
         .Rang => "bell",
         .Finished => "finished",
