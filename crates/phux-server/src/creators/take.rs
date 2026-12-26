@@ -1,14 +1,17 @@
 //! What a creator says, checked before it is believed.
 
-use phux_core::block::{CreatorGeneration, MAX_SAVED_BYTES, Op, Opaque, Open, Outcome, RunState};
+use phux_core::block::{
+    BlockKey, CreatorGeneration, MAX_SAVED_BYTES, Model, Op, Opaque, Open, Outcome, RunState,
+};
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
-    AnswerVerdict, FromCreator, MAX_EVENT_BYTES, Report, RunAt, StartFailed, ToCore, ToCreator,
+    AnswerVerdict, Flavor, FromCreator, MAX_EVENT_BYTES, Report, RunAt, StartFailed, ToCore,
+    ToCreator,
 };
 use sha2::{Digest as _, Sha256};
 
 use super::about::{About, about};
-use super::registry::{ConnId, Failed, Registry, base_of, is_open};
+use super::registry::{Conn, ConnId, Failed, Registry, base_of, is_open};
 use super::{Around, Beside, Keep, News};
 
 /// How long to wait before a store that failed is tried again.
@@ -382,11 +385,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 Ok(())
             }
             Report::BlockOutput { output, item } => {
-                let name = self.conns.get(&id).map(|conn| conn.name.clone());
-                let flavor = self.flavor(id, at)?.clone();
-                let name = name.ok_or_else(|| Failed::Not("it is gone".to_owned()))?;
+                // By field, so that nothing is copied for each chunk.
+                let conn = self.conns.get(&id);
+                let conn = conn.ok_or_else(|| Failed::Not("it is gone".to_owned()))?;
+                let flavor = flavor_of(&self.model, conn, at.block)?;
                 self.around
-                    .output(at, &flavor, output, item.clone(), &name, now)?;
+                    .output(at, flavor, output, item.clone(), &conn.name, now)?;
                 Ok(())
             }
             Report::BlockEvent { name, body } => {
@@ -422,11 +426,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         is_it && self.is_own(id, at.block).is_ok() && self.is_current(id, at.generation).is_ok()
     }
 
-    fn flavor(&self, id: ConnId, at: RunAt) -> Result<&phux_resource::creator::Flavor, Failed> {
-        let block = self.model.block(at.block);
-        let own = self.registration(id);
-        let flavor = block.and_then(|block| own?.declaration.flavor(base_of(block)));
-        flavor.ok_or_else(|| Failed::Not("its flavor is not declared any more".to_owned()))
+    fn flavor(&self, id: ConnId, at: RunAt) -> Result<&Flavor, Failed> {
+        let conn = self.conns.get(&id);
+        let conn = conn.ok_or_else(|| Failed::Not("it is gone".to_owned()))?;
+        flavor_of(&self.model, conn, at.block)
     }
 
     fn keep(&mut self, id: ConnId, at: RunAt, saved: &Opaque, now: Stamp) -> Result<(), Failed> {
@@ -449,4 +452,13 @@ impl<K: Keep, A: Around> Registry<K, A> {
 /// An outcome of a kind this build does not know is an end all the same.
 pub(super) fn known(outcome: &Open<Outcome>) -> Outcome {
     outcome.known().cloned().unwrap_or(Outcome::Unobserved)
+}
+
+/// What the connection that serves a block declares of its flavor.
+fn flavor_of<'a>(model: &Model, conn: &'a Conn, block: BlockKey) -> Result<&'a Flavor, Failed> {
+    let flavor = model
+        .block(block)
+        .zip(conn.registered.as_ref())
+        .and_then(|(block, own)| own.declaration.flavor(base_of(block)));
+    flavor.ok_or_else(|| Failed::Not("its flavor is not declared any more".to_owned()))
 }
