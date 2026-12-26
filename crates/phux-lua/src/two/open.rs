@@ -16,10 +16,10 @@ use serde_json::{Map, Value, json};
 use super::change::{Side, key_of, revision, written};
 use super::ids;
 use super::line::{Line, Which, core, internal, refused, sessions};
+use crate::caps::makes;
 use crate::host::{ApiError, Args};
 use crate::rex::args;
 use crate::rex::launch::{self, Launch};
-use crate::rex::terminal::makes;
 
 /// A block to make.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-use super::{Capabilities, Grant};
+use super::{CREATOR, Capabilities, Grant, makes};
 use crate::host::{ApiError, Args, Host, Level, Origin, Scope};
 use crate::runtime::{Kind, Options, Runtime};
 
@@ -423,4 +423,14 @@ return { e1, e2, e3 }
 
     let (_, host) = script(Capabilities::ALL, code);
     assert_eq!(host.calls.borrow().len(), 4);
+}
+
+#[test]
+fn a_flavor_of_another_creator_is_no_terminal() {
+    for one in ["", ".shell", "/shell"] {
+        assert!(makes(&format!("{CREATOR}{one}")), "{one}");
+    }
+    for other in ["box/shell", ".app/x", "box"] {
+        assert!(!makes(&format!("{CREATOR}{other}")), "{other}");
+    }
 }

@@ -29,7 +29,18 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::host::Args;
-use crate::rex::terminal::makes;
+
+/// What Rex calls whoever makes terminals, and the kind it makes.
+pub(crate) const CREATOR: &str = "com.superlogical.terminal";
+
+/// Whether a flavor is one of a terminal: `CREATOR.shell` as Rex says it, or
+/// `CREATOR/shell`. Another creator's name may begin the same.
+pub(crate) fn makes(flavor: &str) -> bool {
+    let Some(rest) = flavor.strip_prefix(CREATOR) else {
+        return false;
+    };
+    rest.is_empty() || rest.starts_with('/') || (rest.starts_with('.') && !rest.contains('/'))
+}
 
 /// Some of a kind of thing, or all of it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
