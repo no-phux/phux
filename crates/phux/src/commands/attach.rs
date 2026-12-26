@@ -106,9 +106,10 @@ pub(crate) async fn attach_in_blood(
     dial: &Dial,
     target: &AttachTarget,
     rec: Option<&RecordSpec>,
+    card: impl FnOnce() -> Option<String>,
 ) -> Option<Result<AttachEnd, AttachError>> {
     let client = blood::chosen().await?;
-    blood::attach(&client, dial, target, rec).await
+    blood::attach(&client, dial, target, rec, card()).await
 }
 
 /// Start a newly created session without reconnect, recording or replay.
@@ -117,7 +118,7 @@ pub(crate) async fn run_attach_once(
     target: AttachTarget,
 ) -> Result<AttachEnd, AttachError> {
     #[cfg(feature = "blood-tui")]
-    if let Some(end) = attach_in_blood(dial, &target, None).await {
+    if let Some(end) = attach_in_blood(dial, &target, None, || None).await {
         return end;
     }
     attach::run_dial(dial, target, None, None, None).await
