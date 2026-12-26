@@ -54,6 +54,8 @@ pub(super) struct CredentialRecord {
 pub struct CredentialSummary {
     /// Stable credential identifier shared by its rotated generations.
     pub id: String,
+    /// Who it was minted for, e.g. `share-link` for a read-only share link.
+    pub principal: String,
     /// Earliest `issued_at` across generations (when the credential was minted).
     pub issued_at: Timestamp,
     /// Latest `last_seen` across generations, when any authentication recorded one.

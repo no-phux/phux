@@ -200,6 +200,28 @@ pub fn presented_authority(cert_path: &Path) -> Result<Option<String>, TlsError>
     ))
 }
 
+/// Whether the leaf in the certificate file at `cert_path` names itself as
+/// its issuer: self-signed, so no browser trusts it.
+///
+/// # Errors
+///
+/// The certificate file cannot be read or parsed.
+pub fn is_self_issued(cert_path: &Path) -> Result<bool, TlsError> {
+    use x509_parser::prelude::FromDer as _;
+    let certs = cert::load_certs(cert_path)?;
+    let leaf = certs
+        .first()
+        .ok_or_else(|| TlsError::NoCerts(cert_path.display().to_string()))?;
+    let (_, parsed) =
+        x509_parser::certificate::X509Certificate::from_der(leaf).map_err(|error| {
+            TlsError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                error.to_string(),
+            ))
+        })?;
+    Ok(parsed.issuer() == parsed.subject())
+}
+
 /// Refuse a development build the production certificate or private key.
 ///
 /// Provisioning one would write production state, and presenting one would

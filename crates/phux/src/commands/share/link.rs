@@ -54,12 +54,42 @@ pub(super) fn run(
             "session_key": key.to_string(),
             "expires_at": expires_at.to_string(),
         }),
-        prose: vec![
+        prose: [
             format!("Anyone with this link can watch {session} until {expires_at}, but not type."),
             format!("Revoke it with `phux pair revoke {}`.", minted.id),
-        ],
+        ]
+        .into_iter()
+        .chain(browser_cert_problem().map(|problem| format!("Warning: {problem}.")))
+        .collect(),
         payload: Some(format!("{link}\n")),
     })
+}
+
+/// Why a browser opening a share link would stop at a certificate warning,
+/// or `None` when the WebSocket listener presents an operator-supplied,
+/// CA-issued certificate (`docs/remote-reference.md#a-certificate-browsers-trust`).
+///
+/// ponytail: issuer-is-subject stands in for a public-root chain check; an
+/// operator cert from a private CA passes. Verify against webpki roots if
+/// that ever misleads.
+pub(crate) fn browser_cert_problem() -> Option<String> {
+    let (cert, key) = phux_server::transport::tls::operator_tls_paths(|var| std::env::var_os(var));
+    let Some(cert) = cert.filter(|_| key.is_some()) else {
+        return Some(
+            "browsers do not trust the server's own certificate and will warn before the page \
+             opens (docs/remote-reference.md#a-certificate-browsers-trust)"
+                .to_owned(),
+        );
+    };
+    match phux_server::transport::tls::is_self_issued(&cert) {
+        Ok(false) => None,
+        Ok(true) => Some(format!(
+            "{} is self-signed, so browsers will warn before the page opens; use a \
+             CA-issued certificate (`tailscale cert`)",
+            cert.display()
+        )),
+        Err(error) => Some(format!("cannot read {}: {error}", cert.display())),
+    }
 }
 
 /// The persistent key of the session named `session`.

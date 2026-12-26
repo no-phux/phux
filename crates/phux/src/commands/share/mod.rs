@@ -18,6 +18,8 @@ mod grant;
 mod link;
 mod store;
 
+pub(crate) use link::browser_cert_problem;
+
 /// A share grant's lifetime: from 1 second through 12 hours.
 pub(crate) type ShareTtl =
     super::duration::DurationArg<super::duration::Secs, 1_000, { 12 * super::duration::HOUR_MS }>;
