@@ -12,6 +12,7 @@ use toml_edit::{Item, TableLike, value};
 
 use super::{Duration, Instant};
 use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::listening::listening;
 use crate::commands::toml_registry;
 
 /// The `config.toml` key the connector registry owns.
@@ -236,10 +237,8 @@ fn restart_and_wait(socket: &Path, relay: &str) -> Tunnel {
 /// `Ok(None)` before the row exists, else up or the last dial error.
 fn relay_row(socket: &Path, relay: &str) -> Result<Option<Result<(), String>>, ()> {
     let rt = crate::commands::build_cli_runtime().map_err(drop)?;
-    let view = rt
-        .block_on(phux_client::state::get_state(socket))
-        .map_err(drop)?;
-    Ok(view.snapshot().listeners().and_then(|report| {
+    let there = rt.block_on(listening(socket)).map_err(drop)?;
+    Ok(there.report.and_then(|report| {
         report
             .listeners
             .iter()

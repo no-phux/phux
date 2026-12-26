@@ -15,8 +15,11 @@ use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
 use phux_server::ServerEnv;
 use phux_server::server2::{Again, Config, Listen, Start, dir_of, until_signal};
+use phux_server::transport::iroh::{IrohListen, relay_urls};
 
-use super::run::{load_config, log_startup, machine_policy, prepare_process, report_shutdown};
+use super::run::{
+    load_config, log_startup, machine_policy, prepare_process, report_shutdown, select_connectors,
+};
 use super::{restore, startup};
 use crate::commands::ServerArgs;
 use crate::commands::service::SERVICE_MANAGED_ENV;
@@ -52,23 +55,19 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     }
 }
 
-/// What a 2.0 server can't do yet. Whoever asks to be reached from elsewhere
-/// is not to believe that they are.
+/// What a 2.0 server can't do yet. `--hub` needs no word: it always reaches the
+/// computers that are linked.
 fn without(args: &ServerArgs, goes_on: bool) -> Result<(), ExitCode> {
-    let asked = [
-        ("--connect", args.connect.is_some()),
-        ("--hub", args.hub),
-        ("--autosave", args.autosave.is_some()),
-    ];
-    for (flag, _) in asked.into_iter().filter(|(_, asked)| *asked) {
-        if !goes_on {
-            error!("a 2.0 server can't do `{flag}` yet");
-            hint!("start it without `{flag}`");
-            return Err(ExitCode::from(crate::exit_codes::EXIT_USAGE));
-        }
-        tracing::warn!("a 2.0 server can't do `{flag}` yet; it goes on without it");
+    if args.autosave.is_none() {
+        return Ok(());
     }
-    Ok(())
+    if goes_on {
+        tracing::warn!("a 2.0 server can't do `--autosave` yet; it goes on without it");
+        return Ok(());
+    }
+    error!("a 2.0 server can't do `--autosave` yet");
+    hint!("start it without `--autosave`");
+    Err(ExitCode::from(crate::exit_codes::EXIT_USAGE))
 }
 
 /// Whether the machine policy lets this server run. The ways in that a policy
@@ -106,7 +105,10 @@ fn prepared(
     let socket = prepare_process(socket, args.daemonize, args.resume)?;
     startup::private_state_dir();
     let mut theirs = load_config()?;
-    let listen = listens(&mut theirs, [args.listen, args.quic]);
+    let listen = listens(&mut theirs, args).map_err(|why| {
+        error!("server failed: {why}");
+        ExitCode::FAILURE
+    })?;
     startup::shell_integration(theirs.defaults.shell_integration);
     let no_screen = || startup::no_screen(|key| std::env::var_os(key));
     startup::browser_shim(theirs.defaults.browser_shim.unwrap_or_else(no_screen));
@@ -135,17 +137,35 @@ fn prepared(
 }
 
 /// Where others can come in, of what the administrator of this machine leaves.
-fn listens(theirs: &mut phux_config::Config, asked: machine_policy::Listeners) -> Listen {
+fn listens(theirs: &mut phux_config::Config, args: &ServerArgs) -> Result<Listen, String> {
     let policy = MachinePolicy::read();
-    let ([ws, quic], _) = machine_policy::apply(&policy, theirs, asked, None);
+    let asked = [args.listen, args.quic];
+    let ([ws, quic], relay) = machine_policy::apply(&policy, theirs, asked, args.connect.clone());
+    if !theirs.uplink.is_empty() {
+        tracing::warn!("a 2.0 server can't connect to a hub by itself yet ([[uplink]])");
+    }
     let mut env = ServerEnv::from_process();
     machine_policy::apply_env(&policy, &mut env);
     env.ws_addr = ws.or(env.ws_addr);
     env.quic_addr = quic.or(env.quic_addr);
-    Listen {
+    let relays = match relay_urls(&theirs.iroh.relays) {
+        Ok(relays) => theirs.iroh.enabled.then_some(relays),
+        // What runs in it is worth more than one way to it.
+        Err(why) if args.resume.is_some() => {
+            error!("nobody comes in over iroh until the config is mended: {why}");
+            None
+        }
+        Err(why) => return Err(why),
+    };
+    Ok(Listen {
         policy: theirs.policy,
         env,
-    }
+        connectors: select_connectors(std::mem::take(&mut theirs.connector), relay.as_deref()),
+        iroh: relays.map(|relays| IrohListen {
+            relays,
+            ..IrohListen::public()
+        }),
+    })
 }
 
 /// The session that is to be there, unless it is.

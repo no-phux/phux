@@ -1,7 +1,6 @@
 //! Start server-owned background work and fold it into graceful shutdown.
 
-use crate::runtime::apps::InputLane;
-
+use crate::runtime::listeners::Home;
 use crate::runtime::listeners::remote::connector_inner_tls;
 use crate::state::SharedState;
 use std::future::Future;
@@ -326,16 +325,12 @@ pub(in crate::runtime) fn spawn_hub_links(
 pub(in crate::runtime) fn spawn_connector_supervisors(
     specs: Vec<crate::connector::ConnectorSpec>,
     consumer_tokens: Option<&std::sync::Arc<crate::auth::ReloadingTokenStore>>,
-    state: &SharedState,
-    input_lane: Option<&InputLane>,
-    root_token: &CancellationToken,
+    home: &(impl Home + 'static),
 ) {
     let Some(tokens) = consumer_tokens else {
         return;
     };
-    let paired = state.with(|s| s.config().workload_mtls_required());
-    let env = state.with(|s| s.config().server_env.clone());
-    let Some(inner) = connector_inner_tls(paired, &env) else {
+    let Some(inner) = connector_inner_tls(home.workload_mtls_required(), &home.env()) else {
         // Fail closed in every posture: a bridged consumer is admitted only
         // inside its end-to-end session, so the relay never reads it
         // (ADR-0180).
@@ -352,36 +347,32 @@ pub(in crate::runtime) fn spawn_connector_supervisors(
         }
         return;
     };
-    crate::connector::spawn_connectors(specs, tokens, &inner, state, input_lane, root_token);
+    crate::connector::spawn_connectors(specs, tokens, &inner, home);
 }
 
 /// Bind the iroh endpoint when `[iroh] enabled`, record its row, and serve
 /// it. Every stream is admitted like a relayed consumer, so it shares the
 /// connectors' consumer-token store and their end-to-end session.
 ///
-/// The returned task ends once the endpoint has closed after `root_token`
-/// is cancelled; shutdown awaits it so the close reaches every device.
+/// The returned task ends once the endpoint has closed after the server
+/// stops; shutdown awaits it so the close reaches every device.
 pub(in crate::runtime) async fn spawn_iroh_listener(
     listen: Option<crate::transport::iroh::IrohListen>,
     consumer_tokens: Option<&std::sync::Arc<crate::auth::ReloadingTokenStore>>,
-    state: &SharedState,
-    input_lane: Option<&InputLane>,
-    root_token: &CancellationToken,
+    home: &(impl Home + 'static),
 ) -> Option<tokio::task::JoinHandle<()>> {
     use phux_protocol::wire::{
         ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport,
     };
     let listen = listen?;
-    let record = |slot| state.with_mut(|s| s.record_remote_listener(slot));
+    let record = |slot| home.record(slot);
     let disabled =
         |reason| RemoteListenerSlot::disabled(RemoteListenerTransport::Iroh, None, reason);
     let Some(tokens) = consumer_tokens else {
         record(disabled(ListenerDisabledReason::TokenStoreLoadFailed));
         return None;
     };
-    let paired = state.with(|s| s.config().workload_mtls_required());
-    let env = state.with(|s| s.config().server_env.clone());
-    let Some(inner) = connector_inner_tls(paired, &env) else {
+    let Some(inner) = connector_inner_tls(home.workload_mtls_required(), &home.env()) else {
         error!(
             "iroh endpoint disabled: the end-to-end TLS session every iroh consumer runs \
              could not be built; fix the cause logged above"
@@ -423,12 +414,9 @@ pub(in crate::runtime) async fn spawn_iroh_listener(
         RemoteListenerTransport::Iroh,
         address,
     ));
-    let state = state.clone();
-    let input_lane = input_lane.cloned();
-    let cancel = root_token.child_token();
+    let home = home.clone();
     Some(tokio::task::spawn_local(async move {
-        if let Err(error) = crate::runtime::accept_loop(&incoming, state, cancel, input_lane).await
-        {
+        if let Err(error) = home.accept(&incoming).await {
             warn!(%error, "iroh endpoint stopped");
         }
         incoming.close().await;
