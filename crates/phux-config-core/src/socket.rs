@@ -12,9 +12,11 @@ use std::path::{Path, PathBuf};
 use crate::{guard, instance};
 
 mod denied;
+mod line_two;
 mod path_len;
 mod shared_tmp;
 pub use denied::denied_remedy;
+pub use line_two::{LINE_TWO_SOCKET, is_line_two};
 pub use path_len::{MAX_SOCKET_PATH_LEN, path_too_long, path_too_long_message};
 pub use shared_tmp::refuse_shared_tmp;
 
