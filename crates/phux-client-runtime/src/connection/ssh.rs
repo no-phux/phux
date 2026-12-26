@@ -298,10 +298,10 @@ mod tests {
     /// has a phux keeps it, and a path with a quote in it stays one word.
     #[cfg(unix)]
     #[test]
-    fn the_far_shell_finds_the_installed_phux_after_its_own_path() {
+    fn the_far_shell_finds_the_installed_phux_after_its_own_path() -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt as _;
 
-        let root = tempfile::tempdir().expect("tempdir");
+        let root = tempfile::tempdir()?;
         let install = |dir: &str| {
             let dir = root.path().join(dir);
             std::fs::create_dir_all(&dir).expect("dir");
@@ -337,12 +337,13 @@ mod tests {
                 "#!/bin/sh\necho \"$*\" >> {}\ncase \"$*\" in *--no-seed) exit {status};; esac\n",
                 asked.display()
             );
-            std::fs::write(&own, said).expect("write");
+            std::fs::write(&own, said)?;
             run("phux", &path);
-            let asked = std::fs::read_to_string(&asked).expect("asked");
+            let asked = std::fs::read_to_string(&asked)?;
             let plain = asked.lines().any(|line| line == "server --ensure");
             assert_eq!(plain, seeded, "{asked}");
         }
+        Ok(())
     }
 
     /// Command-line options beat the user's ssh config, so these hold
