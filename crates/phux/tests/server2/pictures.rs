@@ -136,9 +136,10 @@ fn a_large_picture_holds_up_no_key_elsewhere() -> Tested {
     let typed = made(&client.done(&Request::open_tab(session, None, &opening)));
     let mut other = Client::new(&server.socket());
     let echo = other.open_view(typed, None);
-    let typed = client.open_view(typed, Some((80, 24)));
+    // The large one is on its way before the other is so much as drawn.
     let shown = client.open_view(pictures, None);
     client.until("the picture", |client| client.views[&shown].cuts == 1);
+    let typed = client.open_view(typed, Some((80, 24)));
     client.type_in(typed, "hello\n");
     // It reads nothing until the answer is on its way, however long that takes.
     other.shows(echo, "hello");
