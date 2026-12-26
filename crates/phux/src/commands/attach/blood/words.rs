@@ -20,6 +20,9 @@ const QUIET: Duration = Duration::from_secs(1);
 /// The status of a client whose server did not come back. phux says that itself.
 pub(super) const SERVER_GONE: i32 = 69;
 
+/// The status of a client that found nothing open. It says so itself.
+pub(super) const NOTHING_OPEN: i32 = 66;
+
 /// What a client says while it runs.
 pub(super) struct Words {
     task: tokio::task::JoinHandle<()>,
