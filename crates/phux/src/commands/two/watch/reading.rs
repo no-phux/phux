@@ -7,8 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use phux_client::blocks::{Link, LinkError};
 use phux_protocol::v2::client as ask;
-use phux_protocol::v2::server::{EventSent, HostViewed, SessionViewed, ToClient};
+use phux_protocol::v2::server::{EventSent, Failed, HostViewed, SessionViewed, ToClient};
 use phux_protocol::v2::{self as wire, Change, SessionKey};
+use phux_protocol::wire::frame::ErrorCode;
 
 use super::lines::{Known, Line};
 
@@ -18,8 +19,8 @@ pub(super) struct Reading {
     pub(super) known: Known,
     listed: BTreeSet<SessionKey>,
     is_listed: bool,
-    /// Those that are being read, with what came of them.
-    waits: BTreeMap<SessionKey, Option<wire::SessionView>>,
+    /// Those that are being read, with the request and what came of it.
+    waits: BTreeMap<SessionKey, (u32, Option<wire::SessionView>)>,
     has_begun: bool,
 }
 
@@ -43,7 +44,9 @@ impl Reading {
         Ok(reading)
     }
 
-    async fn listen(&mut self, link: &mut Link) -> Result<(), LinkError> {
+    /// Also on the link to another server. What happened in between is then
+    /// told once.
+    pub(super) async fn listen(&mut self, link: &mut Link) -> Result<(), LinkError> {
         let to = wire::Subscription {
             every_session: self.only.is_none(),
             sessions: self.only.iter().cloned().collect(),
@@ -75,9 +78,10 @@ impl Reading {
     }
 
     async fn session(&mut self, link: &mut Link, session: SessionKey) -> Result<(), LinkError> {
-        self.waits.insert(session, None);
+        let request_id = link.number();
+        self.waits.insert(session, (request_id, None));
         let read = ask::SessionRead {
-            request_id: link.number(),
+            request_id,
             caller: None,
             session,
             host: None,
@@ -93,7 +97,13 @@ impl Reading {
         message: ToClient,
     ) -> Result<Vec<Line>, LinkError> {
         let lines = match message {
-            ToClient::Failed(failed) => return Err(LinkError::Refused(failed.into())),
+            ToClient::Failed(failed) => match self.is_gone(&failed) {
+                Some(session) => {
+                    self.waits.remove(&session);
+                    self.known.session_gone(session)
+                }
+                None => return Err(LinkError::Refused(failed.into())),
+            },
             ToClient::HostViewed(part) if !self.is_listed => self.host(link, &part).await?,
             ToClient::SessionViewed(part) => self.viewed(part),
             ToClient::EventSent(event) if self.is_ahead_of(&event) => Vec::new(),
@@ -118,6 +128,14 @@ impl Reading {
         Ok(if had_begun { lines } else { Vec::new() })
     }
 
+    /// The session that was to be read, and is not there any more.
+    fn is_gone(&self, failed: &Failed) -> Option<SessionKey> {
+        let mut waits = self.waits.iter();
+        let read = waits.find(|(_, (request, _))| failed.request_id == Some(*request));
+        let (session, _) = read.filter(|_| failed.code == ErrorCode::NotFound)?;
+        Some(*session)
+    }
+
     fn is_ahead_of(&self, event: &EventSent) -> bool {
         let waits = |session| self.waits.contains_key(&session);
         !self.is_listed || event.session.is_some_and(waits)
@@ -140,7 +158,7 @@ impl Reading {
     /// A part of a session. The blocks of one can come in several.
     fn viewed(&mut self, part: SessionViewed) -> Vec<Line> {
         let key = part.view.session.key;
-        let Some(whole) = self.waits.get_mut(&key) else {
+        let Some((_, whole)) = self.waits.get_mut(&key) else {
             return Vec::new();
         };
         match whole {
@@ -150,8 +168,8 @@ impl Reading {
         if part.more == Some(true) {
             return Vec::new();
         }
-        let whole = self.waits.remove(&key).flatten();
-        whole.map_or_default(|whole| self.known.read(&whole.session, &whole.blocks))
+        let whole = self.waits.remove(&key).and_then(|(_, whole)| whole);
+        whole.map_or_default(|whole| self.known.read(&whole))
     }
 }
 

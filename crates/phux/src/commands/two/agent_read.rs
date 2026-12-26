@@ -1,8 +1,6 @@
 //! Reads the records of an agent's session on a 2.0 server: in order, each
 //! once, and never past a hole without saying so.
 
-use std::time::Duration;
-
 use phux_client::agent_session::AgentEventRecord;
 use phux_client::blocks::LinkError;
 use phux_protocol::v2 as wire;
@@ -12,10 +10,6 @@ use phux_protocol::v2::server::ToClient;
 
 use super::agent_log::{Found, is_missing, json, read_json};
 use super::{Refusal, Two};
-
-/// How long a server that is being replaced gets to be there again.
-const BACK_WITHIN: Duration = Duration::from_secs(10);
-const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// Why there is nothing more to read.
 pub(super) enum End {
@@ -157,15 +151,18 @@ impl<'a, S: FnMut(AgentEventRecord)> Reader<'a, S> {
 }
 
 impl Two {
-    /// Reach the server that takes the place of the one that has just gone.
-    /// `false` when none comes.
+    /// Go on with the next server. `false` when none comes, or it does not
+    /// have the session.
     async fn is_back(&mut self) -> bool {
-        let again = async {
-            while self.again().await.is_err() {
-                tokio::time::sleep(LOOK_AGAIN).await;
-            }
+        let watched = self.link.watched();
+        let Some(link) = self.next_server().await else {
+            return false;
         };
-        tokio::time::timeout(BACK_WITHIN, again).await.is_ok()
+        self.link = link;
+        match watched {
+            Some(session) => self.link.watch(session).await.is_ok(),
+            None => true,
+        }
     }
 }
 

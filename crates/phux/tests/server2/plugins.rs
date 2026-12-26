@@ -229,7 +229,8 @@ fn a_plugin_that_is_turned_off_ends_at_once() -> Tested {
 #[test]
 fn an_event_script_goes_on_with_the_server_that_takes_over() -> Tested {
     let home = tempfile::tempdir()?;
-    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins/lua-journal");
+    let example =
+        Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("../../examples/plugins/lua-journal");
     let manifest = example.join("phux-plugin.toml");
     let of = format!("[[plugins]]\nmanifest = '{}'\n", manifest.display());
     configure(home.path(), &of)?;
@@ -277,7 +278,7 @@ path = "asks.lua"
 "#;
     std::fs::write(&manifest, text)?;
     let script = r#"
-rex.on("phux.data_changed", function(event) print("heard", event.data.key) end)
+rex.on("phux.data_changed", function(_, event) print("heard", event.key) end)
 local _, why = rex.call("block.call", { block_id = "block:1", method = "end" })
 print(why, #rex.call("session.list").sessions)
 local kept = rex.call("phux.data.set", { key = "test.asks/own", value = "mine" })

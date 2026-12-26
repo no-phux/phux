@@ -269,16 +269,17 @@ mod tests {
     }
 
     #[test]
-    fn a_block_that_goes_elsewhere_has_not_ended() {
+    fn a_block_that_goes_elsewhere_has_not_ended() -> serde_json::Result<()> {
         let mut heard = heard();
+        let made_by: wire::Kept<wire::FlavorRef> =
+            serde_json::from_str(r#"{"creator":"phux.page","flavor":"page"}"#)?;
         let gone = |why: LeftWhy| Change::BlockGone {
             block: BLOCK,
             left: Some(Box::new(
                 wire::Left {
                     block: BLOCK,
                     name: None,
-                    made_by: serde_json::from_str(r#"{"creator":"phux.page","flavor":"page"}"#)
-                        .unwrap(),
+                    made_by: made_by.clone(),
                     converses: false,
                     at: wire::Stamp(0),
                     why: why.into(),
@@ -294,6 +295,7 @@ mod tests {
         let closed = heard.hear(Some(HERE), &gone(LeftWhy::Closed));
         assert_eq!(closed.len(), 1);
         assert_eq!(closed[0].name, "pane-exit");
+        Ok(())
     }
 
     #[test]

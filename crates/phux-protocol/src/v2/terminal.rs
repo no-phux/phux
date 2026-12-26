@@ -6,7 +6,7 @@
 
 mod told;
 
-pub use told::{Asked, Ended, NoteLevel, Notify};
+pub use told::{Asked, Commands, Ended, NoteLevel, Notify};
 
 use std::fmt;
 
@@ -133,6 +133,9 @@ pub struct Detail {
     /// What runs in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occupant: Option<Occupant>,
+    /// The commands that are over in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Commands>,
 }
 
 /// What runs in a terminal, in the words of the 1.x record

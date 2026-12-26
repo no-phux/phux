@@ -5,10 +5,21 @@ use serde::{Deserialize, Serialize};
 use crate::v2::Open;
 
 /// How a command of a shell ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ended {
     /// What it returned, if the shell says that.
     pub exit_code: Option<i32>,
+}
+
+/// The commands of a terminal's shell that are over. Who was away finds out
+/// from it that one ended meanwhile, which the event says only once.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Commands {
+    /// How many, since the program started.
+    pub over: u64,
+    /// What the last one returned.
+    #[serde(flatten)]
+    pub last: Ended,
 }
 
 /// What a program wants a person to be told: plain text, one line each.

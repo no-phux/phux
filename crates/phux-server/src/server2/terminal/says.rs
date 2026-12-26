@@ -12,12 +12,12 @@ use phux_core::block::Opaque;
 use phux_protocol::v2::terminal::{
     BELL, COMMAND_BODY, COMMAND_FINISHED, COMMAND_STARTED, Ended, NOTIFY, NOTIFY_BODY, Notify,
 };
-use phux_resource::creator::BlockPort;
 use phux_terminal_api::agent_detect::ProgramNote;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::named;
+use super::run::Run;
+use super::{found, lock, named};
 
 /// How often a program is passed on at most, for the bell and for notifications.
 /// The last of what comes in between is told after that.
@@ -120,7 +120,9 @@ impl Says {
         }
     }
 
-    pub(super) fn tell(&mut self, due: Due, port: &BlockPort) {
+    /// Whether that changed what is known of its program.
+    pub(super) fn tell(&mut self, due: Due, run: &Run) -> bool {
+        let port = &run.port;
         let now = Some(Instant::now());
         match due {
             Due::Bell => {
@@ -130,7 +132,7 @@ impl Says {
             Due::Command => {
                 if let Some(said) = self.commands.pop_front() {
                     self.commanded = now;
-                    said.tell(port);
+                    return said.tell(run);
                 }
             }
             Due::Note => {
@@ -140,20 +142,21 @@ impl Says {
                 }
             }
         }
+        false
     }
 
     /// Its program is gone. What it said last is not lost.
-    pub(super) fn rest(&mut self, port: &BlockPort) {
+    pub(super) fn rest(&mut self, run: &Run) {
         if self.rings {
-            self.tell(Due::Bell, port);
+            self.tell(Due::Bell, run);
         }
         while !self.commands.is_empty() {
-            self.tell(Due::Command, port);
+            self.tell(Due::Command, run);
         }
         // Of the value and not of the channel, which may be closed by now.
         let news = self.notes.as_ref();
         if news.is_some_and(|news| news.borrow().has_changed()) {
-            self.tell(Due::Note, port);
+            self.tell(Due::Note, run);
         }
     }
 
@@ -170,12 +173,17 @@ impl Says {
 }
 
 impl Said {
-    fn tell(self, port: &BlockPort) {
+    fn tell(self, run: &Run) -> bool {
+        let port = &run.port;
         let Self::Finished { exit_code } = self else {
-            return port.event(named(COMMAND_STARTED), opaque(COMMAND_BODY, Vec::new()));
+            port.event(named(COMMAND_STARTED), opaque(COMMAND_BODY, Vec::new()));
+            return false;
         };
-        let body = serde_json::to_vec(&Ended { exit_code }).unwrap_or_default();
+        let ended = Ended { exit_code };
+        let body = serde_json::to_vec(&ended).unwrap_or_default();
         port.event(named(COMMAND_FINISHED), opaque(COMMAND_BODY, body));
+        found::ended(&mut lock(&run.told).detail, ended);
+        true
     }
 }
 

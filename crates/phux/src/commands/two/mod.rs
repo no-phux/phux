@@ -242,7 +242,24 @@ async fn greeted(socket: &Path) -> Result<Link, LinkError> {
     }
 }
 
+/// How long a server that is started again may take.
+const BACK_WITHIN: Duration = Duration::from_secs(10);
+const LOOK_AGAIN: Duration = Duration::from_millis(100);
+
 impl Two {
+    /// Reach the server that takes the place of the one that has just gone.
+    async fn next_server(&self) -> Option<Link> {
+        let reach = async {
+            loop {
+                if let Ok(link) = connect(&self.socket).await {
+                    return link;
+                }
+                tokio::time::sleep(LOOK_AGAIN).await;
+            }
+        };
+        tokio::time::timeout(BACK_WITHIN, reach).await.ok()
+    }
+
     /// Connect once more, after the server was replaced, and watch what was
     /// watched.
     async fn again(&mut self) -> Result<(), Refusal> {

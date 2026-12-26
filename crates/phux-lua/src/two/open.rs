@@ -345,7 +345,7 @@ mod tests {
             "before": { "block": { "label": "top" } },
             "after": { "block": {} },
         }}));
-        let LayoutNode::Split(split) = read.unwrap() else {
+        let Ok(LayoutNode::Split(split)) = read else {
             panic!("not a split");
         };
         assert_eq!((split.axis, split.share.get()), (Axis::Column, 2500));
@@ -371,7 +371,9 @@ mod tests {
         let page = args(&json!({
             "flavor": "acme.page/page", "format": "acme.page/1", "options": { "at": "x" },
         }));
-        let new = block_to_make(&page).unwrap();
+        let Ok(new) = block_to_make(&page) else {
+            panic!("refused");
+        };
         assert_eq!(new.opening.block.made_by.creator.as_str(), "acme.page");
         assert_eq!(&*new.opening.options.bytes, br#"{"at":"x"}"#);
         let without = args(&json!({ "flavor": "acme.page/page" }));

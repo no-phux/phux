@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use phux_client::blocks::LinkError;
 use phux_client::wait::FIRST_READ_FLOOR;
 use phux_protocol::v2::Match;
-use phux_protocol::v2::server::ToClient;
 use serde_json::Value;
 
 use self::lines::{Line, OF_BLOCK, OF_SESSION};
@@ -114,23 +113,28 @@ async fn follow(
 ) -> Done {
     let all = found.is_none();
     let mut reading = Reading::start(&mut two.link, found.as_ref()).await?;
-    let mut closed = false;
+    let (mut is_over, mut is_gone) = (false, false);
     loop {
-        let message = match next(&mut two, until.deadline).await {
-            Next::Message(message) => message,
+        let lines = match next(&mut two, &mut reading, until.deadline).await {
+            Next::Lines(lines) => lines,
             Next::Stop => return Ok(ExitCode::SUCCESS),
             Next::TimedOut => return Err(timed_out(until)),
-            Next::Gone(err) => return ended(err, &until.words, closed),
+            Next::Failed(why) if !why.is_lost() || until.words.is_empty() => return Err(why.into()),
+            Next::Failed(_) => return Err(too_soon("the server closed the event stream", until)),
         };
-        for line in reading.hear(&mut two.link, message).await? {
-            closed |= !all && matches!(line.word.as_str(), "pane_closed" | "exited");
+        for line in lines {
+            is_gone |= !all && line.word == "pane_closed";
+            is_over |= is_gone || !all && line.word == "exited";
             say(&line, handler, two.json).await?;
             if until.words.contains(&line.word) {
                 return Ok(ExitCode::SUCCESS);
             }
         }
-        if closed && until.words.is_empty() {
+        if is_over && until.words.is_empty() {
             return Ok(ExitCode::SUCCESS);
+        }
+        if is_gone {
+            return Err(too_soon("the pane closed", until));
         }
     }
 }
@@ -147,13 +151,13 @@ async fn say(line: &Line, handler: Option<&Handler>, json: bool) -> Result<(), R
 }
 
 enum Next {
-    Message(ToClient),
+    Lines(Vec<Line>),
     Stop,
     TimedOut,
-    Gone(LinkError),
+    Failed(LinkError),
 }
 
-async fn next(two: &mut Two, deadline: Option<Instant>) -> Next {
+async fn next(two: &mut Two, reading: &mut Reading, deadline: Option<Instant>) -> Next {
     let slept = async {
         match deadline {
             Some(at) => tokio::time::sleep(at.saturating_duration_since(Instant::now())).await,
@@ -163,10 +167,26 @@ async fn next(two: &mut Two, deadline: Option<Instant>) -> Next {
     tokio::select! {
         _ = tokio::signal::ctrl_c() => Next::Stop,
         () = slept => Next::TimedOut,
-        message = two.link.next() => match message {
-            Ok(message) => Next::Message(message),
-            Err(err) => Next::Gone(err),
-        },
+        lines = hear(two, reading) => lines.map_or_else(Next::Failed, Next::Lines),
+    }
+}
+
+/// What the next message tells. A server that is replaced or started again
+/// meanwhile is read once more, and that tells what is different.
+async fn hear(two: &mut Two, reading: &mut Reading) -> Result<Vec<Line>, LinkError> {
+    let told = async {
+        let message = two.link.next().await?;
+        reading.hear(&mut two.link, message).await
+    };
+    let why = match told.await {
+        Err(why) if why.is_lost() => why,
+        told => return told,
+    };
+    two.link = two.next_server().await.ok_or(why)?;
+    match reading.listen(&mut two.link).await {
+        // The next call finds out as well.
+        Err(why) if why.is_lost() => Ok(Vec::new()),
+        listens => listens.map(|()| Vec::new()),
     }
 }
 
@@ -185,22 +205,14 @@ fn timed_out(until: &Until) -> Refusal {
     )
 }
 
-fn ended(err: LinkError, until: &[String], closed: bool) -> Done {
-    if until.is_empty() && closed {
-        return Ok(ExitCode::SUCCESS);
-    }
-    if until.is_empty() {
-        return Err(Refusal::from(err));
-    }
-    Err(Refusal::new(
+/// `what` happened, and none of the events can come any more.
+fn too_soon(what: &str, until: &Until) -> Refusal {
+    Refusal::new(
         codes::STREAM_ENDED,
-        format!(
-            "the server closed the event stream before {} arrived",
-            until.join(" or ")
-        ),
+        format!("{what} before {} arrived", until.words.join(" or ")),
         "`phux ls` shows what is left",
         EXIT_FAILURE,
-    ))
+    )
 }
 
 async fn run_handler(argv: &[OsString], body: &Value) -> Result<(), Refusal> {

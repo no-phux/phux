@@ -3,9 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use phux_protocol::v2::server::EventSent;
+use phux_protocol::v2::terminal::{Commands, Detail};
 use phux_protocol::v2::{
-    self as wire, Activity, BlockKey, BlockView, Change, Outcome, SessionKey, terminal,
+    self as wire, Activity, AskId, BlockKey, BlockView, Change, Outcome, SessionKey, SessionView,
+    terminal,
 };
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 
 use crate::output::quoted;
@@ -88,6 +91,36 @@ struct Had {
     title: Option<String>,
     directory: Option<String>,
     outcome: Option<&'static str>,
+    /// The questions that are open.
+    asks: Vec<(AskId, u64)>,
+    /// How many commands of its shell are over.
+    commands: u64,
+}
+
+impl Had {
+    /// What an event may not have told: a command that ended while nobody
+    /// listened.
+    fn finished(&mut self, status: &wire::Status) -> Option<Line> {
+        let commands = commands_of(status)?;
+        let had = std::mem::replace(&mut self.commands, commands.over);
+        let code = commands.last.exit_code;
+        (commands.over > had).then(|| Line::exit(&self.at, terminal::COMMAND_FINISHED, code))
+    }
+
+    /// Those that are new among all that are open.
+    fn asked(&mut self, asks: &[wire::Ask]) -> Vec<Line> {
+        let had = std::mem::replace(&mut self.asks, asks.iter().map(name_of).collect());
+        let new = asks.iter().filter(|ask| !had.contains(&name_of(ask)));
+        new.map(|ask| asked(&self.at, ask)).collect()
+    }
+}
+
+fn name_of(ask: &wire::Ask) -> (AskId, u64) {
+    (ask.id.clone(), ask.revision)
+}
+
+fn commands_of(status: &wire::Status) -> Option<Commands> {
+    Detail::deserialize(status.detail.as_ref()?).ok()?.commands
 }
 
 impl Known {
@@ -105,32 +138,54 @@ impl Known {
         gone.flat_map(|key| self.session_gone(*key)).collect()
     }
 
-    fn session_gone(&mut self, key: SessionKey) -> Vec<Line> {
-        let mut lines = self.closed(key, &[]);
+    pub(super) fn session_gone(&mut self, key: SessionKey) -> Vec<Line> {
+        let mut lines = self.closed(key, None);
         let name = self.sessions.remove(&key);
         lines.extend(name.map(|name| of_session(key, "session_deleted", &name)));
         lines
     }
 
     /// The blocks of a session that a reading does not have any more.
-    fn closed(&mut self, session: SessionKey, there: &[BlockView]) -> Vec<Line> {
-        let is_gone = |key: &BlockKey, had: &mut Had| {
-            had.session == Some(session) && !there.iter().any(|one| one.block.key == *key)
+    fn closed(&mut self, session: SessionKey, now: Option<&SessionView>) -> Vec<Line> {
+        let has = |key: &BlockKey| {
+            let mut there = now.iter().flat_map(|now| &now.blocks);
+            there.any(|one| one.block.key == *key)
         };
+        let is_gone = |key: &BlockKey, had: &mut Had| had.session == Some(session) && !has(key);
         let gone = self.blocks.extract_if(.., is_gone);
-        gone.map(|(_, had)| pane_closed(&had.at, None)).collect()
+        let end = |key| {
+            let mut left = now.iter().flat_map(|now| now.left.iter().rev());
+            left_with(left.find(|left| left.block == key)?.why.known())
+        };
+        gone.flat_map(|(key, had)| ended(&had, end(key))).collect()
     }
 
     /// What a reading of a session has that was not known, and the other way
     /// round. Nobody is told of the first one.
-    pub(super) fn read(&mut self, session: &wire::Session, blocks: &[BlockView]) -> Vec<Line> {
-        let mut lines = self.closed(session.key, blocks);
-        lines.extend(self.session(session));
-        for one in blocks {
-            lines.extend(self.block(&one.block));
-            if let Some(status) = &one.status {
-                lines.extend(self.status(one.block.key, status));
-            }
+    pub(super) fn read(&mut self, now: &SessionView) -> Vec<Line> {
+        let mut lines = self.closed(now.session.key, Some(now));
+        lines.extend(self.session(&now.session));
+        for one in &now.blocks {
+            lines.extend(self.viewed(one));
+        }
+        lines
+    }
+
+    fn viewed(&mut self, one: &BlockView) -> Vec<Line> {
+        let key = one.block.key;
+        let is_new = !self.blocks.contains_key(&key);
+        let mut lines = self.block(&one.block);
+        let Some(had) = self.blocks.get_mut(&key) else {
+            return lines;
+        };
+        if is_new {
+            // They ended before anybody here knew of it.
+            let commands = one.status.as_deref().and_then(commands_of);
+            had.commands = commands.map_or(0, |commands| commands.over);
+        }
+        lines.extend(had.asked(&one.asks));
+        if let Some(status) = &one.status {
+            lines.extend(self.status(key, status));
         }
         lines
     }
@@ -152,14 +207,22 @@ impl Known {
             }
             Change::Status { block, status } => self.status(*block, status),
             Change::Ask { block, ask } => {
-                let had = self.blocks.get(block);
-                had.map(|had| asked(&had.at, ask)).into_iter().collect()
+                let had = self.blocks.get_mut(block);
+                had.map(|had| {
+                    had.asks.push(name_of(ask));
+                    asked(&had.at, ask)
+                })
+                .into_iter()
+                .collect()
             }
             Change::Custom { block, name } => {
-                let had = self.blocks.get(block);
-                had.map(|had| own(&had.at, name, event.body.as_ref()))
-                    .into_iter()
-                    .collect()
+                let had = self.blocks.get_mut(block);
+                had.map(|had| {
+                    had.commands += u64::from(name == terminal::COMMAND_FINISHED);
+                    own(&had.at, name, event.body.as_ref())
+                })
+                .into_iter()
+                .collect()
             }
             _ => Vec::new(),
         }
@@ -218,6 +281,7 @@ impl Known {
         let Some(had) = self.blocks.get_mut(&block) else {
             return lines;
         };
+        lines.extend(had.finished(status));
         let activity = status.activity.known().copied().and_then(activity);
         if activity.is_some() && activity != had.activity {
             had.activity = activity;
