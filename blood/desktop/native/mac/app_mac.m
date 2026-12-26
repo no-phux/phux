@@ -25,13 +25,14 @@ static void app_wake(void) {
 }
 
 /* AppKit ends a wait about 60 ms late while a window is in front, but a strict timer is on time (anomalyco/blood#5332). */
-void phux_native_wake_in(uint32_t ms) {
+void phux_native_wake_in(uint32_t ns) {
     static dispatch_source_t bell;
-    if (bell != nil) dispatch_source_cancel(bell);
-    bell = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
-    dispatch_source_set_timer(bell, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(ms * NSEC_PER_MSEC)), DISPATCH_TIME_FOREVER, 0);
-    dispatch_source_set_event_handler(bell, ^{ app_wake(); });
-    dispatch_resume(bell);
+    if (bell == nil) {
+        bell = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, DISPATCH_TIMER_STRICT, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
+        dispatch_source_set_event_handler(bell, ^{ app_wake(); });
+        dispatch_resume(bell);
+    }
+    dispatch_source_set_timer(bell, dispatch_time(DISPATCH_TIME_NOW, ns), DISPATCH_TIME_FOREVER, 0);
 }
 
 void native_push_event(char kind, NSArray<NSString *> *texts) {

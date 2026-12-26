@@ -9,6 +9,10 @@ bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.F
 priv const READ: u64 = 65536
 /// Output is read for at most this long before keys are looked at and the window is drawn.
 priv const TURN_NS: u64 = 4000000
+/// A slow command must not leave the next burst of output marked as typing.
+priv const REPLY_NS: u64 = 250000000
+
+priv struct Reply { pane: bphux.state.PaneId, seq: u64, until_ns: u64 }
 priv const RETRY_NS: u64 = 250000000
 priv const LONGEST_RETRY_NS: u64 = 8000000000
 /// When a server that had no room is offered the rest again.
@@ -85,6 +89,7 @@ pub struct Server {
     priv looks_until_ns: Option<u64> = .None,
     /// Knows which keys the server has taken.
     pub typing: bphux.net.Typing = bphux.net.Typing { on: true },
+    priv reply: Option<Reply> = .None,
     /// To the computers that this server has linked.
     priv ways: bphux.net.FarWays,
     /// Until when nothing is read, since no picture would show it.
@@ -107,9 +112,26 @@ pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { if s.rests_ns is 
 /// What else does: the sockets of the ways to other computers.
 pub fn Server.watch_far(s: Server) -> Vec<i32> { if s.rests_ns is .None { s.ways.sockets() } else { [] } }
 
-/// Without this, output that goes on would keep the loop reading without a pause. While a key is on its way, its
-/// answer must not wait.
-pub fn Server.rest(mut s: Server, until_ns: u64) { if s.fd >= 0 && s.typing.probe is .None { s.rests_ns = .Some(until_ns) } }
+/// Even a server that never answers its ping must pause between bursts of output.
+pub fn Server.rest(mut s: Server, until_ns: u64) { if s.fd >= 0 { s.rests_ns = .Some(until_ns) } }
+
+/// Other panes on the same socket may be printing while we wait for the answer.
+pub fn Server.reads_at(s: Server, now_ns: u64, until_ns: u64) -> u64 {
+    if s.reply is .Some(r) && now_ns < r.until_ns { std.num.min(until_ns, now_ns + TURN_NS) } else { until_ns }
+}
+
+/// A pong only acknowledges delivery. The first output from the pane that had the keyboard
+/// can come before it, in the same read, or later.
+pub fn Server.answered(mut s: Server, core: bphux.state.Core) -> bool {
+    let .Some(r) = std.mem.take(mut s.reply) else { return false }
+    if core.now_ns >= r.until_ns { return false }
+    let id = core.client.focus() ?? { return false }
+    if id != r.pane { return false }
+    let pane = core.client.pane(id) ?? { return false }
+    if pane.replica.seq != r.seq { return core.printed }
+    s.reply = .Some(move r)
+    false
+}
 
 /// When there is something to do though nothing came.
 pub fn Server.wake(s: Server, now_ns: u64) -> Option<u64> {
@@ -199,6 +221,8 @@ pub fn Server.wait(mut s: Server, now_ns: u64) {
 }
 
 pub fn Server.close(mut s: Server) needs { std.os.Libc } {
+    s.reply = .None
+    s.rests_ns = .None
     s.ways.close()
     if s.fd >= 0 { std.os.close_quiet(std.os.from_raw(s.fd)) }
     s.fd = -1
@@ -274,9 +298,16 @@ priv fn Server.forget_keys(mut s: Server, mut core: bphux.state.Core) {
     s.typing.unsent += core.left_behind()
 }
 
+priv fn expecting(core: bphux.state.Core) -> Option<Reply> {
+    let id = core.client.focus()?
+    let pane = core.client.pane(id)?
+    .Some(Reply { pane: id.to_owned(), seq: pane.replica.seq, until_ns: core.now_ns + REPLY_NS })
+}
+
 pub fn Server.send(mut s: Server, mut core: bphux.state.Core) needs { std.os.Libc } {
+    let sent = s.typing.sent
     s.typing.leaves(mut core.out, s.fd >= 0, core.now_ns)
-    if s.typing.probe is .Some(_) { s.rests_ns = .None }
+    if s.typing.sent != sent { s.rests_ns = .None; s.reply = expecting(core) }
     s.tx.push_bytes(core.out)
     core.out.clear()
     if s.fd < 0 { s.tx.clear(); return }

@@ -60,7 +60,7 @@ pub fn Fake.tell(mut s: Fake, change: str) fails { std.Malformed } {
     s.app.lines[0].core.apply(bphux.two.EVENT, frame([(4, raw(HOST)), (5, raw(HOST)), (7, num(s.live, 8)), (8, std.bytes.of_str("{\"change\":${change}}"))]))?
 }
 
-priv fn Fake.prints(mut s: Fake, i: u64, text: str) fails { std.Malformed } {
+pub fn Fake.prints(mut s: Fake, i: u64, text: str) fails { std.Malformed } {
     let k = s.streams.find_index({ x => x.block == raw(BLOCKS[i]) }) ?? { return }
     s.app.lines[0].core.apply(bphux.two.OUTPUT, frame([(2, num(s.streams[k].n, 8)), (4, num(0, 4)), (5, num(s.streams[k].next, 8)), (6, std.bytes.of_str(text))]))?
     s.streams[k].next += 1

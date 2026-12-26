@@ -5,6 +5,35 @@ priv fn bench_desk(field: str) -> Desk {
     try { desk_with(field)? } catch { std.Malformed { .. } => Desk { app: App.new(false), scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) } }
 }
 
+/// An edit every four frames at 120 Hz, with a reversal before the cursor
+/// settles. Includes snapshot, layout and paint; excludes transport and GPU.
+pub fn bench_cursor_repeat(mut b: std.perf.Bencher) -> u64 {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].replica.gen.bootstrap = 1
+    a.lines[0].core.client.panes[0].replica.phase = .Live
+    let _ = a.settle()
+    let d = desk_of(move a)
+    let n: u64 = 0
+    while b.step() {
+        d.app.now += 8_333_333
+        if n % 4 == 0 {
+            let bytes = if n % 8 == 0 { b"x" } else { b"\x08" }
+            d.app.lines[0].core.client.panes[0].replica.screen.feed(bytes)
+            d.app.lines[0].core.client.panes[0].replica.seq += 1
+            d.app.lines[0].core.printed = true
+            let _ = d.app.catch_up(false)
+            d.app.lines[0].core.printed = false
+            let _ = d.app.news(false)
+            let _ = d.app.take_text_windows()
+            d.scene.invalidate()
+        }
+        d.put(.Tick { now_ns: d.app.now })
+        if n == 4 { assert d.scene.wants_frame_now() }
+        n += 1
+    }
+    n
+}
+
 /// The whole window from nothing. The kit draws less than this for most frames.
 pub fn bench_window(mut b: std.perf.Bencher) -> u64 {
     let d = bench_desk("find")

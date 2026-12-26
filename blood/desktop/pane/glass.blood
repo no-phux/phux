@@ -17,6 +17,9 @@ pub struct Glass {
     priv drawn_ns: u64 = 0,
     /// The person lets the cursor blink.
     priv blinks: bool = true,
+    /// A new pair of view springs after a jump, even when two pictures arrive in one frame.
+    pub cursor_epoch: u64 = 0,
+    priv alt: bool = false,
     /// It has the letters of its size and font.
     priv fitted: bool = false,
     /// The cells of the screen it is on.
@@ -230,9 +233,9 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     let now = Seen { gen: pane.replica.gen, seq: pane.replica.seq, scroll: pane.replica.screen.viewport_offset(), all: ever(pane.replica.screen), cols: pane.replica.screen.cols(), rows: pane.replica.screen.rows(), held: pane.replica.screen.total_rows() }
     let metrics = p.cell_on(scale)
-    let fitted = p.all[i].fitted && p.all[i].cell.scale_factor == metrics.scale_factor && p.all[i].view.snap.size == pane.replica.screen.size()
-    if fitted && p.all[i].seen == .Some(now) && !p.all[i].view.snap_dirty && !pane.replica.screen.has_dirty() { return changed }
-    if fitted && !p.all[i].view.snap_dirty && p.all[i].only_grew(now, now_ns) { return changed }
+    let fitted = p.all[i].fits(metrics, pane.replica.screen)
+    if fitted && p.all[i].unchanged(now, now_ns, pane.replica.screen) { return changed }
+    let before = p.all[i].view.snap.cursor
     p.all[i].drawn_ns = now_ns
     let size = p.size
     let shape = p.shape
@@ -245,6 +248,9 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
         prefer(mut v, shape, block)
         if cursor is .Some(at) { point(mut v, at) }
     }
+    let alt = pane.replica.screen.is_alt_screen()
+    if !p.all[i].nearby(before, now, fitted, alt) { p.all[i].cursor_epoch += 1 }
+    p.all[i].alt = alt
     p.all[i].plan(mut pane, now_ns)
     p.all[i].fitted = true
     p.all[i].cell = metrics
@@ -252,6 +258,30 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     // Its program is in the middle of a drawing: the last whole picture stays.
     if !p.all[i].view.snap_dirty { p.all[i].seen = .Some(now) }
     true
+}
+
+priv fn Glass.fits(g: Glass, metrics: ui.terminal.CellMetrics, screen: vt.Terminal) -> bool {
+    g.fitted && g.cell.scale_factor == metrics.scale_factor && g.view.snap.size == screen.size()
+}
+
+priv fn Glass.unchanged(mut g: Glass, now: Seen, now_ns: u64, screen: vt.Terminal) -> bool {
+    if g.view.snap_dirty { return false }
+    if g.seen == .Some(now) && !screen.has_dirty() { return true }
+    g.only_grew(now, now_ns)
+}
+
+/// A short edit in the same grid. A wrap across the screen, scroll, new terminal
+/// or alternate screen has no path through the intervening letters.
+priv fn Glass.nearby(g: Glass, before: vt.CursorSnapshot, now: Seen, fitted: bool, alt: bool) -> bool {
+    let .Some(was) = g.seen else { return false }
+    if !fitted || g.alt != alt || !same_grid(was, now) { return false }
+    let .Visible { row: y, col: x, shape: old, .. } = before else { return false }
+    let .Visible { row, col, shape, .. } = g.view.snap.cursor else { return false }
+    shape == old && (x.to_f32() - col.to_f32()).abs() <= 10.0 && (y.to_f32() - row.to_f32()).abs() <= 3.0
+}
+
+priv fn same_grid(was: Seen, now: Seen) -> bool {
+    was.gen == now.gen && was.scroll == now.scroll && was.all == now.all
 }
 
 /// What the person does to the picture. What `ui.terminal` would send to the program is dropped: the server

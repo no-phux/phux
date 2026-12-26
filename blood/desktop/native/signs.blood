@@ -16,7 +16,7 @@ pub fn give_links(scheme: str, app: str) -> bool needs { AppSys } {
 }
 
 /// Ends a short wait on time. A longer one may end with the rest of the system's.
-pub fn wake_in(ns: u64) needs { AppSys } { if std.os.target() is .MacOs { if ns > 0 && ns <= SHORT_NS { AppSys.wake_in((ns / 1000000).to_u32() + 1) } } }
+pub fn wake_in(ns: u64) needs { AppSys } { if std.os.target() is .MacOs { if ns > 0 && ns <= SHORT_NS { AppSys.wake_in(ns.to_u32()) } } }
 
 priv const SHORT_NS: u64 = 100000000
 

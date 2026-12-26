@@ -19,6 +19,8 @@ pub struct App {
     priv rang_ns: u64 = 0,
     /// The text of a pane in view has changed, and may be drawn with the next picture.
     pub flowed: bool = false,
+    /// Windows still owed a picture, across as many turns as the text waits.
+    priv text_windows: Vec<u32> = [],
     /// The keymap of the shared client, which carries out what a command `does`.
     priv shared: bphux.input.Keymap,
     pub mac: bool,
@@ -126,7 +128,7 @@ pub fn App.new(mac: bool) -> App {
 }
 
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
-    if e is .Woke { cmds.unseen(); return }
+    if e is .Woke { cmds.inert(); return }
     // A frame now would show nothing new, and make the program's answer wait.
     if only_types(a, e) { cmds.unseen(); a.typed = true } else { a.behind = true }
     match move e {

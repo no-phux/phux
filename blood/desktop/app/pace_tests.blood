@@ -17,3 +17,74 @@ test "what is not text never waits, and takes the text along" {
     assert p.draws(.Text, 1000) && !p.draws(.Text, 2000)
     assert p.draws(.More, 3000) && p.wake() is .None
 }
+
+test "a deferred picture includes every mirror and later changes, even on a timer alone" {
+    let a = typing_app()
+    let frames = a.windows[0].frames.clone()
+    let w = a.open_with(move frames, 0, true, 220.0)
+    a.windows[w].facts.window = a.windows[0].facts.window
+    a.open_window("", .Last)
+    connect(mut a)
+    let _ = a.news(true)
+    let _ = a.take_text_windows()
+    let p = Pace {}
+    assert p.draws(.More, 1)
+    let on = desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(1) }
+    a.text_in(0, on)
+    assert a.text_windows == [a.windows[0].id, a.windows[w].id]
+    a.text_in(w, on)
+    assert !p.draws(a.news(false), 2)
+    assert a.text_windows == [a.windows[0].id, a.windows[w].id]
+    let other = desk.base.PaneRef { line: a.lines[1].id, pane: pane_no(1) }
+    a.text_in(2, other)
+    assert !p.draws(a.news(false), 3)
+    assert p.draws(a.news(false), 1 + PICTURE_NS)
+    let ids = [x.id for x in a.windows]
+    assert a.take_text_windows() == ids
+    assert a.take_text_windows().is_empty() && p.wake() is .None
+}
+
+test "a key wakes a resting socket and only its pane's first output skips the picture gap" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let a = typing_app()
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move theirs)
+        a.lines[0].server.fd = std.os.into_raw(move ours)
+        let _ = a.news(true)
+        let p = Pace {}
+        assert p.draws(.Text, 1)
+        a.lines[0].server.rest(PICTURE_NS)
+        tap(mut a, "a")
+        a.lines[0].send()
+        assert a.lines[0].server.typing.probe == .Some(1)
+        assert a.lines[0].server.watch() is .Some(_)
+        let rx = std.bytes.Bytes.new()
+        bphux.pong(mut rx, 1)
+        desk.line.frames(mut rx, mut a.lines[0].core, mut a.lines[0].server.typing)?
+        assert a.lines[0].server.typing.probe is .None
+        assert a.news(false) is .Nothing && p.wake() is .None
+        a.lines[0].core.printed = true
+        a.lines[0].core.client.panes[1].replica.seq += 1
+        a.flowed = true
+        assert !p.draws(a.news(false), 2)
+        a.lines[0].rest(PICTURE_NS)
+        assert a.lines[0].server.wake(2) == .Some(4000000)
+        a.lines[0].core.printed = true
+        a.lines[0].core.client.panes[0].replica.seq += 1
+        a.flowed = true
+        assert p.draws(a.news(false), 3) && p.wake() is .None
+        a.lines[0].core.client.panes[0].replica.seq += 1
+        a.flowed = true
+        assert !p.draws(a.news(false), 4)
+        a.lines[0].rest(p.reads_at(4))
+        assert a.lines[0].server.wake(4) == .Some(3 + PICTURE_NS)
+        tap(mut a, "b")
+        a.lines[0].send()
+        a.lines[0].core.now_ns += 1000000000
+        a.lines[0].core.printed = true
+        a.lines[0].core.client.panes[0].replica.seq += 1
+        a.flowed = true
+        assert a.news(false) is .Text
+        a.lines[0].server.close()
+    } }
+}

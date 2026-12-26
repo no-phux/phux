@@ -3,6 +3,58 @@ namespace desk.app
 
 priv const FRAME_NS: u64 = 16_666_667
 
+test "a 2.0 terminal echo starts moving in the same turn even just after a frame" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let s = met()?
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move theirs)
+        s.app.lines[0].server.fd = std.os.into_raw(move ours)
+        let _ = s.app.take_text_windows()
+        let p = Pace.new()
+        assert p.draws(.Text, s.app.now)
+        tap(mut s.app, "a")
+        s.app.lines[0].send()
+        s.prints(0, "a")?
+        let changed = s.app.catch_up(false)
+        let news = s.app.news(changed)
+        s.app.lines[0].server.close()
+        assert news == .Reply
+        assert p.draws(news, s.app.now + 1_000_000)
+        assert s.app.take_text_windows() == [s.app.windows[0].id]
+    } }
+}
+
+/// Read the highlight from the encoded frame, independent of the logical row.
+priv fn Desk.highlight(d: Desk) -> f32 {
+    for q in d.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[2] > 450.0 && r[3] == 34.0 { return r[1] }
+    }
+    -1.0
+}
+
+test "key repeat retargets the highlight while the keyboard is already on the next row" {
+    for step in [16_666_667u64, 8_333_333, 6_944_444] {
+        let d = desk_with("keys")?
+        let now: u64 = 0
+        let _ = d.runs(mut now)
+        let start = d.highlight()
+        assert start > 0.0
+        let at = d.app.windows[0].areas.finder.at
+        d.press(.Down, ui.Mods {})
+        assert d.app.windows[0].areas.finder.at > at
+        now += step
+        d.put(.Tick { now_ns: now })
+        let mid = d.highlight()
+        assert mid > start && mid < start + 36.0
+        d.press(.Up, ui.Mods {})
+        assert d.app.windows[0].areas.finder.at == at
+        assert d.highlight() == mid
+        for _ in 0..20u64 { now += step; d.put(.Tick { now_ns: now }) }
+        assert d.highlight() == start && !d.scene.wants_frame_now()
+    }
+}
+
 /// Draws as a screen of 60 pictures a second does, as long as the window asks for the next one.
 priv fn Desk.runs(mut d: Desk, mut now: u64) -> u64 {
     d.scene.invalidate()

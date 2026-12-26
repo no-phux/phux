@@ -142,12 +142,7 @@ pub fn main() -> u8 needs { Io } {
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
             kept.keep(mut r, mut a, now)
-            // A script reads the panes and not the picture, so its next step must not come before the picture. Nor
-            // before the server's word of what the script did there.
-            if pace.draws(a.news(changed || scripted && a.flowed), now) { r.invalidate_all() }
-            // Without a screen nothing asks for the next picture of a motion.
-            if scripted && a.motion is .Full { r.invalidate_all() }
-            for l in mut a.lines { l.rest(if scripted { now } else { pace.reads_at(now) }) }
+            schedule(mut r, mut a, mut pace, changed, scripted, now)
             due = if soon { .Some(now) } else { wake_of(edge, a, now) }
             let wake = due
             for l in a.lines { if l.wake() is .Some(t) { wake = sooner(wake, t) } }
@@ -162,10 +157,12 @@ pub fn main() -> u8 needs { Io } {
                     .Over => { status = if script.failed.is_empty() { 0 } else { 1 }; break },
                 }
             }
-            if !scripted { if wake is .Some(t) { native.wake_in(if t > now { t - now } else { 0 }) } }
-            let host = r.now_ns()
+            // A busy turn has already spent part (sometimes all) of the wait.
+            let before_wait = std.sys.Clock.now()
+            if !scripted { if wake is .Some(t) { native.wake_in(t.saturating_sub(before_wait)) } }
+            let host = std.num.max(r.now_ns(), ui.WindowHost.now_ns())
             let more = r.next(mut a,
-                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| shell(a, opens, wake, now, host, watched, mut sh),
+                |a: desk.app.App, mut sh: ui.app.Shell<u32, desk.app.Event>| shell(a, opens, wake, before_wait, host, watched, mut sh),
                 |win: u32, a: desk.app.App, mut v: ui.View<desk.app.Event>| { for w in a.windows { if w.id == win { desk.app.draw(w, a.panes, mut v) } } },
                 |mut a: desk.app.App, move e: desk.app.Event, mut c: ui.Cmds<desk.app.Event>| a.update(move e, mut c))
             if !more { break }
@@ -188,6 +185,19 @@ pub fn main() -> u8 needs { Io } {
         if a.again && !scripted && !desk.edge.start_again(started_with(args)) { say("phux could not start again; open it by hand") }
     }
     status
+}
+
+/// Text alone can wait for the next frame of just the windows showing it.
+/// A script reads the panes directly, so keep its pictures in step even without a display.
+priv fn schedule(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut pace: desk.app.Pace, changed: bool, scripted: bool, now: u64) {
+    let news = a.news(changed || scripted && (a.flowed || a.motion is .Full))
+    if pace.draws(news, now) {
+        let ids = a.take_text_windows()
+        if news is .More || ids.is_empty() { r.invalidate_all() }
+        else { for id in ids { r.invalidate(id) } }
+    }
+    let until = if scripted { now } else { pace.reads_at(now) }
+    for l in mut a.lines { l.rest(until) }
 }
 
 /// Tells the system where letters are typed, so that dead keys and input methods work in the panes. A field of
@@ -336,5 +346,5 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
     sh.on_quit(.Quit)
     // These end the wait: whether there is something new is known once the servers were read.
     for fd in watched { sh.fd(fd, .Woke) }
-    if wake is .Some(t) { sh.at("turn", host + (if t > now { t - now } else { 0 }), .Woke) }
+    if wake is .Some(t) { sh.at("turn", host + t.saturating_sub(now), .Woke) }
 }

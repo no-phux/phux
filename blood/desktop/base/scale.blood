@@ -24,6 +24,9 @@ pub const ASKS: f32 = 20.0
 /// What comes, goes or takes another place. It is over within 180 ms, and `ui` turns it round at any moment.
 /// The text of a pane never moves.
 pub const MOVES: motion.Spring = motion.Spring { duration: 0.1, bounce: 0.0 }
+/// A key can repeat before a panel finishes opening. The highlight follows the
+/// next key from its current position; labels and hit targets stay put.
+priv const FOLLOW: motion.Spring = motion.Spring { duration: 0.055, bounce: 0.0 }
 
 /// Words of one line, in the middle of their row by the height of its capitals.
 pub fn words(size: f32, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap, ..lines(size, ink) } }
@@ -46,7 +49,7 @@ pub fn row_ground(f: Facts, picked: bool) -> ui.Style {
 pub fn picked_ground<Msg>(f: Facts, first: u64, slides: bool, top: f32, high: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     v.col_at("picked", first, ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: top + 1.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
         // A little lower than its row, so that it does not run into the ground under the pointer.
-        let look = ui.Style { bg: .Some(f.look.picked), radius: ROUND, pad: ui.Insets.xy(4.0, 0.0), animate: true, transition: if slides { .Curve(MOVES) } else { .Snap } }
+        let look = ui.Style { bg: .Some(f.look.picked), radius: ROUND, pad: ui.Insets.xy(4.0, 0.0), animate: true, transition: if slides { .Curve(FOLLOW) } else { .Snap } }
         v.row("ground", ui.Box { w: .Fill, h: .Fixed { pt: high - 2.0 }, align: .Center, style: v.style(look) }) { mut v => body(mut v) }
     }
 }

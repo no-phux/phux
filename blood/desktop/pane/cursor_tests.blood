@@ -1,0 +1,117 @@
+namespace desk.pane
+
+priv struct CursorTest {
+    panes: Panes,
+    pane: bphux.state.Pane,
+    scene: ui.Scene<Msg>,
+    shell: ui.Window,
+    now: u64 = 1_000_000_000,
+}
+
+priv fn cursor_picture(p: Panes, mut v: ui.View<Msg>) {
+    if p.of(on()) is .Some(g) { picture(tile_of(), g, true, mut v) }
+}
+
+priv fn CursorTest.frame(mut c: CursorTest, ns: u64) {
+    c.now += ns
+    c.scene.input_with(mut c.panes, .Tick { now_ns: c.now }, cursor_picture) { mut _panes, move _msg, move cmds => cmds }
+    let _ = c.scene.step_with(c.panes, mut c.shell, ui.OutlineText {}, cursor_picture)
+}
+
+priv fn CursorTest.write(mut c: CursorTest, text: str) {
+    c.pane.replica.screen.feed(std.bytes.of_str(text))
+    c.pane.replica.seq += 1
+    let _ = c.panes.look_at(on(), mut c.pane, true, 1.0, c.now)
+    c.scene.invalidate()
+    c.frame(0)
+}
+
+priv fn cursor_test(pref: ui.MotionPref) -> CursorTest {
+    let c = CursorTest { panes: Panes.new(), pane: pane_with("abcdef", 1), scene: ui.Scene.open<Msg>(512, 800.0, 480.0), shell: ui.Window.headless(.Dark) }
+    c.scene.prefer(pref)
+    c.panes.cells.push(ui.terminal.CellMetrics { cell_w: 10.0, cell_h: 20.0, ascent: 15.0, descent: 5.0, pad_x: 0.0, pad_y: 0.0 })
+    c.write("\x1b[2 q\r")
+    c
+}
+
+/// Read the actual paint, including any stray block left at the logical cell.
+priv fn CursorTest.block(c: CursorTest) -> (f32, f32) {
+    c.mark(10.0, 20.0)
+}
+
+priv fn CursorTest.mark(c: CursorTest, width: f32, height: f32) -> (f32, f32) {
+    let at: Option<(f32, f32)> = .None
+    for q in c.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[2] != width || r[3] != height { continue }
+        assert at is .None
+        at = .Some((r[0], r[1]))
+    }
+    at ?? (-1.0, -1.0)
+}
+
+priv fn CursorTest.letters(c: CursorTest) -> Vec<[f32; 4]> {
+    let rects: Vec<[f32; 4]> = []
+    for run in c.shell.core.fb.runs {
+        assert std.simd.f32x2.to_array(run.shift) == [0.0, 0.0]
+        rects.push(std.simd.f32x4.to_array(run.rect))
+    }
+    assert !rects.is_empty()
+    rects
+}
+
+test "one moving block, continuous on reversal, lands exactly and stops" {
+    let c = cursor_test(.Full)
+    assert c.block() == (0.0, 0.0)
+    c.write("\x1b[C")
+    assert c.panes.all[0].view.snap.cursor is .Visible { col: 1, .. }
+    let still = c.letters()
+    c.frame(16_666_667)
+    assert c.letters() == still
+    let mid = c.block()
+    assert mid.0 > 5.0 && mid.0 < 10.0 && mid.1 == 0.0
+    c.write("\r")
+    assert c.block() == mid
+    c.frame(16_666_667)
+    assert c.block().0 < mid.0 && c.block().0 > 0.0
+    c.frame(150_000_000)
+    assert c.block() == (0.0, 0.0) && !c.scene.wants_frame()
+}
+
+test "the bar and underline move alone and changing shape snaps" {
+    let c = cursor_test(.Full)
+    c.write("\x1b[6 q\x1b[C")
+    assert c.mark(2.0, 20.0) == (10.0, 0.0)
+    c.write("\x1b[C")
+    c.frame(8_333_333)
+    let bar = c.mark(2.0, 20.0)
+    assert bar.0 > 10.0 && bar.0 < 20.0
+    c.write("\x1b[4 q")
+    assert c.mark(10.0, 2.0) == (20.0, 18.0)
+    c.write("\x1b[D")
+    c.frame(8_333_333)
+    let line = c.mark(10.0, 2.0)
+    assert line.0 > 10.0 && line.0 < 20.0 && line.1 == 18.0
+}
+
+test "a jump ends a diagonal move and a hidden cursor leaves no paint" {
+    let c = cursor_test(.Full)
+    c.write("\x1b[2;3H")
+    c.frame(8_333_333)
+    let mid = c.block()
+    assert mid.0 > 0.0 && mid.0 < 20.0 && mid.0 == mid.1
+    c.write("\x1b[19G")
+    assert c.block() == (180.0, 20.0) && !c.scene.wants_frame()
+    c.write("\x1b[D")
+    c.frame(8_333_333)
+    c.write("\x1b[?25l")
+    assert c.block() == (-1.0, -1.0) && !c.scene.wants_frame()
+}
+
+test "reduced motion and scripts paint the new cell immediately" {
+    for pref in [ui.MotionPref.Reduced, ui.MotionPref.Instant] {
+        let c = cursor_test(pref)
+        c.write("\x1b[C")
+        assert c.block() == (10.0, 0.0) && !c.scene.wants_frame()
+    }
+}

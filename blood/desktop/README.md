@@ -75,6 +75,9 @@ Rules:
   `base/dialog.blood` and `base/button.blood`. Give no number of your own.
 - What comes and goes has `desk.base.comes`, and what moves `desk.base.MOVES`. Motion shows where something came from,
   never holds back a key or what is ready, and never moves the text of a pane. A window at rest draws nothing.
+  The highlight and the terminal cursor use shorter springs for key repeat. They follow the latest position,
+  including a reversal mid-step. Cursor motion belongs to the view; the snapshot still tells the input method and
+  screen reader where the cursor is. A new grid, a large jump or reduced motion puts it there immediately.
 - Colours and the text size come from `f.look`. Text from a program is not to be trusted: show a link in
   full, and ask when it says another address than it opens.
 - A field that takes the keyboard when it opens is named in `Over.keys`: `keys/box/name`.
@@ -111,6 +114,17 @@ bun tools/main.ts desk bench app/desk_bench_tests.blood   # what a window and a 
 bun tools/main.ts desk run SCRIPT...          # builds, and drives the app
 bun tools/main.ts blood-lint [FILE...]       # Blood's linter; without FILE the client and the engine too
 ```
+
+`bench_cursor_repeat` measures CPU work for a two-pane scene with an edit every fourth frame at a simulated
+120 Hz. It excludes the socket, the GPU and the display. `pane/cursor_tests.blood` reads the painted cursor
+and text from the frame; `app/motion_tests.blood` checks key repeats at 60, 120 and 144 Hz. For Metal submission
+timings on a Mac, launch the app binary with `BLOOD_UI_METAL_TRACE=120`. Physical key-to-display latency needs
+a measurement on the display itself.
+
+`app/pace.blood` batches sustained output for 17 ms to keep frames from queuing. Typing wakes the connection.
+Within 250 ms, the first output advancing the focused pane's sequence can draw immediately, even after the
+server acknowledges the key. A program can print on its own, so this is a scheduling hint only. Deferred
+text keeps the IDs of all windows showing it until a frame is due. A structural change redraws all windows.
 
 Every finding of the linter fails, advice too, and so does an item without `pub` or `priv`. Lint a file before you
 go on to the next one. `desk check` lints the files that differ from `origin/blooddesk/main`. CI lints all,

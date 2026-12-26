@@ -72,7 +72,11 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
 }
 
 /// Output is read once for each picture, also when nobody sees it. Until `now` is at once.
-pub fn Line.rest(mut l: Line, until_ns: u64) { if std.mem.take(mut l.core.printed) { l.server.rest(until_ns) } }
+pub fn Line.rest(mut l: Line, until_ns: u64) {
+    if !std.mem.take(mut l.core.printed) { return }
+    let at = l.server.reads_at(l.core.now_ns, until_ns)
+    l.server.rest(at)
+}
 
 /// Shows the pane that had the keyboard before the connection was lost. A server that was started anew names another.
 pub fn Line.back_to_last(mut l: Line) {

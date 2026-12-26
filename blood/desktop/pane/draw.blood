@@ -24,16 +24,17 @@ pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View
 }
 
 /// What the pane shows, chosen by its format alone.
-priv fn body(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+priv fn body(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, follows: bool, mut v: ui.View<Msg>) {
     if f.share(t.pane) is .Some(x) && pages.page_of(t.pane) is .Some(p) {
         let on = t.pane.clone()
         v.scope("page", |move does: desk.pages.Msg| -> Msg { .Page { on: on.clone(), does: move does } }, |mut v: ui.View<desk.pages.Msg>| desk.pages.tile(p, f, x, ui.Size { w: t.at.w, h: t.at.h }, mut v))
-    } else if panes.of(t.pane) is .Some(g) { picture(t, g, mut v) }
+    } else if panes.of(t.pane) is .Some(g) { picture(t, g, follows, mut v) }
 }
 
 priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
-        body(f, t, panes, pages, mut v)
+        // The IME paints its preedit at the logical cursor from the first frame.
+        body(f, t, panes, pages, s.composing.is_empty(), mut v)
         if back > 0.0 { pale(f, t, back, mut v) }
         if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
     }
@@ -46,16 +47,33 @@ priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: 
 }
 
 /// The part of it with the cursor, when another screen gave the pane a larger size.
-priv fn picture(t: desk.base.Tile, g: view Glass, mut v: ui.View<Msg>) {
+priv fn picture(t: desk.base.Tile, g: view Glass, follows: bool, mut v: ui.View<Msg>) {
     let (cell_w, cell_h) = (g.view.metrics.cell_w, g.view.metrics.cell_h)
     let (x, y) = (t.left.to_f32() * cell_w, t.top.to_f32() * cell_h)
-    if x == 0.0 && y == 0.0 { ui.terminal.view_pane(g.view, mut v); return }
+    let moving: Option<(f32, f32)> = if follows { glide(t, g, mut v) } else { .None }
+    if x == 0.0 && y == 0.0 { ui.terminal.view_pane_at(g.view, moving, mut v); return }
     // At the end of a box that is too small it reaches out at the start by as much.
     v.row("up", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h }, align: .End }) { mut v =>
         v.col("left", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h + y }, align: .End }) { mut v =>
-            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane(g.view, mut v) }
+            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane_at(g.view, moving, mut v) }
         }
     }
+}
+
+/// More than half a cell by the first 60 Hz frame. The view keeps both position
+/// and velocity across edits and drops the springs when the cursor disappears.
+priv const CARET: motion.Spring = motion.Spring { duration: 0.05, bounce: 0.0 }
+
+priv fn glide(t: desk.base.Tile, g: view Glass, mut v: ui.View<Msg>) -> Option<(f32, f32)> {
+    if g.cursor is .Some(_) { return .None }
+    let .Some((col, row)) = g.view.movable_cursor() else { return .None }
+    // A tile can change panes or pan to another part of a larger grid.
+    let id = "${t.pane.line.n}:${t.pane.line.gen}:${t.pane.pane.host}:${t.pane.pane.id}:${t.left}:${t.top}:${g.cursor_epoch}"
+    let token = motion.Token { enter: CARET, exit: CARET }
+    let x = v.spring("col:$id", col, token)
+    let y = v.spring("row:$id", row, token)
+    if x == col && y == row { return .None }
+    .Some((x, y))
 }
 
 /// How far a pane without the keyboard steps back. All of it stays easy to read.
@@ -73,7 +91,7 @@ priv fn pale(f: desk.base.Facts, t: desk.base.Tile, much: f32, mut v: ui.View<Ms
 /// The last picture of a pane whose server is not reached now, paler than one that lives.
 priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     v.stack("last", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
-        body(f, t, panes, pages, mut v)
+        body(f, t, panes, pages, false, mut v)
         pale(f, t, AWAY, mut v)
     }
     v.describe(0, "${t.name}, not connected")

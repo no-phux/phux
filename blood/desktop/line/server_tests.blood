@@ -12,17 +12,16 @@ test "the answer to the ping behind a key is no reason to draw, and a pane's wor
     assert core.touched
 }
 
-test "output is not read before the next picture, unless a key is on its way" {
+test "a stalled probe cannot keep a flood readable without a pause" {
     let s = Server.at("/nowhere", "", .Last)
     s.fd = 3
     s.more = true
     assert s.watch() == .Some(3) && s.wake(1000) == .Some(1000)
     s.rest(5000)
     assert s.watch() is .None && s.wake(1000) == .Some(5000)
-    s.rests_ns = .None
     s.typing.probe = .Some(1)
-    s.rest(5000)
-    assert s.watch() == .Some(3)
+    s.rest(6000)
+    assert s.watch() is .None && s.wake(1000) == .Some(6000)
 }
 
 test "a line that begins with 2.0 greets with it, and asks for its session at once" {
