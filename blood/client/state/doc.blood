@@ -52,6 +52,9 @@ pub struct Member {
     pub stopped: bool = false,
 }
 
+/// It belongs to the pane its program runs in, and is reached there: no list of panes has it.
+pub fn Member.is_beside(m: Member) -> bool { m.kind != 0 }
+
 /// One page of the server's sessions and resources. `next` is empty on the last page.
 pub struct Page {
     pub sessions: Vec<SessionRecord> = [],

@@ -26,6 +26,7 @@ pub const CUT_BEGIN: u8 = 0xDE
 pub const CUT_CHUNK: u8 = 0xDF
 pub const CUT_READY: u8 = 0xE0
 pub const OUTPUT: u8 = 0xE1
+pub const SNAPSHOT: u8 = 0xE4
 pub const VIEW_END: u8 = 0xE6
 pub const BLOCK_RESULT: u8 = 0xE7
 
@@ -34,8 +35,7 @@ pub const TERMINAL: str = "phux.terminal"
 pub const SHELL: str = "shell"
 pub const COMMAND: str = "command"
 priv const LAUNCH: str = "v1.launch/1"
-priv const SCREEN: str = "screen"
-priv const VT: str = "terminal.vt/1"
+pub const VT: str = "terminal.vt/1"
 priv const TERMINAL_EVENT: str = "terminal.event/1"
 priv const TERMINAL_BYTES: str = "terminal.bytes/1"
 /// How a method of the server's own machine is asked. Its answers are JSON too, or the fields of a 1.x message.
@@ -106,16 +106,20 @@ priv fn cells(cols: u64, rows: u64, cell: Option<(u64, u64)>) -> std.bytes.Bytes
     b
 }
 
-/// Asks for a terminal's screen, `cols` by `rows`.
+/// What this client can show, what it shows best first. A terminal comes in one of them alone.
+pub const FORMATS: [str; 9] = [VT, "image/png", "image/jpeg", "image/webp", "image/gif", "text/markdown", "text/plain", "text/html", "application/json"]
+
+/// Asks for whatever there is to see of a block, `cols` by `rows` if it counts in cells.
 pub fn open_view(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, cols: u64, rows: u64, cell: Option<(u64, u64)>) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     let at = host.bytes()
     block.put(mut at)
     bphux.put_field(mut body, 4, at)
-    bphux.put_field(mut body, 5, std.bytes.of_str(SCREEN))
+    // Which output that is, only the server knows.
+    bphux.put_field(mut body, 5, b"")
     let formats = std.bytes.Bytes.new()
-    put_word(mut formats, VT)
+    for f in FORMATS { put_word(mut formats, f) }
     bphux.put_field(mut body, 6, formats)
     bphux.put_field(mut body, 7, cells(cols, rows, cell))
     bphux.put_frame(mut out, VIEW_OPEN, body)

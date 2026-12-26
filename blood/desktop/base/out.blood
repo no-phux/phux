@@ -120,7 +120,7 @@ pub enum Ask {
     /// Asks Git about the checkout that a pane is in. `heard` of `changes` gets `Checkout` with the same `turn`.
     Checkout { on: PaneRef, of: bphux.state.CheckoutAsk, turn: u64 },
     /// What the person does with a page that a program publishes, and that someone else may go on with it.
-    Drive { on: PaneRef, input: bphux.state.MirrorInput },
+    Drive { on: PaneRef, input: bphux.state.PageInput },
     HandBack { on: PaneRef },
     /// Looks for text in every pane; what is found comes to `Facts.search` bit by bit. Empty ends it, and so
     /// does closing the finder.

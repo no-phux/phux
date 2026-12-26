@@ -39,7 +39,7 @@ pub enum Msg {
     Lift { x: f32, y: f32, scale: f32 },
     /// Points that the wheel turned, and how many pixels of the picture one is.
     Wheel { dx: f32, dy: f32, scale: f32 },
-    Use { input: bphux.state.MirrorInput },
+    Use { input: bphux.state.PageInput },
     Paste,
     HandBack,
     /// In a document.
@@ -176,7 +176,7 @@ priv const DRAG: f32 = 4.0
 /// Never outside on the left or above. The server knows how large its page is.
 priv fn pixel(at: f32, scale: f32) -> u32 { std.num.max(at * scale, 0.0).to_u32() }
 
-priv fn State.apply(mut s: State, move input: bphux.state.MirrorInput, mut out: desk.base.Out) {
+priv fn State.apply(mut s: State, move input: bphux.state.PageInput, mut out: desk.base.Out) {
     let .Some(on) = s.on.clone() else { return }
     if input is .Scroll { right: 0, down: 0 } { return }
     out.asks.push(.Drive { on, input })

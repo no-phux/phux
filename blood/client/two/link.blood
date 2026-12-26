@@ -62,6 +62,8 @@ pub enum News {
     Refused { why: str },
     /// Part of what a block shows.
     Picture { block: Key },
+    /// A view is open. `lost`: something was typed for it that it does not take.
+    Shows { block: Key, format: str, lost: bool },
     /// Nothing more comes of a block, or it never came.
     Over { block: Key, why: str },
     /// Something for the person to read.
@@ -118,9 +120,12 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
     if kind == HOST_VIEW { return l.listed(mut out, body)? }
     if kind == SESSION_VIEW { return l.read(mut out, seed, body)? }
     if kind == EVENT { return l.event(mut out, body) }
-    if kind == VIEW_OPENED { l.opened(mut out, opened(body)?); return .Nothing }
+    if kind == VIEW_OPENED {
+        let .Some((block, lost)) = l.opened(mut out, opened(body)?) else { return .Nothing }
+        return .Shows { block, format: std.text.from_utf8_lossy(bphux.field(body, 5) ?? b""), lost }
+    }
     let block = l.block_of(bphux.uint(body, 2)) ?? { return .Nothing }
-    if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT { return .Picture { block } }
+    if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT || kind == SNAPSHOT { return .Picture { block } }
     if kind == VIEW_REFUSED { return .Say { text: "Not all that was typed arrived: ${std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")}" } }
     if kind == VIEW_END {
         l.end(block)
