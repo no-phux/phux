@@ -11,6 +11,7 @@
 
 use libghostty_vt::terminal::ScrollViewport;
 
+use super::snapshot::loses_wraps;
 use super::tests::blanks::seen_on_screen;
 use super::*;
 
@@ -308,8 +309,8 @@ impl Pair {
     }
 }
 
-/// Viewport rows of `t` that soft-wrap onto the next viewport row. Those whose last cell in `source`
-/// was erased since are left out: libghostty's replay does not mark them.
+/// Viewport rows of `t` that soft-wrap onto the next viewport row. In libghostty those whose last cell
+/// in `source` was erased since are left out: its replay does not mark them.
 fn wraps(
     t: &GhosttyTerminal<'_>,
     source: &GhosttyTerminal<'_>,
@@ -325,7 +326,7 @@ fn wraps(
         let cell = source
             .grid_ref(Point::Viewport(PointCoordinate { x, y }))?
             .cell()?;
-        if cell.has_text()? || cell.wide()? != CellWide::Narrow {
+        if !loses_wraps() || cell.has_text()? || cell.wide()? != CellWide::Narrow {
             kept.push(y);
         }
     }
