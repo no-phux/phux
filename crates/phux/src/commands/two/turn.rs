@@ -185,13 +185,27 @@ impl Sent<'_> {
         let events = events.map_err(refuse)?;
         validate_batch(&events).map_err(refuse)?;
         let key = watched(two, &found).await?;
-        let agent = two.agent(key)?;
-        let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
-        if let Some(other) = identity_mismatch(&agent, self.expect_agent, self.expect_kind) {
-            return Err(refuse(Refused::AgentMismatch(other)));
-        }
+        let expected = |two: &Two| {
+            let agent = two.agent(key)?;
+            let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
+            let other = identity_mismatch(&agent, self.expect_agent, self.expect_kind);
+            if let Some(other) = other {
+                return Err(refuse(Refused::AgentMismatch(other)));
+            }
+            Ok(agent)
+        };
+        let agent = expected(two)?;
         let started = Instant::now();
-        let operation = two.type_in(&found, &events, self.quiet).await?;
+        // It may end while this waits, and a shell would run what is typed.
+        let is_same = |two: &Two| {
+            let now = expected(two)?;
+            let is_same = now.name == agent.name && now.kind == agent.kind;
+            is_same.then_some(()).ok_or_else(|| {
+                let other = format!("{} now, and not {}", now.name, agent.name);
+                refuse(Refused::AgentMismatch(other))
+            })
+        };
+        let operation = two.type_in(&found, &events, self.quiet, is_same).await?;
         let outcome = PromptOutcome {
             delivery: Delivery::Acked,
             operation_id: operation.to_string(),
