@@ -204,7 +204,7 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
 priv fn App.askings(a: App) -> Vec<(Asking, desk.base.PluginAsk)> {
     let out: Vec<(Asking, desk.base.PluginAsk)> = []
     for l in a.lines { if asked(l) is .Some(q) { out.push((.Talk { line: l.id, talk: l.core.talking.number }, q)) } }
-    for q in a.lua.asks { out.push((q.who(), q.ask.clone())) }
+    for q in a.lua.asks.all { out.push(asked_by_lua(q)) }
     out
 }
 
@@ -309,4 +309,14 @@ priv fn Plugins.name_of(p: Plugins, id: str) -> str {
 priv fn Plugins.title_of(p: Plugins, run: bphux.state.PluginRun) -> str {
     for x in p.all { if x.id == run.plugin { for a in x.actions { if a.id == run.action { return a.title.clone() } } } }
     run.action.clone()
+}
+
+priv fn text_of(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn list_of(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let list = v.get_view(key) ?? { return out }
+    let k: u64 = 0
+    while list.at_view(k) is .Some(x) { k += 1; out.push(x.to_owned()) }
+    out
 }

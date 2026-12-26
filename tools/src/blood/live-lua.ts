@@ -47,7 +47,10 @@ export async function luaCheck(
   const config = join(desk.env["XDG_CONFIG_HOME"] ?? "", "phux");
   try {
     mkdirSync(config, { recursive: true });
-    writeFileSync(join(config, "config.toml"), '[defaults]\nshell = "/bin/sh"\n[keybindings.global]\n"C-M-r" = "reload-config"\n');
+    writeFileSync(
+      join(config, "config.toml"),
+      '[defaults]\nshell = "/bin/sh"\n[keybindings.global]\n"C-M-r" = "reload-config"\n',
+    );
     writeFileSync(join(config, "init.lua"), INIT);
     for (const name of ["greet", "layer", "window"])
       copyFileSync(join(SAMPLES, `${name}.lua`), join(config, `${name}.lua`));

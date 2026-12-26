@@ -111,11 +111,14 @@ priv fn ask_of(from: str, v: std.json.Value, now: u64) -> Ask {
 
 pub const LOAD: str = "{\"load\":{}}"
 
-/// Starts the action `name`, or all that `key` does, for a pane of a session. Both may be empty.
-pub fn run_line(id: u64, name: str, key: str, pane: str, session: str) -> str {
+/// Something to start: the action `name`, or all that `key` does. The pane and the session that it is for
+/// may be empty.
+pub struct Start { pub name: str = "", pub key: str = "", pub pane: str = "", pub session: str = "" }
+
+pub fn run_line(id: u64, s: Start) -> str {
     let more = ""
-    for x in [("pane", pane.clone()), ("session", session.clone())] { if !x.1.is_empty() { more.push(",\"${x.0}\":${std.json.encode(x.1)}") } }
-    let what = if key.is_empty() { "\"run\":{\"name\":${std.json.encode(name)}" } else { "\"press\":{\"key\":${std.json.encode(key)}" }
+    for x in [("pane", s.pane.clone()), ("session", s.session.clone())] { if !x.1.is_empty() { more.push(",\"${x.0}\":${std.json.encode(x.1)}") } }
+    let what = if s.key.is_empty() { "\"run\":{\"name\":${std.json.encode(s.name)}" } else { "\"press\":{\"key\":${std.json.encode(s.key)}" }
     "{${what}${more},\"id\":${id}}}"
 }
 
