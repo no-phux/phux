@@ -128,7 +128,11 @@ const ROUTES: Record<string, Surface[]> = {
   "{Cargo.toml,rust-toolchain.toml}": [...SHARED, "rune"],
   ".cargo/**": [...SHARED, "rune"],
   "Cargo.lock": SHARED,
+  // setup-bun reads the Bun pin in every lane. The Nix-only bridge follows
+  // flake.nix; neither the rustup native setup nor Rune's Apple jobs use Nix.
+  "mise.toml": [...SURFACES],
   "flake.{nix,lock}": ["phux", "web", "integrations"],
+  "nix/toolchain-pins.nix": ["phux", "web", "integrations"],
   // The native lane; the Rune lane provisions with setup-rust and
   // install-zig too, and the web engine build installs Zig the same way.
   "just/setup.just": ["native"],
@@ -141,16 +145,18 @@ const ROUTES: Record<string, Surface[]> = {
   "just/{gates,test,build}.just": ["phux"],
   "just/test.just": ["phux", "native"],
   "tools/src/dev/e2e.ts": ["phux"],
-  // Compile-free recipes and scripts that guards or release workflows run.
+  // Compile-free recipes, benchmarks and scripts that guards or their own
+  // workflows run. Icount is selected separately by PERF_ICOUNT_PATHS.
   // The root justfile is imports and `default`.
   justfile: [],
   "just/{perf,release}.just": [],
+  "benchmarks/icount-baseline.json": [],
   "release-please-config.json": [],
   // Brand release plumbing is verified by guards. Changed application artwork
   // still routes through its destination's packaging/build checks.
   "brand.{config,lock}.json": [],
   // Release checks the guards and release workflows run.
-  "packaging/{check-release-version,test-release-cpu-baselines}.sh": [],
+  "packaging/{build-release-binaries,check-release-version,test-release-cpu-baselines}.sh": [],
   "packaging/skills/**": [],
   "packaging/build-mobile-ffi-android.sh": [],
 };

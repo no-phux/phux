@@ -17,7 +17,7 @@ export type Detection =
   | { kind: "release-metadata" }
   | { kind: "full"; reason: string };
 
-const NO_LANES: Classification = {
+export const NO_LANES: Classification = {
   needed: new Set(),
   runeDirect: false,
   docsOnly: false,

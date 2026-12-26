@@ -257,3 +257,34 @@ test.each(["true", "false"])(
     }
   },
 );
+
+test.each([false, true])("ci.yml selects a push Apple plan only when qualified: %s", (qualify) => {
+  const dir = mkdtempSync(join(tmpdir(), "apple-ci-plan-"));
+  try {
+    const head = capture(["git", "rev-parse", "HEAD"]).trim();
+    const before = capture(["git", "rev-parse", "HEAD^"]).trim();
+    const eventPath = join(dir, "event.json");
+    writeFileSync(eventPath, JSON.stringify({ before, after: head }));
+    const realGit = capture(["which", "git"]).trim();
+    writeFileSync(
+      join(dir, "git"),
+      `#!/bin/sh\nif [ "$1" = diff ]; then printf '.github/workflows/ci.yml\\0'; else exec "${realGit}" "$@"; fi\n`,
+      { mode: 0o755 },
+    );
+    const text = capture([process.execPath, repoPath("tools/main.ts"), "rune-macos-plan"], {
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env["PATH"] ?? ""}`,
+        GITHUB_EVENT_NAME: "push",
+        GITHUB_EVENT_PATH: eventPath,
+        GITHUB_REPOSITORY: "",
+        GITHUB_OUTPUT: "",
+        PHUX_RUNE_QUALIFY: String(qualify),
+      },
+    });
+    expect(text).toContain(`macos=${qualify}`);
+    expect(text).toContain(`ios=${qualify}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
