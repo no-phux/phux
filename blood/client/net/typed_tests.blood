@@ -121,4 +121,8 @@ test "a line that broke between keys keeps the next ones, and one that broke wit
     let _ = typed(mut t, true)
     t.lost()
     assert t.broke_off()
+    // It breaks again before that was said.
+    t.greeted(greeting(3, 2, .None))
+    t.lost()
+    assert t.broke_off()
 }
