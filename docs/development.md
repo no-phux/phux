@@ -347,6 +347,7 @@ keyboard protocol).
 | What | How |
 | --- | --- |
 | Instructions per key and per output chunk | `key_inline`, `key_queued` and `output_forward` in `just perf-icount` |
+| The same on a 2.0 server, a picture for 20 viewers, lists of 200 blocks and a change among them, for the owner and for a guest with eight narrow grants | `key2`, `output2`, `picture2`, `sessions2`, `session2` and `commit2` in `just perf-icount` |
 | State locks, allocations and thread handoffs per key | `crates/phux-server/tests/key_path.rs`: exact, and changed only on purpose |
 | Time between hops of a real server | `python3 benchmarks/echo_hops.py gate BEFORE AFTER`, two release builds on a quiet machine |
 | A live server | `echo.inline` and `echo.server` in `phux perf` |
