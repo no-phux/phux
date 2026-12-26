@@ -2,10 +2,9 @@
 focus
 size 1000 640
 wait $
-type clear; echo see https://example.com/a/path?x=1 and src/main.rs:12:3
+type clear; echo see https://example.com/a/path?x=1 and src/main.rs:12:3 end$((1+1))
 key enter
-gone clear
-wait see https
+wait end2
 move cell 1 12
 ctrl click cell 1 12
 wait link: https://example.com/a/path?x=1
