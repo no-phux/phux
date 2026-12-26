@@ -188,6 +188,31 @@ pub(crate) enum ServerAction {
         json: JsonOpt,
     },
 
+    /// Put a backup in the place of a damaged store (phux 2.0)
+    ///
+    /// A 2.0 server copies its sessions each day and keeps the last three
+    /// copies. When its store is damaged it does not start, and this puts
+    /// the newest copy back; what was done since is lost. The server must
+    /// not run. The files it replaces stay beside the new ones, under a
+    /// name with `replaced` in it.
+    Restore {
+        /// Take this backup, not the newest, whichever server it is of.
+        #[usage(long, value_name = "FILE")]
+        from: Option<std::path::PathBuf>,
+
+        /// Begin with no sessions, not with a backup. Computers that are
+        /// linked to this one see it as a new computer.
+        #[usage(long, conflicts("--from"))]
+        empty: bool,
+
+        /// Replace the store without asking.
+        #[usage(long, short = 'y')]
+        yes: bool,
+
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
+
     /// Stop the server, which ends every program in it
     ///
     /// Names the sessions and counts the programs that end, then asks;

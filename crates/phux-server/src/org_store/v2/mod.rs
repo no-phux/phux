@@ -36,6 +36,7 @@
 //! just as a crash leaves it, so the commits in the part that is gone are
 //! missing without a word.
 
+mod copies;
 mod creators;
 mod data;
 mod error;
@@ -59,6 +60,7 @@ use phux_work::snapshot::{SnapshotError, snapshot, snapshot_dir};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
+pub use copies::copy_each_day;
 pub use creators::{Creator, IDLE_LINES, LineHashes, Registration};
 pub use data::{Kept as DataKept, Refuse as DataRefuse};
 pub use error::Error;
@@ -168,7 +170,8 @@ fn data_version(conn: &Connection) -> Result<i64, Error> {
     Ok(conn.pragma_query_value(None, "data_version", |row| row.get(0))?)
 }
 
-/// Copies of the store at `path`, the newest first ([`Store::snapshot`]).
+/// Copies of the store at `path`, the newest first ([`Store::snapshot`],
+/// [`copy_each_day`]).
 #[must_use]
 pub fn backups(path: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(snapshot_dir(path)).into_iter().flatten();
@@ -371,7 +374,8 @@ impl Store {
     ///
     /// Nothing is ever taken out of a copy. The name of a conversation that
     /// is no longer shared goes from the store, and stays in every copy made
-    /// before: whoever wants it gone deletes those from `backups/`.
+    /// before: whoever wants it gone deletes those from `backups/`. The ones
+    /// a server makes by itself ([`copy_each_day`]) are gone after some days.
     ///
     /// # Errors
     ///

@@ -100,7 +100,10 @@ fn a_backup_takes_the_place_of_a_damaged_store_and_all_of_it_is_kept() {
     let backup_here = copies.join("before.sqlite3");
     std::fs::copy(&backup, &backup_here).unwrap();
     let refused = Store::open(&path, server.now()).unwrap_err().to_string();
-    assert!(refused.contains("Store::restore"), "{refused}");
+    assert!(
+        refused.contains("must not be copied over it by hand"),
+        "{refused}"
+    );
     assert!(refused.contains("before.sqlite3"), "{refused}");
 
     let done = Store::restore(&path, &backup_here, Whose::ThisHost, server.now()).unwrap();
