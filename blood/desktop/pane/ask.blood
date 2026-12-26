@@ -10,6 +10,8 @@ pub struct Link { pub on: desk.base.PaneRef, pub shown: str, pub host: str = "",
 priv const LINES: u64 = 500
 
 priv fn paste(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
+    // What is no terminal runs none of it.
+    if f.share(on) is .Some(_) { out.asks.push(.Give { on: on.clone(), text: text.clone() }); return }
     if f.tile(on) is .Some(t) { paste_into(mut s, on, text, t.whole, mut out) }
 }
 

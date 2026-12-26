@@ -147,7 +147,6 @@ pub fn has_words(x: desk.base.Share) -> bool { x.takes || x.away || x.gone || !x
 /// The first of that pane, unless one of it is there. A page comes before a document.
 priv fn State.choose(mut s: State, f: desk.base.Facts, pane: desk.base.PaneRef) {
     let all = f.shares_of(pane)
-    all.retain { x => !s.is_tile(x.on) }
     if all.is_empty() || s.on is .Some(p) && all.any({ x => x.on == p }) { return }
     let best = all.find_index({ x => x.picture }) ?? 0
     s.show(.Some(all[best].on.clone()))
@@ -171,7 +170,7 @@ pub fn may_use(x: desk.base.Share) -> bool { x.takes && !x.gone && !x.away && x.
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
     match move news {
         .Published { on, version, media, text } => for p in mut s.pages { if p.on == on { p.version = version; p.known = true; p.read(f, media, text) } },
-        .Loaded { what: "paste", text: .Some(text), .. } => if s.on is .Some(on) { apply(on.clone(), .Paste { text }, mut out) },
+        .Loaded { what: "paste", text: .Some(text), .. } => if s.on is .Some(on) { apply(on, .Paste { text }, mut out) },
         _ => {},
     }
 }
@@ -236,8 +235,8 @@ pub fn touch(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, touch: des
     let .Some(x) = f.share(on) else { return false }
     let i = s.index(on) ?? { return false }
     if x.picture && may_use(x) {
-        if touch is .Input { input: .Copy } { apply(on.clone(), .Copy, mut out) }
-        if touch is .SelectAll { apply(on.clone(), .SelectAll, mut out) }
+        if touch is .Input { input: .Copy } { apply(on, .Copy, mut out) }
+        if touch is .SelectAll { apply(on, .SelectAll, mut out) }
     }
     let does: desk.paper.Reading = match touch {
         .Input { input: .Copy } => .Copy,
@@ -293,7 +292,6 @@ priv fn State.next(mut s: State, f: desk.base.Facts) {
     let .Some(x) = s.share(f) else { return }
     let .Some(p) = x.parent.clone() else { return }
     let all = f.shares_of(p)
-    all.retain { y => !s.is_tile(y.on) }
     let at = all.find_index({ y => y.on == x.on }) ?? 0
     s.show(.Some(all[(at + 1) % all.len()].on.clone()))
 }

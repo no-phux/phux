@@ -26,8 +26,9 @@ test "output is not read before the next picture, unless a key is on its way" {
 }
 
 test "what a server has no room for waits, in order, and what it says meanwhile is read" {
-    provide { std.os.Libc, std.sys.Clock } {
+    provide { std.os.Libc } { provide { std.sys.Host } {
         let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move theirs)
         let s = Server.at("/nowhere", "", .Last)
         s.fd = std.os.into_raw(move ours)
         let core = bphux.state.Core.new(80, 24, [1, 2])
@@ -49,6 +50,6 @@ test "what a server has no room for waits, in order, and what it says meanwhile 
             s.send(mut core)
         }
         s.close()
-        assert got == all
-    }
+        assert got.view_of() == all.view_of()
+    } }
 }

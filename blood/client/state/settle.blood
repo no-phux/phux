@@ -42,9 +42,10 @@ pub fn Core.settle(mut c: Core) {
     let focus: Option<PaneId> = if c.client.focused { match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None } } else { .None }
     if focus is .Some(p) { if c.pane_at(p) is .Some(i) { c.client.panes[i].seen = true } }
     if focus != c.told {
-        if c.told is .Some(p) { if c.pane_at(p) is .Some(_) { bphux.send_focus(mut c.out, p, false) } }
+        // Only a terminal is told: the server refuses it for anything else.
+        if c.told is .Some(p) { if c.pane_at(p) is .Some(i) { if !c.client.panes[i].is_content { bphux.send_focus(mut c.out, p, false) } } }
         if focus is .Some(p) {
-            bphux.send_focus(mut c.out, p, true)
+            if !(c.pane_at(p) is .Some(i) && c.client.panes[i].is_content) { bphux.send_focus(mut c.out, p, true) }
             if c.pane_at(p) is .Some(i) { c.client.panes[i].bell = false }
         }
         c.told = move focus

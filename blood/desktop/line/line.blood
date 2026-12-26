@@ -61,7 +61,7 @@ pub fn Line.turn(mut l: Line) -> bool needs { Io } {
     let changed = l.server.turn(mut l.core) || due || l.server.stands != stood
     if l.server.dials != dials { l.id.gen += 1 }
     l.tell_silence()
-    l.keep_failures()
+    if l.keep_failures() { changed = true }
     if !shown { l.back_to_last() }
     if l.core.placed {
         if changed { l.look_for_new() }
@@ -93,9 +93,11 @@ pub fn Line.tell_silence(mut l: Line) {
 priv fn no_answer(host: str) -> str { "${if host.is_empty() { "The server" } else { host.clone() }} does not answer. What you type may be lost." }
 
 /// What could not be done is said above the panes until it is read. The rest of what the core says is for a
-/// client without room for it.
-priv fn Line.keep_failures(mut l: Line) {
+/// client without room for it. True when there is more to read.
+priv fn Line.keep_failures(mut l: Line) -> bool {
+    let had = l.notes.len()
     for n in std.mem.take(mut l.core.client.notices) { if n.level is .Failure | .Warning || n.from is .Some(_) { l.say(n.text) } }
+    l.notes.len() > had
 }
 
 /// Says so when a pane has another program than it had, or the person thinks their work is still there.

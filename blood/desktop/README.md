@@ -85,6 +85,8 @@ Rules:
 - What programs publish (`phux agent page mirror`, `agent doc`) is in `Facts.shares`, and is sent only while a window shows
   it. `studio.blood` turns pictures into pixels beside the app, always the newest one. `pages.body` draws one in
   any place, with a `Page` that is its own; `paper.Reader` in it is where the person reads, looks and marks.
+- `pages/` draws what is no terminal, in a tile and in the panel alike, each with a place of its own. What a person
+  does there goes through `pages.touch`. A format that nobody here knows is a tile with its name.
 - `paper/` lays Markdown out as rows of cells. What it shows comes from agents and other computers: it fetches nothing,
   and `ask-link` with `url` puts a question before a link opens.
 - To open a file at a line, run `edit-file` with `file`, `line` and `cwd`. The file is never read by a shell.
