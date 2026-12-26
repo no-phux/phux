@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agent_log, agents, codes, fork, no_agent_command,
+    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agent_log, agents, codes, document, fork,
     not_yet, start, turn, without,
 };
 use crate::commands::agent::AgentAction;
@@ -95,7 +95,7 @@ async fn report(mut two: Two, target: &str, state: &str) -> Done {
     })
 }
 
-/// `phux agent`: what an agent is, and what it asks. Others are not here yet.
+/// `phux agent`: what an agent is, what it asks, and what it does in a page.
 pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
     match args.action {
         AgentAction::List { flags } => {
@@ -179,7 +179,7 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
             )
             .await
         }
-        other => Err(no_agent_command(&other)),
+        action => document::agent(two, action).await,
     }
 }
 

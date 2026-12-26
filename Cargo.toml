@@ -65,6 +65,7 @@ phux-agent-rules = { path = "crates/phux-agent-rules" }
 phux-agent-host = { path = "crates/phux-agent-host" }
 phux-agent-session = { path = "crates/phux-agent-session" }
 phux-server = { path = "crates/phux-server" }
+phux-page = { path = "crates/phux-page" }
 phux-resource = { path = "crates/phux-resource" }
 phux-terminal = { path = "crates/phux-terminal", default-features = false }
 phux-terminal-api = { path = "crates/phux-terminal-api" }

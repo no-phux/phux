@@ -82,11 +82,8 @@ pub(super) fn no_command(command: &Command) -> Refusal {
 /// terminal.
 pub(super) fn no_agent_command(action: &AgentAction) -> Refusal {
     let shows = "`phux spawn --help` says how to show a file in a program of your choice";
-    let opens = "`phux open-url --help` says how to ask the person to open a page in their browser";
-    let reads = "`phux snapshot --help` says how to read what a terminal shows";
     let (name, instead) = match action {
         AgentAction::Doc { .. } => ("doc", shows),
-        AgentAction::Page { .. } => ("page", opens),
         AgentAction::App { .. } => (
             "app",
             "`phux spawn --help` says how to start the program; it opens its own window",
@@ -95,8 +92,6 @@ pub(super) fn no_agent_command(action: &AgentAction) -> Refusal {
             "display",
             "`phux spawn --help` says how to start the program; its windows open on your screen",
         ),
-        AgentAction::Tree { .. } => ("tree", reads),
-        AgentAction::Surface { .. } => ("surface", reads),
         _ => return not_yet("this command", ""),
     };
     not_yet(&format!("`phux agent {name}`"), instead)
@@ -127,6 +122,10 @@ impl From<LinkError> for Refusal {
                     Some("still_running") => {
                         Some("`phux signal --help` says how to end what runs there")
                     }
+                    Some("creator_away") => Some(
+                        "start the program that makes it, on the computer of that server; \
+                         a web page starts its own when the first one is opened there",
+                    ),
                     // Said when a change named something on another computer.
                     _ if failed.code == ErrorCode::NotFound => far::by_number().or(Some(LIST)),
                     _ => None,

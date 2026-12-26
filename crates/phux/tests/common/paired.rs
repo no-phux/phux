@@ -69,10 +69,20 @@ pub fn output_with_stdin(mut command: std::process::Command, stdin: &[u8]) -> Ou
     child.wait_with_output().expect("wait for phux")
 }
 
-/// Create the workload CA if missing and enroll a fresh client key with
-/// every verb at `global`, writing the pair under `files`. `phux` runs a
-/// `phux` command in the server's environment with the given stdin.
+/// [`enroll`] one that may do everything everywhere.
 pub fn enroll_client(files: &Path, phux: impl Fn(&[&str], &[u8]) -> Output) -> Enrolled {
+    enroll(files, "e2e-client", &["*@global"], phux)
+}
+
+/// Create the workload CA if missing and enroll a fresh client key of `name`
+/// with these scopes, writing the pair under `files`. `phux` runs a `phux`
+/// command in the server's environment with the given stdin.
+pub fn enroll(
+    files: &Path,
+    name: &str,
+    scopes: &[&str],
+    phux: impl Fn(&[&str], &[u8]) -> Output,
+) -> Enrolled {
     let init = phux(&["workload", "authority", "--init"], b"");
     assert!(
         init.status.success(),
@@ -80,29 +90,21 @@ pub fn enroll_client(files: &Path, phux: impl Fn(&[&str], &[u8]) -> Output) -> E
         String::from_utf8_lossy(&init.stderr)
     );
     let key = rcgen::KeyPair::generate().expect("client key");
-    let csr = rcgen::CertificateParams::new(vec!["e2e-client".to_owned()])
+    let csr = rcgen::CertificateParams::new(vec![name.to_owned()])
         .expect("params")
         .serialize_request(&key)
         .expect("csr")
         .pem()
         .expect("csr pem");
-    let cert_path = files.join("e2e-client.pem");
-    let key_path = files.join("e2e-client.key");
+    let cert_path = files.join(format!("{name}.pem"));
+    let key_path = files.join(format!("{name}.key"));
     std::fs::write(&key_path, key.serialize_pem()).expect("write client key");
     std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))
         .expect("chmod client key");
-    let out = phux(
-        &[
-            "workload",
-            "add-key",
-            "--json",
-            "--cert-out",
-            cert_path.to_str().expect("utf-8 path"),
-            "--scope",
-            "*@global",
-        ],
-        csr.as_bytes(),
-    );
+    let cert_out = cert_path.to_str().expect("utf-8 path");
+    let mut args = vec!["workload", "add-key", "--json", "--cert-out", cert_out];
+    args.extend(scopes.iter().flat_map(|scope| ["--scope", scope]));
+    let out = phux(&args, csr.as_bytes());
     assert!(
         out.status.success(),
         "add-key: {}",

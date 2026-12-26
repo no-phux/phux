@@ -67,6 +67,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `defaults.approval-max-pending` | `64` |
 | `defaults.approval-max-pending-total` | `1024` |
 | `defaults.approval-ttl-secs` | `120` |
+| `defaults.browser` | unset — the Chrome or Chromium that is found. An argv: `chrome`, `chromium` or a path, then its arguments |
 | `defaults.browser-shim` | unset — on when the server has no screen (not macOS, and neither `DISPLAY` nor `WAYLAND_DISPLAY` set) and was given no `BROWSER`, off otherwise. `true` / `false` force it |
 | `defaults.clipboard-read` | `"deny"` |
 | `defaults.clipboard-write` | `"allow"` |
@@ -224,6 +225,11 @@ shell-integration = false
 # on when the server has no screen (not macOS, and no DISPLAY or
 # WAYLAND_DISPLAY) and no BROWSER; true or false forces it. Read when the server starts.
 # browser-shim = true
+
+# The browser that shows web pages in panes here (`phux spawn --app chrome
+# --browser URL`), and arguments for it. Unset, it is the Chrome or Chromium
+# that is found. Whoever opens a page can say no other. Read when a page starts.
+# browser = ["chromium"]
 
 # Keep a pane inspectable after its program exits: its exit status, last
 # screen, and scrollback stay until they expire or are closed. Off by
