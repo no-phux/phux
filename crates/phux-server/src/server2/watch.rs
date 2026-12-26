@@ -9,6 +9,7 @@ use std::time::Duration;
 use phux_core::PrincipalId;
 use phux_core::block::BlockKey;
 use phux_protocol::kinds::Verb;
+use tokio::sync::oneshot;
 
 use super::host::{Host, Server};
 use super::listeners::{Guests, paired};
@@ -72,12 +73,22 @@ pub(super) fn judge(host: &Host, watcher: &mut Watcher, guests: &Guests) -> Opti
     Some(pause)
 }
 
+/// Someone who went on to another computer. Of what is said there nothing is
+/// known here, but the way ends with their record.
+#[derive(Debug)]
+pub(super) struct Passing {
+    pub(super) proof: WatchedConnection,
+    pub(super) ends: oneshot::Sender<Revocation>,
+}
+
 impl Server {
     /// The clients that are here on the word of a record.
     fn on_records(&self) -> Vec<(u32, WatchedConnection)> {
         let clients = self.clients.values();
         let clients = clients.filter_map(|one| Some((one.id, one.proof.clone()?)));
-        clients.collect()
+        let passing = self.passing.iter();
+        let passing = passing.map(|(id, one)| (*id, one.proof.clone()));
+        clients.chain(passing).collect()
     }
 
     /// What is held by those who left, and whose record can say no more of it.
@@ -99,10 +110,15 @@ impl Server {
 
     fn judged(&mut self, client: u32, verdict: Result<Option<RegistryStamp>, Revocation>) {
         match verdict {
-            Err(why) => self.send_away(client, why),
+            Err(why) => match self.passing.remove(&client) {
+                Some(one) => drop(one.ends.send(why)),
+                None => self.send_away(client, why),
+            },
             Ok(Some(stamp)) => {
-                let one = self.clients.get_mut(&client);
-                if let Some(proof) = one.and_then(|one| one.proof.as_mut()) {
+                let here = self.clients.get_mut(&client);
+                let here = here.and_then(|one| one.proof.as_mut());
+                let passing = self.passing.get_mut(&client);
+                if let Some(proof) = here.or_else(|| passing.map(|one| &mut one.proof)) {
                     proof.grant.refresh(stamp);
                 }
             }
