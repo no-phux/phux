@@ -71,31 +71,33 @@ pub fn whole(s: vt.Screen) -> Span {
 }
 
 /// Everything `f` asks for. A selection may name the screen that is not showing.
-priv fn format_terminal(f: CFormatter, term: Term) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
-    let s = active_screen(term.vt)
+priv fn format_terminal(f: CFormatter, mut term: Term) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
+    let showing = term.vt.is_alt_screen()
     let look = Look { emit: f.emit, unwrap: f.unwrap, trim: f.trim }
     let pen = new_pen(f.emit)
     let vt_only = if f.emit == EMIT_VT { f.extras } else { 0 }
     if f.emit != EMIT_PLAIN && (f.extras & EXTRA_PALETTE) != 0 { put_palette(mut pen.out, term, f.emit) }
     if (vt_only & EXTRA_MODES) != 0 { put_modes(mut pen.out, term) }
-    if (vt_only & EXTRA_TABSTOPS) != 0 { put_tabstops(mut pen.out, s) }
+    if (vt_only & EXTRA_TABSTOPS) != 0 { put_tabstops(mut pen.out, active_screen(term.vt)) }
     if f.selected {
-        let source = screen_of(term.vt, ref_alternate(f.selection.start))
-        let .Some(span) = span_of(source, f.selection) else { return .None }
-        put_contents(mut pen, source, span, look)
+        let alternate = ref_alternate(f.selection.start)
+        let .Some(span) = span_of(screen_of(term.vt, alternate), f.selection) else { return .None }
+        put_contents(mut pen, mut term, alternate, span, look)
     } else {
-        put_contents(mut pen, s, whole(s), look)
+        put_contents(mut pen, mut term, showing, whole(active_screen(term.vt)), look)
     }
-    if vt_only != 0 { put_terminal_state(mut pen, term, s, vt_only) }
+    if vt_only != 0 { put_terminal_state(mut pen, term, active_screen(term.vt), vt_only) }
     .Some(std.mem.take(mut pen.out))
 }
 
 /// The formatter's output, with the engine back in place so that a callback may use the terminal.
 priv fn output_of(formatter: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
     let f = load<CFormatter>(formatter)
-    let .Some(term) = take(f.terminal.at(0)) else { return .None }
+    let .Some(term) = take_to_read(f.terminal.at(0)) else { return .None }
     defer { give(f.terminal.at(0), move term) }
-    format_terminal(f, term)
+    // A whole history may just have been read.
+    defer { close_rows(mut term) }
+    format_terminal(f, mut term)
 }
 
 @export("ghostty_formatter_terminal_new")

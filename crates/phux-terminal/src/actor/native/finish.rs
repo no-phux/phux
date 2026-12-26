@@ -364,6 +364,7 @@ impl TerminalActor {
         if let Some(keep) = &mut self.keep {
             keep.touch(std::time::Instant::now());
         }
+        self.owe_packing();
     }
 
     pub(in crate::actor) fn buffer_native_live_output(&mut self, seq: u64, bytes: &Bytes) -> bool {

@@ -90,13 +90,25 @@ pub struct Term {
     pub loading: Vec<Loading>,
     /// Restored images whose pixels are still to come.
     pub awaited: Vec<Awaited>,
+    /// Packed history that is open for reading.
+    pub opened: Vec<Opened>,
+    /// Whether packing freed memory that the allocator still holds.
+    pub freed: bool,
 }
 
 /// A terminal is in a list of one, so claiming its handle moves the list and not the terminal.
 /// The key saves hashing the type on every call.
 priv const ROOM: std.hot.BoxKey<Vec<Term>> = std.hot.box_key<Vec<Term>>()
 
+/// The terminal, to do anything with it.
 pub fn take(t: Addr) -> Option<Term> needs { std.Unsafe } {
+    let .Some(term) = take_to_read(t) else { return .None }
+    if term.opened.len() > 0 { close_rows(mut term) }
+    .Some(move term)
+}
+
+/// The terminal, to read it and to leave open what that opens.
+pub fn take_to_read(t: Addr) -> Option<Term> needs { std.Unsafe } {
     let handle = load<u64>(t)
     let .Claimed(held) = std.hot.try_box_lease<Vec<Term>>(handle, ROOM) else { return .None }
     let (lease, room) = move held
@@ -243,6 +255,8 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         history_clears: 0,
         loading: [Loading.new(), Loading.new()],
         awaited: [],
+        opened: [],
+        freed: false,
     }
     limit_images(mut term, DEFAULT_KITTY_LIMIT)
     install_palette(mut term, move palette)

@@ -68,7 +68,9 @@ pub fn put_cursor(mut pen: Pen, term: Term, s: vt.Screen, extras: u32) {
     if !tail && !raw_text(s, s.pages.locate(at.abs_row).page_id.to_u64(), raw) { pen.out.push_str(" \x1b7\x1b[X\x1b8"); return }
     pen.rows = 0
     pen.cells = 0
-    put_span(mut pen, s, Span { from: at, to: at, rectangle: false }, Look { emit: EMIT_VT, unwrap: false, trim: true })
+    put_row_of(mut pen, s, at.abs_row, Span { from: at, to: at, rectangle: false }, Look { emit: EMIT_VT, unwrap: false, trim: true })
+    close_style(mut pen)
+    close_link(mut pen)
 }
 
 pub fn put_charsets(mut out: std.bytes.Bytes, s: vt.Screen) {

@@ -1,6 +1,6 @@
 use super::{
     BootstrapPump, DEFAULT_TICK_INTERVAL, ResyncDebounce, RunLoopState, TerminalActor,
-    armed_interval, debug, recv_native_or_pty, service,
+    armed_interval, debug, recv_native_or_pty, service, sleep_until,
 };
 
 impl TerminalActor {
@@ -36,6 +36,8 @@ impl TerminalActor {
         let detect_tick = armed_interval(detect_interval).await;
 
         let keep_tick = armed_interval(super::super::keep::POLL).await;
+        // A pane that an upgrade carried over may have a long history and nothing more to print.
+        self.owe_packing();
 
         // Native control and PTY output share one arm, alternating
         // preference; both stay enabled so a silent PTY never parks history.
@@ -72,6 +74,8 @@ impl TerminalActor {
             if !detector_armed {
                 state.detect_deadline_valid = false;
             }
+
+            let packing_at = self.packing_at();
 
             tokio::select! {
                 biased;
@@ -176,6 +180,10 @@ impl TerminalActor {
                 // `[restore] scrollback`: disarmed unless a save is owed.
                 _ = state.keep_tick.tick(), if !bootstrap_pending && self.keep_owed() =>
                     self.service_keep(),
+
+                // Disarmed once the history is packed.
+                () = sleep_until(packing_at), if !bootstrap_pending =>
+                    self.service_packing(),
 
                 Some(req) = self.text_rx.recv(), if !bootstrap_pending =>
                     self.reply_text_block(req),

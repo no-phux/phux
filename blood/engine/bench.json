@@ -1,5 +1,6 @@
 {
   "engine.bench_attach": 5015,
+  "engine.bench_attach_packed": 5286,
   "engine.bench_output": 0,
   "engine.bench_redraw": 0,
   "engine.bench_text": 5015
