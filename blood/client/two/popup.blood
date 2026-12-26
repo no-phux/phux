@@ -15,10 +15,11 @@ priv fn name_of(command: str) -> str {
 }
 
 /// Asks for a popup's end. It is off the screen at once, and back if the server refuses.
-pub fn Link.shut_popup(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key) {
+pub fn Link.shut_popup(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key) -> u32 {
     let request = l.ask(mut out, seed, close(.Block { key: block }))
     l.own.shut.push((request, block))
     if l.mirror.view is .Some(v) { l.own.settle(v) }
+    request
 }
 
 /// This client's popups, the one with the keyboard last.

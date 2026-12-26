@@ -93,6 +93,95 @@ if (kind === "wait") {
 send({ type: "complete", message: "bye" });
 `;
 
+/** Puts the plugin that talks into `dir`. */
+function install(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "phux-plugin.toml"), manifest(process.execPath));
+  writeFileSync(join(dir, "talker.ts"), TALKER);
+}
+
+/** The replies that the plugin in `dir` got. */
+function replies(dir: string, kind: string): string[] {
+  const file = join(dir, `${kind}.jsonl`);
+  return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+}
+
+/** What a config of the check on 2.0 has for it. Its own keys are taken there. */
+export const TALK_KEYS =
+  'F2 = { action = "plugin-action", plugin = "live.talk", id = "tour" }\n' +
+  'F3 = { action = "plugin-action", plugin = "live.talk", id = "wait" }\n';
+
+/** The talk with a client of 2.0: `keys` go to it, and `text` is its screen. */
+export interface Talk {
+  readonly keys: (...keys: string[]) => void;
+  readonly step: (name: string, done: () => boolean) => Promise<void>;
+  readonly text: () => string;
+  /** Whether both panes that were there have the tab to themselves. */
+  readonly divided: () => boolean;
+}
+
+/** The plugin's directory in a config directory. */
+export const talkDir = (config: string): string => join(config, "talk");
+
+export function installTalk(config: string): void {
+  install(talkDir(config));
+}
+
+/** The same tour on 2.0. `home` is a directory for its files, and `state` where the client keeps its own. */
+export async function talksTwo(
+  { keys, step, text, divided }: Talk,
+  config: string,
+  home: string,
+  state: string,
+): Promise<void> {
+  const reply = (kind: string, id: number): string => replies(talkDir(config), kind)[id] ?? "";
+  const places = join(home, "places");
+  mkdirSync(places);
+  writeFileSync(join(places, "a needle.txt"), "");
+  keys(`cd ${places}; clear; echo here$((6*7))`, "Enter");
+  await step("a pane to talk about", () => text().includes("here42"));
+  await step("the client knows its folder", () => text().includes("sh · places"));
+  keys("C-a", "F2");
+  await step("an action of a plugin asks for a line", () => text().includes("Say what"));
+  await step("it was told of the session's panes", () =>
+    reply("tour", 1).includes('"captured":{"pane":"@'),
+  );
+  await step("and of the screen", () => reply("tour", 2).includes("here42"));
+  await step("and of the paths there", () => reply("tour", 3).includes("a needle.txt"));
+  await step("what its manifest does not name is refused", () =>
+    reply("tour", 4).includes("unsupported"),
+  );
+  keys("said$((40+4))", "Enter");
+  await step("then it asks for a choice", () => text().includes("Loudly"));
+  keys("loud");
+  keys("Enter");
+  await step("the choice is by its id", () => reply("tour", 6).includes('"id":"two"'));
+  await step("a paste with a line break is refused", () => reply("tour", 7).includes("refused"));
+  await step("one without is said to have arrived", () => reply("tour", 8).includes('"pasted"'));
+  await step("its pane opens in a box", () => reply("tour", 9).includes('"pane-1"'));
+  await step("with the pane's own folder", () => text().includes("view55"));
+  await step("and a question over it", () => text().includes("Seen it"));
+  keys("Escape");
+  await step("put away, it is no answer", () => reply("tour", 10).includes("cancelled"));
+  await step("it closes its pane", () => reply("tour", 11).includes('"closed"'));
+  await step("and says that it is done", () => text().includes("the tour is over"));
+  await step("what it pasted is in the pane", () => text().includes("echo said$((40+4))"));
+  await step("nothing else of it is left", () => divided() && !text().includes("view55"));
+  // What was pasted still waits there for Enter.
+  keys("C-u");
+  keys("C-a", "F3");
+  await step("another opens a tab, with a question", () => {
+    const now = text();
+    return now.includes("view55") && now.includes("A word") && !divided();
+  });
+  keys("Escape");
+  await step("which goes with it", () => divided() && !text().includes("view55"));
+  await step(
+    "no directory is left behind",
+    () => readdirSync(join(state, "phux/plugin-talks")).length === 0,
+  );
+}
+
 export async function talkCheck(
   client: string,
   phux: string,
@@ -103,10 +192,7 @@ export async function talkCheck(
   const text = (): string => desk.screen(DESK).lines.join("\n");
   const keys = (...sent: string[]): void => void desk.run("send-keys", DESK, ...sent);
   const plugin = join(desk.env["XDG_CONFIG_HOME"] ?? "", "phux/plugin");
-  const heard = (kind: string): string[] => {
-    const file = join(plugin, `${kind}.jsonl`);
-    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
-  };
+  const heard = (kind: string): string[] => replies(plugin, kind);
   const step = async (what: string, ready: () => boolean): Promise<void> => {
     try {
       await until(what, ready);
@@ -123,10 +209,8 @@ export async function talkCheck(
       env: { ...desk.env, PHUX_PROFILE: "default" },
     });
   try {
-    mkdirSync(plugin, { recursive: true });
+    install(plugin);
     writeFileSync(join(plugin, "../config.toml"), CONFIG);
-    writeFileSync(join(plugin, "phux-plugin.toml"), manifest(process.execPath));
-    writeFileSync(join(plugin, "talker.ts"), TALKER);
     const places = join(server.dir, "places");
     mkdirSync(places);
     writeFileSync(join(places, "a needle.txt"), "");

@@ -281,6 +281,8 @@ pub enum News {
         /// Its body.
         body: Opaque,
     },
+    /// A creator said that it announced all it has.
+    Up(CreatorName),
     /// A creator is gone, and why.
     Down {
         /// The creator.

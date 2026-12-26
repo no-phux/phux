@@ -30,6 +30,14 @@
       "target"
     ]
   },
+  "agent clear": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
   "agent emit": {
     "positionals": [
       "target"
@@ -53,6 +61,25 @@
       "target"
     ]
   },
+  "agent explain": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "file": {},
+      "format": {},
+      "kind": {},
+      "target": {},
+      "title": {}
+    }
+  },
+  "agent list": {
+    "positionals": [],
+    "properties": {
+      "query": {},
+      "state": {}
+    }
+  },
   "agent log": {
     "positionals": [
       "target"
@@ -74,6 +101,60 @@
     "required": [
       "target"
     ]
+  },
+  "agent page click": {
+    "positionals": [
+      "target",
+      "x",
+      "y"
+    ],
+    "properties": {
+      "target": {},
+      "x": {},
+      "y": {}
+    }
+  },
+  "agent page key": {
+    "positionals": [
+      "target",
+      "key"
+    ],
+    "properties": {
+      "key": {},
+      "target": {}
+    }
+  },
+  "agent page navigate": {
+    "positionals": [
+      "target",
+      "url"
+    ],
+    "properties": {
+      "target": {},
+      "url": {}
+    }
+  },
+  "agent page scroll": {
+    "positionals": [
+      "target",
+      "dx",
+      "dy"
+    ],
+    "properties": {
+      "dx": {},
+      "dy": {},
+      "target": {}
+    }
+  },
+  "agent page type": {
+    "positionals": [
+      "target",
+      "text"
+    ],
+    "properties": {
+      "target": {},
+      "text": {}
+    }
   },
   "agent prompt": {
     "positionals": [
@@ -127,6 +208,14 @@
       "target",
       "text"
     ]
+  },
+  "agent questions": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
   },
   "agent send-keys": {
     "positionals": [
@@ -196,6 +285,27 @@
       "target"
     ]
   },
+  "agent set": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "attention": {},
+      "kind": {},
+      "name": {},
+      "session": {},
+      "state": {},
+      "target": {}
+    }
+  },
+  "agent show": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
   "agent start": {
     "positionals": [
       "name",
@@ -244,6 +354,47 @@
       "name"
     ]
   },
+  "agent surface snapshot": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "out": {},
+      "target": {}
+    }
+  },
+  "agent tree click": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "name": {},
+      "node": {},
+      "pixel": {},
+      "role": {},
+      "target": {},
+      "timeout": {},
+      "wait-until": {}
+    }
+  },
+  "agent tree follow": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {},
+      "timeout": {},
+      "until": {}
+    }
+  },
+  "agent tree snapshot": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
   "agent wait": {
     "positionals": [
       "target"
@@ -276,6 +427,25 @@
       }
     },
     "required": []
+  },
+  "api list": {
+    "positionals": [],
+    "properties": {
+      "quiet": {}
+    }
+  },
+  "approvals": {
+    "positionals": [],
+    "properties": {}
+  },
+  "approve": {
+    "positionals": [
+      "id"
+    ],
+    "properties": {
+      "id": {},
+      "yes": {}
+    }
   },
   "archive": {
     "positionals": [],
@@ -314,6 +484,30 @@
       "archive"
     ]
   },
+  "ask": {
+    "positionals": [
+      "target",
+      "question"
+    ],
+    "properties": {
+      "elapsed-seconds": {},
+      "id": {},
+      "question": {},
+      "suggest": {},
+      "surface": {},
+      "target": {}
+    }
+  },
+  "detach": {
+    "positionals": [
+      "session"
+    ],
+    "properties": {
+      "remote": {},
+      "session": {},
+      "yes": {}
+    }
+  },
   "doctor": {
     "positionals": [],
     "properties": {
@@ -327,6 +521,100 @@
       }
     },
     "required": []
+  },
+  "git": {
+    "positionals": [],
+    "properties": {},
+    "subcommands": [
+      "status",
+      "diff",
+      "log",
+      "branches",
+      "pr",
+      "show"
+    ]
+  },
+  "git branches": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "git diff": {
+    "positionals": [
+      "target",
+      "path"
+    ],
+    "properties": {
+      "path": {},
+      "staged": {},
+      "target": {},
+      "untracked": {}
+    }
+  },
+  "git log": {
+    "positionals": [
+      "target",
+      "path"
+    ],
+    "properties": {
+      "limit": {},
+      "path": {},
+      "skip": {},
+      "target": {}
+    }
+  },
+  "git pr": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "git show": {
+    "positionals": [
+      "target",
+      "sha"
+    ],
+    "properties": {
+      "sha": {},
+      "target": {}
+    }
+  },
+  "git status": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "insert-pane": {
+    "positionals": [
+      "target",
+      "new-pane"
+    ],
+    "properties": {
+      "new-pane": {},
+      "ratio": {},
+      "split": {},
+      "target": {}
+    }
+  },
+  "kill": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "idempotency-key": {},
+      "remote": {},
+      "server": {},
+      "target": {},
+      "yes": {}
+    }
   },
   "launch": {
     "positionals": [
@@ -384,6 +672,31 @@
     },
     "required": []
   },
+  "ls": {
+    "positionals": [
+      "session"
+    ],
+    "properties": {
+      "all": {},
+      "detail": {},
+      "process": {},
+      "quiet": {},
+      "remote": {},
+      "session": {}
+    }
+  },
+  "mv": {
+    "positionals": [
+      "source",
+      "dest"
+    ],
+    "properties": {
+      "dest": {},
+      "ratio": {},
+      "source": {},
+      "split": {}
+    }
+  },
   "new": {
     "positionals": [
       "name",
@@ -435,6 +748,32 @@
     },
     "required": []
   },
+  "organize": {
+    "positionals": [
+      "session"
+    ],
+    "properties": {
+      "dry-run": {},
+      "min-confidence": {},
+      "offline": {},
+      "session": {},
+      "undo": {}
+    }
+  },
+  "paste": {
+    "positionals": [
+      "target",
+      "text"
+    ],
+    "properties": {
+      "submit": {},
+      "target": {},
+      "text": {},
+      "timeout": {},
+      "untrusted": {},
+      "when-quiet": {}
+    }
+  },
   "perf": {
     "positionals": [],
     "properties": {
@@ -475,6 +814,68 @@
     },
     "required": []
   },
+  "relaunch": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "approve-raw": {},
+      "target": {}
+    }
+  },
+  "rename": {
+    "positionals": [
+      "target",
+      "new-name"
+    ],
+    "properties": {
+      "new-name": {},
+      "remote": {},
+      "target": {}
+    }
+  },
+  "resource execution": {
+    "positionals": [],
+    "properties": {
+      "remote": {},
+      "request-json": {}
+    }
+  },
+  "resource methods": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "resource show": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "resource wait": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "after": {},
+      "target": {},
+      "timeout": {}
+    }
+  },
+  "rm": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {},
+      "yes": {}
+    }
+  },
   "run": {
     "positionals": [
       "target",
@@ -506,9 +907,262 @@
       "command"
     ]
   },
+  "send-keys": {
+    "positionals": [
+      "target",
+      "keys"
+    ],
+    "properties": {
+      "keys": {},
+      "target": {},
+      "timeout": {},
+      "when-quiet": {}
+    }
+  },
+  "share changes": {
+    "positionals": [
+      "name"
+    ],
+    "properties": {
+      "after": {},
+      "limit": {},
+      "name": {},
+      "wait": {}
+    }
+  },
+  "share edit": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "base-rev": {},
+      "name": {},
+      "new": {},
+      "old": {},
+      "path": {}
+    }
+  },
+  "share grep": {
+    "positionals": [
+      "name",
+      "pattern"
+    ],
+    "properties": {
+      "all": {},
+      "context": {},
+      "fixed": {},
+      "max-matches": {},
+      "name": {},
+      "pattern": {},
+      "prefix": {}
+    }
+  },
+  "share ls": {
+    "positionals": [
+      "name"
+    ],
+    "properties": {
+      "name": {},
+      "prefix": {}
+    }
+  },
+  "share read": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "name": {},
+      "path": {}
+    }
+  },
+  "share rm": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "base-rev": {},
+      "name": {},
+      "path": {}
+    }
+  },
+  "share write": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "base-rev": {},
+      "from": {},
+      "idempotency-key": {},
+      "if-absent": {},
+      "name": {},
+      "path": {}
+    }
+  },
+  "signal": {
+    "positionals": [
+      "target",
+      "signal"
+    ],
+    "properties": {
+      "idempotency-key": {},
+      "signal": {},
+      "target": {},
+      "yes": {}
+    }
+  },
+  "snapshot": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "cells": {},
+      "cols": {},
+      "format": {},
+      "out": {},
+      "rendered": {},
+      "rows": {},
+      "scrollback": {},
+      "since-agent": {},
+      "tail": {},
+      "target": {},
+      "to-cursor": {},
+      "unwrap": {}
+    }
+  },
+  "spawn": {
+    "positionals": [
+      "command"
+    ],
+    "properties": {
+      "app": {},
+      "browser": {},
+      "command": {},
+      "cwd": {},
+      "display": {},
+      "headless": {},
+      "idempotency-key": {},
+      "parent": {},
+      "ratio": {},
+      "retain": {},
+      "satellite": {},
+      "session": {},
+      "split": {},
+      "target": {}
+    }
+  },
   "status": {
     "positionals": [],
     "properties": {},
     "required": []
+  },
+  "swap-pane": {
+    "positionals": [
+      "first",
+      "second"
+    ],
+    "properties": {
+      "first": {},
+      "second": {}
+    }
+  },
+  "tag": {
+    "positionals": [],
+    "properties": {},
+    "subcommands": [
+      "ls",
+      "add",
+      "rm"
+    ]
+  },
+  "tag add": {
+    "positionals": [
+      "target",
+      "tags"
+    ],
+    "properties": {
+      "tags": {},
+      "target": {}
+    }
+  },
+  "tag ls": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "tag rm": {
+    "positionals": [
+      "target",
+      "tags"
+    ],
+    "properties": {
+      "tags": {},
+      "target": {}
+    }
+  },
+  "terminal create": {
+    "positionals": [],
+    "properties": {
+      "request-json": {}
+    }
+  },
+  "terminal operation": {
+    "positionals": [],
+    "properties": {
+      "idempotency-key": {},
+      "remote": {},
+      "session": {}
+    }
+  },
+  "upload": {
+    "positionals": [
+      "target",
+      "file"
+    ],
+    "properties": {
+      "extension": {},
+      "file": {},
+      "remote": {},
+      "target": {},
+      "timeout": {}
+    }
+  },
+  "wait": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "idle": {},
+      "output-only": {},
+      "regex": {},
+      "tail": {},
+      "target": {},
+      "timeout": {},
+      "until": {}
+    }
+  },
+  "watch": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "after": {},
+      "all": {},
+      "target": {},
+      "timeout": {},
+      "until": {}
+    }
+  },
+  "whoami": {
+    "positionals": [],
+    "properties": {
+      "remote": {}
+    }
   }
 }

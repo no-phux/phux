@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 mod flood;
 
-use phux_core::block::{Block, RunState};
+use phux_core::block::{Block, BlockKey, RunState};
 use phux_resource::creator::MAX_LINE_BYTES;
 use serde_json::{Value, json};
 
@@ -206,6 +206,79 @@ fn a_program_registers_announces_and_comes_back() {
     client.until("the same room", |client| {
         named(client, "Release plan, week 52").is_some_and(|block| block.key == key)
     });
+}
+
+/// While a program is away its blocks say so, and when it is back with the same
+/// runs they no longer do.
+#[test]
+fn a_block_is_there_again_when_its_program_is() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let _work = session(&mut client, "work");
+    let mut door = Door::open(&server.socket());
+    door.send_line(&register("acme.rooms", None));
+    let ready = door.until_type("creator_ready");
+    let proof = ready["proof"].as_str().unwrap().to_owned();
+    door.send_line(&announce(&ready, "r-81", "Release plan", "work"));
+    let announced = door.until_type("block_announced");
+    door.send_line(&list_done(&ready));
+    let key = block_id(&announced).parse().unwrap();
+    let is_down = |client: &Client| is_down(client, key);
+    client.until("the room", |client| is_down(client) == Some(false));
+    drop(door);
+    client.until("its program is away", |client| {
+        is_down(client) == Some(true)
+    });
+
+    let mut back = Door::open(&server.socket());
+    back.send_line(&register("acme.rooms", Some(&proof)));
+    let again = back.until_type("creator_ready");
+    back.send_line(&announce(&again, "r-81", "Release plan", "work"));
+    let known = back.until_type("block_announced");
+    assert_eq!(
+        known["answer"]["ok"]["run"],
+        announced["answer"]["ok"]["run"]
+    );
+    back.send_line(&list_done(&again));
+    client.until("the room is there again", |client| {
+        is_down(client) == Some(false)
+    });
+    drop(back);
+    client.until("it is away once more", |client| {
+        is_down(client) == Some(true)
+    });
+
+    // Without its proof it is another registration, and this one takes the room
+    // only after it said what it has.
+    let mut late = Door::open(&server.socket());
+    late.send_line(&register("acme.rooms", None));
+    let ready = late.until_type("creator_ready");
+    late.send_line(&list_done(&ready));
+    late.send_line(&announce(&ready, "r-81", "Release plan", "work"));
+    late.until_type("block_announced");
+    client.until("the room was taken late", |client| {
+        is_down(client) == Some(false)
+    });
+    drop(late);
+    client.until("nobody has it", |client| is_down(client) == Some(true));
+
+    // Back with nothing: the run is lost, which the block says itself.
+    let mut empty = Door::open(&server.socket());
+    let proof = ready["proof"].as_str();
+    empty.send_line(&register("acme.rooms", proof));
+    let ready = empty.until_type("creator_ready");
+    empty.send_line(&list_done(&ready));
+    client.until("the room was lost", |client| {
+        let block = client.mirror.view().and_then(|view| view.block(key));
+        let run = block.and_then(|block| block.run.as_ref());
+        run.is_some_and(|run| run.state == RunState::Lost) && is_down(client) == Some(false)
+    });
+}
+
+/// Whether nobody runs it now, once the client knows it.
+fn is_down(client: &Client, key: BlockKey) -> Option<bool> {
+    let live = client.mirror.view()?.live_of(key)?;
+    Some(live.down.is_some())
 }
 
 #[test]

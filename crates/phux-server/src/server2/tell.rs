@@ -1,7 +1,7 @@
 //! What happened, told to every client in the order it did.
 
 use phux_core::Stamp;
-use phux_core::block::{BlockKey, CreatorName, Effect, Event, Opaque, RunState};
+use phux_core::block::{Block, BlockKey, CreatorName, Delta, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
 
@@ -26,6 +26,7 @@ impl Server {
                 Heard::News(News::Committed(commit)) => self.committed(&commit),
                 Heard::News(News::Live(block)) => self.stirred(block, now),
                 Heard::News(News::Effect(effect)) => self.stop_unheld(&effect),
+                Heard::News(News::Up(creator)) => self.up(&creator),
                 Heard::News(News::Down { creator, why, .. }) => self.down(&creator, &why),
                 Heard::News(News::Forget(block)) => {
                     self.registry.around_mut().forget(block, None);
@@ -58,6 +59,16 @@ impl Server {
         if let Some(plugins) = &mut self.plugins {
             plugins.hear(told.events(&self.live, &followed, &Plugins::viewer()));
         }
+        // Also one that a program took after it had said what it has.
+        let put = commit
+            .transition
+            .deltas
+            .iter()
+            .filter_map(|delta| match delta {
+                Delta::PutBlock(block) if self.can_be_used(block) => Some(block.key),
+                _ => None,
+            });
+        self.are_there(put.collect());
         self.withdraw_after(&before, &commit.transition);
         if let Some(receipt) = &commit.transition.receipt {
             self.young.note(receipt, commit.at);
@@ -146,11 +157,38 @@ impl Server {
         });
     }
 
-    fn down(&mut self, creator: &CreatorName, why: &str) {
-        tracing::warn!(%creator, why, "a creator is gone");
+    /// A creator is there, maybe once more, and what it has can be used.
+    fn up(&mut self, creator: &CreatorName) {
+        self.are_there(self.blocks_of(creator, true));
+    }
+
+    fn are_there(&mut self, blocks: Vec<BlockKey>) {
+        let news = self.live.down(&self.known, blocks, None);
+        self.announce(&news);
+    }
+
+    /// The blocks of a creator that can be used now, or those that can't.
+    fn blocks_of(&self, creator: &CreatorName, usable: bool) -> Vec<BlockKey> {
         let blocks = self.known.blocks();
         let theirs = blocks.filter(|block| block.made_by.creator == *creator);
-        let theirs: Vec<_> = theirs.map(|block| block.key).collect();
+        let theirs = theirs.filter(|block| self.can_be_used(block) == usable);
+        theirs.map(|block| block.key).collect()
+    }
+
+    /// One whose program runs needs whoever holds that. For another, also one
+    /// that says itself that its run was lost, its creator is enough.
+    fn can_be_used(&self, block: &Block) -> bool {
+        let state = block.run.as_ref().map(|run| run.state);
+        let runs = state.is_some_and(RunState::may_be_running);
+        if runs && state != Some(RunState::Lost) {
+            return self.registry.flavor_of(block.key).is_some();
+        }
+        self.registry.declared_by(&block.made_by.creator).is_some()
+    }
+
+    fn down(&mut self, creator: &CreatorName, why: &str) {
+        tracing::warn!(%creator, why, "a creator is gone");
+        let theirs = self.blocks_of(creator, false);
         let down = wire::Down {
             why: wire::DownWhy::CreatorAway.into(),
             note: Some(why.to_owned()),

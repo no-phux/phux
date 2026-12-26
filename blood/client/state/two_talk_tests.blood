@@ -1,0 +1,159 @@
+/// A plugin's action that talks about pane 1 of a 2.0 session.
+namespace bphux.state
+
+priv fn talking_two() -> Core fails { std.Malformed } {
+    let c = met()?
+    open_first(mut c)?
+    c.state_dir = "/s"
+    let talker = PluginAction { id: "talk", title: "Talk", command: ["sh"], talks: true, can: ["panes.read"] }
+    c.client.plugins.push(Plugin { id: "a", name: "A", root: "/p", actions: [talker], panes: [view_at("tab", .Tab), view_at("side", .Split), view_at("box", .Overlay)] })
+    c.act(.RunPlugin { plugin: "a", action: "talk", from: .Key })
+    c.settle()
+    let _ = gone_out(mut c)
+    c
+}
+
+/// The one frame of that kind which went out.
+priv fn the_one(mut c: Core, kind: u8) -> Vec<u8> {
+    let all = gone_out(mut c)
+    let n = all.find_index({ f => f.0 == kind }) ?? { assert false; return [] }
+    all[n].1.clone()
+}
+
+priv fn number_in(body: [u8]) -> Vec<u8> { (bphux.field(body, 1) ?? b"").to_vec() }
+
+priv fn refuses(mut c: Core, body: [u8], reason: str) fails { std.Malformed } {
+    c.apply(bphux.ERROR, frame([(1, number_in(body)), (2, num(9, 2)), (3, std.bytes.of_str("not there")), (4, std.bytes.of_str("{\"reason\":\"${reason}\"}"))]))?
+}
+
+/// The server made pane NEW, which the session's view 5 has.
+priv fn made(mut c: Core, body: [u8]) fails { std.Malformed } {
+    let json = "{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[{\"block\":{\"block\":\"${NEW.text()}\"}}],\"views\":[{\"session\":\"${S.text()}\",\"view\":5}]}"
+    c.apply(bphux.two.APPLIED, frame([(1, number_in(body)), (4, std.bytes.of_str(json))]))?
+}
+
+priv fn read_anew(mut c: Core, view: u64, second: str, more: str) fails { std.Malformed } {
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(session_of(view, second, more)))]))?
+    c.settle()
+}
+
+test "an action of a plugin runs in a 2.0 session, and knows its pane by the server's keys" {
+    let c = talking_two()?
+    assert c.running.len() == 1 && c.talking.anchor == .Some(PaneId.local(1)) && c.client.notices.is_empty()
+    let v = std.json.decode<std.json.Value>(c.running[0].context) ?? { assert false; return }
+    let t = v.get_view("target") ?? { assert false; return }
+    assert word(t, "resource") == A.text() && word(t, "session") == S.text() && word(t, "resource_handle") == "@1" && word(t, "session_name") == "work"
+}
+
+test "a paste is said to have arrived when the server says so, and is typed once" {
+    let c = talking_two()?
+    assert asks(mut c, .Paste { text: "ls" }) == "waits"
+    let body = the_one(mut c, bphux.two.SEND_INPUT)
+    let at = S.bytes()
+    A.put(mut at)
+    assert bphux.field(body, 5) == .Some(at.view_of()) && bphux.uint(body, 6) == bphux.two.PASTED.to_u64()
+    c.apply(bphux.two.DONE, frame([(1, num(9999, 4))]))?
+    assert c.talk_reply() is .None
+    c.apply(bphux.two.DONE, frame([(1, number_in(body))]))?
+    assert (c.talk_reply() ?? ("", false)).0.contains("\"pasted\"")
+    for (reason, want) in [("not_taken", "\"refused\""), ("unknown", "\"unknown_delivery\"")] {
+        let _ = asks(mut c, .Paste { text: "ls" })
+        let next = the_one(mut c, bphux.two.SEND_INPUT)
+        refuses(mut c, next, reason)?
+        assert (c.talk_reply() ?? ("", false)).0.contains(want)
+    }
+    // The action hears of it, and the person is not told as well.
+    assert c.client.notices.is_empty()
+}
+
+test "a line break goes only to a program that is seen to take pastes whole" {
+    let c = talking_two()?
+    assert asks(mut c, .Paste { text: "ls\n" }).contains("unsafe paste")
+    c.client.panes[0].replica.replay(b"\x1b[?2004h")
+    assert asks(mut c, .Paste { text: "ls\n" }) == "waits"
+    c.talking.waits = .Nothing
+    // What it said before it left the screen may be over.
+    c.in_view.clear()
+    assert asks(mut c, .Paste { text: "ls\n" }).contains("unsafe paste")
+}
+
+test "the screen is the server's own, whether it is drawn here or not" {
+    let c = talking_two()?
+    assert asks(mut c, .ReadScreen) == "waits"
+    let body = the_one(mut c, bphux.two.BLOCK_READ)
+    let form = std.bytes.Bytes.new()
+    form.push_u16_be(17)
+    form.push_str("terminal.screen/1{\"lines\":[\"$ hello\",\"\"]}")
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, number_in(body)), (4, form.view_of().to_vec())]))?
+    assert (c.talk_reply() ?? ("", false)).0.contains("\"text\":\"$ hello\\n\",\"truncated\":false")
+}
+
+test "a pane it opens is its own once it is here, and is closed with it" {
+    for (pane, place) in [("tab", PluginPlace.Tab), ("side", PluginPlace.Split)] {
+        let c = talking_two()?
+        assert asks(mut c, .OpenPane { pane: pane.clone(), place }) == "waits"
+        let body = the_one(mut c, bphux.two.APPLY)
+        assert text_of(body, 6).contains("PHUX_PLUGIN_INVOCATION")
+        made(mut c, body)?
+        c.settle()
+        assert c.talk_reply() is .None
+        read_anew(mut c, 5, "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(B)},\"second\":${leaf_json(NEW)}}}", ",${block_json(NEW, 3)}")?
+        assert (c.talk_reply() ?? ("", false)).0.contains("\"handle\":\"pane-1\"")
+        let _ = gone_out(mut c)
+        c.end_talk()
+        std.test.assert_eq("closed", asked(mut c).len(), 1)
+    }
+}
+
+test "one that ended at once, or is refused, is said to be none" {
+    let c = talking_two()?
+    let _ = asks(mut c, .OpenPane { pane: "tab", place: .Tab })
+    let body = the_one(mut c, bphux.two.APPLY)
+    made(mut c, body)?
+    read_anew(mut c, 5, leaf_json(B), "")?
+    assert (c.talk_reply() ?? ("", false)).0.contains("ended as soon as it began") && c.talking.owned.is_empty()
+    let _ = asks(mut c, .OpenPane { pane: "tab", place: .Tab })
+    let next = the_one(mut c, bphux.two.APPLY)
+    refuses(mut c, next, "no")?
+    assert (c.talk_reply() ?? ("", false)).0.contains("not there")
+}
+
+test "it closes its pane, and one that is gone already is closed" {
+    let c = talking_two()?
+    c.talking.owned = [("pane-1", PaneId.local(2)), ("pane-2", PaneId.local(9))]
+    assert asks(mut c, .ClosePane { handle: "pane-2" }).contains("\"closed\"")
+    assert asks(mut c, .ClosePane { handle: "pane-1" }) == "waits"
+    let body = the_one(mut c, bphux.two.APPLY)
+    assert text_of(body, 5).contains(B.text())
+    refuses(mut c, body, "no")?
+    assert (c.talk_reply() ?? ("", false)).0.contains("refused") && c.talking.owned.len() == 1
+}
+
+test "it moves the keyboard and a divider" {
+    let c = talking_two()?
+    assert asks(mut c, .FocusPane { pane: "@2" }).contains("focused") && c.focused() == .Some(PaneId.local(2))
+    assert asks(mut c, .ResizePane { to: .Right, cells: 3 }).contains("resized")
+    assert asked(mut c).any({ s => s.contains("set_divider") })
+    assert asks(mut c, .ResizePane { to: .Up, cells: 3 }).contains("no resizable boundary")
+}
+
+test "it ends when its pane runs another program, or the person leaves the session" {
+    let c = talking_two()?
+    assert !asks(mut c, .ReadPanes).contains("stale")
+    c.talking.activation += 1
+    assert asks(mut c, .ReadPanes).starts_with("last {\"status\":\"stale\"")
+    let c = talking_two()?
+    c.act(.SwitchSession { name: "other" })
+    assert c.talking.number == 0
+}
+
+test "a 2.0 server that never says what is in a folder is waited for no longer than any" {
+    let c = met()?
+    c.client.overlay = .Some(.Paths { pane: PaneId.local(1), root: "/w", query: "", cursor: 0, chosen: 0, found: .None })
+    c.find_paths("/w", "", "")
+    let due = c.wake() ?? { assert false; return }
+    c.now_ns = due
+    c.settle()
+    assert c.looking is .None && (c.wake() ?? due + 1) > due
+    assert c.client.overlay is .Some(.Paths { found: .Some(f), .. }) && f.refused.contains("did not answer")
+}

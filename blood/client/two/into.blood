@@ -1,0 +1,32 @@
+/// What goes into a block, or is read of it, that this client need not have on its screen.
+namespace bphux.two
+
+pub const SEND_INPUT: u8 = 0x64
+priv const GET_SCREEN: str = "GET_SCREEN"
+priv const SCREEN_JSON: str = "terminal.screen/1"
+
+/// Gives a block one event, once however often it arrives. The answer is `DONE`, or why it did not get there.
+pub fn Link.send_into(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, act: u8, event: [u8]) -> u32 {
+    let n = l.number()
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, n.to_u64(), 4)
+    put_key(mut body, 4, operation(seed, n))
+    let at = l.host.bytes()
+    block.put(mut at)
+    bphux.put_field(mut body, 5, at)
+    bphux.put_field(mut body, 6, [act])
+    let given = std.bytes.Bytes.new()
+    put_word(mut given, TERMINAL_EVENT)
+    given.push_bytes(event)
+    bphux.put_field(mut body, 7, given)
+    bphux.put_frame(mut out, SEND_INPUT, body)
+    n
+}
+
+/// Asks what a block shows, as text.
+pub fn Link.read_screen(mut l: Link, mut out: std.bytes.Bytes, block: Key) -> u32 {
+    let n = l.number()
+    let whom = "{\"block\":{\"host\":\"${l.host.text()}\",\"block\":\"${block.text()}\"}}"
+    bphux.put_frame(mut out, BLOCK_READ, method_body(n, std.bytes.of_str(whom), GET_SCREEN, SCREEN_JSON, "{\"scrollback\":null,\"cells\":false,\"format\":0}"))
+    n
+}

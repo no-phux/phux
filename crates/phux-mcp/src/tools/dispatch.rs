@@ -99,6 +99,10 @@ pub(crate) async fn dispatch(name: &str, args: &Value) -> Result<Value, ToolErro
 
 /// Run `spec`'s handler on `args`.
 async fn run(spec: &'static ToolSpec, args: &Value) -> Result<Value, ToolError> {
+    if crate::line_two::takes(spec, args) {
+        let phux = crate::cli_adapter::CliAdapter::discover();
+        return crate::line_two::call(spec, args, &phux).await;
+    }
     match spec.handler {
         Handler::InProcess(call) => call(args).await,
         Handler::ByName(call) => call(spec.name, args).await,

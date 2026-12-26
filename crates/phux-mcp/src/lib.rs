@@ -36,6 +36,7 @@ mod git_tool;
 #[cfg(test)]
 mod goldens;
 mod jsonrpc;
+mod line_two;
 #[cfg(test)]
 mod operation_tests;
 mod operations;
@@ -52,6 +53,7 @@ pub mod tool_table;
 mod tools;
 #[cfg(test)]
 mod vocabulary_tests;
+pub mod words;
 
 use std::future::Future;
 use std::io::Write;

@@ -44,6 +44,7 @@ mod life;
 mod line;
 mod looks;
 mod lua;
+mod mcp;
 mod moving;
 mod open;
 mod person;
