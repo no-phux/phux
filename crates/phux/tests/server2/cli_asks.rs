@@ -161,6 +161,8 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     assert_eq!(empty.0, "cli_error");
     let shared = refusal(&server, &["share", "--json", "ls", "notes"]);
     assert_eq!(shared, "unsupported_server");
+    let page = phux(&server, &["agent", "page", "mirror", "first"]);
+    assert!(page.err.contains("`phux open-url --help`"), "{page:?}");
     let noted = phux(
         &server,
         &[
