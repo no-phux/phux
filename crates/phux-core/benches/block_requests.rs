@@ -81,6 +81,7 @@ fn block(n: usize, session: SessionKey, host: Option<BlockKey>) -> Block {
         outcome: None,
         proc: None,
         stop: None,
+        why: None,
     };
     Block {
         key: block_key(n),

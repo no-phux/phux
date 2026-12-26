@@ -206,6 +206,7 @@ fn what_a_creator_says_first_is_not_a_finish() {
             block,
             run,
             outcome,
+            why: None,
         })
         .unwrap();
     assert_eq!(one.row(&PERSON).asks, []);

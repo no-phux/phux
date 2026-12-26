@@ -25,6 +25,11 @@ fn enter(view: &SessionView, key: BlockKey) -> Option<(Enter, Option<&Run>)> {
     Some((does, run))
 }
 
+/// What its creator or the server says of it now.
+fn said(view: &SessionView, key: BlockKey) -> Option<&str> {
+    view.live_of(key)?.status.as_ref()?.note.as_deref()
+}
+
 /// What to say on a block, if it does not run.
 pub(super) fn note(view: &SessionView, key: BlockKey) -> Option<String> {
     let (does, run) = enter(view, key)?;
@@ -36,7 +41,10 @@ pub(super) fn note(view: &SessionView, key: BlockKey) -> Option<String> {
         Some(run) => match run.outcome.as_ref().and_then(|outcome| outcome.known()) {
             Some(Outcome::Exited { code }) if *code != 0 => format!("This ended with code {code}."),
             Some(Outcome::Signaled { signal }) => format!("This was ended by signal {signal}."),
-            Some(Outcome::NotStarted { .. }) => "This could not be started.".to_owned(),
+            Some(Outcome::NotStarted { .. }) => {
+                let why = said(view, key).map_or_default(|why| format!(": {why}"));
+                format!("This could not be started{why}.")
+            }
             Some(Outcome::Unobserved) if run.server != view.server() => {
                 with_note("This ended when the server was restarted.", view, key)
             }
@@ -54,9 +62,7 @@ pub(super) fn note(view: &SessionView, key: BlockKey) -> Option<String> {
 
 /// `what`, and what its creator says of starting it.
 fn with_note(what: &str, view: &SessionView, key: BlockKey) -> String {
-    let live = view.live_of(key);
-    let note = live.and_then(|live| live.status.as_ref()?.note.as_deref());
-    note.map_or_else(|| what.to_owned(), |note| format!("{what} {note}"))
+    said(view, key).map_or_else(|| what.to_owned(), |note| format!("{what} {note}"))
 }
 
 /// What to ask for when enter is pressed there.

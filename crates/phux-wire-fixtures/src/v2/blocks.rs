@@ -86,6 +86,7 @@ fn row(n: usize) -> Value {
         "id": 2, "server": SERVER, "generation": 4, "state": state, "started": 3,
         "ended": 4, "outcome": pick(outcomes()), "proc": proc(),
         "stop": (["asking", "force"][n % 2]),
+        "why": "there is no browser here",
     });
     let homes = vec![
         json!("here"),

@@ -212,6 +212,7 @@ fn settled(host: &Host) -> Option<Op> {
         block: stop.block,
         run: stop.run.id,
         outcome: Outcome::Exited { code: 0 },
+        why: None,
     })
 }
 
@@ -226,6 +227,7 @@ fn over(rng: &mut Rng, host: &Host, block: BlockKey) -> Option<Op> {
             block,
             run,
             outcome: Outcome::Exited { code: 1 },
+            why: None,
         },
     })
 }

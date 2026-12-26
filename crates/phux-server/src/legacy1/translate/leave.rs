@@ -287,6 +287,7 @@ impl Work<'_> {
             block,
             run: super::run_id(*activation),
             outcome: super::outcome(&run).unwrap_or(Outcome::Unobserved),
+            why: None,
         })?;
         self.arrange_all(joined)
     }
@@ -348,6 +349,7 @@ impl Work<'_> {
                 block,
                 run,
                 outcome: Outcome::Unobserved,
+                why: None,
             })?;
         }
         self.arrange_all(joined)
