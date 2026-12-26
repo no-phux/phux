@@ -139,7 +139,7 @@ pub fn Core.show_two(mut c: Core) {
     if other || lost { c.other_program = .Some(lost) }
     if l.mirror.view is .Some(v) {
         // What an old connection showed is no word of this one.
-        if l.mirror.current { c.client.connection = .Attached; c.placed = true; c.restarts = false }
+        if l.mirror.current { c.client.connection = .Attached; c.placed = true }
         c.show_sessions(l, v)
         c.meet_far(l, v)
         c.show_tabs(l, v)
