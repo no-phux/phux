@@ -138,6 +138,16 @@ impl Site {
         Ok((far, id))
     }
 
+    /// Take back the one token that all devices here have.
+    pub(super) fn revoke_token(&self) -> Tested {
+        let path = self.dir.path().join("tokens");
+        let mut kept: serde_json::Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+        let one = &mut kept["credentials"][0];
+        one["revoked_at"] = one["issued_at"].clone();
+        std::fs::write(path, serde_json::to_vec(&kept)?)?;
+        Ok(())
+    }
+
     /// How many devices are in.
     pub(super) fn devices(&self) -> usize {
         let count = |server: &mut Server| {
