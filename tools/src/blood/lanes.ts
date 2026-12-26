@@ -22,6 +22,7 @@ const ENGINE = [
 /** The Rust side of the engine's C calls. C passes structs differently on each processor. */
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
+  ".github/workflows/blood-client.yml",
   "blood/{client,dev,model}/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",

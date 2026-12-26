@@ -16,6 +16,7 @@ test("a change runs only the jobs that it can break", () => {
   expect(chosen(["docs/install.md"])).toBe("");
   expect(chosen(["clients/phux-web/src/main.ts"])).toBe("browser engine");
   expect(chosen([".github/workflows/blood-browser.yml"])).toBe("browser engine");
+  expect(chosen([".github/workflows/blood-client.yml"])).toBe("client engine");
   expect(chosen(["clients/rune/src/main.rs"])).toBe("rune engine");
   expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client browser rune engine");
   // The desktop app does not compile the server.
