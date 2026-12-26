@@ -88,8 +88,11 @@ fn a_terminal_takes_input_only_for_the_agent_that_reads_there() {
     until("it reads keys", || {
         to(new_id(), &hello, Some("claude")).ok()
     });
-    let read = until("it read", || std::fs::read_to_string(file("read")).ok());
-    assert_eq!(read, "hello\n");
+    // The shell makes the file before anything is written to it.
+    until("it read", || {
+        let read = std::fs::read_to_string(file("read")).ok()?;
+        (read == "hello\n").then_some(())
+    });
 
     assert_eq!(to(new_id(), &touch("after"), None), Ok(()));
     until("the shell reads", || file("after").exists().then_some(()));
