@@ -137,6 +137,10 @@ pub struct Detail {
     /// The commands that are over in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Commands>,
+    /// How often its agent was given more to do and then said what it had said
+    /// before: it is done, or waits, once more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_again: Option<u32>,
 }
 
 /// What runs in a terminal, in the words of the 1.x record

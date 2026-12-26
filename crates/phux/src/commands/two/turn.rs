@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use phux_client::agent_meta::AgentRecord;
+use phux_client::agent_meta::{AgentMetaState, AgentRecord};
 use phux_client::agent_prompt::{
     Delivery, PromptError, PromptOutcome, Refusal as Refused, prompt_events, validate_batch,
     validate_prompt_text,
@@ -18,7 +18,7 @@ use phux_core::block::BlockKey;
 use phux_protocol::ResourceId;
 use phux_protocol::input::InputEvent;
 
-use super::agents::{all, resolve, watched};
+use super::agents::{One, all, resolve, watched};
 use super::declared::Declared;
 use super::send_keys::{Quiet, quiet};
 use super::{Done, EXIT_USAGE, Refusal, Two, codes};
@@ -30,7 +30,7 @@ use crate::commands::agent::turn::{
 use crate::commands::duration::DurationArg;
 use crate::commands::send_keys::key_spec_refusal;
 
-type States = Vec<phux_client::agent_meta::AgentMetaState>;
+type States = Vec<AgentMetaState>;
 
 pub(super) async fn wait(mut two: Two, target: Option<&str>, flags: &WaitFlags) -> Done {
     let until = states(&flags.until)?;
@@ -40,9 +40,10 @@ pub(super) async fn wait(mut two: Two, target: Option<&str>, flags: &WaitFlags) 
     }
     let (at, key) = resolve(&mut two, target).await?;
     let declared = two.said_of(key).await?;
-    let record = two.agent(key, declared.as_ref())?;
-    let record = record.ok_or_else(|| no_record(&at))?;
-    let waited = two.transition(key, record, &until, deadline).await?;
+    let agent = two.agent_in(key, declared.as_ref())?;
+    let agent = agent.ok_or_else(|| no_record(&at))?;
+    let before = (agent.record, agent.said_again);
+    let waited = two.transition(key, before, &until, deadline).await?;
     let block = ResourceId::local(number(&at));
     let mut agents = all(&mut two).await?.into_iter();
     let report = agents.find(|one| one.key == key).map(|one| one.report);
@@ -62,7 +63,7 @@ fn number(at: &str) -> u32 {
 /// is told of only to those that watch it, and an agent may come in any, so
 /// they are read again and again.
 async fn any(mut two: Two, until: &States, deadline: Option<Instant>) -> Done {
-    let mut known: HashMap<BlockKey, EdgeTracker> = HashMap::new();
+    let mut known: HashMap<BlockKey, Seen> = HashMap::new();
     let mut result = FleetAgentWaitResult {
         matched: None,
         agents: 0,
@@ -74,12 +75,12 @@ async fn any(mut two: Two, until: &States, deadline: Option<Instant>) -> Done {
         let agents = all(&mut two).await?;
         result.agents = agents.iter().filter(|one| one.is_agent).count();
         for one in agents.into_iter().filter(|one| one.is_agent) {
-            let record = one.record;
-            let new = || EdgeTracker::new(record.state, until);
-            let tracker = known.entry(one.key).or_insert_with(new);
-            let had = tracker.edges();
+            let new = || Seen::new(one.record.state, one.said_again, until);
+            let seen = known.entry(one.key).or_insert_with(new);
+            let had = seen.tracker.edges();
             // One that goes away is none to wait for any more.
-            let verdict = tracker.observe(Some(&record));
+            let verdict = seen.observe(Some(&one));
+            let (tracker, record) = (&seen.tracker, one.record);
             result.edges += tracker.edges() - had;
             if let Verdict::Satisfied { from, to } = verdict {
                 result.matched = Some(FleetAgentMatch {
@@ -99,10 +100,7 @@ async fn any(mut two: Two, until: &States, deadline: Option<Instant>) -> Done {
     }
 }
 
-const fn polled(
-    from: phux_client::agent_meta::AgentMetaState,
-    to: phux_client::agent_meta::AgentMetaState,
-) -> ObservedEdge {
+const fn polled(from: AgentMetaState, to: AgentMetaState) -> ObservedEdge {
     ObservedEdge {
         from,
         to,
@@ -129,11 +127,11 @@ pub(super) async fn prompt(mut two: Two, target: &str, text: &str, flags: &Promp
         quiet: quiet(flags.when_quiet, flags.timeout),
     };
     let checked = validate_prompt_text(text).map(|()| prompt_events(text));
-    let (at, key, mut outcome) = sent.send(&mut two, target, checked).await?;
+    let (at, key, said_again, mut outcome) = sent.send(&mut two, target, checked).await?;
     if flags.wait {
         let deadline = flags.timeout.map(DurationArg::get);
         let deadline = deadline.map(|time| Instant::now() + time);
-        let before = outcome.agent.clone();
+        let before = (outcome.agent.clone(), said_again);
         outcome.wait = Some(two.transition(key, before, &until, deadline).await?);
     }
     let elapsed = millis(started.elapsed());
@@ -162,7 +160,7 @@ pub(super) async fn send_keys(
         expect_kind: flags.expect_kind.as_deref(),
         quiet: None,
     };
-    let (at, _, outcome) = sent.send(&mut two, target, Ok(events)).await?;
+    let (at, _, _, outcome) = sent.send(&mut two, target, Ok(events)).await?;
     Ok(report_delivered(two.json, &at, &outcome, keys.len()))
 }
 
@@ -180,7 +178,7 @@ impl Sent<'_> {
         two: &mut Two,
         target: &str,
         events: Result<Vec<InputEvent>, Refused>,
-    ) -> Result<(String, BlockKey, PromptOutcome), Refusal> {
+    ) -> Result<(String, BlockKey, u32, PromptOutcome), Refusal> {
         let found = two.block(target).await?;
         let at = format!("@{}", found.alias.0);
         let socket = two.socket.clone();
@@ -189,8 +187,9 @@ impl Sent<'_> {
         validate_batch(&events).map_err(refuse)?;
         let key = watched(two, &found).await?;
         let declared = two.said_of(key).await?;
-        let agent = two.agent(key, declared.as_ref())?;
+        let agent = two.agent_in(key, declared.as_ref())?;
         let agent = agent.ok_or_else(|| refuse(Refused::NoAgentRecord))?;
+        let (agent, said_again) = (agent.record, agent.said_again);
         if let Some(other) = identity_mismatch(&agent, self.expect_agent, self.expect_kind) {
             return Err(refuse(Refused::AgentMismatch(other)));
         }
@@ -212,7 +211,42 @@ impl Sent<'_> {
             wait: None,
             degraded_to_polling: false,
         };
-        Ok((at, key, outcome))
+        Ok((at, key, said_again, outcome))
+    }
+}
+
+/// What was seen of one agent.
+struct Seen {
+    tracker: EdgeTracker,
+    said_again: u32,
+}
+
+impl Seen {
+    fn new(state: AgentMetaState, said_again: u32, until: &States) -> Self {
+        Self {
+            tracker: EdgeTracker::new(state, until),
+            said_again,
+        }
+    }
+
+    /// One that says the same once more has worked in between.
+    fn observe(&mut self, now: Option<&One>) -> Verdict {
+        let Some(one) = now else {
+            return self.tracker.observe(None);
+        };
+        let is_again = one.said_again > self.said_again;
+        self.said_again = one.said_again;
+        if is_again && one.record.state == self.tracker.last() {
+            let worked = AgentRecord {
+                state: AgentMetaState::Working,
+                ..one.record.clone()
+            };
+            let verdict = self.tracker.observe(Some(&worked));
+            if verdict != Verdict::Pending {
+                return verdict;
+            }
+        }
+        self.tracker.observe(Some(&one.record))
     }
 }
 
@@ -223,6 +257,10 @@ impl Two {
         key: BlockKey,
         declared: Option<&Declared>,
     ) -> Result<Option<AgentRecord>, Refusal> {
+        Ok(self.agent_in(key, declared)?.map(|one| one.record))
+    }
+
+    fn agent_in(&self, key: BlockKey, declared: Option<&Declared>) -> Result<Option<One>, Refusal> {
         let agents = super::agents::read_all(self.view()?);
         let one = agents.into_iter().find(|one| one.key == key);
         let one = one.map(|mut one| {
@@ -231,19 +269,20 @@ impl Two {
             }
             one
         });
-        Ok(one.filter(|one| one.is_agent).map(|one| one.record))
+        Ok(one.filter(|one| one.is_agent))
     }
 
-    /// Wait until the agent in `key`, which was `before`, gets to one of
+    /// Wait until the agent in `key`, which was `before` and had said so again
+    /// that often, gets to one of
     /// these states.
     async fn transition(
         &mut self,
         key: BlockKey,
-        before: AgentRecord,
+        (before, said_again): (AgentRecord, u32),
         until: &States,
         deadline: Option<Instant>,
     ) -> Result<AgentWaitResult, Refusal> {
-        let mut tracker = EdgeTracker::new(before.state, until);
+        let mut seen = Seen::new(before.state, said_again, until);
         let mut waited = AgentWaitResult {
             edge: None,
             baseline: before.state,
@@ -255,10 +294,11 @@ impl Two {
         };
         let declared = self.said_of(key).await?;
         loop {
-            let now = self.agent(key, declared.as_ref())?;
-            let verdict = tracker.observe(now.as_ref());
-            waited.last = tracker.last();
-            waited.edges = tracker.edges();
+            let now = self.agent_in(key, declared.as_ref())?;
+            let verdict = seen.observe(now.as_ref());
+            let now = now.map(|one| one.record);
+            waited.last = seen.tracker.last();
+            waited.edges = seen.tracker.edges();
             match verdict {
                 Verdict::Pending => {}
                 Verdict::Satisfied { from, to } => {

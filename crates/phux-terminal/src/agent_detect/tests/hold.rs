@@ -60,6 +60,20 @@ fn a_person_ends_it() {
     assert!(!h.detector.let_go(), "nothing is held any more");
 }
 
+/// So that whoever prompted it hears of the next turn. As on 1.x, one that
+/// does not hold says nothing new.
+#[test]
+fn the_same_again_is_passed_on() {
+    let mut h = said(DetectedState::Done);
+    let mut again = |holds| {
+        h.detector
+            .report_hook_state(DetectedState::Done, holds, h.now)
+            .map(|report| report.state)
+    };
+    assert_eq!(again(true), Some(DetectedState::Done));
+    assert_eq!(again(false), None);
+}
+
 /// `Working` never holds, so an agent that is silent after it comes to rest.
 #[test]
 fn the_next_hook_ends_it() {

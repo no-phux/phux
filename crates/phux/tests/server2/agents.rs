@@ -262,6 +262,36 @@ fn a_hook_says_what_the_agent_does() {
     until("the next hook", || is("done"));
 }
 
+/// Its hook says no more than how a turn ended, and nothing on the screen says
+/// it. The same word again ends the turn that was asked for.
+#[test]
+fn a_prompt_hears_the_same_word_again() {
+    let server = Server::new();
+    let at = with(
+        &server,
+        "work",
+        &[&claude(&server), "-c", "stty -icanon; cat"],
+    );
+    let state = || {
+        let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+        shown["agents"][0]["state"].clone()
+    };
+    until("it is seen", || (state() == "idle").then_some(()));
+    for word in ["done", "blocked"] {
+        let hook = || phux(&server, &["agent", "report-state", &at, word]).ok();
+        hook();
+        until("the hook was heard", || (state() == word).then_some(()));
+        let prompt = ["agent", "prompt", &at, word, "--wait", "--timeout", "30"];
+        let mut asked = phux_command(server.home.path(), &server.socket());
+        let mut asked = asked.args(prompt).spawn().unwrap();
+        shows(&server, &at, word);
+        assert_eq!(state(), word, "a prompt alone changes nothing");
+        hook();
+        assert_eq!(asked.wait().unwrap().code(), Some(0), "{word}");
+        assert_eq!(state(), word);
+    }
+}
+
 /// `:q` is a command to an editor, which takes a paste for text. An agent has
 /// to get one, as it takes an Enter that comes at once with text for a line.
 #[test]
