@@ -377,24 +377,16 @@ priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.i
 /// Whether the command means something for the pane that was clicked, or the one with the keyboard.
 priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.PaneRef>) -> bool {
     match c.needs {
-        .Nothing => true,
-        .Waiting => f.waiting_n() > 0,
-        .Sign => f.sign is .Some(_),
-        .PluginAsks => f.plugin_card is .Some(.May { .. }),
-        .PluginFailed => f.plugin_card is .Some(.Failed { .. }),
-        .Undo => f.undo is .Some(_),
-        .Kept => f.kept(),
-        .Lost => f.lost(),
         .Ended => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.ended } else { false } },
         .Wanted => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.wants is .Some(_) } else { false } },
         .Pane => on is .Some(_) || f.focus is .Some(_),
         .Document => { let p = on ?? (f.focus ?? { return false }); if f.share(p) is .Some(x) { !x.picture } else { false } },
-        .Split => f.panes_shown() > 1,
         .Selection => {
             let .Some(sel) = f.selection else { return false }
             let held = sel.clone()
             if on is .Some(p) { p == held } else { f.focus == .Some(held) }
         },
+        _ => desk.base.why_not(f, c.needs).is_empty(),
     }
 }
 
