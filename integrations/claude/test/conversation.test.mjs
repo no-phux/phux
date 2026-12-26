@@ -127,6 +127,28 @@ async function inPane(provider, body) {
   }
 }
 
+test("a server that hangs is not asked again for every tool", async () => {
+  for (const provider of Object.keys(DATA)) {
+    await inPane(provider, async ({ env, calls, hook }) => {
+      await writeFile(env.FAKE_HANGS, "");
+      for (const arm of ["working", "tool-start", "tool-end"]) await hook(arm);
+      if (provider !== "codex") {
+        const mail = fileURLToPath(new URL(`../../${provider}/scripts/phux-mail.sh`, import.meta.url));
+        spawnSync("sh", [mail, "PostToolUse"], { env, stdio: "ignore" });
+      }
+      assert.deepEqual(await calls(), ["status --json"], provider);
+      await rm(env.FAKE_HANGS);
+      await hook("working");
+      assert.equal((await calls()).length, 1, `${provider} asks no sooner`);
+      // The end of a turn asks it, and then the next one does.
+      assert.match(await hook("done"), new RegExp(provider));
+      const before = (await calls()).length;
+      await hook("working");
+      assert.ok((await calls()).length > before, `${provider} reports again`);
+    });
+  }
+});
+
 test("a name that a person gave stays until the person takes it away", async () => {
   for (const provider of Object.keys(DATA)) {
     await inPane(provider, async ({ hook, sets, runs }) => {
