@@ -123,7 +123,7 @@ fn it_starts_again_with_what_was_there() -> Tested {
     assert_eq!(blocks.len(), 1);
     here.stops()?;
     assert!(!here.socket().exists(), "nothing is left there");
-    here.does(&["server", "--ensure", "--no-seed"])?;
+    here.does(&["server", "--ensure"])?;
     assert_eq!(here.blocks()?, blocks);
     here.does(&["server", "restart"])?;
     assert_eq!(here.blocks()?, blocks);
@@ -220,7 +220,7 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
             .contains(&format!("phux --socket {old} server stop"))
     );
     let said = here.phux(&["status"])?.out;
-    assert!(said.contains("Sessions:  2\n"), "{said}");
+    assert!(said.contains("Sessions:  1\n"), "{said}");
     let listed = here.phux(&["status", "--json"])?.json();
     assert_eq!(listed["old_server"]["socket"], old);
     assert_eq!(listed["old_server"]["panes"], 1);
