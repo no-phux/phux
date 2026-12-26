@@ -294,7 +294,7 @@ pub(super) fn ensure_server_with(
     quiet: bool,
     login_shell: bool,
 ) -> std::io::Result<EnsureDisposition> {
-    if socket::probe(socket_path) == SocketState::Live {
+    if socket::probe_settled(socket_path) == SocketState::Live {
         // A live socket may be a supervised server login started; retire a
         // leftover `--adopt` marker.
         crate::commands::service::sweep_stale_adoption_marker(socket_path);
@@ -320,7 +320,7 @@ pub(super) fn ensure_server_with(
     let guard = SpawnLock::acquire(&socket::spawn_lock_path(socket_path));
 
     // Re-probe under the lock: the previous holder likely spawned it.
-    if socket::probe(socket_path) == SocketState::Live {
+    if socket::probe_settled(socket_path) == SocketState::Live {
         crate::commands::service::sweep_stale_adoption_marker(socket_path);
         return Ok(EnsureDisposition::Joined);
     }
