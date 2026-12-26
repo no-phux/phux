@@ -21,10 +21,13 @@ final class QualificationReader {
     private static let rows = ["phone-session-pane-", "phone-two-block-row-"]
     private let box = ReaderSignalBox()
     private let write: ([String: Any], String) throws -> Void
+    /// A page at rest draws no frame by itself.
+    private let wake: () -> Void
     private var step = Step.idle
     private var evidence: [String: Any] = ["schema": 1]
 
-    init(write: @escaping ([String: Any], String) throws -> Void) {
+    init(wake: @escaping () -> Void, write: @escaping ([String: Any], String) throws -> Void) {
+        self.wake = wake
         self.write = write
         box.reader = self
         let observer = Unmanaged.passRetained(box).toOpaque()
@@ -35,10 +38,12 @@ final class QualificationReader {
     }
 
     fileprivate func requested() {
-        if step == .idle { step = .sessions }
+        guard step == .idle else { return }
+        step = .sessions
+        wake()
     }
 
-    /// One presented frame: take the walk's next step once its page shows.
+    /// One frame, drawn anew or not: take the walk's next step once its page shows.
     func observe(_ surface: RuneView?) throws {
         guard let surface, step != .idle, step != .done else { return }
         let reader = surface.reader

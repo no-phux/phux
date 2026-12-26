@@ -52,7 +52,9 @@ final class QualificationProbe {
     /// The last input gate written to `rune-input-gate.json`.
     private var inputGate: Bool?
     var probeSnapshot: NSDictionary?
-    private lazy var walk = QualificationReader { [unowned self] in try write($0, name: $1) }
+    private lazy var walk = QualificationReader(
+        wake: { [weak self] in self?.surface?.wake() },
+        write: { [unowned self] in try write($0, name: $1) })
     private lazy var openCodeJourney: QualificationOpenCode? = {
         guard let prompt = openCodePrompt, let question = openCodeQuestion,
               let agent = openCodeAgent else { return nil }
@@ -191,14 +193,15 @@ final class QualificationProbe {
     }
 
     func observe(bridge: NativeBridge, input: RuneInput, surfaceAtScale: Bool, didPresent: Bool) throws {
+        let inOpenCode = openCodeResumeJourney != nil || openCodeJourney != nil
+        if !inOpenCode { try walk.observe(surface) }
         guard didPresent else { return }
-        if openCodeResumeJourney != nil || openCodeJourney != nil {
+        if inOpenCode {
             observeOpenCodeJourney(input: input)
             return
         }
         try recordResumedFrame(bridge, input: input)
         try recordGlass()
-        try walk.observe(surface)
         guard !progress.finished else { return }
         var report = try bridge.report(marker: marker)
         if let message = report["error"] as? String, !message.isEmpty {
