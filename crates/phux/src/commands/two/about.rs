@@ -11,6 +11,7 @@ use phux_protocol::v2::host::AWAKE;
 use serde_json::{Value, json};
 
 use super::aim::SessionLine;
+use super::ls::in_order;
 use super::{Done, Refusal, Two, old};
 use crate::commands::status::keep_awake_value;
 use crate::commands::update::handoff::command_at;
@@ -64,11 +65,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     let problem = pane_problem(&mut two).await?;
     let host = two.host().await?;
     let awake = two.link.read_host(AWAKE, &json!({})).await?;
-    let here: Vec<_> = host
-        .sessions
-        .iter()
-        .filter(|line| line.host == host.host)
-        .collect();
+    let here = in_order(&host)?;
     // This one is only asking.
     let clients: Vec<_> = host
         .clients
@@ -111,6 +108,9 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "pane_problem": problem,
         })));
     }
+    // The intake is there before anyone made a session.
+    let made = |line: &&SessionLine| line.session.key != host.intake || line.blocks > 0;
+    let here: Vec<_> = here.iter().filter(made).collect();
     let pid = two.link.server_pid();
     let mut fields = vec![
         (
@@ -138,12 +138,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     }
     outln!("");
     let mut table = Table::new(&["SESSION", "TABS", "BLOCKS", "CLIENTS"]);
-    // The intake is there before anyone made a session.
-    let made = |line: &&_| -> bool {
-        let line: &SessionLine = line;
-        line.session.key != host.intake || line.blocks > 0
-    };
-    for line in here.into_iter().filter(made) {
+    for line in here {
         table.row([
             name_cell(&line.session.name),
             line.session.tabs.len().to_string(),
