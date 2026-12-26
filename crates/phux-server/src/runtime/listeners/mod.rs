@@ -180,8 +180,8 @@ fn transient_bind_error(
 }
 
 /// Retry a transiently failed bind for the life of the server, then serve
-/// it like any other accept loop. Giving up (a permanent error, a port held
-/// too long) records the listener disabled and parks on cancellation, so
+/// it like any other accept loop. Giving up (a permanent error) records the
+/// listener disabled and parks on cancellation, so
 /// [`drive_accept_loops`] never reads it as a loop ending.
 async fn serve_when_bindable(
     transport: RemoteListenerTransport,
