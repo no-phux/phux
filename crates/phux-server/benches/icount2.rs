@@ -254,7 +254,7 @@ fn setup_sessions(who: Who) -> Ready {
         caller: None,
         asked_by: None,
     });
-    ready.goes_with(12, who.of(6_707, 6_512));
+    ready.goes_with(12, who.of(6_733, 6_538));
     ready
 }
 
@@ -269,7 +269,7 @@ fn setup_session(who: Who) -> Ready {
         name: None,
         asked_by: None,
     });
-    ready.goes_with(31, who.of(249_854, 242_872));
+    ready.goes_with(31, who.of(249_880, 242_898));
     ready
 }
 
@@ -280,7 +280,7 @@ fn setup_commit(who: Who) -> Ready {
         let rename = Request::rename_session(session, name.to_owned());
         ready.message = change(&rename, BLOCKS + number);
         if number == 1 {
-            ready.goes_with(111, who.of(340, 358));
+            ready.goes_with(111, who.of(366, 384));
             let now = ready
                 .room
                 .look(|model| model.session(session).map(|it| it.name.clone()));
