@@ -5,11 +5,10 @@ use std::path::{Path, PathBuf};
 use super::Check;
 
 /// The servers that run another phux than this one, each with the command that
-/// takes it along. [`check_server_health`] says it of a 1.x one at `socket`.
+/// takes it along. The one at `socket` has a check of its own that says so.
 pub(super) fn check_behind(named: Option<&Path>, socket: &Path) -> Vec<Check> {
-    let is_said = |path: &Path| path == socket && !phux_config::socket::is_line_two(path);
     let behind = crate::commands::upgrade::all::behind(named).into_iter();
-    let behind = behind.filter(|one| !is_said(&one.socket));
+    let behind = behind.filter(|one| one.socket != socket);
     behind.map(|one| behind_check(&one)).collect()
 }
 
