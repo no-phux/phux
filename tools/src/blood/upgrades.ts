@@ -63,6 +63,8 @@ export async function allCheck(
   const usual = { ...home.env };
   delete usual["PHUX_SOCKET"];
   const servers = Object.entries(SOCKETS);
+  // A first start of 2.0 imports the 1.x session names. Give each live cat its own target.
+  const session = (line: string) => (line === "1.x" ? "work-one" : "work");
   // Of another installation, and somebody typed `phux server` for it.
   const strange = join(home.folder, "run/phux-other/phux.sock");
   const there = { ...home.env, PHUX_SOCKET: strange };
@@ -83,8 +85,8 @@ export async function allCheck(
     mkdirSync(join(home.folder, "bin"));
     copyFileSync(older, home.phux);
     home.configure();
-    for (const [, socket] of servers) {
-      await run([home.phux, "new", "--json", "-s", "work", "--", "/bin/cat"], at(socket));
+    for (const [line, socket] of servers) {
+      await run([home.phux, "new", "--json", "-s", session(line), "--", "/bin/cat"], at(socket));
     }
     await until(
       async () => (await asks(there))["pid"] !== undefined,
@@ -95,7 +97,7 @@ export async function allCheck(
     renameSync(`${home.phux}.next`, home.phux);
     const named = (await run([home.phux, "--version"], usual)).trim().split(" ").at(-1) ?? "";
     // Until it is upgraded, the server of before serves the new program.
-    const asked = [home.phux, "ask", "--json", "--id", "go", "work", "Go on?"];
+    const asked = [home.phux, "ask", "--json", "--id", "go", session("2.0"), "Go on?"];
     const answer = table(JSON.parse(await run(asked, at(SOCKETS["2.0"] ?? ""))));
     if (answer["event"] !== "asked") throw new Failure(`phux ask: ${JSON.stringify(answer)}`);
     const said = table(JSON.parse(await run([home.phux, "upgrade", "--all", "--json"], usual)));
@@ -118,10 +120,11 @@ export async function allCheck(
         },
         () => `${named} on ${line}, where ${serves} serves: ${JSON.stringify(said)}`,
       );
-      await run([home.phux, "send-keys", "work", "goes on", "Enter"], at(socket));
+      const target = session(line);
+      await run([home.phux, "send-keys", target, "goes on", "Enter"], at(socket));
       await until(
         async () =>
-          (await run([home.phux, "snapshot", "work"], at(socket))).includes("goes on\ngoes on"),
+          (await run([home.phux, "snapshot", target], at(socket))).includes("goes on\ngoes on"),
         () => `the program of the ${line} server`,
       );
     }
