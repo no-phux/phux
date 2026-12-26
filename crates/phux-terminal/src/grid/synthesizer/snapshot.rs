@@ -1,9 +1,9 @@
 use super::{
-    BoundedSnapshotBytes, CellWide, Extras, Format, GhosttyTerminal, Point, PointCoordinate,
-    Selection, SnapshotSynthesizer, SynthesisError, emit_screen_mode, history_window_start,
-    kitty_replay, write_cup,
+    BoundedSnapshotBytes, CellWide, Extras, Format, GhosttyTerminal, GridRef, Point,
+    PointCoordinate, Selection, SnapshotSynthesizer, SynthesisError, emit_screen_mode,
+    history_window_start, kitty_replay, write_cup,
 };
-use std::io::Write as _;
+use std::{io::Write as _, sync::OnceLock};
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// History rows `[start, total)` as styled VT, then an SGR reset and an
@@ -50,26 +50,88 @@ pub(super) fn paint_rows(
     if row_end == RowEnd::WrapsEarly && edge > 0 {
         last = at(edge - 1, end - 1)?;
     }
-    let rows = Selection::new(terminal, at(x, start)?, last, false);
-    let mut formatter = phux_vt::selection_formatter(terminal, rows)?;
+    let mut from = (x, start);
+    if loses_wraps() {
+        for y in start..end - 1 {
+            let tail = at(edge, y)?;
+            let (cell, wraps) = (tail.cell()?, tail.row()?.is_wrapped()?);
+            let end = RowEnd::of(wraps, cell.wide()?);
+            let to = edge.saturating_sub(u16::from(end == RowEnd::WrapsEarly));
+            if from.0 <= to {
+                format_rows(terminal, (at(from.0, y)?, at(to, y)?), 1, out)?;
+            }
+            let next = at(0, y + 1)?.cell()?;
+            let full = if end == RowEnd::WrapsEarly {
+                let _ = write!(out.bytes, "\x1b[{}G", edge + 1);
+                // A wide glyph goes over the edge by itself, but another may be there now.
+                if next.wide()? != CellWide::Wide {
+                    out.bytes.push(b' ');
+                }
+                true
+            } else {
+                cell.has_text()? || cell.wide()? == CellWide::SpacerTail
+            };
+            if end == RowEnd::Stops || !full {
+                out.bytes.extend_from_slice(b"\r\n");
+            } else if !next.has_text()? {
+                // A space goes over the edge, and leaves an empty cell.
+                out.bytes.extend_from_slice(b" \r\x1b[1K");
+            }
+            out.check()?;
+            from = (0, y + 1);
+        }
+    }
+    format_rows(terminal, (at(from.0, from.1)?, last), end - from.1, out)?;
+    Ok(row_end)
+}
+
+/// Write from the first cell to the last one, both included, which are on `rows` rows.
+fn format_rows(
+    terminal: &GhosttyTerminal<'_>,
+    (first, last): (GridRef<'_>, GridRef<'_>),
+    rows: usize,
+    out: &mut BoundedSnapshotBytes,
+) -> Result<(), SynthesisError> {
+    let cells = Selection::new(terminal, first, last, false);
+    let mut formatter = phux_vt::selection_formatter(terminal, cells)?;
     formatter
         .set_format(Format::Vt)?
         .set_trim(false)?
         .set_unwrap(true)?
         .set_extras(Extras::NONE)?;
-    let guess = (end - start) * (usize::from(edge) + 1);
-    out.append_with(guess, |buffer| formatter.format_buf(buffer))?;
-    Ok(row_end)
+    // A row's buffer comes back for its next tick, with room for what it took before.
+    let spare = out.bytes.capacity() - out.bytes.len();
+    let guess = spare.max(rows * usize::from(terminal.cols()?));
+    out.append_with(guess, |buffer| formatter.format_buf(buffer))
+}
+
+/// Whether the engine's formatter steps over blanks where a row wraps, which loses the wrap and can
+/// lose the row. libghostty's does, and the Nix package for Intel Macs has that engine: there the
+/// rows are formatted one by one. Goes away with libghostty.
+pub(super) fn loses_wraps() -> bool {
+    static LOSES: OnceLock<bool> = OnceLock::new();
+    let probe = || -> Result<bool, SynthesisError> {
+        let mut source = GhosttyTerminal::new(2, 2)?;
+        source.vt_write(b"abc\x1b[2;1H\x1b[X");
+        let at = |x, y| source.grid_ref(Point::Active(PointCoordinate { x, y }));
+        let mut out = BoundedSnapshotBytes::new(usize::MAX);
+        format_rows(&source, (at(0, 0)?, at(1, 1)?), 2, &mut out)?;
+        let mut copy = GhosttyTerminal::new(2, 2)?;
+        copy.vt_write(&out.bytes);
+        let top = copy.grid_ref(Point::Active(PointCoordinate { x: 0, y: 0 }))?;
+        Ok(!top.row()?.is_wrapped()?)
+    };
+    *LOSES.get_or_init(|| probe().unwrap_or(false))
 }
 
 /// Write one viewport row into `body`, which a diff places after `CUP` to the
 /// row's first column and a pen reset, over whatever the client has there. It
 /// starts from a fresh pen, so its bytes compare across ticks.
 ///
-/// Erasing the whole row also clears its soft-wrap bit, so a row that wraps
-/// keeps its last cell; that is printed over. Only printing marks a wrap: a
-/// row below a wrapped one first replays that row's last glyph, and its own
-/// first one goes on over the edge.
+/// Erasing a row also clears its soft-wrap bit, and only printing over its
+/// edge sets it: a row below a wrapped one first replays that row's last
+/// glyph, and its own first one goes on over the edge. So a diff with a row
+/// that wraps has the row below it too.
 pub(super) fn paint_viewport_row(
     terminal: &GhosttyTerminal<'_>,
     y: u16,
@@ -81,11 +143,9 @@ pub(super) fn paint_viewport_row(
     out.bytes.clear();
     let row = usize::from(y);
     let edge = terminal.cols()? - 1;
-    if !wraps {
-        out.bytes.extend_from_slice(b"\x1b[K");
-    } else if edge > 0 {
-        let _ = write!(out.bytes, "\x1b[{edge}X");
-    }
+    // Either erases the whole row. They differ, so that a row that no longer wraps is sent again.
+    out.bytes
+        .extend_from_slice(if wraps { &b"\x1b[2K"[..] } else { b"\x1b[K" });
     let mut from = (0, row);
     if above_wraps && let Some(above) = y.checked_sub(1) {
         let last = Point::Viewport(PointCoordinate {

@@ -5,6 +5,7 @@
 use libghostty_vt::{screen::CellContentTag, style::StyleColor};
 
 use super::super::differential_tests::{GEOMETRIES, Rng, random_vt};
+use super::super::snapshot::loses_wraps;
 use super::*;
 
 /// One cell: its glyph (none when empty) and its style.
@@ -18,9 +19,12 @@ fn restored(source: &GhosttyTerminal<'_>) -> Result<GhosttyTerminal<'static>, Sy
     Ok(copy)
 }
 
-/// Every history row, then every row on the screen.
-fn drawn(t: &GhosttyTerminal<'_>) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
-    let at = |point: fn(PointCoordinate) -> Point, y: u32| -> Result<Vec<Drawn>, SynthesisError> {
+fn rows_at(
+    t: &GhosttyTerminal<'_>,
+    point: fn(PointCoordinate) -> Point,
+    rows: usize,
+) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
+    let row = |y: u32| -> Result<Vec<Drawn>, SynthesisError> {
         (0..t.cols()?)
             .map(|x| {
                 let cell = t.grid_ref(point(PointCoordinate { x, y }))?;
@@ -45,23 +49,44 @@ fn drawn(t: &GhosttyTerminal<'_>) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
             })
             .collect()
     };
-    let history = u32::try_from(t.scrollback_rows()?).unwrap_or(u32::MAX);
-    let mut rows = Vec::new();
-    for y in 0..history {
-        rows.push(at(Point::History, y)?);
-    }
-    for y in 0..u32::from(t.rows()?) {
-        rows.push(at(Point::Active, y)?);
-    }
+    (0..u32::try_from(rows).unwrap_or(u32::MAX))
+        .map(row)
+        .collect()
+}
+
+/// Every history row, then every row on the screen.
+fn drawn(t: &GhosttyTerminal<'_>) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
+    let mut rows = rows_at(t, Point::History, t.scrollback_rows()?)?;
+    rows.extend(rows_at(t, Point::Active, usize::from(t.rows()?))?);
     Ok(rows)
 }
 
-/// What a person sees: an empty cell and a space look the same.
-fn seen(t: &GhosttyTerminal<'_>) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
-    let mut rows = drawn(t)?;
+/// An empty cell and a space look the same to a person.
+fn as_seen(mut rows: Vec<Vec<Drawn>>) -> Vec<Vec<Drawn>> {
     for (glyph, _) in rows.iter_mut().flatten() {
         if glyph.is_empty() {
             glyph.push(' ');
+        }
+    }
+    rows
+}
+
+fn seen(t: &GhosttyTerminal<'_>) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
+    Ok(as_seen(drawn(t)?))
+}
+
+/// What a person sees on the screen alone. The free column before a wide glyph has the glyph's colours.
+/// It is left out below a view that is scrolled back, where that glyph is out of sight, and in
+/// libghostty, where it keeps the colours of the first glyph that wrapped there.
+pub(in crate::grid::synthesizer) fn seen_on_screen(
+    t: &GhosttyTerminal<'_>,
+) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
+    let mut rows = as_seen(rows_at(t, Point::Viewport, usize::from(t.rows()?))?);
+    let (x, bottom) = (t.cols()? - 1, u32::from(t.rows()?) - 1);
+    for (y, row) in (0..).zip(&mut rows) {
+        let edge = t.grid_ref(Point::Viewport(PointCoordinate { x, y }))?;
+        if edge.cell()?.wide()? == CellWide::SpacerHead && (y == bottom || loses_wraps()) {
+            row.pop();
         }
     }
     Ok(rows)
@@ -168,7 +193,9 @@ fn written_spaces_come_back_as_spaces_and_empty_cells_as_empty() -> Result<(), S
 
 /// Whether a replay can say all that the grid holds. It cannot say that a row
 /// runs on although its end was erased later, or the reverse, nor that the cursor waits past
-/// the edge, and it carries no autowrap mode.
+/// the edge, and it carries no autowrap mode. Where history ends in the free column before a wide
+/// glyph, that column loses its colours: painting the screen erases the glyph, and the engine the column
+/// with it.
 fn can_be_told(t: &mut GhosttyTerminal<'_>) -> Result<bool, SynthesisError> {
     if t.active_screen()? != Screen::Primary || t.mode(Mode::ALT_SCREEN_SAVE)? {
         return Ok(false);
@@ -187,6 +214,9 @@ fn can_be_told(t: &mut GhosttyTerminal<'_>) -> Result<bool, SynthesisError> {
             return Ok(false);
         }
         above = row.is_wrapped()?;
+        if y + 1 == history && cell.cell()?.wide()? == CellWide::SpacerHead {
+            return Ok(false);
+        }
     }
     Ok(true)
 }
