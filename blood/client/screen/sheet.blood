@@ -45,7 +45,8 @@ priv fn draw_sheet(mut f: Frame, look: Look, area: bphux.state.Rect, title: str,
     let rows = sheet_rows(r, lines)
     let high = r.h - std.num.min(r.h, 2)
     let from = std.num.min(scroll, rows.len() - std.num.min(rows.len(), high))
-    draw_box(mut f, look.theme, r, title, "${from + 1}/${rows.len()}", foot)
+    if rows.len() > high { draw_box(mut f, look.theme, r, title, "${from + 1}/${rows.len()}", foot) }
+    else { draw_box(mut f, look.theme, r, title, "", foot.strip_prefix("↑↓ scroll · ") ?? foot) }
     if r.w < 5 { return }
     for i in 0..std.num.min(high, rows.len() - from) {
         let _ = f.write(r.x + 2, r.y + 1 + i, r.x + r.w - 2, rows[from + i], sheet(look.theme, TEXT))
