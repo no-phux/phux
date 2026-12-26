@@ -31,7 +31,7 @@ type phux ask --id live-q --suggest Yes . "Ship it?" && read answer && echo hear
 key enter
 wait Waiting 1
 run waiting
-wait Return sends an answer
+wait send the answer
 key escape
 type typed
 key enter

@@ -76,13 +76,14 @@ fn a_missing_session_names_the_create_and_list_verbs() {
     assert!(!session_is_missing(&snapshot, "main"));
 
     assert_eq!(
-        missing_session_lines("work"),
+        missing_session_lines(&snapshot, "work"),
         vec![
             "no session named 'work' on this server".to_owned(),
             "create it with `phux new work`, or run `phux ls` to list sessions".to_owned(),
         ]
     );
-    assert!(missing_session_lines("my work")[1].contains("`phux new 'my work'`"));
+    assert!(missing_session_lines(&snapshot, "man")[0].ends_with("; nearest: main"));
+    assert!(missing_session_lines(&snapshot, "my work")[1].contains("`phux new 'my work'`"));
 }
 
 #[test]

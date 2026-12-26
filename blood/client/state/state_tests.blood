@@ -105,3 +105,11 @@ test "the terminal's colours are told to a server that takes them, once it has a
     c.host_colors([9, 2, 3, 4, 5, 6])
     assert !c.out.is_empty()
 }
+
+test "a client that has lost its server does not wake to pack history" {
+    let c = a_core()
+    c.packs_ns = .Some(1)
+    c.client.connection = .Lost { why: "gone", tries: 1 }
+    c.settle()
+    assert c.packs_ns is .None
+}

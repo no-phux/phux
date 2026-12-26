@@ -307,7 +307,7 @@ const fn wait_exit_code(outcome: WaitOutcome) -> u8 {
 }
 
 fn print_wait_human(wait: &ResourceWait) -> ExitCode {
-    let resource = phux_client::selector::format_terminal_id(&wait.resource);
+    let resource = crate::commands::attach::far::address(&wait.resource);
     let resume = wait
         .cursor
         .as_ref()

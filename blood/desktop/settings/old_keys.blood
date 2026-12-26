@@ -85,12 +85,12 @@ pub fn Moved.keys(mut m: Moved, f: desk.base.Facts, rune: toml.Value, own: toml.
     // Usual keys that do something else from now on, or nothing.
     let away: Vec<desk.base.Chord> = []
     for e in entries {
-        let .Str(what) = e.value else { m.left.push(("Key modes", "not in this app")); continue }
-        let .Some(way) = old_way(e.key, f.mac) else { m.left.push(("Key ${e.key}", "${what}, no such key here")); continue }
+        let .Str(what) = e.value else { continue }
+        let .Some(way) = old_way(e.key, f.mac) else { continue }
         let one = desk.base.parse_chord(way, f.mac)
-        if desk.base.parse_chords(way, f.mac) is .Some(c) && !c[0].is_free() { m.left.push(("Key ${e.key}", "${what}, and it is typed in panes")); continue }
+        if desk.base.parse_chords(way, f.mac) is .Some(c) && !c[0].is_free() { continue }
         if what == "none" { if one is .Some(c) { away.push(c) }; continue }
-        let .Some(name) = old_command(f, what) else { m.left.push(("Key ${e.key}", "${what}, no such command here")); continue }
+        let .Some(name) = old_command(f, what) else { continue }
         if one is .Some(c) { away.push(c) }
         if all.find_index({ g => g.name == name }) is .Some(i) { all[i].ways.push(way) } else { all.push(Given { name, ways: [way] }) }
     }
@@ -104,7 +104,7 @@ pub fn Moved.keys(mut m: Moved, f: desk.base.Facts, rune: toml.Value, own: toml.
     }
     for g in all {
         let title = title_of(f, g.name)
-        if chosen.get(g.name) is .Some(_) { m.left.push((title, "you chose its key here")); continue }
+        if chosen.get(g.name) is .Some(_) { continue }
         m.edits.push(if g.ways.len() == 1 { set_string(key_path(g.name), g.ways[0]) } else { set_value(key_path(g.name), listed(g.ways)) })
         m.took.push((title, std.text.join([shown_way(w, f.mac) for w in g.ways], ", ")))
     }

@@ -113,6 +113,9 @@ pub struct Core {
     pub members: Vec<Member> = [],
     /// Memory was freed and not yet given back.
     priv loose: bool = false,
+    priv trimmed_ns: u64 = 0,
+    /// When there is more history to pack, or memory to give back. Not in `wake`, since nobody sees it.
+    pub packs_ns: Option<u64> = .None,
     priv peers: Vec<Peer> = [],
     /// The panes of this server that ask something, as it says.
     priv asking: Vec<PaneId> = [],

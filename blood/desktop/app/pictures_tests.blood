@@ -31,7 +31,7 @@ test "a picture that could not be sent is not pasted, says why, and lets the key
     paste_picture(mut a)
     tap(mut a, "a")
     a.pasted(asker(a), .Ran { what: "/run/p.png", status: .Some(1), out: "", err: "no such pane\nmore" })
-    assert a.early.len() == 1 && a.lines[0].note.ends_with("nothing was pasted. no such pane")
+    assert a.early.len() == 1 && a.lines[0].note().ends_with("nothing was pasted. no such pane")
     assert a.effects.any({ e => e is .Forget { path: "/run/p.png" } })
 }
 

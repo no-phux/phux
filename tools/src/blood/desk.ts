@@ -12,7 +12,7 @@ import { applyPatches, closedAtBlood, patchFiles, sparePatches } from "./desk-pa
 import { trimStore } from "./desk-store.ts";
 import { withLock } from "./lock.ts";
 
-const DESKTOP = join(ROOT, "blood/desktop");
+export const DESKTOP = join(ROOT, "blood/desktop");
 const PATCHES = join(DESKTOP, "patches");
 /** Makes the Wayland bindings that the patches include. */
 const BINDINGS = join(PATCHES, "bindings.sh");

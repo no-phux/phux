@@ -18,6 +18,7 @@
 //! | `#tag`      | every Terminal carrying L3 tag `tag` (`phux.tags/v1`) |
 //! | `%name`     | the one agent named `name` (ADR-0075); see [`resolve_agent`] |
 //! | `^ab12cd`   | the session or resource whose key starts with `ab12cd` |
+//! | `phux://…`  | a link, which names what the text in it names ([`parse`]) |
 //!
 //! Group forms read the session's arrangement when the caller supplies it;
 //! without one (an older server, or a session never arranged) they fall back
@@ -39,6 +40,8 @@ use phux_protocol::ids::{KEY_MIN_PREFIX, KEY_TEXT_LEN, ResourceId};
 use crate::org::OrgInventory;
 
 mod agent;
+mod miss;
+mod nearest;
 mod resolve;
 pub(crate) use resolve::group_index;
 
@@ -46,6 +49,8 @@ pub use agent::{
     AgentIndex, AgentResolveError, AgentTarget, agent_address, is_withdrawn_agent_record,
     resolve_agent, resolve_agent_for_input,
 };
+pub use miss::Miss;
+pub use nearest::nearest;
 pub(crate) use resolve::resolve_label;
 pub use resolve::{
     Arrangements, ResolveContext, Resolved, TagIndex, ambiguous_tag, format_terminal_id,
@@ -154,6 +159,8 @@ pub enum ParseError {
     LastUnsupported,
     /// `^` carried something other than 6 to 26 base32 digits.
     BadKeyPrefix(String),
+    /// A `phux://` link that names no pane, session or tab.
+    BadLink(String),
 }
 
 impl std::fmt::Display for ParseError {
@@ -179,6 +186,7 @@ impl std::fmt::Display for ParseError {
                 "'^{s}' is not a key prefix ({KEY_MIN_PREFIX} to {KEY_TEXT_LEN} base32 digits, \
                  a-z and 2-7)"
             ),
+            Self::BadLink(s) => write!(f, "'{s}' is not a link to a pane, session or tab"),
         }
     }
 }
@@ -187,6 +195,10 @@ impl std::error::Error for ParseError {}
 
 /// Parse one `TARGET` string into a [`Selector`].
 ///
+/// A link names what the text in it names: `phux://pane/` goes before `@N` or
+/// `host/@N`, `phux://session/` before `name`, `name:N` or `name:N.M`. The
+/// older `phux://tab/NAME/N` counts tabs from 1.
+///
 /// # Errors
 ///
 /// Returns [`ParseError`] for an empty selector or a malformed numeric
@@ -194,6 +206,9 @@ impl std::error::Error for ParseError {}
 pub fn parse(raw: &str) -> Result<Selector, ParseError> {
     if raw.is_empty() {
         return Err(ParseError::Empty);
+    }
+    if let Some(link) = raw.strip_prefix(LINK) {
+        return parse_link(link).ok_or_else(|| ParseError::BadLink(raw.to_owned()));
     }
     if raw == "." {
         return Ok(Selector::Current);
@@ -262,6 +277,30 @@ pub fn parse(raw: &str) -> Result<Selector, ParseError> {
     } else {
         Ok(Selector::Group(name, parse_group_ref(locus)))
     }
+}
+
+const LINK: &str = "phux://";
+
+/// `link` is without its `phux://`.
+fn parse_link(link: &str) -> Option<Selector> {
+    let (kind, to) = link.split_once('/')?;
+    let to = phux_protocol::text::percent_decode(to.trim_end_matches('/'))?;
+    if to.contains(phux_protocol::text::is_unseen) {
+        return None;
+    }
+    if kind == "tab" {
+        let (name, tab) = to.rsplit_once('/')?;
+        let index = tab.parse::<u16>().ok()?.checked_sub(1)?;
+        return Some(Selector::Group(name.to_owned(), GroupRef::Index(index)));
+    }
+    // A link in a link would be read again and again.
+    let selector = parse(Some(to.as_str()).filter(|to| !to.starts_with(LINK))?).ok()?;
+    let fits = match &selector {
+        Selector::ResourceId(_) | Selector::SatelliteResourceId { .. } => kind == "pane",
+        Selector::Session(_) | Selector::Group(..) | Selector::Pane(..) => kind == "session",
+        _ => false,
+    };
+    fits.then_some(selector)
 }
 
 /// A group locus is a [`GroupRef::Index`] when fully numeric, else a

@@ -227,7 +227,10 @@ mod tests {
         let complete = resolve_one(socket, &selector, &whole_fleet())
             .await
             .expect_err("@999 is in neither fixture");
-        assert_eq!(complete.0, "no such target");
+        assert_eq!(
+            complete.0,
+            "no such target: @999: no pane here has the id @999"
+        );
 
         let degraded = resolve_one(socket, &selector, &partial_fleet())
             .await

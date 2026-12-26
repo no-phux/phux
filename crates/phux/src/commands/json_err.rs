@@ -83,15 +83,19 @@ impl Refusal {
     /// `socket_path`: [`no_server_error`] under `--json`, the shared
     /// no-server diagnostic otherwise, exit 1 (4 when it never answered).
     pub(crate) fn no_server(err: &AttachError, socket_path: &Path, verb: &str) -> Self {
+        if let Some(computer) = crate::commands::attach::far::asked() {
+            return crate::commands::attach::far::failed(computer, err);
+        }
         Self::from_error(
             no_server_error(err, socket_path, verb),
             crate::exit_codes::transport_exit(err),
         )
-        .with_human(crate::commands::diagnostics::report_lines(
-            err,
-            socket_path,
-            verb,
-        ))
+        .with_human(
+            crate::commands::diagnostics::report_lines(err, socket_path, verb)
+                .into_iter()
+                .chain(crate::commands::attach::far::by_number().map(str::to_owned))
+                .collect(),
+        )
     }
 
     /// The refusal for losing a server this verb already reached while it was
@@ -109,6 +113,14 @@ impl Refusal {
                     | ErrorKind::ConnectionAborted
             ));
         lost.then(|| {
+            if let Some(computer) = crate::commands::attach::far::asked() {
+                return Self::new(
+                    codes::SERVER_DISCONNECTED,
+                    format!("the way to the computer '{computer}' was lost while {doing}"),
+                    format!("`phux host ls` shows whether '{computer}' is there"),
+                    crate::exit_codes::EXIT_FAILURE,
+                );
+            }
             Self::new(
                 codes::SERVER_DISCONNECTED,
                 format!("the phux server stopped while {doing}"),

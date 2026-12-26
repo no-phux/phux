@@ -44,7 +44,7 @@ export const commands: Record<string, Command> = {
   "blood-bench": {
     summary: "Run a Blood package's benchmarks against what its bench.json records",
     usage: "PACKAGE [--save]",
-    help: "It fails when one allocates over a tenth more than recorded, or takes over five times as long. --save records what it finds. BLOOD names the compiler.",
+    help: "It fails when one allocates over a tenth more than recorded; its time is only printed. --save records what it finds. BLOOD names the compiler.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,

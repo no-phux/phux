@@ -63,7 +63,7 @@ fn satellite_refusal(terminal: &ResourceId) -> Option<json_err::CliError> {
         format!(
             "{} is on a federation satellite; phux.agent/v1 records are hub-local \
              and do not federate, so this hub can never observe its lifecycle",
-            phux_client::selector::format_terminal_id(terminal)
+            crate::commands::attach::far::address(terminal)
         ),
         "run `phux agent wait` against the satellite's own server. \
          `phux watch <TARGET>` still streams that pane's agent events across the \
@@ -118,7 +118,7 @@ pub(super) fn run_agent_wait(
                     format!(
                         "{} declares no phux.agent/v1 record, so it has no agent \
                              lifecycle to wait on",
-                        phux_client::selector::format_terminal_id(&terminal)
+                        crate::commands::attach::far::address(&terminal)
                     ),
                     "declare one with `phux agent set <TARGET> --name ...`, or run \
                          `phux agent install-claude` so the agent publishes its own; \
@@ -203,7 +203,7 @@ async fn report_any(socket_path: &Path, result: &FleetAgentWaitResult, json: boo
         let document = AgentWaitDocument {
             schema_version: V1,
             terminal: matched
-                .map(|matched| phux_client::selector::format_terminal_id(&matched.terminal)),
+                .map(|matched| crate::commands::attach::far::address(&matched.terminal)),
             satisfied: result.satisfied(),
             edge: matched.map(|matched| matched.edge.into()),
             baseline: matched.map(|matched| matched.baseline.as_str()),
@@ -224,7 +224,7 @@ async fn report_any(socket_path: &Path, result: &FleetAgentWaitResult, json: boo
     } else if let Some(matched) = matched {
         outln!(
             "{}\t{}\t{} -> {}\tvia {}",
-            phux_client::selector::format_terminal_id(&matched.terminal),
+            crate::commands::attach::far::address(&matched.terminal),
             matched.record.name,
             matched.edge.from.as_str(),
             matched.edge.to.as_str(),
@@ -253,7 +253,7 @@ fn report(
     provenance: Option<&AgentStateReport>,
     json: bool,
 ) -> ExitCode {
-    let label = phux_client::selector::format_terminal_id(terminal);
+    let label = crate::commands::attach::far::address(terminal);
     if json {
         let document = AgentWaitDocument {
             schema_version: V1,

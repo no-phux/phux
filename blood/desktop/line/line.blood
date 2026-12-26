@@ -10,7 +10,7 @@ pub struct Line {
     /// Until then what is typed is thrown away: it is the rest of a line whose start was.
     pub deaf_ns: u64 = 0,
     /// A message that stays until the person puts it away.
-    pub note: str = "",
+    pub notes: Vec<str> = [],
     /// The command that shows more of it.
     pub offer: Option<str> = .None,
     /// Where to go once it is attached.
@@ -149,20 +149,23 @@ pub fn Line.session(l: Line) -> str { if l.core.client.session.name.is_empty() {
 
 /// Adds to what is said until the person puts it away.
 pub fn Line.say(mut l: Line, text: str) {
-    if text.is_empty() || l.note.contains(text) { return }
-    l.note = if l.note.is_empty() { text.clone() } else { "${l.note} · ${text}" }
+    if !text.is_empty() && !l.notes.any({ n => n.contains(text) }) { l.notes.push(text.clone()) }
+}
+
+/// All of it in one line. After a whole sentence it needs no dot in between.
+pub fn Line.note(l: Line) -> str {
+    let all = ""
+    for n in l.notes { all = if all.is_empty() { n.clone() } else if all.ends_with(".") { "${all} ${n}" } else { "${all} · ${n}" } }
+    all
 }
 
 /// Takes that back, as far as it is still there.
-pub fn Line.unsay(mut l: Line, text: str) {
-    // The text may itself have the dot in it, as names do.
-    l.note = l.note.replace(" · ${text}", "").replace("${text} · ", "").replace(text, "")
-}
+pub fn Line.unsay(mut l: Line, text: str) { l.notes.retain { n => n != text } }
 
 /// Says what a program posted, in place of what one posted before: "90%" becomes "done".
 pub fn Line.post(mut l: Line, text: str) {
     let before = std.mem.replace(mut l.posted, text.clone())
-    if !before.is_empty() && l.note.contains(before) { l.note = l.note.replace(before, text) } else { l.say(text) }
+    if !text.is_empty() && l.notes.find_index({ n => n == before }) is .Some(i) { l.notes[i] = text.clone() } else { l.unsay(before); l.say(text) }
 }
 
 /// The lasting name of the pane that has the keyboard here, or empty.
@@ -186,6 +189,7 @@ pub fn Line.wake(l: Line) -> Option<u64> {
     // The button of a link looks another way from then on.
     if l.core.client.overlay is .Some(.Link { link }) { if link.ready_ns() > l.core.now_ns { a = .Some(std.num.min(a ?? link.ready_ns(), link.ready_ns())) } }
     if l.core.client.silent is .None { if l.server.typing.wake(l.core.now_ns) is .Some(t) { a = .Some(std.num.min(a ?? t, t)) } }
+    if l.is_up() && l.core.packs_ns is .Some(t) { a = .Some(std.num.min(a ?? t, t)) }
     let .Some(b) = l.core.wake() else { return a }
     .Some(std.num.min(a ?? b, b))
 }

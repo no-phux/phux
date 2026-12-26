@@ -56,6 +56,9 @@ jobs:
       - name: The app's tests
         if: "!cancelled() && matrix.part == 'tests'"
         run: bun tools/main.ts desk test . --all-reaching
+      - name: What a window and a key allocate
+        if: "!cancelled() && matrix.part == 'tests'"
+        run: bun tools/main.ts blood-bench blood/desktop
       # What the window kit lacks, in C, also on a machine without libdbus.
       - name: The app's own C
         if: "!cancelled() && matrix.part == 'tests'"

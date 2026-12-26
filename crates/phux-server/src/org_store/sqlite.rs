@@ -10,8 +10,8 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 
 use super::v1::{self, Stored};
 use super::{
-    OrgStore, RECEIPT_CAP, RECEIPT_HORIZON_MS, StoreError, StoredOrg, TOMBSTONE_HORIZON_MS,
-    UnreadableReceipt,
+    FirstFree, OrgStore, RECEIPT_CAP, RECEIPT_HORIZON_MS, StoreError, StoredOrg,
+    TOMBSTONE_HORIZON_MS, UnreadableReceipt,
 };
 
 mod bootstrap;
@@ -29,6 +29,9 @@ pub struct SqliteOrgStore {
     /// SQLite changes this only for commits through another connection. Never
     /// refresh it: that connection's writes invalidate our owner's in-memory Org.
     data_version: i64,
+    /// For the next commit to write; `None` when the file has it.
+    first_free: Option<FirstFree>,
+    stored_first_free: Option<FirstFree>,
 }
 
 impl SqliteOrgStore {
@@ -48,6 +51,8 @@ impl SqliteOrgStore {
             path: path.to_path_buf(),
             receipts: 0,
             data_version,
+            first_free: None,
+            stored_first_free: None,
         };
         store.receipts = store.count("receipts")?;
         Ok(store)
@@ -328,6 +333,15 @@ impl SqliteOrgStore {
             .optional()?)
     }
 
+    fn number(&self, key: &str) -> Result<Option<u32>, StoreError> {
+        let Some(bytes) = self.meta(key)? else {
+            return Ok(None);
+        };
+        let bytes = <[u8; 4]>::try_from(bytes.as_slice())
+            .map_err(|_| StoreError::Corrupt(format!("{key} is not 4 bytes")))?;
+        Ok(Some(u32::from_be_bytes(bytes)))
+    }
+
     fn records<T: Stored<Row: v1::Row>>(&self, sql: &str) -> Result<Vec<T>, StoreError> {
         let mut stmt = self.conn.prepare(sql)?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
@@ -404,6 +418,10 @@ impl OrgStore for SqliteOrgStore {
             .map(|bytes| key8(&bytes))
             .transpose()?
             .unwrap_or(0);
+        let first_free = match (self.number("next_pane")?, self.number("next_session")?) {
+            (Some(pane), Some(session)) => Some(FirstFree { pane, session }),
+            _ => None,
+        };
         let (receipts, unreadable_receipts) = self.receipts()?;
         let stored = StoredOrg {
             authority,
@@ -413,6 +431,7 @@ impl OrgStore for SqliteOrgStore {
             receipts,
             unreadable_receipts,
             journal_seq,
+            first_free,
         };
         tx.commit()?;
         Ok(Some(stored))
@@ -438,10 +457,19 @@ impl OrgStore for SqliteOrgStore {
             receipts += 1;
         }
         put_meta(&tx, "journal_seq", &journal_seq.to_be_bytes())?;
+        if let Some(first) = self.first_free {
+            put_meta(&tx, "next_pane", &first.pane.to_be_bytes())?;
+            put_meta(&tx, "next_session", &first.session.to_be_bytes())?;
+        }
         let receipts = prune(&tx, now, receipts)?;
         tx.commit()?;
         self.receipts = receipts;
+        self.stored_first_free = self.first_free.take().or(self.stored_first_free);
         Ok(())
+    }
+
+    fn set_first_free(&mut self, first: FirstFree) {
+        self.first_free = (self.stored_first_free != Some(first)).then_some(first);
     }
 
     fn import(&mut self, org: &Org) -> Result<(), StoreError> {

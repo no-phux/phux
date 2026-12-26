@@ -27,6 +27,7 @@ use crate::org_store::{
 
 mod activation;
 mod create;
+mod first_free;
 mod journal;
 pub use lifecycle::ActivationToken;
 
@@ -395,6 +396,8 @@ impl ServerState {
             .head()
             .saturating_add(u64::try_from(journaled).unwrap_or(u64::MAX))
             .saturating_add(leading_journal);
+        let first_free = self.first_free_after(&applied.transition);
+        self.org.store.set_first_free(first_free);
         if let Err(error) = self.org.store.commit(&applied.transition, journal_seq, now) {
             tracing::error!(%error, operation = %applied.operation, "org store commit failed; refused");
             return Err(store_refusal(&error));
