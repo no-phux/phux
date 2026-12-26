@@ -354,6 +354,7 @@ fn a_record_from_a_newer_build_is_closed_but_not_changed() {
         Op::BlockRename {
             block: one,
             name: None,
+            apart: false,
         },
         Op::SetReach {
             block: one,
@@ -457,4 +458,31 @@ fn a_tab_goes_where_it_is_told() {
     let tab = opened.reply.tabs[0];
     assert_eq!(host.model.session(session).unwrap().tabs[0], tab);
     assert_eq!(host.model.tab(tab).unwrap().name.as_deref(), Some("first"));
+}
+
+/// Two blocks of one name can't be told apart by it.
+#[test]
+fn a_block_is_named_apart_from_all_others() {
+    let mut host = Host::new();
+    let session = host.work();
+    let mut block = || host.block(new_tab(session));
+    let [a, b, c] = [block(), block(), block()];
+    let mut called = |block, name: &str, apart| {
+        let name = Some(name.to_owned());
+        host.ok(Op::BlockRename { block, name, apart });
+        host.model.block(block).unwrap().name.clone().unwrap()
+    };
+    assert_eq!(called(a, "claude", true), "claude");
+    assert_eq!(called(b, "claude", true), "claude-2");
+    assert_eq!(called(c, "Claude", true), "Claude-3");
+    // Each keeps its own, also when a lower one is free again.
+    assert_eq!(called(a, "codex", true), "codex");
+    assert_eq!(called(c, "claude", true), "Claude-3");
+    assert_eq!(called(a, "claude", true), "claude");
+    // A person may call two alike. The next one to be named apart leaves.
+    assert_eq!(called(a, "claude-2", false), "claude-2");
+    assert_eq!(called(b, "claude", true), "claude");
+    // This is no number.
+    assert_eq!(called(a, "claude-x", false), "claude-x");
+    assert_eq!(called(a, "claude", true), "claude-2");
 }

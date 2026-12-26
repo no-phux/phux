@@ -235,6 +235,7 @@ const REQUESTS: &[Request] = &[
         vec![Op::BlockRename {
             block: placed(blocks, n, 5),
             name,
+            apart: false,
         }]
     }),
     ("open beside", |blocks, n| {

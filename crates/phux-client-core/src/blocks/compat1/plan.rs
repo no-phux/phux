@@ -152,7 +152,7 @@ impl Compat1 {
                 self.needs(self.has(ServerFeatureExt::SlotTabs))?;
                 one(Step::Edit(self.at(*block)?, Edit::Front(*block)))
             }
-            Op::BlockRename { block, name } => {
+            Op::BlockRename { block, name, .. } => {
                 self.own(*block)?;
                 one(Step::Name(*block, name.clone()))
             }

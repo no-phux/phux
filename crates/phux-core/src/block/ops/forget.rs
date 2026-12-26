@@ -160,7 +160,7 @@ impl Receipt {
             Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => {
                 tabs.iter_mut().for_each(in_tab);
             }
-            Op::BlockRename { block, name } if *block == key => *name = None,
+            Op::BlockRename { block, name, .. } if *block == key => *name = None,
             _ => {}
         }
         if let Some(undo) = &mut self.undo {

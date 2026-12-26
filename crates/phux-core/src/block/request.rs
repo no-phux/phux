@@ -205,6 +205,10 @@ pub enum Op {
         block: BlockKey,
         /// Its new name.
         name: Option<String>,
+        /// Add `-2` or the next free number when another block has the name.
+        /// The block keeps the name it has if that is one of these.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        apart: bool,
     },
     /// Add tags to a block, and take tags off it. Needs Organize. An
     /// unchanged set is no change. At most [`super::MAX_TAGS`] after it.

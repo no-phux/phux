@@ -312,7 +312,19 @@ impl Request {
     /// Name a block, or clear its name.
     #[must_use]
     pub const fn rename_block(block: BlockKey, name: Option<String>) -> Self {
-        Self::plain(Op::BlockRename { block, name })
+        Self::plain(Op::BlockRename {
+            block,
+            name,
+            apart: false,
+        })
+    }
+
+    /// Name a block so that no other one has the name: with a number behind it
+    /// if need be. What it is called then, its records say.
+    #[must_use]
+    pub const fn name_apart(block: BlockKey, name: String) -> Self {
+        let (name, apart) = (Some(name), true);
+        Self::plain(Op::BlockRename { block, name, apart })
     }
 
     /// Add tags to a block, and take tags off it.

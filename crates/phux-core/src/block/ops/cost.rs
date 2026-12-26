@@ -268,7 +268,22 @@ fn costs(sessions: u32) -> Result<Vec<(&'static str, u64)>, Failed> {
     };
     let share = Share::new(3000)?;
     let requests = [
-        ("rename", Op::BlockRename { block: b, name }),
+        (
+            "rename",
+            Op::BlockRename {
+                block: b,
+                name,
+                apart: false,
+            },
+        ),
+        (
+            "name apart",
+            Op::BlockRename {
+                block: far,
+                name: Some("new".to_owned()),
+                apart: true,
+            },
+        ),
         ("open", open),
         (
             "place",

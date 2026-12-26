@@ -120,7 +120,11 @@ fn still_takes_commits(path: &Path, what: &str, now: Stamp) {
         seq += 1;
         let operation = OperationId::from_bytes((u128::from(seq) << 64).to_be_bytes());
         let name = Some(format!("renamed {seq}"));
-        let op = Op::BlockRename { block, name };
+        let op = Op::BlockRename {
+            block,
+            name,
+            apart: false,
+        };
         let command = phux_core::block::Command { operation, op };
         let caller = crate::host::owner();
         let applied = host.send(&caller, &command).unwrap();

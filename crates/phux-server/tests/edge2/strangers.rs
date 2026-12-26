@@ -148,7 +148,11 @@ fn a_retry_is_not_told_that_what_it_changed_does_not_exist() {
     let guest = Viewer::only(&|_| true, &is_shared);
     let block = blocks[0];
     let name = Some("x".to_owned());
-    let op = Op::BlockRename { block, name };
+    let op = Op::BlockRename {
+        block,
+        name,
+        apart: false,
+    };
     let op = serde_json::from_value(serde_json::to_value(op).unwrap()).unwrap();
     let operation = host.operation();
     host.send(operation, &op, &guest, &|_, _| true).unwrap();

@@ -28,7 +28,11 @@ fn a_private_name_is_found_nowhere_but_in_backups() {
     let session = server.session("work", phux_core::SessionLifetime::Persistent);
     let block = server.announce(outside("talk"), new_tab(session));
     let name = Some(SECRET.to_owned());
-    server.ok(Op::BlockRename { block, name });
+    server.ok(Op::BlockRename {
+        block,
+        name,
+        apart: false,
+    });
     let backup = server.store.snapshot("before").unwrap();
     let path = server.path();
     let (dir, _, now) = server.stop();

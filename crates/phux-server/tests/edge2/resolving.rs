@@ -145,7 +145,13 @@ fn several_matches_name_no_hidden_block() {
     let guest = Viewer::only(&|_| true, &is_shared);
     for block in [above, below] {
         let name = Some("work".to_owned());
-        desk.host.ask(Op::BlockRename { block, name }).unwrap();
+        desk.host
+            .ask(Op::BlockRename {
+                block,
+                name,
+                apart: false,
+            })
+            .unwrap();
     }
     assert_eq!(keys(desk.ask("%work", None, &guest)), Ok(vec![above]));
     let both = desk.ask("work", None, &guest).unwrap_err();
@@ -170,13 +176,25 @@ fn what_is_no_block_is_said_and_not_guessed() {
     assert_eq!(desk.find(&format!("^{tab}")), no("not_one_block"));
     let name = Some("work".to_owned());
     let block = desk.below;
-    desk.host.ask(Op::BlockRename { block, name }).unwrap();
+    desk.host
+        .ask(Op::BlockRename {
+            block,
+            name,
+            apart: false,
+        })
+        .unwrap();
     let both = desk.ask("work", None, &Viewer::owner()).unwrap_err();
     assert_eq!(both.refusal.reason, "several_match");
     assert_eq!(both.refusal.blocks.len(), 1);
     assert_eq!(desk.find("%work"), Ok(vec![desk.below]));
     let name = Some("tests".to_owned());
-    desk.host.ask(Op::BlockRename { block, name }).unwrap();
+    desk.host
+        .ask(Op::BlockRename {
+            block,
+            name,
+            apart: false,
+        })
+        .unwrap();
     assert_eq!(desk.find("tests"), Ok(vec![desk.above, desk.below]));
 }
 
