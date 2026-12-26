@@ -143,7 +143,7 @@ pub fn is_lua(name: str) -> bool { name.starts_with(ACTION) || name.starts_with(
 pub fn App.run_lua(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     let n = if on is .Some(p) { a.line(p.line) } else { a.showing(w) }
     let .Some(n) = n else { return }
-    let what = bphux.lua.Start { pane: if on is .Some(p) { p.pane.address() } else { "" }, session: a.lines[n].core.order_key(a.lines[n].core.client.session.id) }
+    let what = bphux.lua.Start { pane: if on is .Some(p) { p.pane.address() } else { "" }, session: a.lines[n].core.lua_session(a.lines[n].core.client.session.id) }
     if name.starts_with(ACTION) { what.name = name[ACTION.len()..].clone() } else { what.key = name[KEY.len()..].clone() }
     a.start_lua(LuaRun { computer: a.lines[n].computer.clone(), line: a.lines[n].id, what })
 }

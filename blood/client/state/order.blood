@@ -14,6 +14,13 @@ pub fn Core.order_key(c: Core, id: u32) -> str {
     bphux.key_text(c.keys[i].1)
 }
 
+/// What Lua calls a session that is listed here.
+pub fn Core.lua_session(c: Core, id: u32) -> str {
+    let .Some(l) = c.two else { return c.order_key(id) }
+    for s in l.sessions.lines { if id_of_two(s.key) == id { return s.key.text() } }
+    ""
+}
+
 /// Writes the order people dragged, and takes it here at once. Keys it does not name follow it.
 pub fn Core.keep_order(mut c: Core, keys: [str]) {
     let text = json_keys(keys)
