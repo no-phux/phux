@@ -48,12 +48,7 @@ const RECIPES: Record<string, string[]> = Object.fromEntries(
 
 test("ci.yml routes every event through plan, with no path filter", () => {
   const on = table(CI["on"]);
-  expect(Object.keys(on).toSorted()).toEqual([
-    "merge_group",
-    "pull_request",
-    "push",
-    "workflow_dispatch",
-  ]);
+  expect(Object.keys(on).toSorted()).toEqual(["pull_request", "push", "workflow_dispatch"]);
   for (const trigger of Object.values(on)) {
     expect(Object.keys(table(trigger)).filter((key) => key.startsWith("paths"))).toEqual([]);
   }
@@ -88,7 +83,7 @@ test("each lane's jobs are gated on its plan output and together run its recipes
     const gated = Object.entries(jobs(CI)).filter(([, lane_job]) =>
       (str(lane_job["if"]) ?? "").includes(`needs.plan.outputs.${lane} == 'true'`),
     );
-    const owners = gated.filter(([id]) => !["test-build", "queue-apple"].includes(id));
+    const owners = gated.filter(([id]) => id !== "test-build");
     expect([lane, owners.length]).toEqual([lane, lane === "web" ? 2 : 1]);
     const commands = owners.flatMap(([, laneJob]) => {
       const called = uses(laneJob).replace("./.github/workflows/", "");
@@ -317,7 +312,7 @@ test("every selected lane, archive build and web half must succeed, not skip", (
   }
 }, 15_000);
 
-test("pull requests and merge groups write receipts; content publishes after a green push", () => {
+test("pull requests write receipts; content publishes after a green push", () => {
   const ciSteps = steps(job(CI, "ci"));
   const gateAt = ciSteps.findIndex((step) => run(step).includes("tools/main.ts ci-aggregate"));
   expect(gateAt).toBeGreaterThan(0);
@@ -326,7 +321,7 @@ test("pull requests and merge groups write receipts; content publishes after a g
   );
   for (const step of ciSteps.slice(gateAt + 1)) {
     expect(str(step["if"])).toBe(
-      "needs.plan.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')",
+      "needs.plan.result == 'success' && github.event_name == 'pull_request'",
     );
   }
   const content = job(CI, "content");
@@ -335,9 +330,9 @@ test("pull requests and merge groups write receipts; content publishes after a g
   expect(str(content["if"])).toContain("github.event_name == 'push'");
 });
 
-test("strict plan checks retain mandatory native, queue Apple and release packaging", () => {
+test("strict plan checks retain mandatory native and release packaging", () => {
   const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
-  for (const event of ["push", "merge_group", "pull_request"]) {
+  for (const event of ["push", "pull_request"]) {
     const release = event === "pull_request";
     const outputs = Object.fromEntries(flags.map((key) => [key, "false"]));
     if (release)
@@ -360,7 +355,6 @@ test("strict plan checks retain mandatory native, queue Apple and release packag
       }).exitCode;
     expect([event, execute(baseline)]).toEqual([event, 0]);
     const mandatory = ["native", "icount"];
-    if (event === "merge_group") mandatory.push("queue-apple");
     if (release) mandatory.push("rune");
     for (const id of mandatory) {
       expect([event, id, execute({ ...baseline, [id]: { result: "skipped" } })]).toEqual([
@@ -421,17 +415,6 @@ test("both FFI workflows build only on dispatch and tell mobile only about relea
   );
 });
 
-test("the merge queue gets both required checks", () => {
-  // A queue that never sees `ci` and `commitlint` on its commit waits forever.
-  for (const name of ["ci.yml", "commitlint.yml"]) {
-    const trigger = table(table(workflow(name)["on"])["merge_group"]);
-    expect([name, trigger["types"]]).toEqual([name, ["checks_requested"]]);
-  }
-  const lint = workflowText("commitlint.yml");
-  expect(lint).toContain("github.event.merge_group.base_sha");
-  expect(lint).toContain("github.event.merge_group.head_sha");
-});
-
 test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
   const rune = job(CI, "rune");
   expect(withInput(rune, "hosts")).toBe("linux");
@@ -445,11 +428,10 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
   expect(withInput(build, "ios")).toBe(
     "${{ github.event_name != 'schedule' && needs.plan.outputs.ios == 'true' }}",
   );
-  expect(str(build["if"])).toContain("github.event_name != 'pull_request' || inputs.qualify");
+  expect(str(build["if"])).toContain("github.event_name != 'pull_request' &&");
   expect(str(job(mac, "rune-macos")["name"])).toBe("rune-macos");
   expect(steps(job(mac, "plan")).map(run).join("\n")).toContain("rune-macos-plan");
-  expect(uses(job(CI, "queue-apple"))).toBe("./.github/workflows/rune-macos.yml");
-  expect(table(mac["on"])["workflow_call"]).toBeDefined();
+  expect(table(mac["on"])["workflow_call"]).toBeUndefined();
   const reusable = workflow("rune-build.yml");
   const input = table(table(table(table(reusable["on"])["workflow_call"])["inputs"])["ios"]);
   // rune-client.yml calls it for a tag without inputs: the release keeps iOS.
@@ -467,11 +449,9 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
   const group = str(table(mac["concurrency"])["group"]) ?? "";
   expect(group).toContain("github.event_name == 'push' && github.sha");
   expect(group.endsWith(" || github.ref }}")).toBe(true);
-  expect(group).not.toContain("merge_group");
 });
 
 test("post-merge workflows follow ci on main pushes only", () => {
-  // A merge group's run is on gh-readonly-queue/main/*, never `main`.
   for (const name of ["release.yml", "rune-auto-release.yml"]) {
     const trigger = table(table(workflow(name)["on"])["workflow_run"]);
     expect(trigger["workflows"]).toEqual(["ci", "rune-macos"]);

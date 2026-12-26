@@ -163,13 +163,10 @@ export const commands: Record<string, Command> = {
       // Pull requests gate on their path-scoped Linux lanes only. Apple,
       // Linux packaging and the mandatory lanes qualify on the main push
       // (docs/ci.md#native-apple-qualification). A release bot's PR keeps
-      // full qualification. A merge group is main's tree before it lands:
-      // main policy.
+      // full qualification.
       const release = event === "pull_request" && releaseHead(eventPath, repository);
       const releaseMetadata = release && detection.kind === "release-metadata";
-      // Metadata-only release PRs skip Linux Rune rebuilds (matching main push)
-      // while still invoking queue-apple so Apple qualification is either reused
-      // by verified content hash or run when main is unqualified.
+      // Metadata-only release PRs skip Linux Rune rebuilds, matching main push.
       const c = classifyDetection(detection, "skip");
       const scope = pathScope(detection);
       const p = plan(c, triggerFor(event), {
@@ -203,12 +200,8 @@ export const commands: Record<string, Command> = {
       const event = process.env["GITHUB_EVENT_NAME"] ?? "";
       const repository = process.env["GITHUB_REPOSITORY"] ?? "";
       const detection = detect(event, process.env["GITHUB_EVENT_PATH"]);
-      const qualify = process.env["PHUX_RUNE_QUALIFY"] === "true";
-      const c = classifyRuneMacos(detection, qualify);
-      // Only ci's required release-PR child qualifies a PR; the standalone PR
-      // check stays cheap. The caller supplies the one policy decision.
-      const pullRequest = event === "pull_request" && !qualify;
-      const planned = runeMacosPlan(c, pullRequest ? "pull_request" : "push");
+      const c = classifyRuneMacos(detection);
+      const planned = runeMacosPlan(c, event === "pull_request" ? "pull_request" : "push");
       const tree = git(["rev-parse", "HEAD^{tree}"]).trim();
       const receipt: Receipt = {
         schema: 2,
@@ -234,7 +227,7 @@ export const commands: Record<string, Command> = {
         detection.kind === "release-metadata" &&
         contentReceipt !== undefined &&
         repository !== "" &&
-        (event === "push" || (event === "pull_request" && !pullRequest)) &&
+        event === "push" &&
         alreadyValidatedContent(contentReceipt, repository, (sha) =>
           runeContentHash(sha, ROOT, classifier),
         );

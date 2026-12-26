@@ -26,7 +26,7 @@ changed paths → plan → selected jobs → ci (required)
 | draft pull request | none; reports `ci (draft)` ([arming](#drafts-and-automated-arming)) |
 | pull request | what the diff affects, Linux only; native setup and rust icount path-scoped |
 | release bot PR (`release-please--*`, `rune-release/*`) | full Linux qualification; Apple once, on `main` |
-| merge group, `main` push | full Rust pool plus what the diff needs; native setup and rust icount mandatory |
+| `main` push | full Rust pool plus what the diff needs; native setup and rust icount mandatory |
 
 The `ci` job aggregates the lanes and is the required check; a skipped lane
 passes only where the plan allowed the skip.
@@ -52,13 +52,13 @@ to the head with `gh pr merge --match-head-commit`.
 
 ## Receipts
 
-A `main` push whose exact tree a pull request or merge group already
-validated with the same lanes reuses that receipt
+A `main` push whose exact tree a pull request already validated
+with the same lanes reuses that receipt
 ([`receipt.ts`](../tools/src/routing/receipt.ts)) and runs only the lanes
 `reused` in `plan.ts` keeps: ffi, native setup and rust icount.
 
 ```text
-PR or merge group validates tree T, lanes L ──► validation receipt (tree T, lanes L)
+PR validates tree T, lanes L ──► validation receipt (tree T, lanes L)
 main push at tree T ──► reuse receipt; run kept lanes + only diff-required others
 ```
 
@@ -90,9 +90,13 @@ commit.
 
 ## After the merge
 
-`main` has no merge queue. A pull request merges once `ci` and `commitlint`
-pass on its own diff; the slow lanes first run on the `main` push. A red
-`main` blocks a release, not a merge. When a `ci` or `rune-macos` push run on
+`main` has no merge queue. Linux checks come before the merge: a pull request
+merges once `ci` and `commitlint` pass on its own diff. The slow lanes and the
+Macs run on the `main` push. So who changes a Mac job, or a script it runs,
+first dispatches it on the branch, and merges by hand that very commit once the
+run is green, never with auto-merge.
+
+A red `main` blocks a release, not a merge. When a `ci` or `rune-macos` push run on
 `main` fails, [`main-red.yml`](../.github/workflows/main-red.yml) opens one
 `ci/main-red` issue listing the suspect commits and closes it once every
 tracked workflow is green again. Fix forward or revert the suspect.
@@ -112,10 +116,9 @@ ships, and the tag publishes only after its own archives have launched.
 
 `ci.yml` tests Rune on Linux. [Apple checks](../.github/workflows/rune-macos.yml)
 run on `main` and on demand; at night only the frame times are measured. A
-merge group requires the Apple workflow to pass. A pull request never waits
-for a Mac, a release PR included: its merge commit is qualified once, on
-`main`, and nothing ships before that. The run is read-only, without signing
-secrets.
+pull request never waits for a Mac, a release PR included: its merge commit is
+qualified once, on `main`, and nothing ships before that. The run is read-only,
+without signing secrets.
 
 All workflows share five Mac runners, and a publish must always find one. So
 a Rune run holds at most two of them, and `nix-package` holds one, every six
@@ -140,12 +143,8 @@ What a release needs:
 - **Stable CLI draft** (`release.yml`): a green `main` push `ci` for the
   exact tagged SHA, plus a full native receipt (both Apple legs, same tree).
 - **Rune tag** (`bun tools/main.ts ci-green SHA`): the same push proof and
-  native receipt. Only when no push run exists for that SHA, one successful
-  `merge_group` run of it counts instead, if `main` contains the SHA, every
-  job the push plan requires passed (or an identical-tree receipt proves it),
-  and its called `rune-macos` passed
-  ([`queue-ci.ts`](../tools/src/release/queue-ci.ts)). A push run still in
-  progress blocks the tag.
+  native receipt. A push run that is missing or still in progress blocks the
+  tag.
 
 Missing or expired proof holds a draft; rerun the qualified push.
 
@@ -156,8 +155,8 @@ Missing or expired proof holds a draft; rerun the qualified push.
   newer selected build replaces the pending one and runs the full suite.
   Docs-only pushes and receipt hits cannot displace native work. A displaced
   SHA gets no validation receipt and cannot ship without fresh proof.
-  Release metadata, release-manifest pushes, Rune bumps with release notes,
-  merge groups and dispatches have independent build groups.
+  Release metadata, release-manifest pushes, Rune bumps with release notes
+  and dispatches have independent build groups.
 - Pull requests: updates and the closing event share one latest-wins group
   keyed `<head repo>:refs/heads/<head ref>`, so a merged PR's close cancels
   its run in flight.
@@ -165,12 +164,9 @@ Missing or expired proof holds a draft; rerun the qualified push.
   `rune-macos.yml` they also sit in their own `dispatch:` namespace, so a
   standalone pull request's ready/sync/close cannot cancel an exact-head
   manual run; repeated dispatches on one ref still coalesce.
-- Merge groups: their own queue ref.
 
 Colons separate the parts because neither repository nor branch names allow
-them. `rune-macos.yml` prefixes its groups `required:`, `standalone:` or
-`dispatch:`, unlike the calling `ci`, so the required child cannot cancel
-itself or be cancelled by the cheap check.
+them. `rune-macos.yml` prefixes its groups `standalone:` or `dispatch:`.
 
 ## Runners and caches
 

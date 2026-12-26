@@ -18,19 +18,12 @@
 #
 # `edited` is in the trigger list so fixing a bad PR title re-runs the gate
 # without needing a push.
-#
-# A merge queue waits for this context too. There the gate lints the commits
-# the queue built over main (merge_group base_sha..head_sha): exactly what
-# lands, including the squash commit whose subject is the already-linted
-# title plus " (#N)". No title step: the group has no PR payload.
 
 name: commitlint
 
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
-  merge_group:
-    types: [checks_requested]
 
 permissions:
   contents: read
@@ -58,8 +51,8 @@ jobs:
       # always see the commits they compare.
       - name: Fetch the compared commits
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
 
       # No package.json at the repo root, and none wanted: --no-save
@@ -71,8 +64,8 @@ jobs:
 
       - name: Lint PR commits
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           # Cockpit's one-time history import is intentionally reachable as a
@@ -103,8 +96,8 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - name: Refuse a stale revert
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bun tools/main.ts stale-revert-check --base "$BASE_SHA" --head "$HEAD_SHA"

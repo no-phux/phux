@@ -5,7 +5,6 @@ import {
   action,
   evaluate,
   job,
-  needs,
   run,
   steps,
   uses,
@@ -49,21 +48,19 @@ test.each([
   "crates/phux-protocol/src/lib.rs",
   "Cargo.toml",
   ".cargo/config.toml",
-])("%s has partial PR coverage and full queue/main Linux qualification", (path) => {
+])("%s has partial PR coverage and full main Linux qualification", (path) => {
   const c = classifier.classify([path]);
   const options = { pullRequestFast: true, scope: { kind: "diff" as const, paths: [path] } };
   const pr = plan(c, "pull_request", options);
   expect(pr.lanes.has("rune")).toBe(true);
   expect(pr.runeQualify).toBe(false);
   for (const token of LINUX_QUALIFY) expect(pr.coverage.split(",")).not.toContain(token);
-  for (const event of ["push", "merge_group"]) {
-    const full = plan(c, triggerFor(event), options);
-    expect(full.coverage).toBe(`${pr.coverage},linux-aarch64,packaging`);
-    expect(planOutputs(full, c)).toMatchObject({ rune: true, rune_qualify: true });
-    expect(full).toMatchObject({ unitMode: "workspace", testFilterset: "" });
-    const output = planOutputs(reused(full), c);
-    expect(output).toMatchObject({ native: true, icount: true, rune: false, rune_qualify: false });
-  }
+  const full = plan(c, "push", options);
+  expect(full.coverage).toBe(`${pr.coverage},linux-aarch64,packaging`);
+  expect(planOutputs(full, c)).toMatchObject({ rune: true, rune_qualify: true });
+  expect(full).toMatchObject({ unitMode: "workspace", testFilterset: "" });
+  const output = planOutputs(reused(full), c);
+  expect(output).toMatchObject({ native: true, icount: true, rune: false, rune_qualify: false });
 });
 
 test("main packages Rune as it ships only when its packaging changed", () => {
@@ -89,7 +86,7 @@ test("main packages Rune as it ships only when its packaging changed", () => {
   expect(withInput(job(workflow("rune-client.yml"), "build"), "release")).toBeUndefined();
 });
 
-test("Linux mode is an explicit option, never the legacy queue boolean", () => {
+test("Linux mode is an explicit option, and on without one", () => {
   const paths = ["clients/rune/src/main.rs"];
   const c = classifier.classify(paths);
   const scope = { kind: "diff" as const, paths };
@@ -97,10 +94,8 @@ test("Linux mode is an explicit option, never the legacy queue boolean", () => {
   const dispatch = plan(c, "pull_request", { scope, pullRequestFast: true, runeQualify: true });
   expect(dispatch.coverage).toBe(`${pr.coverage},linux-aarch64,packaging`);
   expect([...dispatch.lanes]).toEqual([...pr.lanes]);
-  for (const legacy of [true, false]) {
-    expect(plan(c, "pull_request", legacy).runeQualify).toBe(true);
-    expect(plan(c, "push", legacy).runeQualify).toBe(true);
-  }
+  expect(plan(c, "pull_request").runeQualify).toBe(true);
+  expect(plan(c, "push").runeQualify).toBe(true);
   const docs = plan(classifier.classify(["docs/development.md"]), "push");
   expect(docs.runeQualify).toBe(false);
   for (const token of LINUX_QUALIFY) expect(docs.coverage.split(",")).not.toContain(token);
@@ -114,7 +109,6 @@ test("Linux qualification uses the existing host action and defaults on for tags
   expect(withInput(job(ci, "rune"), "qualify")).toBe(
     "${{ needs.plan.outputs.rune_qualify == 'true' }}",
   );
-  expect(needs(job(ci, "ci"))).toContain("queue-apple");
   for (const id of ["linux-x86_64", "linux-aarch64"]) {
     const host = steps(job(build, id)).find((step) => uses(step) === "./.github/actions/rune-host");
     expect(withInput(host ?? {}, "qualify")).toBe("${{ inputs.qualify }}");

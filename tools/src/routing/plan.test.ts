@@ -111,27 +111,6 @@ test("the ci receipt separates full Linux qualification and never claims Apple c
   expect([...reused(main).lanes]).not.toContain("rune");
 });
 
-test("legacy queue booleans cannot be mistaken for native scope or Apple qualification", () => {
-  const paths = ["crates/phux-client-runtime/src/lib.rs"];
-  const c = classifier.classify(paths);
-  const options: PlanOptions = { pullRequestFast: true, scope: { kind: "diff", paths } };
-  expect(planOutputs(plan(c, "pull_request", options), c)).toMatchObject({
-    native: false,
-    icount: false,
-    rune: true,
-  });
-  for (const legacy of [false, true]) {
-    // A legacy boolean supplies no path scope, so those lanes fail closed.
-    const old = plan(c, "pull_request", legacy);
-    expect(planOutputs(old, c)).toMatchObject({ native: true, icount: true, rune: true });
-    expect(old.coverage).not.toContain("rune_ios");
-    expect(old.coverage).not.toContain("macos");
-  }
-  expect(plan(c, "pull_request", { ...options, mergeQueue: true }).coverage).toBe(
-    plan(c, "pull_request", options).coverage,
-  );
-});
-
 describe("native setup and rust icount", () => {
   test("the native setup list is the job's scripts, the files they read, and ci.yml", () => {
     expect([...NATIVE_SETUP_PATHS]).toEqual([
@@ -206,9 +185,6 @@ describe("native setup and rust icount", () => {
     expect(lanes(["crates/phux-protocol/Cargo.toml"], "pull_request")).not.toContain("native");
     expect(lanes(["crates/phux/Cargo.toml"], "pull_request")).not.toContain("native");
     expect(lanes(["crates/phux-protocol/Cargo.toml"], "push")).toContain("native");
-    expect(lanes(["crates/phux-protocol/Cargo.toml"], triggerFor("merge_group"))).toContain(
-      "native",
-    );
   });
 
   test("a pull request that changes a native-setup input runs native setup only", () => {
@@ -253,13 +229,11 @@ describe("native setup and rust icount", () => {
     );
   });
 
-  test("merge_group and push always run both", () => {
-    for (const event of ["merge_group", "push"] as const) {
-      expect(triggerFor(event)).toBe("push");
-      const chosen = lanes(["docs/RELEASING.md"], triggerFor(event));
-      expect(chosen).toContain("native");
-      expect(chosen).toContain("icount");
-    }
+  test("push always runs both", () => {
+    const chosen = lanes(["docs/RELEASING.md"], "push");
+    expect(chosen).toContain("native");
+    expect(chosen).toContain("icount");
+    expect(triggerFor("push")).toBe("push");
     expect(triggerFor("pull_request")).toBe("pull_request");
     expect(triggerFor("workflow_dispatch")).toBe("pull_request");
   });

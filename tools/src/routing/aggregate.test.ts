@@ -24,12 +24,11 @@ const outputs = Object.fromEntries(
 const passing = {
   plan: { result: "success", outputs },
   lint: { result: "skipped" },
-  "queue-apple": { result: "skipped" },
 };
 const all = ["guards", "lint", "test-build", "tests", "e2e", "ffi", "integrations"];
 const complete = {
   ...Object.fromEntries(
-    [...all, "web-vt", "web-client", "native", "icount", "rune", "queue-apple"].map((id) => [
+    [...all, "web-vt", "web-client", "native", "icount", "rune"].map((id) => [
       id,
       { result: "skipped" },
     ]),

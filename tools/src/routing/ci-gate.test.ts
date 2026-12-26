@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { repoPath } from "../lib/repo.ts";
 import { job, jobs, run, steps, workflow } from "../policy/workflows.ts";
-import { LANES, NATIVE_SETUP_PATHS, plan, planOutputs, reused, triggerFor } from "./plan.ts";
+import { LANES, NATIVE_SETUP_PATHS, plan, planOutputs, reused } from "./plan.ts";
 import { classifyDetection } from "./detect.ts";
 
 const CI = workflow("ci.yml");
@@ -21,7 +21,6 @@ const baseline = {
       [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
     ),
   },
-  "queue-apple": { result: "success" },
 };
 const aggregate = (results: unknown, event: string, draft = ""): number =>
   Bun.spawnSync(["bash", "-euo", "pipefail", "-c", script], {
@@ -39,17 +38,15 @@ test("a deliberate native or icount skip passes on a pull request and fails on m
   expect(aggregate(baseline, "pull_request")).toBe(0);
   expect(aggregate(baseline, "workflow_dispatch")).toBe(0);
   expect(aggregate(baseline, "push")).toBe(1);
-  expect(aggregate(baseline, "merge_group")).toBe(1);
   expect(aggregate({ ...baseline, native: { result: "success" } }, "push")).toBe(1);
-  expect(aggregate({ ...baseline, icount: { result: "success" } }, "merge_group")).toBe(1);
+  expect(aggregate({ ...baseline, icount: { result: "success" } }, "push")).toBe(1);
   expect(aggregate({ ...baseline, native: { result: "failure" } }, "pull_request")).toBe(1);
   expect(aggregate({ ...baseline, icount: { result: "cancelled" } }, "pull_request")).toBe(1);
   expect(aggregate(required, "push")).toBe(0);
-  expect(aggregate(required, "merge_group")).toBe(0);
   expect(aggregate({ ...required, lint: { result: "failure" } }, "push")).toBe(1);
 });
 
-test.each(["push", "merge_group"])("%s rejects either mandatory lane's non-success", (event) => {
+test("a push rejects either mandatory lane's non-success", () => {
   for (const id of ["native", "icount"]) {
     for (const result of ["failure", "cancelled", "skipped"]) {
       const results = {
@@ -60,34 +57,28 @@ test.each(["push", "merge_group"])("%s rejects either mandatory lane's non-succe
         "web-client": { result: "success" },
         [id]: { result },
       };
-      expect([id, result, aggregate(results, event)]).toEqual([id, result, 1]);
+      expect([id, result, aggregate(results, "push")]).toEqual([id, result, 1]);
     }
   }
 });
 
-test.each(["push", "merge_group"])(
-  "%s receipt reuse keeps all mandatory native proofs",
-  (event) => {
-    const c = classifyDetection({ kind: "release-metadata" });
-    const p = reused(plan(c, triggerFor(event), { scope: { kind: "none" } }));
-    const output = planOutputs(p, c);
-    expect(output).toMatchObject({ native: true, icount: true, web: false, rune: false });
-    const results = {
-      ...baseline,
-      native: { result: output["native"] ? "success" : "skipped" },
-      icount: { result: output["icount"] ? "success" : "skipped" },
-      "queue-apple": { result: event === "merge_group" ? "success" : "skipped" },
-    };
-    expect(aggregate(results, event)).toBe(0);
-    for (const lane of event === "merge_group"
-      ? ["native", "icount", "queue-apple"]
-      : ["native", "icount"]) {
-      expect(aggregate({ ...results, [lane]: { result: "skipped" } }, event)).toBe(1);
-    }
-  },
-);
+test("push receipt reuse keeps all mandatory native proofs", () => {
+  const c = classifyDetection({ kind: "release-metadata" });
+  const p = reused(plan(c, "push", { scope: { kind: "none" } }));
+  const output = planOutputs(p, c);
+  expect(output).toMatchObject({ native: true, icount: true, web: false, rune: false });
+  const results = {
+    ...baseline,
+    native: { result: output["native"] ? "success" : "skipped" },
+    icount: { result: output["icount"] ? "success" : "skipped" },
+  };
+  expect(aggregate(results, "push")).toBe(0);
+  for (const lane of ["native", "icount"]) {
+    expect(aggregate({ ...results, [lane]: { result: "skipped" } }, "push")).toBe(1);
+  }
+});
 
-test.each(["pull_request", "push", "merge_group"])(
+test.each(["pull_request", "push"])(
   "%s checks both browser jobs even when native and icount pass",
   (event) => {
     for (const id of ["web-vt", "web-client"]) {
@@ -113,7 +104,7 @@ test("a skipped plan passes only as a draft, which never reports the required ci
   // and a draft reports under another name.
   expect(String(job(CI, "ci")["if"])).not.toContain("draft");
   expect(String(job(CI, "ci")["name"])).toContain("'ci (draft)' || 'ci'");
-  const draft = { ...baseline, plan: { result: "skipped" }, "queue-apple": { result: "skipped" } };
+  const draft = { ...baseline, plan: { result: "skipped" } };
   expect(aggregate(draft, "pull_request")).toBe(1);
   expect(aggregate(draft, "pull_request", "false")).toBe(1);
   expect(aggregate(draft, "pull_request", "true")).toBe(0);

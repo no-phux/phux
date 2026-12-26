@@ -1,4 +1,4 @@
-# The one validation workflow: every pull request, merge group and main push.
+# The one validation workflow: every pull request and main push.
 #
 # Execution, required lanes, and receipt reuse: docs/ci.md.
 name: ci
@@ -10,14 +10,10 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
   push:
     branches: [main]
-  # Inert until the main ruleset enables the queue. The queue waits for the
-  # `ci` check on its gh-readonly-queue/main/* commit.
-  merge_group:
-    types: [checks_requested]
   workflow_dispatch:
 
 concurrency:
-  # PR updates/closes and dispatches share repo:head-ref; queue refs stay unique.
+  # PR updates/closes and dispatches share repo:head-ref.
   # Every main SHA retains its push CI: routing is per-push, so replacing a
   # pending push would drop its validation and content publication work.
   # Contracts and key boundaries: docs/ci.md#concurrency.
@@ -35,7 +31,7 @@ permissions:
 jobs:
   plan:
     # All drafts skip qualification, including release trains. Ready release
-    # heads keep full qualification. Push and queue events have no draft.
+    # heads keep full qualification. A push has no draft.
     if: github.event.action != 'closed' && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -421,23 +417,12 @@ jobs:
       release: ${{ needs.plan.outputs.rune_release == 'true' }}
       split: true
 
-  # Apple proof for a merge queue. A release PR has none: main moves under it,
-  # and each time it took the Mac runners for an hour. Its merge commit is
-  # qualified once, on main, and nothing ships before that (docs/ci.md).
-  queue-apple:
-    name: queue-apple
-    needs: plan
-    if: github.event_name == 'merge_group'
-    uses: ./.github/workflows/rune-macos.yml
-    with:
-      qualify: true
-
   # The required check. The ruleset matches this display name.
   ci:
     # Fresh drafts leave ci absent. This cannot revoke older same-SHA checks:
     # automated arming must first pass pr-ready-ci (docs/ci.md).
     name: ${{ github.event.pull_request.draft && 'ci (draft)' || 'ci' }}
-    needs: [plan, guards, lint, test-build, tests, e2e, ffi, icount, integrations, web-vt, web-client, native, rune, queue-apple]
+    needs: [plan, guards, lint, test-build, tests, e2e, ffi, icount, integrations, web-vt, web-client, native, rune]
     if: always() && github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -454,7 +439,7 @@ jobs:
           RECEIPT: ${{ needs.plan.outputs.receipt }}
         run: bun tools/main.ts ci-aggregate
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.plan.result == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+        if: needs.plan.result == 'success' && github.event_name == 'pull_request'
         with:
           name: ${{ needs.plan.outputs.receipt_name }}
           path: ${{ runner.temp }}/receipt/receipt.json

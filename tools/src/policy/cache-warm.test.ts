@@ -48,7 +48,7 @@ test("only an explicit main dispatch enables the action's supported dispatch-sav
     steps(action("setup-rust-lane")).find((step) =>
       uses(step).startsWith("Swatinem/rust-cache@"),
     ) ?? {};
-  for (const event of ["push", "pull_request", "merge_group", "schedule", "workflow_dispatch"]) {
+  for (const event of ["push", "pull_request", "schedule", "workflow_dispatch"]) {
     for (const ref of ["refs/heads/main", "refs/heads/topic", "refs/pull/1/merge"]) {
       for (const opted of ["true", "false"]) {
         const mayWarm =

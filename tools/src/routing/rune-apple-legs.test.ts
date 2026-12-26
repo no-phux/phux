@@ -15,11 +15,10 @@ import {
   workflow,
 } from "../policy/workflows.ts";
 
-/** The expression context: an unqualified run with auto-release on, overridable per case. */
+/** The expression context: a run with auto-release on, overridable per case. */
 function context(github: Table, extra: Table): Table {
   return {
     github,
-    inputs: { qualify: false },
     vars: { RUNE_AUTO_RELEASE: "true" },
     cancelled: () => false,
     ...extra,
@@ -60,7 +59,6 @@ test("only ordinary native pushes share one pending slot; active proof finishes"
   expect(key("push", 1, true)).not.toBe(key("push", 1));
   expect(key("push", 1, true)).not.toBe(key("push", 2, true));
   expect(key("workflow_dispatch", 1)).not.toBe(key("workflow_dispatch", 2));
-  expect(key("merge_group", 1)).not.toBe(key("merge_group", 2));
   expect(key("pull_request", 3, true)).toBe(key("pull_request", 3));
   expect(key("pull_request", 3)).not.toBe(key("push", 2));
   expect(key("pull_request", 3)).not.toBe(key("pull_request", 4));
@@ -255,17 +253,13 @@ test("a rune-macos dispatch is isolated from standalone pull requests", () => {
 test("rune-macos policies never share one group", () => {
   // A collision here lets one policy cancel another policy's required jobs.
   const file = "rune-macos.yml";
-  const policy = (github: Table, extra: Table = {}) => group(file, github, extra);
-  const pr = (qualify: boolean, head = "topic") =>
-    policy(
-      {
-        ...push,
-        event_name: "pull_request",
-        head_ref: head,
-        event: { pull_request: { head: { repo: { full_name: "no-phux/phux" } } } },
-      },
-      { inputs: { qualify } },
-    );
+  const policy = (github: Table) => group(file, github);
+  const pr = policy({
+    ...push,
+    event_name: "pull_request",
+    head_ref: "topic",
+    event: { pull_request: { head: { repo: { full_name: "no-phux/phux" } } } },
+  });
   const dispatch = policy({
     ...push,
     event_name: "workflow_dispatch",
@@ -275,8 +269,7 @@ test("rune-macos policies never share one group", () => {
   const groups = [
     policy({ ...push, sha: "a".repeat(40) }),
     policy({ ...push, sha: "b".repeat(40) }),
-    pr(false),
-    pr(true),
+    pr,
     dispatch,
   ];
   expect(new Set(groups).size).toBe(groups.length);
@@ -284,6 +277,5 @@ test("rune-macos policies never share one group", () => {
   expect(groups[0]).toBe(`rune-macos-standalone:${"a".repeat(40)}`);
   expect(groups[1]).toBe(`rune-macos-standalone:${"b".repeat(40)}`);
   expect(groups[2]).toBe("rune-macos-standalone:no-phux/phux:refs/heads/topic");
-  expect(groups[3]).toBe("rune-macos-required:no-phux/phux:refs/heads/topic");
-  expect(groups[4]).toBe("rune-macos-dispatch:no-phux/phux:refs/heads/topic");
+  expect(groups[3]).toBe("rune-macos-dispatch:no-phux/phux:refs/heads/topic");
 });

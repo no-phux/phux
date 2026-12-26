@@ -1,8 +1,7 @@
 // Which macOS legs one rune-macos.yml run launches.
 //
-// ci.yml's Rune lane is Linux-only. Standalone PRs report a cheap passing
-// check. ci's release-PR child uses main policy, as does the queue child:
-// every selected qualifying run executes BOTH Apple legs.
+// ci.yml's Rune lane is Linux-only. A pull request reports a cheap passing
+// check. Every other selected run executes BOTH Apple legs.
 import { ROOT_TRAIN } from "../cargo/release-orchestration.ts";
 import type { Classification } from "./classify.ts";
 import { classifyDetection, NO_LANES, type Detection } from "./detect.ts";
@@ -10,13 +9,11 @@ import { classifyDetection, NO_LANES, type Detection } from "./detect.ts";
 const CI_WORKFLOW = ".github/workflows/ci.yml";
 
 /**
- * A standalone Apple run does not execute ci.yml. The merge queue is different:
- * ci.yml calls this workflow with `qualify: true`, so its own changes keep Apple
- * coverage there. Filter only the standalone path diff; a genuinely empty diff
- * still fails closed in classifyDetection.
+ * An Apple run does not execute ci.yml, so a change of that file alone needs
+ * none. A genuinely empty diff still fails closed in classifyDetection.
  */
-export function classifyRuneMacos(detection: Detection, qualify: boolean): Classification {
-  if (qualify || detection.kind !== "paths" || !detection.paths.includes(CI_WORKFLOW)) {
+export function classifyRuneMacos(detection: Detection): Classification {
+  if (detection.kind !== "paths" || !detection.paths.includes(CI_WORKFLOW)) {
     return classifyDetection(detection, "qualify-rune");
   }
   const paths = detection.paths.filter((path) => path !== CI_WORKFLOW);

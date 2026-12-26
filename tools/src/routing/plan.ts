@@ -1,8 +1,8 @@
 // What one ci.yml run does: the lanes a diff needs under the event's policy.
 //
-// A pull request runs exactly what its diff can affect. A push to main or a
-// merge group widens the Rust lanes to the full pool (a non-strict merge can
-// combine two green diffs into a red tree). Native setup and rust icount are
+// A pull request runs exactly what its diff can affect. A push to main
+// widens the Rust lanes to the full pool (a non-strict merge can combine two
+// green diffs into a red tree). Native setup and rust icount are
 // path-scoped only on fast-path PRs (every PR but a release bot's), otherwise
 // mandatory, and never removed by reuse.
 // Rune's Apple legs belong to rune-macos.yml, not this Linux lane receipt.
@@ -140,7 +140,7 @@ export const NATIVE_SETUP_PATHS = [
  * them to `benchmarks/icount-baseline.json`. A pull request also runs the job
  * when `ci.yml` changes or the PR has the `perf-baseline` label. Adding that
  * label does not start a run; the next push does. Other hot-path edits wait
- * for merge_group and main, which always run the job.
+ * for main, which always runs the job.
  */
 export const ICOUNT_PR_PATHS = [
   "benchmarks/icount-baseline.json",
@@ -183,8 +183,6 @@ export interface PlanOptions {
    * icount, no Linux packaging. Omitted defaults to full qualification.
    */
   readonly pullRequestFast?: boolean;
-  /** Legacy queue option; Apple qualification is now owned by rune-macos.yml. */
-  readonly mergeQueue?: boolean;
   /** Request Linux qualification; only fast-path PRs may default it off. */
   readonly runeQualify?: boolean;
   /**
@@ -211,9 +209,9 @@ export interface Plan {
   readonly testFilterset: string;
 }
 
-/** `push` here is main's policy: a push to main or a merge group. */
+/** `push` here is main's policy. */
 export function triggerFor(event: string): Trigger {
-  return event === "push" || event === "merge_group" ? "push" : "pull_request";
+  return event === "push" ? "push" : "pull_request";
 }
 
 function touches(scope: PathScope | undefined, patterns: readonly string[]): boolean {
@@ -239,7 +237,7 @@ function needed(c: Classification, trigger: Trigger, options: PlanOptions): Reco
   const rust = c.needed.has("phux");
   const fullUnit = c.unitMode === "workspace" || c.unitMode === "rdeps";
   // Only fast-path pull requests may path-scope these. The aggregate
-  // rejects a skip on main and the queue, even for docs/metadata.
+  // rejects a skip on main, even for docs/metadata.
   const icount =
     options.perfBaseline === true || qualificationRequired(trigger, options, ICOUNT_PR_PATHS);
   const native = qualificationRequired(trigger, options, NATIVE_SETUP_PATHS);
@@ -260,17 +258,7 @@ function needed(c: Classification, trigger: Trigger, options: PlanOptions): Reco
 const chosen = (flags: Record<Lane, boolean>): Set<Lane> =>
   new Set(LANES.filter((lane) => flags[lane]));
 
-/** Keep the old boolean argument compatible; it never means native-path scope. */
-function asOptions(value: boolean | PlanOptions): PlanOptions {
-  return typeof value === "boolean" ? { mergeQueue: value } : value;
-}
-
-export function plan(
-  c: Classification,
-  trigger: Trigger,
-  mergeQueueOrOptions: boolean | PlanOptions = false,
-): Plan {
-  const options = asOptions(mergeQueueOrOptions);
+export function plan(c: Classification, trigger: Trigger, options: PlanOptions = {}): Plan {
   const push = trigger === "push";
   // Coverage stays the pull-request lane set. A push that reuses a receipt
   // still runs native and icount (see `reused`), so the receipt does not claim
