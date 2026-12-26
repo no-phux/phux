@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
+use std::sync::{OnceLock, PoisonError, mpsc};
 use std::thread::JoinHandle;
 
 use phux_client::attach::Dial;
@@ -32,6 +32,7 @@ mod failed;
 mod here;
 mod linked;
 mod targets;
+mod way;
 
 use ends::Carried;
 pub(crate) use ends::Ends;
@@ -40,49 +41,10 @@ use failed::{LOST, refused};
 #[cfg(feature = "blood-tui")]
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
-
-/// A way that is open: its socket, the computer, and what goes over it.
-struct Way {
-    socket: PathBuf,
-    computer: String,
-    takes: Takes,
-}
-
-static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
-
-/// What a way is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Takes {
-    /// The command, with its targets.
-    Targets,
-    /// Only the file that `phux cp` reads. What it says of a pane is of another
-    /// computer.
-    File,
-}
-
-/// The computer that this process's target is on, when it is another one:
-/// for a miss to say where it looked.
-pub(crate) fn asked() -> Option<String> {
-    computer_of(|way| way.takes == Takes::Targets)
-}
-
-/// The computer behind `socket`.
-pub(crate) fn asked_at(socket: &Path) -> Option<String> {
-    computer_of(|way| way.socket == socket)
-}
-
-/// Whether what `socket` leads to is on another computer.
-pub(crate) fn is_way(socket: &Path) -> bool {
-    asked_at(socket).is_some()
-}
-
-fn computer_of(is: impl Fn(&Way) -> bool) -> Option<String> {
-    WAYS.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .find(|way| is(way))
-        .map(|way| way.computer.clone())
-}
+#[cfg(feature = "blood-tui")]
+pub(super) use way::WAY_ENV;
+use way::computer_of;
+pub(crate) use way::{Takes, asked, asked_at, is_way};
 
 /// A way to another computer, open until it is dropped.
 pub(crate) struct Far {
@@ -117,13 +79,7 @@ impl Far {
                 EXIT_FAILURE,
             ))
         })?;
-        WAYS.lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Way {
-                socket: socket.clone(),
-                computer: computer.to_owned(),
-                takes,
-            });
+        way::opened(&socket, computer, takes);
         Ok(Self {
             socket,
             done: Some(done),
