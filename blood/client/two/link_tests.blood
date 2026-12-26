@@ -80,7 +80,7 @@ test "a view is opened once, follows its size, and is closed when it is not draw
     let asked = sent(mut out)
     assert kinds(asked) == [VIEW_OPEN]
     // Typed and resized before it opens.
-    l.put(mut out, left, TYPED, b"a")
+    let _ = l.put(mut out, left, TYPED, b"a")
     l.fit(mut out, left, 30, 20)
     assert sent(mut out).is_empty()
     let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 9))?
@@ -213,14 +213,14 @@ test "what is typed while the server starts again goes to the same program, and 
         for b in mut h.now.blocks { b.block.run = .Some(Run { id: 1, state: "running" }) }
         let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
         l.fit(mut out, left, 40, 23)
-        l.put(mut out, left, TYPED, b"a")
-        l.put(mut out, left, FOCUS, b"f")
+        let _ = l.put(mut out, left, TYPED, b"a")
+        let _ = l.put(mut out, left, FOCUS, b"f")
         l.renew()
-        l.put(mut out, left, TYPED, b"b")
+        let _ = l.put(mut out, left, TYPED, b"b")
         // Each try begins anew.
         l.renew()
         let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
-        l.put(mut out, left, PASTED, b"c")
+        let _ = l.put(mut out, left, PASTED, b"c")
         for b in mut h.now.blocks { b.block.run = .Some(now.clone()) }
         h.now.server = TWOS
         let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
@@ -277,4 +277,27 @@ test "what waits in a session gets its tabs, and an empty one gets a shell" {
         let said = std.text.from_utf8(asked[0].1) ?? ""
         assert said.contains("\"place\"") == waits
     }
+}
+
+test "an upgrade that takes minutes loses no key, and what is too much is left out from there on" {
+    let out = std.bytes.Bytes.new()
+    let (l, h, left, _) = linked(mut out)
+    for b in mut h.now.blocks { b.block.run = .Some(Run { id: 1, state: "running" }) }
+    let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+    l.renew()
+    let keys: u64 = 5000
+    for n in 0..keys { assert l.put(mut out, left, TYPED, std.bytes.of_str("${n}")) && l.put(mut out, left, POINTER, b"p") }
+    let paste: Vec<u8> = std.bytes.of_str("x".repeat(7 << 20))
+    assert l.put(mut out, left, PASTED, paste) && !l.put(mut out, left, PASTED, paste) && !l.put(mut out, left, TYPED, b"a")
+    let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(7))?
+    let _ = l.heard(mut out, l.mirror.read(h.now.clone()))
+    let _ = l.came_back()
+    let _ = sent(mut out)
+    l.fit(mut out, left, 40, 23)
+    let asked = sent(mut out)
+    let _ = l.hear(mut out, SEED, VIEW_OPENED, opened_as(bphux.field(asked[0].1, 1) ?? b"", 10))?
+    let typed = [(bphux.field(f.1, 7) ?? b"").to_vec() for f in sent(mut out) if f.0 == INPUT]
+    assert typed.len() == keys + 1 && typed[keys].len() == paste.len()
+    for n in 0..keys { assert typed[n] == std.bytes.of_str("${n}") }
+    assert l.put(mut out, left, TYPED, b"a") && sent(mut out).len() == 1
 }

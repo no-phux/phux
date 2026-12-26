@@ -34,6 +34,10 @@ test "what was on screen stays there until the next server has said what is open
         assert !next.placed
         assert next.client.tabs.len() == 2 && next.client.active == 1
         assert next.client.session.name == "work"
+        // A server that is long in answering is not taken for a quiet one.
+        next.now_ns = 9_000_000_000
+        assert !overdue(mut next, 8_500_000_000, Typing {}) && overdue(mut next, 8_000_000_000, Typing {})
+        assert next.client.connection == .Lost { why: "the server does not answer yet; what you type waits", tries: 0 }
         // On the way to another session it shows nothing of this one there.
         let gone = renewed(mut next, .Some(link_to(.Name { name: "side" }, .None, .Begins { cwd: "" })), 0)
         assert gone.client.tabs.is_empty()

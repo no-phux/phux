@@ -274,7 +274,10 @@ pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
 pub fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
     let .Some(k) = c.block_of(pane) else { return }
     let (act, event) = (t.act(), t.bytes(c.cell))
-    if c.takes_two(pane, k, act) { c.on_link(k) { mut l, mut out => l.put(mut out, k, act, event) } }
+    if !c.takes_two(pane, k, act) { return }
+    let fits = true
+    c.on_link(k) { mut l, mut out => { fits = l.put(mut out, k, act, event) } }
+    if !fits { c.say(.Warning, "Too much waits to be typed. From here on it is left out.") }
 }
 
 /// The programs of a pane that is used here see the colours of this client, whoever else shows it.
