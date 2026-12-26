@@ -182,6 +182,14 @@ fn the_session_shown_last_is_known() {
     }
     server.crash();
     assert_eq!(last(&server).as_deref(), Some("work"));
+
+    // Of two that are open, it is the one where the keyboard moved.
+    let mut desk = Desk::new(&server, "side");
+    until("side", || (last(&server)? == "side").then_some(()));
+    let _other = Desk::new(&server, "work");
+    until("work", || (last(&server)? == "work").then_some(()));
+    desk.types(b"\x01c");
+    until("side again", || (last(&server)? == "side").then_some(()));
 }
 
 /// It says why, and leaves the terminal alone.
