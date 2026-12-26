@@ -136,6 +136,8 @@ pub struct Computer {
     pub home: Option<str> = .None,
     /// The answer to the last `Browse`, and what was asked for.
     pub folder: Option<(str, bphux.state.Folder)> = .None,
+    /// The agents installed there, once `FindAgents` has found them.
+    pub agents: Vec<str> = [],
     /// Its panes may use this computer's ssh-agent.
     pub lent: bool = false,
 }

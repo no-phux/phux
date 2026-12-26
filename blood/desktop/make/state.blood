@@ -208,7 +208,6 @@ pub fn runs_in(f: desk.base.Facts, on: desk.base.PaneRef) -> Option<str> {
 
 /// What became of a program or a file that this area asked for.
 pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
-    if news is .Ran { what: "agents", out: said, .. } { s.form.agents = found_agents(said); return }
     let .Due { what } = news else { return }
     if s.said is .Some(n) { if what == "${n}" { s.said = .None } }
 }

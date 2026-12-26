@@ -315,6 +315,7 @@ fn is_read_only_server_key(key: &str) -> bool {
         || key == crate::wire::frame::RESOURCE_NOTE_HISTORY_KEY
         || key == crate::wire::frame::RESOURCE_PROGRAM_STATUS_KEY
         || key.starts_with(crate::wire::frame::RESOURCE_PROGRAM_STATUS_RECORD_PREFIX)
+        || key == crate::wire::frame::INSTALLED_AGENTS_KEY
         || key == WHOAMI_KEY
         || key.starts_with(APPROVAL_KEY_PREFIX)
 }

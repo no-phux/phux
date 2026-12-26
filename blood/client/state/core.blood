@@ -142,6 +142,8 @@ pub struct Core {
     pub checked: Vec<CheckedOut> = [],
     /// The directory last asked for with `Browse`, and what is in it.
     pub browsed: Option<(str, Folder)> = .None,
+    /// The agents that are installed there, once `FindAgents` has found them.
+    pub installed: Vec<str> = [],
     priv browsing: Option<(u32, str)> = .None,
     /// Panes that were closed here and may come back.
     priv closed: Vec<PaneId> = [],
@@ -204,6 +206,7 @@ priv const RELOAD_KEY: str = "phux.config.reload/v1"
 /// `phux server restart` says so before it stops the server.
 priv const RESTART_KEY: str = "phux.server.restart/v1"
 priv const PROJECT_KEY: str = "phux.session.project/v1"
+priv const INSTALLED_KEY: str = "phux.agents.installed/v1"
 priv const AGENT_KEY: str = "phux.agent/v1"
 priv const OCCUPANT_KEY: str = "phux.pane-occupant/v1"
 /// That a program asks something. Nothing else says that it no longer does. What one of a linked
