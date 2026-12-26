@@ -52,7 +52,7 @@ pub(crate) use named::{names, session_of};
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client::attach::AttachError;
 use phux_client::blocks::{Link, LinkError};
@@ -177,19 +177,39 @@ fn there(socket: PathBuf, starts: bool) -> Option<(Runtime, Result<Two, Refusal>
     // The verb says so itself when there is none.
     let runtime = super::build_cli_runtime().ok()?;
     let is_here = is_line_two(&socket) && super::attach::far::asked_at(&socket).is_none();
-    if starts && is_here {
-        if let Err(why) = ensure_server_unseeded(&socket, json) {
-            let message = format!("the server at {} did not start: {why}", socket.display());
-            let no = Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE);
-            return Some((runtime, Err(no)));
-        }
-        if !json {
+    let link = if starts && is_here {
+        let link = started(&runtime, &socket, json);
+        if link.is_ok() && !json {
             old::say(&socket);
         }
-    }
-    let link = runtime.block_on(reach(&socket)).transpose()?;
+        link
+    } else {
+        runtime.block_on(reach(&socket))
+    };
+    let link = link.transpose()?;
     let two = link.map(|link| Two { link, json, socket });
     Some((runtime, two))
+}
+
+/// How long a server that is dying may hang up on whoever wants the next one.
+const DIES_WITHIN: Duration = Duration::from_secs(2);
+
+/// The server of this computer, started when there is none.
+fn started(runtime: &Runtime, socket: &Path, json: bool) -> Result<Option<Link>, Refusal> {
+    let begun = Instant::now();
+    loop {
+        ensure_server_unseeded(socket, json).map_err(|why| {
+            let message = format!("the server at {} did not start: {why}", socket.display());
+            Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE)
+        })?;
+        let link = runtime.block_on(reach(socket));
+        // One that is dying may still accept, and so looks alive.
+        let is_gone = matches!(&link, Err(why) if why.err.code == codes::NO_SERVER);
+        if !is_gone || begun.elapsed() >= DIES_WITHIN {
+            return link;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 fn done<F: Future<Output = Done>>(
