@@ -108,6 +108,16 @@ impl UpdateError {
         }
     }
 
+    /// With what is `here` told as well, when what is published can't be read.
+    pub(super) fn beside(self, here: &str) -> Self {
+        match self {
+            Self::Fetch(why) => Self::Fetch(format!("{why}; {here}")),
+            Self::Publishing(why) => Self::Publishing(format!("{why}; {here}")),
+            Self::Signature(why) => Self::Signature(format!("{why}; {here}")),
+            other => other,
+        }
+    }
+
     /// The way out, in the caller's own terms.
     pub(super) fn remedy(&self) -> String {
         match self {

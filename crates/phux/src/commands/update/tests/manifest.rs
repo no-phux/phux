@@ -62,10 +62,11 @@ fn a_publish_that_does_not_end_changes_nothing_and_says_so() {
     let fake = torn(half.clone());
     *fake.anew.borrow_mut() = VecDeque::from([Ok((half, signed("another manifest")))]);
     let refused = check_blood(&fake).unwrap_err();
-    assert_eq!(
-        refused.to_string(),
-        "the blood channel is being published just now; nothing was changed"
-    );
+    let refused = refused.to_string();
+    let why = "the blood channel is being published just now; nothing was changed";
+    let installed = concat!("installed is phux ", env!("CARGO_PKG_VERSION"));
+    assert!(refused.starts_with(why), "{refused}");
+    assert!(refused.contains(installed), "{refused}");
 }
 
 #[test]
