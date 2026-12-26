@@ -81,9 +81,10 @@ priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: bphux.lua.Wish, o
         },
         "show-session" => {
             let wanted = v.session.clone()
+            for l in a.lines { if l.computer == computer { for s in l.core.client.sessions { if l.core.lua_session(s.id) == v.session { wanted = s.name.clone() } } } }
             for c in a.windows[w].facts.computers.clone() {
                 if c.name != computer { continue }
-                for s in c.sessions { if s.key == .Some(wanted.clone()) || s.name == wanted { a.visit(w, computer, s.name, .None, .Here); return "" } }
+                for s in c.sessions { if s.name == wanted { a.visit(w, computer, s.name, .None, .Here); return "" } }
             }
             return "there is no session ${wanted}"
         },
