@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use phux_core::Stamp;
 use phux_core::block::HostKey;
 
-use super::Store;
 use super::creators::{self, FLOOR};
 use super::error::Error;
 use super::error::{NEEDS, space_left};
@@ -20,6 +19,7 @@ use super::open::Behind;
 use super::read::Meta;
 use super::schema::{self, Found, Lock};
 use super::table::Shape;
+use super::{Seed, Store};
 
 /// What stands beside a store and is part of it.
 const PARTS: [&str; 4] = ["", "-wal", "-shm", "-journal"];
@@ -79,22 +79,46 @@ impl Store {
         whose: Whose,
         now: Stamp,
     ) -> Result<Restored, Error> {
-        put_back(path, backup, whose, now, &mut || true).map_err(|error| error.at(path))
+        let with = With::Backup(backup, whose);
+        put_in_place(path, with, now, &mut || true).map_err(|error| error.at(path))
+    }
+
+    /// Put a new store with `seed` in the place of whatever is at `path`,
+    /// as [`Self::restore`] does a backup. It is another host's: what is
+    /// known elsewhere of this one's blocks does not reach the new ones.
+    /// Where the files of the old one are now.
+    ///
+    /// # Errors
+    ///
+    /// Any [`Error`]: the old files are where they were or under their other
+    /// names.
+    pub fn begin_anew(path: &Path, seed: &Seed, now: Stamp) -> Result<Vec<PathBuf>, Error> {
+        let done = put_in_place(path, With::New(seed), now, &mut || true);
+        Ok(done.map_err(|error| error.at(path))?.kept)
     }
 }
 
-/// [`Store::restore`], which goes on only while `go_on` says so.
-fn put_back(
+/// What takes a store's place.
+#[derive(Clone, Copy)]
+enum With<'a> {
+    Backup(&'a Path, Whose),
+    New(&'a Seed),
+}
+
+/// [`Store::restore`] and [`Store::begin_anew`], which go on only while
+/// `go_on` says so.
+fn put_in_place(
     path: &Path,
-    backup: &Path,
-    whose: Whose,
+    with: With<'_>,
     now: Stamp,
     go_on: &mut dyn FnMut() -> bool,
 ) -> Result<Restored, Error> {
     schema::check_place(path)?;
     let _lock = Lock::take(path)?;
     let ready = beside(path, "-restoring");
-    if is_left_over(backup, &ready) {
+    if let With::Backup(backup, _) = with
+        && is_left_over(backup, &ready)
+    {
         return Err(Error::BadBackup {
             backup: backup.to_path_buf(),
             why: "it is what a restore that was cut short left, and may be half of one".to_owned(),
@@ -103,28 +127,28 @@ fn put_back(
     clear_all(&ready)?;
     // The backup twice, because folding its log in writes that again, and the
     // old store once more.
-    let needs = size(backup) * 2 + size(path) + NEEDS;
+    let new = match with {
+        With::Backup(backup, _) => size(backup) * 2,
+        With::New(_) => 0,
+    };
+    let needs = new + size(path) + NEEDS;
     if space_left(path).is_some_and(|left| left < needs) {
         return Err(Error::Full(path.to_path_buf()));
     }
     let old = look_at(path);
-    let behind = go_on_from(path, old.as_ref());
-    let host = match prepare(path, backup, &ready, &behind, now) {
-        Ok(host) => host,
-        Err(error) => {
-            clear_all(&ready)?;
-            return Err(match error.at(&ready) {
-                Error::Full(_) => Error::Full(path.to_path_buf()),
-                error => Error::BadBackup {
-                    backup: backup.to_path_buf(),
-                    why: plainly(error),
-                },
-            });
+    let made = match with {
+        With::Backup(backup, whose) => {
+            let old = old.as_ref();
+            from_backup(path, backup, whose, old, &ready, now)
         }
+        With::New(seed) => Store::make(&ready, seed, now).map(drop),
     };
-    if whose == Whose::ThisHost && old.as_ref().is_some_and(|old| old.host != host) {
+    if let Err(error) = made {
         clear_all(&ready)?;
-        return Err(Error::OtherHost(backup.to_path_buf()));
+        return Err(match error {
+            Error::Full(_) => Error::Full(path.to_path_buf()),
+            error => error,
+        });
     }
     let aside = free_name(path, now);
     let mut kept = Vec::new();
@@ -162,6 +186,30 @@ fn put_back(
         kept,
         is_certain: old.is_some_and(|old| old.is_whole),
     })
+}
+
+/// Make `ready` from the backup, if it may take the place of `old`.
+fn from_backup(
+    path: &Path,
+    backup: &Path,
+    whose: Whose,
+    old: Option<&Old>,
+    ready: &Path,
+    now: Stamp,
+) -> Result<(), Error> {
+    let behind = go_on_from(path, old);
+    let host = prepare(path, backup, ready, &behind, now);
+    let host = host.map_err(|error| match error.at(ready) {
+        Error::Full(at) => Error::Full(at),
+        error => Error::BadBackup {
+            backup: backup.to_path_buf(),
+            why: plainly(error),
+        },
+    })?;
+    if whose == Whose::ThisHost && old.is_some_and(|old| old.host != host) {
+        return Err(Error::OtherHost(backup.to_path_buf()));
+    }
+    Ok(())
 }
 
 /// A copy of the backup that is known to open, in one file. Whose it is.

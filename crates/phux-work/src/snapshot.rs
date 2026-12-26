@@ -7,7 +7,7 @@
 //! owner that watches `data_version`.
 //!
 //! Snapshots hold whatever the store holds, secrets included. They are mode
-//! `0600`, and nothing here ever overwrites or deletes one.
+//! `0600`, and nothing here ever overwrites or deletes a finished one.
 
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File, OpenOptions};
@@ -296,7 +296,7 @@ impl Drop for Partial {
 ///
 /// Only for a caller that holds the store's lock: without it, another process
 /// may still be writing one of these.
-pub(crate) fn clear_stale_partials(dir: &Path) {
+pub fn clear_stale_partials(dir: &Path) {
     // Best effort: a leftover costs space, never correctness.
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         if entry.file_name().to_str().is_some_and(is_partial) {

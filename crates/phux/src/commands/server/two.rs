@@ -13,7 +13,7 @@ use phux_core::{Attrs, SessionLifetime};
 use phux_server::server2::{Again, Config, Start, dir_of, until_signal};
 
 use super::run::{load_config, log_startup, prepare_process, report_shutdown};
-use super::startup;
+use super::{restore, startup};
 use crate::commands::ServerArgs;
 use crate::commands::service::SERVICE_MANAGED_ENV;
 
@@ -28,7 +28,12 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
     match prepared(args, socket, by_service) {
         Ok(config) => {
             info!("server: phux 2.0 (Ctrl-C to stop)");
-            report_shutdown(until_signal(config))
+            let socket = config.start.socket.clone();
+            let ended = until_signal(config).map_err(|why| {
+                let ways = socket.and_then(|socket| restore::ways_out(&why, &socket));
+                ways.map_or_else(|| why.to_string(), |ways| format!("{why}. {ways}"))
+            });
+            report_shutdown(ended)
         }
         Err(code) => code,
     }
