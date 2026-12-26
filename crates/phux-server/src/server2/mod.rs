@@ -78,6 +78,7 @@ mod machine;
 mod old;
 mod others;
 mod place;
+mod put;
 mod rest;
 mod same;
 mod search;

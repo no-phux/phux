@@ -10,7 +10,7 @@ use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
     AGENTS, AWAKE, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
-    KeepAwakeAsked, PATHS, PIECE, PathsAsked, RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT,
+    KeepAwakeAsked, PATHS, PIECE, PUT, PathsAsked, RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT,
     SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
@@ -32,7 +32,7 @@ use crate::ssh_agent::Brokers as _;
 /// A little more than the work behind each of them allows itself.
 const WITHIN_MS: u32 = 100_000;
 
-type Answered = Result<Opaque, CallFailed>;
+pub(super) type Answered = Result<Opaque, CallFailed>;
 
 /// Each that reads takes the right to type, but for two: whoever has it could
 /// run the same in a shell, and nobody else reads more of the machine than what
@@ -41,7 +41,7 @@ type Answered = Result<Opaque, CallFailed>;
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
-        effect: if [KEEP_AWAKE, SSH_REPLY].contains(&name) {
+        effect: if [KEEP_AWAKE, PUT, SSH_REPLY].contains(&name) {
             Effect::Write
         } else {
             Effect::Read
@@ -63,7 +63,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         ..method((name, Verb::Input))
     };
     let types = [
-        AGENTS, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, PATHS, SSH_NEXT, SSH_REPLY,
+        AGENTS, CHECKOUT, FILE, FOLDER, KEEP_AWAKE, PATHS, PUT, SSH_NEXT, SSH_REPLY,
     ];
     let types = types.map(|name| (name, Verb::Input));
     let looks = [AWAKE, SEARCH].map(|name| (name, Verb::Observe));
@@ -132,6 +132,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             let door = host.with(|server, _| server.door.clone());
             json(&door.ask(ask).await.map_err(refused)?)
         }
+        PUT => super::put::answer(&host, client, &call).await,
         other => Err(refused(format!("no method {other}"))),
     }
 }
@@ -181,7 +182,7 @@ fn json(answer: &impl Serialize) -> Answered {
     Ok(opaque(JSON, json.into()))
 }
 
-fn reply(message: &FrameKind) -> Opaque {
+pub(super) fn reply(message: &FrameKind) -> Opaque {
     opaque(REPLY, reply_bytes(message))
 }
 
@@ -208,4 +209,23 @@ async fn file(ask: FileAsked) -> Answered {
     let chunk = about::file::read(ask.path, ask.offset, ask.max_bytes).await;
     let chunk = chunk.map_err(|(_, why)| CallFailed::Failed { why })?;
     Ok(opaque(PIECE, piece_bytes(&chunk)))
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_protocol::kinds::Verb;
+    use phux_resource::creator::{Effect, Repeat};
+
+    use super::{PUT, method};
+
+    /// Who only looks is refused by the declared need, as for the other
+    /// methods that change something.
+    #[test]
+    fn who_only_looks_may_not_put() {
+        let spec = method(PUT).expect("host.put");
+        assert_eq!(spec.effect, Effect::Write);
+        assert_eq!(spec.repeat, Repeat::Safe);
+        assert!(spec.need.verbs.contains(Verb::Input));
+        assert!(!spec.need.verbs.contains(Verb::Observe));
+    }
 }

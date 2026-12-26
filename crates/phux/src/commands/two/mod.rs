@@ -30,6 +30,7 @@ mod resource;
 mod send_keys;
 mod snapshot;
 mod tag;
+mod upload;
 mod wait;
 mod watch;
 mod wheel;
@@ -240,7 +241,7 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::SwapPane(args) => place::swap(two, args).await,
         Command::Tag(args) => tag::run(two, args).await,
         Command::Unlock(args) => change::unlock(two, args).await,
-        Command::Upload(_) => Err(not_yet("phux upload")),
+        Command::Upload(args) => upload::run(two, args).await,
         Command::Version(args) => Ok(about::version(&two, &args)),
         Command::Whoami(args) => about::whoami(two, args).await,
         other => in_a_block(two, other).await,

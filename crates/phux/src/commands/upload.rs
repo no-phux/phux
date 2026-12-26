@@ -22,18 +22,8 @@ pub(crate) fn run(args: crate::commands::UploadArgs, socket: Option<PathBuf>) ->
         json,
         remote,
     } = args;
-    if file.as_os_str().is_empty()
-        || extension.as_deref().is_some_and(|ext| {
-            ext.is_empty()
-                || ext.len() > 16
-                || !ext.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        })
-    {
-        return fail(
-            json,
-            "the file path must not be empty and extension must be 1–16 ASCII alphanumeric characters",
-            2,
-        );
+    if let Some(message) = source_error(&file, extension.as_deref()) {
+        return fail(json, message, 2);
     }
     let selector = match selector::parse(&raw) {
         Ok(value) => value,
@@ -137,7 +127,20 @@ pub(super) fn pick_upload_terminal(
     Ok(resolved)
 }
 
-fn print_receipt(receipt: &UploadReceipt, json: bool) -> ExitCode {
+/// The file path or the extension is not one an upload can start with.
+pub(crate) fn source_error(
+    file: &std::path::Path,
+    extension: Option<&str>,
+) -> Option<&'static str> {
+    let bad_ext = extension.is_some_and(|ext| {
+        ext.is_empty() || ext.len() > 16 || !ext.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    });
+    (file.as_os_str().is_empty() || bad_ext).then_some(
+        "the file path must not be empty and extension must be 1–16 ASCII alphanumeric characters",
+    )
+}
+
+pub(crate) fn print_receipt(receipt: &UploadReceipt, json: bool) -> ExitCode {
     let completed = receipt.outcome == UploadOutcome::Completed;
     if json {
         let document = phux_client::upload::UploadDocument {

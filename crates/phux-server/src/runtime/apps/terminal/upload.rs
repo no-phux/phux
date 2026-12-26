@@ -52,7 +52,7 @@ pub(in crate::runtime) const PARTIAL_UPLOAD_TTL: Duration = Duration::from_hours
 
 /// The upload directory's quota. `0` disables a limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::runtime) struct UploadLimits {
+pub(crate) struct UploadLimits {
     /// Total bytes of finished and partial uploads.
     pub max_bytes: u64,
     /// Finished plus partial uploads.
@@ -63,7 +63,7 @@ pub(in crate::runtime) struct UploadLimits {
 
 impl UploadLimits {
     /// The limits `env` configures, else the defaults.
-    pub(in crate::runtime) fn from_env(env: &crate::runtime::ServerEnv) -> Self {
+    pub(crate) fn from_env(env: &crate::runtime::ServerEnv) -> Self {
         Self {
             max_bytes: env.upload_max_bytes.unwrap_or(DEFAULT_UPLOAD_MAX_BYTES),
             max_files: env.upload_max_files.unwrap_or(DEFAULT_UPLOAD_MAX_FILES),
@@ -135,9 +135,8 @@ fn upload_busy() -> CommandResult {
     )
 }
 
-pub(in crate::runtime) struct PutFileChunk {
+pub(crate) struct PutFileChunk {
     pub upload_id: FileUploadId,
-    pub terminal_id: ResourceId,
     pub extension: String,
     pub offset: u64,
     pub data: Vec<u8>,
@@ -149,32 +148,30 @@ pub(in crate::runtime) struct PutFileChunk {
 
 pub(in crate::runtime) async fn handle_put_file(
     state: &SharedState,
+    terminal_id: &ResourceId,
     chunk: PutFileChunk,
 ) -> CommandResult {
     // docs/protocol.md#commands-events-resources: PUT_FILE is a Terminal-facet command — the
     // upload lands beside a PTY's working directory, which an
     // `AgentSession` does not have.
     match state.with(|server| {
-        server
-            .idspace
-            .resource_from_wire(&chunk.terminal_id)
-            .map(|core| {
-                server
-                    .resources()
-                    .handle(core)
-                    .is_some_and(|h| h.terminal().is_ok())
-            })
+        server.idspace.resource_from_wire(terminal_id).map(|core| {
+            server
+                .resources()
+                .handle(core)
+                .is_some_and(|h| h.terminal().is_ok())
+        })
     }) {
         None => {
             return CommandResult::error(
                 ErrorCode::TerminalNotFound,
-                format!("no such terminal: {}", chunk.terminal_id),
+                format!("no such terminal: {terminal_id}"),
             );
         }
         Some(false) => {
             return CommandResult::error(
                 ErrorCode::WrongResourceKind,
-                format!("not a Terminal: {}", chunk.terminal_id),
+                format!("not a Terminal: {terminal_id}"),
             );
         }
         Some(true) => {}
@@ -188,7 +185,11 @@ pub(in crate::runtime) async fn handle_put_file(
     run_upload(root, UploadLimits::from_env(&env), chunk).await
 }
 
-async fn run_upload(root: PathBuf, limits: UploadLimits, chunk: PutFileChunk) -> CommandResult {
+pub(crate) async fn run_upload(
+    root: PathBuf,
+    limits: UploadLimits,
+    chunk: PutFileChunk,
+) -> CommandResult {
     // Before the worker reserves a slot or creates a part file, so a test
     // refusal leaves nothing in the upload directory.
     if debug_put_budget_exhausted() {
@@ -310,7 +311,7 @@ pub(in crate::runtime) fn completed_upload_path(
 
 /// The upload directory, refused to a development build when it is the
 /// production one (it is not profile-scoped).
-fn upload_dir(env: &crate::runtime::ServerEnv) -> Result<PathBuf, String> {
+pub(crate) fn upload_dir(env: &crate::runtime::ServerEnv) -> Result<PathBuf, String> {
     let dir = unguarded_upload_dir(env)?;
     phux_config::production::refuse_dev_on_production_state(&dir)?;
     Ok(dir)

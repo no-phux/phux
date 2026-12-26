@@ -1,5 +1,4 @@
-//! `phux git` and `phux download` on a 2.0 server, and `phux upload` which
-//! still has no method.
+//! `phux git`, `phux download` and `phux upload` on a 2.0 server.
 
 use std::io::Write;
 use std::path::Path;
@@ -161,12 +160,60 @@ fn a_file_larger_than_one_part_arrives_whole() {
 }
 
 #[test]
-fn upload_is_still_refused() {
+fn a_file_is_uploaded_and_printed() {
     let server = Server::new();
-    let file = server.home.path().join("up.txt");
-    std::fs::write(&file, b"x").unwrap();
-    let said = phux(&server, &["upload", "--json", "@1", file.to_str().unwrap()]);
-    let (code, _) = said.refusal();
-    assert_eq!(code, "unsupported_server");
-    assert!(said.err.contains("upload"), "{said:?}");
+    let at = with(&server, "work", &["cat"]);
+    let home = server.home.path();
+    let source = home.join("up.txt");
+    std::fs::write(&source, b"hello\n").unwrap();
+
+    let plain = phux(&server, &["upload", &at, source.to_str().unwrap()]);
+    assert_eq!(plain.code, Some(0), "{plain:?}");
+    let landed = plain.out.trim();
+    assert_eq!(std::fs::read(landed).unwrap(), b"hello\n");
+
+    let json = phux(
+        &server,
+        &["upload", "--json", &at, source.to_str().unwrap()],
+    )
+    .json();
+    let receipt = &json["receipt"];
+    assert_eq!(receipt["outcome"], "completed");
+    assert_eq!(
+        std::fs::read(receipt["path"].as_str().unwrap()).unwrap(),
+        b"hello\n"
+    );
+
+    std::fs::write(&source, []).unwrap();
+    let empty = phux(&server, &["upload", &at, source.to_str().unwrap()]);
+    assert_eq!(empty.code, Some(0), "{empty:?}");
+    assert_eq!(std::fs::read(empty.out.trim()).unwrap(), Vec::<u8>::new());
+
+    let gone = phux(
+        &server,
+        &["upload", "--json", "@99", source.to_str().unwrap()],
+    );
+    assert_eq!(gone.refusal().0, "no_such_target");
+}
+
+/// More than three pieces: an upload piece is 1 MiB.
+#[test]
+fn a_file_of_several_pieces_lands_whole() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let home = server.home.path();
+    let source = home.join("big.bin");
+    let mut data = vec![0x5au8; 3 * 1024 * 1024];
+    data.extend_from_slice(b"tail");
+    std::fs::write(&source, &data).unwrap();
+
+    let said = phux(
+        &server,
+        &["upload", "--json", &at, source.to_str().unwrap()],
+    );
+    assert_eq!(said.code, Some(0), "{said:?}");
+    let receipt: serde_json::Value = serde_json::from_str(&said.out).expect(&said.err);
+    assert_eq!(receipt["receipt"]["outcome"], "completed");
+    let path = receipt["receipt"]["path"].as_str().unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), data);
 }
