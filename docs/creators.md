@@ -5,17 +5,17 @@ publish: false
 # Write a creator
 
 Show things from your own program as blocks in phux: conversations, jobs,
-boards. This page is all you need; you don't have to read phux's source.
+boards. This page is all you need.
 
-On a phux 2.0 server, run your program with:
+On phux 2.0, run your program with:
 
 ```sh
 phux creator run -- ./your-program
 ```
 
 That joins its standard input and output to the server; its standard error
-stays with you. If the server goes away, your program's input ends, and it is
-started again when the server is back. Then it sends its proof, as
+stays with you. If the server goes away, your program's input ends. It is
+started again when the server is back, and sends its proof, as
 [below](#come-back). When the server lets it go, or on Ctrl-C and TERM, both
 end.
 
@@ -23,16 +23,14 @@ Keep the proof. Without it a creator starts anew and does not get its blocks
 back, and while it is away another program of yours can take its name.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
-message. Every example below is played against phux's own test host, so it is
-exact.
+message. phux's own tests play every example below.
 
 [What to remember](#what-to-remember) · [Every message](#every-message) ·
 [Rules](#rules) · [Mistakes](#mistakes-we-have-seen)
 
 ## A whole conversation
 
-`acme.rooms` is a chat service with one room in it. The room was there before
-phux.
+`acme.rooms` is a chat service with one room, older than phux.
 
 ### Register
 
@@ -696,9 +694,8 @@ The exact JSON of each is in the
 - **Nobody watches an output:** draw nothing for it, and go on with everything
   else: a page loads, a job runs. Once `block_watched` says `true`, send what is
   true then. `block_read` is always answered from what is true then.
-- **To open a web page on the person's machine**, ask with the form `open_link`
-  and the address in `open_in`. The answer `{"confirm": true}` means that they
-  agreed; their client opens it.
+- **To open a web page for the person**, ask with the form `open_link` and the
+  address in `open_in`. On `{"confirm": true}` their client opens it.
 - **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
   program read? Answer `{"no_reader":{"name":"claude"}}`.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
@@ -727,7 +724,6 @@ A line may be at most the `line` in `limits`: a longer one ends the connection.
 At most 32 programs may be connected at once.
 
 `phux-creator-kit` runs 32 checks against any creator, also one that is a
-program of its own. It cuts the connection after every message, repeats what
-phux may repeat and tries what strangers may try. See
-[its own stand-ins](../crates/phux-creator-kit/src/stand_in/) for two small
-creators that pass.
+program of its own. It cuts the connection after every message and tries what
+strangers may try. Two small ones that pass are
+[its stand-ins](../crates/phux-creator-kit/src/stand_in/).
