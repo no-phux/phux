@@ -60,7 +60,7 @@ impl Brokers for Host {
     }
 
     fn pane_of(&self, pid: i32) -> Option<BlockKey> {
-        let caller = self.with(|server, _| server.caller(Some(pid)));
+        let caller = self.with(|server, _| server.caller(pid));
         caller.block.map(|of| of.block)
     }
 
@@ -79,8 +79,13 @@ impl Brokers for Host {
         };
         self.with(|server, now| {
             // A connection can outlive its block.
-            if server.known.block(*pane).is_some() && server.keys.note_due(pane) {
-                server.reported(*pane, NOTIFY, &body, now);
+            let flavor = server.registry.flavor_of(*pane);
+            let Some(spec) = flavor.and_then(|flavor| flavor.event(NOTIFY)) else {
+                return;
+            };
+            let need = spec.need.clone();
+            if server.keys.note_due(pane) {
+                server.reported(*pane, (NOTIFY, &need), &body, now);
             }
         });
     }

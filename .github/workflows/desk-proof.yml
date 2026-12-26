@@ -59,17 +59,29 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
-          archive="phux-blood.$REF-$TARGET.tar.gz"
+          archive="phux-blood.$REF-$TARGET.tar.gz" earlier=""
+          fetched() { # NAME SHA256
+            gh release download blood -R "$GITHUB_REPOSITORY" --pattern "$1"
+            echo "$2  $1" | shasum -a 256 --check
+          }
           if [ "$OWN" = true ]; then
             gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET"
+            # The newest one that is out and comes before this commit, which may be out itself by now.
+            gh release view blood -R "$GITHUB_REPOSITORY" --json assets >out.json
+            while read -r name digest; do
+              sha="${name#phux-blood.}"
+              its="$(gh api "repos/$GITHUB_REPOSITORY/compare/${sha%%-*}...$REF" --jq .status)"
+              if [ "$its" = ahead ]; then earlier="$name"; fetched "$name" "$digest"; break; fi
+            done < <(jq -r --arg end "-$TARGET.tar.gz" '.assets | sort_by(.createdAt) | reverse[] |
+              select(.name | startswith("phux-blood.") and endswith($end)) | "\(.name) \(.digest | ltrimstr("sha256:"))"' out.json)
+            if [ -z "$earlier" ]; then echo "::notice::No phux that is out comes before this one: no update from it is shown"; fi
           else
             gh release download channels -R "$GITHUB_REPOSITORY" --pattern blood.json
             named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" blood.json; }
             archive="$(named name)"
-            gh release download blood -R "$GITHUB_REPOSITORY" --pattern "$archive"
-            echo "$(named sha256)  $archive" | shasum -a 256 --check
+            fetched "$archive" "$(named sha256)"
           fi
-          bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit"
+          bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit" ${earlier:+"$earlier"}
       - name: Unpack the app
         run: |
           mkdir "$RUNNER_TEMP/app"

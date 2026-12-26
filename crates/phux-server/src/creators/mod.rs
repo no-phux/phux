@@ -71,7 +71,7 @@ use phux_core::block::{
 };
 use phux_core::{OperationId, ProcIdentity, Stamp};
 use phux_resource::creator::{
-    Access, Flavor, Item, Refused, RunAt, Size, StartHints, Tag, ToCreator,
+    Access, Flavor, Item, Need, Refused, RunAt, Size, StartHints, Tag, ToCreator,
 };
 
 pub use ask::Method;
@@ -278,6 +278,9 @@ pub enum News {
         at: RunAt,
         /// Its name.
         name: Tag,
+        /// What hearing it takes. By the time it is told, its block may be
+        /// gone from the registry.
+        need: Need,
         /// Its body.
         body: Opaque,
     },

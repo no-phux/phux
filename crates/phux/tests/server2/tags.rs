@@ -1,6 +1,6 @@
 //! Tags on blocks, and `#tag` across sessions.
 
-use crate::cli::{phux, with};
+use crate::cli::{phux, shows, with};
 use crate::server::Server;
 
 type Tested = Result<(), Box<dyn std::error::Error>>;
@@ -46,4 +46,18 @@ fn a_tag_names_blocks_in_two_sessions_and_no_other() -> Tested {
         Some(1)
     );
     Ok(())
+}
+
+/// As keys that are sent to a tag do.
+#[test]
+fn what_is_pasted_to_a_tag_goes_to_all_that_have_it() {
+    let server = Server::new();
+    let ats = ["work", "play"].map(|name| with(&server, name, &["cat"]));
+    for at in &ats {
+        phux(&server, &["tag", "add", at, "build"]).ok();
+    }
+    phux(&server, &["send", "--submit", "#build", "to all"]).ok();
+    for at in &ats {
+        shows(&server, at, "to all\nto all");
+    }
 }

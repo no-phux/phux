@@ -137,7 +137,9 @@ async fn open(mut two: Two, target: &str, about: About) -> Done {
         let why = AgentSessionError::Refused(format!("the session did not start: {stage}"));
         return Ok(no(&two, "agent session open", &why));
     }
-    two.talks(key, &about, false).await?;
+    let first = first_in(two.view()?, key, None);
+    two.talks(key, first.as_ref().unwrap_or(&about), false)
+        .await?;
     if !two.json {
         outln!("{resource}");
         return Ok(ExitCode::SUCCESS);
@@ -158,10 +160,13 @@ async fn close(mut two: Two, target: &str) -> Done {
     };
     let view = two.view()?;
     let about = detail_of(view, session.key).map(|detail| detail.about);
+    let host = session.host.as_ref().map(|(host, _)| *host);
+    let next = host.and_then(|host| first_in(view, host, Some(session.key)));
     let close = Request::close(CloseTarget::Block(session.key), 0);
     two.link.done(&close).await?;
-    if let Some(((host, _), about)) = session.host.as_ref().zip(about) {
-        two.talks(*host, &about, true).await?;
+    let is_last = next.is_none();
+    if let Some((host, about)) = host.zip(next.or(about)) {
+        two.talks(host, &about, is_last).await?;
     }
     let resource = address(&session.at);
     if !two.json {
@@ -310,6 +315,22 @@ fn sessions_of(view: &SessionView, host: BlockKey) -> Vec<&Block> {
     let mut found: Vec<_> = view.blocks().filter(bound).collect();
     found.sort_by_key(|block| block.alias);
     found
+}
+
+/// What the first agent in a block says that it is, `but` for one. Another
+/// that it runs for a while, as a tool, does not take its place, and one from
+/// before the block's program was started again is gone.
+fn first_in(view: &SessionView, host: BlockKey, but: Option<BlockKey>) -> Option<About> {
+    let since = view.block(host)?.run.as_ref()?.started;
+    let sessions = sessions_of(view, host).into_iter();
+    let mut sessions = sessions.filter(|session| {
+        let run = session.run.as_ref();
+        Some(session.key) != but && run.is_some_and(|run| run.started >= since)
+    });
+    sessions.find_map(|session| {
+        let about = detail_of(view, session.key)?.about;
+        about.native_id.is_some().then_some(about)
+    })
 }
 
 /// What a session says of itself.

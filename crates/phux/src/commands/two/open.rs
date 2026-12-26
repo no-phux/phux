@@ -8,7 +8,7 @@ use phux_client::blocks::{BlockRow, LinkError, same, terminal};
 use phux_client::project_identity::discover;
 use phux_client::spawn::parse_idempotency_key;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{OnEnd, PlaceAt};
+use phux_core::block::{BlockKey, OnEnd, Open, Outcome, PlaceAt};
 use phux_core::resource::TerminalLaunch;
 use phux_core::session::Attrs;
 use phux_core::{SessionKey, SessionLifetime};
@@ -17,9 +17,11 @@ use phux_protocol::wire::frame::{AttachTarget, SessionLifetime as Asked};
 use serde::Serialize;
 
 use super::attach::shown_last;
-use super::{Done, Refusal, Two, codes, without};
+use super::{Done, EXIT_FAILURE, Refusal, Two, codes, without};
 use crate::commands::attach::far;
-use crate::commands::new::{new_session_name, requested_session_name, session_lifetime};
+use crate::commands::new::{
+    check_name, name_taken, new_session_name, requested_session_name, session_lifetime,
+};
 use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
 
 /// What `--json` answers for a block that was made. Its first fields are those
@@ -30,6 +32,9 @@ pub(super) struct Made {
     /// The number of the new block, `@N`. Absent when nothing was made in the
     /// session.
     pub(super) terminal_id: Option<u64>,
+    /// Always null: a 2.0 server opens on itself alone. 1.x names it, and the
+    /// integrations read it.
+    satellite: (),
     /// The session it is in. Absent when a repeated request finds its block
     /// gone.
     session: Option<String>,
@@ -113,11 +118,11 @@ impl Two {
         &mut self,
         operation: Option<wire::OperationId>,
         request: &Request,
-    ) -> Result<wire::Applied, Refusal> {
-        Ok(match operation {
-            Some(operation) => self.link.done_as(operation, request).await?,
-            None => self.link.done(request).await?,
-        })
+    ) -> Result<wire::Applied, LinkError> {
+        match operation {
+            Some(operation) => self.link.done_as(operation, request).await,
+            None => self.link.done(request).await,
+        }
     }
 
     /// What a request did, if it was carried out before.
@@ -131,6 +136,26 @@ impl Two {
         })
     }
 
+    /// The JSON of a block that was made, unless its program did not start.
+    async fn started(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
+        let row = self.row(found).await?;
+        let key: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
+        let block = self.link.mirror().view().and_then(|view| view.block(key));
+        let outcome = block.and_then(|block| block.run.as_ref()?.outcome.as_ref());
+        let Some(Open::Known(Outcome::NotStarted { stage, errno })) = outcome else {
+            return Ok(row);
+        };
+        let why = errno.map(std::io::Error::from_raw_os_error);
+        let why = why.map_or_else(|| stage.clone(), |why| why.to_string());
+        let at = found.alias.0;
+        Err(Refusal::new(
+            codes::SPAWN_FAILED,
+            format!("the program of @{at} did not start: {why}"),
+            format!("@{at} is kept: `phux rm --yes @{at}` takes it away"),
+            EXIT_FAILURE,
+        ))
+    }
+
     /// The block a request made, as JSON has it. It may have ended already.
     pub(super) async fn made(&mut self, applied: &wire::Applied) -> Result<Made, Refusal> {
         let (session, block) = match applied.blocks.first() {
@@ -139,7 +164,7 @@ impl Two {
                 let words = format!("^{}", made.block.block);
                 let found = self.block(&words).await.map(Some).or_else(or_gone)?;
                 let row = match &found {
-                    Some(found) => self.row(found).await.map(Some).or_else(or_gone)?,
+                    Some(found) => self.started(found).await.map(Some).or_else(or_gone)?,
                     None => None,
                 };
                 (found.map(|found| found.session), Some((made.alias, row)))
@@ -150,6 +175,7 @@ impl Two {
         let line = lines.find(|line| Some(line.session.key) == session);
         Ok(Made {
             schema_version: 1,
+            satellite: (),
             terminal_id: block.as_ref().map(|(alias, _)| alias.0.into()),
             session: line.map(|line| line.session.name.clone()),
             replayed: applied.again,
@@ -157,6 +183,16 @@ impl Two {
             block: block.and_then(|(_, row)| row),
         })
     }
+}
+
+/// Whether nothing was made because a session has that name.
+pub(super) fn is_taken(why: &LinkError) -> bool {
+    let LinkError::Refused(no) = why else {
+        return false;
+    };
+    no.refusal
+        .as_ref()
+        .is_some_and(|why| why.reason == "name_taken")
 }
 
 pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
@@ -168,7 +204,10 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         Err(code) => return Ok(code),
     };
     let name = match name {
-        Some(name) => name,
+        Some(name) => {
+            check_name(&name)?;
+            name
+        }
         None => new_session_name(&two.session_names().await?),
     };
     let shown = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
@@ -199,7 +238,10 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         _ => SessionLifetime::Persistent,
     };
     let create = Request::create_session(name.clone(), lifetime, attrs, &tabs);
-    let applied = two.make(operation, &create).await?;
+    let applied = match two.make(operation, &create).await {
+        Err(why) if is_taken(&why) => return Err(name_taken(&name)),
+        applied => applied?,
+    };
     if !json {
         return two.present(AttachTarget::ByName(name), None, false).await;
     }

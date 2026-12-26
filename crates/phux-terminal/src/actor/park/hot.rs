@@ -48,7 +48,7 @@ pub(in crate::actor) fn hot_loop(
                     return;
                 }
             }
-            PollRead::Hungup => {
+            PollRead::Failed => {
                 let _ = tx.blocking_send(PtyEvent::Eof);
                 park.remove(id);
                 return;
@@ -170,9 +170,12 @@ pub(in crate::actor) fn try_repark(
 pub(in crate::actor) enum PollRead {
     Timeout,
     Ready,
-    Hungup,
+    Failed,
 }
 
+/// Wait for something to read, or for the end. A hangup is `Ready` too, and
+/// only the read finds the end: Linux looks for output first and for the
+/// hangup after, so what is written and closed between the two is not seen.
 pub(in crate::actor) fn poll_readable(file: &File, wait: Duration) -> PollRead {
     let millis = u16::try_from(wait.as_millis()).unwrap_or(u16::MAX);
     let mut fds = [nix::poll::PollFd::new(
@@ -182,12 +185,6 @@ pub(in crate::actor) fn poll_readable(file: &File, wait: Duration) -> PollRead {
     match nix::poll::poll(&mut fds, nix::poll::PollTimeout::from(millis)) {
         Ok(0) | Err(nix::errno::Errno::EINTR) => PollRead::Timeout,
         Ok(_) => match fds[0].revents() {
-            Some(flags)
-                if flags.contains(nix::poll::PollFlags::POLLHUP)
-                    && !flags.contains(nix::poll::PollFlags::POLLIN) =>
-            {
-                PollRead::Hungup
-            }
             Some(flags)
                 if flags.intersects(
                     nix::poll::PollFlags::POLLIN
@@ -202,7 +199,7 @@ pub(in crate::actor) fn poll_readable(file: &File, wait: Duration) -> PollRead {
         },
         Err(err) => {
             tracing::debug!(?err, "pty reader poll failed");
-            PollRead::Hungup
+            PollRead::Failed
         }
     }
 }
@@ -239,7 +236,7 @@ pub(in crate::actor) fn dedicated_loop(
             // The nonblocking master is empty; wait for the next wake
             // instead of spinning.
             Gathered::Pending => {
-                if matches!(poll_readable(file, CANCEL_SLICE), PollRead::Hungup) {
+                if matches!(poll_readable(file, CANCEL_SLICE), PollRead::Failed) {
                     let _ = tx.blocking_send(PtyEvent::Eof);
                     break;
                 }

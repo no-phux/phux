@@ -228,7 +228,7 @@ phux ls --json --process | jq -r '.resources[] | select(.process.foreground) | "
 ### Child panes
 
 A pane spawned from inside another is its child: `phux spawn` and MCP
-`phux_spawn` record the pane they [run in](./agent-reference.md#which-pane-is-yours) as its `parent`; `--parent @N` names
+`phux_spawn` record the pane they [run in](./which-pane.md) as its `parent`; `--parent @N` names
 another and `--parent none` none. A named-session spawn records a parent only
 with `--parent`. `phux ls --json` lists the `parent`, and the desktop sidebar
 folds children under it. The parent is `phux.parent/v1` pane metadata;
@@ -380,17 +380,22 @@ refused by name with `unsupported_server`, exit 2.
 
 | On 1.x | On 2.0 |
 | --- | --- |
-| `ls --json`: `resources[]`, `terminals[]`, a session's `panes` | `blocks[]`, each with `id`, `at` (`@N`), `creator`, `flavor`, `state`, `program`, `directory`. `schema_version` is 5 |
-| `ls --process`, `ls --all` | `program` and `directory` are there without a flag. One server is listed |
+| `ls --json`: `resources[]`, `terminals[]`, a session's `panes` | `blocks[]`, each with `id`, `at` (`@N`), `creator`, `flavor`, `state`, `program`, `directory`. `schema_version` is 5. `computers[]` has the linked ones: `name`, `reachable`, `error` if not, `sessions[]`; it is empty with `SESSION` |
+| `ls --process`, `ls --all` | `program` and `directory` are there without a flag. `--all` adds to `computers[]` those you added |
 | `resource show --json` | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by` and `ports` are the same; the rest is under `block` |
+| `resource wait`: `cursor`, `--after` | Ask again: the answer stays for as long as the pane is kept |
 | `resource methods`: `facet` | `effect` |
 | A command without a target | One that only looks takes the pane in front, else the one last shown to you, and names it. One that writes, types or ends takes its own pane or refuses; `notify` also takes the pane in front |
+| `work:1`, `work:1.0`: a tab's number | `work:logs`, the tab's name, or a key |
+| `phux restore`, `phux relaunch` | Start shells again, and agents whose conversation phux knows. Any other command waits for a person: Enter in the pane, or `phux relaunch --approve-raw @N` outside of phux |
 | `watch` words `agent_state`, `idle`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#on-a-20-server) |
 | `notify --id` | Each note stands by itself |
 | `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |
 | `agent set --state` | Refused. The hook of an agent says it with `agent report-state` |
+| `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
 | Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
 | `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
+| `share`, `mission start` | Not there yet |
 
 [Hooks](./hooks.md), startup sidecars, actions and
 [Lua scripts](./lua.md#plugin-event-scripts) get the same variables on both, and

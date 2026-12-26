@@ -55,6 +55,7 @@ mod digest;
 mod event;
 mod facts;
 mod fault;
+pub mod forward;
 mod greeting;
 pub mod host;
 mod json;

@@ -4,6 +4,8 @@
 use std::io::IsTerminal as _;
 use std::path::Path;
 
+#[cfg(feature = "blood-tui")]
+use phux_config::socket::LINE_ONE_SOCKET;
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_server::migrate::Along;
 use phux_server::server2::{Came, Old};
@@ -63,6 +65,36 @@ pub(super) fn say(socket: &Path) {
     }
 }
 
+/// The same for the screen of an attach, which covers what was said before it.
+/// Once for each such server; one that can't be named by its process is not.
+#[cfg(feature = "blood-tui")]
+pub(super) fn card(socket: &Path) -> Option<String> {
+    let pid = server_pid(&socket.with_file_name(LINE_ONE_SOCKET))?.to_string();
+    let told = phux_config::instance::state_dir().join("told-of-old");
+    if std::fs::read_to_string(&told).is_ok_and(|known| known == pid) {
+        return None;
+    }
+    let old = Old::beside(socket)?;
+    // Told again and again is worse than not at all.
+    std::fs::write(&told, pid).ok()?;
+    Some(on_card(&old, Came::to(socket).as_ref()))
+}
+
+/// The first line is its title.
+#[cfg(feature = "blood-tui")]
+fn on_card(old: &Old, came: Option<&Came>) -> String {
+    let came = came.map_or_else(String::new, |came| {
+        format!("\nTheir names, tabs and folders {}.", outcome(came))
+    });
+    format!(
+        "The phux from before 2.0 still runs\nUntil they end, {} stay in it.{came}\n\n\
+         To see them:\n  {}\nTo end it and them:\n  {}",
+        kept(old),
+        typed_at(&old.socket, "attach"),
+        typed_at(&old.socket, "server stop")
+    )
+}
+
 /// The server on that computer speaks 1.x.
 pub(super) fn there(computer: Option<&str>) -> Refusal {
     let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
@@ -106,7 +138,8 @@ pub(crate) fn after_update() -> Option<String> {
         "\nThis is phux 2.0. `phux` starts a new server with your sessions, their tabs and folders.\n\
          Nothing was ended: {runs}.\n\
          To go on with them:     phux --socket {at} attach\n\
-         To go back to phux 1.x: phux update --rollback (what you make in 2.0 stays in 2.0)"
+         To go back to phux 1.x: phux channel stable (your 1.x sessions are as you left them, and \
+         what you make in 2.0 stays in 2.0)"
     ))
 }
 
@@ -116,7 +149,22 @@ fn many(count: usize, one: &str) -> String {
 
 fn words(old: &Old, pid: Option<i32>, came: Option<&Came>) -> String {
     let pid = pid.map_or_else(String::new, |pid| format!(" (pid {pid})"));
-    let kept = old.kept.map_or_else(
+    let kept = kept(old);
+    let came = came.map_or_else(String::new, |came| {
+        format!("; their names, tabs and folders {}", outcome(came))
+    });
+    format!("a phux 1.x server still runs here{pid}. {kept} stay in it until they end{came}")
+}
+
+fn outcome(came: &Came) -> String {
+    came.why.as_ref().map_or_else(
+        || format!("came along{}", left(&came.along)),
+        |why| format!("did not come along: {why}"),
+    )
+}
+
+fn kept(old: &Old) -> String {
+    old.kept.map_or_else(
         || "its programs".to_owned(),
         |(panes, sessions)| {
             let (panes, sessions) = (
@@ -125,15 +173,7 @@ fn words(old: &Old, pid: Option<i32>, came: Option<&Came>) -> String {
             );
             format!("{panes} in {sessions}")
         },
-    );
-    let came = came.map_or_else(String::new, |came| {
-        let what = came.why.as_ref().map_or_else(
-            || format!("came along{}", left(&came.along)),
-            |why| format!("did not come along: {why}"),
-        );
-        format!("; their names, tabs and folders {what}")
-    });
-    format!("a phux 1.x server still runs here{pid}. {kept} stay in it until they end{came}")
+    )
 }
 
 /// The same when that server is gone.
@@ -209,6 +249,36 @@ mod tests {
             "until they end; their names, tabs and folders came along, but not 2 panes on other \
              computers and 1 document or page"
         ));
+        Ok(())
+    }
+
+    #[cfg(feature = "blood-tui")]
+    #[test]
+    fn a_card_has_what_came_and_the_commands_to_copy() -> serde_json::Result<()> {
+        let mut old = old(Some((30, 4)));
+        assert_eq!(
+            on_card(&old, None),
+            "The phux from before 2.0 still runs\nUntil they end, 30 panes in 4 sessions stay in it.\n\n\
+             To see them:\n  phux --socket /run/phux.sock attach\n\
+             To end it and them:\n  phux --socket /run/phux.sock server stop"
+        );
+        old.socket = "/run/my own/phux.sock".into();
+        let some = came(Along {
+            elsewhere: 2,
+            others: 1,
+            ..Along::default()
+        })?;
+        let card = on_card(&old, Some(&some));
+        assert!(card.contains(
+            "\nTheir names, tabs and folders came along, but not 2 panes on other computers and \
+             1 document or page.\n\n"
+        ));
+        assert!(
+            card.contains("--socket '/run/my own/phux.sock' attach"),
+            "{card}"
+        );
+        let none = read(json!({ "why": "it is damaged" }))?;
+        assert!(on_card(&old, Some(&none)).contains("did not come along: it is damaged."));
         Ok(())
     }
 

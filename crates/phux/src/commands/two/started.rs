@@ -9,7 +9,7 @@ use phux_config::socket::{SocketState, probe_settled};
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 
-use super::{WELCOME, greeted, judged};
+use super::{answers_within, greeted, judged};
 use crate::commands::build_cli_runtime;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::server::{EnsureDisposition, ensure_server_unseeded};
@@ -30,12 +30,13 @@ pub(super) fn started(runtime: &Runtime, socket: &Path, json: bool) -> Result<Li
             Refusal::new(codes::NO_SERVER, message, "", EXIT_FAILURE)
         })
     };
+    let within = answers_within();
     let (_, met) = outlive(
         ensure,
-        || greet(runtime, socket, WELCOME),
+        || greet(runtime, socket, within),
         || is_there(socket),
     )?;
-    judged(socket, met)
+    judged(socket, within, met)
 }
 
 /// What `ensure` made sure of, for whoever connects next. One that is busy is

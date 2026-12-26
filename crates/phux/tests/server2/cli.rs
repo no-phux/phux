@@ -173,7 +173,7 @@ fn a_refusal_says_why() {
 
     with(&server, "work", &["cat"]);
     let again = phux(&server, &["new", "--json", "-s", "work"]).refusal();
-    assert_eq!(again.0, "cli_error");
+    assert_eq!(again.0, "session_exists");
     phux(
         &server,
         &["spawn", "--json", "--session", "work", "--", "cat"],
@@ -228,7 +228,25 @@ fn asking_again_with_the_same_key_makes_nothing() {
     let first = phux(&server, &ask).json();
     let again = phux(&server, &ask).json();
     assert_eq!(first["terminal_id"], again["terminal_id"]);
+    // Published integrations refuse an answer without it.
+    assert!(
+        first
+            .get("satellite")
+            .is_some_and(serde_json::Value::is_null)
+    );
     assert_eq!(again["replayed"], true);
+}
+
+/// Said as on 1.x, so that a script waits for no program that never ran.
+#[test]
+fn what_could_not_be_made_is_refused() {
+    let server = Server::new();
+    let made = |args: &[&str]| phux(&server, args).refusal().0;
+    let new = ["new", "--json", "-s", "work", "--"];
+    assert_eq!(made(&[&new[..], &["/no/such"]].concat()), "spawn_failed");
+    assert_eq!(made(&[&new[..], &["cat"]].concat()), "session_exists");
+    let spawn = ["spawn", "--json", "--session", "work", "--", "/no/such"];
+    assert_eq!(made(&spawn), "spawn_failed");
 }
 
 /// Without a target it is what a client shows, or the only block there is.

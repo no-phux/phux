@@ -22,6 +22,10 @@ pub(super) struct Declared {
     /// named it, or has since.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) name: Option<String>,
+    /// Somebody chose that name. It stays when agents come and go, until
+    /// somebody takes it away.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) is_chosen: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,6 +44,23 @@ impl Declared {
         record.attention = self.attention.or(record.attention);
         record.session = self.session.or_else(|| record.session.take());
     }
+
+    /// What is left of it when the agent leaves.
+    pub(super) fn chosen(self) -> Option<Self> {
+        self.is_chosen.then_some(Self {
+            kind: None,
+            session: None,
+            ..self
+        })
+    }
+}
+
+/// The agent whose hook or wrapper runs this, which says so by naming it. A person's
+/// shell may have the variable too, so what is said has to fit it where it can.
+pub(super) fn speaker() -> Option<String> {
+    std::env::var("PHUX_AGENT_KIND")
+        .ok()
+        .filter(|kind| !kind.is_empty())
 }
 
 impl Two {

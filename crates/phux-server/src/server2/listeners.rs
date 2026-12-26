@@ -20,13 +20,14 @@ use tokio_util::sync::CancellationToken;
 
 use super::client::Client;
 use super::host::Host;
+use super::old::Old;
 use super::rights::{self, Rights};
 use super::socket::{Entry, accept_outside};
 use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
 use crate::auth::{BearerAdmission, ConnectionIdentity, Standing};
 use crate::edge2::No;
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
-use crate::runtime::{Home, Listening, ServerEnv, ServerError};
+use crate::runtime::{Home, Listening, ServerEnv, ServerError, Waits};
 use crate::transport::Incoming;
 use crate::transport::iroh::IrohListen;
 use crate::transport::quic::QuicListener;
@@ -119,6 +120,11 @@ impl Home for Outside {
         listener
             .with_tailnet_owner(self.listening.tailnet_owner)
             .with_satellites(self.entry.ways.inbound())
+    }
+
+    fn waits(&self) -> Waits {
+        let at = self.entry.host.with(|server, _| server.at.clone());
+        Waits::Behind(Box::new(move || Old::is_beside(&at)))
     }
 
     fn stops(&self) -> &CancellationToken {
@@ -219,7 +225,7 @@ impl Guests {
         let grant = self.policy.authorize_hello(&identity.peer, credential);
         let grant = grant.await.ok()?;
         let caller = if grant.is_owner() {
-            let pid = pid_of(identity);
+            let pid = pid_of(identity).unwrap_or(0);
             host.with(|server, _| server.caller(pid))
         } else {
             Caller {

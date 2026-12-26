@@ -28,6 +28,7 @@ mod doctor;
 mod download;
 mod enter;
 mod fork;
+mod forward;
 mod git;
 mod launch;
 mod look;
@@ -57,17 +58,20 @@ mod watch;
 mod wheel;
 pub(crate) mod worktree;
 
-use refusals::{LIST, no_command, not_yet, replaced, without};
+use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
 pub(crate) use doctor::doctor;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
+use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::wire::frame::ErrorCode;
 use tokio::runtime::Runtime;
@@ -80,9 +84,7 @@ use crate::commands::update::handoff::typed_at;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-/// How long a server has for its welcome.
-const WELCOME: Duration = Duration::from_secs(5);
-
+pub(crate) use doctor::checklist_of;
 pub(crate) use enter::{attach_there, begin_there};
 
 /// A verb's connection to a 2.0 server, and how it answers.
@@ -278,25 +280,46 @@ impl Two {
     }
 }
 
+/// How long a server has for its welcome, as `PHUX_TIMEOUT` says.
+fn answers_within() -> Duration {
+    installed_deadline().unwrap_or(Duration::MAX)
+}
+
 pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
-    connect_within(socket, WELCOME).await
+    connect_within(socket, answers_within()).await
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
-    judged(socket, tokio::time::timeout(within, greeted(socket)).await)
+    judged(
+        socket,
+        within,
+        tokio::time::timeout(within, greeted(socket)).await,
+    )
 }
 
 /// What a person is told when a server was not met.
-fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Result<Link, Refusal> {
+fn judged(
+    socket: &Path,
+    within: Duration,
+    met: Result<Result<Link, LinkError>, Elapsed>,
+) -> Result<Link, Refusal> {
     let why = match met {
         Ok(Ok(link)) => return Ok(link),
         Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
-            old::there(super::attach::far::asked().as_deref())
+            use super::attach::far::{asked, asked_at};
+            old::there(asked_at(socket).or_else(asked).as_deref())
         }
         Ok(Err(LinkError::Io(why)))
             if old::is_nobody(&why) && !super::attach::far::is_way(socket) =>
         {
             old::none_answers(socket)
+        }
+        // One runs there, as far as this can tell.
+        Ok(Err(LinkError::Io(why))) if why.kind() == io::ErrorKind::PermissionDenied => {
+            let forbids = "a sandbox may forbid it: allow this socket there, or run phux outside";
+            let remedy = socket_denied_remedy(&why, socket).unwrap_or_else(|| forbids.to_owned());
+            let message = format!("phux may not open the socket {}: {why}", socket.display());
+            Refusal::new(codes::TRANSPORT, message, remedy, EXIT_FAILURE)
         }
         // A 1.x phux is never started in its place.
         Ok(Err(why)) => Refusal::new(
@@ -307,7 +330,11 @@ fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Resul
         ),
         Err(_) => Refusal::new(
             codes::TIMEOUT,
-            format!("the server at {} does not answer", socket.display()),
+            format!(
+                "the server at {} did not answer within {} s",
+                socket.display(),
+                within.as_secs_f64()
+            ),
             look(socket),
             EXIT_UNREACHABLE,
         ),
@@ -357,6 +384,7 @@ async fn with_files(two: Two, command: Command) -> Done {
     match command {
         Command::Cp(args) => cp::run(two, args).await,
         Command::Download(args) => download::run(two, args).await,
+        Command::Forward(args) => forward::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,
         other => in_a_block(two, other).await,

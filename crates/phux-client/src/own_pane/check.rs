@@ -4,7 +4,6 @@
 use std::path::Path;
 use std::time::Duration;
 
-use phux_core::process::TerminalProcessState;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, ErrorCode, Scope, WHOAMI_KEY,
@@ -114,7 +113,7 @@ fn in_hook() -> bool {
     std::env::var_os("PHUX_EVENT").is_some_and(|event| !event.is_empty())
 }
 
-pub(super) const NOT_HERE: &str = "this process is not running in it: it left the pane, inherited the \
+const NOT_HERE: &str = "this process is not running in it: it left the pane, inherited the \
                         variable elsewhere, or is a hook told which pane its event is about";
 
 /// The finding for a process the pane's own is no ancestor of. `shown`: a
@@ -146,8 +145,10 @@ pub(super) struct Seen {
 pub(super) enum Pane {
     /// The server has no such pane.
     Gone,
-    /// Its process facts, unless the server did not give them.
-    Known(Option<Box<TerminalProcessState>>),
+    /// Its program has ended.
+    Ended,
+    /// The pid of its program, unless the server did not say.
+    Runs(Option<i32>),
 }
 
 /// The pid of pane `id`'s process, or what its absence says. `in_tmux`: the
@@ -158,16 +159,13 @@ pub(super) fn pane_process(
     in_tmux: bool,
 ) -> Result<i32, Found> {
     let seen = seen.map_err(|err| Found::Unknown(format!("its server did not say: {err}")))?;
-    let process = match seen.pane {
-        Pane::Gone => return Err(Found::Not("its server has no such pane".to_owned())),
-        Pane::Known(process) => process,
-    };
-    let unsaid = || Found::Unknown("its server does not say what runs in it".to_owned());
-    let process = process.ok_or_else(unsaid)?;
-    if process.exit.is_some() {
-        return Err(Found::Not("the pane's program has ended".to_owned()));
-    }
-    let root = process.child.ok_or_else(unsaid)?.pid;
+    let root = match seen.pane {
+        Pane::Gone => Err(Found::Not("its server has no such pane".to_owned())),
+        Pane::Ended => Err(Found::Not("the pane's program has ended".to_owned())),
+        Pane::Runs(pid) => {
+            pid.ok_or_else(|| Found::Unknown("its server does not say what runs in it".to_owned()))
+        }
+    }?;
     if !seen.hidden {
         return Ok(root);
     }
@@ -181,7 +179,7 @@ pub(super) fn pane_process(
 
 /// Whether the pane's process `root` is out of sight. Linux reports a server outside this pid namespace as 0: a container, or the
 /// sandbox an agent runs its commands in. Pids name nothing across it.
-fn out_of_sight(server: Option<i32>, root: i32) -> bool {
+pub(super) fn out_of_sight(server: Option<i32>, root: i32) -> bool {
     use rustix::process::{Pid, test_kill_process};
     server == Some(0)
         || Pid::from_raw(root)
@@ -198,6 +196,10 @@ async fn exchange(socket: &Path, id: u32) -> Result<Seen, AttachError> {
 }
 
 async fn ask(socket: &Path, id: u32) -> Result<Seen, AttachError> {
+    #[cfg(feature = "line2")]
+    if phux_config::socket::is_line_two(socket) {
+        return super::two::ask(socket, id).await;
+    }
     let mut conn = Connection::connect(socket).await?;
     let server = conn.peer_pid();
     let command = Command::GetTerminalState {
@@ -208,19 +210,18 @@ async fn ask(socket: &Path, id: u32) -> Result<Seen, AttachError> {
     let (result, _) = conn.request(1, command).await?.into_parts();
     let pane = match result {
         CommandResult::OkWith(CommandValue::Json(json)) => {
-            Pane::Known(crate::resource::show::parse_process(&json).map(Box::new))
+            match crate::resource::show::parse_process(&json) {
+                Some(process) if process.exit.is_some() => Pane::Ended,
+                process => Pane::Runs(process.and_then(|process| Some(process.child?.pid))),
+            }
         }
         CommandResult::Error {
             code: ErrorCode::TerminalNotFound,
             ..
         } => Pane::Gone,
-        _ => Pane::Known(None),
+        _ => Pane::Runs(None),
     };
-    let root = match &pane {
-        Pane::Known(Some(process)) => process.child.map(|child| child.pid),
-        _ => None,
-    };
-    let hidden = root.is_some_and(|root| out_of_sight(server, root));
+    let hidden = matches!(pane, Pane::Runs(Some(root)) if out_of_sight(server, root));
     let says = if hidden {
         peer_pane(&mut conn).await?
     } else {

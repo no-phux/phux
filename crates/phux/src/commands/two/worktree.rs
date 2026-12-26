@@ -14,8 +14,8 @@ use phux_protocol::ids::SessionId;
 use phux_protocol::wire::frame::AttachTarget;
 use phux_protocol::wire::info::SessionInfo;
 
-use super::open::{attrs_at, opening};
-use super::{Done, Refusal, Two, done, there};
+use super::open::{attrs_at, is_taken, opening};
+use super::{Done, Refusal, Two, codes, done, there};
 use crate::commands::attach::interactive_tty_preflight;
 use crate::commands::worktree::emit_binding;
 
@@ -57,19 +57,18 @@ async fn bound(mut two: Two, want: Wanted<'_>) -> Done {
     let name = want.name;
     let id = match new {
         Some(id) => id,
-        None if want.json => two.block(name).await?.alias.0,
+        None if want.json => two.block(name).await?.alias.0.into(),
         None => {
             outln!("Session {name} is already open. Next: `phux attach {name}`.");
             return Ok(ExitCode::SUCCESS);
         }
     };
-    let id = u64::from(id);
     Ok(emit_binding(want.json, want.branch, want.path, name, id))
 }
 
 /// The number of its first block. `None` when somebody else made the session
 /// in the meantime, and that is as good.
-async fn make(two: &mut Two, want: &Wanted<'_>) -> Result<Option<u32>, Refusal> {
+async fn make(two: &mut Two, want: &Wanted<'_>) -> Result<Option<u64>, Refusal> {
     let path = want.path.canonicalize();
     let path = path.unwrap_or_else(|_| want.path.to_owned());
     let tab = OpenTab::of(opening(
@@ -85,10 +84,28 @@ async fn make(two: &mut Two, want: &Wanted<'_>) -> Result<Option<u32>, Refusal> 
     let lifetime = SessionLifetime::Persistent;
     let create = Request::create_session(want.name.to_owned(), lifetime, attrs, &[tab]);
     match two.make(None, &create).await {
-        Ok(applied) => Ok(applied.blocks.first().map(|made| made.alias.0)),
-        Err(_) if want.open && two.session(want.name).await?.is_some() => Ok(None),
-        Err(why) => Err(why),
+        // Whoever looks at it sees what became of its program.
+        Ok(_) if want.attach => Ok(None),
+        Ok(applied) => match two.made(&applied).await {
+            Ok(made) => Ok(made.terminal_id),
+            Err(why) => Err(kept(why, want, &path)),
+        },
+        Err(why) if want.open && is_taken(&why) => Ok(None),
+        Err(why) => Err(why.into()),
     }
+}
+
+/// Name what a program that did not start leaves behind, if this made it.
+fn kept(mut why: Refusal, want: &Wanted<'_>, path: &Path) -> Refusal {
+    if !want.open && why.err.code == codes::SPAWN_FAILED {
+        let path = phux_core::escape_command(&[path.display().to_string()]);
+        why.err.remedy = format!(
+            "the worktree and its session {} are kept: `phux worktree remove {path}` takes both \
+             away",
+            want.name
+        );
+    }
+    why
 }
 
 /// The sessions there, with what they recorded of where they were made.

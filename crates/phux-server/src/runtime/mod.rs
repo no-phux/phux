@@ -16,7 +16,7 @@ mod agent_endpoint;
 mod api;
 pub use api::public_api_operations;
 pub(crate) mod apps;
-mod checklist;
+pub(crate) mod checklist;
 pub(crate) mod clipboard;
 mod command_tasks;
 pub mod commands;
@@ -92,6 +92,8 @@ pub use config::{
 };
 use listeners::DISABLE_AUTO_LISTEN_ENV;
 pub(crate) use listeners::Home;
+#[cfg(feature = "line2")]
+pub(crate) use listeners::Waits;
 #[cfg(test)]
 use listeners::remote::build_quic_listener_for;
 use listeners::remote::remote_certificate;

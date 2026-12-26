@@ -18,6 +18,7 @@ use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
 use crate::commands::attach::far::on_there;
 use crate::commands::confirm::confirmed_for;
 use crate::commands::kill::nothing_to_kill;
+use crate::commands::new::check_name;
 use crate::commands::{DetachArgs, KillArgs, LockArgs, RenameArgs, RmArgs, UnlockArgs};
 use crate::output::quoted;
 
@@ -108,7 +109,10 @@ impl Two {
 pub(super) async fn rename(mut two: Two, args: RenameArgs) -> Done {
     let name = args.new_name;
     let request = match two.thing(&args.target).await? {
-        Thing::Session(session) => Request::rename_session(session, name.clone()),
+        Thing::Session(session) => {
+            check_name(&name)?;
+            Request::rename_session(session, name.clone())
+        }
         Thing::Tab(tab) => Request::rename_tab(tab, Some(name.clone())),
         Thing::Block(block) => Request::rename_block(block, Some(name.clone())),
     };

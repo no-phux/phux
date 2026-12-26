@@ -71,6 +71,20 @@ export class Server {
     this.#process = undefined;
   }
 
+  /** Where it keeps its things, for a client that starts the next one. */
+  get home(): string {
+    const names = Object.entries(this.env).filter(([name]) => /^(HOME|XDG_.*)$/.test(name));
+    return names.map(([name, at]) => `${name}=${at}`).join(" ");
+  }
+
+  /** It falls, and whoever is attached starts the next one. */
+  async fall(): Promise<void> {
+    this.#process?.kill("SIGKILL");
+    await this.#process?.exited;
+    this.#process = undefined;
+    this.#restarted = true;
+  }
+
   async close(): Promise<void> {
     await this.stop();
     rmSync(this.dir, { recursive: true, force: true });
@@ -166,22 +180,16 @@ export async function liveCheck(
   const says = (id: string, line: string): boolean => server.screen(id).lines.includes(line);
   /** The client's process id is left in a file, so it can be signalled. */
   const pidFile = join(desk.dir, "client.pid");
-  const start = (session = WORK): void =>
+  /** `bin` is what it starts a 2.0 server with that fell: nothing, so that one stays away. */
+  const start = (session = WORK, bin = "/bin/false"): void =>
     keys(
-      `clear; sh -c 'echo $$ >${pidFile}; exec ${resolve(client)} attach ${server.socket} --name ${session}'; echo rc=$?`,
+      `clear; sh -c 'echo $$ >${pidFile}; exec env ${server.home} PHUX_BIN=${bin} ${resolve(client)} attach ${server.socket} --name ${session}'; echo rc=$?`,
       "Enter",
     );
-  /** The session is made anew, or is there with programs that ended, which Enter starts. */
+  /** The session is made anew, or is there and its shell is started again. */
   const revive = async (): Promise<void> => {
     await server.start();
     if (!server.run("ls").includes(WORK)) server.run("new", "--json", "-s", WORK, "--", "/bin/sh");
-  };
-  const restarted = async (): Promise<void> => {
-    if (Server.socketName === "s") return;
-    await step("its program ended with the server, and it says so", () =>
-      text().includes("Press Enter"),
-    );
-    keys("Enter");
   };
   const left = (status: number): boolean =>
     text().includes(`rc=${status}`) && !text().includes("+ session");
@@ -392,7 +400,6 @@ export async function liveCheck(
     await server.stop();
     await revive();
     start();
-    await restarted();
     await step(
       "attached to the server that came back",
       () => text().includes("+ session") && shows(pane(0)),
@@ -406,7 +413,6 @@ export async function liveCheck(
     );
     // So is the end of a line that a person is still typing then.
     await Bun.sleep(800);
-    await restarted();
     await step(
       "and is attached to again when it returns",
       () => !text().includes("trying again") && text().includes("+ session") && shows(pane(0)),
@@ -414,21 +420,30 @@ export async function liveCheck(
     keys("echo back", "Enter");
     await step("typing works again", () => says(pane(0), "back") && shows(pane(0)));
     await step("and nothing typed before it ran", () => !says(pane(0), "stray"));
-    await server.stop("SIGKILL");
-    await step(
-      "a server that stays away ends the client with a reason",
-      () => left(69) && text().includes("went away"),
-    );
-    if (Server.socketName === "s") return;
-
-    await revive();
-    start();
-    await restarted();
+    if (Server.socketName === "s") {
+      await server.stop("SIGKILL");
+      await step(
+        "a server that stays away ends the client with a reason",
+        () => left(69) && text().includes("went away"),
+      );
+      return;
+    }
+    // A 2.0 server that fell gets a minute to come back.
+    keys("C-a", "d");
+    await step("detached from the server that returned", () => left(0));
+    start(WORK, resolve(phux));
     await step("attached once more", () => text().includes("+ session") && shows(pane(0)));
+    await server.fall();
+    await step(
+      "a server that fell is started again, and that is said",
+      () => text().includes("was started again") && shows(pane(0)),
+    );
+    keys("echo before", "Enter");
+    await until("a line to be gone", () => says(pane(0), "before"));
     await server.restart();
-    await restarted();
+    await step("a restart keeps the client", () => !says(pane(0), "before") && shows(pane(0)));
     keys("echo again", "Enter");
-    await step("a restart keeps the client", () => says(pane(0), "again") && shows(pane(0)));
+    await step("which types on", () => says(pane(0), "again") && shows(pane(0)));
     await server.stop();
     await step(
       "a server that is ended ends it, and says so",

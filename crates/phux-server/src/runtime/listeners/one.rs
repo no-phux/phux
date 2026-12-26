@@ -5,7 +5,7 @@ use std::sync::Arc;
 use phux_protocol::wire::RemoteListenerSlot;
 use tokio_util::sync::CancellationToken;
 
-use super::Home;
+use super::{Home, Waits};
 use crate::runtime::ServerEnv;
 use crate::runtime::apps::InputLane;
 use crate::runtime::config::ServerError;
@@ -43,6 +43,10 @@ impl Home for One {
         listener
             .with_satellites(self.state.with(|s| s.federation().adopter()))
             .with_tailnet_owner(self.state.with(|s| s.config().tailnet_owner))
+    }
+
+    fn waits(&self) -> Waits {
+        Waits::Briefly
     }
 
     fn stops(&self) -> &CancellationToken {

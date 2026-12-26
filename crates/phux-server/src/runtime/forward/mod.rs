@@ -7,10 +7,10 @@
 //! listeners) is in [`registry`] and server listeners in [`listen`].
 
 pub(crate) mod agent;
-mod listen;
+pub(crate) mod listen;
 pub(crate) mod registry;
 mod slots;
-mod stream;
+pub(crate) mod stream;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -176,7 +176,7 @@ fn answer(ctx: &CommandContext, forwards: &Forwards, op: ForwardOp) -> CommandRe
 
 /// Where an admitted open dials.
 #[derive(Debug, PartialEq, Eq)]
-enum Target {
+pub(crate) enum Target {
     /// This machine's loopback, or an allow-listed address: tried in order.
     Addrs(Vec<SocketAddr>),
     /// An allow-listed `host:port` the server's own configuration names.
@@ -188,7 +188,7 @@ enum Target {
 /// The dial for the Unix socket at `path`, or the refusal: only an absolute
 /// path `allow` spells out exactly. There is no default one, and the path is
 /// compared as text, so nothing the client names is resolved or followed.
-fn unix_target(path: &str, allow: &[String]) -> Result<Target, CommandResult> {
+pub(crate) fn unix_target(path: &str, allow: &[String]) -> Result<Target, CommandResult> {
     if !path.starts_with('/') {
         return Err(CommandResult::error(
             ErrorCode::InvalidCommand,
@@ -226,7 +226,7 @@ fn admit_open_unix(
 /// ever looked up: `localhost` and any `NAME.localhost` (RFC 6761) are this
 /// machine's two loopback addresses, and any other name must be one
 /// `allow` spells out.
-fn target(addr: &str, port: u16, allow: &[String]) -> Result<Target, CommandResult> {
+pub(crate) fn target(addr: &str, port: u16, allow: &[String]) -> Result<Target, CommandResult> {
     if let Err(err) = phux_config::machine_policy::MachinePolicy::read().hostname(addr) {
         return Err(CommandResult::error(
             ErrorCode::Unavailable,
@@ -265,7 +265,7 @@ fn target(addr: &str, port: u16, allow: &[String]) -> Result<Target, CommandResu
 }
 
 /// `host:port`, with an IPv6 address bracketed, as `allow` spells a target.
-fn literal(addr: &str, port: u16) -> String {
+pub(crate) fn literal(addr: &str, port: u16) -> String {
     if addr.contains(':') {
         format!("[{addr}]:{port}")
     } else {
@@ -409,7 +409,7 @@ async fn open(
     CommandResult::OkWith(CommandValue::ForwardOpened(id))
 }
 
-async fn connect(target: Target) -> std::io::Result<Stream> {
+pub(crate) async fn connect(target: Target) -> std::io::Result<Stream> {
     let policy = phux_config::machine_policy::MachinePolicy::read();
     policy.transport("forward", None)?;
     match target {

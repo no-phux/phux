@@ -9,6 +9,7 @@ use phux_protocol::v2::server::ToClient;
 
 use crate::box_there::Any;
 use crate::client::Client;
+use crate::line::Computer;
 use crate::looks::{dismissed, not_allowed};
 use crate::server::until;
 
@@ -55,6 +56,66 @@ fn a_block_on_a_linked_computer_is_reached() {
     until("it ends there", || {
         (far.says(&["snapshot", "@1"]).code != Some(0)).then_some(())
     });
+}
+
+#[test]
+fn the_list_has_what_runs_on_linked_computers() {
+    let (near, far) = pair();
+    near.does(&["new", "--json", "-s", "here", "--", "/bin/cat"]);
+    let listed = near.does(&["ls"]);
+    assert!(listed.contains("box has no sessions"), "{listed}");
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    let listed = near.does(&["ls"]);
+    assert!(listed.contains("box/work"), "{listed}");
+    // A script goes through what is here.
+    assert_eq!(near.does(&["ls", "--quiet"]).trim(), "here");
+    let listed = || -> serde_json::Value {
+        let mut listed: serde_json::Value =
+            serde_json::from_str(&near.does(&["ls", "--json"])).unwrap();
+        serde_json::Value::take(&mut listed["computers"][0])
+    };
+    let there = listed();
+    assert_eq!(there["name"], "box");
+    assert_eq!(there["sessions"][0]["name"], "work");
+
+    drop(far);
+    let away = listed();
+    assert_eq!(away["reachable"], false, "{away}");
+    let listed = near.does(&["ls"]);
+    assert!(listed.contains("box can't be listed: "), "{listed}");
+    assert!(listed.contains("here"), "{listed}");
+}
+
+#[test]
+fn the_whole_list_has_the_computers_that_were_added() {
+    let (near, far) = (Any::start(2), Any::start(2));
+    near.adds(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    assert!(!near.does(&["ls"]).contains("box"));
+    let listed = near.does(&["ls", "--all"]);
+    assert!(listed.contains("box/work"), "{listed}");
+    drop(far);
+    let listed = near.does(&["ls", "--all", "--json"]);
+    let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    assert_eq!(listed["computers"][0]["reachable"], false, "{listed}");
+}
+
+#[test]
+fn the_doctor_says_what_works_on_a_linked_computer() -> Result<(), Box<dyn std::error::Error>> {
+    let (near, far) = (Any::start(2), Computer::new()?);
+    let mut server = far.starts(&["--session", "work"])?;
+    near.knows("satellites", &far.command(&[]));
+    let said = near.does(&["doctor", "--remote", "box", "--json"]);
+    let said: serde_json::Value = serde_json::from_str(&said)?;
+    assert_eq!(said["host"], "box");
+    let items = said["checklist"]["items"].as_array().unwrap();
+    let is_there = |id| items.iter().any(|item| item["id"] == id);
+    assert!(is_there("agent_status") && is_there("skill"), "{said}");
+    let read = near.does(&["doctor", "--remote", "box"]);
+    assert!(read.contains("What works on box"), "{read}");
+    far.stops()?;
+    server.wait()?;
+    Ok(())
 }
 
 /// What the computer of that server is called.

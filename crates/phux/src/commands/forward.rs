@@ -19,7 +19,7 @@ use super::forward_remote::Reverses;
 
 /// One `-L` (or `-R`) argument: where to listen and what to reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Spec {
+pub(in crate::commands) struct Spec {
     pub(super) bind: String,
     pub(super) local_port: u16,
     pub(super) host: String,
@@ -116,16 +116,18 @@ impl Listener for Activity {
 }
 
 /// What one run forwards, parsed before anything is dialed.
-struct Plan {
-    local: Vec<Spec>,
-    reverse: Vec<Spec>,
-    pane: Option<PaneForward>,
+pub(in crate::commands) struct Plan {
+    pub(in crate::commands) local: Vec<Spec>,
+    pub(in crate::commands) reverse: Vec<Spec>,
+    pub(in crate::commands) pane: Option<PaneForward>,
     /// The ports the pane listens on, once read.
-    pane_ports: Vec<u16>,
+    pub(in crate::commands) pane_ports: Vec<u16>,
 }
 
 impl Plan {
-    fn parse(args: &crate::commands::ForwardArgs) -> Result<Self, ExitCode> {
+    pub(in crate::commands) fn parse(
+        args: &crate::commands::ForwardArgs,
+    ) -> Result<Self, ExitCode> {
         let usage = |flag: &str, raw: &str, err: String| {
             error!("{flag} {raw}: {err}");
             ExitCode::from(2)
@@ -157,7 +159,7 @@ impl Plan {
         })
     }
 
-    const fn forwards_anything(&self) -> bool {
+    pub(in crate::commands) const fn forwards_anything(&self) -> bool {
         !self.local.is_empty() || !self.reverse.is_empty() || self.pane.is_some()
     }
 }

@@ -397,9 +397,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 Ok(())
             }
             Report::BlockEvent { name, body } => {
-                if self.flavor(id, at)?.event(name.as_str()).is_none() {
+                let Some(spec) = self.flavor(id, at)?.event(name.as_str()) else {
                     return Err(Failed::Not(format!("event {name} is not declared")));
-                }
+                };
+                let need = spec.need.clone();
                 if body.bytes.len() > MAX_EVENT_BYTES {
                     return Err(Failed::Not(format!("event {name} is too large")));
                 }
@@ -409,6 +410,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 self.around.news(News::Event {
                     at,
                     name: name.clone(),
+                    need,
                     body: body.clone(),
                 });
                 Ok(())

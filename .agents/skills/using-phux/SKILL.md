@@ -61,6 +61,12 @@ A timeout or cancellation stops observation, not the process or input already
 sent. Re-observe before acting; do not repeat a command because its response was
 lost.
 
+On a phux 2.0 server (its socket ends in `phux2.sock`) all this is the same,
+but `ls --json` lists `blocks[]`, whose `at` is the `@N`, and `name:W` takes a
+tab's name, not its number. Shares are not there yet. A command
+or flag that is missing is refused with `unsupported_server`, exit 2, and does
+nothing.
+
 ## Safety
 
 - Input changes a real PTY a human may share. Never infer permission to type,
@@ -77,7 +83,9 @@ lost.
   whose process exited successfully and whose result you read, without asking.
 - A named session (`phux new NAME`) persists, empty, after its last process
   exits until `phux rm` or `phux kill` deletes it. `phux relaunch` restarts a
-  stopped pane; `phux restore` relaunches what a server restart ended.
+  stopped pane; `phux restore` relaunches what a server restart ended. On a 2.0
+  server a command waits for a person to press Enter in it, unless it is a
+  shell or an agent whose conversation phux knows.
   `phux mv PANE SESSION` moves membership only.
 - A kill, signal, or detach your grant holds for approval waits for a human:
   `phux approvals` lists it, and you cannot approve your own.
@@ -158,7 +166,9 @@ own branch: a fix, investigation, or review. Each handoff starts another agent
 on the user's account, so only when the user asked for it. Keep work you are
 already doing in your own turn.
 
-Run a mission from inside the repository; phux creates the task, worktree,
+On a phux 2.0 server, give the agent a branch of its own with
+`phux worktree new BRANCH --json -- claude`, then prompt it. On any other, run a
+mission from inside the repository; phux creates the task, worktree,
 branch, and a visible worker session:
 
 ```sh
@@ -199,7 +209,8 @@ phux kill --yes @7
 
 `exited` carries the process result; `gone` is not success. Preserve a returned
 cursor and pass `--after CURSOR` to resume observation after a disconnect.
-`evidence_lost` means the journal cannot prove every event was observed.
+`evidence_lost` means the journal cannot prove every event was observed. A 2.0
+server gives no cursor and needs none: ask again for as long as the pane is kept.
 
 For multiline input, `phux paste --submit` (also `send --submit`) pastes text
 and presses Enter as one input, so nothing typed elsewhere can land between

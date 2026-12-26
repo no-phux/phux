@@ -19,6 +19,7 @@ use crate::model_walk::{Real, Step, walk_all};
 use crate::server2::client::Client;
 
 mod beside;
+mod last;
 
 type Got<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -91,6 +92,7 @@ fn declaration() -> serde_json::Value {
         "flavors": [{
             "name": "feed", "title": "Feed", "options_format": "test.none/1",
             "outputs": [screen], "facts": facts,
+            "events": [{"name": "moved", "need": {"verbs": ["observe"]}}],
         }],
     })
 }

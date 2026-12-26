@@ -86,7 +86,7 @@ The server opens that listener only in `paired` mode and admits only an enrolled
 phux forward -L 3000:localhost:3000 --remote mini
 ```
 
-Like `ssh -L` over phux: listens on `127.0.0.1:3000` here and carries connections to `localhost:3000` on `mini` until Ctrl-C; `-L 3000` is equivalent. Repeat `-L` for more ports; if one can't listen, none does. On a drop, open connections close but listeners stay and resume after reconnect; a cut-off transfer ends early, not with an error. No `-D`/UDP; forwards don't reach a [linked machine](./remote-reference.md#linking-machines).
+Like `ssh -L` over phux: listens on `127.0.0.1:3000` here and carries connections to `localhost:3000` on `mini` until Ctrl-C; `-L 3000` is equivalent. Repeat `-L` for more ports; if one can't listen, none does. On a drop, open connections close but listeners stay and resume after reconnect; a cut-off transfer ends early, not with an error. No `-D`/UDP; on phux 1.x forwards don't reach a [linked machine](./remote-reference.md#linking-machines).
 
 ```sh
 phux forward @3 --remote mini        # pane @3's ports

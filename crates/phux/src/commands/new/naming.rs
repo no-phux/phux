@@ -36,23 +36,20 @@ pub(crate) fn requested_session_name(
 }
 
 /// Refuse a name no selector could reach again (`phux attach x:y` reads a
-/// window of `x`): exit 2, before any server is dialed or spawned.
-pub(super) fn report_invalid_session_name(
-    json: bool,
-    name: &str,
-    invalid: &phux_client::rename::SessionNameError,
-) -> ExitCode {
+/// window of `x`): exit 2.
+pub(crate) fn check_name(name: &str) -> Result<(), crate::commands::json_err::Refusal> {
     use crate::commands::json_err::{Refusal, codes};
-    Refusal::new(
-        codes::INVALID_SESSION_NAME,
-        format!(
-            "invalid session name {name}: {invalid}",
-            name = crate::output::quoted(name)
-        ),
-        crate::commands::targets::SESSION_NAME_REMEDY,
-        2,
-    )
-    .emit(json)
+    phux_client::rename::check_session_name(name).map_err(|invalid| {
+        Refusal::new(
+            codes::INVALID_SESSION_NAME,
+            format!(
+                "invalid session name {name}: {invalid}",
+                name = crate::output::quoted(name)
+            ),
+            crate::commands::targets::SESSION_NAME_REMEDY,
+            2,
+        )
+    })
 }
 
 /// The server's names, used only to choose a convenient generated name.

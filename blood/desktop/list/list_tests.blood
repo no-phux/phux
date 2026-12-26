@@ -186,3 +186,24 @@ test "of a computer that is away the list says nothing that may no longer be so"
     assert all.len() == 8 && all[2].mark is .Working && all[3].mark is .Asks
     assert all[5..].all { r => r.dim && r.mark is .Quiet }
 }
+
+test "a session that is asked for before its server told of it is shown when it comes, and else said to be missing" {
+    let s = State {}
+    let f = three()
+    f.frames = [desk.base.Frame { line: HERE }]
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("show-beside session=new"), .None, mut out)
+    // Another wish takes its place, and there is still one look at a time.
+    command(mut s, f, desk.base.named("show-below session=late"), .None, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .After { what: "awaited", .. }
+    heard(mut s, f, .Due { what: "awaited" }, mut out)
+    f.computers[0].sessions.push(desk.base.Session { name: "late", line: HERE })
+    heard(mut s, f, .Due { what: "awaited" }, mut out)
+    assert out.asks[out.asks.len() - 1] is .Show { place, put: .Below } && place.session == "late"
+    let n = out.asks.len()
+    heard(mut s, f, .Due { what: "awaited" }, mut out)
+    assert out.asks.len() == n
+    command(mut s, f, desk.base.named("show session=never"), .None, mut out)
+    for _ in 0..LOOKS { heard(mut s, f, .Due { what: "awaited" }, mut out) }
+    assert out.asks[out.asks.len() - 1] is .Say { text: "There is no session never.", .. } && s.awaits is .None
+}

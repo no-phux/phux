@@ -36,6 +36,13 @@ pub struct Facts {
 }
 
 impl Facts {
+    /// Whether there is something to do about an end that nobody saw: to look
+    /// at it, or to start it again.
+    #[must_use]
+    pub const fn is_missed(self) -> bool {
+        self.placeable || self.can_run_again
+    }
+
     /// What core assumes about a block whose creator it has never seen: it
     /// may be placed, and nothing else is safe to do with it.
     pub const UNSEEN: Self = Self {

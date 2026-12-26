@@ -208,6 +208,15 @@ fn an_end_nobody_would_understand_keeps_the_block() {
         [child]
     );
     assert!(host.model.block(child).is_none());
+    // Nobody could look at this one, or start it again.
+    host.facts = Facts {
+        placeable: false,
+        can_run_again: false,
+        ..host.facts
+    };
+    let hidden = host.open(new_block(LOCAL), detached(session));
+    host.ended(hidden, Outcome::Unobserved);
+    assert!(host.model.block(hidden).is_none());
 }
 
 #[test]
