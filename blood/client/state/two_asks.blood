@@ -104,7 +104,7 @@ pub fn Core.put_away_question(mut c: Core, pane: PaneId, id: str) {
 }
 
 /// The question of that name that a pane of any session asks now.
-priv fn Core.asked_by(c: Core, pane: PaneId, id: str) -> Option<(bphux.two.Asked, bphux.two.Ask)> {
+pub fn Core.asked_by(c: Core, pane: PaneId, id: str) -> Option<(bphux.two.Asked, bphux.two.Ask)> {
     let block = c.block_of(pane)?
     let .Some(l) = c.link_of(block) else { return .None }
     let q = l.ask_of(block, id)?

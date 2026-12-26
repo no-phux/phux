@@ -54,6 +54,18 @@ test "a page is refused by a no, and its question stays when it is put away" {
     assert c.opening is .None
 }
 
+test "a page is shown beside the pane that asks, once and over nothing else" {
+    let c = asks_page(true, "https://id.example/")?
+    c.act(.Show { overlay: .Sheet { title: "", lines: [], scroll: 0, keys: [], foot: "" } })
+    assert !c.show_page_of(PaneId.local(1)) && !c.show_page_of(PaneId.local(9))
+    c.client.overlay = .None
+    assert c.show_page_of(PaneId.local(1)) && !c.show_page_of(PaneId.local(1))
+    c.now_ns += 2000000000
+    c.act(.LinkNo)
+    c.settle()
+    assert !c.show_page_of(PaneId.local(1)) && c.client.overlay is .None
+}
+
 test "a question about a page that changes takes its card along" {
     let c = asks_page(true, "https://id.example/")?
     c.act(answers_of(c)[2].action)

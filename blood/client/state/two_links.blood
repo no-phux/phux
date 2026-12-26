@@ -18,6 +18,16 @@ pub fn Core.page_of(c: Core, l: bphux.two.Link, block: bphux.two.Key, q: bphux.t
     .Some((url, host, if c.client.away.is_empty() { .None } else { back }))
 }
 
+/// Shows the page that this pane asks for, unless something else is shown or its answer is on its way.
+/// True when it now does.
+pub fn Core.show_page_of(mut c: Core, pane: PaneId) -> bool {
+    if c.client.overlay is .Some(_) { return false }
+    let i = c.pane_at(pane) ?? { return false }
+    let .Some(q) = c.client.panes[i].ask.clone() else { return false }
+    if q.answers.contains(OPEN) && c.asked_by(pane, q.id) is .Some((to, _)) { c.show_page(to) }
+    c.client.overlay is .Some(_)
+}
+
 /// Shows the whole address, over whatever chose to.
 pub fn Core.show_page(mut c: Core, to: bphux.two.Asked) {
     let .Some(pane) = c.shown_as(to.block) else { return }
