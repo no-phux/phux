@@ -72,7 +72,6 @@ pub struct App {
     /// The panes whose agents do something, for the notice when they end.
     priv marks: Vec<Marked> = [],
     priv going: Vec<Going> = [],
-    priv branches: Vec<Branch> = [],
     /// How much moves. The system may ask for less.
     pub motion: ui.MotionPref = .Full,
     /// When one of the times in the list is another one.
@@ -126,7 +125,6 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
         .Heard { to, news } => {
             if to.area == HOSTS { a.hosts_said(news); return }
             if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
-            if to.area == BRANCH { a.heard_branch(to.what, news); return }
             if to.area == START { a.heard_start(news); return }
             if to.area == PLUGINS { a.heard_plugins(news); return }
             if to.area == LUA { a.heard_lua(to.what, news); return }

@@ -18,8 +18,6 @@ pub fn Core.follow(mut c: Core, id: PaneId) {
         bphux.watch(mut c.out, id, NOTE_KEY)
     }
     for key in [AGENT_KEY, ASKED_KEY, OCCUPANT_KEY] {
-        // That is not passed on from a linked machine.
-        if key == OCCUPANT_KEY && !id.host.is_empty() { continue }
         let n = c.ask(.Record { pane: id.clone(), key: key.clone() })
         bphux.follow(mut c.out, n, id, key)
     }

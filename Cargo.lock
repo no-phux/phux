@@ -3732,6 +3732,7 @@ dependencies = [
  "phux-config",
  "phux-core",
  "phux-dial",
+ "phux-git",
  "phux-perf",
  "phux-protocol",
  "phux-record",
@@ -3983,6 +3984,7 @@ dependencies = [
  "phux-protocol",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

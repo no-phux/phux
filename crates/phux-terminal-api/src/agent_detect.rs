@@ -7,7 +7,7 @@ pub type LiveSessionProbe = std::rc::Rc<dyn Fn() -> bool>;
     clippy::struct_excessive_bools,
     reason = "a wire record of independent facts about the pane's tty"
 )]
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct PaneOccupant {
     pub foreground: String,
     pub is_pane_shell: bool,
@@ -27,6 +27,15 @@ pub struct PaneOccupant {
     /// without its folder or its arguments.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
+    /// When the foreground program began, in Unix seconds; absent at a shell
+    /// that waits.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<u64>,
+    #[serde(flatten)]
+    pub ran: Ran,
+    /// The branch the pane's folder is on; the server fills it in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     /// The foreground is a shell or interpreter running some program
     /// (`sh phux-agent-wrap.sh -- mybot`), not the pane's own shell: its
     /// name says nothing, so the server names the pane after the agent
@@ -36,6 +45,17 @@ pub struct PaneOccupant {
     /// The foreground process group. Never on the wire.
     #[serde(skip)]
     pub group: i32,
+}
+
+/// The last command of a shell that marks its commands (`OSC 133`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Ran {
+    /// As it was typed, on one line of at most 200 characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Its exit status; absent while it runs, and when the shell does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentReport {
@@ -55,6 +75,9 @@ pub enum AgentDetectEvent {
     Retract,
     /// The icon a program set over OSC 1337 `phux_icon`; `None` clears it.
     Icon(Option<String>),
+    /// The pane's program settled or a command ended, in this folder: what
+    /// Git says of it may be another thing now.
+    Settled(std::path::PathBuf),
     /// The TCP ports the pane's process tree listens on changed; `None`
     /// once they can no longer be read.
     Ports(Option<phux_core::process::PortsRecord>),

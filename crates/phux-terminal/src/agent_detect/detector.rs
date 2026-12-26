@@ -85,6 +85,7 @@ impl AgentDetector {
             current: None,
             occupant: Edge::default(),
             modes: phux_resource::proc_query::LineModes::default(),
+            ran: phux_terminal_api::agent_detect::Ran::default(),
             ports: Edge::default(),
             ports_unanswered: 0,
             pending_hook: None,

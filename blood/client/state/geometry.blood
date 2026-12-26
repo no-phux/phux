@@ -189,3 +189,24 @@ pub fn fits(spots: [Spot]) -> bool {
 pub fn cell_of_window(cols: u64, rows: u64, wide: u64, tall: u64) -> Option<(u64, u64)> {
     if cols == 0 || rows == 0 || wide < cols || tall < rows { .None } else { .Some((wide / cols, tall / rows)) }
 }
+
+/// Every slot of the tree, left to right.
+pub fn Node.slots(n: Node) -> Vec<view Slot> {
+    let out: Vec<view Slot> = []
+    let todo: Vec<view Node> = [n]
+    while (try todo.pop()) is .Ok(at) {
+        match at {
+            .Leaf { slot } => {
+                let s: view Slot = slot
+                out.push(s)
+            },
+            .Split { first, second, .. } => {
+                let b: view Node = second
+                let a: view Node = first
+                todo.push(b)
+                todo.push(a)
+            },
+        }
+    }
+    out
+}

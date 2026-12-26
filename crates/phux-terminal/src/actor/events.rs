@@ -400,6 +400,7 @@ impl TerminalActor {
     /// Fold effects in stream order; a prompt only expires active records.
     /// A full reset reaches the records as a root clear.
     fn observe_effects(&mut self, effects: &[effects::Effect]) {
+        self.observe_command(effects);
         let mut changed = false;
         for effect in effects {
             self.process.prompt.observe(effect);
@@ -484,6 +485,7 @@ impl TerminalActor {
         let Some(cwd) = cwd else {
             return;
         };
+        self.emit_agent_state(AgentDetectEvent::Settled(cwd.clone()));
         let cwd = cwd.to_string_lossy().into_owned();
         // First observation always announces (late consumers need it).
         let first_observation = !self.cwd_announced.replace(true);

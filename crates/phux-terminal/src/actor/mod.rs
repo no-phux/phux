@@ -78,6 +78,7 @@ mod tests_lifecycle;
 mod tests_resize;
 #[cfg(test)]
 mod tests_state_sync;
+mod typed;
 #[cfg(any(test, feature = "test-support"))]
 pub mod typing_fixture;
 
@@ -249,6 +250,7 @@ pub struct TerminalActor {
     occupant_sampled: bool,
     /// Where the current agent's output starts (`phux snapshot --since-agent`).
     agent_start: Option<agent_start::AgentStart>,
+    typed: typed::Typed,
     /// Rows printed between the parts of a search.
     row_count: crate::grid::RowCount,
     /// Last `phux-ask` title marker, an edge filter so a stable title does

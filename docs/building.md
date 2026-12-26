@@ -304,6 +304,28 @@ the server-owned `phux.ports/v1` Terminal key; a client runtime follows it
 only for asked panes (`ControlPlane::follow_ports`, then `listening_ports`
 and `PaneDescriptor::ports`).
 
+## What runs in a pane
+
+The server-owned `phux.pane-occupant/v1` Terminal key says it, and
+`SUBSCRIBE_METADATA` tells each change, so nothing has to ask again. It needs
+`observe` on the pane; a hub passes it on for a satellite's panes.
+
+```json
+{"foreground": "bash", "is_pane_shell": true, "background": false,
+ "command": "cargo test", "exit": 101, "branch": "main"}
+```
+
+- `foreground` is the program in front, or the agent that a script hosts, and
+  `script` the file an interpreter runs. `is_pane_shell` is the pane's own shell
+  that waits; for any other program `since` is its start in Unix seconds.
+- `command` is the last command as it was typed, on one line of at most 200
+  characters, and `exit` its status once it ended. Only shells that mark their
+  commands (OSC 133) have them.
+- `branch` is what Git has checked out in the pane's folder, or a short hash. It
+  is read when a command ends or output rests, for every pane of that checkout.
+- `password` and `line_mode` are the tty's, `icon` what a program
+  [set](./program-sequences.md). Absent keys are not known; skip unknown ones.
+
 ## Host checklist
 
 `phux doctor --json` ends with `checklist`, which clients also get by asking

@@ -288,6 +288,7 @@ impl TerminalActor {
             agent_dirty_since_detect: false,
             occupant_sampled: false,
             agent_start: None,
+            typed: super::typed::Typed::default(),
             row_count: crate::grid::RowCount::default(),
             last_ask: None,
             ask_retry_owed: false,
