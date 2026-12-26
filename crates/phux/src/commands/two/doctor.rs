@@ -2,7 +2,12 @@
 
 use std::path::Path;
 
-use super::{Refusal, connect};
+use phux_protocol::v2::host::CHECKLIST;
+use serde_json::{Value, json};
+
+use super::{EXIT_FAILURE, Refusal, codes, connect};
+use crate::commands::attach::far::{Ends, Far, Takes};
+use crate::commands::build_cli_runtime;
 use crate::commands::doctor::Check;
 use crate::commands::doctor::count;
 use crate::commands::update::handoff::command_at;
@@ -41,4 +46,17 @@ pub(crate) async fn doctor(socket: &Path) -> Check {
     let upgrade = command_at(socket);
     let upgrade = format!("`{upgrade}` takes it along; what runs in it goes on");
     Check::warn("server", format!("{detail}; this phux is {ours}"), upgrade)
+}
+
+/// What works on `computer`, as its own server says.
+pub(crate) fn checklist_of(computer: &str) -> Result<Value, Refusal> {
+    let runtime = build_cli_runtime().map_err(|why| {
+        let message = format!("no connection can be made: {why}");
+        Refusal::new(codes::CLI_ERROR, message, "", EXIT_FAILURE)
+    })?;
+    let far = Far::open(computer, Takes::Targets, Ends::OnEvery)?;
+    runtime.block_on(async {
+        let mut link = connect(far.socket()).await?;
+        Ok(link.read_host(CHECKLIST, &json!({})).await?)
+    })
 }

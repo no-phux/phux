@@ -341,6 +341,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| {
         server.records = policy.workload_registry();
         server.links = Some(links);
+        address.path().clone_into(&mut server.at);
     });
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = alone_for {

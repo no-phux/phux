@@ -9,6 +9,7 @@ use phux_protocol::v2::server::ToClient;
 
 use crate::box_there::Any;
 use crate::client::Client;
+use crate::line::Computer;
 use crate::looks::{dismissed, not_allowed};
 use crate::server::until;
 
@@ -97,6 +98,24 @@ fn the_whole_list_has_the_computers_that_were_added() {
     let listed = near.does(&["ls", "--all", "--json"]);
     let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
     assert_eq!(listed["computers"][0]["reachable"], false, "{listed}");
+}
+
+#[test]
+fn the_doctor_says_what_works_on_a_linked_computer() -> Result<(), Box<dyn std::error::Error>> {
+    let (near, far) = (Any::start(2), Computer::new()?);
+    let mut server = far.starts(&["--session", "work"])?;
+    near.knows("satellites", &far.command(&[]));
+    let said = near.does(&["doctor", "--remote", "box", "--json"]);
+    let said: serde_json::Value = serde_json::from_str(&said)?;
+    assert_eq!(said["host"], "box");
+    let items = said["checklist"]["items"].as_array().unwrap();
+    let is_there = |id| items.iter().any(|item| item["id"] == id);
+    assert!(is_there("agent_status") && is_there("skill"), "{said}");
+    let read = near.does(&["doctor", "--remote", "box"]);
+    assert!(read.contains("What works on box"), "{read}");
+    far.stops()?;
+    server.wait()?;
+    Ok(())
 }
 
 /// What the computer of that server is called.

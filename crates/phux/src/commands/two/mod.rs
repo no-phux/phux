@@ -83,6 +83,7 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 /// How long a server has for its welcome.
 const WELCOME: Duration = Duration::from_secs(5);
 
+pub(crate) use doctor::checklist_of;
 pub(crate) use enter::{attach_there, begin_there};
 
 /// A verb's connection to a 2.0 server, and how it answers.

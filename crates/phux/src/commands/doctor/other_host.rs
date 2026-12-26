@@ -6,6 +6,8 @@
 use std::process::ExitCode;
 
 use phux_client::org::OrgError;
+#[cfg(feature = "line2")]
+use phux_config::socket::{default_socket_path, is_line_two};
 
 use super::checklist;
 use crate::commands::json_err::{self, CliError, codes};
@@ -17,15 +19,25 @@ use crate::commands::sh_quote;
 /// locally), 1 when it could not be had.
 pub(crate) fn run(json: bool, spec: ServerSpec) -> ExitCode {
     let host = spec.remote.clone().unwrap_or_default();
+    #[cfg(feature = "line2")]
+    if is_line_two(&default_socket_path()) {
+        return match crate::commands::two::checklist_of(&host) {
+            Ok(doc) => show(json, &host, &doc),
+            Err(refusal) => refusal.emit(json),
+        };
+    }
     let (rt, target) = match spec.prepare("doctor", json) {
         Ok(prepared) => prepared,
         Err(code) => return code,
     };
-    let doc = match rt.block_on(fetch(&target)) {
-        Ok(doc) => doc,
-        Err(OrgError::Attach(err)) => return target.report_unreachable(json, &err, "doctor"),
-        Err(err) => return json_err::emit(json, &refusal(&host, &err), 1),
-    };
+    match rt.block_on(fetch(&target)) {
+        Ok(doc) => show(json, &host, &doc),
+        Err(OrgError::Attach(err)) => target.report_unreachable(json, &err, "doctor"),
+        Err(err) => json_err::emit(json, &refusal(&host, &err), 1),
+    }
+}
+
+fn show(json: bool, host: &str, doc: &serde_json::Value) -> ExitCode {
     if json {
         return crate::output::json(&serde_json::json!({
             "schema_version": 1,
@@ -37,8 +49,8 @@ pub(crate) fn run(json: bool, spec: ServerSpec) -> ExitCode {
     let heading = format!("What works on {host}");
     out!(
         "{}",
-        super::render::text(checklist::render_doc(&doc, &heading, color, &|command| {
-            fix_from_here(&host, command)
+        super::render::text(checklist::render_doc(doc, &heading, color, &|command| {
+            fix_from_here(host, command)
         }))
     );
     ExitCode::SUCCESS
@@ -64,6 +76,10 @@ pub(crate) fn fix_from_here(host: &str, command: &str) -> String {
 /// some are missing, then each fix as a command run from here. Best effort
 /// and bounded; `None` when they are fine or the host can't say.
 pub(crate) fn missing_agents(host: &str) -> Option<Vec<String>> {
+    #[cfg(feature = "line2")]
+    if is_line_two(&default_socket_path()) {
+        return agent_lines(host, &crate::commands::two::checklist_of(host).ok()?);
+    }
     let rt = crate::commands::cli_runtime().ok()?;
     let entry = remote_target::find_entry(&remote_target::parse_target(host).ok()?)?;
     let server = server_target::plan_entry(&rt, &entry, "doctor").ok()?;

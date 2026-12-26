@@ -16,7 +16,7 @@ mod agent_endpoint;
 mod api;
 pub use api::public_api_operations;
 pub(crate) mod apps;
-mod checklist;
+pub(crate) mod checklist;
 pub(crate) mod clipboard;
 mod command_tasks;
 pub mod commands;
