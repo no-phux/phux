@@ -18,6 +18,9 @@ impl Face {
     /// Fit everything to the session as it is now: which blocks are drawn
     /// and where, and a view of each. `false`: there is nothing to draw.
     pub(super) async fn settle(&mut self) -> Result<bool, Fault> {
+        if self.link.mirror().is_gone() {
+            return Ok(false);
+        }
         let Some(view) = self.link.mirror().view() else {
             return Ok(true); // It is being read again.
         };
