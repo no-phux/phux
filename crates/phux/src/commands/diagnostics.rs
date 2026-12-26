@@ -143,7 +143,7 @@ pub(super) fn attach_error_lines(
                 socket_path.display()
             )]
         }
-        AttachError::Refused(message) => {
+        AttachError::Refused(message) | AttachError::NoSession(message) => {
             vec![format!("server refused attach: {message}")]
         }
         AttachError::Io(io_err) => {
