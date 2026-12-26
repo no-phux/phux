@@ -1,0 +1,129 @@
+//! Text in all that Terminals still hold (`SEARCH`, `features_ext2.SEARCH`,
+//! `docs/protocol.md#searching-what-panes-hold`).
+//!
+//! The server keeps nothing between two answers: a client that wants more
+//! sends the query again with [`SearchPage::next`], and one that does not
+//! has cancelled the search.
+
+use serde::{Deserialize, Serialize};
+
+use crate::ids::ResourceId;
+use crate::wire::decode::Decoder;
+use crate::wire::encode::Encoder;
+use crate::wire::error::DecodeError;
+
+/// Most Terminals one `SEARCH` names.
+pub const MAX_SEARCH_PANES: usize = 1024;
+/// Most bytes of the text a `SEARCH` looks for.
+pub const MAX_SEARCH_TEXT: usize = 512;
+/// Most hits in one answer; a larger [`SearchQuery::limit`] means this.
+pub const MAX_SEARCH_HITS: u16 = 500;
+/// Most bytes of a line in a [`SearchHit`].
+pub const MAX_SEARCH_LINE: usize = 512;
+
+/// What a `SEARCH` looks for, and where.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchQuery {
+    /// The Terminals, all on one server, in the order they are looked
+    /// through; at most [`MAX_SEARCH_PANES`].
+    pub panes: Vec<ResourceId>,
+    /// Plain text on one line, of 1 to [`MAX_SEARCH_TEXT`] bytes.
+    pub text: String,
+    /// Tell capitals from small letters.
+    pub exact: bool,
+    /// Most hits from one Terminal before the next one is looked through.
+    pub each: u16,
+    /// Most hits in this answer, at most [`MAX_SEARCH_HITS`].
+    pub limit: u16,
+    /// [`SearchPage::next`] of the answer before, with the same `panes`.
+    pub after: Option<SearchAt>,
+}
+
+/// Where a search goes on. Only its server reads more than `pane` from it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchAt {
+    /// The Terminal, as its place in [`SearchQuery::panes`].
+    pub pane: u16,
+    /// Rows looked through, from its newest.
+    pub up: u32,
+    /// Rows it had then, so that what it prints since moves `up`.
+    pub rows: u32,
+    /// Hits it had already, which count toward [`SearchQuery::each`].
+    pub hits: u16,
+}
+
+/// A line that has the text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchHit {
+    /// The Terminal, as its place in [`SearchQuery::panes`].
+    pub pane: u16,
+    /// Rows from the last row of the screen (`0`) up to the match.
+    pub up: u32,
+    /// The line, its soft wraps joined, cut to [`MAX_SEARCH_LINE`] bytes
+    /// around the first match.
+    pub text: String,
+    /// The byte of `text` where that match begins.
+    pub at: u16,
+    /// Matches in the whole line.
+    pub count: u32,
+}
+
+/// The answer, as JSON.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchPage {
+    /// Terminal by Terminal, the newest line first.
+    pub hits: Vec<SearchHit>,
+    /// Rows looked through for this answer.
+    pub rows: u32,
+    /// Where to go on; `None` once every Terminal was looked through. An
+    /// answer comes after a set time, so it may have no hits and this.
+    pub next: Option<SearchAt>,
+}
+
+impl SearchQuery {
+    /// Whether every bound holds; the server refuses the rest.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        !self.text.is_empty()
+            && self.text.len() <= MAX_SEARCH_TEXT
+            && !self.text.contains('\n')
+            && self.panes.len() <= MAX_SEARCH_PANES
+            && self
+                .after
+                .is_none_or(|at| usize::from(at.pane) < self.panes.len())
+    }
+
+    pub(crate) fn encode(&self, enc: &mut Encoder<'_>) {
+        enc.write_str(&self.text);
+        enc.write_u8(u8::from(self.exact));
+        enc.write_u16_be(self.each);
+        enc.write_u16_be(self.limit);
+        enc.write_option(self.after, |enc, at| {
+            enc.write_u16_be(at.pane);
+            enc.write_u32_be(at.up);
+            enc.write_u32_be(at.rows);
+            enc.write_u16_be(at.hits);
+        });
+    }
+
+    pub(crate) fn decode(
+        panes: Vec<ResourceId>,
+        dec: &mut Decoder<'_>,
+    ) -> Result<Self, DecodeError> {
+        Ok(Self {
+            panes,
+            text: dec.read_str()?.to_owned(),
+            exact: dec.read_bool("Search.exact")?,
+            each: dec.read_u16_be()?,
+            limit: dec.read_u16_be()?,
+            after: dec.read_option("Search.after", |dec| {
+                Ok(SearchAt {
+                    pane: dec.read_u16_be()?,
+                    up: dec.read_u32_be()?,
+                    rows: dec.read_u32_be()?,
+                    hits: dec.read_u16_be()?,
+                })
+            })?,
+        })
+    }
+}

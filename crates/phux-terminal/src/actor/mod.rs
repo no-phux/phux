@@ -184,6 +184,7 @@ pub struct TerminalActor {
     publication: publication::PublicationOwner,
     set_default_colors_rx: mpsc::Receiver<SetDefaultColorsRequest>,
     screen_rx: mpsc::Receiver<ScreenRequest>,
+    text_rx: mpsc::Receiver<TextRequest>,
     upgrade_rx: mpsc::Receiver<UpgradeHandleRequest>,
     /// Supervisory control.
     control_rx: mpsc::Receiver<ControlRequest>,

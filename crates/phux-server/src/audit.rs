@@ -161,6 +161,7 @@ pub fn is_read_action(action: &str) -> bool {
                 | "PRIVACY_STATUS"
                 | "HOST_CHECKLIST"
                 | "FORWARD_LIST"
+                | "SEARCH"
         )
 }
 

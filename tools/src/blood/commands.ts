@@ -42,8 +42,8 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-bench": {
-    summary: "Run a Blood package's benchmarks against what its bench.json records",
-    usage: "PACKAGE [--save]",
+    summary: "Run Blood packages' benchmarks against what their bench.json records",
+    usage: "PACKAGE... [--save]",
     help: "It fails when one allocates over a tenth more than recorded; its time is only printed. --save records what it finds. BLOOD names the compiler.",
     run(args) {
       const { values, positionals } = parseArgs({
@@ -51,7 +51,8 @@ export const commands: Record<string, Command> = {
         allowPositionals: true,
         options: { save: { type: "boolean", default: false } },
       });
-      return bench(required(positionals[0], "PACKAGE"), values.save);
+      required(positionals[0], "PACKAGE");
+      return Math.max(...positionals.map((one) => bench(one, values.save)));
     },
   },
   "blood-lint": {

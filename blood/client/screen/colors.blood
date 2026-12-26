@@ -9,7 +9,7 @@ pub struct ThemeChoice { pub file: str = "", pub name: str = "" }
 /// `layers` are the config's texts, oldest first.
 pub fn theme_choice(layers: Vec<str>) -> ThemeChoice {
     let v = empty_table()
-    for text in layers { if parsed(text) is .Some(top) { v = laid_over(v, top) } }
+    for text in layers { if parsed(text) is .Some(top) { v = bphux.input.laid_over(v, top) } }
     let t = table(v, "theme")
     let name = t.get_str("name") ?? ""
     // It becomes a directory's name.

@@ -2,44 +2,37 @@ namespace desk.app
 
 priv fn sought(pane: u32) -> Sought {
     let place = desk.base.Place { line: desk.base.LineId { n: 1, gen: 0 }, pane: .Some(bphux.state.PaneId.local(pane)) }
-    Sought { place, computer: "", name: "p${pane}", rows: NEAR }
+    Sought { place, computer: "", name: "p${pane}" }
 }
 
-priv fn read_as(mut s: Search, pane: u32, lines: [str]) {
-    s.take(desk.base.LineId { n: 1, gen: 0 }, bphux.state.PaneText { pane: bphux.state.PaneId.local(pane), lines: lines.to_vec() })
+priv fn found_in(pane: u32, n: u64) -> bphux.state.Hunt {
+    let h = bphux.state.Hunt { text: "x", each: IN_ONE, most: IN_ALL }
+    for i in 0..n { h.lines.push(bphux.state.FoundLine { pane: bphux.state.PaneId.local(pane), up: i, text: "x${i}", at: 0, count: 1 }) }
+    h
 }
 
-priv fn hits(s: Search) -> str { std.text.join(["${h.name}:${h.text}:${h.from}:${h.back}" for h in s.hits], " ") }
-
-test "the newest line of the first pane comes first, and capitals count only when typed" {
-    let s = Search { text: "err", all: [sought(1), sought(2)] }
-    read_as(mut s, 1, ["an Err", "fine", "ERR"])
-    read_as(mut s, 2, ["none"])
-    s.look_at()
-    s.look_at()
-    std.test.assert_eq("hits", hits(s), "p1:ERR:0:0 p1:an Err:3:2")
-    s = Search { text: "Err", all: s.all }
-    s.look_at()
-    std.test.assert_eq("hits", hits(s), "p1:an Err:3:2")
+test "hits carry the name of their pane, and the list has an end" {
+    let s = Search { text: "x", all: [sought(1), sought(2)] }
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    s.take(line, found_in(2, 1))
+    // A pane that nobody asked about.
+    s.take(line, found_in(3, 5))
+    assert s.hits.len() == 1 && s.hits[0].name == "p2" && s.hits[0].text == "x0"
+    s.take(line, found_in(1, 500))
+    assert s.hits.len() == IN_ALL
 }
 
-test "one pane cannot fill the list" {
-    let s = Search { text: "x", all: [sought(1)] }
-    let lines: Vec<str> = []
-    for _ in 0..500 { lines.push("x") }
-    read_as(mut s, 1, lines)
-    s.look_at()
-    assert s.hits.len() == IN_ONE
-}
-
-test "a search ends with the finder" {
+test "a longer text keeps the hits that have it, and a search ends with the finder" {
     let a = app_with("")
     a.windows[0].facts.over = [desk.base.Over { area: "finder" }]
-    a.search(0, "text")
+    let s = Search { text: "te", all: [] }
+    for text in ["a Text", "ten"] { s.hits.push(desk.base.Hit { place: sought(1).place, computer: "", name: "p", text: text.clone(), from: 0 }) }
+    a.seeking = .Some(s)
+    a.search(0, "tex")
+    assert a.found() is .Some(f) && f.hits.len() == 1 && f.hits[0].from == 2
     let _ = a.settle()
     assert a.windows[0].facts.search is .Some(_)
     a.windows[0].facts.over = []
     let _ = a.settle()
-    let _ = a.settle()
-    assert a.windows[0].facts.search is .None && !a.busy
+    assert a.windows[0].facts.search is .None
 }

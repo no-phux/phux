@@ -71,7 +71,13 @@ pub struct Drop { pub window: u64, pub x: f32, pub y: f32, pub text: str }
 /// not while it waits for the person.
 priv struct Engine { tag: u64, computer: str, open: u64 = 0, heard: std.bytes.Bytes = std.bytes.Bytes.new() }
 
-pub struct Watched { pub to: desk.app.Asker, pub path: str, priv stamp: Option<str> = .None }
+pub struct Watched {
+    pub to: desk.app.Asker,
+    pub path: str,
+    priv stamp: Option<str> = .None,
+    /// The files under a config at the last look, and what was wrong with them. None for every other file.
+    priv under: Option<(Vec<bphux.input.Layer>, Vec<str>)> = .None,
+}
 
 priv const WATCH_NS: u64 = 1000000000
 
@@ -116,6 +122,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
                 out.push(.Heard { to: to.clone(), news: .Saved { what: to.what.clone(), text, fault } })
             },
             .Watch { to, path } => { e.watched.push(Watched { to: to.clone(), path: path.clone() }); e.looked = 0 },
+            .WatchConfig { to, path } => { e.watched.push(Watched { to: to.clone(), path: path.clone(), under: .Some(([], [])) }); e.looked = 0 },
             .After { to, ms } => e.timers.push((now_ns + ms * 1000000, to.clone())),
             .Notice { note } => e.notice(note),
             .Withdraw { id } => e.withdraw(id),
@@ -253,6 +260,15 @@ priv fn Edge.look_at_files(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event
     if known && (!e.front || now_ns < e.looked + WATCH_NS) { return }
     e.looked = now_ns
     for f in mut e.watched {
+        if f.under.clone() is .Some(had) {
+            let problems: Vec<str> = []
+            let layers = bphux.input.read_layers(f.path, mut problems)
+            layers.truncate(std.num.max(layers.len(), 1) - 1)
+            if layers != had.0 || problems != had.1 {
+                f.under = .Some((layers.clone(), problems.clone()))
+                out.push(.Heard { to: f.to.clone(), news: .Under { layers, problems } })
+            }
+        }
         let now = stamp_of(f.path)
         if f.stamp == .Some(now.clone()) { continue }
         f.stamp = .Some(now)

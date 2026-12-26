@@ -56,6 +56,8 @@ pub(crate) enum Desktop {
     Current(String),
     /// The channel has none, or has it no more. The installed one stays.
     NotOffered,
+    /// One is there, in this directory, and it did not come with this CLI.
+    LeftAlone(PathBuf),
     /// Left as it was.
     Failed(String),
 }
@@ -66,10 +68,11 @@ impl Desktop {
         let (result, detail) = match self {
             Self::Updated { .. } => ("updated", None),
             Self::WentBack => ("went_back", None),
-            Self::Available(commit) => ("available", Some(commit)),
+            Self::Available(commit) => ("available", Some(commit.clone())),
             Self::Current(_) => ("current", None),
             Self::NotOffered => ("not_offered", None),
-            Self::Failed(why) => ("failed", Some(why)),
+            Self::LeftAlone(place) => ("left_alone", Some(place.display().to_string())),
+            Self::Failed(why) => ("failed", Some(why.clone())),
         };
         serde_json::json!({"result": result, "detail": detail})
     }
@@ -91,6 +94,11 @@ impl Desktop {
             Self::NotOffered => {
                 "the blood channel has no Phux Blood now; yours stays as it is".to_owned()
             }
+            Self::LeftAlone(place) => format!(
+                "Phux Blood in {place} did not come with this phux and stays as it is; \
+                 the installer takes it over with `--applications-dir {place}`",
+                place = place.display()
+            ),
             Self::Failed(why) => format!("Phux Blood was not updated ({why})"),
         };
         format!("desktop:  {said}")
@@ -109,9 +117,21 @@ pub(super) fn installed(bin_dir: Option<&Path>) -> Option<PathBuf> {
 /// Where that app can be: only where the installer noted it, for one elsewhere came with another
 /// CLI. Without a note, where it goes for this user.
 pub(super) fn places(bin_dir: Option<&Path>) -> Vec<PathBuf> {
-    bin_dir
-        .and_then(noted_place)
-        .map_or_else(usual_places, |place| vec![place])
+    bin_dir.and_then(noted_place).map_or_else(
+        || usual_places(home().as_deref(), account_home().as_deref()),
+        |place| vec![place],
+    )
+}
+
+/// An app where people have one that [`places`] leaves out: it was moved, or came with another CLI.
+pub(super) fn left_alone(bin_dir: Option<&Path>) -> Option<Desktop> {
+    let ours = places(bin_dir);
+    let account = account_home();
+    usual_places(account.as_deref(), account.as_deref())
+        .into_iter()
+        .filter(|place| !ours.contains(place))
+        .find(|place| find(place).is_some())
+        .map(Desktop::LeftAlone)
 }
 
 fn noted_place(bin_dir: &Path) -> Option<PathBuf> {
@@ -120,22 +140,33 @@ fn noted_place(bin_dir: &Path) -> Option<PathBuf> {
     place.is_absolute().then_some(place)
 }
 
-fn usual_places() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME")
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
-        .map(PathBuf::from);
-    let places = if cfg!(target_os = "macos") {
-        vec![
-            Some(PathBuf::from("/Applications")),
-            home.map(|home| home.join("Applications")),
-        ]
+        .map(PathBuf::from)
+}
+
+/// The home that the system has for whoever runs this, whatever `HOME` says.
+fn account_home() -> Option<PathBuf> {
+    let user = nix::unistd::User::from_uid(nix::unistd::geteuid());
+    user.ok().flatten().map(|user| user.dir)
+}
+
+/// `/Applications` is the account's: with another `HOME`, as a test has, it is not looked at.
+pub(super) fn usual_places(home: Option<&Path>, account: Option<&Path>) -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        let shared = home.is_some() && home == account;
+        let shared = shared.then(|| PathBuf::from("/Applications"));
+        let own = home.map(|home| home.join("Applications"));
+        shared.into_iter().chain(own).collect()
     } else {
         let data = std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .filter(|data| data.is_absolute());
-        vec![data.or_else(|| home.map(|home| home.join(".local/share")))]
-    };
-    places.into_iter().flatten().collect()
+        data.or_else(|| home.map(|home| home.join(".local/share")))
+            .into_iter()
+            .collect()
+    }
 }
 
 /// Put back an app that an update had moved aside when the power went, wherever [`installed`] looks.

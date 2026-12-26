@@ -28,6 +28,7 @@ pub(crate) const fn command_kind(command: &Command) -> &'static str {
         Command::DetachClients { .. } => "detach_clients",
         Command::GetState { .. } => "get_state",
         Command::GetScreen { .. } => "get_screen",
+        Command::Search { .. } => "search",
         Command::RouteInput { .. } => "route_input",
         Command::ApplyInput { .. } => "apply_input",
         Command::AcquireInput { .. } => "acquire_input",

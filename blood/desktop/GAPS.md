@@ -4,9 +4,6 @@
 
 Wanted from it, each with code of ours that goes when it comes:
 
-- **Search in the whole history.** The app reads one pane after the other with `GET_SCREEN`. Wanted: a text, whether case
-  counts, panes and a most number of answers; back come pane, line, column, the text of the line, how far it looked and
-  a cursor for more.
 - **Sizes of hidden panes.** A window that closes gives its sizes back, a view that hides a pane does not
   (`phux.view.size-release/v1`). Two views on one tab have the size of the one that had the keyboard last.
 - **Which agents are installed** on another computer: the form proposes those that run there now.
@@ -14,15 +11,16 @@ Wanted from it, each with code of ours that goes when it comes:
 - **That a question's program is gone.** Known only for shells that turn line mode off at their prompt, so not for dash.
 - **That a file was written.** Changes are read again when the agent stops, the folder is another, or the person asks.
 
-Not on a 2.0 server: a program for a new pane, what runs in a pane (so closing always asks, and undo has the newest close
-only), changes, files, pages and documents, and what is in the tabs of other sessions. A session that is not back yet is
-made anew by its name.
+Not on a 2.0 server: a program for a new pane, search in all panes, what runs in a pane (so closing
+always asks, and undo has the newest close only), changes, files, pages and documents, and what is in the tabs of other
+sessions. A session that is not back yet is made anew by its name.
 
 As phux wants it: a saved command is started again only by the person (`docs/recovery.md`); text from before a restart needs
 `[restore] scrollback`; theme, notifications and `[rune]` are shared with the Rust app, which also gives its own notices.
 
 ## The app
 
+- **A line that is found** in another pane is looked for again by its text there, so of two equal lines the newest is shown.
 - **Panes of two computers** share a window, never a tab. Not tried with two live servers.
 - **"Sign in"** and bringing the port of an ssh computer here are tried with a stand-in `ssh` only. A typed password is
   in no file, argument or log, but Blood cannot overwrite a string in memory.

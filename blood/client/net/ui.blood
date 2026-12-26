@@ -62,11 +62,16 @@ pub linear struct Ui {
 @derive(Copy)
 priv enum Renew { No, First, Asked, Due }
 
-/// The config at `$XDG_CONFIG_HOME/phux/config.toml` and the files it extends, oldest first.
-pub fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+/// `$XDG_CONFIG_HOME/phux/config.toml`.
+pub fn config_path() -> str needs { std.sys.Env } {
     let home = var("HOME")
     let dir = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home}/.config"
-    bphux.input.read_layers("${dir}/phux/config.toml", mut problems)
+    "${dir}/phux/config.toml"
+}
+
+/// The texts of the config and the files it extends, oldest first.
+pub fn config_layers(mut problems: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    [l.text.clone() for l in bphux.input.read_layers(config_path(), mut problems)]
 }
 
 pub fn Ui.open() -> Ui needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
@@ -193,11 +198,11 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
     if ui.input.wake() is .Some(at) {
         if now >= at { for a in ui.input.tick(core.client, now) { core.act(a); ui.dirty = true } }
     }
-    if std.mem.take(mut core.found) is .Some(f) {
+    if core.hunt is .Some(found) && found.done() { if std.mem.take(mut core.hunt) is .Some(h) {
         // Someone who has opened something else since is not interrupted.
-        if core.client.overlay is .None { core.act(bphux.input.found(f.text, f.panes)) }
+        if core.client.overlay is .None { core.act(bphux.input.found(h, core.find_in)) }
         ui.dirty = true
-    }
+    } }
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
     while ((core.placed && ui.renew is .No) || now > ui.since_ns + PATIENCE_NS) && core.go is .None && !(core.client.connection is .Ended { .. }) && !ui.settling(core) {
         let .Some(acts) = ui.input.next(core.client, ui.look.screen, now) else { break }

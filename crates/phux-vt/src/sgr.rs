@@ -1,6 +1,4 @@
-//! Shared SGR byte encoder: the one source of truth for the server's
-//! snapshot synthesizer and the client's pane renderer, so their underline,
-//! overline, and color output cannot drift apart again.
+//! SGR bytes for a cell's style, as the client's pane renderer writes them.
 
 use std::io::Write as _;
 
@@ -19,27 +17,11 @@ pub fn write_reset_and_sgr(
     fg: Option<RgbColor>,
     bg: Option<RgbColor>,
 ) {
-    write_sgr(
-        out,
-        style,
-        fg.map_or(StyleColor::None, StyleColor::Rgb),
-        bg.map_or(StyleColor::None, StyleColor::Rgb),
-    );
-}
-
-/// Like [`write_reset_and_sgr`], but with the `Style`'s own palette-indexed
-/// colors (the history walk has no resolved-RGB accessor), so the client
-/// resolves palette colors against its own palette.
-pub fn write_reset_and_sgr_unresolved(out: &mut Vec<u8>, style: &Style) {
-    write_sgr(out, style, style.fg_color, style.bg_color);
-}
-
-fn write_sgr(out: &mut Vec<u8>, style: &Style, fg: StyleColor, bg: StyleColor) {
     out.extend_from_slice(b"\x1b[0m");
     let mut wrote_any = false;
     write_attrs(out, style, &mut wrote_any);
-    write_style_color(out, &mut wrote_any, fg, 38);
-    write_style_color(out, &mut wrote_any, bg, 48);
+    write_color(out, &mut wrote_any, fg, 38);
+    write_color(out, &mut wrote_any, bg, 48);
     write_underline_color(out, style, &mut wrote_any);
     if wrote_any {
         out.push(b'm');
@@ -86,17 +68,10 @@ fn write_attrs(out: &mut Vec<u8>, style: &Style, wrote_any: &mut bool) {
 
 /// Emit an SGR foreground (`base` 38) or background (`base` 48) color;
 /// `None` (default) emits nothing.
-fn write_style_color(out: &mut Vec<u8>, wrote_any: &mut bool, color: StyleColor, base: u8) {
-    match color {
-        StyleColor::None => {}
-        StyleColor::Palette(idx) => {
-            sgr_sep(out, wrote_any);
-            let _ = write!(out, "{base};5;{}", idx.0);
-        }
-        StyleColor::Rgb(rgb) => {
-            sgr_sep(out, wrote_any);
-            let _ = write!(out, "{base};2;{};{};{}", rgb.r, rgb.g, rgb.b);
-        }
+fn write_color(out: &mut Vec<u8>, wrote_any: &mut bool, color: Option<RgbColor>, base: u8) {
+    if let Some(rgb) = color {
+        sgr_sep(out, wrote_any);
+        let _ = write!(out, "{base};2;{};{};{}", rgb.r, rgb.g, rgb.b);
     }
 }
 
@@ -124,12 +99,6 @@ mod tests {
     fn encode(style: &Style, fg: Option<RgbColor>, bg: Option<RgbColor>) -> String {
         let mut out = Vec::new();
         write_reset_and_sgr(&mut out, style, fg, bg);
-        String::from_utf8(out).expect("ascii")
-    }
-
-    fn encode_unresolved(style: &Style) -> String {
-        let mut out = Vec::new();
-        write_reset_and_sgr_unresolved(&mut out, style);
         String::from_utf8(out).expect("ascii")
     }
 
@@ -191,27 +160,5 @@ mod tests {
         for (style, fg, bg, want) in cases {
             assert_eq!(encode(&style, fg, bg), want, "{style:?}");
         }
-    }
-
-    #[test]
-    fn unresolved_keeps_palette_indices_and_shares_attrs() {
-        let palette = with(|s| {
-            s.fg_color = StyleColor::Palette(PaletteIndex(31));
-            s.bg_color = StyleColor::Palette(PaletteIndex(236));
-        });
-        assert_eq!(encode_unresolved(&palette), "\x1b[0m\x1b[38;5;31;48;5;236m");
-        let bold_rgb = with(|s| {
-            s.bold = true;
-            s.fg_color = StyleColor::Rgb(RgbColor { r: 1, g: 2, b: 3 });
-        });
-        assert_eq!(encode_unresolved(&bold_rgb), "\x1b[0m\x1b[1;38;2;1;2;3m");
-        assert_eq!(encode_unresolved(&Style::default()), "\x1b[0m");
-        let attrs = with(|s| {
-            s.bold = true;
-            s.italic = true;
-            s.underline = Underline::Curly;
-            s.overline = true;
-        });
-        assert_eq!(encode_unresolved(&attrs), encode(&attrs, None, None));
     }
 }
