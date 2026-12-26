@@ -6,8 +6,8 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::cli::{phux, phux_command, with};
-use crate::server::{Server, built};
+use crate::cli::{claude, phux, phux_command, shows, with};
+use crate::server::{Server, built, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -30,7 +30,7 @@ fn a_program_in_a_block_has_its_mail_and_its_claims() -> Tested {
     assert_eq!(read["reader"], at.as_str(), "{read}");
     assert_eq!(read["mail"][0]["body"], "go on", "{read}");
     let claimed = typed(&server, &at, "$phux claim take --json .")?;
-    assert_eq!(claimed["claims"][0]["owner"], at.as_str(), "{claimed}");
+    assert_eq!(claimed["holder"], at.as_str(), "{claimed}");
     let status = typed(&server, &at, "$phux status --json")?;
     assert_eq!(status["pane_problem"], Value::Null, "{status}");
     Ok(())
@@ -46,6 +46,24 @@ fn one_that_left_its_block_is_not_taken_for_it() -> Tested {
     let read = left.args(["mail", "read", "--json"]).output()?;
     assert_eq!(read.status.code(), Some(2), "{read:?}");
     Ok(())
+}
+
+/// What was printed before it may be a secret.
+#[test]
+fn an_agent_can_be_read_from_where_it_began() {
+    let server = Server::new();
+    let claude = claude(&server);
+    let line = format!("echo before; {claude} -c 'read go; echo later; read end'");
+    let at = with(&server, "work", &["sh", "-c", &line]);
+    let since = || phux(&server, &["snapshot", "--since-agent", &at]);
+    until("the agent is seen", || {
+        (since().code == Some(0)).then_some(())
+    });
+    phux(&server, &["send-keys", &at, "go", "Enter"]).ok();
+    shows(&server, &at, "later");
+    let read = since();
+    let is_its_own = read.out.contains("later") && !read.out.contains("before");
+    assert!(is_its_own, "{read:?}");
 }
 
 /// The scripts of the plugin, with payloads as Claude Code writes them.
@@ -70,8 +88,6 @@ $phux agent show --json"#,
     assert_eq!(started["agent_session"]["provider"], "claude", "{started}");
     let working = agent(hook("working", "UserPromptSubmit")?);
     assert_eq!(working["state"], "working", "{working}");
-    let since = phux(&server, &["snapshot", "--json", "--since-agent", &at]);
-    since.json();
     let done = agent(hook("done", "Stop")?);
     assert_eq!(done["state"], "done", "{done}");
     let ended = agent(hook("clear", "SessionEnd")?);

@@ -173,7 +173,7 @@ fn a_refusal_says_why() {
 
     with(&server, "work", &["cat"]);
     let again = phux(&server, &["new", "--json", "-s", "work"]).refusal();
-    assert_eq!(again.0, "cli_error");
+    assert_eq!(again.0, "session_exists");
     phux(
         &server,
         &["spawn", "--json", "--session", "work", "--", "cat"],
