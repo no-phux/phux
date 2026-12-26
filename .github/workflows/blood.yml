@@ -44,6 +44,7 @@ jobs:
         timeout-minutes: 3
         continue-on-error: true
         with: &history
+          ref: f442384bfd6e0cc8523c2b383640555e46e0da8f
           fetch-depth: 0
           persist-credentials: false
       - &refetch
