@@ -181,7 +181,7 @@ pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { I
     let two = std.mem.take(mut core.two)
     // Taking the wheel is one deliberate act: a later attach does not seize it again.
     let role = if core.role == bphux.TAKE { 0 } else { core.role }
-    if s.dials > 0 { core = bphux.net.renewed(mut core, move two, role) }
+    if s.dials > 0 { core = bphux.net.renewed(mut core, move two, role) } else if move two is .Some(l) { core.meet(move l) }
     core.client.away = s.host.clone()
     s.dials += 1
     s.asked_ns = core.now_ns

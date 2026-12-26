@@ -41,11 +41,11 @@ use failed::{LOST, in_words, refused};
 #[cfg(feature = "blood-tui")]
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
-#[cfg(feature = "blood-tui")]
-pub(super) use ways::behind;
 #[cfg(feature = "line2")]
 pub(crate) use ways::has_started;
 pub(crate) use ways::{Takes, asked, asked_at, is_way};
+#[cfg(feature = "blood-tui")]
+pub(super) use ways::{WAY_ENV, behind};
 use ways::{Way, computer_of, starts};
 
 /// A way to another computer, open until it is dropped.
