@@ -14,7 +14,7 @@ import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
 import { installTalk, talksTwo, TALK_KEYS } from "./live-talk.ts";
-import { PLUGIN, plugins, sizes, switches, WORK } from "./live-two-more.ts";
+import { paths, PLUGIN, plugins, sizes, switches, WORK } from "./live-two-more.ts";
 import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
@@ -399,6 +399,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       dir,
       desk.env["XDG_STATE_HOME"] ?? "",
     );
+    await paths({ keys, right, step }, text, divided, dir);
     await switches({ keys, step }, text, divided);
     keys("C-a", "d");
     await step("detach gives the terminal back and exits 0", () => left(0));

@@ -1,5 +1,8 @@
 // More of the check in live-two.ts: what two clients of one session do to each other.
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 /** The first session of the server. */
 export const WORK = "main";
 
@@ -79,6 +82,47 @@ export async function plugins(
   await step("a third is in a box", () => told("overlay") && /[╭┌].*[╮┐]/.test(text()));
   keys("Enter");
   await step("which it takes with it", () => !told("overlay") && divided());
+}
+
+/** Paths of the server's machine: one is typed, and a tab opens in a folder. `home` is a directory to use. */
+export async function paths(
+  { keys, right, step }: Pick<Both, "keys" | "right" | "step">,
+  text: () => string,
+  divided: () => boolean,
+  home: string,
+): Promise<void> {
+  const look = join(home, "look");
+  mkdirSync(join(look, "attic/inner"), { recursive: true });
+  writeFileSync(join(look, "attic/it's needle"), "");
+  keys(`cd ${look}; clear; echo at$((6*7))`, "Enter");
+  await step("a folder to look in", () => text().includes("at42"));
+  await step("which the client knows", () => text().includes("sh · look"));
+  keys("C-a", "F");
+  keys("needle");
+  await step("a path is found by a part of its name", () => text().includes("attic/it's needle"));
+  keys("Enter");
+  // It goes over several lines of so narrow a pane.
+  await step("and typed, quoted for a shell", () =>
+    right()
+      .map((line) => line.trimEnd())
+      .join("")
+      .includes("it'\\''s needle'"),
+  );
+  keys("C-u");
+  keys("C-a", "G");
+  await step(
+    "the folder is listed",
+    () => text().includes("Open a new tab here") && text().includes("attic/"),
+  );
+  keys("attic");
+  keys("Enter");
+  await step("and one in it", () => text().includes("inner/"));
+  keys("Enter");
+  await step("a tab opens", () => !divided());
+  keys("clear; pwd | tail -c 7", "Enter");
+  await step("in that folder", () => text().includes("/attic"));
+  keys("exit", "Enter");
+  await step("and goes with its shell", () => divided());
 }
 
 /** Another session: made, gone to and from, and ended. */

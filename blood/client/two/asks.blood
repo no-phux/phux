@@ -145,6 +145,5 @@ pub fn View.is_open(v: View, a: Asked) -> bool {
 /// Why an answer did not get as far as the block. The question stays.
 priv fn not_answered(body: [u8]) -> str {
     let why = std.text.from_utf8_lossy(bphux.field(body, 3) ?? b"")
-    let reason: Option<str> = try { std.json.Cursor.new(bphux.field(body, 4) ?? b"{}").opt_str("reason")? } catch { std.json.Bad => .None }
-    if reason == .Some("not_yet") { "This phux server cannot pass on answers yet. The question is still open; answer it in the program that asks" } else { "Your answer was not sent: ${why}" }
+    if reason_of(body) == .Some("not_yet") { "This phux server cannot pass on answers yet. The question is still open; answer it in the program that asks" } else { "Your answer was not sent: ${why}" }
 }
