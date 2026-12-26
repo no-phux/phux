@@ -318,23 +318,87 @@ pub async fn poll_until_scoped_with_deadline(
     interval: Duration,
     scope: &MatchScope,
 ) -> Result<WaitResult, AttachError> {
+    let screens = Polled {
+        connection: ScreenPollConnection::new(socket),
+        wake: matches!(condition, Condition::Contains(_) | Condition::Matches(_))
+            .then(|| wake::OutputWake::spawn(socket, terminal_id.clone(), scope)),
+        terminal_id,
+    };
+    poll(condition, deadline, interval, scope, screens).await
+}
+
+/// Something whose screen can be read again and again.
+pub trait Screens: Send {
+    /// Why a read failed.
+    type Error: Send;
+
+    /// The screen now, with this much of its history, and each cell's marks
+    /// when they are needed.
+    fn read(
+        &mut self,
+        history: Option<u32>,
+        cells: bool,
+    ) -> impl Future<Output = Result<ScreenState, Self::Error>> + Send;
+
+    /// Wait about that long before the next read. `changed`: whether the last
+    /// one was different from the one before.
+    fn pause(&mut self, interval: Duration, changed: bool) -> impl Future<Output = ()> + Send {
+        let _ = changed;
+        tokio::time::sleep(interval)
+    }
+}
+
+/// A pane of a 1.x server.
+struct Polled {
+    connection: ScreenPollConnection,
+    wake: Option<wake::OutputWake>,
+    terminal_id: ResourceId,
+}
+
+impl Screens for Polled {
+    type Error = AttachError;
+
+    async fn read(
+        &mut self,
+        history: Option<u32>,
+        cells: bool,
+    ) -> Result<ScreenState, AttachError> {
+        let (id, format) = (
+            self.terminal_id.clone(),
+            crate::snapshot::SCREEN_FORMAT_NONE,
+        );
+        self.connection.read(id, history, cells, format).await
+    }
+
+    async fn pause(&mut self, interval: Duration, changed: bool) {
+        match &self.wake {
+            Some(wake) => wake.pause(interval, changed).await,
+            None => tokio::time::sleep(interval).await,
+        }
+    }
+}
+
+/// The loop itself.
+///
+/// # Errors
+///
+/// Those of [`Screens::read`].
+pub async fn poll<S: Screens>(
+    condition: &Condition,
+    deadline: Deadline,
+    interval: Duration,
+    scope: &MatchScope,
+    mut screens: S,
+) -> Result<WaitResult, S::Error> {
     let start = Instant::now();
     let mut polls: u32 = 0;
     let mut idle = IdleTracker::new(start);
     let interval = effective_interval(condition, interval);
     let mut screen = ScreenState::default();
-    let mut connection = ScreenPollConnection::new(socket);
-    let wake = matches!(condition, Condition::Contains(_) | Condition::Matches(_))
-        .then(|| wake::OutputWake::spawn(socket, terminal_id.clone(), scope));
     let mut last_lines = None;
 
     loop {
-        let read = connection.read(
-            terminal_id.clone(),
-            scope.history_request(),
-            scope.wants_cells(),
-            crate::snapshot::SCREEN_FORMAT_NONE,
-        );
+        let read = screens.read(scope.history_request(), scope.wants_cells());
         let budget = if polls == 0 {
             deadline.floored(FIRST_READ_FLOOR)
         } else {
@@ -356,13 +420,11 @@ pub async fn poll_until_scoped_with_deadline(
         // A pane still changing may be mid-burst with its `dirty` missed.
         let changed = last_lines.as_ref() != Some(&lines);
         last_lines = Some(lines);
-        let pause = async {
-            match &wake {
-                Some(wake) => wake.pause(interval, changed).await,
-                None => tokio::time::sleep(interval).await,
-            }
-        };
-        if deadline.run(pause).await.is_none() {
+        if deadline
+            .run(screens.pause(interval, changed))
+            .await
+            .is_none()
+        {
             break;
         }
     }

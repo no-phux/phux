@@ -1,0 +1,308 @@
+//! What a command asks a [`Link`]: a question, and the answer to it.
+
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client as ask;
+use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::words::Phrase;
+use phux_protocol::wire::frame::ErrorCode;
+
+use super::link::{Link, LinkError};
+
+/// Input for a block that the sender does not watch.
+#[derive(Debug, Clone)]
+pub struct Sending {
+    /// Names it. Sent again with the same one, nothing goes in twice.
+    pub operation: wire::OperationId,
+    /// The block.
+    pub block: wire::BlockRef,
+    /// Who or what typed it.
+    pub act: ask::Act,
+    /// The input, in a format the block takes.
+    pub input: wire::Opaque,
+    /// Only if nobody typed there for this long.
+    pub quiet_ms: Option<u32>,
+}
+
+impl Link {
+    /// The answer to a request, which `take` knows by its number. What comes
+    /// before it is only kept if it is about the session's records, so ask
+    /// before views are open.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`]. After [`LinkError::Refused`] the link still works.
+    pub async fn answer<T>(
+        &mut self,
+        request: u32,
+        take: impl Fn(ToClient) -> Option<T>,
+    ) -> Result<T, LinkError> {
+        loop {
+            match self.next().await? {
+                ToClient::Failed(failed) if failed.request_id == Some(request) => {
+                    return Err(LinkError::Refused(failed.into()));
+                }
+                message => {
+                    if let Some(answer) = take(message) {
+                        return Ok(answer);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Every session of the host, and who is connected.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn host(&mut self) -> Result<wire::HostView, LinkError> {
+        let request_id = self.number();
+        let read = ask::HostRead {
+            request_id,
+            caller: None,
+            asked_by: None,
+        };
+        self.send(read).await?;
+        let mut whole: Option<wire::HostView> = None;
+        loop {
+            let part = self.answer(request_id, |message| match message {
+                ToClient::HostViewed(part) if part.request_id == request_id => Some(part),
+                _ => None,
+            });
+            let part = part.await?;
+            let view = *part.view;
+            let whole = match &mut whole {
+                None => whole.insert(view),
+                Some(whole) => {
+                    whole.sessions.extend(view.sessions);
+                    whole.hosts.extend(view.hosts);
+                    whole.clients.extend(view.clients);
+                    whole.owed.extend(view.owed);
+                    whole.stops.extend(view.stops);
+                    whole
+                }
+            };
+            if part.more != Some(true) {
+                return Ok(whole.clone());
+            }
+        }
+    }
+
+    /// The blocks of a session as they are now, from the server and not from
+    /// the mirror.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn blocks_of(
+        &mut self,
+        session: wire::SessionKey,
+    ) -> Result<Vec<wire::BlockView>, LinkError> {
+        let request_id = self.number();
+        let read = ask::SessionRead {
+            request_id,
+            caller: None,
+            session,
+            host: None,
+            asked_by: None,
+        };
+        self.send(read).await?;
+        let mut blocks = Vec::new();
+        loop {
+            let part = self.answer(request_id, |message| match message {
+                ToClient::SessionViewed(part) if part.request_id == request_id => Some(part),
+                _ => None,
+            });
+            let part = part.await?;
+            blocks.extend(part.view.blocks);
+            if part.more != Some(true) {
+                return Ok(blocks);
+            }
+        }
+    }
+
+    /// Every block that words could mean now. Give them to
+    /// [`only_one`](super::only_one).
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn resolve(
+        &mut self,
+        said: &Phrase,
+    ) -> Result<Vec<wire::Kept<wire::Match>>, LinkError> {
+        let of = match &said.of {
+            None => None,
+            Some(of) => {
+                let from = Phrase {
+                    target: of.clone(),
+                    of: None,
+                };
+                let found = Box::pin(self.resolve(&from)).await?;
+                let one = super::only_one(&from, &found);
+                Some(one.map_err(LinkError::NotOne)?.block)
+            }
+        };
+        let request_id = self.number();
+        let words = said.target.to_string();
+        let resolve = ask::Resolve {
+            request_id,
+            caller: None,
+            words,
+            of,
+            asked_by: None,
+        };
+        self.send(resolve).await?;
+        let mut found = Vec::new();
+        loop {
+            let part = self.answer(request_id, |message| match message {
+                ToClient::Resolved(part) if part.request_id == request_id => Some(part),
+                _ => None,
+            });
+            let part = part.await?;
+            found.extend(part.matches.blocks);
+            if part.more != Some(true) {
+                return Ok(found);
+            }
+        }
+    }
+
+    /// What an earlier request of this caller did. `None`: the server knows of
+    /// none by that name.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn became(
+        &mut self,
+        operation: wire::OperationId,
+    ) -> Result<Option<wire::Applied>, LinkError> {
+        let request_id = self.number();
+        let read = ask::ReceiptRead {
+            request_id,
+            caller: None,
+            operation,
+            asked_by: None,
+        };
+        self.send(read).await?;
+        match self.applied(request_id).await {
+            Ok(applied) => Ok(Some(applied)),
+            Err(LinkError::Refused(why)) if why.code == ErrorCode::NotFound => Ok(None),
+            Err(why) => Err(why),
+        }
+    }
+
+    /// Make other clients leave: those that show the session, or all.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn detach_others(
+        &mut self,
+        session: Option<wire::SessionKey>,
+    ) -> Result<(), LinkError> {
+        let request_id = self.number();
+        let detach = ask::DetachClients {
+            request_id,
+            caller: None,
+            session,
+            asked_by: None,
+        };
+        self.send(detach).await?;
+        self.finished(request_id).await
+    }
+
+    /// Ask a block for something it declares to only read.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn read_block(
+        &mut self,
+        block: wire::BlockRef,
+        method: &str,
+        args: wire::Opaque,
+    ) -> Result<wire::Opaque, LinkError> {
+        let request_id = self.number();
+        let read = ask::BlockRead {
+            request_id,
+            caller: None,
+            to: Box::new(wire::Target::Block(block)),
+            method: method.to_owned(),
+            args,
+            asked_by: None,
+        };
+        self.send(read).await?;
+        self.result(request_id).await
+    }
+
+    async fn result(&mut self, request_id: u32) -> Result<wire::Opaque, LinkError> {
+        let answer = self.answer(request_id, |message| match message {
+            ToClient::BlockResult(answer) if answer.request_id == request_id => Some(answer.result),
+            _ => None,
+        });
+        answer.await
+    }
+
+    /// Have a block do something it declares.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn call_block(
+        &mut self,
+        block: wire::BlockRef,
+        method: &str,
+        args: wire::Opaque,
+        confirm: bool,
+    ) -> Result<wire::Opaque, LinkError> {
+        let request_id = self.number();
+        let call = ask::BlockCall {
+            request_id,
+            caller: None,
+            to: Box::new(wire::Target::Block(block)),
+            method: method.to_owned(),
+            args,
+            operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
+            confirm: confirm.then_some(true),
+            within_ms: None,
+            asked_by: None,
+        };
+        self.send(call).await?;
+        self.result(request_id).await
+    }
+
+    /// Put input into a block, and wait until it is there.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn send_input(&mut self, sending: &Sending) -> Result<(), LinkError> {
+        let request_id = self.number();
+        let input = ask::SendInput {
+            request_id,
+            caller: None,
+            operation: sending.operation,
+            block: sending.block,
+            act: sending.act,
+            input: sending.input.clone(),
+            quiet_ms: sending.quiet_ms,
+            asked_by: None,
+        };
+        self.send(input).await?;
+        self.finished(request_id).await
+    }
+
+    /// Wait for the `DONE` of a request.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn finished(&mut self, request: u32) -> Result<(), LinkError> {
+        let is_it = |message| match message {
+            ToClient::Done(done) if done.request_id == request => Some(()),
+            _ => None,
+        };
+        self.answer(request, is_it).await
+    }
+}

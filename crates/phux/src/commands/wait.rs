@@ -40,7 +40,7 @@ pub(crate) struct WaitArgs<'a> {
 
 /// The condition `args` asks for: text beats `--idle`; `--until` and
 /// `--regex` are exclusive at the parser.
-fn condition_for(args: &mut WaitArgs<'_>) -> Condition {
+pub(crate) fn condition_for(args: &mut WaitArgs<'_>) -> Condition {
     use phux_client::wait::DEFAULT_IDLE_DWELL;
 
     if let Some(text) = args.until.take() {
@@ -54,7 +54,7 @@ fn condition_for(args: &mut WaitArgs<'_>) -> Condition {
 
 /// The note when `--output-only` has no shell marks to filter on: fail open
 /// rather than hang or refuse.
-const NO_MARKS_NOTE: &str = "wait --output-only: this pane reports no OSC-133 shell marks, \
+pub(crate) const NO_MARKS_NOTE: &str = "wait --output-only: this pane reports no OSC-133 shell marks, \
      so no line can be identified as your typed input; matching every line. \
      Enable shell integration, or match on text that appears only in output.";
 
@@ -206,7 +206,11 @@ async fn probe_output_marks(
     }
 }
 
-fn report_result(result: &phux_client::wait::WaitResult, missed: &str, json: bool) -> ExitCode {
+pub(crate) fn report_result(
+    result: &phux_client::wait::WaitResult,
+    missed: &str,
+    json: bool,
+) -> ExitCode {
     use phux_client::wait::WaitOutcome;
 
     let document = phux_client::wait::WaitDocument::from(result);

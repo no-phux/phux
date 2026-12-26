@@ -35,7 +35,7 @@ use crate::attach::connection::Connection;
 use crate::deadline::Deadline;
 use crate::send_keys;
 use crate::snapshot::{get_screen, get_screen_scrollback};
-use crate::wait::DEFAULT_POLL_INTERVAL;
+use crate::wait::{DEFAULT_POLL_INTERVAL, Screens};
 
 /// A completed command's result — the agent-facing contract for `run`
 /// (ADR-0022 §3). `exit_code == n` for a child that did `_exit(n)`.
@@ -141,9 +141,11 @@ fn status_var(foreground: Option<&str>) -> &'static str {
 }
 
 /// Build the shell line to submit: a `BEGIN` sentinel, the user command,
-/// then an `RC` sentinel carrying the exit code (`status`, from
-/// [`status_var`]) — each `printf` on its own fresh row.
-fn command_line(cmd: &str, nonce: &str, status: &str) -> String {
+/// then an `RC` sentinel carrying the exit code, as the `shell` in the
+/// foreground writes it — each `printf` on its own fresh row.
+#[must_use]
+pub fn command_line(cmd: &str, nonce: &str, shell: Option<&str>) -> String {
+    let status = status_var(shell);
     format!(
         "printf '{}\\n'; {cmd}; printf '\\n{}%d=END\\n' {status}",
         begin_marker(nonce),
@@ -219,24 +221,49 @@ async fn submit_and_poll(
     deadline: Deadline,
     force: bool,
 ) -> Result<RunOutcome, AttachError> {
-    let status = match check_shell(socket, &pane, cmd, deadline, force).await {
-        Ok(status) => status,
+    let shell = match check_shell(socket, &pane, cmd, deadline, force).await {
+        Ok(shell) => shell,
         Err(refusal) => {
             drop(conn);
             return Ok(refusal);
         }
     };
-    let keys = [command_line(cmd, nonce, status), "Enter".to_owned()];
+    let keys = [
+        command_line(cmd, nonce, shell.as_deref()),
+        "Enter".to_owned(),
+    ];
     let submission = submit(&mut conn, &pane, &keys, deadline).await?;
     drop(conn);
     if submission != Submission::Complete {
         return Ok(timed_out(cmd, deadline, submission, ScreenState::default()));
     }
-    poll_for_rc(socket, pane, cmd, nonce, deadline).await
+    watch_for_end(cmd, nonce, deadline, Pane { socket, pane }).await
 }
 
-/// The available-shell precondition: the shell's exit-status expression to
-/// type, or an outcome to return instead of typing. Fails closed: an
+/// A pane of a 1.x server, with a connection for each read.
+struct Pane<'a> {
+    socket: &'a Path,
+    pane: ResourceId,
+}
+
+impl Screens for Pane<'_> {
+    type Error = AttachError;
+
+    async fn read(
+        &mut self,
+        history: Option<u32>,
+        cells: bool,
+    ) -> Result<ScreenState, AttachError> {
+        let pane = self.pane.clone();
+        match history {
+            None => get_screen(self.socket, pane).await,
+            some => get_screen_scrollback(self.socket, pane, some, cells).await,
+        }
+    }
+}
+
+/// The available-shell precondition: the shell that will read the line,
+/// or an outcome to return instead of typing. Fails closed: an
 /// unevaluable check or an expired budget never lets the line through.
 /// `force` reads nothing and assumes a POSIX shell.
 async fn check_shell(
@@ -245,18 +272,16 @@ async fn check_shell(
     cmd: &str,
     deadline: Deadline,
     force: bool,
-) -> Result<&'static str, RunOutcome> {
+) -> Result<Option<String>, RunOutcome> {
     if force {
-        return Ok(status_var(None));
+        return Ok(None);
     }
     let Some((occupant, availability)) = deadline.run(pane_shell_reading(socket, pane)).await
     else {
         return Err(not_sent(cmd, deadline));
     };
     match availability {
-        ShellAvailability::Available => {
-            Ok(status_var(occupant.as_ref().map(|o| o.foreground.as_str())))
-        }
+        ShellAvailability::Available => Ok(occupant.map(|o| o.foreground)),
         availability => Err(RunOutcome::Refused {
             command: cmd.to_owned(),
             availability,
@@ -287,27 +312,30 @@ async fn submit(
         })
 }
 
-/// Poll `pane`'s screen until the `RC` sentinel for `nonce` appears or
-/// the absolute deadline elapses.
-async fn poll_for_rc(
-    socket: &Path,
-    pane: ResourceId,
+/// Read the screen until the `RC` sentinel for `nonce` appears or the
+/// absolute deadline elapses.
+///
+/// # Errors
+///
+/// Those of [`Screens::read`].
+pub async fn watch_for_end<S: Screens>(
     cmd: &str,
     nonce: &str,
     deadline: Deadline,
-) -> Result<RunOutcome, AttachError> {
+    mut screens: S,
+) -> Result<RunOutcome, S::Error> {
     let start = deadline.started_at();
     let mut screen = ScreenState::default();
     loop {
-        let Some(read) = deadline.run(get_screen(socket, pane.clone())).await else {
+        let Some(now) = deadline.run(screens.read(None, false)).await else {
             break;
         };
-        screen = read?;
+        screen = now?;
         let rows = screen.unwrapped_rows();
         if let Some((idx, code)) = parse_rc(&rows, nonce) {
             // Stamped before the capture read, which is not the child's time.
             let duration_ms = phux_perf::duration_ms(start.elapsed());
-            let (output, truncated) = capture_span(socket, &pane, nonce, deadline)
+            let (output, truncated) = capture_span(&mut screens, nonce, deadline)
                 .await
                 .unwrap_or_else(|| extract_output(&rows, idx, nonce));
             return Ok(RunOutcome::Completed(RunResult {
@@ -329,27 +357,21 @@ async fn poll_for_rc(
     Ok(timed_out(cmd, deadline, Submission::Complete, screen))
 }
 
-/// Re-read `pane` with its scrollback and extract the whole `BEGIN..RC`
+/// Read the screen again with its scrollback and extract the whole `BEGIN..RC`
 /// span, so output longer than the viewport is not truncated.
 ///
 /// `None` (the read failed, expired, or lacks this run's sentinel) falls back
 /// to the viewport extraction, keeping the exit code.
 async fn capture_span(
-    socket: &Path,
-    pane: &ResourceId,
+    screens: &mut impl Screens,
     nonce: &str,
     deadline: Deadline,
 ) -> Option<(String, bool)> {
-    let read = deadline
-        .run(get_screen_scrollback(
-            socket,
-            pane.clone(),
-            CAPTURE_HISTORY,
-            false,
-        ))
+    let screen = deadline
+        .run(screens.read(CAPTURE_HISTORY, false))
         .await?
         .ok()?;
-    let rows = read.unwrapped_rows();
+    let rows = screen.unwrapped_rows();
     let (rc_idx, _) = parse_rc(&rows, nonce)?;
     Some(extract_output(&rows, rc_idx, nonce))
 }
@@ -359,7 +381,9 @@ fn not_sent(cmd: &str, deadline: Deadline) -> RunOutcome {
     timed_out(cmd, deadline, Submission::NotSent, ScreenState::default())
 }
 
-fn timed_out(
+/// Giving up, with what of the line got there.
+#[must_use]
+pub fn timed_out(
     cmd: &str,
     deadline: Deadline,
     submission: Submission,
@@ -380,7 +404,7 @@ mod tests {
     #[test]
     fn command_line_brackets_with_begin_and_rc_sentinels() {
         assert_eq!(
-            command_line("ls -la", "42", status_var(Some("zsh"))),
+            command_line("ls -la", "42", Some("zsh")),
             "printf 'PHUXrun42BEGIN\\n'; ls -la; printf '\\nPHUXrun42RC=%d=END\\n' $?"
         );
     }
@@ -389,7 +413,7 @@ mod tests {
     #[test]
     fn a_fish_pane_gets_its_own_status_variable() {
         assert_eq!(
-            command_line("ls", "42", status_var(Some("fish"))),
+            command_line("ls", "42", Some("fish")),
             "printf 'PHUXrun42BEGIN\\n'; ls; printf '\\nPHUXrun42RC=%d=END\\n' $status"
         );
         assert_eq!(status_var(None), "$?");

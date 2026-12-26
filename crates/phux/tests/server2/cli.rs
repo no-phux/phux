@@ -1,0 +1,186 @@
+//! `phux` on a 2.0 server, as a person or a script runs it.
+
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+use crate::server::{Server, until};
+
+/// What a verb said.
+#[derive(Debug)]
+pub struct Said {
+    pub code: Option<i32>,
+    pub out: String,
+    pub err: String,
+}
+
+impl Said {
+    #[track_caller]
+    pub fn json(&self) -> Value {
+        assert_eq!(self.code, Some(0), "{self:?}");
+        serde_json::from_str(&self.out).unwrap()
+    }
+
+    /// The code of its error, and what the server called it.
+    #[track_caller]
+    pub fn refusal(&self) -> (String, Option<String>) {
+        assert_ne!(self.code, Some(0), "{self:?}");
+        assert_eq!(self.out, "", "a refusal has nothing on stdout");
+        let error: Value = serde_json::from_str(self.err.trim()).expect(&self.err);
+        let word = |name: &str| error["error"][name].as_str().map(str::to_owned);
+        (word("code").unwrap(), word("cause_code"))
+    }
+}
+
+/// Run `phux` with these arguments against a server.
+pub fn phux(server: &Server, args: &[&str]) -> Said {
+    let home = server.home.path();
+    let output: Output = Command::new(env!("CARGO_BIN_EXE_phux"))
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+        .env("SHELL", "/bin/sh")
+        .env("PHUX_SOCKET", server.socket())
+        .current_dir(home)
+        .args(args)
+        .output()
+        .unwrap();
+    Said {
+        code: output.status.code(),
+        out: String::from_utf8(output.stdout).unwrap(),
+        err: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+/// A session with one program in it, and that one's number.
+pub fn with(server: &Server, name: &str, program: &[&str]) -> String {
+    let args = [&["new", "--json", "-s", name, "--"], program].concat();
+    let made = phux(server, &args).json();
+    assert_eq!(made["session"], name);
+    format!("@{}", made["terminal_id"])
+}
+
+pub fn shows(server: &Server, target: &str, text: &str) {
+    until(text, || {
+        let said = phux(server, &["snapshot", target]);
+        said.out.contains(text).then_some(())
+    });
+}
+
+#[test]
+fn what_is_opened_is_listed() {
+    let server = Server::new();
+    let first = with(&server, "work", &["cat"]);
+    let beside = phux(
+        &server,
+        &[
+            "spawn", "--json", "--target", "work", "--split", "vertical", "--", "cat",
+        ],
+    );
+    let beside = beside.json();
+    let own_tab = phux(&server, &["spawn", "--session", "work", "--", "cat"]);
+    assert_eq!(own_tab.code, Some(0), "{own_tab:?}");
+    let second = format!("@{}", beside["terminal_id"]);
+
+    let all = phux(&server, &["ls", "--json"]).json();
+    let sessions = all["sessions"].as_array().unwrap();
+    let work = sessions.iter().find(|session| session["name"] == "work");
+    let work = work.unwrap();
+    assert_eq!((&work["windows"], &work["members"]), (&2.into(), &3.into()));
+    let blocks = all["blocks"].as_array().unwrap();
+    let ats: Vec<_> = blocks
+        .iter()
+        .filter_map(|block| block["at"].as_str())
+        .collect();
+    assert_eq!(ats, [&*first, &*second, own_tab.out.trim()]);
+    let tab = |at: usize| &blocks[at]["place"]["tab"];
+    assert_eq!(tab(0), tab(1), "beside it");
+    assert_ne!(tab(0), tab(2), "in a tab of its own");
+
+    let names = phux(&server, &["ls", "-q", "work"]);
+    assert_eq!(names.out.lines().collect::<Vec<_>>(), ats);
+}
+
+/// All keys of one call are one input, and a retry of the program's own does
+/// not come into it.
+#[test]
+fn keys_go_in_and_the_screen_is_read() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let sent = phux(&server, &["send-keys", "--json", "work", "a word", "Enter"]);
+    let sent = sent.json();
+    assert_eq!((&sent["pane"], &sent["events"]), (&at.into(), &2.into()));
+    shows(&server, "work", "a word\na word");
+    let screen = phux(&server, &["snapshot", "--json", "work"]).json();
+    assert!(screen["lines"].is_array(), "{screen}");
+}
+
+/// Inside a block, `self` and `.` are that block, also for what its program
+/// starts, and what is opened from there goes to its session.
+#[test]
+fn a_program_is_known_by_the_block_it_runs_in() {
+    let server = Server::new();
+    let phux_path = env!("CARGO_BIN_EXE_phux");
+    let socket = server.socket();
+    let script = format!(
+        "export PHUX_SOCKET={}; ( {phux_path} snapshot --json . > self 2>&1; \
+         {phux_path} spawn -- cat > opened 2>&1; echo over > done ) & wait; exec cat",
+        socket.display()
+    );
+    let _other = with(&server, "other", &["cat"]);
+    with(&server, "work", &["/bin/sh", "-c", &script]);
+    let read = |name: &str| std::fs::read_to_string(server.home.path().join(name)).ok();
+    until("it is done", || read("done"));
+    assert!(serde_json::from_str::<Value>(&read("self").unwrap()).is_ok());
+    let opened = read("opened").unwrap();
+    let listed = phux(&server, &["ls", "--json", "work"]).json();
+    let blocks = listed["blocks"].as_array().unwrap();
+    let opened = blocks.iter().find(|block| block["at"] == opened.trim());
+    let opened = opened.expect("it is in that session");
+    assert_eq!(opened["started_by"]["evidence"], "same_session");
+    assert_eq!(opened["started_by"]["block"]["block"], blocks[0]["id"]);
+}
+
+#[test]
+fn a_refusal_says_why() {
+    let server = Server::new();
+    let none = phux(&server, &["snapshot", "--json", "@99"]).refusal();
+    assert_eq!(none, ("no_such_target".into(), Some("not_found".into())));
+    let own = phux(&server, &["snapshot", "--json", "."]).refusal();
+    assert_eq!(own.0, "caller_unknown", "nobody runs this in a block");
+    let old = phux(&server, &["snapshot", "--json", "work:0.0"]).refusal();
+    assert_eq!(old.0, "invalid_selector");
+
+    with(&server, "work", &["cat"]);
+    let again = phux(&server, &["new", "--json", "-s", "work"]).refusal();
+    assert_eq!(again.0, "cli_error");
+    phux(
+        &server,
+        &["spawn", "--json", "--session", "work", "--", "cat"],
+    )
+    .json();
+    let which = phux(&server, &["snapshot", "--json", "work"]).refusal();
+    assert_eq!(which.0, "ambiguous_target", "nobody looks at either");
+}
+
+/// A request with a name is done once.
+#[test]
+fn asking_again_with_the_same_key_makes_nothing() {
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    let key = "0123456789abcdef0123456789abcdef";
+    let ask = [
+        "spawn",
+        "--json",
+        "--session",
+        "work",
+        "--idempotency-key",
+        key,
+        "--",
+        "cat",
+    ];
+    let first = phux(&server, &ask).json();
+    let again = phux(&server, &ask).json();
+    assert_eq!(first["terminal_id"], again["terminal_id"]);
+    assert_eq!(again["replayed"], true);
+}

@@ -15,7 +15,7 @@ pub(super) const RANDOM_NAME_ATTEMPTS: usize = 8;
 
 /// The session name from the positional NAME or `-s`; a conflict is
 /// rejected with exit 2 (`usage_error`).
-pub(super) fn requested_session_name(
+pub(crate) fn requested_session_name(
     name: Option<String>,
     session: Option<String>,
     json: bool,

@@ -1,0 +1,229 @@
+//! The verbs of `phux` that change, move or end something on a 2.0 server, and
+//! those that run something in it.
+
+use phux_protocol::v2::client::Showing;
+use phux_protocol::v2::server::ToClient;
+use serde_json::Value;
+
+use crate::cli::{phux, shows, with};
+use crate::client::Client;
+use crate::server::{Server, until};
+
+/// The blocks of a session as `phux ls` says it.
+fn blocks(server: &Server, session: &str) -> Vec<Value> {
+    let listed = phux(server, &["ls", "--json", session]).json();
+    listed["blocks"].as_array().unwrap().clone()
+}
+
+/// Another block in a tab of its own.
+fn another(server: &Server, session: &str) -> String {
+    let args = ["spawn", "--session", session, "--", "cat"];
+    let made = phux(server, &args);
+    assert_eq!(made.code, Some(0), "{made:?}");
+    made.out.trim().to_owned()
+}
+
+fn tab(blocks: &[Value], at: &str) -> Value {
+    let block = blocks.iter().find(|block| block["at"] == at).unwrap();
+    block["place"]["tab"].clone()
+}
+
+#[track_caller]
+fn done(server: &Server, args: &[&str]) {
+    let said = phux(server, args);
+    assert_eq!(said.code, Some(0), "{args:?} {said:?}");
+}
+
+#[test]
+fn a_block_and_a_session_are_renamed() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    done(&server, &["rename", &at, "logs"]);
+    done(&server, &["rename", "work", "play"]);
+    assert_eq!(blocks(&server, "play")[0]["name"], "logs");
+    let named = phux(&server, &["snapshot", "--json", "%logs"]);
+    assert_eq!(named.code, Some(0), "{named:?}");
+}
+
+#[test]
+fn a_block_goes_where_it_is_put() {
+    let server = Server::new();
+    let first = with(&server, "work", &["cat"]);
+    let second = another(&server, "work");
+    let third = another(&server, "work");
+    done(&server, &["mv", &second, &first]);
+    let now = blocks(&server, "work");
+    assert_eq!(tab(&now, &second), tab(&now, &first));
+    assert_ne!(tab(&now, &third), tab(&now, &first));
+
+    done(&server, &["swap-pane", &second, &third]);
+    let now = blocks(&server, "work");
+    assert_eq!(tab(&now, &third), tab(&now, &first));
+
+    with(&server, "other", &["cat"]);
+    done(&server, &["mv", &third, "other"]);
+    assert_eq!(blocks(&server, "work").len(), 2);
+    assert_eq!(blocks(&server, "other").len(), 2);
+}
+
+#[test]
+fn a_stack_is_made_turned_and_left() {
+    let server = Server::new();
+    let first = with(&server, "work", &["cat"]);
+    let alone = phux(&server, &["slot", "next", "--json", &first]);
+    assert_ne!(alone.code, Some(0), "{alone:?}");
+    let second = another(&server, "work");
+    done(&server, &["slot", "add", &second, "--to", &first]);
+    let now = blocks(&server, "work");
+    assert_eq!(tab(&now, &second), tab(&now, &first));
+    done(&server, &["slot", "next", &first]);
+    done(&server, &["slot", "prev", &first]);
+    done(&server, &["slot", "out", &second]);
+    let still = phux(&server, &["slot", "next", &first]);
+    assert_ne!(still.code, Some(0), "{still:?}");
+}
+
+/// What still runs is not removed, only killed, and a locked tab not even
+/// that.
+#[test]
+fn what_runs_is_only_ended_on_purpose() {
+    let server = Server::new();
+    let first = with(&server, "work", &["cat"]);
+    let second = another(&server, "work");
+    let asks = phux(&server, &["kill", "--json", &second]).refusal();
+    assert_eq!(asks.0, "confirmation_required");
+    let runs = phux(&server, &["rm", "--yes", "--json", &second]).refusal();
+    assert_eq!(runs.1.as_deref(), Some("still_running"));
+
+    done(&server, &["lock", &second]);
+    let locked = phux(&server, &["kill", "--yes", "--json", &second]);
+    assert_ne!(locked.code, Some(0), "{locked:?}");
+    done(&server, &["unlock", &second]);
+    done(&server, &["kill", "--yes", &second]);
+    let left = blocks(&server, "work");
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0]["at"], first.as_str());
+
+    let whole = phux(&server, &["kill", "--yes", "--json", "work"]).json();
+    assert_eq!(whole["members"], 1);
+    let gone = phux(&server, &["ls", "--json", "work"]).refusal();
+    assert_eq!(gone.0, "no_such_target");
+}
+
+#[test]
+fn a_block_has_the_size_it_was_given() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let sized = phux(&server, &["resize", "--json", &at, "100x30"]).json();
+    assert_eq!(sized["held"], true, "{sized}");
+    let screen = phux(&server, &["snapshot", "--json", &at]).json();
+    assert_eq!(
+        (&screen["cols"], &screen["rows"]),
+        (&100.into(), &30.into())
+    );
+}
+
+#[test]
+fn a_signal_reaches_the_program() {
+    let server = Server::new();
+    let script = "trap 'echo caught' INT; echo ready; while :; do sleep 0.1; done";
+    let at = with(&server, "work", &["/bin/sh", "-c", script]);
+    shows(&server, &at, "ready");
+    let asks = phux(&server, &["signal", "--json", &at, "interrupt"]).refusal();
+    assert_eq!(asks.0, "confirmation_required");
+    done(&server, &["signal", "--yes", &at, "interrupt"]);
+    shows(&server, &at, "caught");
+}
+
+#[test]
+fn waiting_ends_when_the_text_is_there_or_the_time_is_up() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    done(&server, &["paste", "--submit", &at, "a word"]);
+    done(
+        &server,
+        &["wait", &at, "--until", "a word", "--timeout", "10s"],
+    );
+    let never = ["wait", &at, "--until", "never", "--timeout", "1s"];
+    assert_eq!(phux(&server, &never).code, Some(124));
+}
+
+/// A command is run where a shell waits for one, and nowhere else.
+#[test]
+fn a_command_runs_in_a_shell_and_its_end_is_told() {
+    let server = Server::new();
+    let shell = with(&server, "work", &["/bin/sh"]);
+    let ran = phux(
+        &server,
+        &["run", "--json", &shell, "echo", "hi;", "(exit 3)"],
+    );
+    assert_eq!(ran.code, Some(3), "{ran:?}");
+    let ran: Value = serde_json::from_str(&ran.out).unwrap();
+    assert_eq!(ran["output"], "hi");
+    let cat = another(&server, "work");
+    let busy = phux(&server, &["run", "--json", &cat, "echo", "hi"]).refusal();
+    assert_eq!(busy.0, "agent_pane_not_available");
+}
+
+/// A client that is asked to leave goes, and the one that asks stays.
+#[test]
+fn clients_are_detached() {
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    let listed = phux(&server, &["ls", "--json"]).json();
+    let sessions = listed["sessions"].as_array().unwrap();
+    let work = sessions.iter().find(|one| one["name"] == "work").unwrap();
+    let mut shown = Client::new(&server.socket());
+    shown.send(Showing {
+        session: Some(serde_json::from_value(work["key"].clone()).unwrap()),
+        tab: None,
+        block: None,
+        zoomed: None,
+        visible: None,
+    });
+    until("it is counted", || {
+        let listed = phux(&server, &["ls", "--json", "work"]).json();
+        (listed["sessions"][0]["attached"] == true).then_some(())
+    });
+    let none = phux(&server, &["detach", "--json", "--yes", "nobody"]).refusal();
+    assert_eq!(none.0, "no_such_target");
+    let told = phux(&server, &["detach", "--json", "--yes", "work"]).json();
+    assert_eq!(told["detached"], 1);
+    let ToClient::Detached(bye) = shown.hear() else {
+        panic!("it was not told");
+    };
+    assert_eq!(bye.reason, Some(0), "someone asked for it");
+}
+
+/// The answer may be lost, and what was ended has no name any more.
+#[test]
+fn a_kill_asked_again_ends_nothing_else() {
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    let key = "0123456789abcdef0123456789abcdef";
+    let kill = ["kill", "--json", "--yes", "--idempotency-key", key, "work"];
+    phux(&server, &kill).json();
+    with(&server, "work", &["cat"]);
+    phux(&server, &kill).json();
+    assert_eq!(blocks(&server, "work").len(), 1);
+}
+
+#[test]
+fn the_server_says_what_it_is_and_ends_when_asked() {
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    let version = phux(&server, &["version", "--json"]).json();
+    assert_eq!(version["server"]["protocol"]["major"], 2);
+    let status = phux(&server, &["status", "--json"]).json();
+    assert_eq!(status["running"], true);
+    let sessions = status["sessions"].as_array().unwrap();
+    assert!(sessions.iter().any(|one| one["name"] == "work"));
+    let who = phux(&server, &["whoami", "--json"]).json();
+    assert_eq!(who["pane"], Value::Null);
+    done(&server, &["kill", "--server"]);
+    until("it is gone", || {
+        std::os::unix::net::UnixStream::connect(server.socket())
+            .is_err()
+            .then_some(())
+    });
+}

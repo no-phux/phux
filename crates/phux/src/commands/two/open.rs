@@ -1,0 +1,203 @@
+//! `phux new` and `phux spawn` on a 2.0 server.
+
+use std::io::IsTerminal as _;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use phux_client::blocks::{BlockRow, LinkError, same, terminal};
+use phux_client::spawn::parse_idempotency_key;
+use phux_client_core::blocks::{OpenTab, Opening, Request};
+use phux_core::block::{OnEnd, PlaceAt};
+use phux_core::resource::TerminalLaunch;
+use phux_core::session::Attrs;
+use phux_core::{SessionKey, SessionLifetime};
+use phux_protocol::v2 as wire;
+use phux_protocol::wire::frame::SessionLifetime as Asked;
+use serde::Serialize;
+
+use super::{Done, EXIT_FAILURE, Refusal, Two, codes, not_yet, without};
+use crate::commands::new::{requested_session_name, session_lifetime};
+use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
+
+/// What `--json` answers for a block that was made. Its first fields are those
+/// of a 1.x server.
+#[derive(Debug, Serialize)]
+struct Made {
+    schema_version: u32,
+    /// The number of the new block, `@N`. Absent when nothing was made in the
+    /// session.
+    terminal_id: Option<u64>,
+    /// The session it is in.
+    session: String,
+    /// Whether it was made before, by the same request.
+    replayed: bool,
+    block: Option<BlockRow>,
+}
+
+/// A terminal as the arguments ask for it.
+fn opening(
+    argv: Vec<String>,
+    cwd: Option<PathBuf>,
+    env: Vec<(String, String)>,
+) -> Result<Opening, LinkError> {
+    terminal(TerminalLaunch {
+        argv,
+        cwd: cwd.or_else(|| std::env::current_dir().ok()),
+        env,
+        ..TerminalLaunch::default()
+    })
+}
+
+pub(super) fn named(key: Option<&str>) -> Result<Option<wire::OperationId>, Refusal> {
+    let key = key.map(parse_idempotency_key).transpose();
+    let key = key.map_err(|why| {
+        let remedy = "generate one with `openssl rand -hex 16`, and use it again only for the \
+                      same request";
+        Refusal::new(codes::INVALID_IDEMPOTENCY_KEY, why.to_string(), remedy, 2)
+    })?;
+    Ok(key.map(|key| wire::OperationId::from_bytes(*key.as_bytes())))
+}
+
+impl Two {
+    /// Ask for something new, as `operation` if it has a name.
+    pub(super) async fn make(
+        &mut self,
+        operation: Option<wire::OperationId>,
+        request: &Request,
+    ) -> Result<wire::Applied, Refusal> {
+        Ok(match operation {
+            Some(operation) => self.link.done_as(operation, request).await?,
+            None => self.link.done(request).await?,
+        })
+    }
+
+    /// The block a request made, as JSON has it.
+    async fn made(&mut self, applied: &wire::Applied) -> Result<Made, Refusal> {
+        let (session, block) = match applied.blocks.first() {
+            None => (applied.session, None),
+            Some(made) => {
+                let words = format!("^{}", made.block.block);
+                let found = self.block(&words).await?;
+                let row = self.row(&found).await?;
+                (Some(found.session), Some((made.alias, row)))
+            }
+        };
+        let host = self.link.host().await?;
+        let mut lines = host.sessions.iter();
+        let line = lines.find(|line| Some(line.session.key) == session);
+        Ok(Made {
+            schema_version: 1,
+            terminal_id: block.as_ref().map(|(alias, _)| alias.0.into()),
+            session: line.map_or_default(|line| line.session.name.clone()),
+            replayed: applied.again,
+            block: block.map(|(_, row)| row),
+        })
+    }
+}
+
+pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
+    let json = args.json;
+    let operation = named(args.idempotency_key.as_deref())?;
+    let name = match requested_session_name(args.name, args.session, json) {
+        Ok(name) => name,
+        // It has said why.
+        Err(code) => return Ok(code),
+    };
+    let Some(name) = name else {
+        return Err(not_yet("a session without a name"));
+    };
+    let shown = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if !json && !shown {
+        let message = "this is no terminal to show the session in";
+        let remedy = "pass `--json` to make it and leave it running";
+        return Err(Refusal::new(codes::USAGE_ERROR, message, remedy, 2));
+    }
+    let env = args
+        .env
+        .into_iter()
+        .map(|one| (one.key, one.value))
+        .collect();
+    let tab = opening(args.command, args.cwd, env)?;
+    let tabs = if args.empty {
+        vec![]
+    } else {
+        vec![OpenTab::of(tab)]
+    };
+    let lifetime = match session_lifetime(args.empty, args.ephemeral) {
+        Asked::Ephemeral => SessionLifetime::Ephemeral,
+        _ => SessionLifetime::Persistent,
+    };
+    let create = Request::create_session(name.clone(), lifetime, Attrs::default(), &tabs);
+    let applied = two.make(operation, &create).await?;
+    if !json {
+        return two.show_session(&name).await;
+    }
+    let made = two.made(&applied).await?;
+    Ok(crate::output::json(&made))
+}
+
+pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
+    without(&[
+        ("--satellite", args.satellite.is_some()),
+        ("--app", args.app.is_some()),
+        ("--display", args.display),
+        ("--parent", args.parent.is_some()),
+    ])?;
+    let operation = named(args.idempotency_key.as_deref())?;
+    let at = if let Some(target) = &args.target {
+        beside(&mut two, target, args.split, args.ratio).await?
+    } else {
+        let session = home(&mut two, args.session.as_deref()).await?;
+        PlaceAt::NewTab {
+            session,
+            index: None,
+            name: None,
+        }
+    };
+    let mut block = opening(args.command, args.cwd.map(PathBuf::from), Vec::new())?;
+    if args.retain.is_some() {
+        block.block.on_end = OnEnd::Keep;
+    }
+    let applied = two
+        .make(operation, &Request::open(&block, at, None))
+        .await?;
+    let made = two.made(&applied).await?;
+    if two.json {
+        return Ok(crate::output::json(&made));
+    }
+    let Some(BlockRow { at: Some(at), .. }) = made.block else {
+        let message = "the block has gone again";
+        return Err(Refusal::new(
+            codes::NO_SUCH_TARGET,
+            message,
+            "",
+            EXIT_FAILURE,
+        ));
+    };
+    created!(at, "made {at} in {}", made.session);
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn beside(
+    two: &mut Two,
+    target: &str,
+    split: SpawnSplit,
+    ratio: f32,
+) -> Result<PlaceAt, Refusal> {
+    let found = two.block(target).await?;
+    let block = same(&found.block.block).map_err(LinkError::from)?;
+    super::place::beside(block, split, ratio)
+}
+
+/// The session for a block that is put beside nothing: the one that was named,
+/// else that of the block this was typed in, else the host's own for such.
+async fn home(two: &mut Two, named: Option<&str>) -> Result<SessionKey, Refusal> {
+    let key = if let Some(name) = named {
+        two.known_session(name).await?.session.key
+    } else if let Some(own) = two.own_block().await? {
+        own.session
+    } else {
+        two.link.host().await?.intake
+    };
+    Ok(same(&key).map_err(LinkError::from)?)
+}

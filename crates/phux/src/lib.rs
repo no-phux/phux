@@ -173,7 +173,7 @@ const fn is_interactive_client(cli: &Cli) -> bool {
     }
 }
 
-fn json_output_requested() -> bool {
+pub(crate) fn json_output_requested() -> bool {
     // usage-rs treats attached values as the same presence flag, even false
     // or an empty value. Match that grammar before parser/preflight errors.
     std::env::args_os()
