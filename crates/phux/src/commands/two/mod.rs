@@ -77,10 +77,10 @@ use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::rec::RecordSpec;
+use crate::commands::update::handoff::typed_at;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-const DOCTOR: &str = "`phux doctor` looks for what is wrong";
 /// How long a server has for its welcome.
 const WELCOME: Duration = Duration::from_secs(5);
 /// The same for one that is started first, on another computer.
@@ -355,17 +355,26 @@ fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Resul
         Ok(Err(why)) => Refusal::new(
             codes::NO_SERVER,
             format!("no phux 2.0 server answers at {}: {why}", socket.display()),
-            "`phux server --ensure` starts one, with the sessions that were there",
+            &look(socket),
             EXIT_FAILURE,
         ),
         Err(_) => Refusal::new(
             codes::TIMEOUT,
             format!("the server at {} does not answer", socket.display()),
-            DOCTOR,
+            &look(socket),
             EXIT_UNREACHABLE,
         ),
     };
     Err(why)
+}
+
+/// What finds out why a server that is there is not met.
+fn look(socket: &Path) -> String {
+    if super::attach::far::is_way(socket) {
+        return "`phux host ls` says how each computer is".to_owned();
+    }
+    let doctor = typed_at(socket, "doctor");
+    format!("`{doctor}` looks for what is wrong")
 }
 
 /// The table of verbs, except for [`with_files`] and those after it.

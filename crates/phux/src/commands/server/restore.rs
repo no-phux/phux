@@ -9,6 +9,7 @@ use phux_server::org_store::v2::Error as Store;
 use phux_server::server2::{Error, begin_anew, copies, dir_of, restore, restore_old};
 
 use crate::commands::ssh_bootstrap::shell_quote;
+use crate::commands::update::handoff::typed_at;
 
 /// What the person asked for. The newest backup, if nothing.
 pub(super) struct Wanted {
@@ -152,9 +153,10 @@ pub(super) fn ways_out(why: &Error, socket: &Path) -> Option<String> {
         Error::Store(Store::Damaged { backups, .. }) => backups,
         // That is somebody's whose service starts one too.
         Error::Store(Store::InUse(_)) => {
+            let status = typed_at(socket, "status");
             let at = socket.display();
             return Some(format!(
-                "A server runs on {at} already; `phux status` tells of it"
+                "A server runs on {at} already; `{status}` tells of it"
             ));
         }
         _ => return None,
