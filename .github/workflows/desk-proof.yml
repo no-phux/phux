@@ -25,7 +25,13 @@ permissions:
   contents: read
 
 jobs:
+  # Two Macs side by side: a landing waits for this last. Neither half needs anything of the other.
   mac:
+    name: mac (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [install, scripts]
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -64,7 +70,12 @@ jobs:
             echo "$(named sha256)  $archive" | shasum -a 256 --check
           fi
           bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit"
+      - name: Unpack the app
+        run: |
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
       - name: Install Phux, the app that must stay as it is
+        if: matrix.part == 'install'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -77,7 +88,7 @@ jobs:
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Phux.app
       # One signed build to the next, as a person has it. The first signed run has none before it.
       - name: Get the signed app of an earlier run
-        if: inputs.signed
+        if: matrix.part == 'install' && inputs.signed
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -92,12 +103,13 @@ jobs:
           gh run download "$run" --repo "$GITHUB_REPOSITORY" --name desk-aarch64-apple-darwin --dir "$RUNNER_TEMP/from"
           echo "FROM=$RUNNER_TEMP/from" >>"$GITHUB_ENV"
       - name: Install, use, update, go back and remove
+        if: matrix.part == 'install'
         env:
           RUST_APP: /Applications/Phux.app
           SIGNED: ${{ inputs.signed && '1' || '0' }}
         run: bash packaging/blood-desktop/install-proof.sh "$RUNNER_TEMP/kit" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/proof"
       - name: Check the disk image
-        if: ${{ !cancelled() && inputs.signed }}
+        if: ${{ !cancelled() && matrix.part == 'install' && inputs.signed }}
         run: |
           set -euo pipefail
           image="$(find "$RUNNER_TEMP/dist" -name '*.dmg')"
@@ -115,24 +127,22 @@ jobs:
           spctl --assess --type execute --verbose=4 "$RUNNER_TEMP/copied/Phux Blood.app"
           "$RUNNER_TEMP/copied/Phux Blood.app/Contents/MacOS/phux-blood" --version
       - uses: ./.github/actions/setup-bun
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'scripts'
       - name: Run the scripts of the app
-        if: ${{ !cancelled() }}
+        if: matrix.part == 'scripts'
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/app"
-          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
           bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk
       - name: Try the installer
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'install' }}
         run: |
           bash install/test-install-app-macos.sh
           bash install/test-install-blood-app-macos.sh
       # The rule is the installer's, which is that of phux update too; the proof's own phux may lack it. It must
       # let a notarized app of ours through, and stop one of another name, team or without a certificate.
       - name: Try the signature check of phux update
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.part == 'install' }}
         env:
           SIGNED: ${{ inputs.signed && '1' || '0' }}
         run: |
@@ -150,7 +160,7 @@ jobs:
       - uses: ./.github/actions/keep-evidence
         if: always()
         with:
-          name: proof-aarch64-apple-darwin
+          name: proof-aarch64-apple-darwin-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/proof
             !${{ runner.temp }}/proof/*/mac-probe
