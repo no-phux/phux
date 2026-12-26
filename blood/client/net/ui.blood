@@ -227,6 +227,13 @@ pub fn Ui.handle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Fs, std
     } }
     if std.mem.take(mut core.listed) is .Some(f) { core.act(bphux.input.folder(f, core.client.home)); ui.dirty = true }
     ui.mind_run(mut core)
+    if core.placed && !ui.typing.said.is_empty() {
+        // The end of a command is not to run without its start.
+        let _ = core.drop_typed()
+        let _ = ui.input.leave_out(true, now)
+        core.say(.Warning, std.mem.take(mut ui.typing.said))
+        ui.dirty = true
+    }
     if std.mem.take(mut core.other_program) is .Some(lost) {
         if ui.input.leave_out(lost, now) { core.say(.Warning, bphux.state.LEFT_OUT); ui.dirty = true }
     }

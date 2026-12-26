@@ -112,3 +112,13 @@ test "a server that does not listen yet is not waited for, and gets everything i
         assert tx.len() == 0 && got.view_of() == all.view_of()
     }
 }
+
+test "a line that broke between keys keeps the next ones, and one that broke within them does not" {
+    let t = started()
+    t.lost()
+    assert !t.broke_off()
+    t.greeted(greeting(1, 2, .None))
+    let _ = typed(mut t, true)
+    t.lost()
+    assert t.broke_off()
+}
