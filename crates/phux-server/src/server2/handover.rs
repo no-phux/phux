@@ -15,6 +15,7 @@ mod before;
 mod file;
 mod memory;
 mod program;
+mod waiting;
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -29,9 +30,8 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use phux_core::block::{BlockKey, CreatorName, Fate, RunId};
-use phux_core::{FreshKeys as _, InstanceId, Stamp};
+use phux_core::{FreshKeys as _, InstanceId};
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::host::{Ends, UpgradeAnswer, UpgradeAsked};
 use phux_protocol::wire::frame::DetachReason;
 use tokio::net::UnixListener;
@@ -49,10 +49,10 @@ use crate::state::OsKeys;
 use crate::upgrade::{SNAPSHOT_DIR_ENV, SOURCE_EXE_ENV};
 
 pub(super) use before::Before;
-use file::Typed;
 pub(crate) use file::preflight;
 use memory::Memory;
 use program::{Checked, take_name};
+pub(super) use waiting::{TooMany, Waits};
 
 /// How long a creator has to say what it carries of its runs.
 const CARRIES_WITHIN: Duration = Duration::from_secs(5);
@@ -64,10 +64,6 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 /// what a person types still comes.
 const LEAVES_WITHIN: Duration = Duration::from_millis(500);
 const LOOK_AGAIN: Duration = Duration::from_millis(5);
-
-/// Most messages of clients that wait. An upgrade is over long before a
-/// person or a program gets there.
-const MOST_WAITING: usize = 16 * 1024;
 
 type Key = (BlockKey, RunId);
 
@@ -467,77 +463,7 @@ impl Server {
             })
             .collect()
     }
-
-    /// The message, unless it waits until an upgrade is over or did not
-    /// happen. `Err`: too many do.
-    pub(super) fn heard_now(
-        &mut self,
-        client: u32,
-        message: FromClient,
-    ) -> Result<Option<FromClient>, TooMany> {
-        // One that leaves takes nothing back of what it said.
-        if self.waiting.is_none() || matches!(message, FromClient::Detach(_)) {
-            return Ok(Some(message));
-        }
-        let typed = match &message {
-            FromClient::Input(input) => self.typed((client, input.stream), input),
-            _ => None,
-        };
-        let typed = typed.and_then(Result::ok);
-        let waiting = self.waiting.get_or_insert_default();
-        if waiting.len() >= MOST_WAITING {
-            return Err(TooMany);
-        }
-        waiting.push(Waits {
-            client,
-            message,
-            typed: typed.map(|(block, input)| Typed { block, input }),
-        });
-        Ok(None)
-    }
-
-    /// Nothing was upgraded, so all of it is done now.
-    fn hear_what_waited(&mut self, now: Stamp) {
-        for waits in self.waiting.take().unwrap_or_default() {
-            if self.clients.contains_key(&waits.client) {
-                self.hear(waits.client, waits.message, now);
-            } else {
-                self.type_again(waits.typed);
-            }
-        }
-    }
-
-    /// What clients typed since they are not heard any more. Whatever else
-    /// they asked they ask again: they got no answer.
-    fn typed_meanwhile(&mut self) -> Vec<Typed> {
-        let waiting = self.waiting.take().unwrap_or_default();
-        waiting
-            .into_iter()
-            .filter_map(|waits| waits.typed)
-            .collect()
-    }
-
-    fn type_again(&mut self, typed: impl IntoIterator<Item = Typed>) {
-        for Typed { block, input } in typed {
-            if let Err(why) = self.registry.input(block, input) {
-                tracing::warn!(%why, "something that was typed during the upgrade is lost");
-            }
-        }
-    }
 }
-
-/// Something a client said meanwhile.
-#[derive(Debug)]
-pub(super) struct Waits {
-    client: u32,
-    message: FromClient,
-    /// What it types, and where: the client may be gone when it is done.
-    typed: Option<Typed>,
-}
-
-/// See [`MOST_WAITING`].
-#[derive(Debug)]
-pub(super) struct TooMany;
 
 #[cfg(test)]
 mod tests {
