@@ -94,7 +94,7 @@ priv fn Core.watch_panes(mut c: Core, mut e: Elsewhere) {
     let new = false
     let hidden: Vec<PaneId> = if c.placed { [h.0.clone() for h in c.hidden()] } else { [] }
     for m in c.members {
-        if m.kind != 0 { continue }
+        if m.is_beside() { continue }
         let .Some(id) = m.live else { continue }
         if m.session == c.session && !hidden.contains(id) { continue }
         if !id.host.is_empty() || c.pane_at(id) is .Some(_) { continue }
@@ -214,7 +214,7 @@ pub fn Core.hidden_elsewhere(c: Core, session: u32) -> Vec<PaneId> {
     let shown: Vec<PaneId> = []
     for g in c.elsewhere.sessions[i].doc.groups { c.panes_under(g.root, mut shown) }
     for m in c.members {
-        if m.kind != 0 || m.session != key { continue }
+        if m.is_beside() || m.session != key { continue }
         let .Some(id) = m.live else { continue }
         if !shown.contains(id) && !c.closed.contains(id) && !c.returning.contains(id) { out.push(id.clone()) }
     }

@@ -58,5 +58,7 @@ pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>) -> bphux.two.Link {
         .Create { name, argv, cwd } => (name.clone(), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }),
         .Last | .Id { .. } => ("main", bphux.Launch {}),
     }
-    match l { .Some(had) => had.towards(name, first), .None => bphux.two.Link.new(name, first) }
+    let link = match l { .Some(had) => had.towards(name, first), .None => bphux.two.Link.new(name, first) }
+    link.finds = t is .Name { .. }
+    link
 }

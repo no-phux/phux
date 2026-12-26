@@ -376,6 +376,7 @@ priv fn applies(f: desk.base.Facts, c: desk.base.Command, on: Option<desk.base.P
         .Lost => f.lost(),
         .Ended => { let p = on ?? (f.focus ?? { return false }); if f.tile(p) is .Some(t) { t.ended } else { false } },
         .Pane => on is .Some(_) || f.focus is .Some(_),
+        .Document => { let p = on ?? (f.focus ?? { return false }); if f.share(p) is .Some(x) { !x.picture } else { false } },
         .Split => f.panes_shown() > 1,
         .Selection => {
             let .Some(sel) = f.selection else { return false }

@@ -56,16 +56,6 @@ pub fn Core.list_unseen(mut c: Core) {
     c.client.unseen = move out
 }
 
-/// The panes that this client draws, whether or not its window has the focus.
-pub fn Core.on_screen(c: Core) -> Vec<PaneId> {
-    let shown: Vec<PaneId> = []
-    if c.client.tab() is .Some(t) {
-        if t.zoomed { shown.push(t.focus.clone()) } else { for s in t.root.slots() { shown.push(s.pane().to_owned()) } }
-    }
-    if c.client.popup is .Some(p) { shown.push(p.pane.clone()) }
-    shown
-}
-
 /// Reports the panes that came on screen or left it since the last report. Nothing is on screen while
 /// the window does not have the focus. The server forgets the reports when this client goes.
 pub fn Core.report_in_view(mut c: Core) {
