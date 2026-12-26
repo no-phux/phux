@@ -15,7 +15,9 @@
 #   S-a     Shift+a; a bare capital "A" means the same
 #   Tab     a named key: Tab, BackTab, Enter, Esc, Space, Backspace,
 #           Delete, Insert, Up, Down, Left, Right, Home, End, PageUp,
-#           PageDown, F1 to F24 (case-sensitive)
+#           PageDown, F1 to F24, in any case
+#   ctrl-a  the same as C-a; alt-, shift- and cmd- work too, and join up:
+#           ctrl-shift-left
 #   |       punctuation is the key you press, so "|" is Shift+\ on a
 #           US layout; on other layouts write S- explicitly
 #

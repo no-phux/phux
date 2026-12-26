@@ -1,4 +1,5 @@
-/// Key names as a config writes them: `C-a`, `M-S-Left`, `|`, `g s`. The grammar and the wording of
+/// Key names as a config writes them: `C-a`, `M-S-Left`, `|`, `g s`, and in words `ctrl-a`, `alt-shift-left`, as
+/// the desktop app does. The grammar and the wording of
 /// each problem are phux's (crates/phux-config/src/keybind.rs).
 namespace bphux.input
 
@@ -27,11 +28,12 @@ priv fn parse_chord_at(s: str, base: u64) -> Chord fails { BadBinding } {
     let mods: u16 = 0
     let at: u64 = 0
     // A modifier needs something after its dash, so `C--` is Ctrl and the minus key.
-    while s.len() > at + 2 && s.byte(at + 1) == '-' {
-        let m: u16 = match s.byte(at) { 'C' => CTRL, 'S' => SHIFT, 'D' => SUPER, 'M' | 'A' => ALT, _ => 0 }
-        if m == 0 { break }
+    loop {
+        let dash = s[at..].find("-") ?? { break }
+        let m: u16 = match s[at..at + dash] { "C" | "ctrl" => CTRL, "S" | "shift" => SHIFT, "D" | "cmd" => SUPER, "M" | "A" | "alt" => ALT, _ => 0 }
+        if m == 0 || at + dash + 1 == s.len() { break }
         mods |= m
-        at += 2
+        at += dash + 1
     }
     let rest: view str = s[at..]
     if rest.len() > 1 && rest.ends_with("-") {
@@ -44,11 +46,13 @@ priv fn parse_chord_at(s: str, base: u64) -> Chord fails { BadBinding } {
 /// A key's code, and whether its name already means Shift.
 priv fn key_named(name: str) -> (u32, bool) fails { BadBinding } {
     if name.len() == 1 && name != " " && ascii_key(name.byte(0).to_u32()) is .Some(k) { return k }
-    if name.starts_with("F") && name.len() > 1 {
+    if (name.starts_with("F") || name.starts_with("f")) && name.len() > 1 {
         let n = std.num.parse_u64(name[1..]) ?? 0
         if n >= 1 && n <= 24 { return (K_F1 + n.to_u32() - 1, false) }
     }
-    for k in KEY_NAMES { if k.0 == name { return (k.1, name == "BackTab") } }
+    if name == "minus" { return (K_MINUS, false) }
+    let low = std.text.ascii_lower_str(name)
+    for k in KEY_NAMES { if std.text.ascii_lower_str(k.0) == low { return (k.1, k.0 == "BackTab") } }
     fail BadBinding { why: "unknown key name: ${name}" }
 }
 
