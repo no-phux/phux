@@ -10,12 +10,15 @@ pub fn App.ask_old(mut a: App) { a.effects.push(.Exec { to: Asker { win: 0, area
 pub fn App.heard_old(mut a: App, news: desk.base.News) {
     let .Ran { status: .Some(0), out, .. } = news else { return }
     let socket = word_in(out, ["old_server", "socket"])
+    let id = "phux 1.x ${word_in(out, ["old_server", "pid"])}"
+    // The same one, perhaps with fewer panes. Its words stay until the person has read them.
+    if a.old is .Some(was) && was.id == id && !socket.is_empty() { return }
     if std.mem.take(mut a.old) is .Some(was) { for l in mut a.lines { l.unsay(was.says) } }
     if socket.is_empty() { return }
     let many = word_in(out, ["old_server", "panes"])
     let holds = if many.is_empty() { "its programs" } else { "${many} ${if many == "1" { "pane" } else { "panes" }}" }
     let says = "The phux from before 2.0 still runs with ${holds}. What runs there goes on until it ends."
-    a.old = .Some(desk.base.Older { socket, holds, says, id: "phux 1.x ${word_in(out, ["old_server", "pid"])}" })
+    a.old = .Some(desk.base.Older { socket, holds, says, id })
 }
 
 /// Once of each, in the window in front. The computers panel has it for as long as it runs.
