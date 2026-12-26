@@ -26,18 +26,18 @@ fn dotted(version: Version) -> String {
 
 pub(super) fn version(two: &Two, _: &VersionArgs) -> ExitCode {
     let client = env!("PHUX_VERSION_LABEL");
-    let (program, protocol) = (two.link.program(), two.link.protocol());
+    let (server, protocol) = (two.link.version(), two.link.protocol());
     if two.json {
         return crate::output::json(&json!({
             "schema_version": 1,
             "client": { "version": client, "protocol": version_json(VERSION) },
-            "server": { "version": program, "protocol": version_json(protocol) },
+            "server": { "version": server, "protocol": version_json(protocol) },
         }));
     }
     let lines = key_values(&[
         ("Client version", client.to_owned()),
         ("Client protocol", dotted(VERSION)),
-        ("Server version", program.to_owned()),
+        ("Server version", server.to_owned()),
         ("Server protocol", dotted(protocol)),
     ]);
     for line in lines {
@@ -86,7 +86,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "host": host.name,
             "protocol": version_json(two.link.protocol()),
             "client_protocol": version_json(VERSION),
-            "server_version": two.link.program(),
+            "server_version": two.link.version(),
             "client_version": env!("PHUX_VERSION_LABEL"),
             "clients": clients.len(),
             "sessions": sessions,
@@ -106,7 +106,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
         ("Host", host.name.clone()),
         ("Socket", two.socket.display().to_string()),
         ("Protocol", dotted(two.link.protocol())),
-        ("Version", two.link.program().to_owned()),
+        ("Version", two.link.version().to_owned()),
         ("Clients", format!("{} attached", clients.len())),
         ("Sessions", here.len().to_string()),
     ];
@@ -151,7 +151,7 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
             "schema_version": 1,
             "principal": name,
             "host": host.name,
-            "server_version": two.link.program(),
+            "server_version": two.link.version(),
             "pane": own.as_ref().map(|own| format!("@{}", own.alias.0)),
             "block": row,
             "signs": signs,
@@ -161,7 +161,7 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
     let lines = key_values(&[
         ("Principal", name.unwrap_or_else(|| NONE.to_owned())),
         ("Host", host.name.clone()),
-        ("Server version", two.link.program().to_owned()),
+        ("Server version", two.link.version().to_owned()),
         ("Block", pane.unwrap_or_else(|| NONE.to_owned())),
     ]);
     for line in lines {

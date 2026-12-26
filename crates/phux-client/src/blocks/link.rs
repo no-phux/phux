@@ -157,10 +157,10 @@ impl Link {
         self.server
     }
 
-    /// The server program and its version, to show.
+    /// Which build the server is, as its program says it.
     #[must_use]
-    pub fn program(&self) -> &str {
-        &self.program
+    pub fn version(&self) -> &str {
+        self.program.rsplit(' ').next().unwrap_or_default()
     }
 
     /// The server's process, where the system tells.
