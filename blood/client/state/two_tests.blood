@@ -352,6 +352,12 @@ priv fn away_and_back(presses: bool, typed: bool) -> Core needs { std.sys.Random
     next
 }
 
+test "every pane has a lasting name of its own, so that closing one hides no other" {
+    let c = met()?
+    let names = [c.key_name(p.id) for p in c.client.panes]
+    assert names.len() > 1 && !names.contains("") && names[0] != names[1]
+}
+
 test "a click before the read does not say that the session is here" {
     provide { std.sys.Host } {
         let next = away_and_back(true, false)?

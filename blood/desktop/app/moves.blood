@@ -197,7 +197,7 @@ priv fn App.take_back(mut a: App, n: u64, u: Undo) {
         },
         // Without a connection to its session, going there shows it.
         .Hidden { by } => if a.lines[n].is_to(u.computer, u.session) && a.lines[n].core.placed {
-            a.lines[n].core.act(.ShowPane { pane: u.pane.clone() })
+            if by is .None || a.lines[n].core.two is .None { a.lines[n].core.act(.ShowPane { pane: u.pane.clone() }) }
             if by is .Some(b) { a.lines[n].core.act(.MovePane { pane: u.pane.clone(), beside: b.0.clone(), side: b.1 }) }
         },
         .Layout { doc } => a.lines[n].core.act(.PutBack { doc: doc.clone(), pane: u.pane.clone() }),
