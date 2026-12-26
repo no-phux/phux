@@ -389,6 +389,18 @@ impl WsWriter {
             .map_err(ws_error)
     }
 
+    /// Take one already-encoded phux frame, to be sent with those before it.
+    /// A call that is dropped before it returns took nothing.
+    pub async fn feed(&mut self, frame: &[u8]) -> Result<(), DialError> {
+        let message = Message::Binary(frame.to_vec().into());
+        self.tx.feed(message).await.map_err(ws_error)
+    }
+
+    /// Send what [`Self::feed`] took.
+    pub async fn flush(&mut self) -> Result<(), DialError> {
+        self.tx.flush().await.map_err(ws_error)
+    }
+
     /// Send an empty RFC 6455 ping.
     pub async fn send_ping(&mut self) -> Result<(), DialError> {
         self.tx

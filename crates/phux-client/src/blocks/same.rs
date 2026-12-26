@@ -3,7 +3,7 @@
 //! Both are the JSON that `phux_core::block` stores, which is how they are
 //! turned into one another. `phux-wire-fixtures` checks that they stay so.
 
-use phux_client_core::blocks::{BlockRead, Change, Live, Read};
+use phux_client_core::blocks::{BlockRead, Change, HostChange, HostRead, Live, Read};
 use phux_protocol::v2 as wire;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -94,4 +94,40 @@ fn try_changes(change: &wire::Change) -> Result<Vec<Change>, NotTheSame> {
         // The host's own lists, or what only an owner's tools show.
         _ => return Ok(Vec::new()),
     }])
+}
+
+/// A host's lists as `HOST_VIEW` has them.
+///
+/// # Errors
+///
+/// [`NotTheSame`].
+pub(super) fn host_read(view: &wire::HostView) -> Result<HostRead, NotTheSame> {
+    Ok(HostRead {
+        host: same(&view.host)?,
+        server: same(&view.server)?,
+        name: view.name.clone(),
+        intake: same(&view.intake)?,
+        live: view.live,
+        sessions: same(&view.sessions)?,
+        hosts: same(&view.hosts)?,
+        clients: same(&view.clients)?,
+    })
+}
+
+/// What a change is for a host's lists. Nothing: they don't keep it.
+pub(super) fn host_change(change: &wire::Change) -> Option<HostChange> {
+    use wire::Change as Told;
+    let known = match change {
+        Told::Line(line) => same(line).map(HostChange::Session),
+        Told::LineGone(on) => {
+            same(&on.host).and_then(|host| Ok(HostChange::SessionGone(host, same(&on.session)?)))
+        }
+        Told::Host(line) => same(line).map(HostChange::Host),
+        Told::HostGone { host } => same(host).map(HostChange::HostGone),
+        Told::Client(line) => same(line).map(HostChange::Client),
+        Told::ClientGone { client } => Ok(HostChange::ClientGone(*client)),
+        Told::Missed => Ok(HostChange::Unknown),
+        _ => return None,
+    };
+    Some(known.unwrap_or(HostChange::Unknown))
 }
