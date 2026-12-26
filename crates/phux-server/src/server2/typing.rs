@@ -43,6 +43,7 @@ impl Server {
             act: same::act(input.act),
             operation: Some(OperationId::from_bytes(OsKeys.fresh())),
             quiet_ms: None,
+            for_reader: None,
         };
         Some(Ok((view.block, sent)))
     }
@@ -68,7 +69,9 @@ impl Server {
             let (reason, why) = match waiting.await {
                 Ok(InputVerdict::Taken) => return,
                 Ok(InputVerdict::Refused { why }) => ("refused", why),
-                Ok(InputVerdict::NotTaken) => ("not_taken", "there was no room for it".to_owned()),
+                Ok(InputVerdict::NotTaken | InputVerdict::NoReader { .. }) => {
+                    ("not_taken", "there was no room for it".to_owned())
+                }
                 Ok(InputVerdict::Unknown) | Err(_) => {
                     let why = "nobody can tell whether it arrived";
                     ("unknown", why.to_owned())

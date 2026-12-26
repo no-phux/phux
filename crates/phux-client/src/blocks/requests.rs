@@ -41,6 +41,8 @@ pub struct Sending {
     pub input: wire::Opaque,
     /// Only if nobody typed there for this long.
     pub quiet_ms: Option<u32>,
+    /// Only while an agent of this kind reads there.
+    pub for_reader: Option<String>,
 }
 
 fn json(ask: &impl serde::Serialize) -> Result<wire::Opaque, LinkError> {
@@ -414,6 +416,7 @@ impl Link {
             act: sending.act,
             input: sending.input.clone(),
             quiet_ms: sending.quiet_ms,
+            for_reader: sending.for_reader.clone(),
             asked_by: None,
         };
         self.send(input).await?;
