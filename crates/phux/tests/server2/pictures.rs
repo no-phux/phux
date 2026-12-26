@@ -134,10 +134,14 @@ fn a_large_picture_holds_up_no_key_elsewhere() -> Tested {
     let session = client.session.ok_or("no session")?;
     let opening = OpenTab::of(command(&["/bin/cat"]));
     let typed = made(&client.done(&Request::open_tab(session, None, &opening)));
+    let mut other = Client::new(&server.socket());
+    let echo = other.open_view(typed, None);
     let typed = client.open_view(typed, Some((80, 24)));
     let shown = client.open_view(pictures, None);
     client.until("the picture", |client| client.views[&shown].cuts == 1);
     client.type_in(typed, "hello\n");
+    // It reads nothing until the answer is on its way, however long that takes.
+    other.shows(echo, "hello");
     client.shows(typed, "hello");
     let had = client.views[&shown].bytes.len();
     assert!(had < 2_000_000, "{had} bytes came before the key");
