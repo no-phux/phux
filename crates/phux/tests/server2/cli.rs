@@ -207,3 +207,18 @@ fn a_verb_without_a_target_takes_what_is_shown() {
     let waited = phux(&server, &["wait", "--until", "other", "--timeout", "5s"]);
     assert_eq!(waited.code, Some(0), "{waited:?}");
 }
+
+/// `PHUX_TERMINAL_ID`, by which a program and its hooks name their own pane.
+#[test]
+fn a_program_knows_its_own_block() {
+    let server = Server::new();
+    let at = with(
+        &server,
+        "work",
+        &["sh", "-c", "echo [@$PHUX_TERMINAL_ID]; cat"],
+    );
+    until("its own name", || {
+        let shown = phux(&server, &["snapshot", &at]).out;
+        shown.contains(&format!("[{at}]")).then_some(())
+    });
+}

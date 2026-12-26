@@ -486,6 +486,7 @@ impl State {
         self.begins(block, run, generation);
         let start = Start {
             block: self.records.here(block),
+            alias: None,
             run,
             flavor: flavor.name.clone(),
             contributed,
