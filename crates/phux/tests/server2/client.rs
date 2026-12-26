@@ -87,7 +87,7 @@ impl Client {
         client
     }
 
-    fn greets(socket: &Path, hello: ask::Hello) -> Self {
+    pub fn greets(socket: &Path, hello: ask::Hello) -> Self {
         let mut client = Self::silent(socket);
         client.greet(hello);
         client

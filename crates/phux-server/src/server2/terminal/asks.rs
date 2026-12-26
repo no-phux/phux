@@ -19,7 +19,7 @@ use phux_protocol::v2::terminal::{
     Conversation, NOTIFY, NOTIFY_BODY, Notify, SENT, UNASK,
 };
 use phux_resource::creator::{
-    BlockPort, Call, CallFailed, Effect, MethodSpec, Need, Refused, Repeat,
+    BlockPort, Call, CallFailed, Effect, MethodSpec, Need, Refused, Repeat, WebLink,
 };
 use phux_terminal_api::actor::TerminalHandle;
 use phux_terminal_api::agent_detect::ProgramNote;
@@ -198,6 +198,11 @@ fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, there: There) 
     } else {
         By::Command
     };
+    let link = asked.link.as_deref().map(link_of).transpose()?;
+    if link.is_some() && (asked.for_program || !asked.suggestions.is_empty()) {
+        let why = "a question about a link is answered with yes or no, and not by an agent";
+        return Err(Refused::new(why).into());
+    }
     let payload = AskedPayload {
         id: asked.id.clone(),
         question: asked.question,
@@ -206,13 +211,20 @@ fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, there: There) 
         resource: None,
     };
     let turn = lock(question)
-        .open_named(&asked.id, payload, by)
+        .open_named(&asked.id, payload, link, by)
         .map_err(Refused::new)?;
     tell(port, &turn);
     Ok(AskRef {
         id: asked.id,
         revision: Some(turn.revision),
     })
+}
+
+/// What a person may be asked to open, as it reads when it is opened: no host
+/// that only looks like another, and no user name in front of it.
+fn link_of(raw: &str) -> Result<WebLink> {
+    let link = phux_config::open_url::WebLink::parse(raw).map_err(Refused::new)?;
+    WebLink::new(link.as_str()).map_err(|_| Refused::new("the link is over 2048 bytes").into())
 }
 
 fn tell(port: &BlockPort, turn: &Turn) {
