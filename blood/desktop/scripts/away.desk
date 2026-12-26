@@ -44,7 +44,7 @@ wait trunk: 2 files
 gone out of reach
 run changes
 key escape
-gone trunk
+gone trunk:
 # A document.
 type clear; mkfifo ~/feed; phux agent doc serve --type text/markdown --name plan < ~/feed
 key enter

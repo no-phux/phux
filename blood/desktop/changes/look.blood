@@ -32,7 +32,7 @@ priv fn seek(mut s: State, f: desk.base.Facts, move text: str, mut out: desk.bas
     if s.file() != kept { read_diff(mut s, mut out) }
 }
 
-/// Once after every change: follows the pane with the keyboard.
+/// Once after every change: follows the pane with the keyboard, and reads again when its computer is back.
 pub fn look(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     if !s.open { return }
     if s.fit(f) { s.page.top = std.num.min(s.page.top, last_top(s, f)) }
@@ -40,8 +40,8 @@ pub fn look(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let stopped = s.stopped(f)
     if s.doc is .Some(_) { look_at_file(mut s, f, stopped, mut out); return }
     let .Some(p) = f.focus else { return }
-    s.away = false
-    if s.on == .Some(p.clone()) { if stopped { read(mut s, mut out) }; return }
+    let back = std.mem.replace(mut s.away, false)
+    if s.on == .Some(p.clone()) { if stopped || back { read(mut s, mut out) }; return }
     s.on = .Some(p.clone())
     s.reads = .None
     s.diffs = .None

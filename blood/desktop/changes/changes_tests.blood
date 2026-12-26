@@ -158,6 +158,12 @@ test "what is read while its computer is away is not waited for, and is read aga
     look(mut s, f, mut out)
     assert !s.away && s.texts is .Some(_) && asked(mut out).starts_with("file /tmp/x")
     assert if s.doc is .Some(d) { d.on.line == line } else { false }
+    // The same for the changes.
+    s.doc = .None
+    s.on = f.focus.clone()
+    s.away = true
+    look(mut s, f, mut out)
+    assert !s.away && asked(mut out).starts_with("status#")
 }
 
 test "a file that is no text says how large it is, and a picture is kept to be drawn" {
