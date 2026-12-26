@@ -53,7 +53,7 @@ priv fn fit(f: desk.base.Facts, what: str) -> u64 {
 priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
     let rows = rows_of(s, f.mac)
     let at = std.num.min(at_of(s), rows.len().saturating_sub(1))
-    let (start, stop) = if s.query.trim().is_empty() { bounds(rows, at) } else { (0u64, rows.len()) }
+    let (start, stop) = visible_rows(rows, at)
     if !wide(f) {
         // Keep the field's path and keyboard when the sidebar folds away.
         v.col("settings", ui.Box { w: .Fill, h: .Hug }) { mut v =>
@@ -88,7 +88,11 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
     v.col("preferences", ui.Box { w: .Fill, h: .Hug, style: v.style(card) }) { mut v =>
         for i in first..end {
             let name = rows[i].clone()
-            let value = if name == "login" { login_label(s) } else { value_of(name, read, f.mac) }
+            let value = match name {
+                "login" => login_label(s),
+                "check-update" => if f.newer is .Some(_) { "View update" } else { "Check now" },
+                _ => value_of(name, read, f.mac),
+            }
             setting(f, name, value, i, i == at, mut v)
         }
     }
@@ -113,6 +117,7 @@ priv fn choices(s: State, f: desk.base.Facts, what: str, n: u64, mut v: ui.View<
 /// What the keys do on that row of the settings.
 priv fn row_key(f: desk.base.Facts, name: str) -> (str, str) {
     match name {
+        "check-update" => (desk.base.sign(f, .Enter), "check now"),
         "size" | "scrollback" | "padding" | "meta" => ("\u{2190} \u{2192}", "adjust"),
         "theme" | "font" | "cursor" | "keys" | "old" => (desk.base.sign(f, .Enter), "open"),
         _ => (desk.base.sign(f, .Enter), "change"),

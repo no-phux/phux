@@ -31,7 +31,10 @@ was tried on Ubuntu 24.04. Alpine and others with musl do not work. When a
 library, a driver or a font is missing, the installer or the app names the
 command that installs it.
 
-`phux update` brings the next version of both. Then quit the app and open it again.
+Type `update` in **Find** and choose **Check for Updates**, or use **Settings › General › Check now**.
+If an update is available, choose **Install** and then **Restart to Finish Updating** when prompted.
+Your sessions keep running. Checking manually leaves the daily check setting alone.
+From a terminal, `phux update` brings the next version of both. Then quit the app and open it again.
 [Install options](./install-options.md) says where the files are and how to remove them.
 
 ## What it does
@@ -78,7 +81,8 @@ them. The app writes them to `desktop.toml`, beside `config.toml`.
 
 Press **Ctrl+Shift+,** on Linux or **Cmd+,** on Mac. Choose a section in the
 sidebar or click **Search settings** to find a control across sections. When
-space is tight, the sections appear as tabs. Up and Down move through all four
+space is tight, the sections appear as tabs. Scrolling stays in the current section.
+Up and Down move through all four
 sections. Type the first letter of a setting to jump to it.
 
 Use **−** and **+** or Left and Right to adjust text size, padding, and scrollback.

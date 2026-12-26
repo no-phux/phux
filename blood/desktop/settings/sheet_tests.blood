@@ -1,5 +1,34 @@
 namespace desk.settings
 
+test "a long trackpad gesture stops at the current section, including in a small view" {
+    let f = facts()
+    f.window.h = 340.0
+    let s = loaded("", "")
+    let out = desk.base.Out {}
+    let rows = sheet(false)
+    for first in sections(rows) {
+        let (_, end) = bounds(rows, first)
+        update(mut s, f, .Section { first }, mut out)
+        update(mut s, f, .Turn { dy: 2000.0 }, mut out)
+        assert s.scroll.top == std.num.max(first, end.saturating_sub(fit(f, "sheet")))
+        assert s.at >= first && s.at < end
+        update(mut s, f, .Turn { dy: -2000.0 }, mut out)
+        assert s.scroll.top == first && s.at >= first && s.at < end
+    }
+}
+
+test "manual updates are first in search and leave the daily preference alone" {
+    let f = facts()
+    let s = loaded("", "")
+    let out = desk.base.Out {}
+    update(mut s, f, .Search { text: "update" }, mut out)
+    assert rows_of(s, false) == ["check-update", "updates"]
+    out.asks.clear()
+    update(mut s, f, .Take, mut out)
+    assert out.asks.len() == 2 && out.asks[0] is .Close
+    assert out.asks[1] is .Run { act, .. } && act.name == "check-update"
+}
+
 test "every setting belongs to one section and choosing a section keeps the values" {
     for mac in [true, false] {
         let f = facts()

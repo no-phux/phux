@@ -14,13 +14,13 @@ pub fn sheet(mac: bool) -> Vec<str> {
         "group-look", "theme", "font", "size", "cursor", "padding",
         "group-terminal", "scrollback", "copy", "meta", "keys",
         "group-alerts", "notes", "ended", "bell",
-        "group-app", "start", "quick", "icon", "login", "awake", "updates",
+        "group-app", "start", "check-update", "quick", "icon", "login", "awake", "updates",
     ].to_vec()
     if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
     rows
 }
 
-priv const LABELS: [(str, str, str); 19] = [
+priv const LABELS: [(str, str, str); 20] = [
     ("theme", "Theme", "Colors for the window and terminal"),
     ("font", "Font", "Typeface for terminal text"),
     ("size", "Text size", "Terminal text in points"),
@@ -38,7 +38,8 @@ priv const LABELS: [(str, str, str); 19] = [
     ("icon", "Icon in the menu bar", "Show Phux in the menu bar"),
     ("login", "Open at login", "Start Phux when you sign in"),
     ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
-    ("updates", "Look for new versions", "Check for app updates"),
+    ("check-update", "Check for updates", "Review the latest version before installing"),
+    ("updates", "Look for new versions", "Automatically check for updates once a day"),
     ("old", "From the old app", "Review imported preferences"),
 ]
 

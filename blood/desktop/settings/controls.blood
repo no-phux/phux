@@ -52,6 +52,10 @@ priv fn setting(f: desk.base.Facts, name: str, value: str, i: u64, here: bool, m
 }
 
 priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.View<Msg>) {
+    if name == "check-update" {
+        desk.base.button(f, "check", value, .Main, mut v, .Pick { row: i })
+        return
+    }
     let ink = desk.base.words(desk.base.SMALL, f.look.text)
     if name == "size" || name == "padding" || name == "scrollback" {
         desk.base.button(f, "less", "−", .Calm, mut v, .Adjust { row: i, by: -1 })

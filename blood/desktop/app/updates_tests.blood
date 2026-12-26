@@ -11,6 +11,53 @@ priv fn hears(mut a: App, what: str, said: str) { a.heard_updates(what, .Ran { w
 
 priv const NEWER: str = "{\"update_available\":true,\"current_label\":\"1.0\",\"target_label\":\"v1.1\"}"
 
+test "update in the palette checks before installing, even with daily checks off" {
+    let d = desk_with("find")?
+    d.app.updates.wanted = false
+    d.app.effects.clear()
+    d.put(.Commit { text: "update" })
+    d.press(.Enter, ui.Mods {})
+    assert d.app.windows[0].top() is .Some(o) && o.what == "update"
+    let calls: Vec<str> = []
+    for e in d.app.effects { if e is .Exec { args, .. } { calls.push(std.text.join(args, " ")) } }
+    assert calls == ["phux update --check --json"]
+}
+
+test "the wheel in Settings cannot scroll the session list or change categories" {
+    let d = desk_with("settings")?
+    d.scene.prefer(.Instant)
+    d.put(.Tick { now_ns: 1_000_000_000 })
+    for x in [500.0f32, 140.0, 44.0] {
+        d.put(.Wheel { x, y: 215.0, dy: 800.0, precise: true })
+        assert desk.settings.at_of(d.app.windows[0].areas.settings) == 1
+        assert !d.app.windows[0].areas.list.rolled
+    }
+}
+
+test "one click in the Settings sidebar checks, then Enter installs the offered app" {
+    let d = desk_with("settings")?
+    d.scene.prefer(.Instant)
+    d.put(.Tick { now_ns: 1_000_000_000 })
+    d.app.effects.clear()
+    // In this 1000 by 600 scene the last sidebar shortcut is below Shortcuts.
+    d.put(.Down { x: 200.0, y: 440.0 })
+    d.put(.Up { x: 200.0, y: 440.0 })
+    assert d.app.windows[0].top() is .Some(o) && o.what == "update"
+    let check = false
+    for e in std.mem.take(mut d.app.effects) {
+        if e is .Exec { to, args, .. } && to.what == "check" {
+            assert args == ["phux", "update", "--check", "--json"]
+            d.app.heard(0, to, .Ran { what: "check", status: .Some(0), out: NEWER.clone(), err: "" })
+            check = true
+        }
+    }
+    assert check
+    d.scene.invalidate()
+    d.shows()
+    d.press(.Enter, ui.Mods {})
+    assert d.app.effects.any({ e => e is .Exec { args, .. } && args == ["phux", "update", "--json"] })
+}
+
 test "a new version is said until the person looks at it, and not again" {
     let a = app_with("")
     std.test.assert_eq("a script never asks", looks_up(mut a), "")

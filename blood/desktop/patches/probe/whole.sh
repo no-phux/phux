@@ -208,7 +208,11 @@ for mode in dark light; do
   reads "the finder finds" Settings
   shot finder
   act chord escape cmd-,
-  reads "the settings open" "Copy on select"
+  reads "the settings open" "Text size"
+  act click Terminal
+  reads "terminal settings open" "Copy on select"
+  act click Appearance
+  reads "appearance settings open" "Text size"
   sleep 1
   shot settings
   act click Theme
@@ -216,10 +220,12 @@ for mode in dark light; do
   shot themes
   act chord escape
   sleep 1
-  act tree | grep -F "Copy on select" >/dev/null || act chord cmd-,
-  sleep 1
-  # The row is further down than the page shows.
-  for _ in $(seq 20); do act tree | grep -F "Icon in the menu bar" >/dev/null && break; act chord down; done
+  act tree | grep -F "Text size" >/dev/null || act chord cmd-,
+  reads "the settings return" "Text size"
+  act click General
+  reads "the menu bar setting is visible" "Icon in the menu bar"
+  act tree | grep -E 'Check now|View update' >/dev/null
+  result $? "manual updates are available"
   act click "Icon in the menu bar"
   sleep 1
   act iconmenu "Show the Window"

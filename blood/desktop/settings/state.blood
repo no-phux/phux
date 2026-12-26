@@ -203,12 +203,17 @@ priv fn wheel(mut s: State, f: desk.base.Facts, what: str, dy: f32) {
         s.pick = s.scroll.turn(dy, desk.base.ROW, n, fit(f, what), s.pick)
         return
     }
-    // Follow the selection across sections, even when the entire section fits.
     let rows = rows_of(s, f.mac)
-    if rows.is_empty() { return }
-    let next = s.scroll.turn(dy, SETTING_H, rows.len(), 1, s.at)
-    s.at = if is_group(rows[0]) { std.num.max(next, 1) } else { next }
-    if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), if dy < 0.0 { -1 } else { 1 }) }
+    if s.at >= rows.len() { return }
+    // Only the visible section scrolls. Keep the stored indices in sheet coordinates.
+    let (start, stop) = visible_rows(rows, s.at)
+    s.scroll.top = s.scroll.top.saturating_sub(start)
+    s.at = start + s.scroll.turn(dy, SETTING_H, stop - start, fit(f, what), s.at.saturating_sub(start))
+    s.scroll.top += start
+}
+
+priv fn visible_rows(rows: [str], at: u64) -> (u64, u64) {
+    if rows.is_empty() || !is_group(rows[0]) { (0, rows.len()) } else { bounds(rows, at) }
 }
 
 priv fn step_of(from: u64, n: u64, by: i64) -> u64 {
@@ -241,7 +246,7 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
         "awake" => keep_awake(mut s, f, if read.awake == "off" { "while-agents-work" } else { "off" }, mut out),
         "start" => write_desk(mut s, f, [set_string("start", if read.start is .Home { "last" } else { "home" })], mut out),
         "old" => { s.pick = 0; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
-        "keys" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named("keys"), on: .None }) },
+        "keys" | "check-update" => { out.asks.push(.Close); out.asks.push(.Run { act: desk.base.named(rows[s.at]), on: .None }) },
         _ => {},
     }
 }

@@ -19,7 +19,7 @@ priv fn with(name: str, key: str, value: str) -> Option<bphux.input.Named> {
 pub fn title(what: str) -> str {
     if what == "computers" { return "Computers" }
     if what == "pair" { return "Add a Computer?" }
-    if what == "update" { return "New Version" }
+    if what == "update" { return "Software Update" }
     if what == "check" { return "This Computer" }
     if what == "phones" { return "Phones" }
     if what == "phone-code" { return "Pair a Phone" }
@@ -84,9 +84,9 @@ priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
 priv fn update_rows(s: State) -> Vec<Row> {
     if !s.doing.is_empty() { return [] }
     let out = match s.update {
-        .Newer { next, .. } => [Row { title: "Install ${next}", detail: "everything goes on running", run: .Some(desk.base.named("install-update")) }],
-        .Installed => [Row { title: "Open the App Again", detail: "your windows come back", run: .Some(desk.base.named("restart-app")) }, Row { title: "What Is New", run: .Some(desk.base.named("whats-new")) }],
-        .Current { .. } | .Unknown => [Row { title: "Look Again", run: .Some(desk.base.named("check-update")) }],
+        .Newer { next, .. } => [Row { title: "Install ${next}", detail: "Sessions keep running", run: .Some(desk.base.named("install-update")) }],
+        .Installed => [Row { title: "Restart to Finish Updating", detail: "Reopens your windows", run: .Some(desk.base.named("restart-app")) }, Row { title: "What Is New", run: .Some(desk.base.named("whats-new")) }],
+        .Current { .. } | .Unknown => [Row { title: "Check Again", run: .Some(desk.base.named("check-update")) }],
     }
     match s.channel {
         .Stable => out.push(Row { title: "Take Early Versions", detail: "each change as soon as it is ready", run: with("update-channel", "channel", "next") }),
@@ -102,12 +102,17 @@ pub fn words(s: State, f: desk.base.Facts, what: str) -> str {
     if what == "pair" { return pair_words(s, f) }
     if what == "check" { return check_words(s) }
     if what.starts_with("phone") { return phone_words(s, what) }
-    if what == "update" { return match s.update {
-        .Unknown => "",
-        .Current { now } => "phux ${now} is the newest",
-        .Newer { now, .. } => "This is ${now}",
-        .Installed => "phux is up to date. This app is the old one until it is opened again",
-    } }
+    if what == "update" { return update_status(s) }
     for c in f.computers { if "computer ${c.name}" == what { if c.why is .Some(why) { if !c.up { return "${state_of(c)}: ${why}" } }; return state_of(c) } }
     "It is no longer in the list"
+}
+
+priv fn update_status(s: State) -> str {
+    if !s.doing.is_empty() || s.failed { return "" }
+    match s.update {
+        .Unknown => "",
+        .Current { now } => "Phux is up to date. Current version: ${now}",
+        .Newer { now, .. } => "An update is available. Current version: ${now}",
+        .Installed => "Update installed. Restart Phux Blood to use the new version.",
+    }
 }

@@ -4,6 +4,7 @@ linux key ctrl-shift-,
 mac key cmd-,
 wait Settings
 wait Theme
+wait Check for updates
 gone Could not find the settings file
 shot settings-dark.png
 # A section opens without changing its first setting.
@@ -24,6 +25,12 @@ type zzz
 wait No matching settings
 click Clear search
 wait Text size
+click Search settings
+type update
+wait Check now
+wait Look for new versions
+shot updates.png
+click Clear search
 click button, Appearance
 wait Text size
 click Increase Text size
@@ -56,6 +63,7 @@ size 420 400
 gone Space around text
 click button, General
 wait Window start
+wait Check now
 shot app-small.png
 key up
 wait Sound at a bell
@@ -63,3 +71,5 @@ key escape
 run find
 wait Commands
 shot finder-light.png
+type update
+wait Check for Updates

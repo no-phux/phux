@@ -25,7 +25,10 @@ priv fn sidebar(s: State, f: desk.base.Facts, start: u64, mut v: ui.View<Msg>) {
         v.rect("divide", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
         destination(f, "theme", "Color schemes", false, .Browse { name: "theme" }, mut v)
         destination(f, "keys", "Shortcuts", false, .Browse { name: "keys" }, mut v)
+        destination(f, "check-update", if f.newer is .Some(_) { "Update available" } else { "Check for updates" }, false, .Browse { name: "check-update" }, mut v)
     }
+    v.on_input { move e => if e.kind is .Wheel { .. } { .Take } else { .Pass } }
+    v.describe(0, "Settings navigation")
 }
 
 priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
@@ -61,6 +64,7 @@ priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move m
             "group-alerts" => ("!", f.look.bad),
             "group-app" => ("☷", f.look.quiet),
             "theme" => ("◐", f.look.warn),
+            "check-update" => ("↓", f.look.good),
             _ => ("⌘", f.look.accent),
         }
         let tile = ui.Style { bg: .Some(color.with_alpha(0.16)), radius: desk.base.ROUND }
