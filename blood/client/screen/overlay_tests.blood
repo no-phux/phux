@@ -75,7 +75,7 @@ test "overlays are drawn as recorded" {
     card.clear(70, 16)
     let keys = Screen.new([], Outer {})
     keys.keys = key_rows()
-    draw_card(mut card, Look.read([], Outer {}), bphux.state.Rect { x: 0, y: 0, w: 70, h: 16 }, WELCOME, keys.welcome(true), "")
+    draw_card(mut card, Look.read([], Outer {}), bphux.state.Rect { x: 0, y: 0, w: 70, h: 16 }, WELCOME, keys.welcome(true), "", 32)
     bad.push(differences("card", lines_of(card), golden_card()))
     provide { std.os.Libc } { let _: Option<()> = try std.os.eprint(bad) }
     assert bad == ""
