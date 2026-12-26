@@ -299,6 +299,49 @@ async fn what_shows_its_newest_takes_turns() -> Tested {
     LocalSet::new().run_until(turns).await
 }
 
+/// What always has a new picture does not take the line from a view that was
+/// behind while the picture for that is drawn.
+#[tokio::test(start_paused = true)]
+async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
+    let beside = async {
+        let mut waiting = Waiting::new()?;
+        waiting.sent()?;
+        let tile = (1, StreamId::new(2).ok_or("no stream")?);
+        waiting.host.with(|server, _| {
+            let of = &server.views.all[&waiting.id];
+            let view = View {
+                block: of.block,
+                run: of.run,
+                output: of.output.clone(),
+                format: of.format.clone(),
+                input: Vec::new(),
+                looks: false,
+                cuts: 0,
+                state: State::Shows(0),
+                turn: 7,
+                up: None,
+                ending: None,
+            };
+            server.views.all.insert(tile, view);
+        });
+        let large = Cut {
+            body: vec![0; 3 * BEHIND_BYTES].into(),
+            ..cut(6)?
+        };
+        waiting.shows(vec![0; 3 * BEHIND_BYTES])?;
+        assert_eq!(waiting.shown_to()?, [0; 0]);
+        waiting
+            .host
+            .with(|server, _| server.cut(waiting.id, &large));
+        assert_eq!(waiting.sent()?, ["chunk 4", "picture after 6", "ready"]);
+        waiting.written.wrote(4 * BEHIND_BYTES);
+        waiting.host.with(|server, _| server.caught_up(1));
+        assert_eq!(waiting.sent()?, ["shows 1"]);
+        Ok(())
+    };
+    LocalSet::new().run_until(beside).await
+}
+
 /// One that reads nothing is held one large picture, however many come, and
 /// gets the newest once it has read that.
 #[tokio::test(start_paused = true)]

@@ -33,7 +33,7 @@ pub(super) struct Views {
     pub(super) all: BTreeMap<ViewId, View>,
     /// Counts what was asked for, so that a late picture is known as one.
     asked: u64,
-    /// Counts what was sent to views that show only the newest.
+    /// Counts the pictures that views were sent, of either sort.
     turns: u64,
 }
 
@@ -51,7 +51,7 @@ pub(super) struct View {
     /// How many pictures it had.
     pub(super) cuts: u32,
     pub(super) state: State,
-    /// When it was last sent the newest, by [`Views::turns`].
+    /// When it was last sent a picture, by [`Views::turns`].
     pub(super) turn: u64,
     /// What its client sent up, until a picture was drawn for it.
     pub(super) up: Option<Body>,
@@ -143,6 +143,24 @@ impl Views {
             all.filter(|(_, view)| view.block == block && run.is_none_or(|run| run == view.run));
         own.map(|(id, _)| *id).collect()
     }
+
+    /// Whether a picture is being drawn for another view of its client that had
+    /// none for longer. What always has a new one would else fill the line
+    /// each time before that is there.
+    fn is_after(&self, id: ViewId) -> bool {
+        let Some(own) = self.all.get(&id) else {
+            return false;
+        };
+        let mut others = self.all.range(of(id.0));
+        others.any(|(_, view)| matches!(view.state, State::Waits(_)) && view.turn < own.turn)
+    }
+
+    fn took_turn(&mut self, id: ViewId) {
+        self.turns += 1;
+        if let Some(view) = self.all.get_mut(&id) {
+            view.turn = self.turns;
+        }
+    }
 }
 
 impl Server {
@@ -178,6 +196,7 @@ impl Server {
     /// Send the newest to a view that has an older one. A client that reads
     /// slowly gets it once it has caught up, and never hears of those between.
     fn renew(&mut self, id: ViewId) {
+        let is_after = self.views.is_after(id);
         let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
         else {
             return;
@@ -185,15 +204,14 @@ impl Server {
         let State::Shows(has) = &mut view.state else {
             return;
         };
+        let ending = view.ending;
         let rest = self.registry.around();
         let newest = rest.newest(view.block, view.run, &view.output);
         if let Some(newest) = newest.filter(|newest| newest.version > *has) {
-            if client.out.is_full() || client.out.has_picture() {
+            if is_after || client.out.is_full() || client.out.has_picture() {
                 return;
             }
             *has = newest.version;
-            self.views.turns += 1;
-            view.turn = self.views.turns;
             client.out.say_picture(Snapshot {
                 stream: id.1,
                 version: newest.version,
@@ -201,8 +219,9 @@ impl Server {
                 format: newest.value.format.as_str().into(),
                 body: wire::Data(Bytes::clone(&newest.value.body)),
             });
+            self.views.took_turn(id);
         }
-        if let Some(why) = view.ending {
+        if let Some(why) = ending {
             self.end_view(id, why, None);
         }
     }
@@ -310,6 +329,7 @@ impl Server {
             stream,
             cut: number,
         });
+        self.views.took_turn(id);
         for (seq, body) in chunks {
             self.chunk(id, seq, &body);
         }
