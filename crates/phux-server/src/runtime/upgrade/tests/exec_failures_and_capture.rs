@@ -258,7 +258,7 @@ async fn pane_handoff_collection_aborts_at_its_aggregate_deadline() {
     )
     .await;
 
-    assert!(matches!(result, Err(UpgradeError::HandoffDeadline)));
+    assert!(matches!(result, Err(UpgradeError::HandoffDeadline { .. })));
 }
 
 #[tokio::test(start_paused = true)]

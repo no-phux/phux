@@ -118,7 +118,14 @@ pub(super) async fn handle_upgrade(
         }
         Err(err) => {
             warn!(error = %err, "UPGRADE preparation failed");
-            CommandResult::error(ErrorCode::InternalError, format!("upgrade failed: {err}"))
+            let pane = err
+                .pane()
+                .and_then(|pane| state.with(|s| s.resource_wire(pane)));
+            let pane = pane.map_or_default(|pane| format!("pane @{pane}: "));
+            CommandResult::error(
+                ErrorCode::InternalError,
+                format!("upgrade failed: {pane}{err}"),
+            )
         }
     };
     reply::send(out_tx, request_id, result).await;
