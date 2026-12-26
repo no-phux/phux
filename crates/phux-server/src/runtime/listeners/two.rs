@@ -3,13 +3,21 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use phux_config::PolicyCfg;
 use phux_protocol::wire::RemoteListenerTransport::{Quic, Wss};
 
 use super::{ConfiguredListeners, Home, drive_accept_loops, serve_auto_overlay_listeners};
+use crate::auth::ReloadingTokenStore;
+use crate::connector::{ConnectorSpec, plan_connectors};
 use crate::policy::{PolicyEngine, PolicyPosture, ScopedPolicy};
-use crate::runtime::posture::{auto_overlay_allowed, refused_listener, startup_policy};
+use crate::runtime::posture::{
+    auto_overlay_allowed, refused_iroh, refused_listener, remote_listener_configured,
+    startup_policy,
+};
+use crate::runtime::services::{spawn_connector_supervisors, spawn_iroh_listener};
+use crate::runtime::startup::{iroh_consumer_tokens, load_connector_consumer_tokens};
 use crate::runtime::{ServerConfig, ServerEnv, ServerError};
+use crate::server2::Listen;
+use crate::transport::iroh::IrohListen;
 
 /// Where a server is to be reached from elsewhere.
 #[derive(Debug, Clone)]
@@ -20,6 +28,10 @@ pub(crate) struct Listening {
     is_refused: bool,
     posture: PolicyPosture,
     is_mode_unset: bool,
+    connectors: Vec<ConnectorSpec>,
+    iroh: Option<IrohListen>,
+    /// What relayed and iroh devices are let in with.
+    tokens: Option<Arc<ReloadingTokenStore>>,
 }
 
 impl Listening {
@@ -30,25 +42,45 @@ impl Listening {
     /// The config and the addresses contradict each other, or the records of
     /// who was paired can't be used.
     pub(crate) fn of(
-        policy: PolicyCfg,
-        env: ServerEnv,
+        listen: Listen,
         resuming: bool,
     ) -> Result<(Arc<dyn PolicyEngine>, Self), ServerError> {
+        let Listen {
+            policy,
+            env,
+            connectors,
+            iroh,
+        } = listen;
+        let mut connectors = plan_connectors(&connectors)?;
         let config = ServerConfig {
             env,
             policy_mode: policy.mode,
             tailnet_owner: policy.tailnet_owner,
             ..ServerConfig::with_default_socket()
         };
-        let is_asked = config.env.ws_addr.is_some() || config.env.quic_addr.is_some();
+        let is_asked = remote_listener_configured(
+            config.env.ws_addr,
+            config.env.quic_addr,
+            !connectors.is_empty() || iroh.is_some(),
+        );
         let (posture, engine, fallback) = startup_policy(&config, is_asked, resuming)?;
         let engine = engine.unwrap_or_else(|| Arc::new(ScopedPolicy::local()));
+        let is_refused = fallback.is_some_and(|fallback| fallback.remote_dropped);
+        if is_refused {
+            connectors.clear();
+        }
+        let relayed = load_connector_consumer_tokens(!connectors.is_empty(), &config.env)?;
+        let has_iroh = iroh.is_some() && !is_refused;
+        let tokens = iroh_consumer_tokens(has_iroh, relayed.as_ref(), &config.env);
         let listening = Self {
             env: Arc::new(config.env),
             tailnet_owner: policy.tailnet_owner,
-            is_refused: fallback.is_some_and(|fallback| fallback.remote_dropped),
+            is_refused,
             posture,
             is_mode_unset: policy.mode.is_none(),
+            connectors,
+            iroh,
+            tokens,
         };
         Ok((engine, listening))
     }
@@ -60,7 +92,7 @@ impl Listening {
 
     /// Listen until the server stops: at the addresses that were asked for,
     /// and at this computer's own in its tailnet, as on 1.x.
-    pub(crate) async fn serve(self, home: &impl Home) -> Result<(), ServerError> {
+    pub(crate) async fn serve(mut self, home: &(impl Home + 'static)) -> Result<(), ServerError> {
         let addr = |addr: Option<SocketAddr>| addr.filter(|_| !self.is_refused);
         let [ws, quic] = [self.env.ws_addr, self.env.quic_addr];
         if self.is_refused {
@@ -69,8 +101,13 @@ impl Listening {
                     home.record(refused_listener(transport, addr));
                 }
             }
+            if self.iroh.take().is_some() {
+                home.record(refused_iroh());
+            }
         }
+        spawn_connector_supervisors(self.connectors, self.tokens.as_ref(), home);
         let configured = ConfiguredListeners::bind(addr(ws), addr(quic), home).await;
+        let iroh = spawn_iroh_listener(self.iroh, self.tokens.as_ref(), home).await;
         let ports = configured.unclaimed_overlay_ports();
         let gate = auto_overlay_allowed(
             ports,
@@ -83,6 +120,11 @@ impl Listening {
         accepts.push(Box::pin(serve_auto_overlay_listeners(
             gate, ports, detect, home,
         )));
-        drive_accept_loops(accepts, home.stops()).await
+        let ended = drive_accept_loops(accepts, home.stops()).await;
+        if let Some(iroh) = iroh {
+            // Devices would wait for one that went without a word.
+            drop(iroh.await);
+        }
+        ended
     }
 }

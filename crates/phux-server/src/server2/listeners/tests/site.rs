@@ -102,7 +102,14 @@ impl Site {
             mode: Some(PolicyMode::Paired),
             tailnet_owner: false,
         };
-        let (policy, listening) = asked(Listen { policy, env }, false)?;
+        let (policy, listening) = asked(
+            Listen {
+                policy,
+                env,
+                ..Listen::default()
+            },
+            false,
+        )?;
         let records = policy.workload_registry();
         place.host.with(|server, _| server.records = records);
         let (open, is_open) = watch::channel(true);
