@@ -96,11 +96,31 @@ impl Client {
         Self::greets(socket, hello)
     }
 
+    /// One of the server on `computer`, over a way through the one on `socket`.
+    pub fn through(socket: &Path, computer: &str, hello: ask::Hello) -> Self {
+        let mut client = Self::silent(socket);
+        client.send(ask::To {
+            request_id: 1,
+            computer: computer.to_owned(),
+        });
+        let said = client.hear();
+        assert!(matches!(said, ToClient::Done(_)), "{said:?}");
+        client.greet(hello);
+        client
+    }
+
     fn greets(socket: &Path, hello: ask::Hello) -> Self {
+        let mut client = Self::silent(socket);
+        client.greet(hello);
+        client
+    }
+
+    /// One that has said nothing yet.
+    pub fn silent(socket: &Path) -> Self {
         // The file is there a moment before anyone listens.
         let stream = until("a server", || UnixStream::connect(socket).ok());
         stream.set_read_timeout(Some(SOON)).unwrap();
-        let mut client = Self {
+        Self {
             stream,
             bytes: BytesMut::new(),
             asked: 0,
@@ -117,14 +137,32 @@ impl Client {
             refused: Vec::new(),
             read: 0,
             output: Vec::new(),
-        };
-        client.send(hello);
-        let ToClient::HelloOk(hello) = client.hear() else {
+        }
+    }
+
+    fn greet(&mut self, hello: ask::Hello) {
+        self.send(hello);
+        let ToClient::HelloOk(hello) = self.hear() else {
             panic!("no welcome");
         };
-        client.id = hello.client;
-        client.host = HostKey::from_bytes(*hello.host.as_bytes());
-        client
+        self.id = hello.client;
+        self.host = HostKey::from_bytes(*hello.host.as_bytes());
+    }
+
+    /// What the server says last, before it hangs up.
+    pub fn last_words(&mut self) -> String {
+        loop {
+            match self.hear() {
+                ToClient::Detached(said) => return said.message.unwrap_or_default(),
+                ToClient::Failed(said) => return said.message,
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether the server has hung up, once it did or a while went by.
+    pub fn is_over(&mut self) -> bool {
+        matches!(self.stream.read(&mut [0; 1024]), Ok(0) | Err(_))
     }
 
     pub fn send(&mut self, message: impl Into<FromClient>) {

@@ -17,7 +17,7 @@ fn fresh() -> OperationId {
     OperationId::from_bytes(rand_bytes())
 }
 
-fn not_allowed<T: std::fmt::Debug>(what: &str, answer: Result<T, Failed>) {
+pub fn not_allowed<T: std::fmt::Debug>(what: &str, answer: Result<T, Failed>) {
     let no = answer.expect_err(what);
     assert_eq!(no.code, ErrorCode::PermissionDenied, "{what}: {no:?}");
 }
@@ -66,7 +66,7 @@ fn sent(block: wire::BlockRef, request_id: u32) -> FromClient {
     sent.into()
 }
 
-fn dismissed(request_id: u32) -> FromClient {
+pub fn dismissed(request_id: u32) -> FromClient {
     let others = DetachClients {
         request_id,
         caller: None,

@@ -20,11 +20,9 @@ pub use choices::{Act, Hold, Target};
 messages! {
     /// A message from a client to the server.
     ///
-    /// A field named `caller` says which attached caller speaks; without it,
-    /// a connection that speaks for one caller means that one, and any other
-    /// means nobody. A field named `asked_by` is taken only from a linked
-    /// host, and says on whose behalf. It is shown and never grants
-    /// anything. A hub always takes it off and writes its own.
+    /// `caller` says which attached caller speaks. Without it, a connection for
+    /// one caller means that one, and any other nobody. `asked_by` is taken
+    /// only from a linked host, and says for whom. It never grants anything.
     pub enum FromClient {
         /// The first message. Fields 1 to 5 keep their 1.x bytes forever, so
         /// that a 1.x server can say why it refuses.
@@ -37,8 +35,7 @@ messages! {
             minor: u16 = 3,
             /// Protocol patch version.
             patch: u16 = 4,
-            /// Fixed bytes a 1.x server needs in order to read this far. A
-            /// 2.0 server ignores them.
+            /// Fixed bytes a 1.x server needs to read on. Ignored in 2.0.
             legacy: Data = 5,
             /// Compressions it accepts, as in 1.x.
             compression: Option<CompressionSet> = 6,
@@ -53,14 +50,21 @@ messages! {
             /// Whether the connection speaks for several callers. A request
             /// that names none then has none.
             shared: Option<bool> = 17,
-            /// Names of optional things it can do, and of kinds of change it
-            /// knows that are not in 2.0.0.
+            /// Optional things it can do, and kinds of change it knows that are
+            /// not in 2.0.0.
             features: Option<Vec<String>> = 18,
             /// Most bytes it takes in one `CUT_CHUNK`.
             max_chunk_bytes: Option<u32> = 19,
-            /// Whether it only looks. Whatever it asks for that changes
-            /// anything is then refused.
+            /// Whether it only looks: what changes anything is then refused.
             only_looks: Option<bool> = 20,
+        }
+        /// Asks for a computer that this server has linked. Only before
+        /// `HELLO`: what follows `DONE` is for that computer, `HELLO` first.
+        To = 0x74 "TO" => "DONE" {
+            /// Echoed in the answer.
+            request_id: u32 = 1,
+            /// Its name here, never an address.
+            computer: String = 4,
         }
         /// Asks for a `PONG`. Allowed before `HELLO`. Same bytes as 1.x.
         Ping = 0x7F "PING" => "PONG" {

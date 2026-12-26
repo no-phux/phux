@@ -38,6 +38,14 @@ pub enum Transport {
         /// The `phux` to run on the host.
         remote_phux: String,
     },
+    /// A computer that the 2.0 server on `socket` has linked.
+    #[cfg(all(unix, feature = "line2"))]
+    Linked {
+        /// The server's socket.
+        socket: PathBuf,
+        /// What the server calls the computer.
+        computer: String,
+    },
     /// A `ws://` or `wss://` URL. Off loopback it needs the pin and token
     /// a registry entry carries; see [`Target::resolve`].
     Ws(String),
@@ -58,6 +66,8 @@ impl Transport {
             Self::Wsl { .. } => "wsl",
             Self::Ssh { .. } => "ssh",
             Self::Ws(_) => "ws",
+            #[cfg(all(unix, feature = "line2"))]
+            Self::Linked { .. } => "linked",
             Self::Quic(_) => "quic",
             Self::Iroh(_) => "iroh",
         }
@@ -117,6 +127,17 @@ impl Target {
             destination,
             remote_phux,
         };
+        target
+    }
+
+    /// A computer that the 2.0 server on `socket` has linked. That server
+    /// holds the pin and the token.
+    #[cfg(all(unix, feature = "line2"))]
+    #[must_use]
+    pub fn linked(socket: PathBuf, computer: String) -> Self {
+        let mut target = Self::uds(socket.clone());
+        target.name.clone_from(&computer);
+        target.transport = Transport::Linked { socket, computer };
         target
     }
 
@@ -220,6 +241,11 @@ impl Target {
                 remote_phux: remote_phux.clone(),
                 askpass: self.ssh_askpass.clone(),
             }),
+            #[cfg(all(unix, feature = "line2"))]
+            Transport::Linked { socket, computer } => Ok(Dial::Linked {
+                socket: socket.clone(),
+                computer: computer.clone(),
+            }),
             Transport::Ws(url) => {
                 let resolved = self.remote(url.clone(), Lane::Ws(url.clone()));
                 let token = match self.token.clone() {
@@ -246,6 +272,8 @@ impl Target {
     pub(crate) fn resolved(&self) -> Option<Resolved> {
         match &self.transport {
             Transport::Uds(_) | Transport::Wsl { .. } | Transport::Ssh { .. } => None,
+            #[cfg(all(unix, feature = "line2"))]
+            Transport::Linked { .. } => None,
             Transport::Ws(url) => Some(self.remote(url.clone(), Lane::Ws(url.clone()))),
             Transport::Quic(authority) => {
                 Some(self.remote(format!("quic://{authority}"), Lane::Quic(authority.clone())))
@@ -374,6 +402,8 @@ enum ConnectionEnd {
 mod driver;
 mod establish;
 pub(crate) mod io;
+#[cfg(all(unix, feature = "line2"))]
+mod linked;
 mod ssh;
 pub(crate) mod trace;
 
