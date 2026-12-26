@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use phux_core::block::{BlockKey, RunId};
+use phux_core::block::{BlockKey, Caller, RunId};
 use phux_core::{OperationId, Stamp};
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::Answered;
@@ -23,7 +23,7 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{self, AnswerVerdict, AskId};
 use tokio::sync::oneshot::Receiver;
 
-use super::host::{Server, owner};
+use super::host::Server;
 use super::same;
 use crate::edge2::No;
 
@@ -145,7 +145,12 @@ impl Server {
         let question = (block, asked, ask.revision);
         let waiter = (client, ask.request_id);
         match self.answers.ask(id, &question, waiter) {
-            Known::New => {}
+            // An answer is typed, or as good as that.
+            Known::New => {
+                if let Some(no) = self.held_from(block, client) {
+                    return Err(no);
+                }
+            }
             Known::Sent => return Ok(()),
             Known::Judged(verdict) => {
                 self.say_judged(waiter, id, verdict);
@@ -156,7 +161,8 @@ impl Server {
                 return Err(No::new(ErrorCode::InvalidCommand, "id_used", why));
             }
         }
-        match self.give(id, &question, ask, now) {
+        let by = one.caller.clone();
+        match self.give(id, &question, ask, &by, now) {
             Err(verdict) => self.say_judged(waiter, id, verdict),
             Ok(verdict) => {
                 let sent = Sent {
@@ -183,6 +189,7 @@ impl Server {
         id: OperationId,
         question: &Question,
         ask: &AskAnswer,
+        by: &Caller,
         now: Stamp,
     ) -> Result<Receiver<AnswerVerdict>, AnswerVerdict> {
         let (block, asked, revision) = question;
@@ -200,7 +207,7 @@ impl Server {
             ask: asked.clone(),
             revision: *revision,
             operation: id,
-            by: owner().attribution(),
+            by: by.attribution(),
             reply: same::record(&ask.reply.0).ok_or_else(|| refused("the answer can't be read"))?,
         };
         self.registry.answer(*block, answer, now)

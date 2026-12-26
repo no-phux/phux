@@ -4,13 +4,10 @@ use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
 use phux_terminal_api::actor::{ScreenReply, ScreenRequest, TerminalHandle, TerminalResource as _};
 use tokio::sync::oneshot;
 
+use crate::about;
 use crate::runtime::commands::terminal::input_route::terminal_handle;
 use crate::runtime::commands::wrong_resource_kind;
 use crate::state::SharedState;
-
-/// Highest `GET_SCREEN.format` selector (low 7 bits) this build renders:
-/// `1` HTML, `2` VT.
-const MAX_SCREEN_FORMAT: u8 = 2;
 
 /// Resolve `terminal_id` to its Terminal facet and ask the actor for a screen
 /// projection; `verb` names the command in failure messages.
@@ -24,25 +21,14 @@ async fn request_screen(
 ) -> Result<(TerminalHandle, ScreenReply), CommandResult> {
     let (_, handle) = state.with(|s| terminal_handle(s, terminal_id))?;
     let terminal = handle.terminal().map_err(wrong_resource_kind)?.clone();
-    let internal = |message: String| CommandResult::Error {
-        code: ErrorCode::InternalError,
-        message,
-    };
-    let (reply_tx, reply_rx) = oneshot::channel();
-    terminal
-        .screen
-        .send(ScreenRequest {
-            pane: terminal_id.local_id().unwrap_or(0),
-            scrollback,
-            cells,
-            format,
-            reply: reply_tx,
-        })
-        .await
-        .map_err(|_| internal(format!("pane actor unavailable for {verb}")))?;
-    let reply = reply_rx
-        .await
-        .map_err(|_| internal(format!("pane actor dropped the {verb} reply")))?;
+    let reply = about::screen::ask(&terminal, verb, |reply| ScreenRequest {
+        pane: terminal_id.local_id().unwrap_or(0),
+        scrollback,
+        cells,
+        format,
+        reply,
+    });
+    let reply = reply.await.map_err(refused)?;
     Ok((terminal, reply))
 }
 
@@ -58,11 +44,8 @@ pub(crate) async fn handle_get_screen(
     format: u8,
 ) -> CommandResult {
     let selector = format & phux_protocol::wire::frame::GET_SCREEN_FORMAT_SELECTOR_MASK;
-    if selector > MAX_SCREEN_FORMAT {
-        return CommandResult::error(
-            ErrorCode::InvalidCommand,
-            format!("unknown GET_SCREEN format: {format}"),
-        );
+    if let Err(why) = about::screen::check_format(format) {
+        return refused(why);
     }
     if format & phux_protocol::wire::frame::GET_SCREEN_SINCE_AGENT != 0
         && let Some(refusal) = refuse_since_agent(state, terminal_id, selector)
@@ -79,7 +62,9 @@ pub(crate) async fn handle_get_screen(
     )
     .await
     {
-        Ok((_, reply)) => screen_reply_result(reply),
+        Ok((_, reply)) => about::screen::json(reply).map_or_else(refused, |json| {
+            CommandResult::OkWith(CommandValue::Json(json))
+        }),
         Err(refusal) => refusal,
     }
 }
@@ -114,34 +99,8 @@ fn refuse_since_agent(
         })
 }
 
-/// Turn a [`ScreenReply`] into the `GET_SCREEN` `CommandResult`.
-fn screen_reply_result(reply: ScreenReply) -> CommandResult {
-    match reply {
-        ScreenReply::TooLarge {
-            required_bytes,
-            budget_bytes,
-        } => CommandResult::Error {
-            code: ErrorCode::ResourceExhausted,
-            message: format!(
-                "rendered capture would be {required_bytes} bytes, over the \
-                 {budget_bytes}-byte budget; retry with a narrower --tail/--scrollback"
-            ),
-        },
-        ScreenReply::NoAgentStart => CommandResult::error(
-            ErrorCode::Unavailable,
-            "this server did not see the pane's agent start (it may have restarted since), \
-             so it cannot tell the agent's output from what came before",
-        ),
-        ScreenReply::Projection(screen) => serde_json::to_string(&screen).map_or_else(
-            |err| {
-                CommandResult::error(
-                    ErrorCode::InternalError,
-                    format!("screen serialization failed: {err}"),
-                )
-            },
-            |json| CommandResult::OkWith(CommandValue::Json(json)),
-        ),
-    }
+fn refused((code, message): (ErrorCode, String)) -> CommandResult {
+    CommandResult::Error { code, message }
 }
 
 /// `GET_TERMINAL_STATE` (ADR-0022, ADR-0015 L2): a structured JSON snapshot

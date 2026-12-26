@@ -31,6 +31,9 @@ pub const TYPED: &str = "terminal.bytes/1";
 /// The terminal turns it into what the program asked for: which keys it wants told apart, whether it wants the
 /// mouse, and whether pastes are bracketed. Only the terminal knows that.
 pub const EVENT: &str = "terminal.event/1";
+/// Input as several events that go in with nothing between them: before each,
+/// its length as 4 bytes, big endian ([`events_bytes`]).
+pub const EVENTS: &str = "terminal.events/1";
 /// The event of a program that asks for a notification (OSC 9 or 777). Its body
 /// is a [`Notify`]. Who listens later does not hear of it.
 pub const NOTIFY: &str = "notify";
@@ -39,6 +42,12 @@ pub const NOTIFY_BODY: &str = "terminal.notify/1";
 /// The event of a program that rings. The server makes it
 /// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
 pub const BELL: &str = "bell";
+/// The method that says what a terminal shows, as text. It is asked a
+/// [`ScreenAsked`] and answers a `ScreenState` of phux-core, both in
+/// [`SCREEN_JSON`].
+pub const GET_SCREEN: &str = "GET_SCREEN";
+/// How [`GET_SCREEN`] is asked and answers.
+pub const SCREEN_JSON: &str = "terminal.screen/1";
 /// The method that sends a program a signal it can go on after. Its arguments
 /// are [`SIGNAL_ARGS`].
 pub const SIGNAL: &str = "signal";
@@ -57,6 +66,59 @@ const OLDER: u8 = 1;
 
 /// The most lines above the screen in a picture that nobody asked more of.
 pub const USUAL_HISTORY: u32 = 5_000;
+
+/// What the server sees of the program in a terminal: the `detail` of its
+/// [`Status`](super::Status).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Detail {
+    /// The agent in it, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// What runs in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occupant: Option<Occupant>,
+}
+
+/// What runs in a terminal, in the words of the 1.x record
+/// `phux.pane-occupant/v1`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one terminal"
+)]
+pub struct Occupant {
+    /// The program in the foreground.
+    pub foreground: String,
+    /// That is the shell the terminal was started with.
+    #[serde(default)]
+    pub is_pane_shell: bool,
+    /// More runs behind it.
+    #[serde(default)]
+    pub background: bool,
+    /// It reads a password.
+    #[serde(default)]
+    pub password: bool,
+    /// It reads whole lines, not keys.
+    #[serde(default)]
+    pub line_mode: bool,
+    /// The icon it set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// The file name of the script that a shell or interpreter runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+}
+
+/// What [`GET_SCREEN`] is asked, as the 1.x command of that name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenAsked {
+    /// Lines above the screen: none, 0 for all there are, or the last so many.
+    pub scrollback: Option<u32>,
+    /// Say how each cell looks too.
+    pub cells: bool,
+    /// How to render it as well; 0 is not at all.
+    pub format: u8,
+}
 
 /// What to send a program, and what it started that is still in its process
 /// group.
@@ -131,6 +193,33 @@ pub fn read_event(bytes: &[u8]) -> Option<InputEvent> {
     read_input_event(bytes)
 }
 
+/// Events, in order, as [`EVENTS`] has them.
+#[must_use]
+pub fn events_bytes(events: &[InputEvent]) -> Bytes {
+    let mut out = BytesMut::new();
+    for event in events {
+        let event = event_bytes(event);
+        // No event comes near that: a message is far shorter.
+        out.put_u32(u32::try_from(event.len()).unwrap_or(u32::MAX));
+        out.put_slice(&event);
+    }
+    out.freeze()
+}
+
+/// The events in these bytes, if they are at least one and nothing more.
+#[must_use]
+pub fn read_events(mut bytes: &[u8]) -> Option<Vec<InputEvent>> {
+    let mut events = Vec::new();
+    while !bytes.is_empty() {
+        let (length, rest) = bytes.split_first_chunk()?;
+        let length = usize::try_from(u32::from_be_bytes(*length)).ok()?;
+        let (event, rest) = rest.split_at_checked(length)?;
+        events.push(read_event(event)?);
+        bytes = rest;
+    }
+    (!events.is_empty()).then_some(events)
+}
+
 /// What a viewer of [`VT`] sends up (`VIEW_UP`) for more history: 1, then
 /// how many lines above the screen, big endian. 0 is all there are.
 ///
@@ -164,7 +253,9 @@ pub const fn act_of(event: &InputEvent) -> Act {
 
 #[cfg(test)]
 mod tests {
-    use super::{act_of, event_bytes, older_bytes, read_event, read_older};
+    use super::{
+        act_of, event_bytes, events_bytes, older_bytes, read_event, read_events, read_older,
+    };
     use crate::input::InputEvent;
     use crate::input::focus::FocusEvent;
     use crate::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
@@ -188,6 +279,21 @@ mod tests {
         for event in [key(), InputEvent::Focus(FocusEvent::Gained)] {
             assert_eq!(read_event(&event_bytes(&event)), Some(event));
         }
+    }
+
+    #[test]
+    fn several_events_are_read_as_they_were_written() {
+        let focus = InputEvent::Focus(FocusEvent::Gained);
+        let events = [key(), focus, key()];
+        let bytes = events_bytes(&events);
+        assert_eq!(read_events(&bytes).as_deref(), Some(&events[..]));
+        for cut in 1..bytes.len() {
+            let some = read_events(&bytes[..cut]);
+            assert!(some.is_none_or(|some| some.len() < events.len()), "{cut}");
+        }
+        assert_eq!(read_events(&[]), None);
+        assert_eq!(read_events(&[0, 0, 0, 0]), None);
+        assert_eq!(read_events(&[255; 9]), None);
     }
 
     /// These bytes are promised to every client of `terminal.event/1`. If the

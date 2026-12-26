@@ -27,6 +27,9 @@ pub struct Status {
     pub progress: Option<Kept<Progress>>,
     /// One plain line, at most 256 bytes.
     pub note: Option<String>,
+    /// More about it, as its creator writes that: at most 4096 bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Json>,
 }
 
 /// What a block is doing.

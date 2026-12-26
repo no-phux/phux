@@ -55,6 +55,7 @@ mod event;
 mod facts;
 mod fault;
 mod greeting;
+pub mod host;
 mod json;
 mod keys;
 mod layout;
