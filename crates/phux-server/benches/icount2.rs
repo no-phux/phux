@@ -13,6 +13,9 @@
 //!   200 blocks. A client that attaches reads the second.
 //! - `commit2`: a change of the records, which have 200 blocks.
 //!
+//! The bytes on the line have a budget too, up and down: a slow line feels
+//! those and no instruction.
+//!
 //! The block is a line of text that shows what is typed. A terminal costs more
 //! for the same rights: `icount` and `terminal_icount` have its part.
 
@@ -58,6 +61,13 @@ struct Ready {
 }
 
 impl Ready {
+    /// The same, and this many bytes go over the lines: `up` for what is said,
+    /// `down` for all who hear of it. Fewer is good news: put them here.
+    fn goes_with(&mut self, up: usize, down: usize) {
+        let said = self.go();
+        assert_eq!((self.message.len(), said), (up, down), "bytes on the line");
+    }
+
     /// Have it heard, and write what follows from it to everyone.
     fn go(&mut self) -> usize {
         self.room.hear(self.seat, black_box(&self.message));
@@ -127,6 +137,14 @@ fn with_blocks(count: usize) -> (Ready, SessionKey, Vec<BlockKey>) {
 }
 
 impl Who {
+    /// What the owner gets, or a guest, who is told the grants and shown less.
+    const fn of(self, owner: usize, guest: usize) -> usize {
+        match self {
+            Self::Owner => owner,
+            Self::Guest => guest,
+        }
+    }
+
     /// Let one in. What a guest has here is one of eight grants, on `at`.
     fn joins(self, ready: &mut Ready, at: &str) -> usize {
         let elsewhere = (1_u128..8).map(|other| {
@@ -194,9 +212,10 @@ fn typing(who: Who, others: usize) -> Ready {
         who.watches(&mut ready, blocks[0]);
     }
     ready.message = key();
-    for _ in 0..4 {
-        assert!(ready.go() > others, "everyone sees it");
+    for _ in 0..3 {
+        ready.go();
     }
+    ready.goes_with(40, 38 * (others + 1));
     ready
 }
 
@@ -221,7 +240,7 @@ fn setup_picture(who: Who) -> Ready {
             },
         });
         if width == 90 {
-            assert!(ready.go() > WATCHERS, "everyone gets a picture");
+            ready.goes_with(36, 133 * WATCHERS);
         }
     }
     ready
@@ -235,7 +254,7 @@ fn setup_sessions(who: Who) -> Ready {
         caller: None,
         asked_by: None,
     });
-    assert!(ready.go() > 0, "it is answered");
+    ready.goes_with(12, who.of(6_707, 6_512));
     ready
 }
 
@@ -249,7 +268,7 @@ fn setup_session(who: Who) -> Ready {
         host: None,
         asked_by: None,
     });
-    assert!(ready.go() > BLOCKS * 100, "every block is in it");
+    ready.goes_with(31, who.of(249_854, 242_872));
     ready
 }
 
@@ -260,7 +279,7 @@ fn setup_commit(who: Who) -> Ready {
         let rename = Request::rename_session(session, name.to_owned());
         ready.message = change(&rename, BLOCKS + number);
         if number == 1 {
-            assert!(ready.go() > 0, "it is answered");
+            ready.goes_with(111, who.of(340, 358));
             let now = ready
                 .room
                 .look(|model| model.session(session).map(|it| it.name.clone()));
