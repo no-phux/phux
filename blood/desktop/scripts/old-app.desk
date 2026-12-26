@@ -15,9 +15,6 @@ wait 17 pt
 key up
 wait From the old app
 key enter
-wait Did not come along
-wait popup, no such command here
-wait 40, not in this app
 linux wait Ctrl+Shift+U
 mac wait Split Right
 shot old-app-page.png

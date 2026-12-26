@@ -73,9 +73,23 @@ pub fn hint<Msg>(f: Facts, says: str, keys: [(str, str)], mut v: ui.View<Msg>) {
     }
 }
 
+/// The same below a panel that is so wide: as many of the keys as have room, and the last one in any case.
+pub fn keys_row<Msg>(f: Facts, keys: [(str, str)], wide: f32, mut v: ui.View<Msg>) {
+    v.row("keys", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+        let left = wide - needs(keys[keys.len - 1])
+        for i in 0..keys.len {
+            if i + 1 < keys.len { left -= needs(keys[i]); if left < 0.0 { continue } }
+            key_word(f, keys[i].0, keys[i].1, mut v)
+        }
+    }
+}
+
+priv fn needs(key: (str, str)) -> f32 { (cells_of(key.0) + cells_of(key.1)).to_f32() * TINY * 0.6 + 27.0 }
+
+/// `key` is empty for what is no key.
 priv fn key_word<Msg>(f: Facts, key: str, does: str, mut v: ui.View<Msg>) {
     v.row(does, ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-        v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: 4.0, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(TINY, f.look.text))) }
+        if !key.is_empty() { v.row("sign", ui.Box { w: .Hug, h: .Fixed { pt: 17.0 }, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0), radius: 4.0, bg: .Some(f.look.under) }) }) { mut v => v.text("key", key, v.style(words(TINY, f.look.text))) } }
         v.text("does", does, v.style(words(TINY, f.look.quiet)))
     }
 }

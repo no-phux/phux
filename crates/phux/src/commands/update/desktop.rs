@@ -101,24 +101,23 @@ impl Desktop {
 /// set to any.
 const PLACE_FILE: &str = ".phux-blood-app";
 
-/// The app that came with the CLI in `bin_dir`: where the installer noted it, or else where it goes
-/// for this user.
+/// The app that came with the CLI in `bin_dir`.
 pub(super) fn installed(bin_dir: Option<&Path>) -> Option<PathBuf> {
-    bin_dir.and_then(noted).or_else(usual)
+    places(bin_dir).iter().find_map(|place| find(place))
 }
 
-pub(super) fn noted(bin_dir: &Path) -> Option<PathBuf> {
-    find(&noted_place(bin_dir)?)
+/// Where that app can be: only where the installer noted it, for one elsewhere came with another
+/// CLI. Without a note, where it goes for this user.
+pub(super) fn places(bin_dir: Option<&Path>) -> Vec<PathBuf> {
+    bin_dir
+        .and_then(noted_place)
+        .map_or_else(usual_places, |place| vec![place])
 }
 
 fn noted_place(bin_dir: &Path) -> Option<PathBuf> {
     let place = fs::read_to_string(bin_dir.join(PLACE_FILE)).ok()?;
     let place = PathBuf::from(place.trim_end_matches('\n'));
     place.is_absolute().then_some(place)
-}
-
-fn usual() -> Option<PathBuf> {
-    usual_places().iter().find_map(|place| find(place))
 }
 
 fn usual_places() -> Vec<PathBuf> {
@@ -141,8 +140,7 @@ fn usual_places() -> Vec<PathBuf> {
 
 /// Put back an app that an update had moved aside when the power went, wherever [`installed`] looks.
 pub(super) fn mend(bin_dir: Option<&Path>) {
-    let noted = bin_dir.and_then(noted_place);
-    for place in noted.into_iter().chain(usual_places()) {
+    for place in places(bin_dir) {
         put_back(&place);
     }
 }
