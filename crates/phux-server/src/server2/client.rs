@@ -6,7 +6,7 @@ use std::rc::Rc;
 use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
 use phux_core::block::Caller;
-use phux_protocol::kinds::Verbs;
+use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{Detached, EventSent, ToClient};
 use phux_protocol::wire::frame::DetachReason;
@@ -180,6 +180,17 @@ impl Written {
 }
 
 impl Client {
+    /// Whether it may change records in this way, as core asks.
+    pub(super) const fn may_do(&self, verb: phux_core::Verb) -> bool {
+        self.may.contains(match verb {
+            phux_core::Verb::Observe => Verb::Observe,
+            phux_core::Verb::Interact => Verb::Input,
+            phux_core::Verb::Organize => Verb::Organize,
+            phux_core::Verb::Create => Verb::Create,
+            phux_core::Verb::Terminate => Verb::Terminate,
+        })
+    }
+
     /// What it can see.
     pub(super) const fn viewer(&self) -> Viewer<'_> {
         self.sees

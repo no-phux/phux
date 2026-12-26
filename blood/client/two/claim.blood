@@ -25,7 +25,10 @@ pub fn Link.lock_size(mut l: Link, mut out: std.bytes.Bytes, locked: bool) {
     for look in l.looks { if look.view is .Open { .. } { l.claim(mut out, look.block) } }
 }
 
-pub fn Link.claim(mut l: Link, mut out: std.bytes.Bytes, block: Key) { put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if l.locked { PIN } else { UNPIN }) }
+pub fn Link.claim(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
+    if l.watches { return }
+    put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if l.locked { PIN } else { UNPIN })
+}
 
 /// Nobody else can type into the block until this client lets go or leaves.
 pub fn Link.take_keyboard(mut l: Link, mut out: std.bytes.Bytes, block: Key, taken: bool) { put_claim(mut out, LEASE_CLAIM, l.number(), l.host, block, if taken { TAKE } else { RELEASE }) }

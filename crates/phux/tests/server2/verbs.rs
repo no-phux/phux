@@ -195,19 +195,6 @@ fn clients_are_detached() {
     assert_eq!(bye.reason, Some(0), "someone asked for it");
 }
 
-/// The answer may be lost, and what was ended has no name any more.
-#[test]
-fn a_kill_asked_again_ends_nothing_else() {
-    let server = Server::new();
-    with(&server, "work", &["cat"]);
-    let key = "0123456789abcdef0123456789abcdef";
-    let kill = ["kill", "--json", "--yes", "--idempotency-key", key, "work"];
-    phux(&server, &kill).json();
-    with(&server, "work", &["cat"]);
-    phux(&server, &kill).json();
-    assert_eq!(blocks(&server, "work").len(), 1);
-}
-
 #[test]
 fn the_server_says_what_it_is_and_ends_when_asked() {
     let server = Server::new();

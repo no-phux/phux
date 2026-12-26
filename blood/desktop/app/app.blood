@@ -105,7 +105,8 @@ pub enum Event {
     Focus { win: u32 },
     /// A click on a system notice. `id` is the question or the approval.
     Notice { id: str, reply: desk.base.Reply },
-    Quit,
+    /// The wait is over, for a server, the system or the clock. It changes nothing by itself.
+    Woke,
 }
 
 pub fn App.new(mac: bool) -> App {
@@ -117,10 +118,11 @@ pub fn App.new(mac: bool) -> App {
 }
 
 pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
+    if e is .Woke { cmds.unseen(); return }
     // A frame now would show nothing new, and make the program's answer wait.
     if only_types(a, e) { cmds.unseen() } else { a.behind = true }
     match move e {
-        .Quit => { a.quit = true },
+        .Woke => {},
         .Heard { to, news } => {
             if to.area == HOSTS { a.hosts_said(news); return }
             if to.area == "program" { if news is .Loaded { text, .. } { a.answer(to.what, text ?? "") }; return }
@@ -257,6 +259,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Load { area, what, path } => a.effects.push(.Load { to: Asker { win, area, what }, path }),
             .Save { area, what, path, edits } => a.effects.push(.Save { to: Asker { win, area, what }, path, edits }),
             .Watch { area, what, path } => a.effects.push(.Watch { to: Asker { win, area, what }, path }),
+            .WatchConfig { area, what, path } => a.effects.push(.WatchConfig { to: Asker { win, area, what }, path }),
             .After { area, what, ms } => a.effects.push(.After { to: Asker { win, area, what }, ms }),
             .Notice { note } => if !(a.notices is .None) { a.effects.push(.Notice { note }) },
             .Withdraw { id } => a.effects.push(.Withdraw { id }),
@@ -337,17 +340,4 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
 
 pub fn App.perform(mut a: App, n: u64, pane: Option<bphux.state.PaneId>, does: bphux.input.Named) {
     if bphux.input.perform(a.lines[n].core.client, pane, a.shared, .None, does) is .Some(action) { a.lines[n].core.act(action) }
-}
-
-/// What the panes in view show, for tests.
-pub fn App.screens(a: App) -> str {
-    let out = ""
-    for w in a.windows { for f in w.facts.frames {
-        for t in f.tiles {
-            let n = a.line(t.pane.line) ?? { continue }
-            let .Some(p) = a.lines[n].core.client.pane(t.pane.pane) else { continue }
-            for row in 0..t.rows { out.push("${p.replica.screen.row_text(row).trim_end()}\n") }
-        }
-    } }
-    out
 }

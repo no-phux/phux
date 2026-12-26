@@ -8,11 +8,11 @@ import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { parseBloodPin } from "../dev/blood.ts";
 import { sh } from "../dev/shell.ts";
-import { applyPatches, patchFiles } from "./desk-patches.ts";
+import { applyPatches, closedAtBlood, patchFiles, sparePatches } from "./desk-patches.ts";
 import { trimStore } from "./desk-store.ts";
 import { withLock } from "./lock.ts";
 
-const DESKTOP = join(ROOT, "blood/desktop");
+export const DESKTOP = join(ROOT, "blood/desktop");
 const PATCHES = join(DESKTOP, "patches");
 /** Makes the Wayland bindings that the patches include. */
 const BINDINGS = join(PATCHES, "bindings.sh");
@@ -21,7 +21,7 @@ export const WORK = join(ROOT, "blood/.work/desk");
  * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
  * of the last release may not fit a newer standard library.
  */
-const PACKAGES = "abi ansi html http image md pty schedule tls toml ui vt"
+const PACKAGES = "abi ansi html http image md motion pty schedule tls toml ui vt"
   .split(" ")
   .map((name) => `pkg/${name}`);
 const LEFT_OUT =
@@ -87,6 +87,13 @@ export function patchCheck(commit = pinned()): number {
   }
 }
 
+/** Prints the patches whose issue Blood has closed, or nothing. */
+export function patchSpare(): number {
+  const spare = sparePatches(readFileSync(join(PATCHES, "README.md"), "utf8"), closedAtBlood);
+  if (spare !== "") process.stdout.write(`${spare}\n`);
+  return 0;
+}
+
 function pinned(): string {
   return parseBloodPin(readFileSync(join(ROOT, ".config/blood-toolchain.json"), "utf8")).commit;
 }
@@ -113,7 +120,7 @@ function packages(cache: string, commit: string): void {
     done(["rsync", "-a", "--delete", ...exclude, join(from, name), "pkg/"], WORK);
   }
   applyPatches(WORK, patches, UNPATCHED);
-  done(["sh", BINDINGS, "pkg/ui"], WORK);
+  done(["sh", BINDINGS, "pkg/ui", "desktop/native"], WORK);
   for (const file of new Bun.Glob("pkg/**/package.blood").scanSync({ cwd: WORK })) {
     const path = join(WORK, file);
     writeFileSync(path, asMember(readFileSync(path, "utf8")));
@@ -147,6 +154,8 @@ export function workspace(): void {
     "--exclude=workspace",
     "--exclude=patches",
     "--exclude=/client/package.blood",
+    // From bindings.sh.
+    "--exclude=third_party",
   ];
   done(["rsync", "-a", "--delete", ...out, "blood/client", "blood/desktop", WORK], ROOT);
   const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");

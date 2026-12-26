@@ -8,16 +8,17 @@ use phux_client::signal::{is_dangerous, signal_document};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{Hold, LeaseClaim, SizeClaim, ViewClose, ViewOpen};
-use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::server::{Failure, ToClient};
 use phux_protocol::v2::terminal::{
     END, SCREEN, SIGNAL, SIGNAL_ARGS, Signal, SignalArgs as Asked, VT,
 };
 use phux_protocol::wire::frame::TerminalSignal;
 use serde_json::json;
 
-use super::{Done, EXIT_FAILURE, Refusal, Two, codes, without};
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::confirm::confirmed_for;
 use crate::commands::{GiveArgs, ResizeArgs, SignalArg, SignalArgs, TakeArgs};
+use crate::output::quoted;
 
 /// Only this person's clients may type into it for a while. That goes on when
 /// this command is gone.
@@ -64,7 +65,19 @@ async fn lease(mut two: Two, target: &str, claim: Hold, secs: Option<u32>) -> Do
 pub(super) async fn resize(mut two: Two, args: ResizeArgs) -> Done {
     let found = two.block(&args.target).await?;
     let (cols, rows) = (args.geometry.cols.get(), args.geometry.rows.get());
-    let view = two.show(&found, (cols, rows)).await?;
+    let view = match two.show(&found, (cols, rows)).await {
+        Err(LinkError::Refused(why)) if why.outcome == Failure::NoFormat.into() => {
+            let message = format!("{} is no terminal", quoted(&args.target));
+            let remedy = "only a terminal has a size in columns and rows";
+            return Err(Refusal::new(
+                codes::USAGE_ERROR,
+                message,
+                remedy,
+                EXIT_USAGE,
+            ));
+        }
+        view => view?,
+    };
     let request_id = two.link.number();
     let claim = SizeClaim {
         request_id,

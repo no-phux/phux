@@ -72,6 +72,7 @@ pub fn applied(done: &Applied, after: &Model, viewer: &Viewer<'_>) -> Result<wir
         session: session.map(convert::session),
         views: views.map(Into::into).collect(),
         closing: closing.map(Into::into),
+        is_close: None,
         extra: wire::Extra::new(),
     })
 }

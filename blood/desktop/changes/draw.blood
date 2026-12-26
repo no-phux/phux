@@ -271,20 +271,21 @@ priv fn State.is_asked(s: State, r: Row) -> bool { if s.doc is .Some(d) { r.line
 
 /// What the keys do, while they do it, or what the last one did.
 priv fn foot(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
-    let text = if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() } else { keys_line(s, at.w) }
+    let text = if s.away { "Its computer is out of reach. This is from before." } else if !has_keys(f) { "${f.keys_of("changes")} brings the keyboard here" } else { s.said.clone() }
     v.row("foot", row_box(FOOT, mut v)) { mut v =>
-        if s.away { desk.base.one_line("text", "Its computer is out of reach. This is from before.", .Fill, face(f, f.look.warn), mut v) } else { desk.base.one_line("text", text, .Fill, face(f, f.look.quiet), mut v) }
+        if text.is_empty() { desk.base.keys_row(f, s.keys(f), at.w - 2.0 * EDGE, mut v) } else { desk.base.one_line("text", text, .Fill, face(f, if s.away { f.look.warn } else { f.look.quiet }), mut v) }
     }
 }
 
-/// What a button does too is left out where there is no room.
-priv fn keys_line(s: State, wide: f32) -> str {
-    if wide < 380.0 { return if s.doc is .Some(_) { "Space page   Return edit   Esc close" } else if !s.query.is_empty() { "↑↓ file   Esc all files" } else if s.count() == 0 { "Esc close" } else { "Type a name   ↑↓ file   Esc close" } }
-    if s.page.paper is .Some(_) { return "Space page   m ${if s.shows is .Drawn { "source" } else { "drawn" }}   r read again   c copy   Return edit   Esc close" }
-    if s.page.holds != .Text { return "r read again   Esc close" }
-    if s.doc is .Some(_) { return "Space page   r read again   c copy   Return edit   Esc close" }
-    if !s.query.is_empty() { return "↑↓ file   ←→ change   Return edit   Esc all files" }
-    if s.count() == 0 { return "Esc close" }
-    let most = "Type a name   ↑↓ file   Space page   ←→ change"
-    if wide >= 560.0 { "${most}   Return edit   Esc close" } else { "${most}   Esc close" }
+/// What the keys do now, the most useful first and the way out last.
+priv fn State.keys(s: State, f: desk.base.Facts) -> Vec<(str, str)> {
+    let edit = (desk.base.sign(f, .Enter), "edit")
+    let out: Vec<(str, str)> = if s.page.holds != .Text { [("r", "read again")] }
+        else if s.doc is .Some(_) { [("Space", "page"), edit, ("c", "copy"), ("r", "read again")] }
+        else if !s.query.is_empty() { [("↑ ↓", "file"), ("← →", "change"), edit] }
+        else if s.count() == 0 { [] }
+        else { [("", "Type a name"), ("↑ ↓", "file"), ("Space", "page"), ("← →", "change"), edit] }
+    if s.page.paper is .Some(_) { out.push(("m", if s.shows is .Drawn { "source" } else { "drawn" })) }
+    out.push((desk.base.sign(f, .Escape), if s.doc is .None && !s.query.is_empty() { "all files" } else { "close" }))
+    out
 }

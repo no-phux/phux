@@ -91,7 +91,7 @@ priv fn line(s: State, f: desk.base.Facts, row: Row, i: u64, mut v: ui.View<Msg>
         .Setting { name } if is_group(name) => (group_title(name), ""),
         .Setting { name } => (label(name), if name == "login" { login_label(s) } else { value_of(name, read_now(s), f.mac) }),
     }
-    if row is .Page { what: "old" } && value.is_empty() || row is .Setting { name } && is_group(name) {
+    if row is .Setting { name } && is_group(name) {
         desk.base.heading(f, i, title, mut v)
         return
     }

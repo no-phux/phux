@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 
 use serde_json::Value;
 
-use crate::server::{Server, until};
+use crate::server::{Server, built, until};
 
 /// What a verb said.
 #[derive(Debug)]
@@ -35,7 +35,7 @@ impl Said {
 /// Run `phux` with these arguments against a server.
 pub fn phux(server: &Server, args: &[&str]) -> Said {
     let home = server.home.path();
-    let output: Output = Command::new(env!("CARGO_BIN_EXE_phux"))
+    let output: Output = Command::new(built("phux"))
         .env_clear()
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
@@ -120,7 +120,7 @@ fn keys_go_in_and_the_screen_is_read() {
 #[test]
 fn a_program_is_known_by_the_block_it_runs_in() {
     let server = Server::new();
-    let phux_path = env!("CARGO_BIN_EXE_phux");
+    let phux_path = built("phux").into_string().unwrap();
     let script = format!(
         "( {phux_path} snapshot --json . > self 2>&1; \
          {phux_path} spawn -- cat > opened 2>&1; echo over > done ) & wait; exec cat"
@@ -187,12 +187,11 @@ fn asking_again_with_the_same_key_makes_nothing() {
 #[test]
 fn a_verb_without_a_target_takes_what_is_shown() {
     let server = Server::new();
-    let made = phux(&server, &["new", "--json"]).json();
-    let name = made["session"].as_str().unwrap().to_owned();
+    with(&server, "one", &["cat"]);
     let at = with(&server, "other", &["sh", "-c", "echo other; exec cat"]);
     let which = phux(&server, &["snapshot", "--json"]).refusal();
     assert_eq!(which.0, "ambiguous_target");
-    phux(&server, &["kill", "--yes", &name]);
+    phux(&server, &["kill", "--yes", "one"]);
     shows(&server, &at, "other");
     let screen = phux(&server, &["snapshot"]);
     assert!(screen.out.contains("other"), "{screen:?}");

@@ -96,7 +96,7 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
         .Over => l.looks[i].of != of,
         .Asked { .. } => false,
         .Open { stream, .. } => {
-            if l.looks[i].told != (cols, rows, l.cell) { resize_view(mut out, stream, cols, rows, l.cell); l.looks[i].told = (cols, rows, l.cell) }
+            l.resize(mut out, i, stream)
             false
         },
     }
@@ -109,11 +109,18 @@ priv fn Link.open_at(mut l: Link, mut out: std.bytes.Bytes, block: Key, cols: u6
     if l.looks[i].starts is .Some(s) { if s.1 != of.0 { l.looks[i].starts = .None } }
 }
 
+/// Tells the server the size that a view has here now. That of a client which only looks counts for nothing there.
+priv fn Link.resize(mut l: Link, mut out: std.bytes.Bytes, i: u64, stream: u64) {
+    let (cols, rows) = l.looks[i].size
+    if l.watches || l.looks[i].told == (cols, rows, l.cell) { return }
+    resize_view(mut out, stream, cols, rows, l.cell)
+    l.looks[i].told = (cols, rows, l.cell)
+}
+
 pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
     let .Some(i) = l.looks.find_index({ x => x.view == (Way.Asked { request: o.request }) }) else { close_view(mut out, o.stream); return }
     l.looks[i].view = .Open { stream: o.stream, events: o.events, plain: o.plain }
-    let (cols, rows) = l.looks[i].size
-    if l.looks[i].told != (cols, rows, l.cell) { resize_view(mut out, o.stream, cols, rows, l.cell); l.looks[i].told = (cols, rows, l.cell) }
+    l.resize(mut out, i, o.stream)
     let block = l.looks[i].block
     // One that is only here for what was typed into it does not hold the size.
     if l.locked && l.drawn().contains(block) { l.claim(mut out, block) }

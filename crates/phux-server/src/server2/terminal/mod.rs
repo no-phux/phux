@@ -11,12 +11,12 @@
 //! encodes for the modes the program is in. All go in as they came, one after
 //! the other.
 
-mod about;
 mod found;
 mod last;
 mod question;
 mod run;
 mod says;
+mod screen;
 mod signals;
 mod start;
 mod typing;
@@ -62,8 +62,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A name this module wrote itself.
-fn named<T: std::str::FromStr>(text: &str) -> T {
+/// A name this server wrote itself.
+pub(super) fn named<T: std::str::FromStr>(text: &str) -> T {
     let name = text.parse();
     name.unwrap_or_else(|_| unreachable!("{text} is a good name"))
 }
@@ -139,7 +139,7 @@ impl Terminals {
                 watch: Need::of(&[Verb::Observe]),
             }],
             input: vec![named(TYPED), named(EVENT), named(EVENTS)],
-            methods: [signals::methods(), about::methods()].concat(),
+            methods: [signals::methods(), vec![screen::method()]].concat(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,
             // The same that conversion gives a 1.x terminal.
@@ -169,7 +169,7 @@ impl Creator for Terminals {
                 Self::flavor(SHELL, "Terminal"),
                 Self::flavor(COMMAND, "Command"),
             ],
-            methods: about::host_methods(),
+            methods: Vec::new(),
         }
     }
 
@@ -198,6 +198,6 @@ impl Creator for Terminals {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        about::answer_host(call)
+        ready(Err(no_such_method(&call)))
     }
 }

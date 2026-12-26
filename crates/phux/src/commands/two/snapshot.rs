@@ -3,7 +3,7 @@
 use phux_client::blocks::LinkError;
 use phux_client::snapshot::ScreenState;
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::terminal::{COMMAND_JSON, GET_SCREEN, ScreenAsked};
+use phux_protocol::v2::terminal::{GET_SCREEN, SCREEN_JSON, ScreenAsked};
 
 use super::{Done, Refusal, Two, without};
 use crate::commands::SnapshotArgs;
@@ -41,7 +41,7 @@ impl Two {
     ) -> Result<ScreenState, Refusal> {
         let nonsense = |why: serde_json::Error| LinkError::Nonsense(why.to_string());
         let args = serde_json::to_vec(ask).map_err(nonsense)?;
-        let args = wire::Opaque::new(COMMAND_JSON, args);
+        let args = wire::Opaque::new(SCREEN_JSON, args);
         let answer = self.link.read_block(of.block, GET_SCREEN, args).await?;
         Ok(serde_json::from_slice(&answer.bytes).map_err(nonsense)?)
     }

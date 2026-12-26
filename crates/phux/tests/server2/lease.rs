@@ -159,6 +159,23 @@ fn it_ends_in_time_unless_it_is_taken_again() {
 }
 
 #[test]
+fn it_ends_when_the_holder_cannot_be_written_to() {
+    let mut on = both();
+    let block = on.block;
+    on.one.lease(block, Hold::Take, None).unwrap();
+    on.two
+        .until("theirs", |two| typed_by(two, block) == Some(false));
+
+    on.one.stop_reading();
+    // This change gives the server something to write to the holder.
+    on.two.claim(block, Hold::Take).unwrap();
+    on.two
+        .until("anyone's", |two| typed_by(two, block).is_none());
+    on.two.type_in(on.second, "<free>");
+    on.two.shows(on.second, "<free>");
+}
+
+#[test]
 fn a_lease_is_not_pinned() {
     let mut on = both();
     for claim in [Hold::Pin, Hold::Unpin] {

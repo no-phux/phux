@@ -542,6 +542,13 @@
           "name": "max_chunk_bytes",
           "required": false,
           "type": "u32"
+        },
+        {
+          "doc": "Whether it only looks. Whatever it asks for that changes anything is then refused.",
+          "id": 20,
+          "name": "only_looks",
+          "required": false,
+          "type": "flag"
         }
       ],
       "from": "client",
@@ -5220,6 +5227,13 @@
             }
           ],
           "description": "The close it asked for, while that can still be undone."
+        },
+        "is_close": {
+          "description": "Whether it was a close. Only `RECEIPT_READ` says so.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "operation": {
           "$ref": "#/$defs/OperationId",

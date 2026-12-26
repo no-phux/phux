@@ -58,19 +58,19 @@ impl Drop for Room {
 
 /// Input that waits to be written, in the order it came. The terminal itself
 /// has room for few at a time, fewer than a person's keys in one burst.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Queue {
     typed: mpsc::UnboundedSender<Typed>,
     left: Arc<AtomicUsize>,
     /// When a person typed last.
-    person: Mutex<Option<Instant>>,
+    person: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Queue {
     pub(super) fn new() -> (Self, Waiting) {
         let (typed, waiting) = mpsc::unbounded_channel();
         let left = Arc::new(AtomicUsize::new(ROOM));
-        let person = Mutex::new(None);
+        let person = Arc::default();
         let queue = Self {
             typed,
             left,

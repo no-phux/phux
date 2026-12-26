@@ -59,6 +59,7 @@ impl Hello {
             shared: None,
             features: None,
             max_chunk_bytes: None,
+            only_looks: None,
         }
     }
 

@@ -14,7 +14,7 @@ use rustix::termios::LocalModes;
 
 use crate::client::Client;
 use crate::life::{session, sh};
-use crate::server::{Server, until};
+use crate::server::{Server, built, until};
 
 /// A person's terminal with the program in it.
 pub struct Desk {
@@ -47,9 +47,7 @@ impl Desk {
 
     /// One that waits so many seconds for a server that went away.
     pub fn patient(home: &Path, dir: &Path, session: &str, size: PtySize, wait: u32) -> Self {
-        let names = ["CARGO_BIN_EXE_phux2-attach", "NEXTEST_BIN_EXE_phux2-attach"];
-        let binary = names.iter().find_map(std::env::var_os).unwrap();
-        let mut command = CommandBuilder::new(binary);
+        let mut command = CommandBuilder::new(built("phux2-attach"));
         command.env_clear();
         command.env("HOME", home);
         command.env("TERM", "xterm-256color");

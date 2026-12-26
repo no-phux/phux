@@ -26,9 +26,12 @@ use crate::snapshot::ScreenPollConnection;
 #[cfg(test)]
 mod deadline_tests;
 mod document;
+mod screens;
 mod wake;
 
 pub use document::WaitDocument;
+use screens::Polled;
+pub use screens::Screens;
 
 /// Default gap between polls; a text wait also wakes on pane output.
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(150);
@@ -325,57 +328,6 @@ pub async fn poll_until_scoped_with_deadline(
         terminal_id,
     };
     poll(condition, deadline, interval, scope, screens).await
-}
-
-/// Something whose screen can be read again and again.
-pub trait Screens: Send {
-    /// Why a read failed.
-    type Error: Send;
-
-    /// The screen now, with this much of its history, and each cell's marks
-    /// when they are needed.
-    fn read(
-        &mut self,
-        history: Option<u32>,
-        cells: bool,
-    ) -> impl Future<Output = Result<ScreenState, Self::Error>> + Send;
-
-    /// Wait about that long before the next read. `changed`: whether the last
-    /// one was different from the one before.
-    fn pause(&mut self, interval: Duration, changed: bool) -> impl Future<Output = ()> + Send {
-        let _ = changed;
-        tokio::time::sleep(interval)
-    }
-}
-
-/// A pane of a 1.x server.
-struct Polled {
-    connection: ScreenPollConnection,
-    wake: Option<wake::OutputWake>,
-    terminal_id: ResourceId,
-}
-
-impl Screens for Polled {
-    type Error = AttachError;
-
-    async fn read(
-        &mut self,
-        history: Option<u32>,
-        cells: bool,
-    ) -> Result<ScreenState, AttachError> {
-        let (id, format) = (
-            self.terminal_id.clone(),
-            crate::snapshot::SCREEN_FORMAT_NONE,
-        );
-        self.connection.read(id, history, cells, format).await
-    }
-
-    async fn pause(&mut self, interval: Duration, changed: bool) {
-        match &self.wake {
-            Some(wake) => wake.pause(interval, changed).await,
-            None => tokio::time::sleep(interval).await,
-        }
-    }
 }
 
 /// The loop itself.

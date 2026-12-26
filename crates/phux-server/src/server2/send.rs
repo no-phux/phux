@@ -4,9 +4,10 @@
 //! not hear the answer can ask with the same one and nothing goes in twice.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
-use phux_core::OperationId;
 use phux_core::block::BlockKey;
+use phux_core::{OperationId, PrincipalId};
 use phux_protocol::v2::client::SendInput;
 use phux_protocol::v2::server::{Done, Failure};
 use phux_protocol::wire::frame::ErrorCode;
@@ -20,6 +21,14 @@ use crate::edge2::No;
 /// How many are remembered.
 const KEPT: usize = 512;
 
+/// How many may wait for one block, so that one that takes nothing leaves
+/// room for the others.
+const WAITING: usize = 32;
+
+/// How long a block has to say what became of it. A program that does not
+/// read takes nothing for as long as it likes.
+const TAKES_WITHIN: Duration = Duration::from_secs(5);
+
 /// A client, and its number for the request.
 type Waiter = (u32, u32);
 
@@ -30,6 +39,8 @@ pub(super) struct Sent(VecDeque<One>);
 #[derive(Debug)]
 struct One {
     operation: OperationId,
+    /// Whose it is. Nobody else hears of it.
+    by: PrincipalId,
     block: BlockKey,
     became: Became,
 }
@@ -50,15 +61,16 @@ impl Server {
         };
         let block = self.seen_block(one, ask.block)?.key;
         let operation = OperationId::from_bytes(*ask.operation.as_bytes());
+        let by = one.caller.actor.principal.clone();
         let waiter = (client, ask.request_id);
-        if self.sent_before(operation, block, waiter)? {
+        if self.sent_before((operation, &by, block), waiter)? {
             return Ok(());
         }
         let format = self.takes(block, ask.input.format.as_str())?;
         if let Some(no) = self.held_from(block, client) {
             return Err(no);
         }
-        if self.sent.0.len() >= KEPT && !self.forget_one_sent() {
+        if self.waiting_for(block) >= WAITING || !self.has_room_to_send() {
             let why = "too much input waits to be taken";
             return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
         }
@@ -71,9 +83,10 @@ impl Server {
         };
         let waiting = self.registry.input(block, input);
         let waiting =
-            waiting.map_err(|why| No::new(ErrorCode::InvalidCommand, "not_taken", why.why))?;
+            waiting.map_err(|why| No::new(ErrorCode::PreconditionFailed, "away", why.why))?;
         self.sent.0.push_back(One {
             operation,
+            by,
             block,
             became: Became::Waiting(vec![waiter]),
         });
@@ -82,7 +95,10 @@ impl Server {
             return Ok(());
         };
         tokio::task::spawn_local(async move {
-            let verdict = waiting.await.unwrap_or(InputVerdict::Unknown);
+            let said = tokio::time::timeout(TAKES_WITHIN, waiting).await;
+            // Late, or its creator went away with it.
+            let verdict = said.ok().and_then(Result::ok);
+            let verdict = verdict.unwrap_or(InputVerdict::Unknown);
             host.with(|server, _| server.became(operation, &verdict));
         });
         Ok(())
@@ -91,15 +107,14 @@ impl Server {
     /// Whether this was sent already. Its sender then hears what became of it.
     fn sent_before(
         &mut self,
-        operation: OperationId,
-        block: BlockKey,
+        (operation, by, block): (OperationId, &PrincipalId, BlockKey),
         waiter: Waiter,
     ) -> Result<bool, No> {
         let mut all = self.sent.0.iter_mut();
         let Some(one) = all.find(|one| one.operation == operation) else {
             return Ok(false);
         };
-        if one.block != block {
+        if (&one.by, one.block) != (by, block) {
             let why = "other input had this id";
             return Err(No::new(ErrorCode::InvalidCommand, "id_used", why));
         }
@@ -125,8 +140,17 @@ impl Server {
         })
     }
 
-    /// Forget the oldest whose sender has its answer.
-    fn forget_one_sent(&mut self) -> bool {
+    fn waiting_for(&self, block: BlockKey) -> usize {
+        let waits = |one: &&One| one.block == block && matches!(one.became, Became::Waiting(_));
+        self.sent.0.iter().filter(waits).count()
+    }
+
+    /// Whether one more can be remembered. For that the oldest is forgotten
+    /// whose sender has its answer.
+    fn has_room_to_send(&mut self) -> bool {
+        if self.sent.0.len() < KEPT {
+            return true;
+        }
         let is_over = |one: &One| matches!(one.became, Became::Said(_));
         let oldest = self.sent.0.iter().position(is_over);
         oldest.and_then(|at| self.sent.0.remove(at)).is_some()

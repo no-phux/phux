@@ -70,23 +70,17 @@ pub(super) async fn wait(mut two: Two, args: WaitArgs) -> Done {
 pub(super) async fn run(mut two: Two, args: RunArgs) -> Done {
     let command = args.command.join(" ");
     let deadline = Deadline::new(patience(args.timeout.map(DurationArg::secs_ceil)));
-    let found = two.block(&args.target).await?;
     let json = two.json;
-    let shell = if args.force {
-        None
-    } else {
-        match two.shell_in(&found).await? {
-            (occupant, ShellAvailability::Available) => occupant.map(|one| one.foreground),
-            (_, availability) => {
-                let refused = RunOutcome::Refused {
-                    command,
-                    availability,
-                };
-                return Ok(report(refused, &args.target, json));
-            }
-        }
+    let ready = async {
+        let found = two.block(&args.target).await?;
+        let shell = if args.force {
+            (None, ShellAvailability::Available)
+        } else {
+            two.shell_in(&found).await?
+        };
+        Ok::<_, Refusal>((found, shell))
     };
-    if deadline.expired() {
+    let Some(ready) = deadline.run(ready).await else {
         let nothing = timed_out(
             &command,
             deadline,
@@ -94,7 +88,16 @@ pub(super) async fn run(mut two: Two, args: RunArgs) -> Done {
             ScreenState::default(),
         );
         return Ok(report(nothing, &args.target, json));
+    };
+    let (found, (occupant, availability)) = ready?;
+    if availability != ShellAvailability::Available {
+        let refused = RunOutcome::Refused {
+            command,
+            availability,
+        };
+        return Ok(report(refused, &args.target, json));
     }
+    let shell = occupant.map(|one| one.foreground);
     let nonce = run_nonce();
     let line = command_line(&command, &nonce, shell.as_deref());
     // The line and its Enter are one input: all of it is there or nothing.

@@ -23,6 +23,11 @@ just blood just test                          # phux's own tests on the Blood en
 just blood-tui-check                          # the terminal client, by every probe and phux's own tests
 ```
 
+## Ours, though Blood has a package for it
+
+- `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config` merges
+  lists item by item and forgets the line of a value ([blood#6540](https://github.com/anomalyco/blood/issues/6540)).
+
 ## Measure it
 
 ```sh

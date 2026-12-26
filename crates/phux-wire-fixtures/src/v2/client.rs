@@ -52,6 +52,7 @@ fn hello() -> Hello {
         shared: Some(true),
         features: Some(vec!["show".to_owned()]),
         max_chunk_bytes: Some(65536),
+        only_looks: Some(true),
         ..Hello::new("tui")
     }
 }

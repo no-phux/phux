@@ -10,26 +10,26 @@ priv fn fonts_of(rune: toml.Value) -> Vec<str> {
     }
 }
 
-pub fn Read.look(mut r: Read, config: str, rune: toml.Value) {
+pub fn Read.look(mut r: Read, layers: [bphux.input.Layer], rune: toml.Value) {
     r.manner.blinks = rune.get_str("cursor-blink") != .Some("off")
     r.manner.icon = rune.get_bool("menu-bar-icon") ?? false
     r.manner.secure = rune.get_bool("secure-input") ?? true
-    r.manner.contrast = r.number(config, rune, "minimum-contrast", (1.0, 21.0), 1.0)
-    r.manner.line = r.number(config, rune, "line-height", (1.0, 2.0), 0.0)
+    r.manner.contrast = r.number(place_of(layers, "minimum-contrast"), rune, "minimum-contrast", (1.0, 21.0), 1.0)
+    r.manner.line = r.number(place_of(layers, "line-height"), rune, "line-height", (1.0, 2.0), 0.0)
     let bell: Option<toml.Value> = if rune.get_table("activity") is .Some(t) { t.get_table("bell") } else { .None }
     // A name or a file instead of a yes is a sound as well.
     if bell is .Some(b) { r.manner.bell = b.get_bool("sound") ?? b.get_str("sound") is .Some(_) }
     r.manner.meta = match rune.get("option-as-meta") {
         .Some(.Bool { v }) => if v { .Both } else { .Off },
         .Some(.Str { v }) => meta_named(v) ?? {
-            r.fault = "Line ${line_of(config, "option-as-meta")}: Option as Alt must be off, both, left or right. It is off."
+            r.fault = "${place_of(layers, "option-as-meta")}: Option as Alt must be off, both, left or right. It is off."
             .Off
         },
         .Some(_) | .None => .Off,
     }
 }
 
-pub fn Read.room(mut r: Read, own: str, doc: toml.Value) { r.manner.pad = r.number(own, doc, "padding", (0.0, 40.0), 0.0) }
+pub fn Read.room(mut r: Read, own: str, doc: toml.Value) { r.manner.pad = r.number("Line ${line_of(own, "padding")} of desktop.toml", doc, "padding", (0.0, 40.0), 0.0) }
 
 /// The steps of the room around the text.
 priv const PADS: [i64; 5] = [0, 4, 8, 12, 20]
@@ -43,7 +43,7 @@ priv fn pad_beside(pad: f32, by: i64) -> str {
 }
 
 /// A number between the two, or `usual` with a word about it.
-priv fn Read.number(mut r: Read, config: str, rune: toml.Value, key: str, range: (f64, f64), usual: f32) -> f32 {
+priv fn Read.number(mut r: Read, place: str, rune: toml.Value, key: str, range: (f64, f64), usual: f32) -> f32 {
     let given: f64 = match rune.get(key) {
         .Some(.Float { v }) => v,
         .Some(.Int { v }) => v.to_f64(),
@@ -51,7 +51,7 @@ priv fn Read.number(mut r: Read, config: str, rune: toml.Value, key: str, range:
         .None => return usual,
     }
     if given >= range.0 && given <= range.1 { return given.to_f32() }
-    r.fault = "Line ${line_of(config, key)}: ${key} must be a number from ${range.0} to ${range.1}. The usual one is in use."
+    r.fault = "${place}: ${key} must be a number from ${range.0} to ${range.1}. The usual one is in use."
     usual
 }
 

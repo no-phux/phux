@@ -19,6 +19,7 @@ use super::aim::{SessionLine, read};
 use super::open::named;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
 use crate::commands::confirm::confirmed_for;
+use crate::commands::kill::nothing_to_kill;
 use crate::commands::{DetachArgs, KillArgs, LockArgs, RenameArgs, RmArgs, UnlockArgs};
 use crate::output::quoted;
 
@@ -153,17 +154,22 @@ async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
 
 pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     let json = two.json;
-    let Some(target) = args.target else {
+    if args.server {
         return stop_server(two).await;
+    }
+    let Some(target) = args.target else {
+        return Err(nothing_to_kill());
     };
     let operation = named(args.idempotency_key.as_deref())?;
-    if let Some(operation) = operation
-        && two.link.became(operation).await?.is_some()
-    {
-        // What it ended is gone, so its name may mean something else now.
-        return Ok(killed(json, &target, None));
-    }
-    let thing = two.thing(&target).await?;
+    let thing = match two.thing(&target).await {
+        Ok(thing) => thing,
+        // Gone, as it should be when this was asked before. When its name
+        // means something else by now, the server refuses the second use.
+        Err(why) => match two.done_before(operation).await? {
+            Some(done) if done.is_close == Some(true) => return Ok(killed(json, &target, None)),
+            _ => return Err(why),
+        },
+    };
     let ends = two.view()?.takes_along(thing.close()).ends.len();
     let several = if ends > 1 {
         format!(" ({ends} blocks)")

@@ -187,9 +187,14 @@ test "a program is stopped where it is, and only an end that a person asked for 
     assert c.client.panes[0].frozen
 }
 
-test "who only watches sizes the panes and types nothing, and who takes them has the keyboard of each" {
+test "who only watches says so to the server and types nothing, and who takes the panes has the keyboard of each" {
     let watches = met_as(bphux.VIEWER)?
+    let hello = gone_out(mut watches)
+    assert hello[0].0 == bphux.HELLO && bphux.uint(hello[0].1, 20) == 1
     open_first(mut watches)?
+    let _ = gone_out(mut watches)
+    watches.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 30, h: 9 } }])
+    assert gone_out(mut watches).is_empty()
     watches.act(.SendKey { key: Key { code: 20, text: "a" } })
     watches.act(.Paste { text: [104, 105] })
     assert !gone_out(mut watches).any({ f => f.0 == bphux.two.INPUT }) && watches.client.notices.len() > 0

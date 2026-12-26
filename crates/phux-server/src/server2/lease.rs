@@ -35,7 +35,9 @@ pub(super) struct Leases {
 #[derive(Debug)]
 struct Lease {
     client: wire::ClientRef,
-    /// Its connection is gone, and it holds for its time.
+    /// Its connection is gone, and it holds for its time. From then on every
+    /// client of the same principal has it, so that who took it with one
+    /// command can type with the next. Until then it is that client's alone.
     is_left: bool,
     kind: PrincipalKind,
     by: Caller,

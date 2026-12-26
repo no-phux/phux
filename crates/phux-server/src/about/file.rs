@@ -9,6 +9,12 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use phux_protocol::wire::frame::{ErrorCode, FileChunk, MAX_FILE_UPLOAD_CHUNK};
+use tokio::sync::Semaphore;
+
+/// Reads at once across every connection. The last piece of a file is hashed
+/// with all before it, which may take long and goes on when nobody waits any
+/// more.
+static READERS: Semaphore = Semaphore::const_new(8);
 
 /// Read at most `max_bytes` of the file at `path`, from `offset`.
 ///
@@ -20,7 +26,11 @@ pub(crate) async fn read(
     offset: u64,
     max_bytes: u32,
 ) -> Result<FileChunk, (ErrorCode, String)> {
-    let work = tokio::task::spawn_blocking(move || read_chunk(Path::new(&path), offset, max_bytes));
+    let permit = READERS.acquire().await;
+    let work = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        read_chunk(Path::new(&path), offset, max_bytes)
+    });
     work.await.unwrap_or_else(|join_error| {
         Err((
             ErrorCode::InternalError,

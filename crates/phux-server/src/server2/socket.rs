@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
-use phux_protocol::kinds::Verbs;
+use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello};
 use phux_protocol::v2::server::{Detached, HelloOk};
@@ -91,10 +91,12 @@ async fn serve(host: Host, stream: UnixStream) {
         return;
     };
     let id = host.with(|server, _| server.join(&hello, pid, out.clone()));
-    let writer = tokio::task::spawn_local(write(host.clone(), id, to, written));
+    let mut writer = tokio::task::spawn_local(write(host.clone(), id, to, written));
     let last = tokio::select! {
         last = listen(&host, id, &mut reader, &out) => last,
         () = out.is_over() => None,
+        // It can't be written to, so what it holds goes to others.
+        _ = &mut writer => None,
     };
     if let Some(last) = last {
         out.say(last);
@@ -102,7 +104,11 @@ async fn serve(host: Host, stream: UnixStream) {
     drop(out);
     // Its queue ends with the client.
     host.with(|server, _| server.leave(id));
-    if tokio::time::timeout(LAST_WITHIN, writer).await.is_err() {
+    if !writer.is_finished()
+        && tokio::time::timeout(LAST_WITHIN, &mut writer)
+            .await
+            .is_err()
+    {
         tracing::debug!(client = id, "a client left before it had read everything");
     }
 }
@@ -221,7 +227,11 @@ impl super::host::Server {
             // Everyone here is the owner, until there are others.
             sees: Viewer::owner(),
             caller,
-            may: Verbs::ALL,
+            may: if hello.only_looks == Some(true) {
+                Verbs::of(&[Verb::Inventory, Verb::Observe])
+            } else {
+                Verbs::ALL
+            },
             calls: 0,
             kind: PrincipalKind::Human,
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),

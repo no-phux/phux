@@ -65,6 +65,7 @@ mod closing;
 mod host;
 mod keep;
 mod lease;
+mod machine;
 mod others;
 mod place;
 mod rest;

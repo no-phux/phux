@@ -29,11 +29,18 @@ pub(super) struct Question {
     asked: u64,
     /// The program is gone and its shell waits for a command.
     at_prompt: bool,
+    /// A program was last seen that a shell started, which is there again when
+    /// that ends.
+    has_shell: bool,
+    /// The terminal was started with a shell that takes commands.
+    in_shell: bool,
 }
 
 impl Question {
     pub(super) const fn occupied(&mut self, by: &Occupant) {
         self.at_prompt = by.is_pane_shell && !by.line_mode;
+        self.in_shell |= by.is_pane_shell;
+        self.has_shell = self.in_shell && !by.is_pane_shell;
     }
 
     /// The program asks this now, and nothing else any more. Gives what is over
@@ -50,13 +57,20 @@ impl Question {
         self.open.take().map(|ask| ask.id)
     }
 
-    /// Type an answer as a person would, if the program still asks.
-    pub(super) fn answer(&mut self, answer: &Answer, typed: &typing::Queue) -> AnswerVerdict {
+    /// Type an answer as a person would, if the program still asks. `is_back`:
+    /// what the terminal was started with reads what is typed now, which the
+    /// last look at it may not know yet.
+    pub(super) fn answer(
+        &mut self,
+        answer: &Answer,
+        typed: &typing::Queue,
+        is_back: bool,
+    ) -> AnswerVerdict {
         let asks = |ask: &Ask| (&ask.id, ask.revision) == (&answer.ask, answer.revision);
         if !self.open.as_ref().is_some_and(asks) {
             return AnswerVerdict::TooLate;
         }
-        if self.at_prompt {
+        if self.at_prompt || self.has_shell && is_back {
             // The shell would run it as a command.
             return refused("the program that asked has ended, so it was not typed");
         }
@@ -180,11 +194,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     use phux_agent_session::asked::AskedPayload;
+    use phux_core::OperationId;
     use phux_core::block::Open;
     use phux_protocol::v2::terminal::Occupant;
-    use phux_resource::creator::Reply;
+    use phux_resource::creator::{Answer, AnswerVerdict, Reply};
 
-    use super::{Question, text_of};
+    use super::{Question, text_of, typing};
+    use crate::server2::host::owner;
 
     fn asked(suggestions: &[&str]) -> AskedPayload {
         AskedPayload {
@@ -234,6 +250,36 @@ mod tests {
                 ..Occupant::default()
             });
             assert_eq!(question.at_prompt, at_prompt);
+        }
+    }
+
+    /// Whoever asked may end after the last look at what runs, and its shell
+    /// would run the answer as a command.
+    #[test]
+    fn no_answer_is_typed_for_the_shell_of_who_asked() {
+        let (typed, _waiting) = typing::Queue::new();
+        for (in_shell, is_back, is_typed) in [
+            (true, false, true),
+            (true, true, false),
+            // What the terminal was started with is what asks.
+            (false, true, true),
+        ] {
+            let mut question = Question::default();
+            question.occupied(&Occupant {
+                is_pane_shell: in_shell,
+                ..Occupant::default()
+            });
+            question.occupied(&Occupant::default());
+            let ask = question.asks(Some(asked(&["yes"]))).1.unwrap();
+            let answer = Answer {
+                ask: ask.id,
+                revision: ask.revision,
+                operation: OperationId::from_bytes([1; 16]),
+                by: owner().attribution(),
+                reply: Open::Known(Reply::Text("yes".to_owned())),
+            };
+            let verdict = question.answer(&answer, &typed, is_back);
+            assert_eq!(verdict == AnswerVerdict::Taken, is_typed, "{verdict:?}");
         }
     }
 

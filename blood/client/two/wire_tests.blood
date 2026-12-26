@@ -79,7 +79,7 @@ test "any key comes back from its text" (seed: u64, mut t: std.Tape) {
 test "a hello is what a 2.0 server expects" {
     provide { std.sys.Host } {
         let out = std.bytes.Bytes.new()
-        hello(mut out, "ui")
+        hello(mut out, "ui", false)
         // The vector's name is another.
         assert_like("HELLO", out, bphux.HELLO, [1])
     }

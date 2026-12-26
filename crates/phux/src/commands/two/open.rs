@@ -15,7 +15,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::SessionLifetime as Asked;
 use serde::Serialize;
 
-use super::{Done, EXIT_FAILURE, Refusal, Two, codes, without};
+use super::{Done, Refusal, Two, codes, without};
 use crate::commands::new::{new_session_name, requested_session_name, session_lifetime};
 use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
 
@@ -27,8 +27,9 @@ struct Made {
     /// The number of the new block, `@N`. Absent when nothing was made in the
     /// session.
     terminal_id: Option<u64>,
-    /// The session it is in.
-    session: String,
+    /// The session it is in. Absent when a repeated request finds its block
+    /// gone.
+    session: Option<String>,
     /// Whether it was made before, by the same request.
     replayed: bool,
     block: Option<BlockRow>,
@@ -77,15 +78,33 @@ impl Two {
         })
     }
 
-    /// The block a request made, as JSON has it.
+    /// What a request did, if it was carried out before.
+    pub(super) async fn done_before(
+        &mut self,
+        operation: Option<wire::OperationId>,
+    ) -> Result<Option<wire::Applied>, Refusal> {
+        Ok(match operation {
+            Some(operation) => self.link.became(operation).await?,
+            None => None,
+        })
+    }
+
+    /// The block a request made, as JSON has it. It may have ended already.
     async fn made(&mut self, applied: &wire::Applied) -> Result<Made, Refusal> {
         let (session, block) = match applied.blocks.first() {
             None => (applied.session, None),
             Some(made) => {
                 let words = format!("^{}", made.block.block);
-                let found = self.block(&words).await?;
-                let row = self.row(&found).await?;
-                (Some(found.session), Some((made.alias, row)))
+                let found = match self.block(&words).await {
+                    Ok(found) => Some(found),
+                    Err(why) if why.err.code == codes::NO_SUCH_TARGET => None,
+                    Err(why) => return Err(why),
+                };
+                let row = match &found {
+                    Some(found) => Some(self.row(found).await?),
+                    None => None,
+                };
+                (found.map(|found| found.session), Some((made.alias, row)))
             }
         };
         let host = self.link.host().await?;
@@ -94,9 +113,9 @@ impl Two {
         Ok(Made {
             schema_version: 1,
             terminal_id: block.as_ref().map(|(alias, _)| alias.0.into()),
-            session: line.map_or_default(|line| line.session.name.clone()),
+            session: line.map(|line| line.session.name.clone()),
             replayed: applied.again,
-            block: block.map(|(_, row)| row),
+            block: block.and_then(|(_, row)| row),
         })
     }
 }
@@ -118,6 +137,9 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         let message = "this is no terminal to show the session in";
         let remedy = "pass `--json` to make it and leave it running";
         return Err(Refusal::new(codes::USAGE_ERROR, message, remedy, 2));
+    }
+    if !json {
+        two.check_outside().await?;
     }
     let env = args
         .env
@@ -151,38 +173,45 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         ("--parent", args.parent.is_some()),
     ])?;
     let operation = named(args.idempotency_key.as_deref())?;
-    let at = if let Some(target) = &args.target {
-        beside(&mut two, target, args.split, args.ratio).await?
-    } else {
-        let session = home(&mut two, args.session.as_deref()).await?;
-        PlaceAt::NewTab {
-            session,
-            index: None,
-            name: None,
-        }
-    };
+    let at = spot(&mut two, &args).await;
     let mut block = opening(args.command, args.cwd.map(PathBuf::from), Vec::new())?;
     if args.retain.is_some() {
         block.block.on_end = OnEnd::Keep;
     }
-    let applied = two
-        .make(operation, &Request::open(&block, at, None))
-        .await?;
+    let applied = match at {
+        Ok(at) => {
+            two.make(operation, &Request::open(&block, at, None))
+                .await?
+        }
+        // The place may be gone when this was carried out before.
+        Err(why) => match two.done_before(operation).await? {
+            Some(done) if !done.blocks.is_empty() => done,
+            _ => return Err(why),
+        },
+    };
     let made = two.made(&applied).await?;
     if two.json {
         return Ok(crate::output::json(&made));
     }
-    let Some(BlockRow { at: Some(at), .. }) = made.block else {
-        let message = "the block has gone again";
-        return Err(Refusal::new(
-            codes::NO_SUCH_TARGET,
-            message,
-            "",
-            EXIT_FAILURE,
-        ));
-    };
-    created!(at, "made {at} in {}", made.session);
+    let at = made.terminal_id.map_or_default(|id| format!("@{id}"));
+    match made.session {
+        Some(session) => created!(at, "made {at} in {session}"),
+        None => created!(at, "made {at}, which has ended"),
+    }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Where the arguments want it.
+async fn spot(two: &mut Two, args: &SpawnArgs) -> Result<PlaceAt, Refusal> {
+    if let Some(target) = &args.target {
+        return beside(two, target, args.split, args.ratio).await;
+    }
+    let session = home(two, args.session.as_deref()).await?;
+    Ok(PlaceAt::NewTab {
+        session,
+        index: None,
+        name: None,
+    })
 }
 
 async fn beside(

@@ -59,6 +59,7 @@ looks() {
   result 1 "$2: $(act shade "$out/now.png")"
 }
 . "$here/closing.sh"
+. "$here/mouse.sh"
 . "$here/quick.sh"
 . "$here/keys-mac.sh"
 begin() {
@@ -78,6 +79,13 @@ asked_to_quit() {
   if kill -0 "$pid" 2>/dev/null; then result 1 "$1: it ends"; else result 0 "$1: it ends"; fi
 }
 
+no_window_quits() {
+  for _ in 1 2 3 4; do finds_now "windows 0" && break; act chord cmd-shift-w; sleep 1; done
+  finds "windows 0" windows
+  result $? "it stays without a window"
+  asked_to_quit "asked to quit without a window"
+}
+
 if [ "${ONLY:-}" = quit ]; then
   mode=quit
   settle_in
@@ -85,10 +93,7 @@ if [ "${ONLY:-}" = quit ]; then
   reads "the window shows the session" work
   asked_to_quit "asked to quit"
   begin
-  for _ in 1 2 3 4; do finds_now "windows 0" && break; act chord cmd-shift-w; sleep 1; done
-  finds "windows 0" windows
-  result $? "it stays without a window"
-  asked_to_quit "asked to quit without a window"
+  no_window_quits
   tail -n 20 "$out/$mode.log"
   exit "$failed"
 fi
@@ -100,6 +105,20 @@ if [ "${ONLY:-}" = keys ]; then
   reads "the window shows the session" work
   keys
   shot keys
+  act chord cmd-q
+  tail -n 20 "$out/$mode.log"
+  exit "$failed"
+fi
+
+if [ "${ONLY:-}" = mouse ]; then
+  mode=mouse
+  settle_in
+  begin
+  reads "the window shows the session" work
+  first="$(panes)"
+  act chord cmd-d
+  sleep 1
+  mouse "$first"
   act chord cmd-q
   tail -n 20 "$out/$mode.log"
   exit "$failed"
@@ -144,12 +163,15 @@ for mode in dark light; do
   act type "echo hello-$mode"
   act chord return
   prints "what is typed runs" "hello-$mode"
+  first="$(panes)"
   act chord cmd-d
   sleep 1
   act type "ls -la / | head -20"
   act chord return
   sleep 1
   shot split
+  mouse "$first"
+  act press 0.9 0.9
   act chord cmd-k
   sleep 1
   act type set
@@ -160,12 +182,14 @@ for mode in dark light; do
   sleep 1
   shot settings
   act click Theme
-  reads "the themes open" "Return keeps it"
+  reads "the themes open" "Gruvbox Dark"
   shot themes
   act chord escape
   sleep 1
   act tree | grep -F "Copy on select" >/dev/null || act chord cmd-,
   sleep 1
+  # The row is further down than the page shows.
+  for _ in $(seq 20); do act tree | grep -F "Icon in the menu bar" >/dev/null && break; act chord down; done
   act click "Icon in the menu bar"
   sleep 1
   act iconmenu "Show the Window"
@@ -211,6 +235,10 @@ for mode in dark light; do
   result $? "the password arrives"
   finds "secure false" act secure
   result $? "and the keyboard is free again"
+  act drag 0.32 0.31 "$home/a folder"
+  prints "a dropped folder is its path, quoted" "a folder'" work:0.0
+  act drag 0.32 0.31 "dropped-$mode"
+  prints "dropped text is typed" "dropped-$mode" work:0.0
   open -a "$app" "$home/a folder"
   sleep 2
   shot folder
@@ -235,8 +263,8 @@ for mode in dark light; do
   begin
   sleep 1
   shot opened-again
-  prints "the panes went on" "hello-$mode" work:0.0
-  asked_to_quit "asked to quit"
+  prints "the panes went on" "dropped-$mode" work:0.0
+  if [ "$mode" = dark ]; then asked_to_quit "asked to quit"; else no_window_quits; fi
   leave
   echo "--- the app said"; tail -n 20 "$out/$mode.log"
 done

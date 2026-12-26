@@ -7,7 +7,7 @@ pub fn draw(s: State, f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
     v.col("keys", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: look }) { mut v =>
         if s.share(f) is .Some(x) { shared(s, f, at, x, mut v) } else { nothing(f, mut v) }
         v.spacer("rest", .Fill, .Fill)
-        foot(s, f, mut v)
+        foot(s, f, at.w, mut v)
     }
     v.describe(0, "Pages and documents")
     v.on_input { move e => match e.kind {
@@ -140,12 +140,18 @@ pub fn document_letter(text: str) -> Option<Msg> {
     .Some(match text { " " => .Scroll { rows: PART }, "j" => .Scroll { rows: 1 }, "k" => .Scroll { rows: -1 }, "m" => .Source, "c" => .Copy, "n" => .Next, _ => return .None })
 }
 
-priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let keys = f.keys_of("pages")
-    let text = if !has_keys(f) { "${keys} brings the keyboard here" } else if !s.said.is_empty() { s.said.clone() }
-        else if s.share(f) is .Some(x) { if !x.picture { "Space page   ${if is_markdown(x.media) { "m source   " } else { "" }}c copy   Esc close" } else if x.drives { "Keys go to the page   ${keys} close" } else if may_use(x) { "Click or type to use it   Esc close" } else { "Esc close" } }
-        else { "Esc close" }
-    v.row("foot", row_box(FOOT, mut v)) { mut v => desk.base.one_line("text", text, .Fill, face(f, f.look.quiet), mut v) }
+priv fn foot(s: State, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
+    let own = f.keys_of("pages")
+    let text = if !has_keys(f) { "${own} brings the keyboard here" } else { s.said.clone() }
+    let keys: Vec<(str, str)> = []
+    let drives = false
+    if s.share(f) is .Some(x) {
+        drives = x.picture && x.drives
+        if !x.picture { keys = [("Space", "page"), ("c", "copy")]; if is_markdown(x.media) { keys.push(("m", "source")) } }
+        else if drives { keys.push(("", "Keys go to the page")) } else if may_use(x) { keys.push(("", "Click or type to use it")) }
+    }
+    keys.push((if drives { own } else { desk.base.sign(f, .Escape) }, "close"))
+    v.row("foot", row_box(FOOT, mut v)) { mut v => if text.is_empty() { desk.base.keys_row(f, keys, wide - 2.0 * EDGE, mut v) } else { desk.base.one_line("text", text, .Fill, face(f, f.look.quiet), mut v) } }
 }
 
 priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }

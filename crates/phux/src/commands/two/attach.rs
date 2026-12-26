@@ -50,14 +50,20 @@ impl Two {
         }
     }
 
+    /// Refuse to show a session inside a block of the same server.
+    pub(super) async fn check_outside(&mut self) -> Result<(), Refusal> {
+        let Some(own) = self.own_block().await? else {
+            return Ok(());
+        };
+        let message = format!("this is already in @{} of that server", own.alias.0);
+        let remedy = "switch sessions with the switcher there, or run this elsewhere";
+        Err(Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE))
+    }
+
     /// Show a session, made with a shell if there is none, until the person
     /// leaves.
     pub(super) async fn show_session(mut self, name: &str) -> Done {
-        if let Some(own) = self.own_block().await? {
-            let message = format!("this is already in @{} of that server", own.alias.0);
-            let remedy = "switch sessions with the switcher there, or run this elsewhere";
-            return Err(Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE));
-        }
+        self.check_outside().await?;
         // The UI has a connection of its own, which it opens again when the
         // server comes back.
         let Self { socket, link, .. } = self;

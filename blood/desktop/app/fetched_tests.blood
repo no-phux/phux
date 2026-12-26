@@ -18,8 +18,8 @@ test "chosen files are typed in quotes, none is nothing, and a dialog that fails
     a.early.clear()
     a.command("insert-file")
     a.fetched(CHOSEN, .Loaded { what: "", text: .None, fault: "" })
-    assert a.early.is_empty() && a.lines[0].note.is_empty()
+    assert a.early.is_empty() && a.lines[0].note().is_empty()
     a.command("insert-file")
     a.fetched(CHOSEN, .Loaded { what: "", text: .None, fault: "no portal" })
-    std.test.assert_eq("said", a.lines[0].note, "no portal")
+    std.test.assert_eq("said", a.lines[0].note(), "no portal")
 }
