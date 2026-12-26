@@ -3,11 +3,12 @@
 use std::error::Error;
 use std::io::{BufRead as _, BufReader};
 use std::process::Stdio;
+use std::sync::mpsc::channel;
 
 use serde_json::{Value, json};
 
 use crate::cli::{Said, phux, phux_command, with};
-use crate::server::{Server, tell, until};
+use crate::server::{SOON, Server, tell, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -319,6 +320,7 @@ fn a_script_hears_only_of_what_closed_during_an_upgrade() {
           print("session", event.session.label)
           if event.session.label == "last" then rex.stop(0) end
         end)
+        rex.wait("terminal.bell", 0) -- From here on it hears.
         print("hears")
     "#;
     let mut child = phux_command(server.home.path(), &server.socket())
@@ -326,8 +328,10 @@ fn a_script_hears_only_of_what_closed_during_an_upgrade() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let mut next = || lines.next().unwrap().unwrap();
+    let (told, lines) = channel();
+    let out = BufReader::new(child.stdout.take().unwrap());
+    std::thread::spawn(move || out.lines().try_for_each(|line| told.send(line.unwrap())));
+    let next = || lines.recv_timeout(SOON).unwrap();
     assert_eq!(next(), "hears");
     tell(&child, libc::SIGSTOP);
     phux(&server, &["mv", &at, "other"]).ok();
