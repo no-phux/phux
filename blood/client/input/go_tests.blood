@@ -203,3 +203,13 @@ test "close-view hides the focused pane and reopen-views brings the hidden back"
     r.send(F2)
     assert r.did.any({ a => a is .ShowHidden })
 }
+
+test "Num Lock changes nothing of what closes a card or a sheet" {
+    let r = Rig.new("")
+    r.core.act(.Show { overlay: .Card { title: "Hello", lines: ["one"] } })
+    r.send("\x1b[13;129u")
+    assert r.core.client.overlay is .None && r.typed().is_empty()
+    r.core.act(.Show { overlay: .Sheet { title: "Question", lines: ["one"], scroll: 0, keys: [], foot: "" } })
+    r.send("\x1b[27;129u")
+    assert r.core.client.overlay is .None && r.typed().is_empty()
+}

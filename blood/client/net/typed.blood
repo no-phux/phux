@@ -97,7 +97,7 @@ pub fn Typing.lost(mut t: Typing) {
 }
 
 /// Whether something that was typed may be missing at the server.
-pub fn Typing.broke_off(t: Typing) -> bool { t.broken is .Some(_) || t.unsent > 0 }
+pub fn Typing.broke_off(t: Typing) -> bool { t.broken is .Some(_) || t.unsent > 0 || !t.said.is_empty() }
 
 /// Another connection, with nothing lost: this client closed the last one itself.
 pub fn Typing.anew(mut t: Typing) {

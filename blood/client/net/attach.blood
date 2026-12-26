@@ -184,7 +184,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
                 ui.typing.lost()
-                let kept = if two is .None { "" } else if ui.typing.broke_off() { "; what you type is left out" } else { "; what you type waits" }
+                let kept = if two is .None { "" } else if ui.typing.broke_off() || core.left_behind() > 0 { "; what you type is left out" } else { "; what you type waits" }
                 core.client.connection = .Lost { why: "${if core.restarts { "the server is starting again" } else { why }}${kept}", tries }
             },
         }

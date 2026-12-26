@@ -261,7 +261,7 @@ pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, 
 
 
 pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
-    let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
+    let enter = key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) && key.press is .Down
     if enter && c.enter_two(pane) || c.use_content(pane, .SendKey { key: key.clone() }) { return }
     c.put_two(pane, .Key { key: key.clone() })
 }

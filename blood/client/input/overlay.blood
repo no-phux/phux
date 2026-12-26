@@ -129,7 +129,7 @@ priv fn Input.answer_lua(mut i: Input, typed: str, rows: Vec<bphux.state.Choice>
 /// Enter is none of a sheet's keys, and a key held down is pressed once.
 pub fn Input.sheet_key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, o: bphux.state.Overlay, k: bphux.state.Key) {
     let .Sheet { title, lines, scroll, keys, foot } = o else { return }
-    if k.mods != 0 { return }
+    if !is_bare(k) { return }
     if k.code == K_ESCAPE { i.out.push(.Dismiss); return }
     if k.press is .Down {
         for own in keys { if own.0 == k.code { i.out.push(.Dismiss); i.start(c, own.1.clone()); return } }
