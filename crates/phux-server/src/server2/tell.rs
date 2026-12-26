@@ -5,8 +5,10 @@ use phux_core::block::{BlockKey, CreatorName, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
 
+use super::client::Client;
 use super::host::Server;
 use super::rest::Heard;
+use super::rights::On;
 use super::terminal::{BELL, Terminals};
 use super::{before, same};
 use crate::creators::{Committed, News};
@@ -51,6 +53,7 @@ impl Server {
                 Err(why) => tracing::error!(%why, "a commit can't be told"),
             }
         }
+        self.withdraw_after(&commit.transition);
         if let Some(receipt) = &commit.transition.receipt {
             self.young.note(receipt, commit.at);
         }
@@ -80,7 +83,12 @@ impl Server {
 
     /// Tell what changed beside the records.
     pub(super) fn announce(&self, news: &edge2::News) {
-        for client in self.clients.values().filter(|client| client.listens()) {
+        self.announce_to(news, |_| true);
+    }
+
+    fn announce_to(&self, news: &edge2::News, may: impl Fn(&Client) -> bool) {
+        let clients = self.clients.values();
+        for client in clients.filter(|client| client.listens() && may(client)) {
             match news.events(&self.known, &self.live, &client.viewer(), None) {
                 Ok(events) => client.tell(events),
                 Err(why) => tracing::error!(%why, "a change can't be told"),
@@ -99,23 +107,29 @@ impl Server {
         self.announce(&news);
     }
 
-    /// A creator says something of its own. Whoever listens to the session is
-    /// the owner and may observe it; a listener who may not has to be left out
-    /// here once there are any.
+    /// A creator says something of its own, for those who may hear it.
     ///
     /// That a terminal rang is something every list shows, so it is not told
     /// as an event of its own.
     fn reported(&mut self, block: BlockKey, name: &str, body: &Opaque, now: Stamp) {
         let of = self.known.block(block);
         let is_terminal = of.is_some_and(|block| block.made_by.creator == Terminals::name());
-        let news = if is_terminal && name == BELL {
+        if is_terminal && name == BELL {
             let what = wire::UnseenWhat::Bell;
-            self.live.happened(&self.known, block, what, now)
-        } else {
-            let body = wire::Opaque::new(&body.format, body.bytes.clone());
-            self.live.custom(&self.known, block, name, body)
+            let news = self.live.happened(&self.known, block, what, now);
+            return self.announce(&news);
+        }
+        let body = wire::Opaque::new(&body.format, body.bytes.clone());
+        let news = self.live.custom(&self.known, block, name, body);
+        let flavor = self.registry.flavor_of(block);
+        let spec = flavor.and_then(|flavor| flavor.event(name));
+        let (Some(spec), Some(of)) = (spec, self.known.block(block)) else {
+            return;
         };
-        self.announce(&news);
+        self.announce_to(&news, |client| {
+            let may = client.rights.check(&spec.need, On::Block(of), "hear it");
+            may.is_ok()
+        });
     }
 
     fn down(&mut self, creator: &CreatorName, why: &str) {

@@ -141,6 +141,7 @@ impl Terminals {
                 watch: Need::of(&[Verb::Observe]),
             }],
             input: vec![named(TYPED), named(EVENT), named(EVENTS)],
+            input_need: Need::of(&[Verb::Input]),
             methods: [signals::methods(), vec![screen::method(), text::method()]].concat(),
             events: [BELL, NOTIFY].map(event).into(),
             size: SizeUnit::Cells,

@@ -5,7 +5,6 @@ use phux_core::actor::PrincipalKind;
 use phux_core::block::{BlockKey, CreatorGeneration, RunId};
 use phux_core::{FreshKeys as _, InstanceId};
 use phux_protocol::ids::StreamId;
-use phux_protocol::kinds::Verbs;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{EndWhy, ToClient};
 use phux_protocol::wire::framing::split_frame;
@@ -15,11 +14,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::{BEHIND_BYTES, COMES_WITHIN, Held, State, View, ViewId};
 use crate::creators::Registry;
-use crate::edge2::Viewer;
+use crate::policy::ConnectionGrant;
 use crate::server2::client::{Client, Out, Written};
 use crate::server2::host::{Host, owner};
 use crate::server2::keep::Stored;
 use crate::server2::rest::Rest;
+use crate::server2::rights::{Rights, tests::a_model};
 use crate::state::{OsKeys, now_stamp};
 
 mod walk;
@@ -90,7 +90,8 @@ struct Waiting {
     _dir: tempfile::TempDir,
 }
 
-fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
+pub(in crate::server2) fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>>
+{
     let dir = tempfile::tempdir()?;
     let opened = crate::server2::open(&dir.path().join("store"), now_stamp())?;
     let known = opened.model.clone();
@@ -116,8 +117,7 @@ fn a_client(id: u32, out: Out) -> Client {
         id,
         name: "test".to_owned(),
         platform: None,
-        sees: Viewer::owner(),
-        may: Verbs::ALL,
+        rights: Rights::new(&ConnectionGrant::owner(), false, &a_model()),
         calls: 0,
         kind: PrincipalKind::Human,
         caller: owner(),

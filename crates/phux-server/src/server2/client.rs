@@ -8,13 +8,13 @@ use bytes::{Bytes, BytesMut};
 use phux_core::actor::PrincipalKind;
 use phux_core::block::Caller;
 use phux_protocol::ids::StreamId;
-use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::{Detached, EventSent, ToClient};
 use phux_protocol::wire::frame::DetachReason;
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
+use super::rights::Rights;
 use crate::edge2::Viewer;
 
 /// Bytes that may wait for a client before its views stop following. They go
@@ -36,9 +36,8 @@ pub(super) struct Client {
     pub(super) id: u32,
     pub(super) name: String,
     pub(super) platform: Option<String>,
-    pub(super) sees: Viewer<'static>,
-    /// What it may do to what it sees.
-    pub(super) may: Verbs,
+    /// What it may see and do.
+    pub(super) rights: Rights,
     /// How many methods it waits for.
     pub(super) calls: usize,
     /// Who it is, for what it does.
@@ -249,20 +248,9 @@ impl Written {
 }
 
 impl Client {
-    /// Whether it may change records in this way, as core asks.
-    pub(super) const fn may_do(&self, verb: phux_core::Verb) -> bool {
-        self.may.contains(match verb {
-            phux_core::Verb::Observe => Verb::Observe,
-            phux_core::Verb::Interact => Verb::Input,
-            phux_core::Verb::Organize => Verb::Organize,
-            phux_core::Verb::Create => Verb::Create,
-            phux_core::Verb::Terminate => Verb::Terminate,
-        })
-    }
-
     /// What it can see.
-    pub(super) const fn viewer(&self) -> Viewer<'_> {
-        self.sees
+    pub(super) fn viewer(&self) -> Viewer<'_> {
+        self.rights.viewer()
     }
 
     pub(super) fn reference(&self) -> wire::ClientRef {

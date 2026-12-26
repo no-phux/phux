@@ -10,15 +10,20 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use phux_core::Stamp;
-use phux_core::block::{BlockKey, Caller, CreatorName, FlavorRef, Op, Opaque, StartNow};
+use phux_core::block::{
+    Block, BlockKey, Caller, CreatorName, Delta, FlavorRef, Op, Opaque, StartNow,
+};
 use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::{Declaration, Flavor};
+use phux_resource::creator::{Declaration, Flavor, Need};
 
 use super::registry::{Failed, Registry, base_of, newest_of};
 use super::request::{May, new_blocks, options_of};
 use super::{Around, Beside, Keep, Opening};
 use crate::edge2::{self, Ground, No, Viewer};
+
+/// Refuses a caller that lacks what starting this block takes.
+pub type MayOpen<'a> = &'a dyn Fn(&Need, &Block) -> Result<(), No>;
 
 /// One `APPLY`, and who sends it.
 pub struct Apply<'a> {
@@ -34,6 +39,8 @@ pub struct Apply<'a> {
     pub viewer: &'a Viewer<'a>,
     /// What its grant allows.
     pub may: May<'a>,
+    /// Whether it allows what starting a block takes, by its flavor.
+    pub may_open: MayOpen<'a>,
     /// How the new blocks are shown.
     pub opening: Opening,
 }
@@ -85,6 +92,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return Ok(asked);
         }
         self.check_new(&asked.command.op)?;
+        self.check_starts(&asked, ask.may_open)?;
         let options = asked.options.iter().map(|options| Opaque {
             format: options.format.as_str().into(),
             bytes: options.bytes.clone(),
@@ -114,6 +122,29 @@ impl<K: Keep, A: Around> Registry<K, A> {
     #[must_use]
     pub fn declared_by(&self, creator: &CreatorName) -> Option<&Declaration> {
         Some(&self.newest(creator)?.1.declaration)
+    }
+
+    /// Ask for every block that this starts whether its sender may.
+    fn check_starts(&self, asked: &edge2::Asked, may: MayOpen<'_>) -> Result<(), No> {
+        let again = match &asked.command.op {
+            Op::RunAgain { block, .. } => Some(*block),
+            _ => None,
+        };
+        let opened = asked.applied.reply.blocks.iter().map(|opened| opened.block);
+        let started: Vec<_> = opened.chain(again).collect();
+        let rows = asked.applied.transition.deltas.iter();
+        let rows = rows.filter_map(|delta| match delta {
+            Delta::PutBlock(row) if started.contains(&row.key) => Some(row),
+            _ => None,
+        });
+        for row in rows {
+            let made_by = self.newest(&row.made_by.creator);
+            let flavor = made_by.and_then(|(_, at)| at.declaration.flavor(base_of(row)));
+            if let Some(flavor) = flavor {
+                may(&flavor.open_need, row)?;
+            }
+        }
+        Ok(())
     }
 
     /// What only the registry can refuse about new blocks: core knows neither

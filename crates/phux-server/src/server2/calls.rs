@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use phux_core::OperationId;
 use phux_core::block::{BlockKey, CreatorName, Opaque};
-use phux_protocol::kinds::Verbs;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, BlockRead, Target};
 use phux_protocol::v2::server::{BlockResult, Failure};
@@ -17,9 +16,11 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{CallFailed, Effect, Local, MethodSpec, Need, Refused};
 use tokio::sync::oneshot::error::RecvError;
 
-use super::asks::not_allowed;
+use super::asks::not_found;
+use super::client::Client;
 use super::host::Server;
 use super::machine;
+use super::rights::{On, Rights};
 use crate::creators::Method;
 use crate::edge2::No;
 
@@ -101,24 +102,13 @@ fn fits(spec: &MethodSpec, ask: &Use) -> Result<(), No> {
     }
 }
 
-/// Whether `may` is all that a creator says something takes. What reaches past
-/// the block is not for who only looks.
-pub(super) fn has(may: Verbs, need: &Need) -> bool {
-    need.verbs.iter().all(|verb| may.contains(verb)) && (need.class.is_none() || may.mutates())
-}
-
-/// Refuse a method to who lacks what it was declared to take. One that only
-/// looks changes nothing, whatever a creator declares.
-fn may_use(spec: &MethodSpec, may: Verbs) -> Result<(), No> {
+/// Refuse a method to who lacks what it was declared to take.
+fn may_use(spec: &MethodSpec, rights: &Rights, on: On<'_>) -> Result<(), No> {
     let need = Need {
         verbs: spec.needs(),
         class: spec.need.class,
     };
-    let changes = spec.effect != Effect::Read;
-    if has(may, &need) && (may.mutates() || !changes) {
-        return Ok(());
-    }
-    Err(not_allowed(&format!("use {} here", spec.name)))
+    rights.check(&need, on, &format!("use {} here", spec.name))
 }
 
 fn creator(name: &wire::CreatorName) -> Result<CreatorName, No> {
@@ -138,7 +128,7 @@ impl Server {
             Target::Host => Whose::Host,
         };
         let spec = self.method_of(&whose, &ask.method)?;
-        may_use(spec, one.may)?;
+        may_use(spec, &one.rights, self.on(&whose))?;
         fits(spec, &ask)?;
         if one.calls >= MOST_CALLS {
             let why = "this client waits for too many answers";
@@ -164,6 +154,8 @@ impl Server {
                 .operation
                 .map(|id| OperationId::from_bytes(*id.as_bytes())),
         };
+        // An answer that comes late is still only for who may read it then.
+        let reads = ask.operation.is_none().then(|| spec.clone());
         let Some(host) = self.host() else {
             return Ok(());
         };
@@ -196,6 +188,11 @@ impl Server {
                 Err(_) => Err(lost(operation.is_none(), "it took too long")),
             };
             host.with(|server, _| {
+                let Some(one) = server.clients.get(&client) else {
+                    return;
+                };
+                let may = reads.map_or(Ok(()), |spec| server.may_still(one, &whose, &spec));
+                let result = may.and(result);
                 let Some(one) = server.clients.get_mut(&client) else {
                     return;
                 };
@@ -215,6 +212,21 @@ impl Server {
             }
         });
         Ok(())
+    }
+
+    fn may_still(&self, one: &Client, whose: &Whose, spec: &MethodSpec) -> Result<(), No> {
+        let on = self.on(whose);
+        if matches!(on, On::Block(block) if !one.viewer().sees_row(block)) {
+            return Err(not_found("that block"));
+        }
+        may_use(spec, &one.rights, on)
+    }
+
+    fn on(&self, whose: &Whose) -> On<'_> {
+        match whose {
+            Whose::Block(block) => self.known.block(*block).map_or(On::Host, On::Block),
+            Whose::Creator(_) | Whose::Host => On::Host,
+        }
     }
 
     fn method_of(&self, whose: &Whose, name: &str) -> Result<&MethodSpec, No> {
@@ -268,22 +280,29 @@ mod tests {
     use phux_resource::creator::Repeat;
 
     use super::*;
+    use crate::policy::ConnectionGrant;
+    use crate::server2::rights::tests::a_model;
 
     /// A creator may ask for too little, and one that only looks still
     /// changes nothing.
     #[test]
     fn who_only_looks_calls_nothing_that_changes_something() {
-        let looks = Verbs::of(&[Verb::Inventory, Verb::Observe]);
-        let types = looks.union(Verbs::of(&[Verb::Input]));
+        let model = a_model();
+        let [looks, types] =
+            [true, false].map(|looks| Rights::new(&ConnectionGrant::owner(), looks, &model));
         for (effect, is_let) in [(Effect::Read, true), (Effect::Write, false)] {
             let spec = MethodSpec {
                 need: Need::of(&[Verb::Observe]),
                 ..spec(effect)
             };
-            assert_eq!(may_use(&spec, looks).is_ok(), is_let, "{effect:?}");
-            assert!(may_use(&spec, types).is_ok(), "{effect:?}");
+            assert_eq!(
+                may_use(&spec, &looks, On::Host).is_ok(),
+                is_let,
+                "{effect:?}"
+            );
+            assert!(may_use(&spec, &types, On::Host).is_ok(), "{effect:?}");
         }
-        assert!(may_use(&spec(Effect::Read), looks).is_err());
+        assert!(may_use(&spec(Effect::Read), &looks, On::Host).is_err());
     }
 
     fn spec(effect: Effect) -> MethodSpec {

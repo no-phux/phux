@@ -1,14 +1,17 @@
 //! What a client types into a view, and the size it gives it.
 
+use phux_core::block::BlockKey;
 use phux_core::{FreshKeys as _, OperationId};
+use phux_protocol::kinds::Verb;
 use phux_protocol::v2::client::{Input, Resize};
 use phux_protocol::v2::server::ViewRefused;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator;
-use phux_resource::creator::InputVerdict;
+use phux_resource::creator::{InputVerdict, Need};
 
-use super::asks::fits;
+use super::asks::{fits, not_allowed, not_found};
 use super::host::Server;
+use super::rights::On;
 use super::same;
 use super::sizes::ViewId;
 use crate::edge2::No;
@@ -25,8 +28,11 @@ impl Server {
             let why = "this view takes no such input";
             return self.refuse_input(id, input.seq, "no_input", why);
         };
+        if let Err(no) = self.may_in(id.0, block, Verb::Input, "type into it") {
+            return self.refuse_with(id, Some(input.seq), no);
+        }
         if let Some(no) = self.held_from(block, id.0) {
-            return self.refuse_with(id, input.seq, no);
+            return self.refuse_with(id, Some(input.seq), no);
         }
         if input.act.is_typing() {
             self.typed_in(block, id);
@@ -59,14 +65,42 @@ impl Server {
         });
     }
 
-    fn refuse_input(&self, id: ViewId, seq: u64, reason: &str, why: &str) {
-        self.refuse_with(id, seq, No::new(ErrorCode::InvalidCommand, reason, why));
+    /// What that takes in this block. Its creator says it for typing.
+    pub(super) fn takes_in(&self, block: BlockKey, verb: Verb) -> Need {
+        let flavor = self.registry.flavor_of(block);
+        let typing = flavor.filter(|_| verb == Verb::Input);
+        typing.map_or_else(|| Need::of(&[verb]), |flavor| flavor.input_need.clone())
     }
 
-    fn refuse_with(&self, id: ViewId, seq: u64, no: No) {
+    /// Whether a client may do that in this block now, whatever it could when
+    /// it opened a view of it.
+    pub(super) fn may_in(
+        &self,
+        client: u32,
+        block: BlockKey,
+        verb: Verb,
+        what: &str,
+    ) -> Result<(), No> {
+        let need = self.takes_in(block, verb);
+        let (one, block) = (self.clients.get(&client), self.known.block(block));
+        let (Some(one), Some(block)) = (one, block) else {
+            return Err(not_found("that block"));
+        };
+        one.rights.check(&need, On::Block(block), what)
+    }
+
+    fn refuse_input(&self, id: ViewId, seq: u64, reason: &str, why: &str) {
+        self.refuse_with(
+            id,
+            Some(seq),
+            No::new(ErrorCode::InvalidCommand, reason, why),
+        );
+    }
+
+    fn refuse_with(&self, id: ViewId, seq: Option<u64>, no: No) {
         let refused = ViewRefused {
             stream: id.1,
-            input: Some(seq),
+            input: seq,
             refusal: no.refusal,
             message: no.message,
         };
@@ -78,25 +112,15 @@ impl Server {
             return;
         };
         let block = view.block;
-        // One that only looks never has a word in it.
         let unit = self.registry.flavor_of(block).map(|flavor| flavor.size);
-        let size = unit.filter(|_| !view.input.is_empty());
-        let size = size.and_then(|unit| fits(&resize.size, unit).ok());
-        if let Some(size) = size {
-            self.sized(block, id, size);
-        } else {
-            let no = No::new(
-                ErrorCode::InvalidCommand,
-                "wrong_size",
-                "that is no size for it",
-            );
-            let refused = ViewRefused {
-                stream: id.1,
-                input: None,
-                refusal: no.refusal,
-                message: no.message,
-            };
-            self.say(id.0, refused);
+        // One that only looks never has a word in it.
+        let unit = unit.filter(|_| !view.input.is_empty());
+        let size = unit.ok_or_else(|| not_allowed("say how large it is"));
+        let size = size.and_then(|unit| fits(&resize.size, unit));
+        let may = self.may_in(id.0, block, Verb::Bind, "say how large it is");
+        match may.and(size) {
+            Ok(size) => self.sized(block, id, size),
+            Err(no) => self.refuse_with(id, None, no),
         }
     }
 }

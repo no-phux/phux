@@ -69,6 +69,7 @@ mod machine;
 mod others;
 mod place;
 mod rest;
+mod rights;
 mod same;
 mod search;
 mod send;
@@ -78,6 +79,7 @@ mod tell;
 mod terminal;
 mod typing;
 mod views;
+mod withdraw;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

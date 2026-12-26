@@ -29,21 +29,22 @@ const WITHIN_MS: u32 = 100_000;
 
 type Answered = Result<Opaque, CallFailed>;
 
-/// Each but the search takes the right to type: whoever has it could run the same
-/// in a shell, and nobody else reads more of the machine than what its blocks show.
+/// Each takes the right to type: whoever has it could run the same in a shell,
+/// and nobody else reads more of the machine than what its blocks show. The
+/// search takes nothing by itself: it asks for each block that it looks in.
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
         effect: Effect::Read,
-        need: Need::of(&[need]),
+        need: Need::of(need),
         drives: false,
         args_schema: None,
         result_schema: None,
         repeat: Repeat::Safe,
         timeout_ms: WITHIN_MS,
     };
-    let types = [AGENTS, CHECKOUT, FILE, FOLDER, PATHS].map(|name| (name, Verb::Input));
-    let looks = [(SEARCH, Verb::Observe)];
+    let types = [AGENTS, CHECKOUT, FILE, FOLDER, PATHS].map(|name| (name, &[Verb::Input][..]));
+    let looks = [(SEARCH, &[][..])];
     types.into_iter().chain(looks).map(method).collect()
 });
 

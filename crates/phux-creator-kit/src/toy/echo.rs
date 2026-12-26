@@ -149,6 +149,7 @@ impl Creator for Echo {
                     watch: Need::of(&[Verb::Observe]),
                 }],
                 input: vec![named(TEXT)],
+                input_need: Need::of(&[Verb::Input]),
                 methods: vec![MethodSpec {
                     name: named("text"),
                     effect: Effect::Read,

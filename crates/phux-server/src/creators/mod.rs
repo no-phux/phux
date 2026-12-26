@@ -76,7 +76,7 @@ use phux_resource::creator::{
 pub use ask::Method;
 pub use conn::{BAD_LINES, Line, Outgoing, QUEUED_BYTES, QUEUED_MESSAGES};
 #[cfg(feature = "line2")]
-pub use edge::Apply;
+pub use edge::{Apply, MayOpen};
 pub use live::{MAX_IDS, MAX_SAVED_TOTAL, SETTLED_ASKS};
 pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunKept, RunsDropped};
 pub use pace::{BURST, WRITES_PER_SECOND};

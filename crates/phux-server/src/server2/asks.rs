@@ -1,5 +1,6 @@
 //! What a client asks, and its answer.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use phux_core::block::{Block, BlockKey, Command, Op};
@@ -15,11 +16,11 @@ use phux_protocol::v2::server::{
 };
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator;
-use phux_resource::creator::{Delivery, Tag};
+use phux_resource::creator::{Delivery, Need, Tag};
 
-use super::calls::has;
 use super::client::Client;
 use super::host::Server;
+use super::rights::{On, not_approved, verb};
 use super::same;
 use super::views::{State, View};
 use crate::creators::{Apply, Opening};
@@ -45,11 +46,11 @@ pub(super) fn not_allowed(what: &str) -> No {
     No::new(ErrorCode::PermissionDenied, "not_allowed", why)
 }
 
-/// What sending this takes, and in words. What takes something else for each
-/// record, method or view is judged where that is known. Anything new is not
-/// for who only looks until it is put here.
-const fn takes(message: &FromClient) -> Option<(Verb, &'static str)> {
-    match message {
+/// What sending this takes, in words, and of which block. What takes something
+/// else for each record, method or view is judged where that is known. Anything
+/// new is not for who only looks until it is put here.
+const fn takes(message: &FromClient) -> Option<(Verb, &'static str, Option<wire::BlockRef>)> {
+    Some(match message {
         FromClient::Hello(_)
         | FromClient::Ping(_)
         | FromClient::Detach(_)
@@ -69,15 +70,15 @@ const fn takes(message: &FromClient) -> Option<(Verb, &'static str)> {
         | FromClient::Showing(_)
         | FromClient::BlockRead(_)
         | FromClient::BlockCall(_)
-        | FromClient::DataRead(_) => None,
-        FromClient::LeaseClaim(_) => Some((Verb::Input, "take the keyboard")),
-        FromClient::AskAnswer(_) => Some((Verb::Input, "answer it")),
-        FromClient::SendInput(_) => Some((Verb::Input, "type into it")),
-        FromClient::SizeClaim(_) => Some((Verb::Bind, "say how large it is")),
-        FromClient::DetachClients(_) => Some((Verb::Signal, "make other clients leave")),
-        FromClient::Seen(_) => Some((Verb::Bind, "say what was seen")),
-        _ => Some((Verb::Bind, "do that")),
-    }
+        | FromClient::DataRead(_) => return None,
+        FromClient::LeaseClaim(ask) => (Verb::Input, "take the keyboard", Some(ask.block)),
+        FromClient::AskAnswer(ask) => (Verb::Input, "answer it", Some(ask.block)),
+        FromClient::SendInput(ask) => (Verb::Input, "type into it", Some(ask.block)),
+        FromClient::SizeClaim(ask) => (Verb::Bind, "say how large it is", Some(ask.block)),
+        FromClient::DetachClients(_) => (Verb::Signal, "make other clients leave", None),
+        FromClient::Seen(_) => (Verb::Bind, "say what was seen", None),
+        _ => (Verb::Bind, "do that", None),
+    })
 }
 
 impl Server {
@@ -116,10 +117,15 @@ impl Server {
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
-        match takes(message) {
-            Some((verb, what)) if !one.may.contains(verb) => Err(not_allowed(what)),
-            _ => Ok(()),
-        }
+        let Some((verb, what, block)) = takes(message) else {
+            return Ok(());
+        };
+        let Some(block) = block else {
+            return one.rights.check(&Need::of(&[verb]), On::Host, what);
+        };
+        let block = self.seen_block(one, block)?;
+        let need = self.takes_in(block.key, verb);
+        one.rights.check(&need, On::Block(block), what)
     }
 
     fn carry_out(&mut self, client: u32, message: FromClient, now: Stamp) -> Answer {
@@ -220,16 +226,29 @@ impl Server {
             return Ok(());
         };
         let viewer = one.viewer();
+        let held = Cell::new(false);
         let asked = Apply {
             operation: ask.operation,
             op: &ask.op,
             options: ask.options.unwrap_or_default(),
             caller: &caller,
             viewer: &viewer,
-            may: &|verb, _| one.may_do(verb),
+            may: &|asks, record| {
+                let may = one.rights.on_record(&self.known, record);
+                held.set(held.get() || may.is_held(verb(asks)));
+                may.has(verb(asks))
+            },
+            may_open: &|need, block| one.rights.check(need, On::Block(block), "open that"),
             opening: Opening::default(),
         };
-        let asked = self.registry.apply_for(asked, now)?;
+        let asked = self.registry.apply_for(asked, now).map_err(|no| {
+            let lacks = no.refusal.reason == "not_allowed";
+            if lacks && held.get() {
+                not_approved("do that")
+            } else {
+                no
+            }
+        })?;
         let answer = applied(&asked.applied, self.registry.model(), &viewer)?;
         one.out.say(AppliedOk {
             request_id: ask.request_id,
@@ -335,9 +354,8 @@ impl Server {
         let flavor = self.registry.flavor_of(key).ok_or_else(away)?;
         let output = flavor.output(&ask.output);
         let output = output.ok_or_else(|| not_found("that output"))?;
-        if !has(one.may, &output.watch) {
-            return Err(not_allowed(&format!("look at {} here", output.name)));
-        }
+        let what = format!("look at {} here", output.name);
+        one.rights.check(&output.watch, On::Block(block), &what)?;
         if output.delivery != Delivery::Stream {
             return Err(not_yet("logs and snapshots"));
         }
@@ -349,7 +367,8 @@ impl Server {
             outcome: Failure::NoFormat,
             ..No::new(ErrorCode::Unsupported, "no_format", "no format in common")
         })?;
-        let looks = ask.only_looks == Some(true) || !one.may.contains(Verb::Input);
+        let may = |need: &Need| one.rights.check(need, On::Block(block), "").is_ok();
+        let looks = ask.only_looks == Some(true) || !may(&flavor.input_need);
         let view = View {
             block: key,
             run,
@@ -365,7 +384,8 @@ impl Server {
             up: None,
             ending: (!state.may_be_running()).then_some(EndWhy::RunEnded),
         };
-        let size = ask.size.as_ref().filter(|_| !looks);
+        let size = ask.size.as_ref();
+        let size = size.filter(|_| !looks && may(&Need::of(&[Verb::Bind])));
         let size = size.map(|size| fits(size, flavor.size)).transpose()?;
         let stream = StreamId::new(one.streams + 1).ok_or_else(missing)?;
         let id = (client, stream);
@@ -416,7 +436,7 @@ impl Server {
         self.announce(&news);
         // A person's looking takes marks away for all of their clients.
         let marks = self.clients.get(&client);
-        let marks = marks.filter(|one| one.may.contains(Verb::Bind));
+        let marks = marks.filter(|one| one.rights.on(On::Host).has(Verb::Bind));
         let seen = marks.map(|one| {
             let viewer = one.viewer();
             self.live.showing(&self.known, client, &viewer, visible)

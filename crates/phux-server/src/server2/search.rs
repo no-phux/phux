@@ -7,10 +7,11 @@ use phux_core::block::{BlockKey, Opaque};
 use phux_protocol::search::{SearchPage, SearchSkipReason, TextBlock};
 use phux_protocol::v2::BlockRef;
 use phux_protocol::v2::host::{JSON, SearchAsked, TEXT, TextAsked};
+use phux_resource::creator::Effect;
 use tokio::sync::oneshot::Receiver;
 
-use super::calls::has;
 use super::host::{Host, Server};
+use super::rights::On;
 use super::terminal::named;
 use crate::creators::Method;
 use crate::runtime::search::{self, Reads};
@@ -43,12 +44,15 @@ impl Server {
         block: BlockRef,
     ) -> Option<Result<BlockKey, SearchSkipReason>> {
         let one = self.clients.get(&client)?;
-        let key = self.seen_block(one, block).ok()?.key;
-        let flavor = self.registry.flavor_of(key);
-        let Some(text) = flavor.and_then(|flavor| flavor.method(TEXT)) else {
+        let block = self.seen_block(one, block).ok()?;
+        let flavor = self.registry.flavor_of(block.key);
+        let text = flavor.and_then(|flavor| flavor.method(TEXT));
+        // Looking changes nothing, whatever a creator calls by this name.
+        let Some(text) = text.filter(|text| text.effect == Effect::Read) else {
             return Some(Err(SearchSkipReason::NoText));
         };
-        has(one.may, &text.need).then_some(Ok(key))
+        let may = one.rights.check(&text.need, On::Block(block), "search it");
+        may.is_ok().then_some(Ok(block.key))
     }
 
     fn ask_text(&mut self, client: u32, block: BlockKey, asked: TextAsked) -> Option<Waiting> {

@@ -7382,6 +7382,16 @@
           },
           "type": "array"
         },
+        "input_need": {
+          "$ref": "#/$defs/Need",
+          "default": {
+            "class": null,
+            "verbs": [
+              "input"
+            ]
+          },
+          "description": "What typing into it needs, and holding its keyboard. [`Verb::Input`]\nis always part of it."
+        },
         "methods": {
           "default": [],
           "description": "What can be asked of a block of this flavor. The same name may need\nmore on another flavor.",

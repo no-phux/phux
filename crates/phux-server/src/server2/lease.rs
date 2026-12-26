@@ -58,6 +58,13 @@ impl Drop for Timer {
 }
 
 impl Leases {
+    /// What this client holds while it is here.
+    pub(super) fn of_client(&self, client: u32) -> Vec<BlockKey> {
+        let theirs = self.all.iter();
+        let theirs = theirs.filter(|(_, lease)| lease.client.id == client);
+        theirs.map(|(block, _)| *block).collect()
+    }
+
     pub(super) fn forget(&mut self, block: BlockKey) {
         self.all.remove(&block);
     }
@@ -175,7 +182,7 @@ impl Server {
     }
 
     /// Everyone may type into it again.
-    fn end_lease(&mut self, block: BlockKey) {
+    pub(super) fn end_lease(&mut self, block: BlockKey) {
         if self.leases.all.remove(&block).is_some() {
             self.tell_lease(block);
         }

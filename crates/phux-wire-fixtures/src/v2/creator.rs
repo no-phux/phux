@@ -54,7 +54,7 @@ pub(super) fn declaration() -> Value {
             ],
             "methods": [method("read", "safe"), method("write", "once"), method("dangerous", "once")],
             "events": [{"name": "wiped", "need": need("page"), "schema": "{}"}],
-            "input": ["acme.stroke/1"], "size": unit, "facts": facts("creator"),
+            "input": ["acme.stroke/1"], "input_need": need("page"), "size": unit, "facts": facts("creator"),
         })
     };
     json!({

@@ -72,6 +72,10 @@ pub struct Flavor {
     /// Input formats it takes. Empty: it can't be typed into.
     #[serde(default)]
     pub input: Vec<String>,
+    /// What typing into it needs, and holding its keyboard. [`Verb::Input`]
+    /// is always part of it.
+    #[serde(default = "typing")]
+    pub input_need: Kept<Need>,
     /// What can be asked of a block of this flavor. The same name may need
     /// more on another flavor.
     #[serde(default)]
@@ -89,6 +93,14 @@ pub struct Flavor {
 fn create() -> Kept<Need> {
     Need {
         verbs: vec![Verb::Create.into()],
+        class: None,
+    }
+    .into()
+}
+
+fn typing() -> Kept<Need> {
+    Need {
+        verbs: vec![Verb::Input.into()],
         class: None,
     }
     .into()
