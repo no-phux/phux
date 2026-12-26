@@ -3,8 +3,8 @@
 //! understand is left alone.
 
 use phux_core::block::{
-    ActsFor, Alias, Block, BlockKey, Chosen, Event, Home, NewBlock, NewTab, Op, Open, Party, PlaceAt,
-    Reach, Record, Role, RunState, StartNow, Withdrawn,
+    ActsFor, Alias, Block, BlockKey, Chosen, Event, Home, NewBlock, NewTab, Op, Open, Party,
+    PlaceAt, Reach, Record, Role, RunState, StartNow, Withdrawn,
 };
 use phux_core::{SessionKey, Verb};
 
