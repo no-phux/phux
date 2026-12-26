@@ -1,6 +1,6 @@
 // Kills a 2.0 server that has 20 panes at any moment, and looks at what the next `phux` finds: the same
 // sessions, tabs, names and places, a prompt in the folder of each shell, and no program of before.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -46,8 +46,15 @@ export async function killedCheck(
       await phux("rename", at, `name ${String(n)}`);
       await phux("send-keys", at, `cd '${folder}'`, "Enter");
     }
+    const busy = `echo $$ >> '${join(home.folder, "busy")}'; while :; do seq 1 3000; done`;
     for (let n = 0; n < BUSY; n += 1)
-      await spawned("--session", "two", "--", "/bin/sh", "-c", "while :; do seq 1 3000; done");
+      await spawned("--session", "two", "--", "/bin/sh", "-c", busy);
+    const pids = () =>
+      readFileSync(join(home.folder, "busy"), "utf8").trim().split("\n").map(Number);
+    await until(
+      () => existsSync(join(home.folder, "busy")) && pids().length === BUSY,
+      () => "the busy programs",
+    );
     const prompts = async () => {
       for (const { at, folder } of shells) {
         await phux("send-keys", at, 'clear; echo is$((1+1)) in "$PWD."', "Enter");
@@ -73,7 +80,11 @@ export async function killedCheck(
       });
       const text = JSON.stringify({ blocks, sessions }, undefined, 1);
       const counted = /"count (\d+)"/.exec(text)?.[1] ?? "";
-      return { all, counted: Number(counted), same: text.replace(/"count \d+"/, '"count"') };
+      return {
+        all,
+        counted: Number(counted),
+        same: text.replace(/"count \d+"/, '"count"'),
+      };
     };
     const counts = shells[0]?.at ?? "";
     let [count, kept] = [1, 0];
@@ -81,6 +92,8 @@ export async function killedCheck(
     const before = await tree();
     for (let round = 1; round <= rounds; round += 1) {
       const pid = Number((await json("status"))["pid"]);
+      if (!(pid > 1)) throw new Failure(`the server does not say its number: ${String(pid)}`);
+      const programs = pids();
       // Something is being written when it dies.
       const stop = { now: false };
       const writes = (async () => {
@@ -94,8 +107,8 @@ export async function killedCheck(
       stop.now = true;
       await writes;
       await until(
-        () => !isThere(pid),
-        () => `the end of ${String(pid)}`,
+        () => ![pid, ...programs].some(isThere),
+        () => `the end of ${String(pid)} and of its programs`,
       );
       const began = performance.now();
       const attach = new Attach(home, ["attach", "one"], {}, home.phux);
@@ -124,6 +137,7 @@ export async function killedCheck(
       if (wrong.length > 0) throw new Failure(`round ${String(round)}: ${wrong.join(", ")}`);
       await prompts();
     }
+    if (kept === 0) throw new Failure("nothing was being written when it died");
     say(`ok  ${String(rounds)} times: the same tree, and a prompt in each folder`);
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
