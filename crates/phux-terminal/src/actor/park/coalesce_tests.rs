@@ -2,7 +2,10 @@ use std::collections::VecDeque;
 
 use bytes::BytesMut;
 
-use super::{Gathered, PTY_READ_BATCH, PTY_READ_CHUNK, PtySource, gather_wake};
+use super::{
+    Gathered, MasterFile, PTY_READ_BATCH, PTY_READ_CHUNK, PollRead, PtySource, gather_wake,
+    poll_readable, set_nonblock,
+};
 
 fn pattern_byte(index: usize) -> u8 {
     u8::try_from(index % 251).expect("modulo 251 fits in a byte")
@@ -167,4 +170,19 @@ fn eof_and_errors_keep_the_bytes_already_read() {
         Gathered::Bytes { eof: true }
     );
     assert_eq!(&batch[..], b"xy");
+}
+
+/// The poll can miss output that came just before the hangup.
+#[test]
+fn a_hangup_is_read_before_it_is_the_end() -> std::io::Result<()> {
+    let pty = nix::pty::openpty(None, None)?;
+    drop(pty.slave);
+    let mut file = std::fs::File::from(pty.master);
+    set_nonblock(&file)?;
+    let wait = std::time::Duration::from_secs(60);
+    assert!(matches!(poll_readable(&file, wait), PollRead::Ready));
+    let mut source = MasterFile { file: &mut file };
+    let gathered = gather_wake(&mut source, &mut [0; 64], &mut BytesMut::new());
+    assert_eq!(gathered, Gathered::Eof);
+    Ok(())
 }
