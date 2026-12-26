@@ -36,7 +36,8 @@ struct Made {
     block: Option<BlockRow>,
 }
 
-/// A terminal as the arguments ask for it.
+/// A terminal as the arguments ask for it. It starts in the folder of the
+/// caller, unless that is on another computer.
 fn opening(
     argv: Vec<String>,
     cwd: Option<PathBuf>,
@@ -44,7 +45,12 @@ fn opening(
 ) -> Result<Opening, LinkError> {
     terminal(TerminalLaunch {
         argv,
-        cwd: cwd.or_else(|| std::env::current_dir().ok()),
+        cwd: cwd.or_else(|| {
+            if far::asked().is_some() {
+                return None;
+            }
+            std::env::current_dir().ok()
+        }),
         env,
         ..TerminalLaunch::default()
     })

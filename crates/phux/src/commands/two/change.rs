@@ -18,7 +18,7 @@ use phux_protocol::v2::words::Target;
 use super::aim::{SessionLine, read};
 use super::open::named;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
-use crate::commands::attach::far::{asked, on_there};
+use crate::commands::attach::far::on_there;
 use crate::commands::confirm::confirmed_for;
 use crate::commands::kill::nothing_to_kill;
 use crate::commands::{DetachArgs, KillArgs, LockArgs, RenameArgs, RmArgs, UnlockArgs};
@@ -210,12 +210,6 @@ const GOING: Duration = Duration::from_secs(10);
 /// End the server itself, which keeps what it knows for the next one. The
 /// process is the one at the other end of this connection.
 async fn stop_server(mut two: Two) -> Done {
-    // There the other end is only the way to it.
-    if let Some(computer) = asked() {
-        let message = format!("the server on '{computer}' can only be ended there");
-        let remedy = "run `phux kill --server` on that computer";
-        return Err(Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE));
-    }
     let pid = two.link.server_pid().map(Pid::from_raw);
     let ended = pid.is_some_and(|pid| kill_process(pid, Signal::SIGTERM).is_ok());
     if !ended {

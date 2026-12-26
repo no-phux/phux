@@ -148,13 +148,36 @@ fn a_computer_that_runs_1x_is_to_be_updated() {
     }
 }
 
-/// The process at the other end of the connection is this command itself.
 #[test]
 fn a_server_on_another_computer_is_not_ended_from_here() {
+    for protocol in [1, 2] {
+        let near = Any::start(protocol);
+        let far = Any::start(protocol);
+        near.adds(&far);
+        let said = near.says(&["kill", "--server", "--remote", "box"]);
+        assert_eq!(said.code, Some(2), "{said:?}");
+        assert!(said.err.contains("local-socket only"), "{said:?}");
+        far.does(&["ls"]);
+    }
+}
+
+#[test]
+fn what_is_opened_there_does_not_start_in_the_folder_here() {
     let near = Any::start(2);
     let far = Any::start(2);
     near.adds(&far);
-    let said = near.says(&["kill", "--server", "--remote", "box"]);
-    assert!(said.err.contains("can only be ended there"), "{said:?}");
-    far.does(&["ls"]);
+    let print = ["--", "/bin/sh", "-c", "pwd; exec cat"];
+    near.does(
+        &[
+            &["new", "--remote", "box", "--json", "-s", "work"][..],
+            &print,
+        ]
+        .concat(),
+    );
+    let there = far.home().file_name().unwrap().to_str().unwrap();
+    let shown = until("the folder", || {
+        let shown = far.does(&["snapshot", "@1"]);
+        shown.contains('/').then_some(shown)
+    });
+    assert!(shown.contains(there), "{shown}");
 }
