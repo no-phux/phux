@@ -28,7 +28,10 @@ const KERNELS = process.platform === "darwin" ? 0x2000_0000 : 0;
 
 type Env = Record<string, string>;
 
-async function until(done: () => boolean | Promise<boolean>, what: () => string): Promise<void> {
+export async function until(
+  done: () => boolean | Promise<boolean>,
+  what: () => string,
+): Promise<void> {
   const end = Date.now() + 20_000;
   while (!(await done())) {
     if (Date.now() > end) throw new Failure(`waited in vain for ${what()}`);
@@ -36,7 +39,7 @@ async function until(done: () => boolean | Promise<boolean>, what: () => string)
   }
 }
 
-async function run(argv: readonly string[], env: Env): Promise<string> {
+export async function run(argv: readonly string[], env: Env): Promise<string> {
   const ran = Bun.spawn([...argv], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [out, err] = await Promise.all([ran.stdout.text(), ran.stderr.text()]);
   if ((await ran.exited) !== 0) throw new Failure(`${argv.join(" ")} failed: ${out}${err}`);
@@ -66,7 +69,7 @@ const modes = (terminal: Bun.Terminal): string =>
     .join(", ");
 
 /** `phux ARGS` on a terminal of its own. */
-class Attach {
+export class Attach {
   output = "";
   private readonly child: Bun.Subprocess;
   private readonly terminal: Bun.Terminal;
@@ -106,6 +109,10 @@ class Attach {
       () => "the Blood client",
     );
     if (pid !== undefined) process.kill(pid, "SIGSEGV");
+  }
+
+  type(text: string): void {
+    this.terminal.write(text);
   }
 
   async detach(): Promise<void> {
@@ -162,11 +169,14 @@ case "$last" in *stdio-bridge*) exec '${phux}' stdio-bridge --socket '${socket}'
 exit 1
 `;
 
-class Home {
+export class Home {
   readonly phux: string;
   readonly env: Env;
 
-  constructor(readonly folder: string) {
+  constructor(
+    readonly folder: string,
+    socket = "s",
+  ) {
     this.phux = join(folder, "bin/phux");
     this.env = {
       HOME: folder,
@@ -176,7 +186,7 @@ class Home {
       TERM: "xterm-256color",
       LANG: "C.UTF-8",
       XDG_RUNTIME_DIR: join(folder, "run"),
-      PHUX_SOCKET: join(folder, "run/s"),
+      PHUX_SOCKET: join(folder, "run", socket),
       PHUX_NO_UPDATE_CHECK: "1",
     };
   }

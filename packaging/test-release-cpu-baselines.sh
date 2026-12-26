@@ -68,7 +68,7 @@ chmod +x "$tmp/bin/readelf"
 GIT_DIR="$(git rev-parse --absolute-git-dir)"
 output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
   build aarch64-unknown-linux-gnu)"
-grep -Fq -- '--bin phux --features phux/blood-tui' <<<"$output"
+grep -Fq -- '--bin phux --features phux/blood-tui,phux/line2' <<<"$output"
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
   exit 1

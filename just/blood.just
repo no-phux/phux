@@ -59,10 +59,10 @@ blood-tui-check *ARGS: blood-tui-build && (worktree-verify "blood-tui-check")
 blood-two-check: blood-tui-build && (worktree-verify "blood-two-check")
     #!/usr/bin/env bash
     set -euo pipefail
-    # The programs of 2.0 come last: `line2` builds phux's crates again.
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then just blood-unpack; else
-      cargo build --locked -p phux --features phux/blood-tui --bin phux
-      cargo build --locked -p phux --features phux/line2 --bin phux2-server --bin phux2-attach
+      # As the channel ships it.
+      cargo build --locked -p phux --features phux/blood-tui,phux/line2 \
+        --bin phux --bin phux2-server --bin phux2-attach
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
     bun tools/main.ts blood-client-two target/blood/bphux target/debug/phux \

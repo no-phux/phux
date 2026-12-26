@@ -226,6 +226,9 @@ updates taken-back.txt
 check "phux update says when the channel has no app any more" grep -q 'has no Phux Blood now' "$out/taken-back.txt"
 check "and leaves both as they are" is "$new"
 
+# Who asks for a 2.0 server names its socket.
+check "neither the app nor an update started a 2.0 server" bash -c '! find "$1" \( -name "phux2*" -o -name "*.two" \) | grep .' _ "$work"
+
 # As docs/install-options.md says it.
 rm -rf "${place:?}/${app:?}" "${place:?}/.phux-blood-previous"
 [ "$mac" -eq 1 ] || rm -f "${place:?}/applications/sh.phux.blood.desktop"
