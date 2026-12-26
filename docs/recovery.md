@@ -111,6 +111,9 @@ at it with `phux --socket OLD attach` and end it with
 `phux --socket OLD server stop`; `phux` prints both with its path. Only the
 server on the usual socket takes anything over.
 
+Plugins of agents and the old Phux app may know only 1.x. `phux update` and
+`phux doctor` name each such one here, with the command that updates it.
+
 ## A pane marked lost
 
 Its program may still be running, but phux no longer controls it, and no command
