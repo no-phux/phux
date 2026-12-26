@@ -60,6 +60,7 @@ use refusals::{LIST, no_command, not_yet, replaced, without};
 pub(crate) use doctor::doctor;
 pub(crate) use named::{names, session_of};
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -76,10 +77,10 @@ use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::rec::RecordSpec;
+use crate::commands::update::handoff::typed_at;
 use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-const DOCTOR: &str = "`phux doctor` looks for what is wrong";
 /// How long a server has for its welcome.
 const WELCOME: Duration = Duration::from_secs(5);
 /// The same for one that is started first, on another computer.
@@ -357,17 +358,40 @@ fn judged(socket: &Path, met: Result<Result<Link, LinkError>, Elapsed>) -> Resul
         Ok(Err(why)) => Refusal::new(
             codes::NO_SERVER,
             format!("no phux 2.0 server answers at {}: {why}", socket.display()),
-            "`phux server --ensure` starts one, with the sessions that were there",
+            &what_helps(socket, &why),
             EXIT_FAILURE,
         ),
         Err(_) => Refusal::new(
             codes::TIMEOUT,
             format!("the server at {} does not answer", socket.display()),
-            DOCTOR,
+            &look(socket),
             EXIT_UNREACHABLE,
         ),
     };
     Err(why)
+}
+
+fn look(socket: &Path) -> String {
+    let doctor = typed_at(socket, "doctor");
+    format!("`{doctor}` looks for what is wrong")
+}
+
+/// What to do where no 2.0 server was met: start one only where there is none.
+fn what_helps(socket: &Path, why: &LinkError) -> String {
+    if super::attach::far::asked().is_some() {
+        return "`phux host ls` says how each computer is".to_owned();
+    }
+    let LinkError::Io(error) = why else {
+        return look(socket);
+    };
+    if !matches!(
+        error.kind(),
+        ErrorKind::NotFound | ErrorKind::ConnectionRefused
+    ) {
+        return look(socket);
+    }
+    let ensure = typed_at(socket, "server --ensure");
+    format!("`{ensure}` starts one, with the sessions that were there")
 }
 
 /// The table of verbs, except for [`with_files`] and those after it.
