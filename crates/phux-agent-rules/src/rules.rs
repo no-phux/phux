@@ -324,6 +324,13 @@ impl RuleSet {
         self.by_binary.get(&name.to_lowercase()).map(String::as_str)
     }
 
+    /// What an agent of this kind is called.
+    #[must_use]
+    pub fn name_of(&self, kind: &str) -> String {
+        self.manifest(kind)
+            .map_or_else(|| kind.to_owned(), |known| known.name.clone())
+    }
+
     /// The compiled manifest for `kind`.
     #[must_use]
     pub fn manifest(&self, kind: &str) -> Option<&CompiledManifest> {

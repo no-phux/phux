@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use phux_agent_session::parent::AgentParent;
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
-use phux_core::process::AgentInFront;
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
@@ -19,9 +18,7 @@ use phux_resource::creator::{
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
-use phux_terminal_api::actor::{
-    ProcessFacetRequest, ResizeRequest, TerminalHandle, TerminalResource as _,
-};
+use phux_terminal_api::actor::{ResizeRequest, TerminalHandle, TerminalResource as _};
 use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -33,6 +30,7 @@ use super::left::Left;
 use super::own::Own;
 use super::picture::draw;
 use super::question::Question;
+use super::reader::{Speaker, agent_in_front};
 use super::says::Says;
 use super::signals::Signals;
 use super::start::cells;
@@ -101,7 +99,14 @@ impl Run {
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
         let (typed, queue) = typing::Queue::new();
-        let typing = typing::write(terminal.clone(), of.colors.clone(), port.clone(), queue);
+        let speaker = Speaker::default();
+        let typing = typing::write(
+            terminal.clone(),
+            of.colors.clone(),
+            port.clone(),
+            speaker.clone(),
+            queue,
+        );
         let run = Arc::new(Self {
             key,
             port,
@@ -124,6 +129,7 @@ impl Run {
             found: engine.agent_state,
             branch: Branch::default(),
             own: Own::new(engine.program_status),
+            speaker,
             says: Says::new(of.settings.now().notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
@@ -154,14 +160,6 @@ impl Run {
     }
 }
 
-/// The agent that has the terminal, or `None` when it is any other program or
-/// nobody can say.
-async fn agent_in_front(terminal: &TerminalHandle) -> Option<AgentInFront> {
-    let (reply, process) = oneshot::channel();
-    let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
-    asked.ok().and(process.await.ok())?.agent
-}
-
 /// Passes on what one engine says.
 struct Follow {
     output: broadcast::Receiver<ResourceOutput>,
@@ -171,6 +169,7 @@ struct Follow {
     found: Option<mpsc::Receiver<AgentDetectEvent>>,
     branch: Branch,
     own: Own,
+    speaker: Speaker,
     says: Says,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
@@ -225,7 +224,17 @@ impl Follow {
         }
     }
 
+    /// What the program says of itself, which is known before anyone hears it.
+    async fn says_itself(&self) {
+        let name = self.own.name();
+        self.speaker.says(&self.run.terminal, name).await;
+        self.tell(lock(&self.run.told));
+    }
+
     async fn all(mut self) {
+        if self.own.name().is_some() {
+            self.says_itself().await;
+        }
         self.say_first();
         let mut exit = self.exit.take();
         let outcome = loop {
@@ -259,7 +268,7 @@ impl Follow {
                 Some(said) = self.events.recv() => self.event(said.event),
                 found = next(&mut self.found) => self.found(found).await,
                 name = self.branch.next() => self.is_on(name),
-                () = self.own.next() => self.tell(lock(&self.run.told)),
+                () = self.own.next() => self.says_itself().await,
                 () = owed => self.keep(),
                 due = self.says.due() => self.says.tell(due, &self.run.port),
             }

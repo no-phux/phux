@@ -39,6 +39,7 @@ mod desk;
 mod door;
 mod far_tiles;
 mod files;
+mod for_reader;
 mod history;
 mod input;
 mod keep;

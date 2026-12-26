@@ -54,6 +54,8 @@ open_byte! {
         Unknown = 4,
         /// Someone else alone may type there. Nothing happened.
         Held = 5,
+        /// The program it was for does not read there now. Nothing happened.
+        NoReader = 6,
     }
 }
 
