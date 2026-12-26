@@ -26,6 +26,8 @@ priv enum Why {
     ProjectTag,
     SessionOrder,
     Installed,
+    /// The list of what waits for the owner, once it is not the one that was `seen`.
+    Approvals { seen: Option<u64> },
     /// Only a refusal matters; `what` begins the sentence that reports it.
     Plain { what: str },
     /// What a pane asked before this client came.

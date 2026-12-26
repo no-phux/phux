@@ -350,6 +350,7 @@ impl super::host::Server {
     pub(super) fn leave(&mut self, id: u32) {
         self.end_leases_of(id);
         self.keys.withdraw(id);
+        self.withdraw_approvals_of(id);
         if let Some(one) = self.clients.remove(&id) {
             one.gone.cancel();
         }

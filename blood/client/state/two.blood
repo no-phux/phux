@@ -16,6 +16,7 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     c.can.paths = true
     c.can.search = true
     c.tell_colors()
+    c.hear_approvals(.None)
 }
 
 /// The connection is over. What is typed until the next one waits for the program it is for.

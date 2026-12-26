@@ -43,7 +43,7 @@
 #![deny(rustdoc::private_intra_doc_links)]
 
 pub mod agent_record;
-pub mod approvals;
+pub use phux_protocol::approvals;
 pub mod ask;
 pub mod blocks;
 pub mod document_input;
