@@ -131,7 +131,7 @@ async fn reach(host: &str, no_server: NoServer) -> Result<(Dial, Session), Strin
 fn told(host: &str, dial: &Dial, failure: AttachError) -> String {
     let said = failure.to_string();
     if said.contains(NO_SERVER) {
-        return format!("refused no phux server runs on '{host}'");
+        return format!("lost no phux server runs on '{host}'");
     }
     match verdict(dial, failure) {
         ProbeAttempt::HostKey(why) => line("sign-in", &why),
