@@ -416,12 +416,12 @@ impl Client {
             .into()
         };
         let ToClient::SessionViewed(answer) = self.ask(asked).unwrap() else {
-            panic!("that is no answer");
+            panic!("no answer");
         };
         answer.view.read().unwrap()
     }
 
-    /// The same for a mirror.
+    /// For a mirror.
     pub fn read(&mut self) -> Read {
         let view = self.session_view();
         let blocks = view.blocks.iter();
