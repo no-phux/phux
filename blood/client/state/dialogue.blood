@@ -184,9 +184,12 @@ pub fn Core.effect(mut c: Core, e: Effect) {
             if !c.can.paths { c.no(.Unsupported, "captured server does not advertise ordinary host path queries"); return }
             let .Some(p) = c.talking.anchor.clone() else { c.no(.Refused, "no captured path-search host"); return }
             if c.talking.cwd.is_empty() { c.no(.Refused, "captured pane has no observed cwd"); return }
-            c.request += 1
-            c.talking.waits = .Paths { request: c.request, root: c.talking.cwd.clone() }
-            bphux.query_paths(mut c.out, c.request, c.talking.cwd, query, p.host)
+            let why = c.host_cannot(.Some(p.clone()))
+            if !why.is_empty() { c.no(.Refused, why); return }
+            let n = c.number()
+            let root = c.talking.cwd.clone()
+            c.talking.waits = .Paths { request: n, root: root.clone() }
+            c.ask_paths(n, root, query, p.host)
         },
         .FocusPane { pane } => {
             let to: Option<PaneId> = .None

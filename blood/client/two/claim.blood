@@ -1,18 +1,21 @@
-/// Whose view decides how large the terminals are.
+/// Whose view decides how large the terminals are, and who alone types into one.
 namespace bphux.two
 
 /// What becomes of a size: this client's own, whoever types elsewhere, or theirs again.
 priv const PIN: u8 = 3
 priv const UNPIN: u8 = 4
+/// What becomes of the keyboard: this client's alone, or everybody's again.
+priv const TAKE: u8 = 1
+priv const RELEASE: u8 = 2
 
-priv fn claim_size(mut out: std.bytes.Bytes, request: u32, host: Key, block: Key, claim: u8) {
+priv fn put_claim(mut out: std.bytes.Bytes, kind: u8, request: u32, host: Key, block: Key, claim: u8) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
     let at = host.bytes()
     block.put(mut at)
     bphux.put_field(mut body, 4, at)
     bphux.put_field(mut body, 5, [claim])
-    bphux.put_frame(mut out, SIZE_CLAIM, body)
+    bphux.put_frame(mut out, kind, body)
 }
 
 /// Keeps every terminal at the size it has here, also those that are drawn later, or lets them go.
@@ -22,4 +25,10 @@ pub fn Link.lock_size(mut l: Link, mut out: std.bytes.Bytes, locked: bool) {
     for look in l.looks { if look.view is .Open { .. } { l.claim(mut out, look.block) } }
 }
 
-pub fn Link.claim(mut l: Link, mut out: std.bytes.Bytes, block: Key) { claim_size(mut out, l.number(), l.host, block, if l.locked { PIN } else { UNPIN }) }
+pub fn Link.claim(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
+    if l.watches { return }
+    put_claim(mut out, SIZE_CLAIM, l.number(), l.host, block, if l.locked { PIN } else { UNPIN })
+}
+
+/// Nobody else can type into the block until this client lets go or leaves.
+pub fn Link.take_keyboard(mut l: Link, mut out: std.bytes.Bytes, block: Key, taken: bool) { put_claim(mut out, LEASE_CLAIM, l.number(), l.host, block, if taken { TAKE } else { RELEASE }) }
