@@ -229,10 +229,10 @@ pub(crate) fn handle_terminal_input(
         return;
     };
     if routed && is_focus_gained {
-        crate::hooks::fire_hook(
-            state,
-            crate::hooks::HookEvent::focus_changed(wire_terminal_id, client_id),
-        );
+        state.fire_hook(crate::hooks::HookEvent::focus_changed(
+            wire_terminal_id,
+            client_id.0,
+        ));
     }
 }
 

@@ -7,6 +7,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::Supervisor;
+use crate::plugin_startup::STOP_GRACE;
 use crate::plugin_startup::rotate::CHECK_INTERVAL;
 
 struct ClearDefer;
@@ -37,6 +38,7 @@ fn supervisor(root: &CancellationToken, dir: &std::path::Path) -> Supervisor {
         root: root.clone(),
         socket: dir.join("phux.sock"),
         state_dir: dir.join("state"),
+        profile: dir.join("state"),
         run_log: dir.join("plugin-runs.jsonl"),
         reload: None,
         catalog: super::StartupCatalog::default(),
@@ -75,7 +77,7 @@ fn failed_reload_keeps_running_process() {
         }));
         supervisor.reload().await;
         assert_eq!(supervisor.slots[0].child.as_ref().unwrap().pid(), pid);
-        supervisor.stop_all().await;
+        supervisor.stop_all(STOP_GRACE).await;
     });
 }
 
@@ -111,7 +113,7 @@ fn replacement_with_identical_manifest_in_new_root_retires_old_process() {
         assert_ne!(child.pid(), Some(old_pid));
         assert_eq!(supervisor.slots[0].spec.plugin_root, second);
         assert!(!crate::plugin_startup::reap::process_exists(old_pid));
-        supervisor.stop_all().await;
+        supervisor.stop_all(STOP_GRACE).await;
     });
 }
 
@@ -171,7 +173,7 @@ fn emitted_report_distinguishes_gave_up_cap_and_queued_from_reconciled() {
         assert_eq!(pending.requested, 2);
         assert_eq!(pending.reconciled, 1);
         assert_eq!(pending.reload, ReloadStatus::Pending);
-        owner.stop_all().await;
+        owner.stop_all(STOP_GRACE).await;
     });
 }
 

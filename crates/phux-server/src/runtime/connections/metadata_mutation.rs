@@ -220,7 +220,7 @@ fn store_metadata_value(
     // The store just changed under the detector's edge filter.
     invalidate_agent_detector(state, scope, key);
     if let Some(event) = hook {
-        crate::hooks::fire_hook(state, event);
+        state.fire_hook(event);
     }
     trace!(
         ?client_id,
@@ -411,7 +411,7 @@ pub(super) fn handle_delete_metadata(
     notify_mode::persist(state, scope, key, None);
     parent::persist(state, scope, key, None);
     if let Some(event) = hook {
-        crate::hooks::fire_hook(state, event);
+        state.fire_hook(event);
     }
     trace!(
         ?client_id,

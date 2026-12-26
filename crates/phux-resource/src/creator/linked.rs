@@ -8,7 +8,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use phux_core::ProcIdentity;
-use phux_core::block::{BlockRef, FlavorName, Opaque, RunId};
+use phux_core::block::{Alias, BlockRef, FlavorName, Opaque, RunId};
 use serde::{Deserialize, Serialize};
 
 use super::access::Access;
@@ -70,6 +70,9 @@ pub trait Creator: Send + Sync + Debug {
 pub struct Start {
     /// The block.
     pub block: BlockRef,
+    /// Its short name (`@7`), for a program that has to say where it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias: Option<Alias>,
     /// The run.
     pub run: RunId,
     /// What to make: always a flavor the creator declared.

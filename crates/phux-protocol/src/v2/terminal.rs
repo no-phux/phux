@@ -70,8 +70,8 @@ pub const ASK_ARGS: &str = "terminal.ask/1";
 pub const REPORT: &str = "report";
 /// How a [`Report`] is written: JSON.
 pub const REPORT_ARGS: &str = "terminal.report/1";
-/// The event of a program that rings. The server makes it
-/// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
+/// The event of a program that rings, without a body. Beside it, the server
+/// keeps [`UnseenWhat::Bell`](super::UnseenWhat::Bell) until someone looks.
 pub const BELL: &str = "bell";
 /// The method that says what a terminal shows, as text. It is asked a
 /// [`ScreenAsked`] and answers a `ScreenState` of phux-core, both in
@@ -105,6 +105,9 @@ pub struct Detail {
     /// The agent in it, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// And by its kind, which stays when it is called something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_kind: Option<String>,
     /// What runs in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occupant: Option<Occupant>,

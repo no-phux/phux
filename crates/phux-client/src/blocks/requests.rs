@@ -456,7 +456,7 @@ impl Link {
     }
 
     /// Values kept for a plugin under `at`, one key or every key that starts
-    /// with it. No event is sent for a change; this is the read.
+    /// with it. A change is told as [`wire::Change::Data`], without the value.
     ///
     /// # Errors
     ///

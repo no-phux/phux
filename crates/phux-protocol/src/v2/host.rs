@@ -33,7 +33,8 @@ pub const PATHS: &str = "host.paths";
 /// [`UpgradeAnswer`] in [`JSON`].
 pub const UPGRADE: &str = "host.upgrade";
 /// The server reads the person's config again. Asked `{}`, it answers a
-/// [`Reloaded`] in [`JSON`]. A config that is wrong is refused, and the one
+/// [`Reloaded`] in [`JSON`], and starts and stops what plugins run beside it.
+/// A config that is wrong is refused, and the one
 /// before goes on.
 pub const RELOAD: &str = "host.reload";
 /// Text in all that blocks still hold. Asked a [`SearchAsked`], it answers a

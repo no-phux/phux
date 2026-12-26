@@ -25,7 +25,10 @@ fn usage_is_collected_here_and_published_to_the_host() {
     .json();
     assert_eq!(published["schema"], "phux.usage/v1");
     let mut link = Client::new(&server.socket());
-    let kept = read(&mut link, "usage/v1", false).remove(0).value.unwrap();
+    let kept = read(&mut link, "com.phux.usage/v1", false)
+        .remove(0)
+        .value
+        .unwrap();
     let kept: serde_json::Value = serde_json::from_slice(&kept.0).unwrap();
     assert_eq!(kept["schema"], published["schema"]);
 }

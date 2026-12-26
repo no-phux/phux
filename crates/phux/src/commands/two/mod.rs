@@ -18,7 +18,6 @@ mod archive;
 mod asks;
 mod attach;
 mod change;
-pub(crate) mod data;
 mod doctor;
 mod download;
 mod git;
@@ -63,9 +62,7 @@ use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
 use crate::commands::json_err::{CliError, Refusal, codes};
 use crate::commands::server::ensure_server_unseeded;
-use crate::commands::{
-    AgentArgs, Command, LaunchArgs, LuaAction, LuaArgs, RecOpts, socketless_verb, verb_remote,
-};
+use crate::commands::{AgentArgs, Command, LaunchArgs, RecOpts, socketless_verb, verb_remote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
 /// How long a server has for its welcome.
@@ -167,12 +164,13 @@ const fn stays(command: &Command) -> bool {
     matches!(
         command,
         Command::Server(_)
+            | Command::AgentStatsWorker { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
             // Read or kept here.
             | Command::Agent(AgentArgs {
                 action: AgentAction::Usage { .. }
-                    | AgentAction::Stats { publish: false }
+                    | AgentAction::Stats { .. }
                     | AgentAction::Explain { flags: ExplainFlags { file: Some(_), .. } }
             })
             // Read from the plugins here.
@@ -182,6 +180,9 @@ const fn stays(command: &Command) -> bool {
             // Tasks, mail and claims are in a store of their own.
             | Command::Mission(_)
             | Command::PreviewUpgrade(_)
+            // A script asks what server there is once it runs.
+            | Command::Lua(_)
+            | Command::Plugin(_)
             | Command::Pick(_)
             | Command::Play(_)
             | Command::Doctor(_)
@@ -196,10 +197,6 @@ const fn stays(command: &Command) -> bool {
             | Command::HostPipe(_)
             | Command::AgentPipe(_)
             | Command::Bootstrap(_)
-            // Its keys, questions and moves are the client's, whatever server this is.
-            | Command::Lua(LuaArgs {
-                action: LuaAction::Serve { .. },
-            })
     )
 }
 

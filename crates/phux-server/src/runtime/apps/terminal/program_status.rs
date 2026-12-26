@@ -31,7 +31,7 @@ pub(in crate::runtime) fn spawn_drain(
             };
             // The hook re-takes the state lock, so it fires after release.
             if let Some(event) = hook {
-                crate::hooks::fire_hook(&state, event);
+                state.fire_hook(event);
             }
             if rx.changed().await.is_err() {
                 break;

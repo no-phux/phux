@@ -254,6 +254,15 @@ impl Shape {
         row.map(|row| Raw::read(row, def, &names)).transpose()
     }
 
+    /// A number that the store keeps of itself, if it is there.
+    pub(super) fn number(&self, conn: &Connection, key: &str) -> Result<Option<u64>, Error> {
+        let row = self.one(conn, META, &[Value::Text(key.to_owned())])?;
+        Ok(row.and_then(|raw| match raw.get("v") {
+            Value::Blob(bytes) => bytes.as_slice().try_into().ok().map(u64::from_be_bytes),
+            _ => None,
+        }))
+    }
+
     /// Write a row in place of any with its keys: `values` for the columns
     /// this build knows, and for the rest what is there.
     pub(super) fn put(

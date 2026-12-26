@@ -24,15 +24,14 @@
 //! `unsupported`.
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::Value;
 
 use crate::host::{ApiError, Args, EventSink, Host, Level, Listen};
+use crate::rex::CLIENT_METHODS;
 
-mod args;
 mod conn;
-mod dirs;
 mod edits;
 mod errors;
 mod events;
@@ -46,38 +45,6 @@ mod terminal;
 mod view;
 
 use conn::Ctx;
-
-/// Methods that act on a client's view (focus, zoom, layers, undo), which
-/// only a host with a client can perform.
-pub const CLIENT_METHODS: &[&str] = &[
-    "session.focus_block",
-    "session.focus_direction",
-    "session.focus_next_pane",
-    "session.focus_previous_pane",
-    "session.focus_window",
-    "session.focus_next_window",
-    "session.focus_previous_window",
-    "session.zoom_block",
-    "session.new_layer",
-    "session.float_block",
-    "session.close_layer",
-    "session.resize_layer",
-    "session.raise_layer",
-    "session.lower_layer",
-    "session.set_layer_state",
-    "client.undo_close",
-];
-
-/// The socket of the phux server this user runs: `$PHUX_SOCKET`, else the
-/// profile's default.
-#[must_use]
-#[allow(
-    clippy::unnecessary_wraps,
-    reason = "a host without a default server answers None"
-)]
-pub fn default_socket() -> Option<PathBuf> {
-    Some(phux_config::socket::default_socket_path())
-}
 
 /// A [`Host`] whose server methods run on a phux server, over one
 /// connection that is reopened when it breaks.
@@ -153,12 +120,12 @@ impl Host for PhuxHost {
 
 /// Runs one server method.
 async fn dispatch(ctx: &mut Ctx, method: &str, args: Args) -> Result<Value, ApiError> {
-    if let Some(block_method) = method.strip_prefix(terminal::PREFIX) {
+    if let Some(block_method) = method.strip_prefix(crate::rex::terminal::PREFIX) {
         return terminal::call(ctx, block_method, args).await;
     }
     match method {
         "server.status" => server::status(ctx).await,
-        "server.version" => Ok(server::version()),
+        "server.version" => Ok(crate::rex::version()),
         "client.list" => server::list(&args),
         "client.set_label" => server::set_label(&args),
         "target.resolve" => resolve::resolve(ctx, &args).await,

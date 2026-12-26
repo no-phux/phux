@@ -1,0 +1,109 @@
+//! What the server runs for plugins and for the person's `[[hooks]]`: scripts
+//! that go on beside it, and commands when something happened.
+//!
+//! The supervisor and the dispatcher are those of 1.x. This only tells them
+//! what happened, and where their files are: in the directory of this server.
+//! A 1.x server that runs too would else end what this one started.
+
+use phux_protocol::v2::server::EventSent;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use super::hooks::Heard;
+use super::host::Host;
+use crate::edge2::{Mismatch, Viewer};
+use crate::hooks::{HookCatalog, HookDispatcher, spawn_hook_dispatcher};
+use crate::plugin_startup::{PluginStartupConfig, StartupHandle, install};
+
+/// See the module.
+#[derive(Debug)]
+pub(super) struct Plugins {
+    hooks: HookDispatcher,
+    heard: Heard,
+    pub(super) scripts: StartupHandle,
+}
+
+impl Plugins {
+    /// Tell the hooks what changed. `sent` is what a client gets that sees
+    /// and follows everything.
+    pub(super) fn hear(&mut self, sent: Result<Vec<EventSent>, Mismatch>) {
+        let sent = match sent {
+            Ok(sent) => sent,
+            Err(why) => return tracing::error!(%why, "hooks can't be told of a change"),
+        };
+        for event in &sent {
+            let Some(change) = event.event.change.known() else {
+                continue;
+            };
+            for hook in self.heard.hear(event.session, change) {
+                self.hooks.fire(hook);
+            }
+        }
+    }
+
+    /// Whose eyes the hooks have.
+    pub(super) const fn viewer() -> Viewer<'static> {
+        Viewer::program()
+    }
+}
+
+/// How long scripts get to end by themselves when the server is replaced.
+/// Everybody who is connected waits for it.
+const PAUSES_WITHIN: Duration = Duration::from_secs(1);
+/// And until they are over when the server ends. The supervisor kills those
+/// that go on before that.
+const ENDS_WITHIN: Duration = Duration::from_secs(8);
+
+/// The scripts that run beside the server.
+#[derive(Debug)]
+pub(super) struct Beside {
+    scripts: StartupHandle,
+    over: JoinHandle<()>,
+    stop: CancellationToken,
+}
+
+impl Beside {
+    /// Start what the config has. The scripts connect, so the socket is there.
+    pub(super) fn start(host: &Host, config: PluginStartupConfig, socket: PathBuf) -> Self {
+        let log = config.profile.join(phux_plugin::run_log::RUN_LOG_FILE);
+        let hooks = config.initial_hooks(HookCatalog::default());
+        let hooks = spawn_hook_dispatcher(hooks, Some(socket.clone()), Some(log));
+        let stop = CancellationToken::new();
+        let id = host.with(|server, _| server.id.as_bytes().to_vec());
+        let given = Some(hooks.clone());
+        let (scripts, over) = install(config, socket, id, given, stop.clone());
+        host.with(|server, _| {
+            server.plugins = Some(Plugins {
+                hooks,
+                heard: Heard::new(&server.known),
+                scripts: scripts.clone(),
+            });
+        });
+        Self {
+            scripts,
+            over,
+            stop,
+        }
+    }
+
+    /// End every script, since the next server starts its own.
+    pub(super) async fn pause(&self) {
+        self.scripts.pause(PAUSES_WITHIN).await;
+    }
+
+    /// Start them again: there is no next server.
+    pub(super) fn resume(&self) {
+        self.scripts.resume();
+    }
+
+    /// End them with the server.
+    pub(super) async fn end(self) {
+        self.stop.cancel();
+        if tokio::time::timeout(ENDS_WITHIN, self.over).await.is_err() {
+            tracing::warn!("a script of a plugin does not end");
+        }
+    }
+}

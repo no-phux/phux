@@ -94,7 +94,7 @@ pub(crate) fn spawn_agent_state_drain(
                 broadcast_event(&state, Some(&wire_terminal_id), &payload.into_event());
             }
             if let Some(event) = hook {
-                crate::hooks::fire_hook(&state, event);
+                state.fire_hook(event);
             }
         }
     });
