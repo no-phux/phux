@@ -34,7 +34,7 @@ archive="$(find "$dist" -name 'phux-desktop-blood.*.tar.gz')"
 stem="$(basename "$archive" .tar.gz)"
 [[ $stem =~ ^phux-desktop-blood\.([0-9a-f]{40})-(.*)$ ]] || { echo "install-proof.sh: no archive of the app in $dist" >&2; exit 2; }
 new=${BASH_REMATCH[1]} target=${BASH_REMATCH[2]}
-old=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa old_app=$old
+old=facefacefacefacefacefacefacefacefaceface old_app=$old
 earlier=
 if [ -n "${FROM:-}" ]; then
   earlier="$(find "$FROM" -name "phux-desktop-blood.*-$target.tar.gz")"
