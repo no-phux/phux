@@ -239,6 +239,22 @@ test "the list closes after the person's answer, and stays when a question goes 
     assert tend(mut s, f) == .Stays && tend(mut s, gone) == .Closes
 }
 
+test "after an answer the keyboard goes on to the next question, and never when one left by itself" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let f = facts()
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    f.waiting = [wait(line, 1, "one", "Go on?"), wait(line, 2, "two", "Go on?"), wait(line, 3, "three", "Go on?")]
+    let s = State {}
+    saw(mut s, f.waiting, [], mut desk.base.Out {})
+    command(mut s, f, desk.base.named("waiting"), .None, mut desk.base.Out {})
+    update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut desk.base.Out {})
+    assert tend(mut s, f) == .Stays
+    f.waiting = [f.waiting[1].clone(), f.waiting[2].clone()]
+    assert tend(mut s, f) == .Moves && s.chosen == "q2" && tend(mut s, f) == .Stays
+    f.waiting = [f.waiting[1].clone()]
+    assert tend(mut s, f) == .Stays && field_keys(s, f) == "keys"
+}
+
 test "a notice has no buttons when the system would cut one of them" {
     let line = desk.base.LineId { n: 1, gen: 0 }
     let out = desk.base.Out {}

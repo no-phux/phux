@@ -11,6 +11,7 @@ use phux_core::block::{
 use phux_core::SessionKey;
 
 use super::super::upheaval::MOST_BOUND;
+use super::follow::{blocks_of, new_tabs};
 use super::view::{View, drawn_with, is_live};
 use super::{Case, Faults, hold};
 
@@ -148,10 +149,7 @@ fn is_true(case: &Case<'_>, refusal: &Refusal) -> bool {
             let mut ids = view.externals.values();
             twice(case) || ids.any(|id| id.block == *key)
         }
-        Refusal::NothingToLock(tab) => {
-            // For a new tab nothing is closing, and it is never asked.
-            view.tabs.contains_key(tab) && view.staying(*tab).is_empty()
-        }
+        Refusal::NothingToLock(tab) => nothing_stays(case, *tab),
         Refusal::CloseOwed(key) => view.owed.keys().any(|(_, owed)| owed == key),
         Refusal::Bound { block: key, .. } => {
             let own = block(key).is_some_and(|b| b.bound_to.is_some() || drawn_with(b).is_some());
@@ -268,6 +266,18 @@ fn may_say(case: &Case<'_>) -> bool {
     );
     let older = generation.is_some_and(|generation| held > Some(generation));
     own && !older && !(reports && held != by.map(|by| by.generation))
+}
+
+/// Nothing stays in the tab. Of a new one that is so when all it was to hold
+/// is bound to what is leaving.
+fn nothing_stays(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {
+    let view = case.before;
+    if view.tabs.contains_key(&tab) {
+        return view.staying(tab).is_empty();
+    }
+    let leaves = |new: &NewBlock| new.bound_to.is_some_and(|to| view.goes(to));
+    let mut locked = new_tabs(case.op).iter().filter(|tab| tab.locked);
+    locked.any(|tab| blocks_of(tab).all(leaves))
 }
 
 fn would_empty(case: &Case<'_>, tab: phux_core::block::TabKey) -> bool {

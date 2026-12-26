@@ -271,6 +271,7 @@ fn has_every_other_field(first: &core::Block) {
         name: "work".to_owned(),
         lifetime: phux_core::SessionLifetime::Persistent,
         awaiting: true,
+        place: Some(1),
         tabs: vec![tab],
         view: 4,
         attrs: phux_core::Attrs::default().into(),

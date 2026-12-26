@@ -86,6 +86,7 @@ impl<'a> Work<'a> {
             | Op::SessionRename { .. }
             | Op::SessionSetLifetime { .. }
             | Op::SessionSetProject { .. }
+            | Op::SessionMove { .. }
             | Op::SessionAccept { .. }
             | Op::SessionAwait { .. }
             | Op::SessionArrange { .. } => self.session_op(op),

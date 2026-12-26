@@ -143,6 +143,7 @@ fn host_of(blocks: usize) -> Model {
             name: format!("session {s}"),
             lifetime: SessionLifetime::Persistent,
             awaiting: false,
+            place: None,
             tabs,
             view: 0,
             attrs: Attrs::default().into(),

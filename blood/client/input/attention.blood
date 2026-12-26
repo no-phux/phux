@@ -14,7 +14,7 @@ pub fn Input.return_from_attention(mut i: Input, c: bphux.state.Client) {
     let here = p.session == c.session.id
     let n = c.sessions.find_index({ s => s.id == p.session })
     if here && !shows(c, p.pane) || !here && n is .None { i.out.push(.Say { text: "${p.pane.address()} is gone" }); return }
-    i.travel(c, p.pane, if n is .Some(k) { c.sessions[k].name.clone() } else { "" }, "", 0)
+    i.travel(c, p.pane, if n is .Some(k) { c.sessions[k].name.clone() } else { "" }, .Pane)
 }
 
 /// `find-jump { resource, text, nth, session }`.
@@ -69,5 +69,5 @@ pub fn Input.next_unseen(mut i: Input, c: bphux.state.Client) {
     let to = stops[if after < stops.len() { after } else { 0 }].clone()
     i.landed = if to.rank == 0 { .None } else { .Some(Landed { pane: to.pane.clone(), rank: to.rank, since_ns: to.since_ns }) }
     i.save_origin(c)
-    i.travel(c, to.pane, to.session, "", 0)
+    i.travel(c, to.pane, to.session, .Pane)
 }

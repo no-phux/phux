@@ -41,6 +41,10 @@ impl Machine {
                 session: self.a_session(*session)?,
                 name: name(*to),
             },
+            Act::SessionMove(session, before) => Op::SessionMove {
+                session: self.a_session(*session)?,
+                before: before.and_then(|before| self.a_session(before)),
+            },
             Act::Lifetime(session, ephemeral) => Op::SessionSetLifetime {
                 session: self.a_session(*session)?,
                 lifetime: lifetime(*ephemeral),

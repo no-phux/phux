@@ -201,6 +201,7 @@ pub(super) fn plain_session(key: SessionKey, now: Stamp) -> Session {
         name: format!("recovered {key}"),
         lifetime: SessionLifetime::Persistent,
         awaiting: false,
+        place: None,
         tabs: Vec::new(),
         view: PAST_ANY,
         attrs: Attrs::default().into(),

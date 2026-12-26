@@ -40,10 +40,7 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
         v.list("rows", ui.Box { h: .Fill }, window) { mut v =>
             for i in start..end { row(f, all[i], i, mut v) }
         }
-        v.on_input { move e => match e.kind {
-            .Wheel { dy, .. } => .Send(.Scroll { by: if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 } }),
-            _ => .Pass,
-        } }
+        v.on_input { move e => scrolled(e.kind) }
         if used > room || end < all.len() { more(f, room, mut v) }
     }
 }
@@ -113,28 +110,37 @@ priv fn here_ground(f: desk.base.Facts, all: [Row], tall: [f32], start: u64, end
 
 priv fn row(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     // The space above is no part of what is marked.
-    v.col_at("row", i, ui.Box { h: .Fixed { pt: row_h(f.look.size) + space_above(r) }, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 } }) }) { mut v => words(f, r, mut v) }
-    if r.drag {
-        v.on_drag { e =>
-            if e.kind is .End {
-                let all = rows(f)
-                let to = row_at(heights(all, f.look.size), i, e.dy)
-                // What can be dragged gets no click of its own, so a press that stayed there is one.
-                if to == i { if e.dx.abs() < 4.0 && e.dy.abs() < 4.0 && r.to is .Some(at) { .Some(.Go { to: at.clone(), put: .Here }) } else { .None } } else { .Some(.Drop { from: i, to: landed(all, i, to) }) }
-            } else { .None }
-        }
-    }
+    v.col_at("row", i, ui.Box { h: .Fixed { pt: row_h(f.look.size) + space_above(r) }, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: space_above(r), right: 0.0, bottom: 0.0 } }) }) { mut v => words(f, r, i, mut v) }
     v.on_input { move e => match e.kind {
         .Down { clicks, .. } => if clicks >= 2 { .Send(.Rename { row: i }) } else { .Pass },
-        _ => .Pass,
+        // Only what is on top hears the wheel; the list below it does not.
+        _ => scrolled(e.kind),
     } }
 }
 
+/// What can be dragged gets no click of its own, so a press that stayed there is one.
+priv fn dropped(f: desk.base.Facts, r: Row, i: u64, e: ui.DragEvent) -> Option<Msg> {
+    let all = rows(f)
+    let to = row_at(heights(all, f.look.size), i, e.dy)
+    if to != i { return .Some(.Drop { from: i, to: landed(all, i, to) }) }
+    let .Some(at) = r.to else { return .None }
+    if e.dx.abs() < 4.0 && e.dy.abs() < 4.0 { .Some(.Go { to: at.clone(), put: .Here }) } else { .None }
+}
+
+/// A notch of a wheel is three rows, and a finger's step one.
+priv fn scrolled(kind: ui.InputKind) -> ui.Reply<Msg> {
+    let .Wheel { dy, precise, .. } = kind else { return .Pass }
+    let by: i64 = if precise { 1 } else { 3 }
+    .Send(.Scroll { by: if dy > 0.0 { by } else if dy < 0.0 { -by } else { 0 } })
+}
+
 /// The folder gives way to what is told of the pane.
-priv fn words(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
+priv fn words(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
     let state = std.text.join([x.clone() for x in [r.mark.word().clone(), r.lasts.clone()] if !x.is_empty()], " ")
     v.row("in", ui.Box { w: .Fill, h: .Fill, gap: GAP, align: .Center, style: v.style(row_style(f, r)) }) { mut v =>
         if r.to is .Some(to) { v.on_click(.Go { to: to.clone(), put: .Here }) }
+        // On what takes the click: a press goes to the innermost, and the row around it would never hear of it.
+        if r.drag { v.on_drag { e => if e.kind is .End { dropped(f, r, i, e) } else { .None } } }
         if r.lost is .Some(key) { v.on_click(.Lost { key: key.clone() }) }
         if r.join != .Alone { joined(f, r.join, mut v) }
         // What runs stands out from the folder it runs in.
@@ -182,7 +188,7 @@ priv fn row_style(f: desk.base.Facts, r: Row) -> ui.Style {
 /// A session stands out from its panes, a pane where something runs from one where nothing does, and a computer
 /// is only the heading of its sessions.
 priv fn name_style(f: desk.base.Facts, r: Row) -> ui.Style {
-    if r.depth == 1 { return ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_SEMIBOLD), ..ink(f, f.look.text) } }
+    if r.depth == 1 { return ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_SEMIBOLD), ..ink(f, if r.dim { f.look.quiet } else { f.look.text }) } }
     if r.depth == 0 { return ui.Style { font: ui.Font.sized(f.look.size - 1.0, ui.FACE_MEDIUM), ..ink(f, f.look.quiet) } }
     ink(f, if r.here || !r.idle && !r.dim { f.look.text } else { f.look.quiet })
 }

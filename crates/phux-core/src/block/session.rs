@@ -24,6 +24,11 @@ pub struct Session {
     /// intake session, which is [`super::Model::intake`].
     #[serde(default)]
     pub awaiting: bool,
+    /// Its rank among this host's sessions, set when people move it. Without
+    /// one it stands at [`Self::created`] times 4096, so a new one is last.
+    /// Every list sorts by rank and then by key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<u64>,
     /// Its tabs, in order.
     pub tabs: Vec<TabKey>,
     /// Rises with every change to anything a reader of the whole session
@@ -77,6 +82,35 @@ pub struct Tab {
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// How far apart the ranks of two sessions made a millisecond apart are.
+/// Times today's clock it stays below 2^53, which every client reads exactly.
+pub(super) const RANK_STEP: u64 = 4096;
+
+impl Session {
+    /// Its rank ([`Self::place`]) and what decides between equals. A host's
+    /// sessions are listed in the order of this.
+    #[must_use]
+    pub fn standing(&self) -> (u64, SessionKey) {
+        let made = || self.created.0.saturating_mul(RANK_STEP);
+        (self.place.unwrap_or_else(made), self.key)
+    }
+}
+
+/// A rank for a session that goes between two, either of which may be missing.
+/// Not below the later one's when there is no number between them.
+pub(super) fn rank_between(ahead: Option<u64>, behind: Option<u64>) -> u64 {
+    let (Some(behind), ahead) = (behind, ahead) else {
+        return ahead.unwrap_or_default().saturating_add(RANK_STEP);
+    };
+    let from = ahead.unwrap_or_else(|| behind.saturating_sub(2 * RANK_STEP));
+    let middle = from + behind.saturating_sub(from) / 2;
+    if ahead == Some(middle) {
+        middle.saturating_add(RANK_STEP)
+    } else {
+        middle
+    }
 }
 
 impl Tab {

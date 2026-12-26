@@ -53,3 +53,21 @@ test "what a server has no room for waits, in order, and what it says meanwhile 
         assert got.view_of() == all.view_of()
     } }
 }
+
+test "a server that took the connection and does not answer is waited for, and that is said after a second" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let l = Line.open(1, "", "/nowhere", .Last)
+        l.server.fd = std.os.into_raw(move ours)
+        let _ = l.server.greet(mut l.core)
+        let _ = l.turn()
+        assert l.notice() is .None && l.server.wake(l.core.now_ns) == .Some(l.server.asked_ns + GREETS_NS)
+        // A minute later.
+        l.server.asked_ns -= 60 * GREETS_NS
+        assert l.turn() && l.server.is_open()
+        std.test.assert_eq("said", l.notice() ?? "", "the server does not answer yet; what you type waits")
+        assert l.server.wake(l.core.now_ns) is .None && !l.turn()
+        std.os.close_quiet(move theirs)
+        assert l.turn() && !l.server.is_open() && !l.server.slow
+    } }
+}

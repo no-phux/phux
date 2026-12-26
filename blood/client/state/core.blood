@@ -208,6 +208,8 @@ pub struct Core {
     priv typing: Option<Typing> = .None,
     /// The server does not speak the version it was greeted with.
     pub other_version: bool = false,
+    /// Why the server here, which passes this line on, does not get to the other computer.
+    pub unreached: str = "",
     priv ahead: Option<Ahead> = .None,
     /// What waits for the pane that has the keyboard after one that is about to go.
     priv after: Option<Ahead> = .None,
@@ -217,7 +219,7 @@ pub struct Core {
     priv told: Option<PaneId> = .None,
 }
 
-pub const LEFT_OUT: str = "Left out: what you typed for a program that has ended"
+pub const LEFT_OUT: str = "Some of what you typed did not arrive. Pause, or press Ctrl-U, to type again"
 priv const NOTICE_NS: u64 = 4000000000
 priv const RELOAD_KEY: str = "phux.config.reload/v1"
 /// `phux server restart` says so before it stops the server.

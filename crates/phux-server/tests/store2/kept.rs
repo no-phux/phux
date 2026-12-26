@@ -256,6 +256,21 @@ fn store_and_memory_forget_the_same_receipts() {
     assert!(left > 2 && left < RECEIPT_CAP, "{left}");
 }
 
+/// `ok` opens the store again after each request and compares.
+#[test]
+fn the_order_of_sessions_outlives_the_server() {
+    let mut server = Server::new();
+    let one = server.session("one", SessionLifetime::Persistent);
+    let two = server.session("two", SessionLifetime::Persistent);
+    server.ok(Op::SessionMove {
+        session: two,
+        before: Some(one),
+    });
+    let opened = server.after_crash().model;
+    let rank = |key| opened.session(key).unwrap().standing();
+    assert!(rank(two) < rank(one));
+}
+
 /// A host that asks again within the hour must hear the first answer, however
 /// much was asked in between.
 #[test]

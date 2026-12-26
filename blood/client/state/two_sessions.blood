@@ -12,7 +12,7 @@ pub fn Core.show_sessions(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
         let id = id_of_two(s.key)
         // As a 1.x server has it: nobody made this one, so it shows when there is something in it.
         if s.key == l.sessions.intake && s.tabs == 0 && s.blocks == 0 && id != mine { continue }
-        let row = SessionRow { id, name: s.name.clone(), tabs: s.tabs, clients: l.sessions.clients_of(s.key) }
+        let row = SessionRow { id, name: s.name.clone(), tabs: s.tabs, clients: l.sessions.clients_of(s.key), place: rows.len(), intake: s.key == l.sessions.intake }
         if id != mine { row.blocked = s.waiting; row.finished = s.unseen } else { row.name = v.session.name.clone() }
         c.origins.push((id, s.attrs.clone()))
         rows.push(row)

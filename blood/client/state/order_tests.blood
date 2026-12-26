@@ -70,3 +70,17 @@ test "the order that is there is asked for at the attach" {
     c.metadata_value(body)
     assert c.order == [bphux.key_text(id16(4))]
 }
+
+test "a session moves over the one next to it, and no further than its own kind" {
+    let c = ordered("")
+    for i in 0..4u64 { c.client.sessions[i].place = i }
+    c.client.sessions[3].intake = true
+    let all = c.client.clone()
+    assert next_to(all, 1, false) is .None && next_to(all, 1, true) == .Some(2) && next_to(all, 3, true) is .None && next_to(all, 4, false) is .None
+    all.recent_first = true
+    assert beside(all, 1).is_empty()
+    all.recent_first = false
+    for i in [0u64, 2] { all.sessions[i].project = .Some(Project { key: "p", name: "p" }) }
+    assert beside(all, 3) == [1, 3] && beside(all, 2) == [2]
+    assert moved(["a", "b", "c"], 0, 2) == ["b", "c", "a"] && moved(["a", "b", "c"], 2, 0) == ["c", "a", "b"]
+}

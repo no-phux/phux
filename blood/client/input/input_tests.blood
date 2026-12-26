@@ -34,6 +34,11 @@ test "what was typed for a program that is gone is left out up to the next pause
     r.send("ls")
     assert r.typed() == "ls"
     assert r.input.leave_out(true, r.now)
+    // Enter would run what follows behind the half line that is there. Ctrl-U clears it.
+    r.send("x\r")
+    assert r.typed() == ""
+    r.send("\x15ls")
+    std.test.assert_eq("cleared", r.typed(), "<${K_U}>ls")
 }
 
 test "a lone escape waits for silence, then is the program's" {

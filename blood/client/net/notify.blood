@@ -54,13 +54,13 @@ priv fn watched(c: bphux.state.Client) -> Vec<Watched> {
                 let at = bphux.screen.whereabouts(t, p, c.home)
                 let place = if at.is_empty() || at == c.session.name { c.session.name.clone() } else { "${at} in ${c.session.name}" }
                 if !p.id.host.is_empty() { place = "${place} on ${p.id.host}" }
-                out.push(Watched { pane: p.id.clone(), name: if p.agent.is_empty() { p.foreground.clone() } else { p.agent.clone() }, phase: phase_of(p.agent_state, asks), place, viewed: focus == .Some(p.id.clone()) })
+                out.push(Watched { pane: p.id.clone(), name: if p.agent.is_empty() { p.foreground.clone() } else { bphux.screen.agent_label(p.program_title, p.agent, p.cwd) }, phase: phase_of(p.agent_state, asks), place, viewed: focus == .Some(p.id.clone()) })
             }
         }
     }
     for f in c.far_agents {
         let place = if f.pane.host.is_empty() { f.session.clone() } else { "${f.session} on ${f.pane.host}" }
-        out.push(Watched { pane: f.pane.clone(), name: f.name.clone(), phase: phase_of(f.state, f.asks), place })
+        out.push(Watched { pane: f.pane.clone(), name: bphux.screen.agent_label(f.title, f.name, ""), phase: phase_of(f.state, f.asks), place })
     }
     out
 }
@@ -110,14 +110,16 @@ priv fn headline(p: Pending) -> str { if p.news == .Waits { "${p.name} needs you
 
 /// All that is due, as one.
 pub fn Notifier.due(mut n: Notifier, s: Settings, now_ns: u64) -> Option<Alert> {
+    if now_ns < (n.wake() ?? return .None) { return .None }
     let all: Vec<Pending> = []
     let later: Vec<Pending> = []
     for p in std.mem.take(mut n.pending) { if p.due_ns > now_ns { later.push(p.clone()) } else if n.first(p.pane, p.news, now_ns) { all.push(p.clone()) } }
     n.pending = move later
     if s.mode == .Off || all.is_empty() { return .None }
     if all.len() == 1 { return .Some(Alert { title: headline(all[0]), body: all[0].place.clone() }) }
-    let names: Vec<str> = []
-    for p in all { names.push(headline(p)) }
+    // One word for all of them stands in the title.
+    let alike = all.all({ p => p.news == all[0].news })
+    let names = [if alike { p.name.clone() } else { headline(p) } for p in all]
     .Some(Alert { title: if all.any({ p => p.news == .Waits }) { "${all.len()} need you" } else { "${all.len()} done" }, body: std.text.join(names, ", ") })
 }
 
@@ -128,9 +130,12 @@ pub fn Notifier.takes_note(mut n: Notifier, pane: bphux.state.PaneId, seen: bool
 }
 
 pub fn Notifier.wake(n: Notifier) -> Option<u64> {
-    let at: Option<u64> = .None
-    for p in n.pending { at = .Some(std.num.min(at ?? p.due_ns, p.due_ns)) }
-    at
+    if n.pending.is_empty() { return .None }
+    let first = n.pending[0].due_ns
+    let last = first
+    for p in n.pending { first = std.num.min(first, p.due_ns); last = std.num.max(last, p.due_ns) }
+    // What comes one shortly after another is told once.
+    .Some(std.num.min(last, first + GATHER_NS))
 }
 
 /// Tells the person what there is to tell.

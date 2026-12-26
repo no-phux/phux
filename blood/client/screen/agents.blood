@@ -52,7 +52,7 @@ pub fn SideData.list(mut d: SideData, move a: Agent, own: bool) {
 
 priv fn far_row(a: bphux.state.FarAgent) -> Agent {
     let state: State = if a.asks { .NeedsYou } else { agent_state(a.state, a.seen) }
-    Agent { pane: a.pane.clone(), place: a.session.clone(), name: a.name.clone(), state, session: a.session.clone() }
+    Agent { pane: a.pane.clone(), place: a.session.clone(), name: agent_label(a.title, a.name, ""), state, session: a.session.clone() }
 }
 
 priv fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
@@ -60,11 +60,12 @@ priv fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
         for s in c.tabs[i].root.slots() {
             for e in s.entries {
                 let .Some(p) = c.pane(e.pane) else { continue }
-                // A script that asks waits for a person too, and is listed by what runs there.
+                // A script that asks waits for a person too, and is listed by its question.
                 let asks = p.ask is .Some(_)
                 if p.agent.is_empty() && !asks { continue }
                 let state: State = if (asks || p.urgent) && p.ended is .None { .NeedsYou } else { pane_state(p) ?? .Unknown }
-                let name = if p.agent.is_empty() { work_name(p, "") } else { p.agent.clone() }
+                let asked = if p.ask is .Some(q) { q.text.clone() } else { "" }
+                let name = if !p.agent.is_empty() { agent_label(p.program_title, p.agent, p.cwd) } else if asked.is_empty() { work_name(p, "") } else { asked }
                 if state != .Unknown && !d.staffed.contains(c.session.id) { d.staffed.push(c.session.id) }
                 if state == .NeedsYou { d.waiting += 1 }
                 if state == .Done { d.done += 1 }

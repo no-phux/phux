@@ -8741,6 +8741,39 @@
         },
         {
           "additionalProperties": false,
+          "description": "Put a session in front of another of this host, or last.\n\nThe order is everyone's, so it takes the right to organize the host.",
+          "properties": {
+            "session_move": {
+              "properties": {
+                "before": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/SessionKey"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The one it goes in front of; last if left out."
+                },
+                "session": {
+                  "$ref": "#/$defs/SessionKey",
+                  "description": "The session."
+                }
+              },
+              "required": [
+                "session"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "session_move"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Accept an imported session ([`super::Session::awaiting`]).",
           "properties": {
             "session_accept": {
@@ -10520,6 +10553,15 @@
           },
           "type": "array",
           "uniqueItems": true
+        },
+        "place": {
+          "description": "Its rank among this host's sessions, set when people move it. Without\none it stands at [`Self::created`] times 4096, so a new one is last.\nEvery list sorts by rank and then by key.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "revision": {
           "$ref": "#/$defs/Revision",

@@ -86,7 +86,10 @@ priv fn Input.menu_key(mut i: Input, c: bphux.state.Client, o: bphux.state.Overl
         else if t.several && on is .Some(n) { i.show(.Menu { title: title.clone(), filter: filter.clone(), chosen: at, rows: rows.clone(), foot: foot.clone(), terms: .Some(t.tick(n)) }) }
         return
     }
-    if k.code == K_ENTER {
+    // The digit of a row takes it, until something else is typed.
+    let taken: Option<u64> = if filter.is_empty() && k.mods == 0 { left.find_index({ n => rows[n].digit > 0 && k.text == "${rows[n].digit}" }) } else { .None }
+    if taken is .Some(n) { at = n }
+    if k.code == K_ENTER || taken is .Some(_) {
         if left.is_empty() { return }
         i.out.push(.Dismiss)
         // As a bound action would.
