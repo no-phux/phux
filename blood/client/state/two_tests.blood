@@ -41,8 +41,11 @@ priv fn gone_out(mut c: Core) -> Vec<(u8, Vec<u8>)> {
     all
 }
 
-priv fn met() -> Core fails { std.Malformed } {
+priv fn met() -> Core fails { std.Malformed } { met_as(0)? }
+
+priv fn met_as(role: u8) -> Core fails { std.Malformed } {
     let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    c.role = role
     c.meet(bphux.two.Link.new("work"))
     c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
@@ -182,4 +185,16 @@ test "a program is stopped where it is, and only an end that a person asked for 
     assert bphux.field(out[0].1, 8) != bphux.field(out[1].1, 8)
     said_two(mut c, 1, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"title\":null,\"activity\":\"unknown\",\"directory\":null,\"progress\":null,\"note\":\"frozen\"}}}")?
     assert c.client.panes[0].frozen
+}
+
+test "who only watches sizes the panes and types nothing, and who takes them has the keyboard of each" {
+    let watches = met_as(bphux.VIEWER)?
+    open_first(mut watches)?
+    watches.act(.SendKey { key: Key { code: 20, text: "a" } })
+    watches.act(.Paste { text: [104, 105] })
+    assert !gone_out(mut watches).any({ f => f.0 == bphux.two.INPUT }) && watches.client.notices.len() > 0
+    let takes = met_as(bphux.TAKE)?
+    let _ = gone_out(mut takes)
+    open_first(mut takes)?
+    assert gone_out(mut takes).filter({ f => f.0 == bphux.two.LEASE_CLAIM }).len() == 1
 }

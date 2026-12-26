@@ -34,6 +34,10 @@ pub struct Link {
     pub cell: Option<(u64, u64)> = .None,
     /// Every terminal keeps the size it has here.
     priv locked: bool = false,
+    /// Nothing this client does reaches a program, so it only watches.
+    pub watches: bool = false,
+    /// Nobody else types into what it draws, until it lets go.
+    pub takes: bool = false,
     priv typed: u64 = 0,
     priv told: Option<Showing> = .None,
     /// A tab was asked for because the session had none.

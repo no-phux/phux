@@ -7,11 +7,12 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     bphux.two.hello(mut c.out, "bphux/0.1.0")
     let link = move l
     link.lock_size(mut c.out, c.locked)
+    link.watches = c.role == bphux.VIEWER
+    link.takes = c.role == bphux.TAKE
     if c.elsewhere.on { link.look_everywhere(mut c.out) }
     c.two = .Some(move link)
     c.can.list = true
     c.can.paths = true
-    if c.role != 0 { c.client.connection = .Ended { why: "--viewer and --take are not in this client for a 2.0 server yet" } }
 }
 
 /// The number a pane goes by here. A block that this client may not see has none of its own.
@@ -298,6 +299,7 @@ pub fn Core.select_two(mut c: Core, index: u64) {
 pub fn Core.act_two(mut c: Core, a: Action) -> bool {
     match a {
         .SendKey { key } => {
+            if c.role == bphux.VIEWER { if key.press is .Down { c.say(.Warning, "You only watch here, so nothing is typed") }; return true }
             if !(key.press is .Release) { c.scroll_to(.Bottom) }
             for p in c.typed_into() { c.key_two(p, key) }
         },

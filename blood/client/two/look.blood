@@ -117,6 +117,7 @@ pub fn Link.opened(mut l: Link, mut out: std.bytes.Bytes, o: Opened) {
     let block = l.looks[i].block
     // One that is only here for what was typed into it does not hold the size.
     if l.locked && l.drawn().contains(block) { l.claim(mut out, block) }
+    if l.takes && l.drawn().contains(block) { l.take_keyboard(mut out, block, true) }
     if l.looks[i].starts is .Some(_) { return }
     for h in std.mem.take(mut l.looks[i].held) { l.put(mut out, block, h.0, h.1) }
     // The person has gone elsewhere since.
@@ -134,6 +135,7 @@ pub fn Link.look_again(mut l: Link, mut out: std.bytes.Bytes, block: Key) {
 
 /// Gives a block an event, or keeps it for when its view is open.
 pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, event: [u8]) {
+    if l.watches { return }
     let i = l.look_at(block) ?? {
         // One that has just come is typed into before it has a size.
         if !l.drawn().contains(block) { return }
@@ -150,6 +152,7 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
 
 /// Answers a program of a block that asked the terminal something, in the bytes a terminal answers with.
 pub fn Link.give(mut l: Link, mut out: std.bytes.Bytes, block: Key, bytes: [u8]) {
+    if l.watches { return }
     let .Some(i) = l.look_at(block) else { return }
     if l.looks[i].view is .Open { stream, plain: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, PROGRAM, format, bytes) }
 }
