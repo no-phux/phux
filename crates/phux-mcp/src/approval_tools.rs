@@ -104,6 +104,8 @@ mod tests {
             signal: None,
             subjects: vec!["@7".to_owned()],
             credential: None,
+            says: None,
+            sent: None,
             requested_at_ms: 1,
             expires_at_ms: 2,
         };

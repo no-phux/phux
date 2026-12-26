@@ -1,4 +1,4 @@
-//! The shared nonsecret approval record for native and browser clients.
+//! What a server holds until the owner approves it, as every client is shown it.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,14 @@ pub struct Approval {
     /// The subjects it names, in the registry selector grammar.
     #[serde(default)]
     pub subjects: Vec<String>,
+    /// What it would do and to what, in words for a person. A 2.0 server says
+    /// this itself; names in it are quoted, and whoever asked may have chosen
+    /// them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub says: Option<String>,
+    /// What came with the request, cut when it is long. Whoever asked wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent: Option<String>,
     /// Nonsecret credential request details and the provider bound by the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<CredentialApproval>,
@@ -30,7 +38,7 @@ pub struct Approval {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CredentialApproval {
     /// Exact request to review. Its purpose is untrusted requester text.
-    pub request: phux_protocol::credentials::CredentialRequest,
+    pub request: crate::credentials::CredentialRequest,
     /// Authenticated provider connection chosen before the approval was published.
     pub provider: Requester,
 }

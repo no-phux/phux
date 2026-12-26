@@ -6,8 +6,8 @@
 //! gives for the block in question, so nothing here knows what kinds of block
 //! there are.
 //!
-//! What the owner wants to approve each time is refused, in words that say so:
-//! this server can't ask them yet.
+//! What the owner wants to approve each time is refused here, in words that say
+//! so. A request then waits for them ([`super::approvals`]).
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -76,10 +76,12 @@ impl Allowed {
     }
 }
 
+/// Why it is refused, for a program.
+pub(super) const NEEDS_APPROVAL: &str = "needs_approval";
+
 pub(super) fn not_approved(what: &str) -> No {
-    let why =
-        format!("the owner has to approve that you {what}, and this server can't ask them yet");
-    No::new(ErrorCode::PermissionDenied, "needs_approval", why)
+    let why = format!("the owner has to approve that you {what}");
+    No::new(ErrorCode::PermissionDenied, NEEDS_APPROVAL, why)
 }
 
 /// See the [module](self).
@@ -259,6 +261,27 @@ impl Rights {
             ..(*self.scope).clone()
         });
         true
+    }
+
+    /// The same, as if the owner had approved all that they want to.
+    pub(super) fn approved(&self, model: &Model) -> Self {
+        let mut scope = (*self.scope).clone();
+        for clause in scope.clauses.iter_mut().flatten() {
+            clause.held = Verbs::EMPTY;
+        }
+        scope.through = scope.sessions_of_named(model);
+        Self::of(scope)
+    }
+
+    /// Whether there is anything the owner approves each time.
+    pub(super) fn holds(&self) -> bool {
+        let mut clauses = self.scope.clauses.iter().flatten();
+        clauses.any(|clause| !clause.held.is_empty())
+    }
+
+    /// Whether this is who approves it.
+    pub(super) fn approves(&self) -> bool {
+        self.scope.is_owners && !self.scope.only_looks
     }
 
     /// Whether a change of the records can't take anything from it.
