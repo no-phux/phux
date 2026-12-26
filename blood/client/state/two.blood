@@ -50,7 +50,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         .Gone => c.finish(detach_reason(2)),
         .Refused { why } => { c.no_session = kind == bphux.ERROR && bphux.uint(body, 2) == SESSION_NOT_FOUND; c.client.connection = .Ended { why: one_line(why) } },
         .Say { text } => { c.say(.Warning, one_line(text)); c.show_two() },
-        .Picture { block } => if kind == bphux.two.SNAPSHOT { c.newest(block, body) } else { c.picture(block, kind, body) },
+        .Picture { block } => if !c.newest(block, kind, body) { c.picture(block, kind, body) },
         .Shows { block, format, lost } => c.shows(block, format, lost),
         .Note { block, note } => { c.show_two(); c.note_two(block, note) },
         .Over { block, why } => c.view_over(block, one_line(why)),

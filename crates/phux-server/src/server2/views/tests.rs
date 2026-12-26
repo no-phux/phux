@@ -193,9 +193,11 @@ impl Waiting {
     /// The views that were sent the newest since the last time.
     fn shown_to(&mut self) -> Result<Vec<u64>, Box<dyn std::error::Error>> {
         let mut streams = Vec::new();
-        while let Some(frame) = self.written.try_next() {
-            let message = wire::FromServer::decode(&frame)?;
-            if let wire::FromServer::Client(ToClient::Snapshot(newest)) = message {
+        let mut bytes = BytesMut::new();
+        while self.written.pull(&mut bytes) {}
+        while let Some(frame) = split_frame(&mut bytes)? {
+            let message = wire::FromServer::decode(&frame.freeze())?;
+            if let wire::FromServer::Client(ToClient::CutBegin(newest)) = message {
                 streams.push(newest.stream.get());
             }
         }
@@ -217,7 +219,6 @@ impl Waiting {
                 ToClient::CutBegin(cut) => format!("picture after {}", cut.after),
                 ToClient::CutChunk(_) => continue,
                 ToClient::CutReady(_) => "ready".to_owned(),
-                ToClient::Snapshot(newest) => format!("shows {}", newest.version),
                 ToClient::ViewEnd(end) => format!("{:?} at {:?}", end.why, end.last),
                 other => format!("{other:?}"),
             });
@@ -240,10 +241,10 @@ async fn what_shows_its_newest_skips_those_between() -> Tested {
         for _ in 0..20 {
             waiting.shows(vec![0; 3 * BEHIND_BYTES])?;
         }
-        assert_eq!(waiting.sent()?, ["shows 1"]);
+        assert_eq!(waiting.sent()?, ["picture after 1", "ready"]);
         waiting.written.wrote(3 * BEHIND_BYTES + 1024);
         waiting.host.with(|server, _| server.caught_up(1));
-        assert_eq!(waiting.sent()?, ["shows 20"]);
+        assert_eq!(waiting.sent()?, ["picture after 20", "ready"]);
         waiting.written.wrote(3 * BEHIND_BYTES + 1024);
         let ended = EndWhy::RunEnded;
         waiting

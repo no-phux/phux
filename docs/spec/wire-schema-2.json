@@ -4179,7 +4179,7 @@
           "type": "DeliveryKind"
         },
         {
-          "doc": "The format it comes in at first. `CUT_BEGIN` and `SNAPSHOT` each name their own.",
+          "doc": "The format it comes in at first. Each `CUT_BEGIN` names its own.",
           "id": 5,
           "name": "format",
           "required": true,
@@ -4212,7 +4212,7 @@
       "type_byte": "0xdd"
     },
     {
-      "doc": "A starting picture begins. What was shown before stays until it is complete.",
+      "doc": "A picture begins: where a stream starts, or the newest of a snapshot, of which those between may be skipped. What was shown before stays until it is complete.",
       "fields": [
         {
           "doc": "The view.",
@@ -4229,7 +4229,7 @@
           "type": "u32"
         },
         {
-          "doc": "The output it includes: `OUTPUT` goes on after this.",
+          "doc": "The output it includes: `OUTPUT` goes on after this. Of a snapshot, its number, rising within the run.",
           "id": 5,
           "name": "after",
           "required": true,
@@ -4262,7 +4262,7 @@
       "type_byte": "0xde"
     },
     {
-      "doc": "Part of a starting picture.",
+      "doc": "Part of a picture.",
       "fields": [
         {
           "doc": "The view.",
@@ -4298,7 +4298,7 @@
       "type_byte": "0xdf"
     },
     {
-      "doc": "A starting picture is complete. Show it.",
+      "doc": "A picture is complete. Show it.",
       "fields": [
         {
           "doc": "The view.",
@@ -4461,49 +4461,6 @@
       "from": "server, to a client",
       "name": "LOG_GAP",
       "type_byte": "0xe3"
-    },
-    {
-      "doc": "The newest value of a snapshot. Those between may be skipped.",
-      "fields": [
-        {
-          "doc": "The view.",
-          "id": 2,
-          "name": "stream",
-          "required": true,
-          "type": "stream"
-        },
-        {
-          "doc": "Its number, rising within the run.",
-          "id": 4,
-          "name": "version",
-          "required": true,
-          "type": "u64"
-        },
-        {
-          "doc": "How large it is.",
-          "id": 5,
-          "name": "size",
-          "required": false,
-          "type": "size"
-        },
-        {
-          "doc": "The format it is in.",
-          "id": 7,
-          "name": "format",
-          "required": true,
-          "type": "text"
-        },
-        {
-          "doc": "The value.",
-          "id": 6,
-          "name": "body",
-          "required": true,
-          "type": "data"
-        }
-      ],
-      "from": "server, to a client",
-      "name": "SNAPSHOT",
-      "type_byte": "0xe4"
     },
     {
       "doc": "Bytes from whoever serves the view, in the terms of its format.",

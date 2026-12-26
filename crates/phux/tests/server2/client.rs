@@ -18,7 +18,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::server::{Snapshot, ToClient};
+use phux_protocol::v2::server::{DeliveryKind, ToClient};
 use phux_protocol::v2::terminal::{
     Detail, Occupant, SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes,
 };
@@ -26,7 +26,7 @@ use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::screen::Screen;
+use crate::screen::{Newest, Screen};
 use crate::server::{SOON, until};
 
 /// A record of one side as the other's: they are the same JSON.
@@ -48,7 +48,7 @@ pub struct Client {
     changes: Vec<Change>,
     pub views: BTreeMap<StreamId, Screen>,
     /// What came of outputs that show only their newest, oldest first.
-    pub newest: VecDeque<Snapshot>,
+    pub newest: VecDeque<Newest>,
     /// What creators said of their own: the block, the name and the body.
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// What was last told to run in each block.
@@ -152,14 +152,21 @@ impl Client {
         match message {
             ToClient::EventSent(event) => self.event(event),
             ToClient::ViewOpened(view) => {
-                self.views.insert(view.stream, Screen::default());
+                let is_newest = view.delivery == DeliveryKind::Snapshot;
+                let screen = Screen {
+                    is_newest,
+                    ..Screen::default()
+                };
+                self.views.insert(view.stream, screen);
             }
             ToClient::CutBegin(cut) => {
                 let view = self.views.get_mut(&cut.stream).unwrap();
                 assert_eq!(cut.cut, view.cuts + 1);
                 *view = Screen {
                     size: cut.size.clone(),
+                    format: cut.format.as_str().to_owned(),
                     cuts: cut.cut,
+                    is_newest: view.is_newest,
                     last: cut.after,
                     ..Screen::default()
                 };
@@ -169,7 +176,11 @@ impl Client {
                 assert!(!view.ready);
                 view.bytes.extend_from_slice(&chunk.bytes.0);
             }
-            ToClient::CutReady(cut) => self.views.get_mut(&cut.stream).unwrap().ready = true,
+            ToClient::CutReady(cut) => {
+                let view = self.views.get_mut(&cut.stream).unwrap();
+                view.ready = true;
+                self.newest.extend(view.newest(cut.stream));
+            }
             ToClient::Output(output) => {
                 let view = self.views.get_mut(&output.stream).unwrap();
                 assert!(view.ready, "output in the middle of a picture");
@@ -178,7 +189,6 @@ impl Client {
                 self.output.extend_from_slice(&output.bytes.0);
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
-            ToClient::Snapshot(newest) => self.newest.push_back(newest.clone()),
             ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
             ToClient::ViewRefused(refused) => self.refused.push(refused.clone()),
             _ => {}

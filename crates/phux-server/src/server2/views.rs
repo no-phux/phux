@@ -8,13 +8,15 @@ use bytes::Bytes;
 use phux_core::block::{BlockKey, RunId};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
-use phux_protocol::v2::server::{CutBegin, CutChunk, CutReady, EndWhy, Output, Snapshot, ViewEnd};
+use phux_protocol::v2::server::{EndWhy, Output, ViewEnd};
 use phux_resource::creator::{Body, Cut, Item, OpenView, RunAt, Tag, ViewFailed};
 
 use super::client::BEHIND_BYTES;
 use super::host::Server;
-use super::same;
 use super::sizes::ViewId;
+use newest::Whole;
+
+mod newest;
 
 /// How long a creator gets to draw a picture.
 const DRAWS_WITHIN: Duration = Duration::from_secs(10);
@@ -165,48 +167,6 @@ impl Server {
         }
     }
 
-    /// An output that shows only its newest has a new one.
-    pub(super) fn renewed(&mut self, at: RunAt, output: &Tag) {
-        for id in self.views.of_block(at.block, Some(at.run)) {
-            let view = self.views.all.get(&id);
-            if view.is_some_and(|view| view.output == *output) {
-                self.renew(id);
-            }
-        }
-    }
-
-    /// Send the newest to a view that has an older one. A client that reads
-    /// slowly gets it once it has caught up, and never hears of those between.
-    fn renew(&mut self, id: ViewId) {
-        let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
-        else {
-            return;
-        };
-        let State::Shows(has) = &mut view.state else {
-            return;
-        };
-        let rest = self.registry.around();
-        let newest = rest.newest(view.block, view.run, &view.output);
-        if let Some(newest) = newest.filter(|newest| newest.version > *has) {
-            if client.out.is_full() || client.out.has_picture() {
-                return;
-            }
-            *has = newest.version;
-            self.views.turns += 1;
-            view.turn = self.views.turns;
-            client.out.say_picture(Snapshot {
-                stream: id.1,
-                version: newest.version,
-                size: newest.value.size.map(same::size),
-                format: newest.value.format.as_str().into(),
-                body: wire::Data(Bytes::clone(&newest.value.body)),
-            });
-        }
-        if let Some(why) = view.ending {
-            self.end_view(id, why, None);
-        }
-    }
-
     fn chunk(&mut self, id: ViewId, seq: u64, body: &Body) {
         let (Some(view), Some(client)) = (self.views.all.get_mut(&id), self.clients.get(&id.0))
         else {
@@ -274,29 +234,15 @@ impl Server {
         };
         view.cuts += 1;
         view.state = State::Follows(cut.after);
-        let number = view.cuts;
-        client.out.say(CutBegin {
-            stream,
-            cut: number,
+        let whole = Whole {
+            cut: view.cuts,
             after: cut.after,
-            size: cut.size.map(same::size),
-            format: view.format.as_str().into(),
-            leaves_out: cut.leaves_out.then_some(true),
-        });
-        let body = Bytes::clone(&cut.body);
-        for (index, from) in (0..body.len()).step_by(client.chunk).enumerate() {
-            let to = body.len().min(from + client.chunk);
-            client.out.say_picture(CutChunk {
-                stream,
-                cut: number,
-                index: u32::try_from(index).unwrap_or(u32::MAX),
-                bytes: wire::Data(body.slice(from..to)),
-            });
-        }
-        client.out.say(CutReady {
-            stream,
-            cut: number,
-        });
+            size: cut.size,
+            format: &view.format,
+            leaves_out: cut.leaves_out,
+            body: &cut.body,
+        };
+        whole.send(client, stream);
         for (seq, body) in chunks {
             self.chunk(id, seq, &body);
         }

@@ -14,7 +14,20 @@ priv fn shows_content(format: str) -> Core fails { std.Malformed } {
 }
 
 priv fn newest(mut c: Core, format: str, version: u64, body: [u8]) fails { std.Malformed } {
-    c.apply(bphux.two.SNAPSHOT, frame([(2, num(9, 8)), (4, num(version, 8)), (6, body.to_vec()), (7, std.bytes.of_str(format))]))?
+    cut_begins(mut c, format, version)?
+    let half = body.len / 2
+    cut_comes(mut c, version, body[..half])?
+    cut_comes(mut c, version, body[half..])?
+    c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(version, 4))]))?
+    c.settle()
+}
+
+priv fn cut_begins(mut c: Core, format: str, version: u64) fails { std.Malformed } {
+    c.apply(bphux.two.CUT_BEGIN, frame([(2, num(9, 8)), (4, num(version, 4)), (5, num(version, 8)), (7, std.bytes.of_str(format))]))?
+}
+
+priv fn cut_comes(mut c: Core, version: u64, part: [u8]) fails { std.Malformed } {
+    c.apply(bphux.two.CUT_CHUNK, frame([(2, num(9, 8)), (4, num(version, 4)), (6, part.to_vec())]))?
     c.settle()
 }
 
@@ -44,6 +57,26 @@ test "a text is read in its pane, and nothing is typed there" {
     // A newer one of it leaves the person where they read.
     newest(mut c, "text/plain", 2, b"one\ntwo\n3\n4\n5\n6\n8\n9\n")?
     assert seen(c).starts_with("3\n") && !gone_out(mut c).any({ f => f.0 == bphux.two.INPUT })
+}
+
+test "what is shown stays until all of the next one is here, and one without end is left out" {
+    let c = shows_content("text/plain")?
+    newest(mut c, "text/plain", 1, b"first")?
+    cut_begins(mut c, "text/markdown", 2)?
+    cut_comes(mut c, 2, b"second")?
+    // A piece of one that was given up.
+    cut_comes(mut c, 1, b"old")?
+    assert seen(c).starts_with("first") && c.contents[0].format == "text/plain"
+    c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(2, 4))]))?
+    c.settle()
+    assert seen(c).starts_with("second") && !seen(c).contains("old") && c.contents[0].format == "text/markdown"
+    cut_begins(mut c, "text/plain", 3)?
+    let part: Vec<u8> = [120u8 for _ in 0..1024 * 1024]
+    for _ in 0..5 { cut_comes(mut c, 3, part)? }
+    assert c.contents[0].sent.len() == 0
+    c.apply(bphux.two.CUT_READY, frame([(2, num(9, 8)), (4, num(3, 4))]))?
+    c.settle()
+    assert seen(c).starts_with("second")
 }
 
 test "a picture is laid into the cells of its pane, and one that is no picture says so" {
