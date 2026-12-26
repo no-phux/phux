@@ -60,25 +60,33 @@ pub fn Link.drop_typed(mut l: Link) -> u64 {
 pub fn Link.close_looks(mut l: Link) {
     let looks = std.mem.take(mut l.looks)
     let .Some(v) = l.mirror.view else { return }
+    l.typed_at = if l.own.screen(v) is .Some(s) { if running(v, s.focus) is .Some(run) { .Some((s.focus, run)) } else { .None } } else { .None }
     for x in looks {
         let held: Vec<(u8, Vec<u8>)> = [h.clone() for h in x.held if h.0 == TYPED || h.0 == PASTED]
-        if !held.is_empty() { l.looks.push(Look { block: x.block, size: x.size, told: (0, 0, .None), of: (0, true), held, meant: .Some(x.meant ?? run_of(v, x.block).0) }) }
+        if !held.is_empty() { l.looks.push(Look { block: x.block, size: x.size, told: (0, 0, .None), of: (0, true), held, meant: if x.meant is .Some(run) { .Some(run) } else { running(v, x.block) } }) }
     }
 }
 
-/// The session was read again. True when something was typed for a program that does not run any more, which
-/// nobody gets.
-pub fn Link.left_out(mut l: Link) -> bool {
-    let .Some(v) = l.mirror.view else { return false }
-    if !l.mirror.current { return false }
+/// The run that is typed into there, unless it has ended.
+priv fn running(v: View, block: Key) -> Option<u64> {
+    let run = v.row(block)?.block.run.clone()?
+    if run.state == "ended" { .None } else { .Some(run.id) }
+}
+
+/// The session was read again. Whether another program runs by now where the keyboard was, and whether
+/// something was typed here for one that does not run any more. Nobody gets that.
+pub fn Link.came_back(mut l: Link) -> (bool, bool) {
+    let .Some(v) = l.mirror.view else { return (false, false) }
+    if !l.mirror.current { return (false, false) }
     let lost = false
     for x in mut l.looks {
         let .Some(run) = std.mem.take(mut x.meant) else { continue }
-        if v.row(x.block) is .Some(_) && run_of(v, x.block).0 == run { continue }
+        if running(v, x.block) == .Some(run) { continue }
         x.held.clear()
         lost = true
     }
-    lost
+    let other = match std.mem.take(mut l.typed_at) { .Some(at) => running(v, at.0) != .Some(at.1), .None => false }
+    (other, lost)
 }
 
 pub fn Link.end(mut l: Link, block: Key) {
@@ -202,7 +210,7 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
     let waits = l.looks[i].starts is .Some(_) || match l.looks[i].view { .None | .Asked { .. } => true, .Over => l.looks[i].of.1, .Open { .. } => false }
     if waits {
         if l.looks[i].held.len() < MOST_HELD_INPUT { l.looks[i].held.push((act, event.to_vec())) }
-        if l.mirror.view is .Some(v) { if !l.mirror.current && l.looks[i].meant is .None && l.looks[i].starts is .None { l.looks[i].meant = .Some(run_of(v, block).0) } }
+        if l.mirror.view is .Some(v) { if !l.mirror.current && l.looks[i].meant is .None && l.looks[i].starts is .None { l.looks[i].meant = running(v, block) } }
         return
     }
     if l.looks[i].view is .Open { stream, events: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, act, format, event) }

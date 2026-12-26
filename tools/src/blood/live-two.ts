@@ -402,7 +402,11 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await step("attached again, all of it is there", () => divided() && text().includes("left"));
     await stop("SIGKILL");
     await step("a server that dies is said to be gone", () => text().includes("trying again"));
+    keys("Enter", "echo st''ray", "Enter");
     server = boot();
+    await step("what was typed for a program that has ended is left out", () =>
+      text().includes("Left out: what you typed"),
+    );
     await step(
       "and is attached to again when it returns",
       () => !text().includes("trying again") && text().includes("+ session") && divided(),

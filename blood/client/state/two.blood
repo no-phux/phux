@@ -124,7 +124,8 @@ priv fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str, ended: bool)
 pub fn Core.show_two(mut c: Core) {
     if c.client.connection is .Ended { .. } { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
-    if l.left_out() { c.say(.Warning, "What you typed while the server was away was for a program that has ended. It is left out.") }
+    let (other, lost) = l.came_back()
+    if other || lost { c.other_program = .Some(lost) }
     if l.mirror.view is .Some(v) && l.mirror.current {
         c.client.connection = .Attached
         c.placed = true
