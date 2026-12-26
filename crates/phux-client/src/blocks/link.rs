@@ -364,6 +364,7 @@ impl Link {
             caller: None,
             session: same(&session)?,
             host: None,
+            name: None,
             asked_by: None,
         };
         self.queue(read)

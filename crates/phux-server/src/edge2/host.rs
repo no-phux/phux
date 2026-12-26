@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use phux_core::SessionKey;
-use phux_core::block::HostKey;
+use phux_core::block::{HostKey, Session};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::Change;
 
@@ -61,6 +61,33 @@ impl Moment<'_> {
             view.stops = model.stops().map(same).collect::<Result<_, _>>()?;
         }
         Ok(view)
+    }
+
+    /// The session that someone means who says no more than its name. If that
+    /// is empty it is the oldest that a client shows, or the oldest with anything
+    /// in it; the one that takes in the rest is the last choice.
+    #[must_use]
+    pub fn meant(&self, name: &str, viewer: &Viewer<'_>) -> Option<SessionKey> {
+        let seen = Seen {
+            model: self.model,
+            viewer,
+        };
+        let sessions = self.model.sessions();
+        let mut sessions = sessions.filter_map(|row| seen.session(row.key));
+        if !name.is_empty() {
+            return sessions.find(|one| one.name == name).map(|one| one.key);
+        }
+        let is_shown = |key: SessionKey| {
+            let mut clients = self.live.host.clients.values();
+            let key = convert::session(key);
+            viewer.sees_all() && clients.any(|one| one.session == Some(key))
+        };
+        let rank = |one: &Session| {
+            let is_intake = one.key == self.model.intake();
+            (is_intake, !is_shown(one.key), one.created, one.key)
+        };
+        let filled = sessions.filter(|one| !one.tabs.is_empty());
+        filled.min_by_key(|one| rank(one)).map(|one| one.key)
     }
 }
 

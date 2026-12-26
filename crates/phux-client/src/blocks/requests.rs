@@ -127,6 +127,7 @@ impl Link {
             caller: None,
             session,
             host: None,
+            name: None,
             asked_by: None,
         };
         self.send(read).await?;
