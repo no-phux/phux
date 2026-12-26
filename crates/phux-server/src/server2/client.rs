@@ -15,6 +15,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use super::rights::Rights;
+use super::shown::Drawn;
 use crate::edge2::Viewer;
 
 /// Bytes that may wait for a client before its views stop following. They go
@@ -47,9 +48,8 @@ pub(super) struct Client {
     /// Most bytes in one piece of a picture.
     pub(super) chunk: usize,
     pub(super) wants: wire::Subscription,
-    /// The session it said last that it draws, and the block in there that has
-    /// the keyboard.
-    pub(super) shown: (Option<wire::SessionKey>, Option<wire::BlockKey>),
+    /// What it said last that it draws.
+    pub(super) shown: Drawn,
     /// How many views it has opened.
     pub(super) streams: u64,
     pub(super) out: Out,

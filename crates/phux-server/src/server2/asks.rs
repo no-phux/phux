@@ -22,6 +22,7 @@ use super::handover::TooMany;
 use super::host::Server;
 use super::rights::{On, may_go, not_approved, verb};
 use super::same;
+use super::shown::Drawn;
 use super::sizes::fits;
 use super::views::{Pace, State, UP_BYTES, View};
 use crate::creators::{Apply, Opening};
@@ -257,9 +258,11 @@ impl Server {
         let key = SessionKey::from_bytes(*ask.session.as_bytes());
         let view = self.moment().session(key, &one.viewer());
         let view = view.map_err(|why| broken(&why))?;
+        let mut view = view.ok_or_else(|| not_found("that session"))?;
+        view.last_shown = self.last_shown(one, key, &view);
         one.out.say(SessionViewed {
             request_id: ask.request_id,
-            view: Box::new(view.ok_or_else(|| not_found("that session"))?),
+            view: Box::new(view),
             more: None,
         });
         Ok(())
@@ -400,7 +403,12 @@ impl Server {
             .collect();
         let news = self.live.client(line);
         self.announce(&news);
-        self.shows(client, (showing.session, showing.block), now_stamp());
+        let shown = Drawn {
+            session: showing.session,
+            tab: showing.tab,
+            block: showing.block,
+        };
+        self.shows(client, shown, now_stamp());
         // A person's looking takes marks away for all of their clients.
         let marks = self.clients.get(&client);
         let marks = marks.filter(|one| one.rights.on(On::Host).has(Verb::Bind));

@@ -1,9 +1,9 @@
 //! Plugin values: they survive a restart, leave with their place, and keep
 //! their bounds.
 
-use phux_core::block::{BlockKey, CloseTarget, Outcome};
+use phux_core::block::{BlockKey, CloseTarget, Outcome, TabKey};
 use phux_core::{PrincipalId, SessionLifetime, Stamp};
-use phux_server::org_store::v2::{DataRefuse, Store};
+use phux_server::org_store::v2::{DataRefuse, Place, Store};
 use rusqlite::Connection;
 
 use super::server::{Server, plain};
@@ -119,10 +119,21 @@ fn a_person_comes_back_to_the_session_shown_last() -> Tested {
         before,
         "it was the last one already"
     );
+    // Where they were in one changes nothing of that.
+    let place = |tab: u8, block: Option<u8>| Place {
+        tab: TabKey::from_bytes([tab; 16]),
+        block: block.map(|key| BlockKey::from_bytes([key; 16])),
+    };
+    server.store.put_place(&me, work, place(1, Some(1)))?;
+    server.store.put_place(&me, work, place(2, None))?;
+    server.store.put_place(&you, work, place(3, Some(3)))?;
     server.ok(close(CloseTarget::Session(never), 0));
     let crashed = server.after_crash().store;
     assert_eq!(order(&crashed, &me)?, [side, work]);
     assert_eq!(order(&crashed, &you)?, [work]);
+    assert_eq!(crashed.place(&me, work)?, Some(place(2, None)));
+    assert_eq!(crashed.place(&you, work)?, Some(place(3, Some(3))));
+    assert_eq!(crashed.place(&me, side)?, None);
     drop(crashed);
     // What somebody looked at is for nobody who reads the session's values.
     let key: String = Connection::open(server.dir.path().join("crashed/v2.sqlite3"))?.query_row(
