@@ -61,6 +61,8 @@ pub struct Server {
     /// Tries since it last answered, and when the next one is.
     pub tries: u64 = 0,
     priv retry_ns: u64 = 0,
+    /// The person asked for a try while one was under way that began without what they want, such as a start.
+    priv wished: bool = false,
     /// The connections there have been.
     priv dials: u64 = 0,
     /// It refused the version it was greeted with.
@@ -215,6 +217,7 @@ pub fn Server.greet(mut s: Server, mut core: bphux.state.Core) -> bool needs { I
 }
 
 pub fn Server.wait(mut s: Server, now_ns: u64) {
+    if std.mem.take(mut s.wished) { s.stands = .Trying; s.tries = 0; s.retry_ns = now_ns; return }
     // Each try to another computer costs a program and a good deal of network.
     s.retry_ns = now_ns + if s.host.is_empty() { std.num.min(RETRY_NS << std.num.min(s.tries, 5), LONGEST_RETRY_NS) } else { RETRY_NS << std.num.min(s.tries, 6) }
     s.tries += 1
@@ -327,7 +330,7 @@ pub fn Server.link(s: Server) -> bphux.two.Link { bphux.net.link_to(s.target, .N
 
 /// Goes where the person or the server says: another session, another version of the protocol, away.
 pub fn Server.follow(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
-    if core.placed && s.fd >= 0 { s.refused = false; s.starts = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
+    if core.placed && s.fd >= 0 { s.refused = false; s.starts = false; s.wished = false; s.stands = .Here; s.returns = false; s.looks_until_ns = .None }
     let unreached = std.mem.take(mut core.unreached)
     if !unreached.is_empty() { return s.no_way(mut core, .Lost, unreached) }
     if core.other_version {
