@@ -134,7 +134,7 @@ priv fn shows(f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out
 priv fn look_again(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let was = std.mem.take(mut s.awaits) ?? { return }
     // Who has gone to another pane since wants to be there.
-    if was.from != f.focus || shows(f, was.act, mut out) { return }
+    if was.from is .Some(_) && was.from != f.focus || shows(f, was.act, mut out) { return }
     if was.left > 1 {
         was.left -= 1
         s.awaits = .Some(was)

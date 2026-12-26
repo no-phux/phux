@@ -207,12 +207,22 @@ test "a session that is asked for before its server told of it is shown when it 
     for _ in 0..LOOKS { heard(mut s, f, .Due { what: "awaited" }, mut out) }
     assert out.asks[out.asks.len() - 1] is .Say { text: "No session never is known here.", .. } && s.awaits is .None
     // Who goes to another pane meanwhile stays there.
+    f.focus = .Some(desk.base.PaneRef { line: HERE, pane: bphux.state.PaneId.local(2) })
     command(mut s, f, desk.base.named("show session=soon"), .None, mut out)
     f.computers[0].sessions.push(desk.base.Session { name: "soon", line: HERE })
     f.focus = .Some(desk.base.PaneRef { line: HERE, pane: bphux.state.PaneId.local(3) })
     let m = out.asks.len()
     heard(mut s, f, .Due { what: "awaited" }, mut out)
     assert out.asks.len() == m && s.awaits is .None
+    // In a window that opens, the first pane gets the keyboard by itself.
+    let early = State {}
+    let first = desk.base.Out {}
+    f.focus = .None
+    command(mut early, f, desk.base.named("show session=first"), .None, mut first)
+    f.focus = .Some(desk.base.PaneRef { line: HERE, pane: bphux.state.PaneId.local(1) })
+    f.computers[0].sessions.push(desk.base.Session { name: "first", line: HERE })
+    heard(mut early, f, .Due { what: "awaited" }, mut first)
+    assert first.asks[first.asks.len() - 1] is .Show { place, .. } && place.session == "first"
     command(mut s, f, desk.base.named("show"), .None, mut out)
     assert out.asks[m] is .Say { text: "show needs the name of a session", .. } && s.awaits is .None
 }
