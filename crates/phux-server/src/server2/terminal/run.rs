@@ -210,7 +210,8 @@ impl Run {
     /// Say again what an agent said to the server process before. It stands as
     /// before, unless the screen says something else by now.
     pub(super) fn still(&self) {
-        let state = match lock(&self.told).status.activity {
+        let activity = lock(&self.told).status.activity;
+        let state = match activity {
             Activity::NeedsYou => ReportedAgentState::Blocked,
             Activity::Done => ReportedAgentState::Done,
             _ => return,
