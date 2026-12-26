@@ -188,6 +188,7 @@ impl Deed {
                 block: a,
                 run,
                 outcome: Outcome::Exited { code: 0 },
+                why: None,
             }
         })
     }

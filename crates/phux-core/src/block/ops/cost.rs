@@ -265,6 +265,7 @@ fn costs(sessions: u32) -> Result<Vec<(&'static str, u64)>, Failed> {
         block: far,
         run: run(&host, far).ok_or("far has a run")?,
         outcome: Outcome::Exited { code: 0 },
+        why: None,
     };
     let share = Share::new(3000)?;
     let requests = [
