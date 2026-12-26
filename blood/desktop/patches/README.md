@@ -5,7 +5,7 @@ phux's own; none has been offered to Blood.
 
 What can be written beside `ui` is in [`../native`](../native), where a new Blood cannot conflict with
 it (`AppHost`): the menu bar of the Mac, opened links, files and folders, and Services; notifications, file
-dialogs and drops on the Mac and Linux; on the Mac what Quit means, the keyboard for the window that is left, and short
+dialogs and drops on the Mac and Linux; on the Mac the keyboard for the window that is left, and short
 waits that end on time; on Linux screen readers, pictures from the clipboard, what was selected
 last, X11's input methods and keys that work in every program. A patch is for what only `ui` can do, and keeps its code in new files where it
 can.
