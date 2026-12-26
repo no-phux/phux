@@ -1,0 +1,231 @@
+//! [`Computer`]: a server that a program which draws looks at.
+
+mod inner;
+mod records;
+mod stand_in;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use phux_client_core::blocks::Request;
+use phux_core::SessionKey;
+use phux_protocol::Version;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client as ask;
+use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::server::{Failed, ToClient};
+
+pub use records::Records;
+pub use stand_in::StandIn;
+
+use inner::Inner;
+
+/// Called from another thread when there is something new to look at, and not
+/// again before [`Computer::news`] was. No lock is held meanwhile.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// How a computer can be reached now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    /// It is being looked for. `why` the last try did not reach it, for a
+    /// person.
+    Looking {
+        /// Absent on the first try.
+        why: Option<String>,
+    },
+    /// It answers.
+    Here(Welcome),
+    /// Only a 1.x server answers there.
+    Old,
+    /// It does not let this device in, in its own words. Nobody tries again
+    /// before [`Computer::look`].
+    Refused(String),
+}
+
+/// What a server said of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Welcome {
+    /// The host, in every [`wire::BlockRef`] to one of its own blocks.
+    pub host: wire::HostKey,
+    /// This client's number there.
+    pub client: u32,
+    /// The version of the protocol.
+    pub protocol: Version,
+    /// The program's version, to show.
+    pub version: String,
+    /// Whether a 1.x server also runs there, with what was started in it. The
+    /// client of 1.x reaches it as it always did.
+    pub old_too: bool,
+}
+
+/// What happened, in order.
+#[derive(Debug)]
+pub enum News {
+    /// A new connection is there. No view of the one before is open.
+    Here,
+    /// It is gone, and is made again by itself where that can help.
+    Away,
+    /// The [`Records`] changed.
+    Records,
+    /// What became of something that was asked for with [`Computer::once`].
+    Became {
+        /// Its name.
+        operation: wire::OperationId,
+        /// What.
+        how: Became,
+    },
+    /// Anything else that the server said: about views, and answers to
+    /// [`Computer::say`].
+    Said(Box<ToClient>),
+}
+
+/// What became of something that was to be done once.
+#[derive(Debug)]
+pub enum Became {
+    /// It is done. For a change of blocks, what it did.
+    Done(Option<Box<wire::Applied>>),
+    /// The server did not do it, and says why.
+    Refused(Box<Failed>),
+    /// It was not sent, for this reason.
+    NotSent(String),
+    /// Nobody can tell. Asking again could do it twice, so say so to the
+    /// person.
+    Unknown(String),
+}
+
+/// Something to be done exactly once.
+#[derive(Debug, Clone)]
+pub enum Once {
+    /// Change blocks, tabs or sessions.
+    Change(Request),
+    /// Put input into a block. It goes in after what was asked before it.
+    Input {
+        /// The block.
+        block: wire::BlockRef,
+        /// The run it was typed for, as the open view names it. It goes into
+        /// no other.
+        run: wire::RunId,
+        /// What kind of input it is.
+        act: ask::Act,
+        /// The input, in a format the block takes.
+        input: wire::Opaque,
+    },
+    /// Answer a question.
+    Answer {
+        /// The block that asks.
+        block: wire::BlockRef,
+        /// The question.
+        ask: wire::AskId,
+        /// Its revision that was read.
+        revision: u64,
+        /// The answer.
+        reply: wire::Reply,
+    },
+}
+
+/// How to try.
+#[derive(Debug, Clone, Copy)]
+pub struct Tries {
+    /// How long one try may take.
+    pub within: Duration,
+    /// The wait after a try that failed, at first and at most.
+    pub wait: (Duration, Duration),
+    /// How long a connection may say nothing before it is asked whether it
+    /// is there, and then how long until it counts as gone.
+    pub quiet: Duration,
+}
+
+impl Default for Tries {
+    fn default() -> Self {
+        Self {
+            within: Duration::from_secs(10),
+            wait: (Duration::from_millis(500), Duration::from_secs(8)),
+            quiet: Duration::from_secs(10),
+        }
+    }
+}
+
+/// A computer that somebody looks at, for as long as they do.
+///
+/// It is for a program that draws: it never waits, may be used from
+/// any thread, and says by a [`Wake`] that there is something to look at. The
+/// connection is made in the background, and again whenever it breaks.
+///
+/// - **Where it is**: [`Computer::state`].
+/// - **What it has**: [`Computer::records`], the host's lists and the sessions
+///   that are followed. They stay while it is away.
+/// - **What it said**: [`Computer::news`], in order. After each
+///   [`News::Here`] nothing of the connection before is left: open the views
+///   again.
+/// - **What to do there**: [`Computer::once`], for all that must not be lost
+///   and must not happen twice, typing too. [`Computer::say`] for what only
+///   matters now, such as opening a view.
+///
+/// One that still runs 1.x is [`State::Old`]. Use the client of 1.x for it,
+/// with the same [`Target`], and look here again when that one says that the
+/// server became too new.
+///
+/// [`Target`]: phux_client_runtime::Target
+///
+/// Clones are the same one, and it ends with the last of them.
+#[derive(Debug, Clone)]
+pub struct Computer {
+    inner: Arc<Inner>,
+}
+
+impl Computer {
+    /// Where it is now.
+    #[must_use]
+    pub fn state(&self) -> State {
+        self.inner.lock().state.clone()
+    }
+
+    /// Everything since the last call, and wake again from now on.
+    #[must_use]
+    pub fn news(&self) -> Vec<News> {
+        self.inner.take()
+    }
+
+    /// Look at what it has. Don't wait in there.
+    pub fn records<T>(&self, look: impl FnOnce(&Records) -> T) -> T {
+        look(&self.inner.lock().records)
+    }
+
+    /// The session on the screen, whose records are then kept up to date. Those
+    /// of sessions that need somebody are without being asked for.
+    pub fn show(&self, session: Option<SessionKey>) {
+        self.inner.tell(|asked| asked.shown = session);
+    }
+
+    /// Have it done once, however often the connection breaks meanwhile. What
+    /// became of it comes as [`News::Became`] with this name.
+    #[must_use = "its outcome has this name"]
+    pub fn once(&self, what: Once) -> wire::OperationId {
+        let operation = wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes());
+        self.inner.tell(|asked| asked.once.push((operation, what)));
+        operation
+    }
+
+    /// Say something on the connection that is there now. `false`: there is
+    /// none, and it is not kept for the next.
+    pub fn say(&self, message: impl Into<FromClient>) -> bool {
+        self.inner.say(message.into())
+    }
+
+    /// A number for the next request that is sent with [`Self::say`].
+    #[must_use]
+    pub fn number(&self) -> u32 {
+        self.inner.number()
+    }
+
+    /// Look now whether it is there: the app came back, or the person asked.
+    pub fn look(&self) {
+        self.inner.tell(|asked| asked.look = true);
+    }
+
+    /// The network under this device is another one. A connection that can
+    /// move goes along.
+    pub fn moved(&self) {
+        self.inner.tell(|asked| asked.moved = true);
+    }
+}
