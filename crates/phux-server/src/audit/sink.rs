@@ -84,8 +84,8 @@ impl Recording {
     /// Start recording in `store`, a server's own directory.
     #[cfg(feature = "line2")]
     #[must_use]
-    pub(crate) fn start_in(store: &Path) -> Self {
-        init(&store.join(DIR));
+    pub(crate) fn start_in(store: &Path, reads: AuditReads) -> Self {
+        init_with_reads(&store.join(DIR), reads);
         Self(())
     }
 }
@@ -104,10 +104,25 @@ pub fn shutdown() {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
     if let Some(log) = log.as_mut() {
-        if let Err(error) = log.flush_summaries() {
-            failed(&error);
-        }
-        if let Err(error) = log.sync() {
+        settle(log);
+    }
+}
+
+/// Write what is still only counted, and go on: this process is about to
+/// become another program.
+#[cfg(feature = "line2")]
+pub(crate) fn write_out() {
+    let mut log = LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(log) = log.as_mut() {
+        settle(log);
+    }
+}
+
+fn settle(log: &mut AuditLog) {
+    for written in [log.flush_summaries(), log.sync()] {
+        if let Err(error) = written {
             failed(&error);
         }
     }

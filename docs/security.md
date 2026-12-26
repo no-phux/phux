@@ -171,16 +171,16 @@ bytes. A failed write never fails a command; `phux doctor` warns and
 `phux perf` counts `audit.write_failures`. A second server on the same state
 directory runs without a log rather than fork the chain.
 
-Every record falls into one of three classes:
+Classes:
 
 - `security`: `connection.refused`, `command.refused`, `approval.held`,
   `approval.decided`, `credential.added`, and `credential.removed`.
-- `change`: state-changing commands, file transfer chunks (`file.get`,
-  `file.put`), input leases, port and ssh-agent forwards, clipboard reads,
-  `open_url`, and non-local or delegated connections.
+- `change`: state-changing commands (2.0: `APPLY` and what it did), file
+  transfer chunks (`file.get`, `file.put`), input leases, port and ssh-agent
+  forwards, clipboard reads, `open_url`, and non-local or delegated connections.
 - `read`: read-only queries (`GET_*`, `ARRANGEMENT_GET`, `MIRROR_PROVIDE`,
   `DESCRIBE_API`, `PRIVACY_STATUS`, `HOST_CHECKLIST`, `FORWARD_LIST`,
-  `SEARCH`) and
+  `SEARCH`; 2.0: `*_READ`, `RESOLVE`, `SUBSCRIBE`, `VIEW_OPEN`) and
   local owner `connection.open`/`connection.close`.
 
 By default (`[audit] reads = "summary"`), `read` records from the local owner
@@ -189,10 +189,9 @@ in memory per `(client, action, target)` and written once per minute (and on
 server shutdown) as a signed, hash-chained `command.summary` record whose
 `detail` carries `client`, `count`, `first_ts`, and `last_ts`. Every
 `security` and `change` record, and every read over QUIC, WebSocket, SSH, or
-a workload/delegated identity, is still written one record per decision. Set
-`[audit] reads = "full"` in `config.toml`, or require it machine-wide with
-`audit-reads = "full"` in `/etc/phux/policy.toml`, to write every local read
-and connection as its own record.
+a workload/delegated identity, is still written one record per decision. With
+`[audit] reads = "full"` in `config.toml`, or `audit-reads = "full"` in
+`/etc/phux/policy.toml`, each local read and connection is a record of its own.
 
 ## Program resume
 
