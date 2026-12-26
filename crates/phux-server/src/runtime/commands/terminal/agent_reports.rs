@@ -1,13 +1,11 @@
 //! Agent state and asked reports into an instrumented Terminal.
 
 use phux_agent_session::asked::{AskedPayload, AskedSource};
-use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 use phux_terminal_api::actor::TerminalResource as _;
 use tokio::sync::oneshot;
 
 use crate::resource::ResourceHandle;
-use crate::runtime::apps::terminal::agent_state::withdraw_asks;
 use crate::runtime::commands::actor_reply;
 use crate::runtime::commands::terminal::signal::local_terminal;
 use crate::state::{ResolvedOwned, SharedState};
@@ -73,7 +71,10 @@ pub(crate) async fn handle_report_agent_state(
 
 /// Record a reported question (ADR-0036), or, with an empty question,
 /// withdraw the reported one `id` names.
-pub(crate) fn handle_report_asked(
+///
+/// A pane whose shell is at its prompt is refused: nothing there reads an
+/// answer, and one typed would run as a command.
+pub(crate) async fn handle_report_asked(
     state: &SharedState,
     terminal_id: &phux_protocol::ids::ResourceId,
     id: String,
@@ -129,6 +130,15 @@ pub(crate) fn handle_report_asked(
             format!("asked surface {surface} is not a document on this server"),
         );
     }
+    if is_at_prompt(&handle).await {
+        return CommandResult::error(
+            ErrorCode::InvalidCommand,
+            format!(
+                "the shell in {terminal_id} is at its prompt, so nothing there would read \
+                 the answer; ask while a program there waits for one"
+            ),
+        );
+    }
     let payload = AskedPayload {
         id,
         question,
@@ -148,24 +158,15 @@ pub(crate) fn handle_report_asked(
             &payload.into_event(),
         );
     }
-    tokio::task::spawn_local(withdraw_at_prompt(
-        state.clone(),
-        terminal_id.clone(),
-        handle,
-    ));
     CommandResult::Ok
 }
 
-/// Another program asked for a pane whose shell is at its prompt, where the
-/// answer would run as a command. The next prompt withdraws all other asks.
-async fn withdraw_at_prompt(state: SharedState, pane: ResourceId, handle: ResourceHandle) {
+async fn is_at_prompt(handle: &ResourceHandle) -> bool {
     let Ok(terminal) = handle.terminal() else {
-        return;
+        return false;
     };
     let process = super::screen::query_process_facet(terminal).await;
-    if process.is_some_and(|process| process.at_prompt) {
-        state.with_mut(|s| withdraw_asks(s, &pane));
-    }
+    process.is_some_and(|process| process.at_prompt)
 }
 
 fn validate_asked_payload(id: &str, question: &str, suggestions: &[String]) -> Option<String> {
