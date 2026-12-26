@@ -28,6 +28,10 @@ use super::{cli_runtime, command_on};
 /// tolerates fields it does not know, so adding one does not bump it.
 pub(crate) const SCHEMA_VERSION: u32 = 1;
 
+/// Set by a client that begins a session itself when its person wants one: a
+/// server started for it has none.
+pub(crate) const UNSEEDED_ENV: &str = "PHUX_UNSEEDED";
+
 /// Everything `phux bootstrap` was invoked with.
 pub(crate) struct BootstrapArgs {
     /// The root `--socket`, when given.

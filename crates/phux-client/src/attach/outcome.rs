@@ -60,6 +60,11 @@ pub enum AttachError {
     #[error("server refused the request: {0}")]
     Refused(String),
 
+    /// The first `ATTACH` of a connection named a session that is not there,
+    /// or `Last` when there is none. Same sentence as [`Self::Refused`].
+    #[error("server refused the request: {0}")]
+    NoSession(String),
+
     /// The server refused a facet command for the resource's kind
     /// (`WRONG_RESOURCE_KIND`): a Terminal command sent to a document. Same
     /// sentence as [`Self::Refused`]; the variant lets a caller name the verb

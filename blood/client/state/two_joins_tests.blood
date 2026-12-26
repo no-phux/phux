@@ -15,6 +15,12 @@ priv fn arrives(target: bphux.Target, start: bphux.two.Start, role: u8, sessions
     let c = Core.new(80, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     c.role = role
     c.meet(bphux.net.link_to(target, .None, start))
+    let (then, last) = reads_the_list(mut c, sessions)?
+    (c, then, last)
+}
+
+/// The server greets it and says which sessions it has.
+priv fn reads_the_list(mut c: Core, sessions: str) -> (Vec<u8>, Vec<u8>) fails { std.Malformed } {
     let host = S.bytes().view_of().to_vec()
     let _ = gone_out(mut c)
     c.apply(bphux.HELLO_OK, frame([(5, host.clone()), (12, host), (13, num(4, 4))]))?
@@ -22,8 +28,28 @@ priv fn arrives(target: bphux.Target, start: bphux.two.Start, role: u8, sessions
     assert asked == [bphux.two.HOST_READ]
     let number = (bphux.field(body, 1) ?? b"").to_vec()
     c.apply(bphux.two.HOST_VIEW, frame([(1, number), (4, std.bytes.of_str("{\"live\":1,\"sessions\":[${sessions}],\"clients\":[]}"))]))?
-    let (then, last) = asked_now(mut c)
-    (c, then, last)
+    asked_now(mut c)
+}
+
+/// The next connection, with `target` when the person goes there. The number is that of what reads the session.
+priv fn goes_on(mut c: Core, target: Option<bphux.Target>) -> (Core, Vec<u8>) needs { std.sys.Random, std.sys.Clock } fails { std.Malformed } {
+    let had = std.mem.take(mut c.two)
+    if target is .Some(to) { had = .Some(bphux.net.link_to(to, had, .Begins)) }
+    let next = bphux.net.renewed(mut c, move had, 0)
+    let _ = gone_out(mut next)
+    let host = S.bytes().view_of().to_vec()
+    next.apply(bphux.HELLO_OK, frame([(5, host.clone()), (12, host), (13, num(4, 4))]))?
+    let out = gone_out(mut next)
+    let read = out.find_index({ f => f.0 == bphux.two.SESSION_READ }) ?? { assert false; return (next, []) }
+    (next, (bphux.field(out[read].1, 1) ?? b"").to_vec())
+}
+
+/// The session comes, without a tab. What goes out then.
+priv fn comes_empty(mut c: Core, k: bphux.two.Key, move number: Vec<u8>) -> Vec<u8> fails { std.Malformed } {
+    let all = "\"session\":{\"key\":\"${k.text()}\",\"name\":\"it\",\"tabs\":[]},\"tabs\":[],\"blocks\":[],\"closes\":[],\"left\":[]"
+    let view = "{\"host\":\"${S.text()}\",\"server\":\"${S.text()}\",\"view\":9,\"live\":0,${all}}"
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, number), (4, std.bytes.of_str(view))]))?
+    asked_now(mut c).0
 }
 
 test "an app that is opened starts nothing on another computer" {
@@ -62,9 +88,21 @@ test "a 1.x server with no session gets one for who went there, and none for who
 }
 
 test "a connection that comes back starts nothing in a session that is empty by now" {
-    let (c, _, _) = arrives(.Last, .Begins, 0, session_line(S, "work", "\"${OTHER.text()}\""))?
-    let l = std.mem.take(mut c.two) ?? { assert false; return }
-    l.renew()
-    let out = std.bytes.Bytes.new()
-    assert l.fill(mut out, []) is .NoSession { .. } && out.is_empty()
+    provide { std.sys.Host } {
+        let (c, _, _) = arrives(.Last, .Begins, 0, session_line(S, "work", "\"${T.text()}\""))?
+        c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
+        assert c.placed
+        let (back, number) = goes_on(mut c, .None)?
+        assert comes_empty(mut back, S, move number)?.is_empty()
+    }
+}
+
+test "a person who goes to an empty session of the same server has a shell in it" {
+    provide { std.sys.Host } {
+        let all = "${session_line(S, "work", "\"${T.text()}\"")},${session_line(OTHER, "side", "")}"
+        let (c, _, _) = arrives(.Last, .Begins, 0, all)?
+        c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
+        let (side, number) = goes_on(mut c, .Some(bphux.Target.Name { name: "side" }))?
+        assert comes_empty(mut side, OTHER, move number)? == [bphux.two.APPLY] && !side.no_session
+    }
 }
