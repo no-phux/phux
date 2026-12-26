@@ -101,7 +101,8 @@ pub enum ToCreator {
         /// The input. One with an operation is answered with `input_taken`.
         input: Input,
     },
-    /// A new size.
+    /// A new size, and once after each `run_resumed` and each announcement that
+    /// takes a run back, for who has been away.
     BlockResize {
         /// The run.
         #[serde(flatten)]
@@ -110,7 +111,7 @@ pub enum ToCreator {
         size: Size,
     },
     /// Whether anyone looks at an output, on every change and once after each
-    /// start and `run_resumed`.
+    /// start, `run_resumed` and announcement that takes a run back.
     ///
     /// Nobody looking stops no run and no work: only drawing for nobody does.
     /// Once somebody looks again, show what is true then. A method that reads

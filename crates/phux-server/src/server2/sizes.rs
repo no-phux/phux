@@ -135,6 +135,14 @@ impl Server {
         }
     }
 
+    /// Give the block the size it has, to a creator that may not know it.
+    pub(super) fn size_again(&mut self, block: BlockKey) {
+        if let Some(size) = self.sizes.0.get(&block).and_then(|line| line.now) {
+            // One that is away again hears it when it is back.
+            drop(self.registry.resize(block, size));
+        }
+    }
+
     /// Give the block the size its line says, and tell whose it is.
     pub(super) fn settle_size(&mut self, block: BlockKey) {
         let Some(line) = self.sizes.0.get_mut(&block) else {

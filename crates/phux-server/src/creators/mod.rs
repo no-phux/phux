@@ -272,6 +272,9 @@ pub enum News {
     Effect(Effect),
     /// What a block is doing or asking has changed.
     Live(BlockKey),
+    /// A creator has a run by its own word, which may be one that it had. It
+    /// heard nothing while it was away.
+    Resumed(RunAt),
     /// An event, for whoever subscribed.
     Event {
         /// The run.
