@@ -378,6 +378,16 @@ jobs:
       ref: ${{ github.sha }}
       channel: blood
       engines: true
+      hosts: linux
+      sign: false
+  cli-mac:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    uses: ./.github/workflows/build-cli.yml
+    with:
+      ref: ${{ github.sha }}
+      channel: blood
+      hosts: macos
       sign: ${{ github.ref == 'refs/heads/BLOOD' }}
     # The same Developer ID as stable: one macOS privacy identity per install. For BLOOD alone.
     secrets: &apple
@@ -389,8 +399,10 @@ jobs:
 
   publish:
     name: publish blood
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli]
-    if: ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' && needs.cli.result == 'success' }}
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, browser, rune, cli, cli-mac]
+    if: >-
+      ${{ !failure() && !cancelled() && github.ref == 'refs/heads/BLOOD' &&
+      needs.cli.result == 'success' && needs.cli-mac.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -438,14 +450,17 @@ jobs:
       channel: blood
       sign: ${{ github.ref == 'refs/heads/BLOOD' }}
     secrets: *apple
+  # With the phux of this run, or without one the phux that is out.
   desk-proof:
-    needs: desk
+    needs: [plan, desk, cli, cli-mac]
+    if: ${{ !failure() && !cancelled() && needs.desk.result == 'success' }}
     uses: ./.github/workflows/desk-proof.yml
     with:
       ref: ${{ github.sha }}
+      phux: ${{ needs.plan.outputs.release == 'true' }}
       signed: ${{ github.ref == 'refs/heads/BLOOD' }}
 
-  # Does not wait for phux: `desk-proof` tries the app with the phux that is out as well.
+  # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.
   publish-desk:
     name: publish the desktop app
     needs: [plan, engine, test-build, client, desktop, windows, desk, desk-proof]
@@ -500,7 +515,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, passed, cli, publish, desk, desk-proof, publish-desk, tip, roll]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, desktop, windows, browser, rune, passed, cli, cli-mac, publish, desk, desk-proof, publish-desk, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/BLOOD' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
