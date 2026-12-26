@@ -111,6 +111,12 @@ at it with `phux --socket OLD attach` and end it with
 `phux --socket OLD server stop`; `phux` prints both with its path. Only the
 server on the usual socket takes anything over.
 
+To go back to phux 1.x, run `phux channel stable`: your 1.x sessions are as you
+left them, and what you make in 2.0 stays in 2.0. Programs run on in the old
+server while it runs; after that you get new shells in the same folders.
+`phux channel blood` brings you to 2.0 again. `phux update --rollback` undoes only
+the last update, so after a second one it leads to another 2.0.
+
 ## A pane marked lost
 
 Its program may still be running, but phux no longer controls it, and no command
