@@ -31,6 +31,12 @@ impl Own {
         self.0.borrow().first()?.app.as_deref().and_then(line)
     }
 
+    /// What it says that it does, while it is there.
+    pub(super) fn activity(&self, found: &Detail) -> Option<Activity> {
+        let said = self.0.borrow();
+        said.first().filter(|said| !is_over(said, found)).map(does)
+    }
+
     /// The status of its block: what was found out, and what it says over that.
     pub(super) fn over(&self, told: &Told) -> Status {
         let status = told.status.clone();
@@ -48,13 +54,17 @@ fn is_over(said: &ProgramStatusRecord, found: &Detail) -> bool {
     matches!(said.state, "working" | "blocked") && found.occupant.as_ref().is_some_and(at_prompt)
 }
 
-fn with(mut status: Status, said: &ProgramStatusRecord, found: &Detail) -> Status {
-    status.activity = match said.state {
+fn does(said: &ProgramStatusRecord) -> Activity {
+    match said.state {
         "idle" => Activity::Idle,
         "working" => Activity::Working,
         "blocked" => Activity::NeedsYou,
         _ => Activity::Done,
-    };
+    }
+}
+
+fn with(mut status: Status, said: &ProgramStatusRecord, found: &Detail) -> Status {
+    status.activity = does(said);
     status.progress = said.progress.map(|percent| Progress {
         done: percent.into(),
         total: Some(100),
@@ -126,6 +136,7 @@ mod tests {
             ..Occupant::default()
         });
         assert_eq!(own.over(&told).activity, Activity::Unknown);
+        assert_eq!(own.activity(&told.detail), None);
         says.send_replace(vec![said("done")]);
         assert_eq!(own.over(&told).activity, Activity::Done);
         // The shell runs a function that reads an answer.
