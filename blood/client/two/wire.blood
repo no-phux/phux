@@ -38,11 +38,11 @@ priv const SCREEN: str = "screen"
 priv const VT: str = "terminal.vt/1"
 priv const TERMINAL_EVENT: str = "terminal.event/1"
 priv const TERMINAL_BYTES: str = "terminal.bytes/1"
-/// A method of a terminal is asked in the JSON of the 1.x command of its name.
-priv const COMMAND_JSON: str = "terminal.command/1"
+/// How a method of the server's own machine is asked. Its answers are JSON too, or the fields of a 1.x message.
+priv const HOST_JSON: str = "host.json/1"
 priv const SIGNAL_ARGS: str = "terminal.signal/1"
-/// A piece of a file, as 1.x has it. Other answers are JSON too, or the fields of the 1.x message.
-pub const FILE: str = "terminal.file/1"
+/// A piece of a file, as 1.x has it.
+pub const PIECE: str = "host.piece/1"
 
 /// The capabilities of a 1.x client. 2.0 asks for the field and reads nothing in it, and a 1.x server
 /// can tell from it that this is a hello.
@@ -52,13 +52,15 @@ priv fn put_uint(mut body: std.bytes.Bytes, id: u64, value: u64, width: u64) { b
 
 priv fn put_key(mut body: std.bytes.Bytes, id: u64, k: Key) { bphux.put_field(mut body, id, k.bytes()) }
 
-pub fn hello(mut out: std.bytes.Bytes, name: str) {
+/// Who `looks` is let do nothing else by the server.
+pub fn hello(mut out: std.bytes.Bytes, name: str, looks: bool) {
     let body = std.bytes.Bytes.new()
     bphux.put_field(mut body, 1, std.bytes.of_str(name))
     put_uint(mut body, 2, 2, 2)
     put_uint(mut body, 3, 0, 2)
     put_uint(mut body, 4, 0, 2)
     bphux.put_field(mut body, 5, CAPS_1X)
+    if looks { bphux.put_field(mut body, 20, [1]) }
     bphux.put_frame(mut out, bphux.HELLO, body)
 }
 
@@ -175,41 +177,26 @@ pub fn showing(mut out: std.bytes.Bytes, s: Showing) {
     bphux.put_frame(mut out, SHOWING, body)
 }
 
-/// Whom a method is asked of.
-@derive(Copy)
-pub enum Whom { Block { host: Key, block: Key }, Terminals }
-
-/// Asks a method that only reads of a block, or of whoever makes the terminals there.
-pub fn ask_method(mut out: std.bytes.Bytes, request: u32, whom: Whom, method: str, args: str) {
-    bphux.put_frame(mut out, BLOCK_READ, method_body(request, whom, method, COMMAND_JSON, args))
+/// Asks something of the machine that the server runs on.
+pub fn ask_host(mut out: std.bytes.Bytes, request: u32, method: str, args: str) {
+    bphux.put_frame(mut out, BLOCK_READ, method_body(request, b"\"host\"", method, HOST_JSON, args))
 }
 
 /// Sends the program of a block a signal, once however often it arrives. One that `ends` it has been
 /// asked for by a person, which is what the server wants confirmed.
-pub fn send_signal(mut out: std.bytes.Bytes, request: u32, operation: Key, whom: Whom, signal: str, ends: bool) {
-    let body = method_body(request, whom, if ends { "end" } else { "signal" }, SIGNAL_ARGS, "{\"signal\":\"${signal}\"}")
+pub fn send_signal(mut out: std.bytes.Bytes, request: u32, operation: Key, host: Key, block: Key, signal: str, ends: bool) {
+    let whom = "{\"block\":{\"host\":\"${host.text()}\",\"block\":\"${block.text()}\"}}"
+    let body = method_body(request, std.bytes.of_str(whom), if ends { "end" } else { "signal" }, SIGNAL_ARGS, "{\"signal\":\"${signal}\"}")
     put_key(mut body, 8, operation)
     if ends { bphux.put_field(mut body, 9, [1]) }
     bphux.put_frame(mut out, BLOCK_CALL, body)
 }
 
-priv fn method_body(request: u32, whom: Whom, method: str, form: str, args: str) -> std.bytes.Bytes {
+/// `whom` is JSON.
+priv fn method_body(request: u32, whom: [u8], method: str, form: str, args: str) -> std.bytes.Bytes {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
-    let w = std.json.Writer.new()
-    w.begin_object()
-    match whom {
-        .Block { host, block } => {
-            w.key("block")
-            w.begin_object()
-            w.field_str("host", host.text())
-            w.field_str("block", block.text())
-            w.end_object()
-        },
-        .Terminals => w.field_str("creator", TERMINAL),
-    }
-    w.end_object()
-    bphux.put_field(mut body, 4, w.view_of())
+    bphux.put_field(mut body, 4, whom)
     bphux.put_field(mut body, 5, std.bytes.of_str(method))
     let asked = std.bytes.Bytes.new()
     put_word(mut asked, form)

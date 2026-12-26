@@ -95,17 +95,23 @@ priv fn question_json(ask: CheckoutAsk) -> str {
     }
 }
 
-/// The same questions as methods of a 2.0 terminal.
+/// The folder a 2.0 pane of any kind is in, or empty when nobody knows.
+priv fn Core.folder_of(c: Core, pane: PaneId) -> str {
+    if c.pane_at(pane) is .Some(i) { return c.client.panes[i].cwd.clone() }
+    if c.pane_elsewhere(pane) is .Some(p) { p.cwd.clone() } else { "" }
+}
+
+/// The same questions to the machine of a 2.0 server.
 priv fn Core.check_out_two(mut c: Core, pane: PaneId, ask: CheckoutAsk) -> u32 {
-    let block = c.block_of(pane)
     let n = c.ask(.Checkout)
-    let .Some(l) = c.two else { return n }
-    if block is .Some(k) {
-        bphux.two.ask_method(mut c.out, n, .Block { host: l.host, block: k }, if ask is .File { .. } { "GET_FILE" } else { "CHECKOUT" }, question_json(ask))
+    if ask is .File { .. } { bphux.two.ask_host(mut c.out, n, "host.file", question_json(ask)); return n }
+    let folder = c.folder_of(pane)
+    if !folder.is_empty() {
+        bphux.two.ask_host(mut c.out, n, "host.checkout", "{\"folder\":${std.json.encode(folder)},\"request\":${question_json(ask)}}")
         return n
     }
     c.waiting.retain { w => w.request != n }
-    c.checked.push(CheckedOut { request: n, answer: .Refused { why: "That pane is gone." } })
+    c.checked.push(CheckedOut { request: n, answer: .Refused { why: checkout_words("cwd_unknown", "") } })
     n
 }
 
@@ -114,19 +120,12 @@ pub fn Core.checked_two(mut c: Core, kind: u8, body: [u8]) -> bool fails { std.M
     let request = bphux.uint(body, 1).to_u32()
     let .Some(i) = c.waiting.find_index({ w => w.request == request && w.why is .Checkout }) else { return false }
     let _ = c.waiting.remove(i) ?? { return false }
-    if kind == bphux.ERROR {
-        if bphux.uint(body, 2) == UNSUPPORTED { c.checked.push(CheckedOut { request, answer: .Refused { why: "The phux server there is too old to show this. Update it." } }) }
-        else { c.not_checked_out(request, text_of(body, 3)) }
-        return true
-    }
+    if kind == bphux.ERROR { c.not_checked_out(request, text_of(body, 3)); return true }
     let (form, bytes) = bphux.two.block_result(body)?
     let at: u64 = 0
-    if form == bphux.two.FILE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) }
+    if form == bphux.two.PIECE { c.got_file(request, bytes, mut at)? } else { c.checked_out(request, bytes) }
     true
 }
-
-/// The server does not know the method.
-priv const UNSUPPORTED: u64 = 7
 
 /// Why the server would not know the question, or empty.
 priv fn Core.cannot(c: Core, ask: CheckoutAsk) -> str {

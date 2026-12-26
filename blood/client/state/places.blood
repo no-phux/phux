@@ -22,13 +22,13 @@ priv fn Core.look_for(mut c: Core, host: str, paths: bool) -> u32 {
 
 priv fn Core.ask_folder(mut c: Core, n: u32, path: str, host: str) {
     if c.two is .None { bphux.list_directory(mut c.out, n, path, host); return }
-    bphux.two.ask_method(mut c.out, n, .Terminals, "LIST_DIRECTORY", "{\"path\":${std.json.encode(path)}}")
+    bphux.two.ask_host(mut c.out, n, "host.folder", "{\"path\":${std.json.encode(path)}}")
 }
 
 /// What is in `root`, or with a `query` what matches it anywhere beneath.
 pub fn Core.ask_paths(mut c: Core, n: u32, root: str, query: str, host: str) {
     if c.two is .None { bphux.query_paths(mut c.out, n, root, query, host); return }
-    bphux.two.ask_method(mut c.out, n, .Terminals, "PATH_QUERY", "{\"root\":${std.json.encode(root)},\"query\":${std.json.encode(query)},\"recursive\":${!query.is_empty()}}")
+    bphux.two.ask_host(mut c.out, n, "host.paths", "{\"root\":${std.json.encode(root)},\"query\":${std.json.encode(query)},\"recursive\":${!query.is_empty()}}")
 }
 
 /// Takes the answer of a 2.0 server to one of them. False when it answers something else.

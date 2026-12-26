@@ -116,10 +116,10 @@ test "a 2.0 server lists folders, and one that cannot says why" {
     let _ = gone_out(mut c)
     c.act(.Browse { path: "" })
     let out = gone_out(mut c)
-    assert out.len() == 1 && out[0].0 == bphux.two.BLOCK_READ && (bphux.field(out[0].1, 4) ?? b"") == b"{\"creator\":\"phux.terminal\"}"
-    assert (bphux.field(out[0].1, 5) ?? b"") == b"LIST_DIRECTORY"
+    assert out.len() == 1 && out[0].0 == bphux.two.BLOCK_READ && (bphux.field(out[0].1, 4) ?? b"") == b"\"host\""
+    assert (bphux.field(out[0].1, 5) ?? b"") == b"host.folder"
     let said = std.bytes.Bytes.new()
-    said.push_bytes(b"\x00\x10terminal.reply/1")
+    said.push_bytes(b"\x00\x0chost.reply/1")
     bphux.put_field(mut said, 1, num(0, 4))
     bphux.put_field(mut said, 2, b"/home/me")
     bphux.put_field(mut said, 4, b"\x00\x00\x00\x01\x00\x00\x00\x08\x00\x00\x00\x03src\x00")
