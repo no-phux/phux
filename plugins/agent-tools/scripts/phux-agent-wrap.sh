@@ -130,9 +130,40 @@ json_escape() {
     }'
 }
 
+# One text field of the pane's record, which `phux agent show` has as JSON in JSON.
+field() {
+  key="\\\"$1\\\":\\\""
+  case $record in *"$key"*) ;; *) return 0 ;; esac
+  value=${record#*"$key"}
+  printf %s "${value%%'\"'*}"
+}
+
+# What the pane's record says. Fails if phux does not answer.
+read_record() {
+  name='' attention=''
+  record=$("$phux_bin" agent show --json "$agent_target" 2>/dev/null) || return 1
+  case $record in *'"agent_record"'*) ;; *) return 0 ;; esac
+  record=${record#*'"agent_record"'}
+  record=${record%%'}"'*}
+  name=$(field name) attention=$(field attention)
+}
+
+# A name that no integration gives is a person's. It stays when an agent
+# comes, goes or runs another one, until the person takes it away.
+is_persons() {
+  case ${name##*-} in '' | *[!0-9]*) plain=$name ;; *) plain=${name%-*} ;; esac
+  case $plain in
+    '' | amp | claude | codex | cursor-agent | gemini | goose | grok | omp | opencode | pi | shell-agent) return 1 ;;
+  esac
+}
+
 set_record() {
   [ -n "$agent_target" ] || return 0
-  set -- agent set "$agent_target" --name "$agent_name"
+  if ! read_record || ! is_persons; then
+    name=$agent_name
+    attention=
+  fi
+  set -- agent set "$agent_target" --name "$name" ${attention:+--attention "$attention"}
   if [ -n "$agent_kind" ]; then
     set -- "$@" --kind "$agent_kind"
   fi
@@ -146,7 +177,11 @@ set_record() {
 # shellcheck disable=SC2329
 clear_record() {
   [ -n "$agent_target" ] || return 0
-  run_phux agent clear "$agent_target"
+  if read_record && is_persons; then
+    run_phux agent set "$agent_target" --name "$name" ${attention:+--attention "$attention"}
+  else
+    run_phux agent clear "$agent_target"
+  fi
 }
 
 start_stream() {

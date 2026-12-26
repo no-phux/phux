@@ -13,7 +13,7 @@ import {
   version1,
 } from "./validate.js";
 export * from "./agent-session-documents.js";
-export { ownsAgentDeclaration, parseAgentRecord, type AgentAttention, type AgentRecord, type AgentState } from "./agent-record.js";
+export { ownsAgentDeclaration, parseAgentRecord, personsPart, type AgentAttention, type AgentRecord, type AgentState } from "./agent-record.js";
 export { SchemaValidationError } from "./validate.js";
 export * from "./resources.js";
 export * from "./session-inventory.js";

@@ -194,14 +194,19 @@ test("shared service does not claim a pane without explicit server lifecycle opt
   }
 });
 
+/** What phux is told has gone out: nothing waits for it. */
+const reported = () => new Promise((resolve) => setImmediate(resolve));
+
 /** Both halves are told of a prompt, and what a subagent gets is one too. */
 async function writesInTwo(prompt: (sessionID: string) => Promise<void>, busy: (sessionID: string) => Promise<void>) {
   for (const sessionID of ["a", "sub-of-a", "b"]) {
     await prompt(sessionID);
     await busy(sessionID);
+    await reported();
   }
   // Work that was left running in the first does not take the pane back.
   await busy("a");
+  await reported();
 }
 
 test("the pane is for the session that the person writes in, on 2.x", async () => {
@@ -229,6 +234,58 @@ test("the pane is for the session that the person writes in, on 1.x", async () =
   expect(calls.sessions).toEqual(["open a", "close", "open b", "close"]);
 });
 
+test("nothing waits for a phux that hangs, and leaving not for long", async () => {
+  process.env.PHUX_TERMINAL_ID = "7";
+  fakeCli();
+  const asked = spyOn(PhuxCli.prototype, "agentSessionOpen").mockImplementation(() => new Promise<never>(() => {}));
+  const hooks = await plugin.server({ client: { session: { get: async () => ({ data: {} }) } } }, { lifecycleTimeoutMs: 20 });
+  await hooks["chat.message"]!({ sessionID: "a" });
+  await hooks.event!({ event: { type: "session.status", properties: { sessionID: "a", status: { type: "busy" } } } });
+  await hooks["tool.execute.before"]!({ sessionID: "a", tool: "bash", callID: "1" });
+  await hooks["tool.execute.after"]!({ sessionID: "a", tool: "bash", callID: "1" });
+  await reported();
+  expect(asked).toHaveBeenCalled();
+  await hooks.dispose!();
+});
+
+test("a name that a person gave stays", async () => {
+  process.env.PHUX_TERMINAL_ID = "7";
+  fakeCli();
+  let record: object = { name: "reviewer", kind: "claude", attention: "high" };
+  spyOn(PhuxCli.prototype, "agentShow").mockImplementation(async () => ({
+    schema_version: 1, agents: [{ terminal: "@7", sources: [{ kind: "agent_record", observed: JSON.stringify(record) }] }],
+  }) as never);
+  spyOn(PhuxCli.prototype, "agentSet").mockImplementation(async (_target, next) => { record = next; return next; });
+  const cleared = spyOn(PhuxCli.prototype, "agentClear").mockImplementation(async () => {});
+  const hooks = await plugin.server({ client: { session: { get: async () => ({ data: {} }) } } });
+  for (const sessionID of ["a", "b"]) {
+    await hooks["chat.message"]!({ sessionID });
+    await reported();
+    expect(record).toEqual({ name: "reviewer", kind: "opencode", attention: "high", session: `opencode:${sessionID}` });
+  }
+  await hooks.dispose!();
+  expect(record).toEqual({ name: "reviewer", attention: "high" });
+  expect(cleared).not.toHaveBeenCalled();
+});
+
+test("a title that the server made a name of is not a person's name", async () => {
+  process.env.PHUX_TERMINAL_ID = "7";
+  fakeCli();
+  let record: object = { name: "Mend the tests", kind: "opencode", state: "idle" };
+  spyOn(PhuxCli.prototype, "agentShow").mockImplementation(async () => ({
+    schema_version: 1, agents: [{ terminal: "@7", sources: [{ kind: "agent_record", observed: JSON.stringify(record) }] }],
+  }) as never);
+  const sets = spyOn(PhuxCli.prototype, "agentSet").mockImplementation(async (_target, next) => { record = next; return next; });
+  for (const [had, name] of [[record, "opencode"], [{ name: "my reviewer" }, "my reviewer"]] as const) {
+    record = had;
+    const hooks = await plugin.server({ client: { session: { get: async () => ({ data: {} }) } } });
+    await hooks["chat.message"]!({ sessionID: "a" });
+    await reported();
+    expect(sets).toHaveBeenLastCalledWith("@7", { name, kind: "opencode", session: "opencode:a" }, expect.anything());
+    await hooks.dispose!();
+  }
+});
+
 test("a prompt waits for no answer about its session", async () => {
   process.env.PHUX_TERMINAL_ID = "7";
   const calls = fakeCli();
@@ -237,7 +294,7 @@ test("a prompt waits for no answer about its session", async () => {
   const said = spyOn(console, "error").mockImplementation(() => {});
   const hooks = await plugin.server({ client: { session: { get } } });
   await hooks["chat.message"]!({ sessionID: "a" });
-  await Bun.sleep(0);
+  await reported();
   expect(calls.sessions).toEqual([]);
   failed(new Error("no such session"));
   await hooks.dispose!();
@@ -271,6 +328,7 @@ function fakeCli() {
     return record;
   });
   spyOn(PhuxCli.prototype, "agentShow").mockResolvedValue({ schema_version: 1, agents: [] });
+  spyOn(PhuxCli.prototype, "agentClear").mockResolvedValue();
   spyOn(PhuxCli.prototype, "agentSessionOpen").mockImplementation(async (target, options) => {
     sessions.push(`open ${options.nativeId}`);
     return { schema_version: 1, resource: "@70", parent: target, provider: options.provider, native_id: options.nativeId ?? null };
@@ -328,7 +386,10 @@ async function setupHost(serverLifecycle = true, extra: Record<string, unknown> 
   } as unknown as Plugin.Context;
   const cleanup = await plugin.setup(context);
   return {
-    before: (event: unknown) => hooks["execute.before"]!(event),
+    before: async (event: unknown) => {
+      await hooks["execute.before"]!(event);
+      await reported();
+    },
     shellHookCount: () => Object.keys(shellHooks).length,
     toolNames: () => Object.keys(tools),
     entries,
@@ -346,7 +407,7 @@ async function setupHost(serverLifecycle = true, extra: Record<string, unknown> 
     event: (event: unknown) => {
       const { promise, resolve: done } = Promise.withResolvers<void>();
       deliver({ event, done });
-      return promise;
+      return promise.then(reported);
     },
     close: async () => { if (cleanup !== undefined) await cleanup(); },
   };
