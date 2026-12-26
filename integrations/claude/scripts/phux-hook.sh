@@ -109,10 +109,39 @@ fi
 own=
 case $hook_session in
   - | */*) ;;
-  *) [ -z "${CLAUDE_PLUGIN_DATA:-}" ] || own="$CLAUDE_PLUGIN_DATA/session-$PHUX_TERMINAL_ID-$hook_session" ;;
+  *) [ -z "${CLAUDE_PLUGIN_DATA:-}" ] || own="$CLAUDE_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-$PPID-$hook_session" ;;
 esac
-stream=$target
-[ -z "$own" ] || [ ! -s "$own" ] || stream=$(cat "$own")
+stream=
+guest=
+[ -z "$own" ] || [ ! -s "$own" ] || read -r stream guest < "$own"
+stream=${stream:-$target}
+
+# Whether another of its kind was in the pane before this one, which it runs as a
+# tool. Marks of those that were killed go.
+is_guest() {
+  [ -n "${CLAUDE_PLUGIN_DATA:-}" ] || return 1
+  for mark in "$CLAUDE_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-"*; do
+    [ -e "$mark" ] || continue
+    pid=${mark##*"pane-$PHUX_TERMINAL_ID-"}
+    pid=${pid%%[!0-9]*}
+    [ "$pid" != "$PPID" ] || continue
+    ! kill -0 "$pid" 2>/dev/null || return 0
+    rm -f "$mark" 2>/dev/null || rmdir "$mark" 2>/dev/null
+  done
+  return 1
+}
+
+# Say that the pane has this agent. A person may have named it, or `phux agent
+# start` did: that name stays. A guest leaves the pane's name alone.
+name_pane() {
+  [ -z "$guest" ] || return 0
+  case $("$phux" agent show --json "$target" 2>/dev/null) in
+    '' | *'"agent_record"'*'\"kind\":\"claude\"'*) return 0 ;;
+    *'\"kind\":'*) ;;
+    *'"agent_record"'*) return 0 ;;
+  esac
+  run_phux agent set "$target" --name claude --kind claude
+}
 
 # One `agent emit`, its stdin from file $1 (empty: none). A graceful upgrade
 # refuses appends from its cut of the stream until the re-exec ("the server
@@ -185,11 +214,12 @@ write_recap() {
 
 case "$1" in
   start)
-    run_phux agent set "$target" --name claude --kind claude
+    ! is_guest || guest=guest
+    name_pane
     if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_source" != compact ]; then
       stream=$("$phux" agent session open "$target" --provider claude --native-id="$hook_session" 2>/dev/null) || stream=
-      [ -z "$own" ] || { mkdir -p "${own%/*}" && printf %s "$stream" > "$own"; } 2>/dev/null
       stream=${stream:-$target}
+      [ -z "$own" ] || { mkdir -p "${own%/*}" && printf '%s %s\n' "$stream" "$guest" > "$own"; } 2>/dev/null
       emit session_start
     fi
     emit_raw
@@ -228,8 +258,8 @@ case "$1" in
     run_phux ask "$target" "Claude needs attention"
     ;;
   done)
-    # Another agent that was here for a while took the pane's name with it.
-    run_phux agent set "$target" --name claude --kind claude
+    # Another kind of agent that was here for a while took the pane's name along.
+    name_pane
     write_recap
     emit_transcript
     emit stop
@@ -244,7 +274,7 @@ case "$1" in
     fi
     [ "$streams" = yes ] && run_phux agent session close "$stream"
     [ -z "$own" ] || rm -f "$own"
-    run_phux agent clear "$target"
+    [ -n "$guest" ] || run_phux agent clear "$target"
     ;;
   *)
     exit 2

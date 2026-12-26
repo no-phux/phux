@@ -97,22 +97,24 @@ fi
 kept=
 [ -z "${GROK_PLUGIN_DATA:-}" ] || kept="$GROK_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-$PPID"
 # Grok runs the hooks for a new conversation and for its first prompt at once:
-# they take turns, and the first opens the session. A turn that a killed hook
-# left is not waited for longer than 2 s.
+# they take turns, and the first opens the session. None waits longer than 2 s,
+# and a turn that a killed hook left is taken away once it is old.
 case $1:$kept in
   start:?* | working:?*)
     mkdir -p "$GROK_PLUGIN_DATA" 2>/dev/null
-    turn=$kept.turn
     tries=0
-    until mkdir "$turn" 2>/dev/null || [ "$tries" -ge 20 ]; do
+    until mkdir "$kept.turn" 2>/dev/null && turn=$kept.turn; do
       tries=$((tries + 1))
-      sleep 0.1 2>/dev/null || break
+      [ "$tries" -lt 20 ] && sleep 0.1 2>/dev/null && continue
+      [ -z "$(find "$kept.turn" -prune -mmin +1 2>/dev/null)" ] || rmdir "$kept.turn" 2>/dev/null
+      break
     done
     ;;
 esac
 on=
 stream=
-[ -z "$kept" ] || [ ! -s "$kept" ] || read -r on stream < "$kept"
+guest=
+[ -z "$kept" ] || [ ! -s "$kept" ] || read -r on stream guest < "$kept"
 case $1:$on in
   start:* | *:"$hook_session") ;;
   # It went back to one that it had before, or this hook came first.
@@ -125,12 +127,39 @@ case $1:$on in
 esac
 stream=${stream:-$target}
 
+# Whether another of its kind was in the pane before this one, which it runs as a
+# tool. Marks of those that were killed go.
+is_guest() {
+  [ -n "${GROK_PLUGIN_DATA:-}" ] || return 1
+  for mark in "$GROK_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-"*; do
+    [ -e "$mark" ] || continue
+    pid=${mark##*"pane-$PHUX_TERMINAL_ID-"}
+    pid=${pid%%[!0-9]*}
+    [ "$pid" != "$PPID" ] || continue
+    ! kill -0 "$pid" 2>/dev/null || return 0
+    rm -f "$mark" 2>/dev/null || rmdir "$mark" 2>/dev/null
+  done
+  return 1
+}
+
+# Say that the pane has this agent. A person may have named it, or `phux agent
+# start` did: that name stays. A guest leaves the pane's name alone.
+name_pane() {
+  [ -z "$guest" ] || return 0
+  case $("$phux" agent show --json "$target" 2>/dev/null) in
+    '' | *'"agent_record"'*'\"kind\":\"grok\"'*) return 0 ;;
+    *'\"kind\":'*) ;;
+    *'"agent_record"'*) return 0 ;;
+  esac
+  run_phux agent set "$target" --name grok --kind grok
+}
+
 # Say which conversation it has now.
 begin() {
   [ -z "$on" ] || run_phux agent session close "$stream"
   stream=$("$phux" agent session open "$target" --provider grok --native-id="$hook_session" 2>/dev/null) || stream=
   stream=${stream:-$target}
-  [ -z "$kept" ] || printf '%s %s\n' "$hook_session" "$stream" 2>/dev/null > "$kept"
+  [ -z "$kept" ] || printf '%s %s %s\n' "$hook_session" "$stream" "$guest" 2>/dev/null > "$kept"
   emit session_start
 }
 
@@ -196,13 +225,15 @@ emit_transcript() {
 
 case "$1" in
   start)
-    run_phux agent set "$target" --name grok --kind grok
+    [ -n "$on" ] || ! is_guest || guest=guest
+    name_pane
     if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_session" != "$on" ] && [ "$hook_source" != compact ]; then
       begin
     fi
     emit_raw
     ;;
   working | back)
+    [ -n "$on" ] || ! is_guest || guest=guest
     [ "$1" = working ] || [ "$streams" = no ] || begin
     emit prompt "{\"chars\":$hook_chars}"
     emit_transcript
@@ -237,8 +268,8 @@ case "$1" in
     run_phux ask "$target" "Grok needs attention"
     ;;
   done)
-    # Another agent that was here for a while took the pane's name with it.
-    run_phux agent set "$target" --name grok --kind grok
+    # Another kind of agent that was here for a while took the pane's name along.
+    name_pane
     emit_transcript
     emit stop
     emit_raw
@@ -252,7 +283,7 @@ case "$1" in
     fi
     [ "$streams" = yes ] && run_phux agent session close "$stream"
     [ -z "$kept" ] || rm -f "$kept"
-    run_phux agent clear "$target"
+    [ -n "$guest" ] || run_phux agent clear "$target"
     ;;
   *)
     exit 2
