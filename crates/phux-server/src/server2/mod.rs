@@ -285,9 +285,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
     });
+    // What a person starts from here on is theirs, even if it ends at once.
+    let over = again::over(&host);
     // Clients come in meanwhile: with many blocks it takes a while.
     let stops = host.clone();
-    let stops = tokio::task::spawn_local(async move { again::stopped(&stops, &ended).await });
+    let stops = tokio::task::spawn_local(async move { again::stopped(&stops, over, &ended).await });
     let ways = way::Ways::new(config.linked, config.ssh);
     let accept = || {
         let taken = socket::accept(host.clone(), ways.clone(), listener.clone());

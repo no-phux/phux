@@ -1,13 +1,13 @@
 //! What a start of the server finds that ended with the one before.
 
-use phux_core::block::{OnEnd, RunState};
+use phux_core::block::{OnEnd, RunId, RunState};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::v2::client::SessionRead;
 use tokio::time::Instant;
 
 use super::guest::same;
 use super::*;
-use crate::server2::again::stopped;
+use crate::server2::again;
 
 /// One of `creator` that greets like this, and has ended.
 async fn ended(place: &Place, creator: &str, greeting: &str) -> Tested<BlockKey> {
@@ -15,15 +15,33 @@ async fn ended(place: &Place, creator: &str, greeting: &str) -> Tested<BlockKey>
     opening.options = Echo::options(greeting);
     opening.block.on_end = OnEnd::Keep;
     let block = place.open(opening, place.ours).await?;
-    let run = place.host.with(|server, _| {
-        let run = server.known.block(block)?.run.as_ref()?.id;
-        Some(run)
-    });
-    let stops = Request::stop(block, run.ok_or("no run")?, true);
+    stop(place, block).await?;
+    Ok(block)
+}
+
+async fn stop(place: &Place, block: BlockKey) -> Tested {
+    let stops = Request::stop(block, run_of(place, block).ok_or("no run")?, true);
     let mut owner = place.join(&ConnectionGrant::owner());
     owner.apply(&stops).await?.map_err(|no| no.message)?;
     until(place, block, RunState::Ended).await;
-    Ok(block)
+    Ok(())
+}
+
+fn runs_again(place: &Place, block: BlockKey) -> Tested<Request> {
+    let seen = place.host.with(|server, _| {
+        let row = server.known.block(block);
+        row.map(|row| row.revision)
+    });
+    Ok(Request::run_again(block, seen.ok_or("no block")?, None))
+}
+
+/// What a server does at its start, if `all` ended with the one before.
+fn stopped<'a>(place: &'a Place, all: &'a [(BlockKey, RunId)]) -> impl Future<Output = ()> + 'a {
+    again::stopped(&place.host, again::over(&place.host), all)
+}
+
+fn with_run(place: &Place, block: BlockKey) -> Tested<(BlockKey, RunId)> {
+    Ok((block, run_of(place, block).ok_or("no run")?))
 }
 
 async fn until(place: &Place, block: BlockKey, state: RunState) {
@@ -37,6 +55,11 @@ fn state_of(place: &Place, block: BlockKey) -> Option<RunState> {
     place.host.with(|server, _| state(server))
 }
 
+fn run_of(place: &Place, block: BlockKey) -> Option<RunId> {
+    let run = |server: &Server| Some(server.known.block(block)?.run.as_ref()?.id);
+    place.host.with(|server, _| run(server))
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_session_is_read_whatever_its_blocks_would_run() -> Tested {
     let test = async {
@@ -44,7 +67,7 @@ async fn a_session_is_read_whatever_its_blocks_would_run() -> Tested {
         let short = ended(&place, LINE, "vi").await?;
         let long = ended(&place, LINE, &"x".repeat(200 * 1024)).await?;
         let two_lines = ended(&place, LINE, "a\nb").await?;
-        stopped(&place.host, &[]).await;
+        stopped(&place, &[]).await;
 
         let mut owner = place.join(&ConnectionGrant::owner());
         let session = same(&place.ours)?;
@@ -83,10 +106,11 @@ async fn a_start_waits_once_for_a_creator_that_says_nothing() -> Tested {
         let place = Place::new().await?;
         let mut all = Vec::new();
         for _ in 0..3 {
-            all.push(ended(&place, LINE, "never").await?);
+            let never = ended(&place, LINE, "never").await?;
+            all.push(with_run(&place, never)?);
         }
         let other = ended(&place, DISPLAY, "there").await?;
-        all.push(other);
+        all.push(with_run(&place, other)?);
         // Of the first creator.
         let pump = place.pumps.first().ok_or("no pump")?;
         pump.abort();
@@ -96,11 +120,44 @@ async fn a_start_waits_once_for_a_creator_that_says_nothing() -> Tested {
             until(&place, other, RunState::Running).await;
             begins.elapsed()
         };
-        let (came, ()) = tokio::join!(comes, stopped(&place.host, &all));
+        let (came, ()) = tokio::join!(comes, stopped(&place, &all));
         assert!(came.is_zero(), "{came:?}");
         let took = begins.elapsed().as_secs();
         assert_eq!(took, 5, "for all three of them");
-        assert_eq!(state_of(&place, all[0]), Some(RunState::Ended));
+        assert_eq!(state_of(&place, all[0].0), Some(RunState::Ended));
+        Ok(())
+    };
+    LocalSet::new().run_until(test).await
+}
+
+/// Clients are in while the server asks. What a person ended stays ended.
+#[tokio::test(start_paused = true)]
+async fn what_a_person_ended_meanwhile_is_not_started_again() -> Tested {
+    let test = async {
+        let place = Place::new().await?;
+        let blocks = [
+            ended(&place, LINE, "first").await?,
+            ended(&place, LINE, "second").await?,
+        ];
+        let all = [with_run(&place, blocks[0])?, with_run(&place, blocks[1])?];
+        let mut start = std::pin::pin!(stopped(&place, &all));
+        // It has asked for one of them, and the other one waits.
+        tokio::select! {
+            biased;
+            () = &mut start => return Err("it did not ask".into()),
+            () = std::future::ready(()) => {}
+        }
+        let mut owner = place.join(&ConnectionGrant::owner());
+        for block in blocks {
+            let again = runs_again(&place, block)?;
+            owner.apply(&again).await?.map_err(|no| no.message)?;
+            until(&place, block, RunState::Running).await;
+            stop(&place, block).await?;
+        }
+        let runs = || blocks.map(|block| run_of(&place, block));
+        let before = runs();
+        start.await;
+        assert_eq!(runs(), before);
         Ok(())
     };
     LocalSet::new().run_until(test).await
@@ -112,11 +169,7 @@ async fn a_program_in_a_block_gives_nobody_their_yes() -> Tested {
     let test = async {
         let place = Place::new().await?;
         let block = ended(&place, LINE, "ask first").await?;
-        let seen = place.host.with(|server, _| {
-            let row = server.known.block(block);
-            row.map(|row| row.revision)
-        });
-        let again = Request::run_again(block, seen.ok_or("no block")?, None);
+        let again = runs_again(&place, block)?;
         let mut inside = place.join(&ConnectionGrant::owner());
         inside.sits_in(block);
         assert_eq!(reason(inside.apply(&again).await?), "needs_owner");

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use phux_core::actor::PrincipalKind;
-use phux_core::block::{Block, BlockKey, CreatorName, Op, Opaque};
+use phux_core::block::{Block, BlockKey, CreatorName, Op, Opaque, RunId};
 use phux_core::{Revision, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Apply;
@@ -270,28 +270,50 @@ impl Server {
     }
 }
 
-/// After a start of the server: start `ended` again where nobody has to agree
-/// to that, once. Every other block that is over says what it would run,
-/// without the arguments, as these may hold a secret. No creator waits for
-/// another one.
-pub(super) async fn stopped(host: &Host, ended: &[BlockKey]) {
-    let mut over = BTreeMap::<_, Vec<_>>::new();
+/// Blocks that are over, with the run that ended, by who made them.
+pub(super) type Over = BTreeMap<CreatorName, Vec<(BlockKey, Option<RunId>)>>;
+
+pub(super) fn over(host: &Host) -> Over {
+    let mut over = Over::new();
     host.with(|server, _| {
         for block in server.known.blocks().filter(|block| is_over(block)) {
             let of = over.entry(block.made_by.creator.clone()).or_default();
-            of.push(block.key);
+            of.push((block.key, run_of(block)));
         }
     });
+    over
+}
+
+fn run_of(block: &Block) -> Option<RunId> {
+    block.run.as_ref().map(|run| run.id)
+}
+
+/// After a start of the server, of what was `over` before anyone came in: start
+/// `ended` again where nobody has to agree to that, once. Every other one says
+/// what it would run, without the arguments, as these may hold a secret. No
+/// creator waits for another one.
+pub(super) async fn stopped(host: &Host, over: Over, ended: &[(BlockKey, RunId)]) {
     let all = over.into_iter();
     join_all(all.map(|(creator, blocks)| stopped_of(host, creator, blocks, ended))).await;
 }
 
 /// The same for the blocks of one creator. One that does not answer is asked
 /// once.
-async fn stopped_of(host: &Host, creator: CreatorName, blocks: Vec<BlockKey>, ended: &[BlockKey]) {
-    for block in blocks {
+async fn stopped_of(
+    host: &Host,
+    creator: CreatorName,
+    blocks: Vec<(BlockKey, Option<RunId>)>,
+    ended: &[(BlockKey, RunId)],
+) {
+    for (block, run) in blocks {
+        // Somebody may have started it meanwhile, and it may have ended again.
+        let is_as_it_was = |row: &Block| run_of(row) == run;
+        if !host.with(|server, _| server.known.block(block).is_some_and(is_as_it_was)) {
+            continue;
+        }
+        let goes_on = run.is_some_and(|run| ended.contains(&(block, run)));
         match ask_soon(host, block).await {
-            Ok(Ok((seen, review))) if review.needs_owner || !ended.contains(&block) => {
+            Ok(Ok((seen, review))) if review.needs_owner || !goes_on => {
                 host.with(|server, now| server.name_stopped((block, seen), review.summary, now));
             }
             Ok(Ok((expected, review))) => by_itself(host, block, expected, review.options),
