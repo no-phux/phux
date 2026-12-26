@@ -8,6 +8,7 @@ use phux_core::OperationId;
 use phux_protocol::v2::host::{JSON, RELOAD};
 use phux_protocol::v2::{Change, DataAt, Opaque, Target, ToClient};
 use phux_protocol::wire::frame::CONFIG_RELOAD_KEY;
+use serde_json::json;
 
 use crate::cli::{phux, shows};
 use crate::client::Client;
@@ -97,6 +98,23 @@ fn a_broken_config_changes_nothing() {
         .expect_err("a server takes no broken config");
     let first = opened(&server, &["new", "--json", "-s", "work"]);
     shows(&server, &first, "I am sh-one");
+}
+
+#[test]
+fn doctor_names_what_knows_only_the_old_phux() {
+    let server = Server::new();
+    let plugins = server.home.path().join(".claude/plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let old = json!({ "plugins": { "phux@phux": [{ "version": "0.9.0" }] } });
+    std::fs::write(plugins.join("installed_plugins.json"), old.to_string()).unwrap();
+    let said = phux(&server, &["doctor", "--json"]).json();
+    let checks = said["checks"].as_array().unwrap();
+    let old = checks
+        .iter()
+        .find(|check| check["name"] == "too-old-for-2.0");
+    let old = old.unwrap();
+    assert_eq!(old["status"], "warn");
+    assert_eq!(old["hint"], "`claude plugin update phux@phux`");
 }
 
 #[test]
