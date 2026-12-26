@@ -43,6 +43,7 @@ guards: brand-check shellcheck tools-check docs-check install-surface-check
     bun tools/main.ts design-gen --check
     bun tools/main.ts runtime-wire-gen --check
     bun tools/main.ts file-tokens-check --merge-base origin/main
+    bun tools/main.ts lint-debt
     bun tools/main.ts lint-debt --merge-base origin/main
     bash packaging/test-release-cpu-baselines.sh
 
@@ -50,14 +51,14 @@ guards: brand-check shellcheck tools-check docs-check install-surface-check
 # The `lint` lane. Clippy and rustdoc see all features; the compile checks
 # catch opt-out builds that workspace feature unification masks.
 [group('gates')]
-[doc('Rust lint debt, format, clippy, rustdoc, deny, and feature-boundary checks.')]
+[doc('Format, clippy, rustdoc, deny, and feature-boundary checks.')]
 rust-lint: worktree-claim rust-lint-clippy rust-lint-builds
 
 
 # The two halves of `rust-lint`, which CI runs side by side.
 [group('gates')]
 [private]
-rust-lint-clippy: worktree-claim lint-debt fmt-check lint deny
+rust-lint-clippy: worktree-claim fmt-check lint deny
 
 
 [group('gates')]
@@ -70,11 +71,6 @@ rust-lint-builds: worktree-claim doc
     # As a release builds it: some modules are there only with debug assertions.
     cargo check --locked -p phux-server --features line2 --config profile.dev.package.phux-server.debug-assertions=false
     bun tools/main.ts ghostty-pin
-
-
-[private]
-lint-debt:
-    bun tools/main.ts lint-debt
 
 
 # The binding crate with the mobile artifact's exact features (ADR-0135).
