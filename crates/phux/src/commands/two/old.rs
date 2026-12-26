@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::update::handoff::typed_at;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// For a document. Null when there is none.
@@ -46,10 +47,10 @@ pub(super) fn say(socket: &Path) {
     let is_new = came.as_ref().is_some_and(|came| !came.is_said) && std::io::stderr().is_terminal();
     if let Some(old) = Old::beside(socket) {
         warn!("{}", words(&old, server_pid(&old.socket), came.as_ref()));
-        let at = old.socket.display();
         hint!(
-            "to look at it: `phux --socket {at} attach`; to end it and them: `phux --socket {at} \
-             server stop`"
+            "to look at it: `{}`; to end it and them: `{}`",
+            typed_at(&old.socket, "attach"),
+            typed_at(&old.socket, "server stop")
         );
     } else if let Some(came) = came.as_ref().filter(|_| is_new) {
         info!("{}", alone(came));
@@ -79,17 +80,16 @@ pub(super) fn is_nobody(why: &std::io::Error) -> bool {
 /// No 2.0 server answers on `socket`. Who had a 1.x one is told where their
 /// programs are.
 pub(super) fn none_answers(socket: &Path) -> Refusal {
-    let (message, remedy) = Old::beside(socket).map_or_else(
-        || {
-            let message = format!("no server running at {}", socket.display());
-            (message, STARTS.to_owned())
-        },
-        |old| {
-            let at = old.socket.display();
-            let ls = format!("`phux --socket {at} ls` lists what runs there; {STARTS}");
-            (words(&old, server_pid(&old.socket), None), ls)
-        },
-    );
+    let ensure = typed_at(socket, "server --ensure");
+    let starts = format!("`{ensure}` starts a 2.0 server");
+    let (message, remedy) = match Old::beside(socket) {
+        None => (format!("no server running at {}", socket.display()), starts),
+        Some(old) => {
+            let ls = typed_at(&old.socket, "ls");
+            let remedy = format!("`{ls}` lists what runs there; {starts}");
+            (words(&old, server_pid(&old.socket), None), remedy)
+        }
+    };
     Refusal::new(codes::NO_SERVER, message, remedy, EXIT_FAILURE)
 }
 
@@ -109,9 +109,6 @@ pub(crate) fn after_update() -> Option<String> {
          To go back to phux 1.x: phux update --rollback (what you make in 2.0 stays in 2.0)"
     ))
 }
-
-/// What starts one, for a person and for a script.
-const STARTS: &str = "`phux` starts a 2.0 server, and so does `phux server --ensure`";
 
 fn many(count: usize, one: &str) -> String {
     format!("{count} {one}{}", if count == 1 { "" } else { "s" })

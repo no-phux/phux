@@ -130,19 +130,29 @@ impl Served {
 
 /// The command that upgrades the server at `socket`.
 pub(crate) fn command(socket: &Path, is_usual: bool) -> String {
-    if is_usual {
-        return "phux upgrade".to_owned();
-    }
-    let socket = crate::commands::ssh_bootstrap::shell_quote(&socket.to_string_lossy());
-    format!("phux --socket {socket} upgrade")
+    typed(socket, is_usual, "upgrade")
 }
 
-/// The same for whoever knows only the socket. Without a name `phux` takes the
-/// usual one.
+fn typed(socket: &Path, is_usual: bool, words: &str) -> String {
+    if is_usual {
+        return format!("phux {words}");
+    }
+    let socket = crate::commands::ssh_bootstrap::shell_quote(&socket.to_string_lossy());
+    format!("phux --socket {socket} {words}")
+}
+
+/// The same for whoever knows only the socket.
 #[cfg(feature = "line2")]
 pub(crate) fn command_at(socket: &Path) -> String {
+    typed_at(socket, "upgrade")
+}
+
+/// `phux` with `words` for the server at `socket`. Without a name it takes the
+/// usual one.
+#[cfg(feature = "line2")]
+pub(crate) fn typed_at(socket: &Path, words: &str) -> String {
     use phux_config::socket::{default_socket_path, same_socket};
-    command(socket, same_socket(socket, &default_socket_path()))
+    typed(socket, same_socket(socket, &default_socket_path()), words)
 }
 
 #[cfg(test)]
