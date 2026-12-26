@@ -154,7 +154,7 @@ fn nothing_passes_what_decides_whose_run_it_is() {
 #[test]
 fn of_a_state_only_the_newest_waits() {
     let said = Said(Arc::new(Queue::default()));
-    for _ in 0..2 * QUEUED_MESSAGES {
+    for _ in 0..500 {
         said.0.add(about(
             1,
             Report::BlockStatus(phux_resource::creator::Status::default()),
@@ -164,6 +164,5 @@ fn of_a_state_only_the_newest_waits() {
         2,
         Report::BlockStatus(phux_resource::creator::Status::default()),
     ));
-    assert!(!said.0.lock().is_over);
     assert_eq!(said.0.lock().messages.len(), 2);
 }

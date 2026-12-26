@@ -418,8 +418,6 @@ impl Inner {
             let Some(resume) = self.carried.borrow_mut().remove(&key) else {
                 continue;
             };
-            // A server can carry more runs than fit in the queue.
-            self.core.queue.has_room().await;
             let at = RunAt {
                 block: key.0,
                 run: key.1,
