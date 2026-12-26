@@ -239,7 +239,7 @@ jobs:
     steps: *tests
 
   client:
-    name: engine and terminal client, their own tests
+    name: engine, terminal client and models, their own tests
     needs: [plan, engine]
     if: needs.plan.outputs.client == 'true'
     runs-on: ubuntu-24.04-arm
@@ -257,6 +257,10 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" test
       - working-directory: blood/client
+        run: |
+          "$BLOOD" pkg fetch
+          "$BLOOD" test
+      - working-directory: blood/model
         run: |
           "$BLOOD" pkg fetch
           "$BLOOD" test

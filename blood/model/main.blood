@@ -1,0 +1,6 @@
+namespace models
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let drawn = graph(pump.Pump {})
+    std.sys.Stdio.write_out(drawn)?
+}

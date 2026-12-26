@@ -97,21 +97,30 @@ fn pictures_that_do_not_fit_are_left_out() -> Tested {
 fn a_large_picture_does_not_come_again_and_again() -> Tested {
     let server = Server::new();
     let (_client, block) = shows(&server, 1300, "while :; do echo tick; sleep 0.01; done")?;
-    for per_second in [f64::INFINITY, 2_000_000.0] {
-        let mut later = Client::new(&server.socket());
-        let view = later.open_view(block, None);
-        let began = Instant::now();
-        while began.elapsed() < Duration::from_secs(8) {
-            later.hear();
-            let read = f64::from(u32::try_from(later.read)?);
-            let due = Duration::from_secs_f64(read / per_second);
-            std::thread::sleep(due.saturating_sub(began.elapsed()));
+    std::thread::scope(|scope| {
+        for per_second in [f64::INFINITY, 2_000_000.0] {
+            let server = &server;
+            scope.spawn(move || comes_once(server, block, per_second));
         }
-        let ticks = String::from_utf8_lossy(&later.output)
-            .matches("tick")
-            .count();
-        assert_eq!(later.views[&view].cuts, 1, "{per_second}: {ticks} ticks");
-        assert!(ticks > 100, "{per_second}: {ticks} ticks");
-    }
+    });
     Ok(())
+}
+
+/// A client that reads so much a second gets the picture once, and then what
+/// the program prints.
+fn comes_once(server: &Server, block: BlockKey, per_second: f64) {
+    let mut later = Client::new(&server.socket());
+    let view = later.open_view(block, None);
+    let began = Instant::now();
+    while began.elapsed() < Duration::from_secs(8) {
+        later.hear();
+        let read = f64::from(u32::try_from(later.read).unwrap());
+        let due = Duration::from_secs_f64(read / per_second);
+        std::thread::sleep(due.saturating_sub(began.elapsed()));
+    }
+    let ticks = String::from_utf8_lossy(&later.output)
+        .matches("tick")
+        .count();
+    assert_eq!(later.views[&view].cuts, 1, "{per_second}: {ticks} ticks");
+    assert!(ticks > 100, "{per_second}: {ticks} ticks");
 }

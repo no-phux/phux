@@ -88,6 +88,15 @@ where
     local.block_on(&rt, fut);
 }
 
+/// Let `by` go by at once for everything that waits on tokio's clock in this
+/// runtime. Real programs and sockets need real time for what they do, so wait
+/// for their part first, then skip the limit under test.
+pub async fn skip(by: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+}
+
 /// Poll for a connection and complete the HELLO handshake. Tests of HELLO
 /// itself use [`wait_for_raw_socket`].
 pub async fn wait_for_socket(path: &Path, deadline: Duration) -> UnixStream {
