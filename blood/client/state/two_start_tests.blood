@@ -78,3 +78,16 @@ test "a pane that left and comes back has a new view" {
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }])
     assert gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
 }
+
+test "Enter runs a program again that showed something else than a terminal" {
+    let c = met()?
+    open_first(mut c)?
+    c.apply(bphux.two.VIEW_END, frame([(2, num(9, 8)), (4, num(2, 1))]))?
+    first_runs(mut c, 5, 1, false)?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    c.client.panes[i].is_content = true
+    let _ = gone_out(mut c)
+    c.act(pressed_enter())
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.two.APPLY && text_of(out[0].1, 5).contains("run_again")
+}
