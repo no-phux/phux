@@ -32,35 +32,40 @@ pub fn with_unique_name<'a>(
     let Some(mut record) = AgentRecordJson::decode(&value) else {
         return value;
     };
-    if !record
-        .kind
-        .as_deref()
-        .is_some_and(|kind| kind.eq_ignore_ascii_case(&record.name))
-    {
+    if !is_its_kind(&record.name, record.kind.as_deref()) {
         return value;
     }
-    let taken: HashSet<String> = others
-        .filter_map(AgentRecordJson::decode)
-        .map(|other| other.name.to_ascii_lowercase())
-        .collect();
-    let free = |name: &str| !taken.contains(&name.to_ascii_lowercase());
-    let base = record.name.clone();
-    let held = held
-        .and_then(AgentRecordJson::decode)
-        .map(|current| current.name)
-        .filter(|name| is_kind_name(name, &base) && free(name));
-    let name = held.unwrap_or_else(|| {
-        // With N names taken, one of the N + 1 candidates is free.
-        std::iter::once(base.clone())
-            .chain((2..=taken.len() + 1).map(|n| format!("{base}-{n}")))
-            .find(|candidate| free(candidate))
-            .unwrap_or_else(|| base.clone())
-    });
-    if name == base {
+    let others = others.filter_map(AgentRecordJson::decode);
+    let held = held.and_then(AgentRecordJson::decode);
+    let held = held.as_ref().map(|current| current.name.as_str());
+    let name = free_name(&record.name, held, others.map(|other| other.name));
+    if name == record.name {
         return value;
     }
     record.name = name;
     record.encode()
+}
+
+/// Whether nobody chose this name: an integration says the kind twice.
+#[must_use]
+pub fn is_its_kind(name: &str, kind: Option<&str>) -> bool {
+    kind.is_some_and(|kind| kind.eq_ignore_ascii_case(name))
+}
+
+/// `base`, or `base-2` and so on, so that it is none of the `others`. What is
+/// `held` stays when it is one of these and free.
+#[must_use]
+pub fn free_name(base: &str, held: Option<&str>, others: impl Iterator<Item = String>) -> String {
+    let taken: HashSet<String> = others.map(|name| name.to_ascii_lowercase()).collect();
+    let free = |name: &str| !taken.contains(&name.to_ascii_lowercase());
+    if let Some(held) = held.filter(|name| is_kind_name(name, base) && free(name)) {
+        return held.to_owned();
+    }
+    // With N names taken, one of the N + 1 candidates is free.
+    std::iter::once(base.to_owned())
+        .chain((2..=taken.len() + 1).map(|n| format!("{base}-{n}")))
+        .find(|candidate| free(candidate))
+        .unwrap_or_else(|| base.to_owned())
 }
 
 /// Whether `name` is one [`with_unique_name`] hands out for `base`: `base`

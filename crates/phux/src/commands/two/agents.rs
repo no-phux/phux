@@ -5,6 +5,7 @@
 
 use std::process::ExitCode;
 
+use phux_agent_session::names::{free_name, is_its_kind};
 use phux_client::agent::detect::{
     AgentIdentity, AgentKind, AgentSource, AgentStateReport, agents_document,
 };
@@ -24,12 +25,14 @@ use super::declared::Declared;
 use super::{Done, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::agent::action_flags::{ListFlags, SetFlags};
 
+/// Every pane with the agent in it, or with none: whoever looks for a pane to
+/// drive starts here.
 pub(super) async fn list(mut two: Two, flags: &ListFlags) -> Done {
     let mut agents = all(&mut two).await?;
     agents.retain(|one| {
         let state = one.report.state.as_str();
         let fits = flags.state.is_empty() || flags.state.iter().any(|wanted| wanted == state);
-        one.is_agent
+        !one.is_session
             && fits
             && flags
                 .query
@@ -37,10 +40,6 @@ pub(super) async fn list(mut two: Two, flags: &ListFlags) -> Done {
                 .is_none_or(|query| one.report.matches_query(query))
     });
     let agents: Vec<_> = agents.into_iter().map(|one| one.report).collect();
-    if agents.is_empty() && !two.json {
-        outln!("No block says that it is an agent.");
-        return Ok(ExitCode::SUCCESS);
-    }
     Ok(print(two.json, &agents))
 }
 
@@ -61,17 +60,15 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
         return Err(Refusal::new(codes::USAGE_ERROR, message, hint, EXIT_USAGE));
     }
     let (at, key) = resolve(&mut two, target).await?;
-    let kind = match &flags.kind {
-        Some(kind) => Some(kind.clone()),
-        None => two.said_of(key).await?.and_then(|had| had.kind),
-    };
-    let declared = Declared {
-        kind,
+    let had = two.said_of(key).await?.unwrap_or_default();
+    let mut declared = Declared {
+        name: Some(name.clone()),
+        kind: flags.kind.clone().or(had.kind),
         attention: flags.attention.clone().map(AgentAttention::from),
         session: flags.session.clone(),
     };
     let mut record = AgentRecord {
-        name: name.clone(),
+        name,
         ..AgentRecord::default()
     };
     declared.clone().tell(&mut record);
@@ -84,19 +81,69 @@ pub(super) async fn set(mut two: Two, target: Option<&str>, flags: &SetFlags) ->
         let hint = "see `phux agent set --help`";
         return Err(Refusal::new(codes::USAGE_ERROR, message, hint, EXIT_USAGE));
     }
-    let request = Request::rename_block(key, Some(name.clone()));
-    two.link.done(&request).await?;
+    if is_its_kind(&record.name, record.kind.as_deref()) {
+        record.name = name_apart(&mut two, key, &record.name, had.name.as_deref()).await?;
+        declared.name = Some(record.name.clone());
+    } else {
+        name_block(&mut two, key, Some(&record.name)).await?;
+    }
     two.declare(key, Some(&declared)).await?;
     if two.json {
         return Ok(crate::output::json(&AgentSetDocument::new(at, &record)));
     }
-    outln!("{at}\t{name}");
+    outln!("{at}\t{}", written(&record));
     Ok(ExitCode::SUCCESS)
+}
+
+async fn name_block(two: &mut Two, key: BlockKey, name: Option<&str>) -> Result<(), Refusal> {
+    let request = Request::rename_block(key, name.map(str::to_owned));
+    Ok(two.link.done(&request).await?)
+}
+
+/// Name the block after the `kind` of agent in it, with a number when another
+/// has that name: `%claude` would reach neither of two. A name that somebody
+/// else gave it stays, and only what is in it is then called so. `had` is what
+/// was said before.
+async fn name_apart(
+    two: &mut Two,
+    key: BlockKey,
+    kind: &str,
+    had: Option<&str>,
+) -> Result<String, Refusal> {
+    let mut given = had.map(str::to_owned);
+    loop {
+        let all = all(two).await?;
+        let own = all.iter().find(|one| one.key == key);
+        let held = own.and_then(|own| Some((own.alias, own.name.as_deref()?)));
+        if held.is_some_and(|(_, name)| given.as_deref() != Some(name)) {
+            return Ok(kind.to_owned());
+        }
+        // Of two that took one name at once, the later one gives it up.
+        let gives_way = |other: &One| {
+            held.is_some_and(|(at, name)| other.alias > at && other.name.as_deref() == Some(name))
+        };
+        let others = all.iter().filter(|one| one.key != key && !gives_way(one));
+        let held = held.map(|(_, name)| name);
+        let name = free_name(kind, held, others.filter_map(|one| one.name.clone()));
+        if held == Some(name.as_str()) {
+            return Ok(name);
+        }
+        name_block(two, key, Some(&name)).await?;
+        given = Some(name);
+    }
 }
 
 pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {
     let (at, key) = resolve(&mut two, target).await?;
-    two.link.done(&Request::rename_block(key, None)).await?;
+    // A name that somebody else gave it is not this one's to take away.
+    if let Some(name) = two.said_of(key).await?.and_then(|had| had.name)
+        && all(&mut two)
+            .await?
+            .iter()
+            .any(|one| one.key == key && one.name.as_ref() == Some(&name))
+    {
+        name_block(&mut two, key, None).await?;
+    }
     two.declare(key, None).await?;
     if two.json {
         return Ok(crate::output::json(&AgentClearDocument::new(at)));
@@ -137,7 +184,10 @@ pub(super) struct One {
     pub(super) key: BlockKey,
     /// Whether it says that it is one, or somebody did.
     pub(super) is_agent: bool,
-    is_named: bool,
+    /// The block's own.
+    name: Option<String>,
+    /// Told with the block that the agent is in.
+    is_session: bool,
     pub(super) record: AgentRecord,
     pub(super) report: AgentStateReport,
 }
@@ -148,12 +198,26 @@ impl One {
         self.is_agent = true;
         declared.tell(&mut self.record);
         self.report.agent.label.clone_from(&self.record.name);
-        if let Some(kind) = &self.record.kind {
-            self.report.agent.id.clone_from(kind);
-        }
-        self.report.agent.kind = AgentKind::DECLARED;
+        let id = self.record.kind.as_ref().unwrap_or(&self.record.name);
+        self.report.agent.id.clone_from(id);
+        self.report.agent.kind = family(self.record.kind.as_deref());
         self.report.attention = self.record.effective_attention();
+        // An integration finds here whether what it said still stands.
+        let signal = "what `phux agent set` said";
+        let source = AgentSource::new("agent_record", signal, 1.0, &written(&self.record));
+        self.report.sources.insert(0, source);
     }
+}
+
+/// The record in the words that integrations read back.
+fn written(record: &AgentRecord) -> String {
+    String::from_utf8_lossy(&record.encode()).into_owned()
+}
+
+/// Which agent this is, `claude` say. One that nobody knows is as declared.
+fn family(kind: Option<&str>) -> AgentKind {
+    kind.and_then(AgentKind::of_kind)
+        .unwrap_or(AgentKind::DECLARED)
 }
 
 /// Every block of this host, in the order of their numbers.
@@ -164,7 +228,7 @@ pub(super) async fn all(two: &mut Two) -> Result<Vec<One>, Refusal> {
         two.watch(line).await?;
         let mut here = read_all(two.view()?);
         // One that somebody said something of has the name that he gave it.
-        for one in here.iter_mut().filter(|one| one.is_named) {
+        for one in here.iter_mut().filter(|one| one.name.is_some()) {
             if let Some(declared) = two.said_of(one.key).await? {
                 one.tell(declared);
             }
@@ -203,19 +267,19 @@ pub(super) fn read_all(view: &SessionView) -> Vec<One> {
         One {
             alias: block.alias,
             key: block.key,
-            // An agent's session is told with the block that the agent is in.
+            is_session: is_session(block),
             is_agent: !is_session(block)
                 && (block.facts.converses || said.is_some() || program.is_some()),
-            is_named: block.name.is_some(),
+            name: block.name.clone(),
             record: AgentRecord {
                 name: name.clone(),
-                kind: program,
+                kind: program.clone(),
                 state: said.and_then(AgentState::from_word).unwrap_or_default(),
                 ..AgentRecord::default()
             },
             report: AgentStateReport {
                 agent_session: its,
-                ..read(view, block, (status, said), name)
+                ..read(view, block, (status, said), (name, program.as_deref()))
             },
         }
     };
@@ -249,12 +313,13 @@ fn read(
     view: &SessionView,
     block: &Block,
     (status, said): (Option<&Status>, Option<&'static str>),
-    id: String,
+    (id, program): (String, Option<&str>),
 ) -> AgentStateReport {
     let state = said.and_then(AgentState::from_word).unwrap_or_default();
     let title = status.and_then(|status| status.title.clone());
+    let is_agent = said.is_some() || block.facts.converses || program.is_some();
+    let id = if is_agent { id } else { "unknown".to_owned() };
     let label = title.clone().unwrap_or_else(|| id.clone());
-    let is_agent = said.is_some() || block.facts.converses;
     let source = |word: &str| AgentSource::new("status", "what its creator says", 1.0, word);
     let mut agent = AgentStateReport {
         terminal: block.alias.to_string(),
@@ -264,7 +329,7 @@ fn read(
             id,
             label,
             kind: if is_agent {
-                AgentKind::DECLARED
+                family(program)
             } else {
                 AgentKind::UNKNOWN
             },

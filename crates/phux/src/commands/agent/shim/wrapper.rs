@@ -213,7 +213,9 @@ in_pane() {{
       major=${{major%%[!0-9]*}}
       ;;
   esac
-  [ "${{major:-{protocol}}}" = {protocol} ]
+  # Reports mean the same to a 2.0 server.
+  case "${{major:-1}}" in 1 | 2) return 0 ;; esac
+  return 1
 }}
 
 set_state() {{
@@ -319,7 +321,6 @@ exec "$real" "$@"
 "#,
         marker = SCHEMA_MARKER,
         schema = SHIM_SCHEMA,
-        protocol = phux_protocol::PROTOCOL_VERSION.major,
         real = sh_quote(&real.to_string_lossy()),
         phux = sh_quote(&phux.to_string_lossy()),
         shim = sh_quote(&shim.to_string_lossy()),

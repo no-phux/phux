@@ -216,7 +216,10 @@ fn agents_are_listed_and_named() {
     let at = with(&server, "work", &["cat"]);
     let other = with(&server, "play", &["cat"]);
     let none = phux(&server, &["agent", "list", "--json"]).json();
-    assert_eq!(none["agents"], serde_json::json!([]), "no shell is one");
+    let kinds: Vec<_> = (none["agents"].as_array().unwrap().iter())
+        .map(|one| &one["agent"]["kind"])
+        .collect();
+    assert_eq!(kinds, ["unknown", "unknown"], "no shell is one");
 
     let named = phux(&server, &["agent", "set", &at, "--name", "critic"]);
     assert_eq!(named.code, Some(0), "{named:?}");

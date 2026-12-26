@@ -3,13 +3,14 @@
 use std::process::ExitCode;
 
 use phux_client::blocks::{Asker, LinkError};
+use phux_client::own_pane;
 use phux_protocol::Version;
 use phux_protocol::v2::VERSION;
 use phux_protocol::v2::host::AWAKE;
 use serde_json::{Value, json};
 
 use super::aim::SessionLine;
-use super::{Done, Two, old};
+use super::{Done, Refusal, Two, old};
 use crate::commands::status::keep_awake_value;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
 use crate::human::{Table, key_values, name_cell};
@@ -48,6 +49,7 @@ pub(super) fn version(two: &Two, _: &VersionArgs) -> ExitCode {
 }
 
 pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
+    let problem = pane_problem(&mut two).await?;
     let host = two.host().await?;
     let awake = two.link.read_host(AWAKE, &json!({})).await?;
     let here: Vec<_> = host
@@ -93,6 +95,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "sessions": sessions,
             "keep_awake": awake,
             "old_server": old::document(&two.socket),
+            "pane_problem": problem,
         })));
     }
     let pid = two.link.server_pid();
@@ -113,6 +116,9 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     ];
     if !awake.is_null() {
         fields.push(("Keep awake", keep_awake_value(&awake)));
+    }
+    if let Some(problem) = problem {
+        fields.push(("Pane", problem));
     }
     for line in key_values(&fields) {
         outln!("{line}");
@@ -135,6 +141,17 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     table.print();
     old::say(&two.socket);
     Ok(ExitCode::SUCCESS)
+}
+
+/// Why this is not in the pane that its environment names, so that a hook does
+/// not report for it. A caller whom the server can't tell is not disproved.
+async fn pane_problem(two: &mut Two) -> Result<Option<String>, Refusal> {
+    let own = two.own_block().await?.map(|own| own.alias.0);
+    if matches!(two.link.asker(), Asker::Unconfirmed) {
+        return Ok(None);
+    }
+    let own = own.and_then(|own| u32::try_from(own).ok());
+    Ok(own_pane::disproved(&two.socket, own).map(|doubt| doubt.to_string()))
 }
 
 /// Who the server takes this caller for: that is what it told it, and not

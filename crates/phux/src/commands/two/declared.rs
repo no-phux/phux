@@ -18,6 +18,10 @@ const KEY: &str = "agent";
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Declared {
+    /// What it was called. The block has this name too, unless a person had
+    /// named it, or has since.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -29,6 +33,9 @@ pub(super) struct Declared {
 impl Declared {
     /// Goes before what was found out.
     pub(super) fn tell(self, record: &mut AgentRecord) {
+        if let Some(name) = self.name {
+            record.name = name;
+        }
         record.kind = self.kind.or_else(|| record.kind.take());
         record.attention = self.attention.or(record.attention);
         record.session = self.session.or_else(|| record.session.take());

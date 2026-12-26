@@ -83,12 +83,7 @@ fn stats_read_its_file_without_a_server_call() {
     let document: serde_json::Value = serde_json::from_str(&read.out).unwrap();
     assert_eq!(document["v"], 1);
     let published = phux(&server, &["agent", "stats", "--publish"]);
-    assert_eq!(published.code, Some(2), "{published:?}");
-    assert!(
-        published
-            .err
-            .contains("does not work on a phux 2.0 server yet")
-    );
+    assert_eq!(published.code, Some(0), "{published:?}");
 }
 
 /// A program that says itself what it does: it waits, takes a line, works on

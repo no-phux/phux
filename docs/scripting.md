@@ -380,7 +380,7 @@ refused by name with `unsupported_server`, exit 2.
 
 | On 1.x | On 2.0 |
 | --- | --- |
-| `ls --json`: `resources[]`, `terminals[]`, a session's `panes` | `blocks[]`, each with `id`, `at` (the ``), `creator`, `flavor`, `state`, `program`, `directory`. `schema_version` is 5 |
+| `ls --json`: `resources[]`, `terminals[]`, a session's `panes` | `blocks[]`, each with `id`, `at` (`@N`), `creator`, `flavor`, `state`, `program`, `directory`. `schema_version` is 5 |
 | `ls --process`, `ls --all` | `program` and `directory` are there without a flag. One server is listed |
 | `resource show --json` | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle` and `exit` are the same; the rest is under `block` |
 | `resource methods`: `facet` | `effect` |

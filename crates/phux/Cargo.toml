@@ -67,6 +67,7 @@ phux-terminal.workspace = true
 phux-terminal-api.workspace = true
 # `phux agent explain` evaluates detection manifests with no daemon running.
 phux-agent-rules.workspace = true
+phux-agent-session.workspace = true
 # Durable SDK owner; the daemon-managed guardian outlives native viewers.
 phux-agent-host.workspace = true
 phux-client.workspace = true

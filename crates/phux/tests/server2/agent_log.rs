@@ -294,11 +294,14 @@ fn what_was_said_of_an_agent_stays() {
         (&agent["agent"]["id"], &agent["agent"]["label"]),
         (&json!("codex"), &json!("judge"))
     );
+    assert_eq!(agent["agent"]["kind"], "codex");
 
     let cleared = phux(&server, &["agent", "clear", &at]);
     assert_eq!(cleared.code, Some(0), "{cleared:?}");
     let listed = phux(&server, &["agent", "list", "--json"]).json();
-    assert_eq!(listed["agents"], json!([]));
+    // The pane is still there for whoever looks for one.
+    assert_eq!(listed["agents"][0]["terminal"], at);
+    assert_eq!(listed["agents"][0]["agent"]["kind"], "unknown");
 }
 
 /// Whoever never closes one does not take the place of the next, once its
@@ -350,4 +353,102 @@ fn a_session_that_is_over_makes_room() {
         .filter(failed)
         .collect();
     assert_eq!(left, Vec::<&Value>::new());
+}
+
+/// An integration writes who it is, then looks whether that is still so before
+/// it takes it away again.
+#[test]
+fn an_integration_finds_what_it_said() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let words = [
+        "--name",
+        "opencode",
+        "--kind",
+        "opencode",
+        "--session",
+        "opencode:s1",
+    ];
+    let set = phux(&server, &[&["agent", "set", &at], &words[..]].concat());
+    let (terminal, said) = set.out.trim().split_once('\t').unwrap();
+    assert_eq!(terminal, at);
+    let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+    let source = &shown["agents"][0]["sources"][0];
+    assert_eq!(source["kind"], "agent_record");
+    for text in [said, source["observed"].as_str().unwrap()] {
+        let record: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(record["name"], "opencode");
+        assert_eq!(record["session"], "opencode:s1");
+    }
+    let cleared = phux(&server, &["agent", "clear", &at]);
+    assert_eq!(cleared.out, format!("{at}\t-\n"));
+    let shown = phux(&server, &["agent", "show", "--json", &at]).json();
+    assert_eq!(shown["agents"][0]["sources"], json!([]));
+}
+
+/// `%claude` would reach neither of two. Many start at once when a fleet does.
+#[test]
+fn agents_of_one_kind_have_names_of_their_own() {
+    let server = Server::new();
+    let panes: Vec<_> = (0..4)
+        .map(|n| with(&server, &format!("work-{n}"), &["cat"]))
+        .collect();
+    let names = || {
+        std::thread::scope(|scope| {
+            let set = |at| {
+                let args = [
+                    "agent", "set", at, "--name", "claude", "--kind", "claude", "--json",
+                ];
+                phux(&server, &args).json()["record"]["name"].clone()
+            };
+            let all: Vec<_> = panes
+                .iter()
+                .map(|at| scope.spawn(move || set(at)))
+                .collect();
+            all.into_iter()
+                .map(|one| one.join().unwrap())
+                .collect::<Vec<_>>()
+        })
+    };
+    let first = names();
+    let mut sorted: Vec<_> = first.iter().map(|name| name.as_str().unwrap()).collect();
+    sorted.sort_unstable();
+    assert_eq!(sorted, ["claude", "claude-2", "claude-3", "claude-4"]);
+    assert_eq!(names(), first, "each keeps its own");
+}
+
+/// What a person called a pane is his. The agent in it is still told.
+#[test]
+fn a_name_that_a_person_gave_stays() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    phux(&server, &["rename", &at, "mine"]).ok();
+    let set = [
+        "agent", "set", &at, "--name", "claude", "--kind", "claude", "--json",
+    ];
+    assert_eq!(phux(&server, &set).json()["record"]["name"], "claude");
+    let shown = || phux(&server, &["agent", "show", "--json", &at]).json()["agents"][0].clone();
+    let agent = shown();
+    assert_eq!(agent["address"], "%mine");
+    assert_eq!(agent["agent"]["kind"], "claude");
+    phux(&server, &["agent", "clear", &at]).ok();
+    assert_eq!(shown()["address"], "%mine");
+}
+
+/// A hook asks this before it reports: a program that left its pane still has
+/// the variable.
+#[test]
+fn a_program_outside_of_its_pane_is_told_so() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let status = crate::cli::phux_command(server.home.path(), &server.socket())
+        .args(["status", "--json"])
+        .env("PHUX_TERMINAL_ID", at.trim_start_matches('@'))
+        .output()
+        .unwrap();
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    let problem = status["pane_problem"].as_str().unwrap_or_default();
+    assert!(problem.contains(&format!("names pane {at}")), "{status}");
+    let own = phux(&server, &["status", "--json"]).json();
+    assert_eq!(own["pane_problem"], Value::Null);
 }
