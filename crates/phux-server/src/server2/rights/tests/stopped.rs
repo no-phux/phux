@@ -77,6 +77,7 @@ async fn a_session_is_read_whatever_its_blocks_would_run() -> Tested {
                 caller: None,
                 host: None,
                 session,
+                name: None,
                 asked_by: None,
             };
             read.into()

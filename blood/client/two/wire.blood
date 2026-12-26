@@ -66,10 +66,13 @@ pub fn hello(mut out: std.bytes.Bytes, name: str, looks: bool) {
     bphux.put_frame(mut out, bphux.HELLO, body)
 }
 
-pub fn ask_session(mut out: std.bytes.Bytes, request: u32, session: Key) {
+/// Without a key it is the one called `name`, and without that too the server says which. An older server
+/// closes the connection over a read without a key, so there is always one.
+pub fn ask_session(mut out: std.bytes.Bytes, request: u32, session: Option<Key>, name: str = "") {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
-    put_key(mut body, 4, session)
+    put_key(mut body, 4, session ?? Key {})
+    if session is .None { bphux.put_field(mut body, 6, std.bytes.of_str(name)) }
     bphux.put_frame(mut out, SESSION_READ, body)
 }
 

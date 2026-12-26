@@ -1,0 +1,71 @@
+/// A client that follows every session asks for its own with the hello, before it knows any.
+namespace bphux.state
+
+/// What a client that goes there sent before the server said anything, and what the server answers its hello.
+priv fn enters(target: bphux.Target) -> (Core, Vec<(u8, Vec<u8>)>) fails { std.Malformed } {
+    let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    c.look_everywhere()
+    c.meet(bphux.net.link_to(target, .None, .Begins {}))
+    let out = gone_out(mut c)
+    assert [f.0 for f in out][0..4] == [bphux.HELLO, bphux.two.SUBSCRIBE, bphux.two.SESSION_READ, bphux.two.HOST_READ]
+    greets(mut c, S)?
+    assert gone_out(mut c).is_empty()
+    (c, out)
+}
+
+priv fn greets(mut c: Core, host: bphux.two.Key) fails { std.Malformed } {
+    let k = host.bytes().view_of().to_vec()
+    c.apply(bphux.HELLO_OK, frame([(5, k.clone()), (12, k), (13, num(4, 4))]))?
+}
+
+priv fn request_in(f: (u8, Vec<u8>)) -> Vec<u8> { (bphux.field(f.1, 1) ?? b"").to_vec() }
+
+priv fn finds_none(mut c: Core, read: (u8, Vec<u8>)) fails { std.Malformed } {
+    c.apply(bphux.ERROR, frame([(1, request_in(read)), (2, num(7, 2)), (3, std.bytes.of_str("no such session"))]))?
+}
+
+/// The list, with one session or none.
+priv fn lists(mut c: Core, asked: (u8, Vec<u8>), sessions: str) fails { std.Malformed } {
+    c.apply(bphux.two.HOST_VIEW, frame([(1, request_in(asked)), (4, std.bytes.of_str("{\"live\":5,\"sessions\":[${sessions}]}"))]))?
+}
+
+test "the first picture is asked for as soon as the server says anything" {
+    for (target, name) in [(bphux.Target.Name { name: "work" }, "work"), (bphux.Target.Last, "")] {
+        let (c, out) = enters(target)?
+        assert bphux.two.Key.of(bphux.field(out[2].1, 4) ?? b"")? == bphux.two.Key {} && bphux.field(out[2].1, 6) is .Some(_) && text_of(out[2].1, 6) == name
+        c.apply(bphux.two.SESSION_VIEW, frame([(1, request_in(out[2])), (4, std.bytes.of_str(session_json()))]))?
+        assert c.placed && c.client.connection is .Attached && c.client.session.name == "work"
+        c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }])
+        assert gone_out(mut c).any({ f => f.0 == bphux.two.VIEW_OPEN })
+    }
+}
+
+test "a server that finds no such session is left for its list to decide" {
+    let (named, out) = enters(.Name { name: "gone" })?
+    finds_none(mut named, out[2])?
+    assert !(named.client.connection is .Ended { .. }) && !named.no_session
+    lists(mut named, out[3], line_json(S, "work", 0))?
+    assert named.no_session && gone_out(mut named).is_empty()
+
+    // No name was given, and nothing is there: a shell is begun.
+    let (any, out) = enters(.Last)?
+    finds_none(mut any, out[2])?
+    lists(mut any, out[3], "")?
+    assert [f.0 for f in gone_out(mut any)] == [bphux.two.APPLY]
+}
+
+test "another server at the same socket is asked for the session by its name" {
+    provide { std.sys.Host } {
+        let (c, out) = enters(.Name { name: "work" })?
+        c.apply(bphux.two.SESSION_VIEW, frame([(1, request_in(out[2])), (4, std.bytes.of_str(session_json()))]))?
+        let next = bphux.net.renewed(mut c, std.mem.take(mut c.two), 0)
+        let out = gone_out(mut next)
+        assert [f.0 for f in out][0..4] == [bphux.HELLO, bphux.two.SUBSCRIBE, bphux.two.SESSION_READ, bphux.two.HOST_READ]
+        assert bphux.two.Key.of(bphux.field(out[2].1, 4) ?? b"")? == S && bphux.field(out[2].1, 6) is .None
+        greets(mut next, OTHER)?
+        finds_none(mut next, out[2])?
+        assert !(next.client.connection is .Ended { .. })
+        lists(mut next, out[3], line_json(OTHER, "work", 0))?
+        assert gone_out(mut next)[1].0 == bphux.two.SESSION_READ
+    }
+}

@@ -144,15 +144,20 @@ impl Server {
         })
     }
 
+    /// When this person was shown which session.
+    pub(super) fn shown_to(&self, one: &Client) -> Vec<(SessionKey, Stamp)> {
+        let store = self.registry.stored().store();
+        let shown = store.and_then(|store| store.shown(&one.caller.actor.principal));
+        shown.unwrap_or_else(|why| {
+            tracing::warn!(%why, "which session was shown last can't be read");
+            Vec::new()
+        })
+    }
+
     /// Say in the host's view when this person was shown each session. Nobody
     /// is told what another one was looking at.
     pub(super) fn say_shown(&self, one: &Client, view: &mut wire::HostView) {
-        let store = self.registry.stored().store();
-        let shown = store.and_then(|store| store.shown(&one.caller.actor.principal));
-        let shown = shown.unwrap_or_else(|why| {
-            tracing::warn!(%why, "which session was shown last can't be read");
-            Vec::new()
-        });
+        let shown = self.shown_to(one);
         for line in &mut view.sessions {
             let at = shown
                 .iter()

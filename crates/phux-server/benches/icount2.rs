@@ -247,6 +247,7 @@ fn setup_session(who: Who) -> Ready {
         caller: None,
         session: wire::SessionKey::from_bytes(*session.as_bytes()),
         host: None,
+        name: None,
         asked_by: None,
     });
     assert!(ready.go() > BLOCKS * 100, "every block is in it");

@@ -73,7 +73,7 @@ pub fn Other.renew(mut o: Other) {
 priv fn Other.ask(mut o: Other, mut out: std.bytes.Bytes, n: u32) {
     o.arriving.part = .None
     o.arriving.reading = n
-    ask_session(mut out, n, o.key)
+    ask_session(mut out, n, .Some(o.key))
 }
 
 /// A read of one of them. `.None` when it was not asked for one.
