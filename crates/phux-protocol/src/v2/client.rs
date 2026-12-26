@@ -7,15 +7,15 @@ use super::message::messages;
 use super::names::{AskId, CreatorName, ExternalId};
 use super::open::Open;
 use super::request::Op;
-use super::status::Size;
+use super::status::{Scale, Size};
 use super::value::{Data, Opaque, Private, Secret, TypedToken};
 use crate::caps::CompressionSet;
 use crate::ids::StreamId;
 
 mod choices;
 
-use choices::AskedBy;
 pub use choices::{Act, Hold, Target};
+use choices::{AskedBy, Caller};
 
 messages! {
     /// A message from a client to the server.
@@ -80,7 +80,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// Names the request.
             operation: OperationId = 4,
             /// The change.
@@ -97,7 +97,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The request.
             operation: OperationId = 4,
             /// Who asked another host for it.
@@ -108,7 +108,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
         }
@@ -117,7 +117,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The session.
             session: SessionKey = 4,
             /// The linked host it is on. Absent: this one.
@@ -134,7 +134,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// Which attached caller `self` is.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The words.
             words: String = 4,
             /// The block that `right` and the like start from. Absent: the
@@ -148,7 +148,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The name, or `plugin/name`. Absent: every flavor.
             name: Option<String> = 4,
             /// Only this creator's.
@@ -163,7 +163,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
         }
@@ -172,7 +172,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// Everything wanted.
             to: Box<Subscription> = 4,
             /// Who asked another host for it.
@@ -186,7 +186,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The block.
             block: BlockRef = 4,
             /// The output's declared name.
@@ -203,14 +203,15 @@ messages! {
             after_run: Option<RunId> = 8,
             /// For a log: the number of the last record it has.
             after: Option<u64> = 9,
-            /// Whether it only looks. It then never owns the size and can't
-            /// type.
+            /// Whether it only looks: it never sizes the block or types.
             only_looks: Option<bool> = 10,
             /// Its first `VIEW_UP`. What ended has no other.
             up: Option<Data> = 12,
             /// For a snapshot: it answers pictures with `VIEW_SHOWN`, so few
             /// are on their way. Absent, what is written counts.
             answers: Option<bool> = 13,
+            /// The display's density.
+            scale: Scale = 14,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
         }
@@ -244,15 +245,17 @@ messages! {
             /// The input.
             bytes: Data = 7,
         }
-        /// Says how large the block is drawn here now. Applied when this
+        /// Says how large the block is drawn here. Applied when this
         /// client owns the size, and kept for when it does.
         Resize = 0x62 "RESIZE" {
             /// The view.
             stream: StreamId = 2,
             /// The size.
             size: Size = 4,
+            /// The display's density.
+            scale: Scale = 5,
         }
-        /// Bytes for whoever serves the view, in the terms of its format:
+        /// Bytes for whoever serves the view, in terms of its format:
         /// an acknowledgement, a request for older lines.
         ViewUp = 0x63 "VIEW_UP" {
             /// The view.
@@ -265,7 +268,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// Names the request. Sent again, it types nothing.
             operation: OperationId = 4,
             /// The block.
@@ -286,7 +289,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The block.
             block: BlockRef = 4,
             /// What to do.
@@ -294,13 +297,12 @@ messages! {
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
         }
-        /// Asks to be the only one who may type into a block, or stops
-        /// being.
+        /// Takes or gives up the right to be the only one who types.
         LeaseClaim = 0x66 "LEASE_CLAIM" => "DONE" {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The block.
             block: BlockRef = 4,
             /// What to do. Pinning does not apply.
@@ -331,7 +333,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// What, and how far. A later time than the server's counts
             /// as now.
             looked: Box<Looked> = 4,
@@ -343,7 +345,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The session. Absent: every one of the host.
             session: Option<SessionKey> = 4,
             /// Who asked another host for it.
@@ -354,7 +356,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The client's number.
             client: u32 = 4,
             /// The block.
@@ -369,7 +371,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// What is asked.
             to: Box<Target> = 4,
             /// The method's name.
@@ -385,7 +387,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// What is asked.
             to: Box<Target> = 4,
             /// The method's name.
@@ -406,7 +408,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// The block that asks.
             block: BlockRef = 4,
             /// The question.
@@ -465,7 +467,7 @@ messages! {
             /// Echoed in each answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// What they belong to.
             at: Box<DataAt> = 4,
             /// The key, or the start of several.
@@ -481,7 +483,7 @@ messages! {
             /// Echoed in the answer.
             request_id: u32 = 1,
             /// The attached caller.
-            caller: Option<u32> = 3,
+            caller: Caller = 3,
             /// What it belongs to.
             at: Box<DataAt> = 4,
             /// The key.

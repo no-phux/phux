@@ -92,6 +92,7 @@ fn look(client: &mut Client, block: BlockKey) -> Result<StreamId, String> {
             only_looks: Some(true),
             up: None,
             answers: None,
+            scale: None,
             asked_by: None,
         };
         open.into()

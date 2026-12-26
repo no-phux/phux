@@ -18,7 +18,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{DeliveryKind, ToClient};
-use phux_protocol::v2::terminal::{Detail, Occupant};
+use phux_protocol::v2::terminal::{Detail, EVENT, Occupant};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -204,8 +204,10 @@ impl Client {
             ToClient::EventSent(event) => self.event(event),
             ToClient::ViewOpened(view) => {
                 let is_newest = view.delivery == DeliveryKind::Snapshot;
+                let events = view.input.iter().position(|form| form == EVENT);
                 let screen = Screen {
                     is_newest,
+                    events: events.map_or(0, |at| u16::try_from(at).unwrap()),
                     ..Screen::default()
                 };
                 self.views.insert(view.stream, screen);
@@ -218,6 +220,7 @@ impl Client {
                     format: cut.format.as_str().to_owned(),
                     cuts: cut.cut,
                     is_newest: view.is_newest,
+                    events: view.events,
                     last: cut.after,
                     ..Screen::default()
                 };
@@ -458,6 +461,7 @@ impl Client {
                 only_looks: size.is_none().then_some(true),
                 up: up.map(wire::Data),
                 answers: None,
+                scale: None,
                 asked_by: None,
             };
             open.into()

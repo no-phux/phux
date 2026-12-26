@@ -8,7 +8,7 @@ use crate::v2::message::messages;
 use crate::v2::names::{AskId, ExternalId, FlavorName};
 use crate::v2::open::{Kept, Open};
 use crate::v2::party::Attribution;
-use crate::v2::status::Size;
+use crate::v2::status::{Scale, Size};
 use crate::v2::value::{Data, Opaque, Private, Secret, Text};
 
 messages! {
@@ -68,6 +68,8 @@ messages! {
             socket: Option<Data> = 14,
             /// What proves the caller on a socket others use too.
             token: Option<Secret> = 16,
+            /// The display's density.
+            scale: Scale = 17,
         }
         /// What an announcement came to.
         Announcement = 0xB6 "BLOCK_ANNOUNCED" {
@@ -168,6 +170,8 @@ messages! {
             run: RunId = 6,
             /// The size.
             size: Size = 7,
+            /// The display's density.
+            scale: Scale = 8,
         }
         /// Whether anyone looks at an output.
         OutputWatched = 0xC9 "BLOCK_WATCHED" {
