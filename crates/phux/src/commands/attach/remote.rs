@@ -278,7 +278,7 @@ pub(crate) fn run_attach_two(
 }
 
 #[cfg(not(feature = "line2"))]
-pub(crate) const fn run_attach_two(
+pub(crate) fn run_attach_two(
     _computer: &str,
     _session: Option<String>,
     _rec: Option<&RecordSpec>,
