@@ -271,7 +271,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map(|before| before.keys(&names));
     let go_on = go_on.unwrap_or_default();
-    let ended = before::settle(&host, &go_on).await;
+    let ended = before::settle(&host, &go_on).await?;
     host.with(|server, _| {
         server.list_linked(linked::Linked::read(&config.dir));
         server.came = Came::read(&config.dir);
@@ -289,6 +289,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         start.login,
         address.path().to_owned(),
     );
+    terminals.go_on_in(before.as_ref().map(Before::file));
     let terminals = Arc::new(terminals);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = others.into_iter();
@@ -304,9 +305,12 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let alone_for = start.alone_for;
     // What went on in this process did not end with the one before.
     let ended = (before.is_none() && start.again).then_some(ended);
-    let listener = Rc::new(match before {
-        Some(before) => before.went_on(&host, &go_on).await,
-        None => start::cold(&host, start.first, &address).await?,
+    let listener = Rc::new(if let Some(before) = before {
+        let listener = before.went_on(&host, &go_on).await?;
+        terminals.go_on_in(None);
+        listener
+    } else {
+        start::cold(&host, start.first, &address).await?
     });
     // What a person starts from here on is theirs, even if it ends at once.
     let over = again::over(&host);
@@ -332,17 +336,22 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         let Some(again) = &config.again else {
             continue;
         };
-        accepts.abort();
         let upgrade = Upgrade {
             host: &host,
             creators: &creators,
+            terminals: &terminals,
             listener: &listener,
             beside: beside.as_ref(),
             again,
         };
+        let upgraded = async {
+            let how = upgrade.look_ahead(&asked).await;
+            accepts.abort();
+            upgrade.run(asked, how).await;
+        };
         tokio::select! {
             () = config.stop.cancelled() => break Ok(()),
-            () = upgrade.run(asked) => accepts = accept(),
+            () = upgraded => accepts = accept(),
         }
     };
     // Nothing is stored from here on: a program that ends because the server

@@ -1,8 +1,13 @@
 //! What a Terminal hands its app to carry across a graceful upgrade
 //!: the PTY to re-adopt and a replay snapshot, as plain data.
 
+use std::fs::File;
+use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::FileExt as _;
+use std::sync::Arc;
 
+use bytes::Bytes;
 use tokio::sync::oneshot;
 
 /// Request a Terminal's graceful-upgrade handoff.
@@ -12,8 +17,29 @@ use tokio::sync::oneshot;
 /// program ended meanwhile or does not read what was typed.
 #[derive(Debug)]
 pub struct UpgradeHandleRequest {
+    /// What the next engine goes on from.
+    pub wants: Wants,
     /// Reply channel; dropping the receiver is benign.
     pub reply: oneshot::Sender<ProcessHandoff>,
+}
+
+/// Drawing a long history and writing it each take a while, so an engine does
+/// only one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wants {
+    /// [`ProcessHandoff::engine`], and the program stays with this engine.
+    /// When it is `copied` and nothing changed since, nothing is written.
+    Copy {
+        /// The last copy is still there.
+        copied: bool,
+    },
+    /// The same, or the picture when that can't be written, and the program.
+    Engine {
+        /// The last copy is still there.
+        copied: bool,
+    },
+    /// What any engine can draw. It has one screen and few of the modes.
+    Picture,
 }
 
 /// One Terminal's upgrade handoff.
@@ -38,10 +64,10 @@ pub struct ProcessHandoff {
     pub osc_title: Option<String>,
     /// Live cwd, falling back to the last known one.
     pub cwd: Option<String>,
-    /// All that the engine is, both screens and every mode, for one of the
-    /// same format. Empty when it could not be written.
-    pub engine: Vec<u8>,
-    /// Replayable viewport snapshot.
+    /// All that the engine is. When this and the picture are empty, it is as
+    /// the last copy says.
+    pub engine: Option<EngineCopy>,
+    /// Replayable viewport snapshot, when there is a picture.
     pub vt_replay_bytes: Vec<u8>,
     /// Replayable history that precedes the viewport, or empty.
     pub scrollback_bytes: Vec<u8>,
@@ -57,12 +83,52 @@ pub struct ProcessHandoff {
     pub hold: TakeBack,
 }
 
+/// All that an engine is, both screens and every mode, for one of the same
+/// format.
+#[derive(Debug, Clone)]
+pub struct EngineCopy {
+    /// Its parts, one after the other.
+    pub bytes: Bytes,
+    /// How long they are. The first is what is seen, and enough to go on; the
+    /// others are the history, the newest first.
+    pub parts: Vec<u32>,
+}
+
+/// An [`EngineCopy`] in an open file, read a part at a time.
+#[derive(Debug, Clone)]
+pub struct StoredEngine {
+    /// Others may be in there too.
+    pub file: Arc<File>,
+    /// Where the next part begins.
+    pub at: u64,
+    /// How long the parts are that were not read yet.
+    pub parts: std::vec::IntoIter<u32>,
+}
+
+impl StoredEngine {
+    /// The next part, or `None` after the last one.
+    ///
+    /// # Errors
+    ///
+    /// The file can't be read, or ends before.
+    pub fn part(&mut self) -> io::Result<Option<Vec<u8>>> {
+        let Some(&len) = self.parts.as_slice().first() else {
+            return Ok(None);
+        };
+        let mut part = vec![0; len as usize];
+        self.file.read_exact_at(&mut part, self.at)?;
+        self.at += u64::from(len);
+        self.parts.next();
+        Ok(Some(part))
+    }
+}
+
 /// What an engine goes on from.
 #[derive(Debug, Default)]
 pub struct EngineState {
     /// [`ProcessHandoff::engine`].
-    pub whole: Vec<u8>,
-    /// What draws the terminal when `whole` can't be read.
+    pub whole: Option<StoredEngine>,
+    /// What draws the terminal, when there is no `whole`.
     pub picture: Vec<u8>,
     /// What the program said last, and the start of what it says next.
     pub rest: Vec<u8>,

@@ -139,8 +139,9 @@ impl Two {
                 let words = format!("^{}", made.block.block);
                 let found = self.block(&words).await.map(Some).or_else(or_gone)?;
                 let row = match &found {
-                    Some(found) => self.row(found).await.map(Some).or_else(or_gone)?,
-                    None => None,
+                    // It reads all of the session, for JSON alone.
+                    Some(found) if self.json => self.row(found).await.map(Some).or_else(or_gone)?,
+                    _ => None,
                 };
                 (found.map(|found| found.session), Some((made.alias, row)))
             }

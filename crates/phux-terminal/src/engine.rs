@@ -31,6 +31,18 @@ pub(crate) fn command(
 }
 
 impl TerminalEngineFactory for TerminalEngine {
+    fn reads(
+        &self,
+        whole: phux_terminal_api::handoff::StoredEngine,
+    ) -> Result<(), phux_terminal_api::TerminalActorError> {
+        let refused = |why: crate::actor::TerminalActorError| {
+            phux_terminal_api::TerminalActorError::Refused(why.to_string())
+        };
+        let mut filling = crate::actor::goes_on::Filling::begin(whole).map_err(refused)?;
+        while filling.step().map_err(refused)? {}
+        Ok(())
+    }
+
     fn build(
         &self,
         request: EngineBuild,

@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::again::Ended;
 use super::host::Host;
+use crate::org_store::v2::Error;
 
 /// How long a program that lost its terminal gets to be gone.
 const GOING: Duration = Duration::from_millis(500);
@@ -21,7 +22,10 @@ const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
 /// Settle every run on record that this process did not start, but for those
 /// that `go_on` in it. Those that ended with it.
-pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> Vec<Ended> {
+pub(super) async fn settle(
+    host: &Host,
+    go_on: &BTreeSet<(BlockKey, RunId)>,
+) -> Result<Vec<Ended>, Error> {
     let left = host.with(|server, _| {
         let left = server.known.after_restart(server.id);
         left.filter(|(block, run, _)| !go_on.contains(&(*block, *run)))
@@ -30,6 +34,8 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
     // One wait for all of them: they lost their terminals together.
     let until = tokio::time::Instant::now() + GOING;
     let mut over = Vec::new();
+    // What is not on disk yet when the machine fails is settled again.
+    host.wait_for_disk(false)?;
     for (block, run, fate) in left {
         let op = match fate {
             Fate::Stays => continue,
@@ -54,7 +60,8 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
             over.push((block, Some(run)));
         }
     }
-    over
+    host.wait_for_disk(true)?;
+    Ok(over)
 }
 
 const fn ended(block: BlockKey, run: RunId) -> Op {

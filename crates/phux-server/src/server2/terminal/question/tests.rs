@@ -4,6 +4,7 @@ use phux_agent_session::asked::AskedPayload;
 use phux_core::OperationId;
 use phux_core::block::Open;
 use phux_resource::creator::{Answer, AnswerVerdict, Ask, MAX_ASK_BYTES, Reply, WebLink};
+use phux_terminal_api::input::{DetachedInput, InputPort};
 
 use super::{
     Activity, AgentInFront, AskForm, AskRef, AskState, By, LINK_SECS, MAX_STATUS_TEXT_BYTES,
@@ -89,7 +90,7 @@ const AGENT: AgentInFront = AgentInFront {
 /// answer as a command.
 #[test]
 fn an_answer_is_typed_for_the_agent_that_asked_and_nobody_else() -> Result<(), String> {
-    let (typed, _waiting) = typing::Queue::new();
+    let (typed, _waiting) = typing::Queue::new(InputPort::new(DetachedInput::default()));
     let reads_lines = AgentInFront {
         reads_keys: false,
         ..AGENT
@@ -135,7 +136,7 @@ fn of(id: &str, revision: Option<u64>) -> AskRef {
 #[test]
 fn an_answer_to_a_command_is_kept_and_not_typed() -> Result<(), String> {
     // Nothing can be typed there.
-    let (typed, _) = typing::Queue::new();
+    let (typed, _) = typing::Queue::new(InputPort::new(DetachedInput::default()));
     let mut question = Question::default();
     let asks = |question: &mut Question| {
         let turn = question.open_named("go", asked(&["yes"]), None, By::Command)?;
@@ -217,7 +218,7 @@ fn a_dialog_that_was_refused_is_over_when_its_agent_says_it_is_idle() -> Result<
 /// However the agent got its answer, nobody has to give another.
 #[test]
 fn a_dialog_is_over_when_its_agent_goes_on() -> Result<(), String> {
-    let (typed, _waiting) = typing::Queue::new();
+    let (typed, _waiting) = typing::Queue::new(InputPort::new(DetachedInput::default()));
     let dialog = By::Dialog {
         agent: Some(AGENT),
         waits: false,

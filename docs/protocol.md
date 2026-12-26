@@ -248,11 +248,12 @@ answer is JSON in `CommandValue::Json`:
   last row of the screen), `count` the
   matches in the line.
 - Newest line first, resource by resource. An answer comes after at most about
-  100 ms, so it can have no hits and a `next`. Send the same query with `after`
+  100 ms, so it can have no hits and a `next`. The first one comes after about
+  20 ms once it has a hit. Send the same query with `after`
   set to `next` to go on; not asking is how to cancel.
 - `next` says what to skip, also when the Terminal prints meanwhile and its full
   history loses rows: no row is looked through twice. Its fields are the server's.
-- Rows are read 256 at a time, one block for all searches, after the
+- Rows are read 512 at a time, one block for all searches, after the
   Terminal's keys and output. A line longer than 256 rows is searched in parts.
 - `skipped` lists what was not looked through, as `{"pane":1,"why":"no_text"}`:
   `no_text` is a kind this server reads no text of (it reads Terminals), `silent`

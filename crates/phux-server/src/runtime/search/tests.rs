@@ -71,6 +71,34 @@ async fn answers_put_together_miss_nothing_and_repeat_nothing() {
     .await;
 }
 
+/// A resource that takes 10 ms to read a block of one line, without an end.
+#[derive(Clone)]
+struct Slow(&'static str);
+
+impl Reads for Slow {
+    async fn text(&self, up: u32, _then: u32) -> Result<Option<TextBlock>, SearchSkipReason> {
+        tokio::time::advance(Duration::from_millis(10)).await;
+        Ok(Some(TextBlock {
+            text: format!("{}\n", self.0),
+            starts: vec![0],
+            up,
+            last: 1,
+        }))
+    }
+}
+
+/// Whoever waits sees the first lines soon, and the rest in larger parts. What
+/// finds nothing yet looks on.
+#[tokio::test(start_paused = true)]
+async fn the_first_answer_comes_soon() {
+    let mut query = query("needle", 1);
+    let rows = async |query: &_, text| page(query, |_| Some(Ok(Slow(text)))).await.rows;
+    assert_eq!(rows(&query, "needle").await, 2);
+    assert_eq!(rows(&query, "nothing").await, 10);
+    query.after = Some(SearchAt::default());
+    assert_eq!(rows(&query, "needle").await, 10);
+}
+
 /// A pane that takes a question and gives no answer, as while it starts a
 /// client, holds up neither its own search nor another one, and both say so.
 #[tokio::test(start_paused = true)]

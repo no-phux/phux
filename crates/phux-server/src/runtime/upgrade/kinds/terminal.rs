@@ -14,7 +14,7 @@ use phux_agent_session::asked::{AskedSource, AskedState};
 use phux_core::ids::ResourceId;
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_terminal_api::actor::TerminalResource as _;
-use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest};
+use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest, Wants};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -102,14 +102,15 @@ use painted_blanks::drop_painted_blanks;
 /// so a closed upgrade mailbox means a pane whose engine already exited and
 /// whose exit watcher has not reaped it yet: [`UpgradeError::PaneExiting`],
 /// which a retry clears. Carrying it would resurrect a killed pane as a
-/// blank one that never exits. So does a program that ends while it
-/// is handed over, which drops the reply.
+/// blank one that never exits. So is a program that ends
+/// meanwhile: the reply is dropped.
 pub(crate) async fn request_pane_handoff(
     pane: ResourceId,
     upgrade: &mpsc::Sender<UpgradeHandleRequest>,
 ) -> Result<ProcessHandoff, UpgradeError> {
     let (reply, rx) = oneshot::channel();
-    let asked = upgrade.send(UpgradeHandleRequest { reply }).await;
+    let wants = Wants::Picture;
+    let asked = upgrade.send(UpgradeHandleRequest { wants, reply }).await;
     if asked.is_ok()
         && let Ok(handoff) = rx.await
     {
