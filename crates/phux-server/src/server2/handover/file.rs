@@ -10,10 +10,12 @@ use std::os::fd::{AsRawFd, RawFd};
 use bytes::Bytes;
 use phux_core::block::{BlockKey, CreatorName, Opaque};
 use phux_resource::creator::{Input, Start};
+use phux_terminal_api::TerminalEngineFactory;
 use serde::{Deserialize, Serialize};
 
 use super::memory::Memory;
 use crate::creators::HandedOver;
+use crate::server2::terminal::can_go_on;
 use crate::upgrade::TWO;
 
 /// The line at the start.
@@ -104,8 +106,9 @@ pub(super) fn read(file: &Bytes) -> Result<(Head, Vec<Opaque>, Memory), String> 
 }
 
 /// Whether this program could go on from such a file.
-pub(crate) fn preflight(file: &[u8]) -> Result<(), String> {
-    read(&Bytes::copy_from_slice(file)).map(|_| ())
+pub(crate) fn preflight(file: &Bytes, engine: &dyn TerminalEngineFactory) -> Result<(), String> {
+    let (_, carried, _) = read(file)?;
+    can_go_on(&carried, engine)
 }
 
 #[cfg(test)]
@@ -113,6 +116,7 @@ mod tests {
     use bytes::Bytes;
     use phux_core::block::{BlockKey, HostKey};
     use phux_resource::creator::{Input, InputAct};
+    use phux_terminal::TerminalEngine;
 
     use super::super::memory::Memory;
     use super::{Typed, preflight, read, write_memory};
@@ -156,7 +160,7 @@ mod tests {
         assert_eq!((read_head.listener, &read_head.runs[0].fds), (7, &vec![9]));
         assert_eq!(carried[0].bytes, "a\nc");
         assert_eq!(memory.typed[0].input, input);
-        preflight(&file(&[head, b"\na\nc"]))?;
+        preflight(&file(&[head, b"\na\nc"]), &TerminalEngine)?;
 
         let bad: [&[&[u8]]; 5] = [
             &[],
@@ -166,9 +170,9 @@ mod tests {
             &[head, b"\nabcd"],
         ];
         for bad in bad {
-            preflight(&file(bad)).unwrap_err();
+            preflight(&file(bad), &TerminalEngine).unwrap_err();
         }
-        preflight(&[head, b"\nabc"].concat()).unwrap_err();
+        preflight(&[head, b"\nabc"].concat().into(), &TerminalEngine).unwrap_err();
         Ok(())
     }
 }

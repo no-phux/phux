@@ -86,7 +86,7 @@ impl TerminalActor {
     fn has_read(&mut self, request: UpgradeHandleRequest) {
         self.land_native_capture();
         let (hold, back) = TakeBack::new();
-        let handoff = Box::new(self.handoff(hold));
+        let handoff = Box::new(self.handoff(hold, request.wants));
         if self.process.pty.is_none() {
             drop(request.reply.send(*handoff));
             return;

@@ -48,7 +48,7 @@ mod effects;
 mod events;
 pub mod fast_pty;
 mod fd_shrink;
-mod goes_on;
+pub(crate) mod goes_on;
 mod hangup;
 mod io;
 mod keep;

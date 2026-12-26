@@ -16,6 +16,8 @@
 use std::os::fd::RawFd;
 use std::path::PathBuf;
 
+use bytes::Bytes;
+use phux_terminal_api::TerminalEngineFactory;
 use serde::{Deserialize, Serialize};
 
 use crate::org_store::v1::as_row;
@@ -453,21 +455,21 @@ pub const PREFLIGHT_PASSED: &str = "upgrade-blob-readable";
 ///
 /// # Errors
 /// Why the blob would not resume, for the operator.
-pub fn preflight(bytes: &[u8]) -> Result<(), String> {
+pub fn preflight(bytes: &Bytes, engine: &dyn TerminalEngineFactory) -> Result<(), String> {
     if bytes.starts_with(super::TWO) {
-        return two(bytes);
+        return two(bytes, engine);
     }
     let blob = StateBlob::from_bytes(bytes).map_err(|error| error.to_string())?;
     crate::state::upgrade_blob::dry_run_records(&blob).map_err(|error| error.to_string())
 }
 
 #[cfg(feature = "line2")]
-fn two(bytes: &[u8]) -> Result<(), String> {
-    crate::server2::handover::preflight(bytes)
+fn two(bytes: &Bytes, engine: &dyn TerminalEngineFactory) -> Result<(), String> {
+    crate::server2::handover::preflight(bytes, engine)
 }
 
 #[cfg(not(feature = "line2"))]
-fn two(_bytes: &[u8]) -> Result<(), String> {
+fn two(_: &Bytes, _: &dyn TerminalEngineFactory) -> Result<(), String> {
     let why = "this build has no 2.0 server, and what a 2.0 server keeps can't be read without \
         one. Nothing was changed: the server and everything in it go on";
     Err(why.to_owned())

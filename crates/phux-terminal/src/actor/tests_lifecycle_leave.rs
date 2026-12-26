@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use phux_config_core::limits::ScrollbackLimits;
 use phux_terminal_api::actor::{ScreenReply, ScreenRequest};
-use phux_terminal_api::handoff::{EngineState, ProcessHandoff, TakeBack};
+use phux_terminal_api::handoff::{EngineState, ProcessHandoff, TakeBack, Wants};
 
 use super::*;
 use crate::TerminalActorBundle;
@@ -104,7 +104,7 @@ async fn nothing_a_program_writes_is_lost_between_two_engines() -> Tested {
         let mut held = Vec::new();
         for turn in 1..=10 {
             until(&handle, |lines| lines.len() > turn * 100).await?;
-            let mut handoff = request_upgrade(&handle).await;
+            let mut handoff = request_upgrade(&handle, Wants::Engine).await;
             held.push(std::mem::replace(&mut handoff.hold, TakeBack::new().0));
             (handle, token) = take_over(handoff)?;
         }
@@ -121,27 +121,27 @@ async fn nothing_a_program_writes_is_lost_between_two_engines() -> Tested {
     .await
 }
 
-/// What a sequence was cut in is the same sequence in the next engine, and for
-/// whoever goes on from a picture.
+/// The next engine shows the same, and what a sequence was cut in is the same
+/// sequence there, whether it goes on from the engine or from a picture.
 #[tokio::test(flavor = "current_thread")]
 async fn a_sequence_that_was_cut_goes_on() -> Tested {
     on_local!(async {
-        let (handle, _token) =
-            run(r"stty -echo; printf 'a\033[3'; read x; printf '1mred\n'; read x")?;
-        until(&handle, |lines| lines == ["a"]).await?;
-        let (reply, picture) = oneshot::channel();
-        let terminal = handle.terminal()?;
-        terminal.snapshot.send(whole_snapshot(reply)).await?;
-        let picture = picture.await??.0;
-        assert!(picture.bytes.ends_with(b"\x1b[3"));
+        for wants in [Wants::Engine, Wants::Picture] {
+            let (handle, _token) =
+                run(r"stty -echo; printf 'old\na\033[3'; read x; printf '1mred\n'; read x")?;
+            until(&handle, |lines| lines == ["old", "a"]).await?;
 
-        let mut handoff = request_upgrade(&handle).await;
-        assert_eq!(handoff.unfinished, b"\x1b[3");
-        let _held = std::mem::replace(&mut handoff.hold, TakeBack::new().0);
-        let (next, token) = take_over(handoff)?;
-        type_in(&next, b"\n").await?;
-        until(&next, |lines| lines == ["ared"]).await?;
-        token.cancel();
+            let mut handoff = request_upgrade(&handle, wants).await;
+            assert_eq!(handoff.engine.is_empty(), wants == Wants::Picture);
+            assert_eq!(handoff.vt_replay_bytes.is_empty(), wants == Wants::Engine);
+            assert_eq!(handoff.unfinished, b"\x1b[3");
+            let _held = std::mem::replace(&mut handoff.hold, TakeBack::new().0);
+            let (next, token) = take_over(handoff)?;
+            until(&next, |lines| lines == ["old", "a"]).await?;
+            type_in(&next, b"\n").await?;
+            until(&next, |lines| lines == ["old", "ared"]).await?;
+            token.cancel();
+        }
         Ok(())
     })
     .await
@@ -155,10 +155,36 @@ async fn a_program_that_nobody_takes_goes_on_where_it_was() -> Tested {
         let (handle, token) = run(count)?;
         for turn in 1..=5 {
             until(&handle, |lines| lines.len() > turn * 100).await?;
-            drop(request_upgrade(&handle).await);
+            drop(request_upgrade(&handle, Wants::Engine).await);
         }
         let lines = until(&handle, |lines| lines.last().is_some_and(|n| n == "20000")).await?;
         assert_eq!(lines.len(), 20_000);
+        token.cancel();
+        Ok(())
+    })
+    .await
+}
+
+/// It is refused while the program still has its engine, and never becomes an
+/// empty terminal.
+#[tokio::test(flavor = "current_thread")]
+async fn an_engine_that_is_damaged_is_not_gone_on_from() -> Tested {
+    use phux_terminal_api::TerminalEngineFactory as _;
+
+    on_local!(async {
+        let (handle, token) = run("echo up; sleep 1000")?;
+        until(&handle, |lines| !lines.is_empty()).await?;
+        let mut handoff = request_upgrade(&handle, Wants::Engine).await;
+        assert!(
+            handoff.vt_replay_bytes.is_empty(),
+            "it is not drawn as well"
+        );
+        crate::TerminalEngine.reads(&handoff.engine)?;
+        let middle = handoff.engine.len() / 2;
+        handoff.engine[middle] ^= 0xff;
+        assert!(crate::TerminalEngine.reads(&handoff.engine).is_err());
+        let _hold = std::mem::replace(&mut handoff.hold, TakeBack::new().0);
+        assert!(take_over(handoff).is_err());
         token.cancel();
         Ok(())
     })
@@ -175,7 +201,10 @@ async fn what_was_typed_and_not_read_is_never_left_behind() -> Tested {
         type_in(&handle, &vec![b'x'; 512 * 1024]).await?;
         let (reply, mut answer) = oneshot::channel();
         let terminal = handle.terminal()?;
-        let asked = UpgradeHandleRequest { reply };
+        let asked = UpgradeHandleRequest {
+            wants: Wants::Engine,
+            reply,
+        };
         terminal.upgrade.send(asked).await?;
         let waited = tokio::time::timeout(Duration::from_millis(300), &mut answer).await;
         assert!(waited.is_err(), "handed over with input in the queue");

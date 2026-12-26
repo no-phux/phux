@@ -11,9 +11,9 @@ use phux_resource::creator::{
     BlockIo as _, BlockPort, Carried, Hold, Refused, Resume, Size, SizeUnit, StartFailed, Started,
     Status,
 };
-use phux_terminal_api::EngineSource;
 use phux_terminal_api::actor::TerminalHandle;
-use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest};
+use phux_terminal_api::handoff::{EngineState, ProcessHandoff, UpgradeHandleRequest, Wants};
+use phux_terminal_api::{EngineSource, TerminalEngineFactory};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{RwLock, oneshot};
 
@@ -103,7 +103,34 @@ fn read(state: &Opaque) -> Result<(Head, EngineState), String> {
 /// takes the server's thread for a while, and that is no time in which a
 /// program could read. So they share it while programs read what was typed,
 /// and one at a time has it to be drawn.
-pub(super) type Turns = Arc<RwLock<()>>;
+pub(super) type Turns = Arc<RwLock<Wants>>;
+
+/// Whether the engine of this program can go on from every terminal in
+/// `carried`. A long history takes a while to read, so several are read at once.
+pub(in crate::server2) fn can_go_on(
+    carried: &[Opaque],
+    engine: &dyn TerminalEngineFactory,
+) -> Result<(), String> {
+    let reads = |state: &Opaque| {
+        if *state.format != *FORMAT {
+            return Ok(());
+        }
+        let (_, state) = read(state)?;
+        if state.whole.is_empty() {
+            return Ok(());
+        }
+        engine.reads(&state.whole).map_err(|why| why.to_string())
+    };
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let share = carried.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let parts = carried.chunks(share);
+        let parts = parts.map(|part| scope.spawn(move || part.iter().try_for_each(reads)));
+        let parts: Vec<_> = parts.collect();
+        let failed = |_| Err("the engine failed".to_owned());
+        (parts.into_iter()).try_for_each(|part| part.join().unwrap_or_else(failed))
+    })
+}
 
 /// Stop reading what the program says, and give everything there is of it.
 pub(super) async fn carry(
@@ -125,11 +152,13 @@ pub(super) async fn carry(
     });
     let signals = signals.await.map_err(unread)?;
     drop(reads);
-    let _turn = turns.write().await;
+    let turn = turns.write().await;
     let (reply, handed) = oneshot::channel();
-    let asked = terminal.upgrade.send(UpgradeHandleRequest { reply });
+    let wants = *turn;
+    let asked = terminal.upgrade.send(UpgradeHandleRequest { wants, reply });
     asked.await.map_err(|_| gone())?;
     let mut handoff = handed.await.map_err(|_| gone())?;
+    drop(turn);
     let (Some(master), Some(child)) = (handoff.master_fd.take(), handoff.child_pid) else {
         return Err(gone());
     };
@@ -158,6 +187,11 @@ pub(super) async fn carry(
 }
 
 impl Terminals {
+    /// What the next server process wants of each terminal.
+    pub(in crate::server2) async fn carry_as(&self, wants: Wants) {
+        *self.turns.write().await = wants;
+    }
+
     /// Go on with what [`carry`] gave in the process before.
     pub(super) fn go_on(
         &self,

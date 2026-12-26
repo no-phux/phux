@@ -32,10 +32,12 @@ use phux_core::{FreshKeys as _, InstanceId, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::host::{Ends, UpgradeAnswer, UpgradeAsked};
+use phux_terminal_api::handoff::Wants;
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot};
 
 use super::host::{Host, Server};
+use super::terminal::Terminals;
 use crate::creators::{HandedOver, Linked};
 use crate::runtime::upgrade::{
     FdFlagsGuard, InheritedUpgradeEnv, PinnedExecutable, UpgradeError, cleanup_executable_snapshot,
@@ -175,6 +177,28 @@ fn failed(why: impl std::fmt::Display) -> Not {
     Not::Failed(why.to_string())
 }
 
+/// The descriptors and the states, and what gives the runs back.
+type Runs = BTreeMap<CreatorName, HandedOver>;
+
+/// What the new program says of the file.
+struct Tried {
+    program: PinnedExecutable,
+    file: File,
+    answer: Result<(), UpgradeError>,
+}
+
+async fn tried(program: PinnedExecutable, mut file: File) -> Result<Tried, Not> {
+    let asked = tokio::task::spawn_blocking(move || {
+        let answer = preflight_blob(&program.path, &mut file);
+        Tried {
+            program,
+            file,
+            answer,
+        }
+    });
+    asked.await.map_err(failed)
+}
+
 /// All that the new program gets.
 struct Ready {
     program: Checked,
@@ -182,13 +206,14 @@ struct Ready {
     /// Closes the descriptors again for what is started later, if it fails.
     _open: FdFlagsGuard,
     /// The descriptors themselves, and what gives the runs back.
-    _runs: BTreeMap<CreatorName, HandedOver>,
+    _runs: Runs,
 }
 
 /// What one upgrade needs of the server.
 pub(super) struct Upgrade<'a> {
     pub(super) host: &'a Host,
     pub(super) creators: &'a [(CreatorName, Linked)],
+    pub(super) terminals: &'a Terminals,
     pub(super) listener: &'a UnixListener,
     pub(super) again: &'a Again,
 }
@@ -222,25 +247,23 @@ impl Upgrade<'_> {
         program: PinnedExecutable,
         may_end: &[wire::BlockKey],
     ) -> Result<Ready, Not> {
-        let asked = self.creators.iter().map(|(name, linked)| async move {
-            (name.clone(), linked.hand_over(CARRIES_WITHIN).await)
-        });
-        let runs: BTreeMap<_, _> = join_all(asked).await.into_iter().collect();
-        let ends = self.host.with(|server, _| server.would_end(&runs));
-        if ends.iter().any(|ends| !may_end.contains(&ends.block)) {
-            return Err(Not::Ends(ends));
+        self.terminals.carry_as(Wants::Engine).await;
+        let mut carried = self.carry(may_end).await?;
+        let mut read = tried(program, carried.1).await?;
+        if let Err(why) = read.answer {
+            // Its engine may be another, and any engine can draw.
+            tracing::info!(%why, "the terminals are handed over as pictures");
+            drop(carried.0);
+            self.terminals.carry_as(Wants::Picture).await;
+            carried = self.carry(may_end).await?;
+            read = tried(read.program, carried.1).await?;
+            read.answer.map_err(failed)?;
         }
-        let mut file = tempfile::tempfile().map_err(failed)?;
-        let bytes = file::write(self.listener.as_raw_fd(), &runs).map_err(failed)?;
-        file.write_all(&bytes).map_err(failed)?;
-        let checked = tokio::task::spawn_blocking(move || {
-            file.rewind()?;
-            preflight_blob(&program.path, &mut file)?;
-            // It reads all of the program, so it is not done at the very end,
-            // where somebody may be typing.
-            Ok::<_, UpgradeError>((Checked::of(program)?, file))
-        });
-        let (program, file) = checked.await.map_err(failed)?.map_err(failed)?;
+        let (runs, file) = (carried.0, read.file);
+        // It reads all of the program, so it is not done at the very end,
+        // where somebody may be typing.
+        let program = tokio::task::spawn_blocking(move || Checked::of(read.program));
+        let program = program.await.map_err(failed)?.map_err(failed)?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));
@@ -253,6 +276,22 @@ impl Upgrade<'_> {
             _open: open,
             _runs: runs,
         })
+    }
+
+    /// What the creators carry, and the file with it.
+    async fn carry(&self, may_end: &[wire::BlockKey]) -> Result<(Runs, File), Not> {
+        let asked = self.creators.iter().map(|(name, linked)| async move {
+            (name.clone(), linked.hand_over(CARRIES_WITHIN).await)
+        });
+        let runs: Runs = join_all(asked).await.into_iter().collect();
+        let ends = self.host.with(|server, _| server.would_end(&runs));
+        if ends.iter().any(|ends| !may_end.contains(&ends.block)) {
+            return Err(Not::Ends(ends));
+        }
+        let mut file = tempfile::tempfile().map_err(failed)?;
+        let bytes = file::write(self.listener.as_raw_fd(), &runs).map_err(failed)?;
+        file.write_all(&bytes).map_err(failed)?;
+        Ok((runs, file))
     }
 
     /// Say goodbye and become the new program. Comes back with why not.

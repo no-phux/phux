@@ -31,6 +31,12 @@ pub(crate) fn command(
 }
 
 impl TerminalEngineFactory for TerminalEngine {
+    fn reads(&self, whole: &[u8]) -> Result<(), phux_terminal_api::TerminalActorError> {
+        crate::actor::goes_on::read(whole)
+            .map(drop)
+            .map_err(|why| phux_terminal_api::TerminalActorError::Engine(why.to_string()))
+    }
+
     fn build(
         &self,
         request: EngineBuild,

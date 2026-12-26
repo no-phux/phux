@@ -1,4 +1,4 @@
-use phux_terminal_api::handoff::TakeBack;
+use phux_terminal_api::handoff::{TakeBack, Wants};
 
 use super::{
     ProcessHandoff, PwdRequest, ScreenReply, ScreenRequest, SetDefaultColorsRequest, SnapshotBytes,
@@ -95,21 +95,36 @@ impl TerminalActor {
         let _ = req.reply.send(block);
     }
 
-    /// What the next server process needs of this pane: its PTY and a full
-    /// replay snapshot.
-    pub(in crate::actor) fn handoff(&self, hold: TakeBack) -> ProcessHandoff {
-        let snap = self
+    /// Both screens and every mode, or else a picture: one of the two is empty.
+    fn carried(&self, wants: Wants) -> (Vec<u8>, SnapshotBytes) {
+        let engine = match wants {
+            Wants::Engine => (self.terminal.borrow().try_terminal())
+                .map_or_else(Vec::new, crate::actor::goes_on::whole),
+            Wants::Picture => Vec::new(),
+        };
+        let nothing = SnapshotBytes {
+            cols: self.cols,
+            rows: self.rows,
+            bytes: Vec::new(),
+            scrollback: Vec::new(),
+            leaves_out: false,
+        };
+        if !engine.is_empty() {
+            return (engine, nothing);
+        }
+        let picture = self
             .synthesize_with_scrollback(Some(0))
             .unwrap_or_else(|err| {
                 warn!(error = %err, "upgrade snapshot synthesis failed; replying empty");
-                SnapshotBytes {
-                    cols: self.cols,
-                    rows: self.rows,
-                    bytes: Vec::new(),
-                    scrollback: Vec::new(),
-                    leaves_out: false,
-                }
+                nothing
             });
+        (engine, picture)
+    }
+
+    /// What the next server process needs of this pane: its PTY and what its
+    /// engine goes on from.
+    pub(in crate::actor) fn handoff(&self, hold: TakeBack, wants: Wants) -> ProcessHandoff {
+        let (engine, picture) = self.carried(wants);
         let pty = self.process.pty.as_ref();
         let master_fd = pty.and_then(|p| {
             let master = p.master.lock().ok()?;
@@ -141,11 +156,6 @@ impl TerminalActor {
                 (!last.is_empty()).then_some(last)
             });
         let cell_px = (self.cell_px != (0, 0)).then_some(self.cell_px);
-        let engine = self
-            .terminal
-            .borrow()
-            .try_terminal()
-            .map_or_else(Vec::new, crate::actor::goes_on::whole);
         ProcessHandoff {
             master_fd,
             child_pid,
@@ -155,8 +165,8 @@ impl TerminalActor {
             osc_title: self.live_osc_title(),
             cwd,
             engine,
-            vt_replay_bytes: snap.bytes,
-            scrollback_bytes: snap.scrollback,
+            vt_replay_bytes: picture.bytes,
+            scrollback_bytes: picture.scrollback,
             program_resume_token: self
                 .program_resume
                 .token()

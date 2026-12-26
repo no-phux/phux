@@ -128,6 +128,12 @@ impl std::fmt::Debug for EngineBundle {
 
 pub trait TerminalEngineFactory: std::fmt::Debug + Send + Sync {
     fn build(&self, request: EngineBuild) -> Result<EngineBundle, TerminalActorError>;
+    /// Whether it could go on from [`crate::handoff::EngineState::whole`].
+    ///
+    /// # Errors
+    ///
+    /// Why not.
+    fn reads(&self, whole: &[u8]) -> Result<(), TerminalActorError>;
     fn bootstrap_capabilities(&self) -> phux_protocol::caps::BootstrapCapabilities;
     fn metrics(&self) -> &'static [phux_perf::Metric];
     fn host_metrics(&self) -> Option<HostMetrics>;

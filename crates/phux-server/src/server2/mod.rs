@@ -300,6 +300,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         let upgrade = Upgrade {
             host: &host,
             creators: &creators,
+            terminals: &terminals,
             listener: &listener,
             again,
         };

@@ -45,8 +45,10 @@ use phux_resource::creator::{
     Started,
 };
 use phux_terminal_api::TerminalEngineFactory;
+use phux_terminal_api::handoff::Wants;
 
 use super::settings::Current;
+pub(super) use carry::can_go_on;
 use run::Run;
 
 pub use phux_protocol::v2::terminal::{
@@ -122,7 +124,7 @@ impl Terminals {
             login,
             socket,
             runs: Runs::default(),
-            turns: carry::Turns::default(),
+            turns: Arc::new(tokio::sync::RwLock::new(Wants::Engine)),
             colors: LastColors::default(),
         }
     }

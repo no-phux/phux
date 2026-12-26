@@ -24,6 +24,6 @@ fn a_blob_without_records_is_refused() {
     let json = r#"{"version": 1, "listener_fd": 3, "counters": {"next_session_wire_id": 1,
         "next_terminal_wire_id": 1, "next_window_wire_id": 1, "next_touch_timestamp": 1},
         "sessions": [], "windows": [], "panes": []}"#;
-    let reason = preflight(json.as_bytes()).expect_err("no records");
+    let reason = preflight(&json.into(), &phux_terminal::TerminalEngine).expect_err("no records");
     assert!(reason.contains("missing field `org`"), "{reason}");
 }

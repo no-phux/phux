@@ -25,13 +25,13 @@ pub(super) fn whole(terminal: &GhosttyTerminal<'static>) -> Vec<u8> {
     match terminal.encode_snapshot_alloc(None) {
         Ok(bytes) => bytes.map_or_else(Vec::new, |bytes| bytes.to_vec()),
         Err(err) => {
-            warn!(error = %err, "a terminal is carried as a picture only");
+            warn!(error = %err, "a terminal is carried as a picture");
             Vec::new()
         }
     }
 }
 
-fn read(whole: &[u8]) -> Result<GhosttyTerminal<'static>, libghostty_vt::Error> {
+pub(crate) fn read(whole: &[u8]) -> Result<GhosttyTerminal<'static>, libghostty_vt::Error> {
     let mut decoder = Decoder::new_buf(whole)?;
     decoder.set_max_continuation_bytes(CONTINUATION_LIMIT)?;
     decoder.set_retain_continuation(true)?;
@@ -41,30 +41,30 @@ fn read(whole: &[u8]) -> Result<GhosttyTerminal<'static>, libghostty_vt::Error> 
 impl TerminalActor {
     /// Take up `state` before the actor runs.
     ///
-    /// A picture has one screen and few of the modes, so it is drawn only when
-    /// the engine's own state is not there or in a format that this one can't
-    /// read.
-    pub(crate) fn go_on_from(&mut self, state: &EngineState, scrollback: ScrollbackLimits) {
-        if !state.whole.is_empty() {
-            match self.take_up(&state.whole, scrollback) {
-                Ok(terminal) => {
-                    // What the actor itself knows of the program is read from
-                    // this. The engine has it already, so it goes to the one
-                    // that is replaced.
-                    self.seed_before_run(&state.rest);
-                    self.terminal
-                        .replace(CanonicalTerminal::Plain(Some(terminal)));
-                    if let Some(terminal) = self.terminal.borrow().try_terminal() {
-                        self.typed.starts_below(terminal);
-                    }
-                    self.publish_input_snapshot();
-                    return;
-                }
-                Err(err) => warn!(error = %err, "a terminal goes on from its picture"),
-            }
+    /// # Errors
+    ///
+    /// The engine can't read it. An empty terminal would look as if all was well.
+    pub(crate) fn go_on_from(
+        &mut self,
+        state: &EngineState,
+        scrollback: ScrollbackLimits,
+    ) -> Result<(), TerminalActorError> {
+        if state.whole.is_empty() {
+            self.seed_before_run(&state.picture);
+            self.seed_before_run(&state.rest);
+            return Ok(());
         }
-        self.seed_before_run(&state.picture);
+        let terminal = self.take_up(&state.whole, scrollback)?;
+        // What the actor itself knows of the program is read from this. The
+        // engine has it already, so it goes to the one that is replaced.
         self.seed_before_run(&state.rest);
+        self.terminal
+            .replace(CanonicalTerminal::Plain(Some(terminal)));
+        if let Some(terminal) = self.terminal.borrow().try_terminal() {
+            self.typed.starts_below(terminal);
+        }
+        self.publish_input_snapshot();
+        Ok(())
     }
 
     fn take_up(

@@ -113,7 +113,7 @@ impl TerminalActor {
             None,
             HangupPolicy::default(),
         )?;
-        bundle.actor.go_on_from(state, scrollback);
+        bundle.actor.go_on_from(state, scrollback)?;
         Ok(bundle)
     }
 

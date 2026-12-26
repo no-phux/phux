@@ -50,7 +50,9 @@ pub(crate) fn answer_upgrade_preflight() -> ExitCode {
     let mut blob = Vec::new();
     let verdict = std::io::Read::read_to_end(&mut std::io::stdin(), &mut blob)
         .map_err(|error| format!("read upgrade blob: {error}"))
-        .and_then(|_| phux_server::upgrade::blob::preflight(&blob));
+        .and_then(|_| {
+            phux_server::upgrade::blob::preflight(&blob.into(), &phux_terminal::TerminalEngine)
+        });
     match verdict {
         Ok(()) => {
             let passed = phux_server::upgrade::blob::PREFLIGHT_PASSED;

@@ -12,8 +12,20 @@ use tokio::sync::oneshot;
 /// program ended meanwhile or does not read what was typed.
 #[derive(Debug)]
 pub struct UpgradeHandleRequest {
+    /// What the next engine goes on from.
+    pub wants: Wants,
     /// Reply channel; dropping the receiver is benign.
     pub reply: oneshot::Sender<ProcessHandoff>,
+}
+
+/// Drawing a long history and writing it each take a while, so an engine does
+/// only one of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wants {
+    /// [`ProcessHandoff::engine`], or the picture when that can't be written.
+    Engine,
+    /// What any engine can draw. It has one screen and few of the modes.
+    Picture,
 }
 
 /// One Terminal's upgrade handoff.
@@ -39,9 +51,9 @@ pub struct ProcessHandoff {
     /// Live cwd, falling back to the last known one.
     pub cwd: Option<String>,
     /// All that the engine is, both screens and every mode, for one of the
-    /// same format. Empty when it could not be written.
+    /// same format. Empty when there is a picture.
     pub engine: Vec<u8>,
-    /// Replayable viewport snapshot.
+    /// Replayable viewport snapshot, when there is a picture.
     pub vt_replay_bytes: Vec<u8>,
     /// Replayable history that precedes the viewport, or empty.
     pub scrollback_bytes: Vec<u8>,
@@ -62,7 +74,7 @@ pub struct ProcessHandoff {
 pub struct EngineState {
     /// [`ProcessHandoff::engine`].
     pub whole: Vec<u8>,
-    /// What draws the terminal when `whole` can't be read.
+    /// What draws the terminal, when `whole` is empty.
     pub picture: Vec<u8>,
     /// What the program said last, and the start of what it says next.
     pub rest: Vec<u8>,
