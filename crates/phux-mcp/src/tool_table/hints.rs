@@ -9,21 +9,21 @@ use super::{CURRENT_QUESTIONS, METADATA_WRITE, PERF_READ, SHARE_READ, Touches, r
 
 /// The two hints one tool carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Hints {
+pub struct Hints {
     /// No method the tool can send changes server state.
-    pub(crate) read_only: bool,
+    pub read_only: bool,
     /// Some method can end a process, eject a client, or type into a PTY.
-    pub(crate) destructive: bool,
+    pub destructive: bool,
 }
 
 /// What an unmapped tool is annotated as: the most conservative claim.
-pub(crate) const UNMAPPED: Hints = Hints {
+pub const UNMAPPED: Hints = Hints {
     read_only: false,
     destructive: true,
 };
 
 /// Where the `destructive` column comes from.
-pub(crate) const DESTRUCTIVE_SOURCE: &str = "the kind table's `MethodSpec.dangerous` flag, \
+pub const DESTRUCTIVE_SOURCE: &str = "the kind table's `MethodSpec.dangerous` flag, \
      or a method that needs `INPUT`";
 
 /// Whether a method is destructive: the kind table marks it `dangerous`
@@ -36,7 +36,8 @@ const fn dangerous(verbs: Verbs, marked: bool) -> bool {
 
 /// The hints `touches` implies, or `None` when it names a method the
 /// catalog does not have.
-pub(crate) fn hints(touches: Touches) -> Option<Hints> {
+#[must_use]
+pub fn hints(touches: Touches) -> Option<Hints> {
     match touches {
         Touches::LocalExec => Some(UNMAPPED),
         Touches::LocalRead => Some(Hints {
@@ -109,6 +110,7 @@ fn ordinary_metadata_write() -> FrameKind {
 }
 
 /// The hints for `tool`, or `None` with no row or an unknown method.
-pub(crate) fn hints_for(tool: &str) -> Option<Hints> {
+#[must_use]
+pub fn hints_for(tool: &str) -> Option<Hints> {
     row(tool).and_then(|row| hints(row.touches))
 }

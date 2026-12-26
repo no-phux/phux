@@ -1,9 +1,9 @@
-//! A `phux-mcp` stdio session for the tests that drive tools over the real
+//! A `phux mcp` stdio session for the tests that drive tools over the real
 //! adapter, CLI and server.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -28,9 +28,9 @@ impl Drop for Mcp {
 }
 
 impl Mcp {
-    /// Start `phux-mcp` against `socket` under `profile`, and initialize it.
+    /// Start `phux mcp` against `socket` under `profile`, and initialize it.
     pub(crate) fn start(socket: &Path, profile: &str) -> Self {
-        let mut command = Command::new(runner::mcp_bin());
+        let mut command = runner::mcp();
         for key in common::ambient_phux_keys() {
             command.env_remove(key);
         }
@@ -41,7 +41,7 @@ impl Mcp {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut child = command.spawn().expect("spawn phux-mcp");
+        let mut child = command.spawn().expect("spawn phux mcp");
         let stdin = child.stdin.take().expect("mcp stdin");
         let stdout = child.stdout.take().expect("mcp stdout");
         let (tx, lines) = mpsc::channel();

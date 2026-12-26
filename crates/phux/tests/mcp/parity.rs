@@ -2,11 +2,11 @@
 //! an MCP tool, every tool names the verb it mirrors (or why it has none),
 //! and every tool's annotations are the kind table's.
 //!
-//! The table under test is `src/tool_table/`, compiled here with `#[path]`
-//! — the same file the adapter annotates its catalog from and the generated
+//! The table under test is `phux_mcp::tool_table`, which the
+//! adapter annotates its catalog from and the generated
 //! `docs/reference/parity.md` renders. It is checked against:
 //!
-//! - the live catalog, from `phux-mcp --schema` (the bytes `tools/list`
+//! - the live catalog, from `phux mcp --schema` (the bytes `tools/list`
 //!   serves, per `schema_is_exactly_the_live_tools_list_catalog`);
 //! - the CLI grammar, from `docs/reference/cli.md`, which the `phux` crate's
 //!   freshness test renders from the usage spec and byte-pins, so it is the
@@ -15,22 +15,11 @@
 //! - [`AGENT_FACING`], a fixed coverage floor so shrinking the guide cannot
 //!   silently erase existing agent verbs, including mail and claim renew.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "a gate that cannot read its inputs must fail loudly"
-)]
-
-#[path = "../src/tool_table/mod.rs"]
-mod tool_table;
-
 use std::collections::BTreeSet;
-use std::process::Command;
 
 use serde_json::Value;
 
-use tool_table::{CLI_ONLY, DESTRUCTIVE_SOURCE, Exec, Surface, TOOLS};
+use phux_mcp::tool_table::{self, CLI_ONLY, DESTRUCTIVE_SOURCE, Exec, Surface, TOOLS};
 
 fn repo_file(relative: &str) -> String {
     let path = std::path::PathBuf::from(
@@ -43,13 +32,13 @@ fn repo_file(relative: &str) -> String {
 
 /// The live tool catalog, exactly as `tools/list` serves it.
 fn catalog() -> Vec<Value> {
-    let output = Command::new(phux_mcp_bin())
+    let output = crate::runner::mcp()
         .arg("--schema")
         .env_remove("PHUX_SOCKET")
         .env_remove("PHUX_SHARE_KEY")
         .output()
-        .expect("run phux-mcp --schema");
-    assert!(output.status.success(), "phux-mcp --schema failed");
+        .expect("run phux mcp --schema");
+    assert!(output.status.success(), "phux mcp --schema failed");
     let catalog: Value = serde_json::from_slice(&output.stdout).expect("schema is JSON");
     catalog.as_array().expect("catalog is an array").clone()
 }
@@ -333,14 +322,4 @@ fn tool_annotations_equal_the_kind_table() {
             }
         }
     }
-}
-
-/// The `phux-mcp` binary under test, from the runner's environment
-/// (`CARGO_BIN_EXE_*` under `cargo test`, `NEXTEST_BIN_EXE_*` under nextest)
-/// rather than `env!`, which would key this test to one checkout.
-fn phux_mcp_bin() -> std::ffi::OsString {
-    ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
-        .into_iter()
-        .find_map(std::env::var_os)
-        .expect("run under `cargo test` or `cargo nextest`, which export the phux-mcp binary path")
 }

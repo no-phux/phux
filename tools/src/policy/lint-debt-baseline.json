@@ -95,7 +95,7 @@
     "expect": 6
   },
   "phux-mcp": {
-    "allow": 12,
+    "allow": 10,
     "unwrap": 189,
     "expect": 69
   },
@@ -176,7 +176,7 @@
   },
   "phux": {
     "allow": 62,
-    "unwrap": 866,
+    "unwrap": 857,
     "expect": 776
   }
 }

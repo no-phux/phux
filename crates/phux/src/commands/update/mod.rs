@@ -470,7 +470,7 @@ fn shadowing_phux(install: &Install, path: &std::ffi::OsStr) -> Option<PathBuf> 
     let ours = std::fs::canonicalize(&install.executable).ok()?;
     let first = std::env::split_paths(path)
         .map(|dir| dir.join("phux"))
-        .find(|candidate| crate::companion::is_executable(candidate))?;
+        .find(|candidate| phux_config::is_executable(candidate))?;
     let resolved = std::fs::canonicalize(&first).ok()?;
     (resolved != ours).then_some(first)
 }

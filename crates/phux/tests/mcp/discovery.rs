@@ -1,16 +1,10 @@
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "subprocess test setup must fail loudly"
-)]
-
 use std::io::{BufRead, Write};
 use std::process::{Command, ExitStatus, Stdio};
 
 use serde_json::Value;
 
 fn mcp() -> Command {
-    let mut cmd = Command::new(phux_mcp_bin());
+    let mut cmd = crate::runner::mcp();
     // Same service-manager exports a live pane inherits (phux-lru0).
     for key in [
         "PHUX_SOCKET",
@@ -26,7 +20,7 @@ fn mcp() -> Command {
 }
 
 fn run(args: &[&str]) -> std::process::Output {
-    mcp().args(args).output().expect("run phux-mcp")
+    mcp().args(args).output().expect("run phux mcp")
 }
 
 #[test]
@@ -36,7 +30,7 @@ fn skill_is_the_compiled_source_and_help_discovers_it() {
     assert!(output.stderr.is_empty());
     assert_eq!(
         output.stdout,
-        include_bytes!("../../../.agents/skills/using-phux-mcp/SKILL.md")
+        include_bytes!("../../../../.agents/skills/using-phux-mcp/SKILL.md")
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains(concat!(
         "  version: \"",
@@ -91,14 +85,14 @@ fn schema_matches_the_catalog_golden() {
     assert!(schema.stderr.is_empty());
     let served: Value = serde_json::from_slice(&schema.stdout).unwrap();
     // One compact tool object per line, in catalog order.
-    let golden: Value = include_str!("golden/catalog.json")
+    let golden: Value = include_str!("../../../phux-mcp/tests/golden/catalog.json")
         .lines()
         .map(|tool| serde_json::from_str::<Value>(tool).unwrap())
         .collect();
     assert!(
         served == golden,
-        "`phux-mcp --schema` drifted from tests/golden/catalog.json; regenerate it with \
-         `cargo run -p phux-mcp -- --schema | jq -c '.[]' > \
+        "`phux mcp --schema` drifted from crates/phux-mcp/tests/golden/catalog.json; regenerate it with \
+         `cargo run -p phux -- mcp --schema | jq -c '.[]' > \
          crates/phux-mcp/tests/golden/catalog.json` only for an intended catalog change"
     );
 }
@@ -338,14 +332,4 @@ fn out_of_band_diagnostics_use_plain_labels_even_when_color_is_forced() {
     assert!(forced.status.success());
     assert_eq!(forced.stdout, schema.stdout);
     assert!(forced.stderr.is_empty());
-}
-
-/// The `phux-mcp` binary under test, from the runner's environment
-/// (`CARGO_BIN_EXE_*` under `cargo test`, `NEXTEST_BIN_EXE_*` under nextest)
-/// rather than `env!`, which would key this test to one checkout.
-fn phux_mcp_bin() -> std::ffi::OsString {
-    ["CARGO_BIN_EXE_phux-mcp", "NEXTEST_BIN_EXE_phux-mcp"]
-        .into_iter()
-        .find_map(std::env::var_os)
-        .expect("run under `cargo test` or `cargo nextest`, which export the phux-mcp binary path")
 }

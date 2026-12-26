@@ -11,11 +11,9 @@ function select(specs: string): string[] {
   return [selection.filter, ...selection.targets, ...selection.partitionExtra];
 }
 
-test("a narrow archive builds exactly the e2e binaries the runner selects, plus MCP", () => {
+test("a narrow archive builds exactly the e2e binaries the runner selects", () => {
   expect(select("phux:recording_e2e,phux-server:perf:measure")).toEqual([
     "binary_id(phux::recording_e2e) + binary_id(phux-server::perf)",
-    "--test",
-    "discovery",
     "--test",
     "recording_e2e",
     "--test",

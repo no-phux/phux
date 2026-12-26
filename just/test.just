@@ -91,7 +91,7 @@ TEST_FEATURES := "--features phux-server/measure,phux-server/line2,phux/line2,ph
 
 # Compile every target `just test` and `just e2e` run into one nextest archive
 # (PHUX_TEST_ARCHIVE, default target/nextest/phux-tests.tar.zst) for CI's
-# tests and e2e jobs. It holds the test binaries, the `phux` and `phux-mcp` executables the
+# tests and e2e jobs. It holds the test binaries, the `phux` executable the
 # tests spawn, and the libraries those link at run time. PHUX_UNIT_MODE=narrow
 # builds only PHUX_UNIT_TARGETS, plus the e2e set unless PHUX_E2E=false.
 [group('test')]
@@ -135,11 +135,9 @@ test-archive: worktree-claim
 # no lane. Flag-stability story: CONTRIBUTING.md.
 #
 # The `--test` targets limit a standalone build to the binaries the filtersets
-# name, so it does not compile the unit pool's lib-test harnesses. MCP's
-# `discovery` test is built, not run: it makes Cargo build the phux-mcp
-# executable in this same graph, and first_five_minutes_e2e copies both
-# payload binaries. PHUX_TEST_ARCHIVE runs the same filtersets from a
-# `just test-archive` output instead.
+# name, so it does not compile the unit pool's lib-test harnesses.
+# PHUX_TEST_ARCHIVE runs the same filtersets from a `just test-archive` output
+# instead.
 [group('test')]
 [doc('Fast e2e + perf gates that spin a real server; every PR.')]
 [positional-arguments]

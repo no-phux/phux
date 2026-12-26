@@ -45,11 +45,11 @@ test.each<[string[], Trigger, Lane[]]>([
   [["clients/rune/src/main.rs"], "pull_request", ["guards", "rune"]],
   [["clients/rune/src/main.rs"], "push", ["guards", "icount", "native", "rune"]],
   [["integrations/pi/src/index.ts"], "pull_request", ["guards", "integrations"]],
-  [["crates/phux-mcp/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e"]],
+  [["crates/phux-mcp/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e", "web"]],
   [
     ["crates/phux-mcp/src/lib.rs"],
     "push",
-    ["guards", "lint", "tests", "e2e", "ffi", "icount", "native"],
+    ["guards", "lint", "tests", "e2e", "ffi", "icount", "web", "native"],
   ],
   [["crates/phux-mcp/benches/b.rs"], "pull_request", ["guards", "lint"]],
   [
@@ -73,8 +73,8 @@ test("coverage is the pull-request lane set on either event", () => {
   const c = classifier.classify(paths);
   const options = { pullRequestFast: true, scope: scopeOf(paths) };
   // The receipt does not claim native setup or icount: this pull request ran neither.
-  expect(plan(c, "push", options).coverage).toBe("guards,lint,tests,e2e");
-  expect(plan(c, "pull_request", options).coverage).toBe("guards,lint,tests,e2e");
+  expect(plan(c, "push", options).coverage).toBe("guards,lint,tests,e2e,web");
+  expect(plan(c, "pull_request", options).coverage).toBe("guards,lint,tests,e2e,web");
 });
 
 test("outputs name every lane", () => {
