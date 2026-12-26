@@ -239,50 +239,22 @@ pub fn Core.target_json(c: Core, id: Option<PaneId>, placed: bool) -> str {
     let out: Vec<str> = []
     if !c.machine.is_empty() { out.push("\"host\":${std.json.encode(c.machine)}") }
     out.push("\"route\":${std.json.encode(if c.client.away.is_empty() { "local" } else { c.client.away })},\"transport\":${std.json.encode(c.client.transport)}")
-    if !c.authority.is_empty() { out.push("\"authority\":\"${key_text(c.authority)}\"") }
-    if !c.session.is_empty() { out.push("\"session\":\"${key_text(c.session)}\"") }
+    if !c.authority.is_empty() { out.push("\"authority\":\"${bphux.key_text(c.authority)}\"") }
+    if !c.session.is_empty() { out.push("\"session\":\"${bphux.key_text(c.session)}\"") }
     out.push("\"session_handle\":${c.client.session.id},\"session_name\":${std.json.encode(c.client.session.name)}")
-    if !c.layout.is_empty() { out.push("\"arrangement\":\"${key_text(c.layout)}\"") }
+    if !c.layout.is_empty() { out.push("\"arrangement\":\"${bphux.key_text(c.layout)}\"") }
     if id is .Some(p) {
         out.push("\"resource_handle\":${std.json.encode(pane_name_of(p))}")
         if !p.host.is_empty() { out.push("\"satellite\":${std.json.encode(p.host)}") }
         if c.member_of(p) is .Some(m) {
-            out.push("\"resource\":\"${key_text(m.key)}\"")
-            if !m.instance.is_empty() { out.push("\"activation\":${m.activation},\"instance\":\"${hex_of(m.instance)}\"") }
+            out.push("\"resource\":\"${bphux.key_text(m.key)}\"")
+            if !m.instance.is_empty() { out.push("\"activation\":${m.activation},\"instance\":\"${std.enc.hex_str(m.instance)}\"") }
         }
         if placed { if c.entry_of(p) is .Some(entry) { for t in c.client.tabs { if t.root.holds(p) {
-            out.push("\"group\":\"${hex_of(t.id)}\",\"entry\":\"${hex_of(entry)}\"")
+            out.push("\"group\":\"${std.enc.hex_str(t.id)}\",\"entry\":\"${std.enc.hex_str(entry)}\"")
         } } } }
     }
     "{${std.text.join(out, ",")}}"
-}
-
-/// A key of the server's records in letters: base 32 without padding.
-priv fn key_text(key: [u8]) -> str {
-    let digits = "abcdefghijklmnopqrstuvwxyz234567"
-    let out = ""
-    let held: u64 = 0
-    let bits: u64 = 0
-    for b in key {
-        held = (held << 8) | b.to_u64()
-        bits += 8
-        while bits >= 5 {
-            bits -= 5
-            std.text.push_scalar(mut out, digits.byte((held >> bits.to_u32()) & 31).to_u32())
-            held = held & ((1u64 << bits.to_u32()) - 1)
-        }
-    }
-    if bits > 0 { std.text.push_scalar(mut out, digits.byte((held << (5 - bits).to_u32()) & 31).to_u32()) }
-    out
-}
-
-pub fn hex_of(bytes: [u8]) -> str {
-    let out = ""
-    for b in bytes {
-        std.text.push_scalar(mut out, std.enc.hex_digit_lower((b / 16).to_u64()).to_u32())
-        std.text.push_scalar(mut out, std.enc.hex_digit_lower((b % 16).to_u64()).to_u32())
-    }
-    out
 }
 
 priv fn pane_name_of(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${id.host}/@${id.id}" } }
@@ -312,4 +284,4 @@ pub fn plugin_launch(dir: str, p: Plugin, pane: PluginPane) -> bphux.Launch {
 }
 
 /// Where a plugin keeps what it wants to find again. Its id in hexadecimal is a name anywhere.
-pub fn plugin_state(dir: str, id: str) -> str { "${dir}/plugin-state/id-${hex_of(std.bytes.of_str(id))}" }
+pub fn plugin_state(dir: str, id: str) -> str { "${dir}/plugin-state/id-${std.enc.hex_str(std.bytes.of_str(id))}" }

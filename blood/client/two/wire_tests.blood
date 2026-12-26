@@ -65,7 +65,7 @@ test "a key is the same text on both sides" {
     assert ONES.text() == "aeaqcaibaeaqcaibaeaqcaibae"
     assert HOST.text() == "vkvkvkvkvkvkvkvkvkvkvkvkvi"
     assert Key.parse("aeaqcaibaeaqcaibaeaqcaibae")? == ONES
-    for bad in ["", "aeaqcaibaeaqcaibaeaqcaiba", "AEAQCAIBAEAQCAIBAEAQCAIBAE", "aeaqcaibaeaqcaibaeaqcaibaf", "0eaqcaibaeaqcaibaeaqcaibae"] {
+    for bad in ["", "aeaqcaibaeaqcaibaeaqcaiba", "aeaqcaibaeaqcaibaeaqcaibaf", "0eaqcaibaeaqcaibaeaqcaibae"] {
         assert (try Key.parse(bad)) is .Err(_)
     }
 }

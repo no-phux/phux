@@ -33,7 +33,7 @@ priv fn hidden_one() -> Core fails { std.Malformed } {
 
 test "a tab may be chosen before it is here, and what is typed then is for it" {
     let c = hidden_one()?
-    assert c.client.tabs.len() == 1
+    assert c.client.tabs.len() == 1 && c.hidden().len() == 1 && c.hidden()[0].0 == PaneId.local(3)
     c.act(.ShowHidden)
     c.act(.SelectTab { index: 1 })
     c.act(typed_a())

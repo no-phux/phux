@@ -9,12 +9,6 @@ priv fn opt_key(c: std.json.Cursor, name: str) -> Option<Key> fails { std.json.B
     .Some(Key.parse(text)?)
 }
 
-/// Another record inside this one, unless it is absent or null.
-priv fn inside(c: std.json.Cursor, name: str) -> Option<std.json.Cursor> fails { std.json.Bad } {
-    let .Some(x) = c.get_field(name)? else { return .None }
-    if x.kind()? is .Null { .None } else { .Some(x) }
-}
-
 /// The word of a choice, which is either that alone or an object with the word as its only field.
 priv fn word_of(c: std.json.Cursor) -> str fails { std.json.Bad } {
     if c.kind()? is .Str { return c.as_str()? }
@@ -58,7 +52,7 @@ priv fn read_layout(c: std.json.Cursor, deep: u64) -> Layout fails { std.json.Ba
 }
 
 priv fn read_session(c: std.json.Cursor) -> Session fails { std.json.Bad, std.Malformed } {
-    let directory = if inside(c, "attrs")? is .Some(a) { a.str_or("directory", "")? } else { "" }
+    let directory = if c.opt_field("attrs")? is .Some(a) { a.str_or("directory", "")? } else { "" }
     Session { key: key_of(c, "key")?, name: c.field("name")?.as_str()?, tabs: keys(c, "tabs")?, directory, revision: c.u64_or("revision", 0)? }
 }
 
@@ -94,7 +88,7 @@ priv fn read_why(c: std.json.Cursor) -> Why fails { std.json.Bad, std.Malformed 
 
 priv fn read_run(c: std.json.Cursor) -> Run fails { std.json.Bad, std.Malformed } {
     let run = Run { id: c.field("id")?.as_u64()?, state: c.field("state")?.as_str()?, server: opt_key(c, "server")? ?? Key {} }
-    let .Some(o) = inside(c, "outcome")? else { return run }
+    let .Some(o) = c.opt_field("outcome")? else { return run }
     let word = word_of(o)?
     run.how = word.clone()
     if carried(o, word)? is .Some(x) {
@@ -112,11 +106,13 @@ priv fn read_block(c: std.json.Cursor) -> Block fails { std.json.Bad, std.Malfor
     b.creator = by.field("creator")?.as_str()?
     b.flavor = by.field("flavor")?.as_str()?
     b.name = c.opt_str("name")? ?? ""
-    if inside(c, "detached")? is .Some(d) { b.detached = .Some(read_why(d.field("why")?)?) }
+    if c.opt_field("detached")? is .Some(d) { b.detached = .Some(read_why(d.field("why")?)?) }
     b.bound_to = opt_key(c, "bound_to")?
-    if inside(c, "runs_in")? is .Some(r) { b.runs_in = .Some((key_of(r, "host")?, key_of(r, "block")?)) }
-    b.can_run_again = c.field("facts")?.bool_or("can_run_again", false)?
-    if inside(c, "run")? is .Some(r) { b.run = .Some(read_run(r)?) }
+    if c.opt_field("runs_in")? is .Some(r) { b.runs_in = .Some((key_of(r, "host")?, key_of(r, "block")?)) }
+    let facts = c.field("facts")?
+    b.can_run_again = facts.bool_or("can_run_again", false)?
+    b.converses = facts.bool_or("converses", false)?
+    if c.opt_field("run")? is .Some(r) { b.run = .Some(read_run(r)?) }
     b.revision = c.u64_or("revision", 0)?
     b
 }
@@ -127,8 +123,15 @@ priv fn read_status(c: std.json.Cursor) -> Status fails { std.json.Bad } {
         activity: c.opt_str("activity")? ?? "unknown",
         directory: c.opt_str("directory")? ?? "",
         note: c.opt_str("note")? ?? "",
+        detail: if c.opt_field("detail")? is .Some(d) { try { read_detail(d)? } catch { std.json.Bad => Detail {} } } else { Detail {} },
+    }
+}
+
+/// That of another creator may have the same words and mean something else, which is no reason to drop the block.
+priv fn read_detail(c: std.json.Cursor) -> Detail fails { std.json.Bad } {
+    Detail {
         agent: c.opt_str("agent")? ?? "",
-        occupant: if inside(c, "occupant")? is .Some(o) { read_occupant(o)? } else { bphux.state.Occupant {} },
+        occupant: if c.opt_field("occupant")? is .Some(o) { read_occupant(o)? } else { bphux.state.Occupant {} },
     }
 }
 
@@ -149,7 +152,7 @@ priv fn read_down(c: std.json.Cursor) -> Down fails { std.json.Bad } {
 
 priv fn read_sized(c: std.json.Cursor) -> Sized fails { std.json.Bad } {
     let size = c.field("size")?
-    let owner: Option<u64> = if inside(c, "owner")? is .Some(o) { .Some(o.field("id")?.as_u64()?) } else { .None }
+    let owner: Option<u64> = if c.opt_field("owner")? is .Some(o) { .Some(o.field("id")?.as_u64()?) } else { .None }
     Sized { cols: size.field("width")?.as_u64()?, rows: size.field("height")?.as_u64()?, unit: size.field("unit")?.as_str()?, owner, pinned: c.bool_or("pinned", false)? }
 }
 
@@ -177,13 +180,13 @@ priv fn read_left(c: std.json.Cursor) -> Left fails { std.json.Bad, std.Malforme
 
 priv fn read_row(c: std.json.Cursor) -> Row fails { std.json.Bad, std.Malformed } {
     let row = Row { block: read_block(c.field("block")?)? }
-    if inside(c, "down")? is .Some(x) { row.live.down = .Some(read_down(x)?) }
-    if inside(c, "status")? is .Some(x) { row.live.status = .Some(read_status(x)?) }
-    if inside(c, "size")? is .Some(x) { row.live.size = .Some(read_sized(x)?) }
-    if inside(c, "lease")? is .Some(x) { row.live.lease = .Some(read_lease(x)?) }
-    if inside(c, "unseen")? is .Some(x) { row.live.unseen = .Some(read_unseen(x)?) }
+    if c.opt_field("down")? is .Some(x) { row.live.down = .Some(read_down(x)?) }
+    if c.opt_field("status")? is .Some(x) { row.live.status = .Some(read_status(x)?) }
+    if c.opt_field("size")? is .Some(x) { row.live.size = .Some(read_sized(x)?) }
+    if c.opt_field("lease")? is .Some(x) { row.live.lease = .Some(read_lease(x)?) }
+    if c.opt_field("unseen")? is .Some(x) { row.live.unseen = .Some(read_unseen(x)?) }
     row.live.finished = c.opt_u64("finished")?
-    if inside(c, "asks")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { row.live.asks.push(read_ask(x)?) } }
+    if c.opt_field("asks")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { row.live.asks.push(read_ask(x)?) } }
     row
 }
 
@@ -197,7 +200,7 @@ pub fn read_view(json: [u8]) -> Read fails { std.json.Bad, std.Malformed } {
     while blocks.next_elem()? is .Some(x) { r.blocks.push(read_row(x)?) }
     let closes = c.field("closes")?
     while closes.next_elem()? is .Some(x) { r.closes.push(read_close(x)?) }
-    if inside(c, "left")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { r.left.push(read_left(x)?) } }
+    if c.opt_field("left")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { r.left.push(read_left(x)?) } }
     r
 }
 
@@ -241,7 +244,7 @@ priv fn of_block(word: str, x: std.json.Cursor) -> Vec<Change> fails { std.json.
     let block = opt_key(x, "block")? ?? { return [.Unknown] }
     if word == "block_gone" {
         let out: Vec<Change> = [.BlockGone { block }]
-        if inside(x, "left")? is .Some(l) { out.push(.Left { left: read_left(l)? }) }
+        if x.opt_field("left")? is .Some(l) { out.push(.Left { left: read_left(l)? }) }
         return out
     }
     if word == "status" { return [.Status { block, status: .Some(read_status(x.field("status")?)?) }] }
@@ -249,8 +252,8 @@ priv fn of_block(word: str, x: std.json.Cursor) -> Vec<Change> fails { std.json.
     if word == "ask_over" { return [.AskOver { block, ask: x.field("ask")?.as_str()? }] }
     if word == "finished" { return [.Finished { block, at: x.field("at")?.as_u64()? }] }
     if word == "size" { return [.Size { block, size: .Some(read_sized(x.field("size")?)?) }] }
-    if word == "unseen" { return [.Unseen { block, unseen: if inside(x, "unseen")? is .Some(u) { .Some(read_unseen(u)?) } else { .None } }] }
-    if word == "lease" { return [.Lease { block, lease: if inside(x, "lease")? is .Some(l) { .Some(read_lease(l)?) } else { .None } }] }
-    if word == "down" { return [.Down { block, down: if inside(x, "down")? is .Some(d) { .Some(read_down(d)?) } else { .None } }] }
+    if word == "unseen" { return [.Unseen { block, unseen: if x.opt_field("unseen")? is .Some(u) { .Some(read_unseen(u)?) } else { .None } }] }
+    if word == "lease" { return [.Lease { block, lease: if x.opt_field("lease")? is .Some(l) { .Some(read_lease(l)?) } else { .None } }] }
+    if word == "down" { return [.Down { block, down: if x.opt_field("down")? is .Some(d) { .Some(read_down(d)?) } else { .None } }] }
     [.Unknown]
 }

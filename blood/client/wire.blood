@@ -72,6 +72,9 @@ pub fn be(value: u64, width: u64) -> std.bytes.Bytes {
     b
 }
 
+/// A key or digest as the server's JSON has it: base32 in lower case, without padding.
+pub fn key_text(key: [u8]) -> str { std.text.ascii_lower_str(std.enc.base32_str(key, .StandardNoPad)) }
+
 /// What a client can do beyond the least.
 @derive(Copy, Eq, Show)
 pub struct Offer {
@@ -192,15 +195,7 @@ priv fn varint_at(body: [u8], mut at: u64) -> Option<u64> {
 /// The value of field `id`; unknown fields are skipped, as the protocol requires.
 pub fn field(body: [u8], id: u64) -> Option<[u8]> {
     let at: u64 = 0
-    while at < body.len() {
-        let got = varint_at(body, mut at)?
-        if at >= body.len() || body[at] != 4 { return .None }
-        at += 1
-        let len = varint_at(body, mut at)?
-        if len > body.len() - at { return .None }
-        if got == id { return .Some(body[at..at + len]) }
-        at += len
-    }
+    while next_field(body, mut at) is .Some(f) { if f.id == id { return .Some(body[f.from..f.to]) } }
     .None
 }
 

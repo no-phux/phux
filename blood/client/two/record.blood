@@ -62,6 +62,8 @@ pub struct Block {
     /// The host and block it runs in.
     pub runs_in: Option<(Key, Key)> = .None,
     pub can_run_again: bool = false,
+    /// It is told things and asks, as an agent does.
+    pub converses: bool = false,
     pub run: Option<Run> = .None,
     pub revision: u64 = 0,
 }
@@ -73,10 +75,12 @@ pub struct Status {
     pub activity: str = "unknown",
     pub directory: str = "",
     pub note: str = "",
-    /// The agent that runs in a block which is not an agent itself.
-    pub agent: str = "",
-    pub occupant: bphux.state.Occupant = bphux.state.Occupant {},
+    pub detail: Detail = Detail {},
 }
+
+/// What the server sees of the program in a terminal: the agent by name, and what runs.
+@derive(Eq, Show)
+pub struct Detail { pub agent: str = "", pub occupant: bphux.state.Occupant = bphux.state.Occupant {} }
 
 @derive(Eq, Show)
 pub struct Down { pub why: str, pub note: str = "" }

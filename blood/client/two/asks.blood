@@ -38,7 +38,7 @@ priv fn read_ask(c: std.json.Cursor) -> Ask fails { std.json.Bad } {
     a.revision = c.u64_or("revision", 0)?
     a.open_in = c.opt_str("open_in")? ?? ""
     a.answerable = c.bool_or("answerable", false)?
-    if inside(c, "form")? is .Some(f) { a.form = read_form(f)? }
+    if c.opt_field("form")? is .Some(f) { a.form = read_form(f)? }
     a
 }
 
@@ -51,7 +51,7 @@ priv fn read_form(f: std.json.Cursor) -> AskForm fails { std.json.Bad } {
     // Picking one of several that belong together would be another answer than the person meant.
     if x.bool_or("many", false)? { return .Other }
     let options: Vec<(str, str)> = []
-    if inside(x, "options")? is .Some(all) {
+    if x.opt_field("options")? is .Some(all) {
         let list = all
         while list.next_elem()? is .Some(o) { options.push((o.field("id")?.as_str()?, o.field("label")?.as_str()?)) }
     }

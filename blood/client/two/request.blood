@@ -38,7 +38,7 @@ priv fn put_new(mut w: std.json.Writer, what: bphux.Launch, title: str, keep: bo
     w.end_object()
     if !title.is_empty() { w.field_str("name", name_of(title)) }
     let sum = std.crypto.sha256(options)
-    w.field_str("options_digest", base32(sum))
+    w.field_str("options_digest", bphux.key_text(sum))
     w.field_str("on_end", if keep { "keep" } else { "remove" })
     w.field_str("reach", "granted")
     w.field_bool("borrow", false)

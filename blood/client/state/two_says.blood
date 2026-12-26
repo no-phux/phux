@@ -4,14 +4,14 @@ namespace bphux.state
 
 pub fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) {
     let b: view bphux.two.Block = r.block
-    if r.live.status is .Some(s) { c.occupied(i, s.occupant) } else { c.occupied(i, Occupant {}) }
+    if r.live.status is .Some(s) { c.occupied(i, s.detail.occupant) } else { c.occupied(i, Occupant {}) }
     let (agent, state) = agent_two(r)
     c.client.panes[i].agent = move agent
     c.client.panes[i].agent_state = move state
     c.client.panes[i].seen = seen_two(r)
     c.client.panes[i].ended = ended_two(b)
     // The server says so in this word.
-    c.client.panes[i].frozen = b.creator == bphux.two.TERMINAL && (match r.live.status { .Some(s) => s.note == "frozen", .None => false })
+    c.client.panes[i].frozen = match r.live.status { .Some(s) => s.note == "frozen", .None => false }
     c.client.panes[i].ask = c.question_two(l, b.key, r.live.asks)
     c.mark_two(c.client.panes[i].id.clone(), r.live.unseen)
 }
@@ -20,7 +20,7 @@ pub fn Core.say_state(mut c: Core, i: u64, l: bphux.two.Link, r: bphux.two.Row) 
 priv fn agent_two(r: bphux.two.Row) -> (str, str) {
     let status = if r.live.status is .Some(s) { s.clone() } else { bphux.two.Status {} }
     let state = if status.activity == "needs_you" { "blocked" } else if status.activity == "unknown" { "" } else { status.activity.clone() }
-    (one_line(if r.block.creator != bphux.two.TERMINAL { r.block.flavor } else { status.agent }), state)
+    (one_line(if status.detail.agent.is_empty() && r.block.converses { r.block.flavor } else { status.detail.agent }), state)
 }
 
 /// Every client of the person clears it, not only this one.

@@ -46,10 +46,10 @@ priv fn Core.other_pane(c: Core, l: bphux.two.Link, v: bphux.two.View, r: bphux.
         title: r.block.name.clone(),
         program_title: status.title.clone(),
         cwd: status.directory.clone(),
-        foreground: status.occupant.foreground.clone(),
-        script: status.occupant.script.clone(),
-        own_shell: status.occupant.own_shell,
-        asker_gone: status.occupant.shell_waits(),
+        foreground: status.detail.occupant.foreground.clone(),
+        script: status.detail.occupant.script.clone(),
+        own_shell: status.detail.occupant.own_shell,
+        asker_gone: status.detail.occupant.shell_waits(),
         ask: c.question_two(l, r.block.key, r.live.asks),
     }
 }

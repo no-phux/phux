@@ -49,10 +49,10 @@ priv fn ask_sessions(mut out: std.bytes.Bytes, request: u32) {
 priv fn read_line(c: std.json.Cursor) -> Line fails { std.json.Bad, std.Malformed } {
     let s = c.field("session")?
     let l = Line { key: key_of(s, "key")?, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)? }
-    let .Some(a) = inside(s, "attrs")? else { return l }
+    let .Some(a) = s.opt_field("attrs")? else { return l }
     if a.opt_str("project")? is .Some(label) { l.attrs.push(("project.label", label)) }
     if a.opt_str("project_link")? is .Some(link) { l.attrs.push(("project.link", link)) }
-    let .Some(r) = inside(a, "repository")? else { return l }
+    let .Some(r) = a.opt_field("repository")? else { return l }
     for f in [("project.id", "id"), ("project.name", "name"), ("project.checkout", "checkout"), ("project.host", "host")] {
         if r.opt_str(f.1)? is .Some(v) { l.attrs.push((f.0.clone(), v)) }
     }
@@ -68,8 +68,8 @@ priv fn read_client(c: std.json.Cursor) -> (u64, Option<Key>) fails { std.json.B
 pub fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
     let c = std.json.Cursor.new(bphux.field(body, 4) ?? b"")
     let (live, lines, shown) = std.mem.take(mut s.part) ?? (c.u64_or("live", 0)?, [], [])
-    if inside(c, "sessions")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { lines.push(read_line(x)?) } }
-    if inside(c, "clients")? is .Some(all) {
+    if c.opt_field("sessions")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { lines.push(read_line(x)?) } }
+    if c.opt_field("clients")? is .Some(all) {
         let list = all
         while list.next_elem()? is .Some(x) { let one = read_client(x)?; if one.1 is .Some(k) { shown.push((one.0, k)) } }
     }
@@ -139,8 +139,8 @@ pub fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> New
 
 /// A link to another session of the same server. One that the list has is not asked for by its name,
 /// which would make it anew if it ended meanwhile.
-pub fn Link.towards(l: Link, name: str) -> Link {
-    let to = Link.new(name)
+pub fn Link.towards(l: Link, name: str, first: bphux.Launch) -> Link {
+    let to = Link.new(name, first)
     to.locked = l.locked
     if l.sessions.named(name) is .Some(key) { to.host = l.host; to.session = .Some(key) }
     to

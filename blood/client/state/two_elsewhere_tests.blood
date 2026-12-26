@@ -30,7 +30,7 @@ test "a session that is not shown has its tabs, and says what runs in them" {
     let id = id_of_two(OTHER)
     assert c.knows_elsewhere(id) && c.tabs_elsewhere(id).len() == 1
     assert c.tabs_elsewhere(id)[0].name == "logs" && c.tabs_elsewhere(id)[0].panes == [PaneId.local(8)]
-    said_there(mut c, 1, "{\"status\":{\"block\":\"${FAR_BLOCK.text()}\",\"status\":{\"directory\":\"/srv\",\"activity\":\"working\",\"agent\":\"claude\",\"occupant\":{\"foreground\":\"node\"}}}}")?
+    said_there(mut c, 1, "{\"status\":{\"block\":\"${FAR_BLOCK.text()}\",\"status\":{\"directory\":\"/srv\",\"activity\":\"working\",\"detail\":{\"agent\":\"claude\",\"occupant\":{\"foreground\":\"node\"}}}}}")?
     assert c.pane_elsewhere(PaneId.local(8)) is .Some(p) && p.cwd == "/srv" && p.foreground == "node"
     assert c.agent_elsewhere(PaneId.local(8)) == ("claude", "working") && c.session_of(PaneId.local(8)) == .Some("side")
     // This session is as it was.

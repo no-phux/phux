@@ -46,7 +46,7 @@ priv fn met() -> Core fails { std.Malformed } { met_as(0)? }
 priv fn met_as(role: u8) -> Core fails { std.Malformed } {
     let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     c.role = role
-    c.meet(bphux.two.Link.new("work"))
+    c.meet(bphux.two.Link.new("work", bphux.Launch {}))
     c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
@@ -153,7 +153,7 @@ test "a server that refuses the version is greeted with the other" {
     old.apply(bphux.ERROR, refusal)?
     assert old.other_version && !(old.client.connection is .Ended { .. })
     let new = Core.new(80, 24, [])
-    new.meet(bphux.two.Link.new("work"))
+    new.meet(bphux.two.Link.new("work", bphux.Launch {}))
     new.apply(bphux.ERROR, refusal)?
     assert new.other_version
 }
@@ -197,4 +197,15 @@ test "who only watches sizes the panes and types nothing, and who takes them has
     let _ = gone_out(mut takes)
     open_first(mut takes)?
     assert gone_out(mut takes).filter({ f => f.0 == bphux.two.LEASE_CLAIM }).len() == 1
+}
+
+test "a session that is made begins with the folder and the program that were chosen" {
+    let l = bphux.net.link_to(.Create { name: "new", argv: ["cat"], cwd: "/srv" }, .None)
+    let c = Core.new(81, 24, [1])
+    c.meet(move l)
+    let _ = gone_out(mut c)
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    let out = gone_out(mut c)
+    let first = std.text.from_utf8_lossy(bphux.field(out[0].1, 6) ?? b"")
+    assert out[0].0 == bphux.two.APPLY && first.contains("cat") && first.contains("/srv")
 }

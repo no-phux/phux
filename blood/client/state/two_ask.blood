@@ -232,7 +232,7 @@ priv fn Core.closing_two(c: Core, pane: PaneId) -> Option<bphux.two.Key> {
 priv fn Core.next_two(c: Core) -> Option<u64> { if c.tab_next && !c.client.tabs.is_empty() { .Some(c.client.active + 1) } else { .None } }
 
 /// Panes that someone took off the screen.
-priv fn Core.hidden_two(c: Core) -> Vec<bphux.two.Key> {
+pub fn Core.hidden_two(c: Core) -> Vec<bphux.two.Key> {
     let out: Vec<bphux.two.Key> = []
     let .Some(l) = c.two else { return out }
     let .Some(v) = l.mirror.view else { return out }

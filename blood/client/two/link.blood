@@ -13,8 +13,9 @@ priv enum Stage {
 }
 
 pub struct Link {
-    /// The session's name, as asked for.
+    /// The session's name, as asked for, and what its first pane runs when it is made for that.
     pub name: str,
+    priv first: bphux.Launch = bphux.Launch {},
     pub host: Key = Key {},
     /// The server process. Every event of this connection is from it.
     priv server: Key = Key {},
@@ -69,7 +70,7 @@ pub enum News {
     Note { block: Key, note: Note },
 }
 
-pub fn Link.new(name: str) -> Link { Link { name: name.clone() } }
+pub fn Link.new(name: str, first: bphux.Launch) -> Link { Link { name: name.clone(), first: first.clone() } }
 
 /// The same client on a new connection: it goes on where it was once the session is read again.
 pub fn Link.renew(mut l: Link) {
@@ -146,7 +147,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     l.server = w.server
     l.own.us = .Some(w.client)
     if l.session is .Some(s) { l.watch(mut out, s); l.reply_again(mut out); return }
-    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, bphux.Launch {})) }
+    l.stage = .Naming { request: l.ask(mut out, seed, ensure_session(l.name, l.first)) }
 }
 
 /// Listens first and reads then, so that nothing falls in between.
