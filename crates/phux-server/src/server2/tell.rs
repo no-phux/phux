@@ -3,7 +3,9 @@
 use std::collections::BTreeSet;
 
 use phux_core::Stamp;
-use phux_core::block::{Block, BlockKey, CreatorName, Delta, Effect, Event, Opaque, RunState};
+use phux_core::block::{
+    Block, BlockKey, CreatorName, Delta, Effect, Event, Op, Opaque, RunId, RunState,
+};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
 use phux_resource::creator::Item;
@@ -37,6 +39,7 @@ impl Server {
                 }
                 Heard::News(News::Committed(commit)) => self.committed(&commit),
                 Heard::News(News::Live(block)) => self.stirred(block, now),
+                Heard::News(News::Resumed(at)) => self.resumed(at.block, at.run),
                 Heard::News(News::Effect(effect)) => self.stop_unheld(&effect),
                 Heard::News(News::Up(creator)) => self.up(&creator),
                 Heard::News(News::Down { creator, why, .. }) => self.down(&creator, &why),
@@ -101,6 +104,12 @@ impl Server {
                     let why = match state {
                         RunState::Ended | RunState::Failed => EndWhy::RunEnded,
                         RunState::Lost => EndWhy::CreatorAway,
+                        // `resumed` is told of one that its creator announces or has again.
+                        RunState::Running
+                            if matches!(commit.op, Op::RunResumed { .. } | Op::Open { .. }) =>
+                        {
+                            continue;
+                        }
                         RunState::Running => {
                             self.tell_watched(*block, *run);
                             continue;
@@ -113,6 +122,12 @@ impl Server {
                 _ => {}
             }
         }
+    }
+
+    /// Tell a creator that has a run again what it may have missed.
+    fn resumed(&mut self, block: BlockKey, run: RunId) {
+        self.tell_watched(block, run);
+        self.size_again(block);
     }
 
     /// Tell what changed beside the records.
