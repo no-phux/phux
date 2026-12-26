@@ -18,6 +18,7 @@ use crate::policy::testing::{parse_scopes, scoped_grant};
 use crate::state::OsKeys;
 
 pub(in crate::server2) mod guest;
+mod looking;
 mod moves;
 
 /// The verbs of a session but one, as a grant names them.
