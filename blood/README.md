@@ -28,8 +28,8 @@ just blood-tui-check                          # the terminal client, by every pr
 
 ## Ours, though Blood has a package for it
 
-- `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config` merges
-  lists item by item and forgets the line of a value ([blood#6540](https://github.com/anomalyco/blood/issues/6540)).
+- `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
+  forgets the line of a value.
 
 ## Measure it
 

@@ -160,12 +160,6 @@ static void app_pass_key(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ app_pass_key(); });
 }
 
-/* Quit in the Dock and a log out. */
-- (void)quit:(NSAppleEventDescriptor *)event withReply:(NSAppleEventDescriptor *)reply {
-    (void)event; (void)reply;
-    native_push_event('m', @[ @"quit" ]);
-}
-
 - (void)menuCommand:(NSMenuItem *)item {
     if ([item.representedObject isKindOfClass:[NSString class]]) native_push_event('m', @[ item.representedObject ]);
 }
@@ -358,18 +352,6 @@ static void app_reset_menus(void) {
     g_hidden_keys = [NSMutableArray array];
 }
 
-/* `ui` tells each window of a quit as if the person had closed that window, and the app keeps running without any. */
-static void app_take_quit(NSMenu *own) {
-    [NSAppleEventManager.sharedAppleEventManager setEventHandler:g_app andSelector:@selector(quit:withReply:)
-                                                   forEventClass:kCoreEventClass andEventID:kAEQuitApplication];
-    for (NSMenuItem *item in own.itemArray) {
-        if (![item.keyEquivalent isEqualToString:@"q"]) continue;
-        item.target = g_app;
-        item.action = @selector(menuCommand:);
-        item.representedObject = @"quit";
-    }
-}
-
 int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
     if (![NSThread isMainThread] || g_app == nil) return NATIVE_ERR_FAILED;
     NSMenu *bar = NSApp.mainMenu;
@@ -383,7 +365,6 @@ int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
         app_reset_menus();
         app_hide_replaced(bar, menus);
         for (NSMenuItem *item in menus) app_add_menu(bar, item);
-        app_take_quit(app_existing_menu(bar, @""));
         NSApp.servicesMenu = services;
         return NATIVE_OK;
     }
