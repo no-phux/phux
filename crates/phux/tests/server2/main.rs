@@ -42,6 +42,7 @@ mod creators;
 mod damage;
 mod data;
 mod desk;
+mod dialogs;
 mod door;
 mod far_tiles;
 mod files;
