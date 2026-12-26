@@ -15,7 +15,7 @@ use phux_client::contract::codes::{INVALID_AGENT_NAME, SELECTOR_NOT_SINGLE};
 use phux_client::selector::is_addressable_agent_name;
 use phux_client_core::agent_record::AgentState;
 use phux_client_core::blocks::{Activity, Request, SessionView, Status};
-use phux_core::block::{Alias, Block, BlockKey, Open};
+use phux_core::block::{Alias, Apart, Block, BlockKey, Open};
 use phux_protocol::v2::Match;
 use phux_protocol::v2::terminal::Detail;
 
@@ -124,11 +124,8 @@ async fn name_apart(
     let request = Request::name_apart(key, kind.clone(), had);
     two.link.done(&request).await?;
     two.keep(session).await?;
-    let is_its = |name: &String| {
-        let head = name.get(..kind.len());
-        head.is_some_and(|head| head.eq_ignore_ascii_case(&kind))
-    };
-    Ok(held(two)?.filter(is_its).unwrap_or(kind))
+    let made = held(two)?.filter(|name| Apart::makes(&kind, name));
+    Ok(made.unwrap_or(kind))
 }
 
 pub(super) async fn clear(mut two: Two, target: Option<&str>) -> Done {

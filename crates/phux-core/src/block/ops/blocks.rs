@@ -11,7 +11,7 @@ use crate::block::model::shown_with;
 use crate::block::names::TagName;
 use crate::block::party::Role;
 use crate::block::record::{Block, Detached, Home, MAX_TAGS, Why};
-use crate::block::request::Op;
+use crate::block::request::{Apart, Op};
 use crate::block::rule::Record;
 use crate::block::run::CloseTarget;
 use crate::keys::BlockKey;
@@ -82,7 +82,7 @@ impl Work<'_> {
             !called.any(|other| other != key && is_seen(other))
         };
         let held = self.block(key)?.name.as_deref();
-        if let Some(held) = held.filter(|held| is_numbered(held, name) && is_free(held)) {
+        if let Some(held) = held.filter(|held| Apart::makes(name, held) && is_free(held)) {
             return Ok(held.to_owned());
         }
         let numbered = (2_u32..).map(|n| format!("{name}-{n}"));
@@ -201,14 +201,4 @@ impl Work<'_> {
         }
         Ok(())
     }
-}
-
-/// Whether `name` is `base`, or that with a number behind it.
-fn is_numbered(name: &str, base: &str) -> bool {
-    let is_base = |head: &str| head.eq_ignore_ascii_case(base);
-    let is_number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
-    is_base(name)
-        || name
-            .rsplit_once('-')
-            .is_some_and(|(head, n)| is_base(head) && is_number(n))
 }
