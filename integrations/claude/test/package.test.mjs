@@ -27,8 +27,6 @@ const ARMS = {
 // permission and elicitation notifications stay attention asks.
 const NOTIFICATION_ARMS = { "permission_prompt|elicitation_dialog": "blocked", idle_prompt: "done" };
 const armFor = (event, group) => (event === "Notification" ? NOTIFICATION_ARMS[group.matcher] : ARMS[event]);
-// A turn ends with the name, which another agent in the pane may have taken along.
-const NAMED = "agent set @42 --name claude --kind claude";
 
 test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle hooks", async () => {
   const manifest = JSON.parse(await readFile(new URL("../.claude-plugin/plugin.json", import.meta.url)));
@@ -98,7 +96,7 @@ test("an idle notification settles the turn without an ask, and a permission one
 });
 
 test("against a server without resource kinds the arms keep the identity, ask, recap, and clear argv", async () => {
-  const fields = "sess-1 PreToolUse Bash permission_prompt 11 prompt_input_exit startup";
+  const fields = "sess-1 PreToolUse Bash permission_prompt 11 clear startup";
   const [start, working, toolStart, toolEnd, blocked, done, clear, silent] = await driven(
     { FAKE_FEATURES: '["report_agent_state"]', FAKE_FIELDS: fields },
     [
@@ -113,7 +111,7 @@ test("against a server without resource kinds the arms keep the identity, ask, r
   assert.deepEqual(toolEnd, ["status --json", "agent hook-payload"]);
   assert.deepEqual(blocked, ["status --json", "agent hook-payload", "ask @42 Claude needs attention"]);
   // A recap is plain pane metadata: it needs no session stream.
-  assert.deepEqual(done, ["status --json", "agent hook-payload", NAMED, "agent hook-recap @42"]);
+  assert.deepEqual(done, ["status --json", "agent hook-payload", "agent hook-recap @42"]);
   assert.deepEqual(clear, ["status --json", "agent hook-payload", "agent clear @42"]);
   assert.deepEqual(silent, [""], "no pane, no calls");
 });
@@ -160,7 +158,7 @@ test("against a server with resource kinds the arms open, feed, and close the se
     [...probe, 'agent emit @42 --type notification --data {"kind":"permission"}', "ask @42 Claude needs attention"],
     [...probe, 'agent emit @42 --type notification --data {"kind":"elicitation"}', "ask @42 Claude needs attention"],
     [...probe, 'agent emit @42 --type notification --data {"kind":"idle"}', "ask @42 Claude needs attention"],
-    [...probe, NAMED, "agent hook-recap @42", "agent hook-transcript", "agent emit @42 --type stop"],
+    [...probe, "agent hook-recap @42", "agent hook-transcript", "agent emit @42 --type stop"],
     [...probe, 'agent emit @42 --type session_end --data {"reason":"prompt_input_exit"}',
       "agent session close @42", "agent clear @42"],
   ]);
@@ -274,7 +272,7 @@ test("transcript entries ride provider_raw on stdin by default and PHUX_AGENT_TR
   const transcript = ["agent hook-transcript", "agent emit @42 --type provider_raw --data -", `stdin:${entry}`];
   assert.deepEqual(working, ["status --json", "agent hook-payload", 'agent emit @42 --type prompt --data {"chars":13}', ...transcript]);
   assert.deepEqual(toolEnd, ["status --json", "agent hook-payload", "agent emit @42 --type tool_end", ...transcript]);
-  assert.deepEqual(done, ["status --json", "agent hook-payload", NAMED, "agent hook-recap @42", ...transcript, "agent emit @42 --type stop"],
+  assert.deepEqual(done, ["status --json", "agent hook-payload", "agent hook-recap @42", ...transcript, "agent emit @42 --type stop"],
     "the recap and the reply land before the turn's stop");
   assert.ok(toolStart.every((line) => !line.includes("transcript")), "PreToolUse carries no entry");
   for (const run of [working, toolEnd, done]) {

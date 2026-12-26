@@ -15,6 +15,7 @@ set -u
 
 phux=${PHUX_AGENT_PHUX_BIN:-phux}
 target="@$PHUX_TERMINAL_ID"
+export PHUX_AGENT_KIND=claude
 
 run_phux() {
   "$phux" "$@" >/dev/null 2>&1 || true
@@ -125,73 +126,24 @@ case $hook_session in
   *) [ -z "${CLAUDE_PLUGIN_DATA:-}" ] || own="$CLAUDE_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-$PPID-$hook_session" ;;
 esac
 stream=
-guest=
-[ -z "$own" ] || [ ! -s "$own" ] || read -r stream guest < "$own"
+[ -z "$own" ] || [ ! -s "$own" ] || read -r stream < "$own"
 stream=${stream:-$target}
 
-# Whether another of its kind was in the pane before this one, which it runs as a
-# tool. Marks of those that were killed go.
-is_guest() {
-  [ -n "${CLAUDE_PLUGIN_DATA:-}" ] || return 1
+# What one that was killed here kept goes.
+forget_killed() {
+  [ -n "${CLAUDE_PLUGIN_DATA:-}" ] || return 0
   for mark in "$CLAUDE_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-"*; do
     [ -e "$mark" ] || continue
     pid=${mark##*"pane-$PHUX_TERMINAL_ID-"}
     pid=${pid%%[!0-9]*}
-    [ "$pid" != "$PPID" ] || continue
-    if kill -0 "$pid" 2>/dev/null; then
-      # A guest that outlives its host makes nobody a guest.
-      case $(cat "$mark" 2>/dev/null) in *" guest") continue ;; esac
-      return 0
-    fi
-    rm -f "$mark" 2>/dev/null || rmdir "$mark" 2>/dev/null
+    kill -0 "$pid" 2>/dev/null || rm -f "$mark" 2>/dev/null || rmdir "$mark" 2>/dev/null
   done
-  return 1
 }
 
-# One text field of the pane's record, which `phux agent show` has as JSON in JSON.
-field() {
-  key="\\\"$1\\\":\\\""
-  case $record in *"$key"*) ;; *) return 0 ;; esac
-  value=${record#*"$key"}
-  printf %s "${value%%'\"'*}"
-}
-
-# What the pane's record says. Fails if phux does not answer.
-read_record() {
-  name='' kind='' attention=''
-  record=$("$phux" agent show --json "$target" 2>/dev/null) || return 1
-  case $record in *'"agent_record"'*) ;; *) return 0 ;; esac
-  record=${record#*'"agent_record"'}
-  record=${record%%'}"'*}
-  name=$(field name) kind=$(field kind) attention=$(field attention)
-}
-
-# A name that no integration gives is a person's. It stays when an agent
-# comes, goes or runs another one, until the person takes it away.
-is_persons() {
-  case ${name##*-} in '' | *[!0-9]*) plain=$name ;; *) plain=${name%-*} ;; esac
-  case $plain in
-    '' | amp | claude | codex | cursor-agent | gemini | goose | grok | omp | opencode | pi | shell-agent) return 1 ;;
-  esac
-}
-
-# Say of the pane's record that this agent (or with no kind: none) is there.
-write_record() {
-  set -- agent set "$target" --name "$name" ${1:+--kind "$1"} ${attention:+--attention "$attention"}
-  run_phux "$@"
-}
-
-# Say that the pane has this agent. A guest leaves that to its host.
+# A 2.0 server keeps a name that a person gave the pane, while this one names it
+# and also when it clears it, since PHUX_AGENT_KIND says that a hook does so.
 name_pane() {
-  [ -z "$guest" ] && read_record && [ "$kind" != claude ] || return 0
-  is_persons || { name=claude; attention=; }
-  write_record claude
-}
-
-# It has left the pane.
-leave_pane() {
-  [ -z "$guest" ] && read_record || return 0
-  if is_persons; then write_record ""; else run_phux agent clear "$target"; fi
+  run_phux agent set "$target" --name claude --kind claude
 }
 
 # One `agent emit`, its stdin from file $1 (empty: none). A graceful upgrade
@@ -265,12 +217,12 @@ write_recap() {
 
 case "$1" in
   start)
-    ! is_guest || guest=guest
+    forget_killed
     name_pane
     if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_source" != compact ]; then
       stream=$("$phux" agent session open "$target" --provider claude --native-id="$hook_session" 2>/dev/null) || stream=
       stream=${stream:-$target}
-      [ -z "$own" ] || { mkdir -p "${own%/*}" && printf '%s %s\n' "$stream" "$guest" > "$own"; } 2>/dev/null
+      [ -z "$own" ] || { mkdir -p "${own%/*}" && printf '%s\n' "$stream" > "$own"; } 2>/dev/null
       emit session_start
     fi
     emit_raw
@@ -309,8 +261,9 @@ case "$1" in
     run_phux ask "$target" "Claude needs attention"
     ;;
   done)
-    # Another kind of agent that was here for a while took the pane's name along.
-    name_pane
+    # Another one that was here for a while took the name along. On a 1.x server
+    # this would take a name away that a person gave.
+    [ "$major" != 2 ] || name_pane
     write_recap
     emit_transcript
     emit stop
@@ -325,8 +278,7 @@ case "$1" in
     fi
     [ "$streams" = yes ] && run_phux agent session close "$stream"
     [ -z "$own" ] || rm -f "$own"
-    # After /clear and /resume the same Claude goes on in the pane.
-    case $hook_reason in clear | resume) ;; *) leave_pane ;; esac
+    run_phux agent clear "$target"
     ;;
   *)
     exit 2

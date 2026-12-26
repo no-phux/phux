@@ -22,7 +22,6 @@ import {
 } from "./adapter.js";
 import {
   ownsAgentDeclaration,
-  personsPart,
   type AgentEmitResult,
   type AgentEventType,
   type AgentRecord,
@@ -43,7 +42,7 @@ export interface LifecycleCommandOptions {
 export interface PhuxLifecycleAdapter {
   agentShow(options: LifecycleCommandOptions & { readonly target: string }): Promise<AgentStateList>;
   agentSet(target: string, record: AgentRecord, options: LifecycleCommandOptions): Promise<AgentRecord>;
-  agentClear(target: string, options: LifecycleCommandOptions): Promise<void>;
+  agentClear(target: string, options: LifecycleCommandOptions & Pick<ExecutionOptions, "agentKind">): Promise<void>;
   agentSessionOpen?(target: string, options: AgentSessionOpenOptions): Promise<AgentSessionOpenResult>;
   agentEmit?(target: string, type: AgentEventType, options?: AgentEmitOptions): Promise<AgentEmitResult>;
   agentSessionClose?(target: string, options?: ExecutionOptions): Promise<AgentSessionCloseResult>;
@@ -323,11 +322,8 @@ export class PhuxLifecycle {
 
       this.owned = desired;
       try {
-        const { selector } = desired.target;
-        const { agents } = await this.runCommand((options) => this.cli.agentShow({ target: selector, ...options }));
-        const named = personsPart(agents.find((pane) => pane.terminal === selector)?.sources ?? []);
         await this.runCommand((options) =>
-          this.cli.agentSet(selector, { ...lifecycleRecord(desired), ...named }, options));
+          this.cli.agentSet(desired.target.selector, lifecycleRecord(desired), options));
       } catch (error) {
         this.onError(error);
         return;
@@ -349,10 +345,7 @@ export class PhuxLifecycle {
         candidate.window === binding.target.window);
       const source = pane?.sources.find((candidate) => candidate.kind === "agent_record");
       if (!ownsAgentDeclaration(source?.observed, "pi", binding.owner)) return true;
-      const { selector } = binding.target;
-      const named = personsPart(pane?.sources ?? []);
-      await this.runCommand<unknown>((options) =>
-        named === null ? this.cli.agentClear(selector, options) : this.cli.agentSet(selector, named, options));
+      await this.runCommand((options) => this.cli.agentClear(binding.target.selector, { ...options, agentKind: "pi" }));
       return true;
     } catch (error) {
       // Lifecycle reporting must never make Pi startup, transitions, or exit fail.
@@ -471,13 +464,11 @@ function reloadBinding(
   }
   const source = pane.sources.find((candidate) => candidate.kind === "agent_record");
   const ownsRecord = ownsAgentDeclaration(source?.observed, "pi", binding.owner);
-  // A person who names the pane replaces the whole record. The session says then whose it is.
-  const isNamed = personsPart(pane.sources) !== null;
-  if (source !== undefined && !ownsRecord && !isNamed) {
+  if (source !== undefined && !ownsRecord) {
     throw new Error("Pi hosting declaration belongs to another owner; refusing reload adoption");
   }
   const session = pane.agent_session;
-  if (session !== null && (!(ownsRecord || isNamed) || session.provider !== "pi" || session.native_id !== sessionId)) {
+  if (session !== null && (!ownsRecord || session.provider !== "pi" || session.native_id !== sessionId)) {
     throw new Error("Pi hosting AgentSession belongs to another owner; refusing reload adoption");
   }
   return { ownsRecord, session };

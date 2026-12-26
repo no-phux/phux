@@ -74,8 +74,9 @@ test("agent show/set/clear use documented commands and validate confirmations", 
     completed(JSON.stringify({ schema_version: 1, agents: [] })),
     completed('@3\t{"name":"pi","kind":"pi","state":"working","attention":"normal","session":"pi:s-1"}\n'),
     completed("@3\t-\n"),
+    completed("@3\t-\n"),
   ]);
-  const cli = new PhuxCli({ runner, socket: "/tmp/p.sock" });
+  const cli = new PhuxCli({ runner, socket: "/tmp/p.sock", env: { HOME: "/home" } });
   const record = {
     name: "pi",
     kind: "pi",
@@ -87,12 +88,15 @@ test("agent show/set/clear use documented commands and validate confirmations", 
   await cli.agentShow({ target: "@3" });
   assert.deepEqual(await cli.agentSet("@3", record), record);
   await cli.agentClear("@3");
+  await cli.agentClear("@3", { agentKind: "pi" });
 
   assert.deepEqual(requests.map((request) => request.args), [
     ["agent", "show", "--json", "--socket", "/tmp/p.sock", "@3"],
     ["agent", "set", "@3", "--name", "pi", "--kind", "pi", "--state", "working", "--attention", "normal", "--session", "pi:s-1", "--socket", "/tmp/p.sock"],
     ["agent", "clear", "@3", "--socket", "/tmp/p.sock"],
+    ["agent", "clear", "@3", "--socket", "/tmp/p.sock"],
   ]);
+  assert.deepEqual(requests.slice(2).map((request) => request.env), [{ HOME: "/home" }, { HOME: "/home", PHUX_AGENT_KIND: "pi" }]);
 });
 
 test("agent set and clear reject unconfirmed responses", async () => {

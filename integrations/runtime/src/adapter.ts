@@ -101,6 +101,8 @@ export interface ExecutionOptions {
   readonly signal?: AbortSignal;
   /** Kill this local subprocess if it has not exited within this many ms. */
   readonly timeoutMs?: number;
+  /** The agent whose own integration asks, and no person: a 2.0 server then keeps a name that a person gave. */
+  readonly agentKind?: string;
 }
 
 export interface SnapshotOptions extends ExecutionOptions {
@@ -410,10 +412,10 @@ export class PhuxCli {
     const args = [
       "agent", "set", target,
       "--name", record.name,
-      ...(record.kind === undefined ? [] : ["--kind", record.kind]),
+      "--kind", record.kind,
       ...(record.state === undefined ? [] : ["--state", record.state]),
       ...(record.attention === undefined ? [] : ["--attention", record.attention]),
-      ...(record.session === undefined ? [] : ["--session", record.session]),
+      "--session", record.session,
     ];
     this.pushSocket(args);
     const result = await this.completed("agent set", args, options, false);
@@ -809,7 +811,7 @@ export class PhuxCli {
       executable: this.executable,
       args,
       ...(this.cwd === undefined ? {} : { cwd: this.cwd }),
-      ...(this.env === undefined ? {} : { env: this.env }),
+      ...(this.env === undefined && options.agentKind === undefined ? {} : { env: this.envFor(options) }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       timeoutMs: options.timeoutMs ?? 10_000,
       maxStdoutBytes: this.maxStdoutBytes,
@@ -817,6 +819,10 @@ export class PhuxCli {
       ...(stdin === undefined ? {} : { stdin }),
     };
     return this.runner(request);
+  }
+
+  private envFor({ agentKind }: ExecutionOptions): NodeJS.ProcessEnv {
+    return { ...(this.env ?? process.env), ...(agentKind === undefined ? {} : { PHUX_AGENT_KIND: agentKind }) };
   }
 
   private throwTermination(result: ProcessResult, argv: readonly string[]): void {

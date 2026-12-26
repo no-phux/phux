@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -97,31 +97,22 @@ test("a second Claude in the pane has a session of its own", async () => {
   ]);
 });
 
-// A record as `agent show` has it.
-const record = (name, kind) => JSON.stringify(JSON.stringify({ name, ...(kind === undefined ? {} : { kind }), attention: "high" })).slice(1, -1);
-
 /** Runs each hook of one agent against a pane that keeps its record. */
-async function inPane(provider, body) {
-  const temp = await mkdtemp(join(tmpdir(), "phux-named-"));
+async function inPane(provider, body, more = {}) {
+  const temp = await mkdtemp(join(tmpdir(), "phux-pane-"));
   try {
-    const file = join(temp, "record");
-    const dataOf = (of) => join(temp, `of-${of}`);
+    const data = join(temp, "of-it");
     const env = {
       ...process.env, TMPDIR: temp, PHUX_AGENT_PHUX_BIN: await fakePhux(temp), PHUX_TERMINAL_ID: "42", PHUX_AGENT_REPORTING: "1",
-      PHUX_TEST_LOG: join(temp, "log"), FAKE_FEATURES: '["resource_kinds"]', FAKE_RECORD: file, FAKE_SESSION: "@7",
-      PHUX_AGENT_TRANSCRIPT: "0", FAKE_HANGS: join(temp, "hangs"),
+      PHUX_TEST_LOG: join(temp, "log"), FAKE_FEATURES: '["resource_kinds"]', FAKE_SESSION: "@7",
+      PHUX_AGENT_TRANSCRIPT: "0", FAKE_HANGS: join(temp, "hangs"), FAKE_NAMES: join(temp, "names"), ...more,
     };
-    const has = () => readFile(file, "utf8").catch(() => "");
-    const run = async (of, id, reason, ...command) => {
-      const script = fileURLToPath(new URL(`../../${of}/scripts/phux-hook.sh`, import.meta.url));
-      const said = { ...env, [DATA[of]]: dataOf(of), FAKE_FIELDS: `${id} Event - - 0 ${reason} -` };
-      spawnSync("sh", [...command, script], { env: said, stdio: "ignore" });
-      return has();
-    };
-    const hook = (arm, reason = "-") => run(provider, "one", reason, "-c", `exec sh "$0" ${arm}`);
+    const script = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
+    const hook = (arm) => spawnSync("sh", [script, arm], {
+      env: { ...env, [DATA[provider]]: data, FAKE_FIELDS: "one Event - - 0 - -" }, stdio: "ignore",
+    });
     const calls = async () => (await readFile(env.PHUX_TEST_LOG, "utf8").catch(() => "")).trim().split("\n");
-    await body({ env: { ...env, [DATA[provider]]: dataOf(provider) }, calls, data: dataOf(provider), hook, sets: (text) => writeFile(file, text), runs: (of) =>
-      run(of, "tool", "-", "-c", 'for arm in start working done clear; do sh "$0" "$arm"; done') });
+    await body({ env: { ...env, [DATA[provider]]: data }, calls, data, hook });
   } finally {
     await rm(temp, { recursive: true, force: true });
   }
@@ -141,7 +132,7 @@ test("a server that hangs is not asked again for every tool", async () => {
       await hook("working");
       assert.equal((await calls()).length, 1, `${provider} asks no sooner`);
       // The end of a turn asks it, and then the next one does.
-      assert.match(await hook("done"), new RegExp(provider));
+      await hook("done");
       const before = (await calls()).length;
       await hook("working");
       assert.ok((await calls()).length > before, `${provider} reports again`);
@@ -149,43 +140,20 @@ test("a server that hangs is not asked again for every tool", async () => {
   }
 });
 
-test("a name that a person gave stays until the person takes it away", async () => {
+/** What each hook sends about the pane's name, on a server of this protocol. */
+test("a hook names the pane as its agent, and after each turn again only on 2.0", async () => {
   for (const provider of Object.keys(DATA)) {
-    await inPane(provider, async ({ hook, sets, runs }) => {
-      const own = record("reviewer", provider);
-      for (const before of [own, record("reviewer"), record("reviewer", "other")]) {
-        await sets(before);
-        for (const arm of ["start", "working", "done"]) assert.equal(await hook(arm), own, `${provider} ${arm}`);
-        // One of its own kind and one of each other run inside.
-        for (const other of Object.keys(DATA)) assert.match(await runs(other), /reviewer.*high/, `${other} in ${provider}`);
-        assert.equal(await hook("done"), own, `${provider} after them`);
-        assert.equal(await hook("clear"), record("reviewer"), `${provider} has left`);
-        assert.equal(await hook("start"), own, `${provider} is back`);
-      }
-      if (provider === "claude") assert.equal(await hook("clear", "clear"), own, "after /clear");
-    });
-  }
-});
-
-test("a name that nobody gave goes with the agent", async () => {
-  for (const provider of Object.keys(DATA)) {
-    await inPane(provider, async ({ data, hook, sets, runs }) => {
-      for (const before of ["", record("goose", "goose"), record("codex-2", "other")]) {
-        await sets(before);
-        assert.match(await hook("start"), new RegExp(`name[^,]*${provider}[^,]*,[^,]*kind[^,]*${provider}`));
-        for (const other of Object.keys(DATA)) await runs(other);
-        assert.match(await hook("done"), new RegExp(`name[^,]*${provider}`), `${provider} is named again`);
-        assert.equal(await hook("clear"), "", `${provider} has left`);
-      }
-      // A guest that outlived its host makes nobody a guest, and what a killed one left goes.
-      const guest = join(data, `pane-42-${process.ppid}-tool`);
-      await writeFile(guest, "tool @8 guest\n");
-      await writeFile(join(data, "pane-42-99999999-old"), "@3 \n");
-      assert.match(await hook("start"), new RegExp(`name[^,]*${provider}`));
-      assert.equal(await hook("clear"), "");
-      await rm(guest);
-      assert.deepEqual(await readdir(data), []);
-    });
+    for (const [major, again] of [[1, []], [2, [`set ${provider}`]]]) {
+      await inPane(provider, async ({ env, data, hook }) => {
+        await mkdir(data, { recursive: true });
+        // What one left that was killed goes at the next start.
+        await writeFile(join(data, "pane-42-99999999-old"), "@3\n");
+        for (const arm of ["start", "working", "done", "clear"]) await hook(arm);
+        const told = (await readFile(env.FAKE_NAMES, "utf8")).trim().split("\n");
+        assert.deepEqual(told, [`set ${provider}`, ...again, "clear"].map((what) => `${provider}: ${what}`));
+        assert.deepEqual(await readdir(data), []);
+      }, { FAKE_STATUS: `,"client_protocol":{"major":${major}}` });
+    }
   }
 });
 

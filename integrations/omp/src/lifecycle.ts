@@ -1,8 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
 import { AgentSessionEmitter, type PhuxCli, type ExecutionOptions } from "../../runtime/src/adapter.js";
-import { declaration, hostPane, needsDeclaration, owns, samePlace } from "./declaration.js";
-import { personsPart } from "../../runtime/src/schemas.js";
-import type { AgentEventType, AgentPane } from "../../runtime/src/schemas.js";
+import type { AgentEventType, AgentPane, AgentRecord, AgentStateList } from "../../runtime/src/schemas.js";
 import { MessageTranscript } from "../../runtime/src/message-transcript.js";
 import type { TranscriptData, TranscriptMode } from "../../runtime/src/transcript.js";
 
@@ -18,6 +16,67 @@ interface Binding {
   child: string | null;
   emitter: AgentSessionEmitter;
 }
+const declaration = (id: string): AgentRecord => ({ name: "omp", kind: "omp", session: `omp:${id}` });
+
+function owns(pane: AgentPane, id: string): boolean {
+  const sources = pane.sources.filter(source => source.kind === "agent_record");
+  if (sources.length !== 1) return false;
+  try {
+    const record = JSON.parse(sources[0]!.observed);
+    // Its name may be one that a person gave.
+    return record.kind === "omp" && record.session === `omp:${id}`;
+  } catch { return false; }
+}
+
+function hostPane(projection: AgentStateList, host: string): AgentPane {
+  const matches = projection.agents.filter(pane => pane.terminal === host);
+  const pane = matches[0];
+  if (matches.length !== 1 || !pane?.session || !pane.window || pane.agent_session === undefined) {
+    throw new Error("Unproven OMP hosting projection");
+  }
+  return pane;
+}
+
+function samePlace(left: AgentPane, right: AgentPane): boolean {
+  return left.terminal === right.terminal && left.session === right.session && left.window === right.window;
+}
+
+const UNBOUND_FIELDS = new Set(["name", "kind", "session", "state", "attention"]);
+const OBSERVED_STATES = new Set(["unknown", "idle", "working", "blocked", "done"]);
+
+/** Explicit cold-bootstrap policy, not an inference about the record's author. */
+function unboundDeclaration(observed: string): boolean {
+  try {
+    const record: unknown = JSON.parse(observed);
+    if (record === null || typeof record !== "object" || Array.isArray(record)) return false;
+    // Flat allowed values make every JSON property token a top-level field;
+    // reject duplicate keys rather than letting JSON.parse erase contradictions.
+    const properties = observed.match(/"(?:\\.|[^"\\])*"\s*:/g) ?? [];
+    if (properties.length !== Object.keys(record).length) return false;
+    return unboundIdentity(record as Record<string, unknown>);
+  } catch { return false; }
+}
+
+function unboundIdentity(record: Record<string, unknown>): boolean {
+  if (Object.keys(record).some(key => !UNBOUND_FIELDS.has(key))) return false;
+  // A person only named the pane, and nobody is in it.
+  if (record.kind === undefined && record.session === undefined && typeof record.name === "string") return true;
+  if (typeof record.name !== "string" || !/^omp(-\d+)?$/.test(record.name) || record.kind !== "omp") return false;
+  if (record.session != null || record.attention != null) return false;
+  return record.state == null || OBSERVED_STATES.has(record.state as string);
+}
+
+/** Return whether an identity-only write is needed, even for an existing bare
+ * record. Owned-child adoption remains a separate, strict proof. */
+function needsDeclaration(pane: AgentPane, id: string, cold: boolean): boolean {
+  if (owns(pane, id)) return false;
+  if (pane.agent_session !== null) throw new Error("Unowned OMP child");
+  const sources = pane.sources.filter(source => source.kind === "agent_record");
+  if (sources.length === 0) return true;
+  if (cold && sources.length === 1 && unboundDeclaration(sources[0]!.observed)) return true;
+  throw new Error("Foreign or malformed OMP declaration");
+}
+
 /** Host-specific serialized writer. An uncertain operation disables this instance;
  * no mutation is retried, including after navigation. Tools are independent. */
 export class OmpLifecycle {
@@ -56,7 +115,7 @@ export class OmpLifecycle {
   fallback(): Promise<void> {
     this.declarationOnly = true;
     ++this.generation;
-    return this.enqueue(async () => { await this.closeChild(); });
+    return this.enqueue(() => this.closeChild());
   }
 
   emit(id: string, generation: number, type: AgentEventType, data?: Readonly<Record<string, unknown>>): Promise<void> {
@@ -131,12 +190,7 @@ export class OmpLifecycle {
   }
 
   private async verify(binding: Binding): Promise<AgentPane> {
-    let pane = await this.show();
-    if (samePlace(pane, binding.pane) && !owns(pane, binding.id) && personsPart(pane.sources) !== null) {
-      // A person named it meanwhile, which replaced the whole record.
-      await this.command(options => this.cli.agentSet(this.host!, declaration(binding.id, pane), options));
-      pane = await this.show();
-    }
+    const pane = await this.show();
     if (!samePlace(pane, binding.pane) || !owns(pane, binding.id)) throw new Error("OMP owner changed");
     const child = pane.agent_session;
     if (binding.child === null) {
@@ -153,13 +207,10 @@ export class OmpLifecycle {
     const initialize = needsDeclaration(pane, id, cold);
     const binding = this.createBinding(id, pane);
     this.binding = binding;
-    if (initialize) await this.command(options => this.cli.agentSet(this.host!, declaration(id, pane), options));
+    if (initialize) await this.command(options => this.cli.agentSet(this.host!, declaration(id), options));
     await this.verify(binding);
     if (!this.current(id, generation)) return;
-    if (this.declarationOnly) {
-      await this.closeChild();
-      return;
-    }
+    if (this.declarationOnly) return this.closeChild();
     if (!binding.emitter.isOpen) await binding.emitter.bind(this.host!, id);
     if (!binding.emitter.isOpen) this.disabled = true;
   }
@@ -185,31 +236,29 @@ export class OmpLifecycle {
     return binding;
   }
 
-  private async closeChild(): Promise<AgentPane | undefined> {
+  private async closeChild(): Promise<void> {
     const binding = this.binding;
-    if (!binding) return undefined;
+    if (!binding) return;
     await this.verify(binding);
     await binding.emitter.finish();
     binding.child = null;
-    return this.verify(binding);
+    await this.verify(binding);
   }
 
   private async rotateDeclaration(id: string): Promise<void> {
     const binding = this.binding;
     if (!binding) return;
-    const pane = await this.closeChild() ?? binding.pane;
+    await this.closeChild();
     // Preserve the proven declaration across rotation; clearing it would open
     // a window for the detector to publish an unowned record before admission.
-    await this.command(options => this.cli.agentSet(this.host!, declaration(id, pane), options));
+    await this.command(options => this.cli.agentSet(this.host!, declaration(id), options));
     binding.id = id;
   }
 
   private async retire(): Promise<void> {
     if (!this.binding) return;
-    const pane = await this.closeChild();
-    const named = personsPart(pane?.sources ?? []);
-    await this.command<unknown>(options =>
-      named === null ? this.cli.agentClear(this.host!, options) : this.cli.agentSet(this.host!, named, options));
+    await this.closeChild();
+    await this.command(options => this.cli.agentClear(this.host!, { ...options, agentKind: "omp" }));
     this.binding = undefined;
   }
 }
