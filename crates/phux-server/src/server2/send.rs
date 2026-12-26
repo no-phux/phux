@@ -195,7 +195,7 @@ impl Server {
     /// for `agent`. Nothing, when the block is that agent.
     fn for_reader(&self, block: BlockKey, agent: String) -> Result<Option<String>, No> {
         let flavor = self.registry.flavor_of(block);
-        let flavor = flavor.ok_or_else(|| not_found("the creator of that block"))?;
+        let flavor = flavor.ok_or_else(|| self.nothing_of(block))?;
         if flavor.knows_reader {
             return Ok(Some(agent));
         }

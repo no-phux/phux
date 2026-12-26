@@ -15,7 +15,9 @@ use phux_protocol::v2::{Activity, AskForm, Open, Private, Reply, Verdict};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agents, codes, not_yet, turn, without};
+use super::{
+    Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, agents, codes, not_yet, start, turn, without,
+};
 use crate::commands::agent::AgentAction;
 use crate::commands::{AgentArgs, NoteLevelArg, NotifyArgs};
 use crate::output::quoted;
@@ -81,6 +83,10 @@ pub(super) async fn agent(mut two: Two, args: AgentArgs) -> Done {
         AgentAction::Explain { flags } => {
             two.json |= flags.json;
             agents::show(two, flags.target.as_deref()).await
+        }
+        AgentAction::Start { name, flags, args } => {
+            two.json |= flags.json;
+            start::run(two, &name, &flags, &args).await
         }
         AgentAction::Set { target, flags } => {
             two.json |= flags.json;
