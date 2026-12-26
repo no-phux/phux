@@ -46,7 +46,7 @@ test "how something is shown goes by its format alone" {
     assert body_for("toy.bitmap/1") == .Other && body_for("kind/9") == .Other
 }
 
-test "only a terminal is told how many cells it has here" {
+test "a terminal is told how many cells it has here, and nothing else is while a cell has no pixels" {
     for (format, told) in [("image/png", false), (bphux.two.VT, true)] {
         let c = shows_content(format)?
         let _ = gone_out(mut c)
