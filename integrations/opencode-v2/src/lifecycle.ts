@@ -88,6 +88,22 @@ export class OpenCodeLifecycle {
     });
   }
 
+  /**
+   * The person writes in this session, so the pane is for it now. Every other
+   * event looks the same for the session of a subagent, which never gets it.
+   */
+  show(sessionId: string): Promise<void> {
+    if (this.disposed) return this.tail;
+    return this.enqueue(async () => {
+      for (const other of new Set(this.openedPanes.values())) {
+        if (other === sessionId) continue;
+        await this.finishSession(other);
+        await this.clearSession(other);
+      }
+      await this.publish(sessionId);
+    });
+  }
+
   ask(sessionId: string, data: Readonly<Record<string, unknown>> = { kind: "permission" }): Promise<void> {
     if (this.disposed) return this.tail;
     const deleteGen = this.deleteGenerations.get(sessionId) ?? 0;
