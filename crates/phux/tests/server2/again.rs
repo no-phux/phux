@@ -287,19 +287,25 @@ fn a_prompt_that_waited_is_no_command_for_the_shell() {
     assert!(!ran.exists(), "the shell ran the prompt");
 }
 
-/// Whoever waits for a text only reads, and so reads on.
+/// Whoever waits for a text or for an end only reads, and so reads on.
 #[test]
 fn a_wait_goes_on_over_an_upgrade() {
     let server = Server::new();
-    let pane = with(&server, "work", &["cat"]);
-    let said = std::thread::scope(|scope| {
-        let args = ["wait", "--until", "at last", "--timeout", "30s", &pane];
-        let waits = scope.spawn(|| phux(&server, &args));
+    let script = "read line; echo \"$line\"; read line; exit 7";
+    let pane = with(&server, "work", &["/bin/sh", "-c", script]);
+    let text = ["wait", "--until", "at last", "--timeout", "30s", &pane];
+    let end = ["resource", "wait", "--json", "--timeout", "30s", &pane];
+    let (text, end) = std::thread::scope(|scope| {
+        let text = scope.spawn(|| phux(&server, &text));
+        let end = scope.spawn(|| phux(&server, &end));
         for _ in 0..3 {
             upgrade(&server);
         }
         phux(&server, &["send-keys", &pane, "at last", "Enter"]).ok();
-        waits.join().unwrap()
+        let text = text.join().unwrap();
+        phux(&server, &["send-keys", &pane, "and now", "Enter"]).ok();
+        (text, end.join().unwrap())
     });
-    said.ok();
+    text.ok();
+    assert_eq!(end.json()["exit"]["status"], 7);
 }
