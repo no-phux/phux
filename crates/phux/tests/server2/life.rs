@@ -408,11 +408,12 @@ fn a_program_that_the_system_ends_with_the_server_is_not_closed() {
     end(alone.1);
     client.until("its block goes", |client| state(client, alone.0).is_none());
 
+    server.freeze(true);
     for (_, pid) in [dies, says_so] {
         end(pid);
         until("it is gone", || (!runs(pid)).then_some(()));
     }
-    server.restart();
+    server.restart_frozen();
     let mut client = Client::new(&server.socket());
     client.watch(session);
     for (block, _) in [dies, says_so] {
