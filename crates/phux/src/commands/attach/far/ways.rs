@@ -1,10 +1,14 @@
-//! The ways to other computers that this process has open.
+//! The ways to other computers that this process or the one before it opened.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use phux_client::attach::NoServer;
 use phux_config::socket::{default_socket_path, is_line_two};
+
+/// The socket of a way that an attach opened, for the commands that its client
+/// runs: they are processes of their own.
+pub(crate) const WAY_ENV: &str = "PHUX_WAY";
 
 /// A way that is open: its socket, the computer, and what goes over it.
 pub(super) struct Way {
@@ -84,7 +88,7 @@ pub(crate) fn has_started() -> bool {
 
 /// Whether what `socket` leads to is on another computer.
 pub(crate) fn is_way(socket: &Path) -> bool {
-    asked_at(socket).is_some()
+    asked_at(socket).is_some() || std::env::var_os(WAY_ENV).is_some_and(|way| way == socket)
 }
 
 pub(super) fn computer_of(is: impl Fn(&Way) -> bool) -> Option<String> {

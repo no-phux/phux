@@ -21,6 +21,7 @@ use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 
 use super::bridge::{Bridge, Ending};
+use super::far::WAY_ENV;
 use phux_client::attach::{AttachEnd, AttachError, Dial};
 use phux_client_runtime::session::Session;
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
@@ -399,6 +400,9 @@ async fn drive(
     }
     if std::env::var_os(MMAP_FROM).is_none() {
         command.env(MMAP_FROM, "131072");
+    }
+    if let Some(bridge) = bridge.as_ref() {
+        command.env(WAY_ENV, bridge.socket());
     }
     let mut child = command
         .args(args)
