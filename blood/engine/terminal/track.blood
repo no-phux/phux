@@ -123,11 +123,11 @@ priv fn track_point(t: Addr, point: CPoint, out: Addr) -> i32 needs { std.Unsafe
     let _ = store<Slot>(out, null())
     let .Some(term) = take(t) else { return INVALID }
     defer { give(t, move term) }
-    let .Some(row) = row_of_point(term.vt, point.tag, point.y) else { return INVALID }
-    if point.x.to_u64() >= term.vt.cols() { return INVALID }
+    let .Some(row) = row_of_point(term[0].vt, point.tag, point.y) else { return INVALID }
+    if point.x.to_u64() >= term[0].vt.cols() { return INVALID }
     let .Some(handle) = c_malloc(std.mem.size_of<CTracked>()) else { return OUT_OF_MEMORY }
     let _ = store<CTracked>(handle, CTracked { block: t.slot(), reserved: 0 })
-    track(mut term, handle.raw(), row, point.x)
+    track(mut term[0], handle.raw(), row, point.x)
     store<Slot>(out, handle.slot())
 }
 
@@ -138,7 +138,7 @@ pub fn tracked_grid_ref_free(ref: Option<Addr>) {
         defer c_release(ref.slot())
         let .Some(block) = load<CTracked>(ref).block.get() else { return }
         let .Some(term) = take(block) else { return }
-        term.tracked.retain { e => e.handle != ref.raw() }
+        term[0].tracked.retain { e => e.handle != ref.raw() }
         give(block, move term)
     }
 }

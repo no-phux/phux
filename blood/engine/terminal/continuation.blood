@@ -4,7 +4,7 @@ namespace engine
 /// The bytes, or `None` when the terminal does not keep them or they grew past its limit.
 priv fn kept_continuation(t: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
     let .Some(term) = take(t) else { return .None }
-    let (bytes, max) = (continuation(term), term.continuation_max)
+    let (bytes, max) = (continuation(term[0]), term[0].continuation_max)
     give(t, move term)
     if max == 0 || bytes.len() > max { .None } else { .Some(move bytes) }
 }

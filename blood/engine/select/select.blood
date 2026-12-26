@@ -224,10 +224,10 @@ priv fn holds(options: Addr, bytes: u64) -> bool needs { std.Unsafe } { load<u64
 priv fn select_at(t: Addr, r: CGridRef, out: Addr, f: (vt.Screen, vt.AbsPoint) -> Option<(vt.AbsPoint, vt.AbsPoint)>) -> i32 needs { std.Unsafe } {
     let .Some(term) = take(t) else { return INVALID }
     defer { give(t, move term) }
-    unpack(mut term)
-    let .Some(p) = ref_at(term, r) else { return INVALID }
-    let .Some((a, b)) = f(active_screen(term.vt), p) else { return NO_VALUE }
-    store_selection(t, term, out, a, b, false)
+    unpack(mut term[0])
+    let .Some(p) = ref_at(term[0], r) else { return INVALID }
+    let .Some((a, b)) = f(active_screen(term[0].vt), p) else { return NO_VALUE }
+    store_selection(t, term[0], out, a, b, false)
 }
 
 @export("ghostty_terminal_select_word")
@@ -266,9 +266,9 @@ pub fn terminal_select_all(t: Option<Addr>, out: Option<Addr>) -> i32 {
         let (.Some(t), .Some(out)) = (t, out) else { return INVALID }
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
-        unpack(mut term)
-        let .Some((a, b)) = select_all(active_screen(term.vt)) else { return NO_VALUE }
-        store_selection(t, term, out, a, b, false)
+        unpack(mut term[0])
+        let .Some((a, b)) = select_all(active_screen(term[0].vt)) else { return NO_VALUE }
+        store_selection(t, term[0], out, a, b, false)
     }
 }
 
