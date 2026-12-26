@@ -7,10 +7,10 @@ permissions:
   actions: read
   contents: read
 env:
-  OLD: c79c7feb6d7149cb7072f410850a7d293c062884
-  OLD_RUN: "51839761742"
+  OLD: 328be8580a73047329faa6a165fef29a3c8cffd1
+  OLD_RUN: "51888673004"
   # The client that people had with that app.
-  CLIENT: c79c7feb6d7149cb7072f410850a7d293c062884
+  CLIENT: 328be8580a73047329faa6a165fef29a3c8cffd1
 jobs:
   update:
     runs-on: macos-26
@@ -67,6 +67,26 @@ jobs:
           grep -q before-the-update screen.txt; grep -q while-the-old-one-is-open screen.txt
           phux update | tee again.txt
           screencapture -x "$RUNNER_TEMP/app.png"
+      - name: Both programs carry Apple's certificate, and the client starts
+        run: |
+          set -euo pipefail
+          signed() {
+            codesign --verify --strict --verbose=2 "$1"
+            codesign -d --verbose=2 "$1" 2>&1 | tee sign.txt
+            grep "Authority=Developer ID Application" sign.txt
+          }
+          signed "$(command -v phux)"
+          stat -f "%z bytes" "$(command -v phux)"
+          (sleep 8; printf 'echo in-the-terminal\r'; sleep 3) | script -q client.out phux attach "$NAME" >/dev/null 2>&1 &
+          for _ in $(seq 30); do
+            pid="$(pgrep -f bphux | head -1 || true)"; client="$(if [ -n "$pid" ]; then ps -o comm= -p "$pid"; fi)"
+            [ -z "$client" ] || break
+            sleep 0.5
+          done
+          echo "client: $client"
+          signed "$client"
+          wait || true
+          phux snapshot "$NAME" | grep in-the-terminal
       - name: The new one says yes when it is asked to quit
         run: |
           set -euo pipefail
