@@ -50,7 +50,7 @@ pub fn Edge.shot(mut e: Edge, d: bphux.net.Done, mut out: Vec<desk.app.Event>) -
 
 pub fn Edge.choose(mut e: Edge, mut out: Vec<desk.app.Event>) needs { native.AppHost } {
     if e.dry { e.said.push("choose a file\n"); return }
-    let ask = native.Choice { request: desk.app.CHOSEN, kind: .Files, title: "Insert a File", button: "Insert" }
+    let ask = native.Choice { request: desk.app.CHOSEN, title: "Insert a File", button: "Insert" }
     try { native.AppHost.choose(ask)? } catch { why => out.push(chosen_not("${why}")) }
 }
 

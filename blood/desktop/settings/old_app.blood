@@ -35,7 +35,7 @@ priv fn take_over(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
     let .Read { text } = s.old.clone() else { return }
     if !(s.config.how is .Held | .Missing) || !(s.own.how is .Held | .Missing) { return }
     s.old = .Done
-    let m = match moves(text, s.config.text, s.own.text, f) {
+    let m = match moves(text, layers_of(s), s.own.text, f) {
         .Ok(.Some(m)) => m,
         .Ok(.None) => return,
         .Err(why) => { tell_soon(mut s, f, why, mut out); return },
@@ -63,9 +63,11 @@ priv fn tell_soon(mut s: State, f: desk.base.Facts, text: str, mut out: desk.bas
 priv const UNSAID: str = "unsaid"
 
 /// None when there is nothing of the old app, or it was done before.
-priv fn moves(prefs: Option<str>, config: str, own: str, f: desk.base.Facts) -> Result<Option<Moved>, str> {
+priv fn moves(prefs: Option<str>, layers: [bphux.input.Layer], own: str, f: desk.base.Facts) -> Result<Option<Moved>, str> {
     // A file with a mistake is for the person first. It is done when they start the app after that.
-    let doc = toml.parse(config) ?? { return .Ok(.None) }
+    let fault = ""
+    let doc = together(layers, mut fault)
+    if !fault.is_empty() { return .Ok(.None) }
     let mine = toml.parse(own) ?? { return .Ok(.None) }
     if mine.get("old-app") is .Some(_) { return .Ok(.None) }
     let rune = doc.get_table("rune") ?? toml.Value.Table { entries: [] }
@@ -77,7 +79,7 @@ priv fn moves(prefs: Option<str>, config: str, own: str, f: desk.base.Facts) -> 
     }
     let m = Moved {}
     m.theme(rune, old, mine)
-    m.alike(f, rune, old, config, own)
+    m.alike(f, rune, old, layers, own)
     m.states(rune, mine)
     m.quick(f, rune, old, mine)
     m.keys(f, rune, mine)
@@ -112,7 +114,7 @@ priv fn Moved.theme(mut m: Moved, rune: toml.Value, old: toml.Value, mine: toml.
     }
 }
 
-priv fn Moved.alike(mut m: Moved, f: desk.base.Facts, rune: toml.Value, old: toml.Value, config: str, own: str) {
+priv fn Moved.alike(mut m: Moved, f: desk.base.Facts, rune: toml.Value, old: toml.Value, layers: [bphux.input.Layer], own: str) {
     let there: Vec<(str, str)> = []
     for (key, row) in ALIKE {
         if rune.get(key) is .Some(_) { there.push((key.clone(), row.clone())); continue }
@@ -121,7 +123,7 @@ priv fn Moved.alike(mut m: Moved, f: desk.base.Facts, rune: toml.Value, old: tom
         m.edits.push(edit)
         there.push((key.clone(), row.clone()))
     }
-    let read = read_of(config, patch(own, m.edits))
+    let read = read_of(layers, patch(own, m.edits))
     for (key, row) in there {
         if (row == "meta" || row == "icon") && !f.mac { continue }
         let word = value_of(row, read, f.mac)

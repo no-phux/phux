@@ -1,13 +1,13 @@
-# Tries phux's patches to Blood's window kit (blood/desktop/patches) on a Mac: its tests of them, and the
-# probe in a real window. Runs by hand only, as all of phux shares five Mac runners:
-# `gh workflow run desk-ui-proof.yml --ref BRANCH`. No secrets.
+# Uses the desktop app on a Mac as a person does, and runs the tests of its C and of phux's patches to Blood's window
+# kit (blood/desktop/patches). blood-roll.yml starts it for each new Blood, and nothing else does, as
+# all of phux shares five Mac runners. By hand: `gh workflow run desk-ui-proof.yml --ref BRANCH`. No secrets.
 name: desk-ui-proof
 
 on:
   workflow_dispatch:
     inputs:
       only:
-        description: "The one part to run: `keys`, `closing`, `quick` or `quit`"
+        description: "The one part to run: `mouse`, `keys`, `closing`, `quick` or `quit`"
         default: ""
 
 permissions:
@@ -40,20 +40,19 @@ jobs:
           git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
           git checkout -q --detach FETCH_HEAD
           git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch
-          cp -R "$GITHUB_WORKSPACE/blood/desktop/patches/probe" apps/ui-probe
           cp -R "$GITHUB_WORKSPACE/blood/desktop/native" apps/ui-native
       - name: Test blood/desktop/native
         run: |
           cd blood/desktop/native/mac
           xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m app_mac_tests.m -framework AppKit -o "$RUNNER_TEMP/app_mac_tests"
           "$RUNNER_TEMP/app_mac_tests"
-          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m ask_mac.m ask_mac_tests.m -framework AppKit -framework UniformTypeIdentifiers -framework UserNotifications -o "$RUNNER_TEMP/ask_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m ask_mac.m ask_mac_tests.m -framework AppKit -framework UserNotifications -o "$RUNNER_TEMP/ask_mac_tests"
           "$RUNNER_TEMP/ask_mac_tests"
           xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. clip_mac.m signs_mac.m signs_mac_tests.m -framework AppKit -framework Carbon -o "$RUNNER_TEMP/signs_mac_tests"
           "$RUNNER_TEMP/signs_mac_tests"
           xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m outside_mac.m outside_mac_tests.m -framework AppKit -framework ServiceManagement -o "$RUNNER_TEMP/outside_mac_tests"
           "$RUNNER_TEMP/outside_mac_tests"
-      - name: Build the app, and get the released one
+      - name: Build the app, and get phux
         id: apps
         if: ${{ !cancelled() }}
         env:
@@ -63,30 +62,16 @@ jobs:
           bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
           mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
           gh release download --repo no-phux/phux v0.190.1 --pattern 'phux-v*-aarch64-apple-darwin.tar.gz'
-          gh release download --repo no-phux/phux rune-v0.1.104 --pattern 'phux-rune-*-macos-arm64.zip'
-          tar -xzf phux-v*.tar.gz && unzip -q phux-rune-*.zip
+          tar -xzf phux-v*.tar.gz
           phux="$PWD/$(find . -name phux -type f -perm -u+x -not -path '*.app/*' | head -1)"
-          rust="$PWD/$(find . -path '*.app/Contents/MacOS/*' -type f -name 'phux-rune' | head -1)"
-          ls -l "$phux" "$rust" "$RUNNER_TEMP/desk"
-          { echo "phux=$phux"; echo "rust=$rust"; } >>"$GITHUB_OUTPUT"
+          ls -l "$phux" "$RUNNER_TEMP/desk"
+          echo "phux=$phux" >>"$GITHUB_OUTPUT"
       - name: Use the whole app
         shell: bash
         env:
           ONLY: ${{ inputs.only }}
         if: ${{ !cancelled() && steps.apps.outcome == 'success' }}
         run: bash blood/desktop/patches/probe/whole.sh "$RUNNER_TEMP/desk" "${{ steps.apps.outputs.phux }}" "$RUNNER_TEMP/whole" | tee -a "$GITHUB_STEP_SUMMARY"
-      # Ours against the released app, on the graphics of a Mac.
-      - name: Measure how soon the app shows a session
-        shell: bash
-        if: ${{ inputs.only == '' && !cancelled() && steps.apps.outcome == 'success' }}
-        run: bash blood/desktop/patches/probe/start.sh "$RUNNER_TEMP/start" "${{ steps.apps.outputs.phux }}" "blood=$RUNNER_TEMP/desk" "rust=${{ steps.apps.outputs.rust }}" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Endless output in a pane
-        if: ${{ inputs.only == '' && !cancelled() && steps.apps.outcome == 'success' }}
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/flood"
-          cp "$RUNNER_TEMP/whole/mac" "$RUNNER_TEMP/flood/mac"
-          bash blood/desktop/patches/probe/flood.sh "$RUNNER_TEMP/flood" "${{ steps.apps.outputs.phux }}" "$RUNNER_TEMP/desk" "${{ steps.apps.outputs.rust }}" | tee -a "$GITHUB_STEP_SUMMARY"
       # The app's pictures are there to look at while the rest runs.
       - uses: ./.github/actions/keep-evidence
         if: always()
@@ -96,56 +81,23 @@ jobs:
             ${{ runner.temp }}/whole/*.png
             ${{ runner.temp }}/whole/*.txt
             ${{ runner.temp }}/whole/*.log
-            ${{ runner.temp }}/flood/*.log
-            ${{ runner.temp }}/flood/*.png
-            ${{ runner.temp }}/start/*.log
-            ${{ runner.temp }}/start/*.png
           if-no-files-found: warn
           retention-days: 14
-      # Its notices would lie over the pictures of the app.
-      - name: Build the probe
-        if: ${{ inputs.only == '' && !cancelled() }}
-        run: cd "$RUNNER_TEMP/blood" && "$BLOOD" build uiprobe.main --dev -o "$RUNNER_TEMP/uiprobe"
-      - name: Use it
-        if: ${{ inputs.only == '' && !cancelled() }}
-        run: bash blood/desktop/patches/probe/mac.sh "$RUNNER_TEMP/uiprobe" "$RUNNER_TEMP/proof"
-      - name: Blood's smoke test, without and with the patches
-        if: ${{ inputs.only == '' && !cancelled() }}
-        run: |
-          set -euo pipefail
-          git -C "$RUNNER_TEMP/blood" worktree add -q --detach "$RUNNER_TEMP/plain"
-          for tree in plain blood; do
-            cd "$RUNNER_TEMP/$tree"
-            xcrun clang -std=c23 -fobjc-arc -DUI_METAL_TEST pkg/ui/mac/{smoke,shell,metal,a11y}_mac.m \
-              -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
-              -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o "$RUNNER_TEMP/smoke-$tree"
-            echo "== $tree"
-            "$RUNNER_TEMP/smoke-$tree" --headless-render "$RUNNER_TEMP/smoke-$tree.png" --frames 180 2>&1 | tail -30 || true
-            # It says only that "hooks" failed: ask the accessibility checks in it one by one.
-            {
-              echo '#define main smoke_main'
-              echo '#include "smoke_mac.m"'
-              echo '#undef main'
-              echo 'int main(void) { @autoreleasepool {'
-              grep -o '^static bool verify_a11y_[a-z_]*(void)' pkg/ui/mac/smoke_mac.m | sed 's/.* \(verify[a-z0-9_]*\).*/printf("%s %s\\n", \1() ? "ok  " : "FAIL", "\1");/'
-              echo '} return 0; }'
-            } >pkg/ui/mac/parts_mac.m
-            xcrun clang -std=c23 -fobjc-arc -Wno-unused-function -DUI_METAL_TEST pkg/ui/mac/{parts,shell,metal,a11y}_mac.m \
-              -framework Cocoa -framework Metal -framework QuartzCore -framework CoreText -framework ImageIO \
-              -framework UniformTypeIdentifiers -framework Carbon -framework CoreVideo -framework IOSurface -o "$RUNNER_TEMP/parts-$tree" &&
-              "$RUNNER_TEMP/parts-$tree" || true
-          done
       - name: Blood's tests
         if: ${{ inputs.only == '' && !cancelled() }}
         run: |
           cd "$RUNNER_TEMP/blood"
-          "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/drop_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
-      - uses: ./.github/actions/keep-evidence
-        if: always()
-        with:
-          name: desk-ui-proof
-          path: |
-            ${{ runner.temp }}/proof
-            !${{ runner.temp }}/proof/mac
-          if-no-files-found: warn
-          retention-days: 14
+          "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
+
+  # Nobody looks at a run that nobody started.
+  report:
+    needs: mac
+    if: ${{ !cancelled() && github.ref_name == 'BLOOD' && inputs.only == '' }}
+    permissions:
+      issues: write
+    uses: ./.github/workflows/blood-report.yml
+    with:
+      title: The desktop app fails in a Mac window
+      passed: ${{ needs.mac.result == 'success' }}
+      what: ${{ github.sha }}
+      about: Published all the same. The summary of the run says which step, and `desk-ui-whole` has a picture of each. This issue closes itself after the next green run on BLOOD.

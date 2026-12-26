@@ -25,9 +25,10 @@ priv fn switch_quick(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
 }
 
 /// Whether the session of a quick terminal is to be kept apart: this app opens one, or the old app does.
-pub fn has_quick(config: str, own: str, prefs: str, mac: bool) -> bool {
-    if quick_key(read_of(config, own), mac) is .Some(_) { return true }
-    let doc = toml.parse(config) ?? toml.Value.Table { entries: [] }
+pub fn has_quick(layers: [bphux.input.Layer], own: str, prefs: str, mac: bool) -> bool {
+    if quick_key(read_of(layers, own), mac) is .Some(_) { return true }
+    let fault = ""
+    let doc = together(layers, mut fault)
     let rune = doc.get_table("rune") ?? toml.Value.Table { entries: [] }
     if rune.get_str("quick-terminal") is .Some(key) { return !key.trim().is_empty() && key.trim() != "none" }
     let v = std.json.decode<std.json.Value>(prefs) ?? { return false }

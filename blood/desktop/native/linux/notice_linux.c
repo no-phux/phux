@@ -64,20 +64,18 @@ static void put_actions(DBusMessageIter *it, const char *const *texts, size_t n)
     dbus_message_iter_open_container(it, DBUS_TYPE_ARRAY, "s", &list);
     native_put_text(&list, "default");
     native_put_text(&list, "Open");
-    if (g_can_reply && texts[4][0] != 0) {
+    if (g_can_reply && texts[3][0] != 0) {
         native_put_text(&list, "inline-reply");
-        native_put_text(&list, texts[4]);
+        native_put_text(&list, texts[3]);
     }
-    for (size_t i = 5; i < n; i++) native_put_text(&list, texts[i]);
+    for (size_t i = 4; i < n; i++) native_put_text(&list, texts[i]);
     dbus_message_iter_close_container(it, &list);
 }
 
-static void put_hints(DBusMessageIter *it, const char *sound) {
+static void put_hints(DBusMessageIter *it) {
     DBusMessageIter dict;
     dbus_message_iter_open_container(it, DBUS_TYPE_ARRAY, "{sv}", &dict);
     native_put_text_entry(&dict, "desktop-entry", "sh.phux.blood");
-    if (strcmp(sound, "default") == 0) sound = "message-new-instant";
-    native_put_text_entry(&dict, strchr(sound, '/') != NULL ? "sound-file" : "sound-name", sound);
     dbus_message_iter_close_container(it, &dict);
 }
 
@@ -85,7 +83,7 @@ int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len) {
     const char *f[MAX_TEXTS];
     if (native_bus == NULL) return NATIVE_ERR_UNSUPPORTED;
     size_t n = native_split(encoded, len, f);
-    if (n < 5 || n % 2 == 0) return NATIVE_ERR_INVALID_ARG;
+    if (n < 4 || n % 2 != 0) return NATIVE_ERR_INVALID_ARG;
     NativeAsk *old = native_notice_by_id(f[0]);
     dbus_uint32_t replaces = old != NULL ? old->number : 0;
     /* One without a number yet is closed when it gets it. */
@@ -112,7 +110,7 @@ int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len) {
     native_put_text(&it, f[1]);
     native_put_text(&it, body);
     put_actions(&it, f, n);
-    put_hints(&it, f[3]);
+    put_hints(&it);
     dbus_int32_t shown_ms = 30000;
     dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &shown_ms);
     free(body);

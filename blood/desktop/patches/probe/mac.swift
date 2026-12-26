@@ -1,4 +1,4 @@
-// Acts on the probe's window as a person at a Mac does. usage: mac COMMAND PID [ARGUMENT...]
+// Acts on the app's window as a person at a Mac does. usage: mac COMMAND PID [ARGUMENT...]
 import AppKit
 import ApplicationServices
 import Carbon
@@ -20,50 +20,14 @@ func window() -> CGRect {
   }
   fail("no window")
 }
-func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEventFlags = []) {
+func post(_ type: CGEventType, _ at: CGPoint, _ button: Int = 0, _ flags: CGEventFlags = [], clicks: Int = 1) {
   let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: CGMouseButton(rawValue: UInt32(button))!)!
   event.flags = flags
   event.setIntegerValueField(.mouseEventButtonNumber, value: Int64(button))
+  if clicks > 1 { event.setIntegerValueField(.mouseEventClickState, value: Int64(clicks)) }
   event.post(tap: .cghidEventTap)
   pause(60)
 }
-func kinds(_ button: Int) -> (CGEventType, CGEventType, CGEventType) {
-  switch button {
-  case 0: return (.leftMouseDown, .leftMouseDragged, .leftMouseUp)
-  case 1: return (.rightMouseDown, .rightMouseDragged, .rightMouseUp)
-  default: return (.otherMouseDown, .otherMouseDragged, .otherMouseUp)
-  }
-}
-
-func mouse() {
-  let frame = window()
-  let from = CGPoint(x: frame.minX + 100, y: frame.minY + 150), to = CGPoint(x: from.x + 80, y: from.y + 40)
-  post(.mouseMoved, from)
-  for button in 0..<5 {
-    let (down, _, up) = kinds(button)
-    post(down, from, button)
-    post(up, from, button)
-  }
-  let (down, drag, up) = kinds(1)
-  post(down, from, 1, .maskShift)
-  post(drag, to, 1, .maskShift)
-  post(up, to, 1, .maskShift)
-  let scroll = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -12, wheel2: 7, wheel3: 0)!
-  scroll.location = from
-  scroll.flags = [] // or it has the Shift of the drag before it
-  scroll.post(tap: .cghidEventTap)
-}
-
-func key(_ name: String, _ flags: CGEventFlags) {
-  let codes: [String: CGKeyCode] = ["t": 17, "b": 11, "o": 31, "n": 45, "return": 36, "escape": 53, "comma": 43, "right": 124, "u": 32, "e": 14, "l": 37, "k": 40]
-  for down in [true, false] {
-    let event = CGEvent(keyboardEventSource: nil, virtualKey: codes[name]!, keyDown: down)!
-    event.flags = flags
-    event.post(tap: .cghidEventTap)
-    pause(40)
-  }
-}
-
 /// Letters as a person types them, whatever the keyboard's layout.
 func type(_ text: String) {
   for letter in text {
@@ -96,17 +60,28 @@ func chord(_ name: String) {
     pause(40)
   }
 }
-/// Turns the wheel over a point of the screen, up for more than 0 lines.
-func wheel(_ at: CGPoint, _ lines: Int32) {
-  post(.mouseMoved, at)
-  let turn = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)!
-  turn.location = at
-  turn.post(tap: .cghidEventTap)
-}
 func tap(_ at: CGPoint) {
   post(.mouseMoved, at)
   post(.leftMouseDown, at)
   post(.leftMouseUp, at)
+}
+/// A place in the window: 0 0 is its top left, 1 1 its bottom right.
+func part(_ x: String, _ y: String) -> CGPoint {
+  let frame = window()
+  return CGPoint(x: frame.minX + frame.width * Double(x)!, y: frame.minY + frame.height * Double(y)!)
+}
+func press(_ at: CGPoint, _ times: Int) {
+  post(.mouseMoved, at)
+  for n in 1...times {
+    post(.leftMouseDown, at, clicks: n)
+    post(.leftMouseUp, at, clicks: n)
+  }
+}
+func resize(_ width: Double, _ height: Double) {
+  guard let front = attribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute) else { fail("no window in front") }
+  var size = CGSize(width: width, height: height)
+  let said = AXUIElementSetAttributeValue(front as! AXUIElement, kAXSizeAttribute as CFString, AXValueCreate(.cgSize, &size)!)
+  if said != .success { fail("the window took no size: \(said.rawValue)") }
 }
 func spot() -> CGPoint { CGPoint(x: Double(args[3])!, y: Double(args[4])!) }
 /// A click on the middle of what a screen reader calls so.
@@ -150,18 +125,6 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
   var value: CFTypeRef?
   return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
 }
-/// Presses the button named `title` as a screen reader does.
-func press(_ title: String, in element: AXUIElement) -> Bool {
-  for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
-    let names = [kAXTitleAttribute, kAXDescriptionAttribute].map { attribute(child, $0) as? String }
-    if attribute(child, kAXRoleAttribute) as? String == kAXButtonRole && names.contains(title) {
-      print("AXPress said \(AXUIElementPerformAction(child, kAXPressAction as CFString).rawValue)")
-      return true
-    }
-    if press(title, in: child) { return true }
-  }
-  return false
-}
 /// What a screen reader finds in the window: each thing with what it is in, and whether it is alone there.
 func tree(_ element: AXUIElement) {
   let children = attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? []
@@ -171,44 +134,6 @@ func tree(_ element: AXUIElement) {
     let roles = [child, element].map { attribute($0, kAXRoleAttribute) as? String ?? "?" }
     print("found \(roles[0]) '\(name)' alone=\(children.count == 1) in \(roles[1])")
     tree(child)
-  }
-}
-/// Every element of what the system shows as notices, with what can be done to it.
-func notices(_ element: AXUIElement, _ visit: (AXUIElement, String, [String]) -> Bool) -> Bool {
-  for child in attribute(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
-    var names: CFArray?
-    AXUIElementCopyActionNames(child, &names)
-    let texts = [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute].compactMap { attribute(child, $0) as? String }
-    if visit(child, texts.filter { !$0.isEmpty }.joined(separator: " | "), names as? [String] ?? []) || notices(child, visit) { return true }
-  }
-  return false
-}
-/// Prints them, or does what is called `wanted`: a button, or an action of the notice.
-/// Presses that button of a notice, within ten seconds. `text` is said when the notice shows it.
-func answer(_ wanted: String, _ text: String?) {
-  var shown = text == nil
-  for _ in 0..<50 {
-    // It may come up between the two looks, so its button waits for its text.
-    if !shown, let text, notices(shower(), { _, said, _ in said.contains(text) }) { print("shown \(text)"); shown = true }
-    if shown && notice(wanted) { return }
-    pause(200)
-  }
-  fail("no notice with \(wanted)")
-}
-func shower() -> AXUIElement {
-  AXUIElementCreateApplication(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first?.processIdentifier ?? 0)
-}
-func notice(_ wanted: String?) -> Bool {
-  guard let shower = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first else { return false }
-  return notices(AXUIElementCreateApplication(shower.processIdentifier)) { element, text, actions in
-    guard let wanted else {
-      print("notice \(text) actions=\(actions.map { $0.replacingOccurrences(of: "\n", with: ";") })")
-      return false
-    }
-    let action = actions.first { $0.hasPrefix("Name:\(wanted)\n") } ?? (text == wanted ? kAXPressAction : nil)
-    guard let action else { return false }
-    print("\(wanted) said \(AXUIElementPerformAction(element, action as CFString).rawValue)")
-    return true
   }
 }
 func role(_ element: AXUIElement) -> String { attribute(element, kAXRoleAttribute) as? String ?? "" }
@@ -257,7 +182,7 @@ func menus(_ element: AXUIElement, _ depth: Int) {
   }
 }
 
-/// A window of its own beside the probe's, from which something is dragged into it.
+/// A window of its own beside the app's, from which something is dragged into it.
 final class Source: NSView, NSDraggingSource {
   let items: [NSPasteboardWriting]
   init(_ items: [NSPasteboardWriting]) { self.items = items; super.init(frame: NSRect(x: 0, y: 0, width: 200, height: 200)) }
@@ -277,11 +202,12 @@ final class Source: NSView, NSDraggingSource {
     }, event: event, source: self)
   }
 }
-func drag(_ what: [String]) {
+func drag(_ what: [String], to: CGPoint) {
   let app = NSApplication.shared
   app.setActivationPolicy(.accessory)
   let target = window(), screen = NSScreen.main!.frame
-  let own = NSWindow(contentRect: NSRect(x: target.maxX + 20, y: screen.height - target.minY - 220, width: 200, height: 200),
+  let left = min(target.maxX + 20, screen.width - 220)
+  let own = NSWindow(contentRect: NSRect(x: left, y: screen.height - target.minY - 220, width: 200, height: 200),
                      styleMask: [.borderless], backing: .buffered, defer: false)
   own.level = .floating
   own.backgroundColor = .systemBlue
@@ -289,7 +215,7 @@ func drag(_ what: [String]) {
   own.orderFrontRegardless()
   DispatchQueue.global().async {
     pause(800)
-    let from = CGPoint(x: target.maxX + 120, y: target.minY + 120), to = CGPoint(x: target.minX + 200, y: target.minY + 200)
+    let from = CGPoint(x: left + 100, y: target.minY + 120)
     post(.mouseMoved, from)
     post(.leftMouseDown, from)
     for step in 1...20 {
@@ -305,11 +231,13 @@ func drag(_ what: [String]) {
 }
 
 switch args[1] {
-case "mouse": mouse()
 case "type": type(args[3])
 case "chord": for one in args.dropFirst(3) { chord(one); pause(150) }
 case "click": click(args[3])
 case "tap": tap(spot())
+case "press": press(part(args[3], args[4]), args.count > 5 ? Int(args[5])! : 1)
+case "size": resize(Double(args[3])!, Double(args[4])!)
+case "frame": print("\(Int(window().width)) x \(Int(window().height))")
 case "red": red()
 case "shade": shade(args[3])
 case "windows": print("windows \((attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []).count)")
@@ -318,38 +246,15 @@ case "here": print("here \(onScreen().filter { $0.pid == pid && $0.level == 0 }.
 // Whether a window of another program is as large as the screen.
 case "fills": print("fills \(onScreen().filter { $0.pid != pid && $0.level == 0 && $0.frame.size == NSScreen.main!.frame.size }.count)")
 case "prompts": for one in onScreen() where askers.contains(one.name) { print("prompt of \(one.name) \(one.frame)") }
-case "wheel": wheel(spot(), Int32(args[5])!)
 // Whether some app keeps the keyboard from the others.
 case "secure": print("secure \(IsSecureEventInputEnabled())")
 case "picture":
   NSPasteboard.general.clearContents()
   NSPasteboard.general.setData(try! Data(contentsOf: URL(fileURLWithPath: args[3])), forType: .png)
-case "key": key(args[3], args.contains("plain") ? [] : args.contains("shift") ? [.maskCommand, .maskShift] : args.contains("option") ? .maskAlternate : .maskCommand)
-// `dock` puts the window into the Dock or takes it out, `full` does the same with full screen.
-case "dock", "full":
-  let windows = attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
-  let name = args[1] == "dock" ? kAXMinimizedAttribute : "AXFullScreen"
-  let set = windows.map { AXUIElementSetAttributeValue($0, name as CFString, args[3] == "in" ? kCFBooleanTrue : kCFBooleanFalse) }
-  if set.isEmpty || set.contains(where: { $0 != .success }) { fail("\(name): \(set.map(\.rawValue))") }
 case "dockmenu": dockMenu(args[3], args[4])
 case "iconmenu": iconMenu(args.count > 3 ? args[3] : nil)
-case "front": print("front \(NSWorkspace.shared.frontmostApplication?.processIdentifier == pid)")
-case "away":
-  let windows = attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? []
-  print("away \(windows.filter { attribute($0, kAXMinimizedAttribute) as? Bool == true }.count)")
-case "press": if !press(args[3], in: AXUIElementCreateApplication(pid)) { fail("no button \(args[3])") }
 case "tree": for window in attribute(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] { tree(window) }
-case "notices": _ = notice(nil)
-case "notice": answer(args[3], args.count > 4 ? args[4] : nil)
 case "menus": menus(attribute(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) as! AXUIElement, 0)
-case "drag": drag(Array(args.dropFirst(3)))
-case "service":
-  let board = NSPasteboard(name: .init("phux-probe"))
-  board.clearContents()
-  board.writeObjects([NSURL(fileURLWithPath: args[4])])
-  NSUpdateDynamicServices()
-  // The system reads the list of services after the app is known, and says nothing when it has.
-  for _ in 0..<20 { if NSPerformService(args[3], board) { exit(0) }; pause(500) }
-  fail("no service \(args[3])")
+case "drag": drag(Array(args.dropFirst(5)), to: part(args[3], args[4]))
 default: fail("no command \(args[1])")
 }

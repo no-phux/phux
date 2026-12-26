@@ -34,7 +34,7 @@ jobs:
     name: engine (tip, arm64)
     runs-on: ubuntu-24.04-arm
     # The steps' own limits end first: a job that runs out of time would still turn the run red.
-    timeout-minutes: 150
+    timeout-minutes: 155
     continue-on-error: true
     outputs:
       # Only the last step names the commit, so one that failed anywhere is never committed.
@@ -43,6 +43,9 @@ jobs:
       moved: ${{ steps.roll.outputs.moved }}
       tried: ${{ steps.roll.outputs.commit }}
       waiting: ${{ steps.roll.outputs.waiting }}
+      asked: ${{ steps.spare.outputs.asked }}
+      spare: ${{ steps.spare.outputs.patches }}
+      unfit: ${{ steps.fit.outputs.unfit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,13 +66,28 @@ jobs:
           fi
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           git diff --quiet -- .config/blood-toolchain.json || echo "moved=true" >> "$GITHUB_OUTPUT"
+      - name: Patches that Blood has made needless
+        id: spare
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          patches=$(bun tools/main.ts desk-patches --spare)
+          printf 'asked=true\npatches=%s\n' "$patches" >> "$GITHUB_OUTPUT"
       # First, since it takes seconds: a Blood that our changes to its window kit do not fit is no pin yet.
       - name: Our patches for the desktop app
+        id: fit
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 5
         env:
           COMMIT: ${{ steps.roll.outputs.commit }}
-        run: bun tools/main.ts desk-patches "$COMMIT"
+        run: |
+          bun tools/main.ts desk-patches "$COMMIT" 2> "$RUNNER_TEMP/fit" && exit 0
+          cat "$RUNNER_TEMP/fit"
+          names=$(sed -nE 's/^(.* )?([0-9]{4})-[^ ]*\.patch does not apply.*/\2/p' "$RUNNER_TEMP/fit" | paste -sd ' ')
+          [ -z "$names" ] || echo "unfit=, where these patches no longer fit: $names" >> "$GITHUB_OUTPUT"
+          exit 1
       - uses: ./.github/actions/blood-engine
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 25
@@ -207,5 +225,18 @@ jobs:
     with:
       title: Blood's newest commit does not pass here
       passed: ${{ needs.tip.outputs.tip != '' && (needs.tip.outputs.moved != 'true' || (needs.compilers.outputs.linux == 'true' && needs.compilers.outputs.macos == 'true')) }}
-      what: ${{ needs.tip.outputs.tried || 'A commit that could not be named' }}
+      what: ${{ needs.tip.outputs.tried || 'A commit that could not be named' }}${{ needs.tip.outputs.unfit }}
       about: The jobs `engine (tip, arm64)` and `compiler (tip, …)` say why. The pin in .config/blood-toolchain.json stays until one passes, and releases go on with it. This issue closes itself then.
+
+  spare:
+    name: say which patches can go
+    needs: tip
+    if: ${{ !cancelled() && needs.tip.outputs.asked == 'true' }}
+    permissions:
+      issues: write
+    uses: ./.github/workflows/blood-report.yml
+    with:
+      title: Blood closed an issue that a patch of ours waits for
+      passed: ${{ needs.tip.outputs.spare == '' }}
+      what: Patches ${{ needs.tip.outputs.spare }}
+      about: The number in brackets is Blood's issue. Drop the patch from blood/desktop/patches at a pin that has the change, or name another issue in the table of its README. This issue closes itself then.

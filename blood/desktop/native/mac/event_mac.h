@@ -2,10 +2,13 @@
 #import "app_native.h"
 #import <Foundation/Foundation.h>
 
-@class NSMenu;
+@class NSMenu, NSWindow;
 
 /* Any thread. Drops the event when a text has a NUL. */
 void native_push_event(char kind, NSArray<NSString *> *texts);
+
+/* The window that `ui` calls `window`. */
+NSWindow *native_window_of(uint64_t window);
 
 /* Brings the app to the front, and a window out of the Dock when none is to be seen. */
 void native_come_forward(void);

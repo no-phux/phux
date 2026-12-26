@@ -15,7 +15,7 @@ const PROGRAM: &str = if cfg!(target_os = "macos") {
 } else {
     "phux-blood"
 };
-const BUILD: &str = if cfg!(target_os = "macos") {
+pub(super) const BUILD: &str = if cfg!(target_os = "macos") {
     "Contents/Resources/phux-build"
 } else {
     "phux-build"

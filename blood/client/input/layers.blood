@@ -5,10 +5,13 @@ namespace bphux.input
 /// Files below the config itself may nest this deep.
 priv const MAX_DEPTH: u64 = 4
 
-/// The texts at and under `path`, the oldest first, for `Input.new`. A missing config is an empty
-/// one. A layer that cannot be read is named in `problems` and left out.
-pub fn read_layers(path: str, mut problems: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
-    let out: Vec<str> = []
+@derive(Eq)
+pub struct Layer { pub path: str, pub text: str }
+
+/// The files at and under `path`, the oldest first. A missing config is an empty one. A layer that cannot
+/// be read is named in `problems` and left out.
+pub fn read_layers(path: str, mut problems: Vec<str>) -> Vec<Layer> needs { std.sys.Fs } {
+    let out: Vec<Layer> = []
     let seen: Vec<str> = []
     let open: Vec<str> = []
     let text = std.sys.Fs.read_text(path) ?? { return out }
@@ -16,7 +19,7 @@ pub fn read_layers(path: str, mut problems: Vec<str>) -> Vec<str> needs { std.sy
     out
 }
 
-priv fn add_file(path: str, move text: str, depth: u64, mut open: Vec<str>, mut seen: Vec<str>, mut out: Vec<str>, mut problems: Vec<str>) needs { std.sys.Fs } {
+priv fn add_file(path: str, move text: str, depth: u64, mut open: Vec<str>, mut seen: Vec<str>, mut out: Vec<Layer>, mut problems: Vec<str>) needs { std.sys.Fs } {
     open.push(path.clone())
     for entry in extended(text, path, mut problems) {
         let under = layer_path(entry, path)
@@ -29,7 +32,31 @@ priv fn add_file(path: str, move text: str, depth: u64, mut open: Vec<str>, mut 
         add_file(under, move more, depth + 1, mut open, mut seen, mut out, mut problems)
     }
     open.truncate(open.len() - 1)
-    out.push(text)
+    out.push(Layer { path: path.clone(), text })
+}
+
+/// `top` merged into `base`: tables by key, `x-append` onto the array `x`, anything else replaced.
+pub fn laid_over(base: toml.Value, top: toml.Value) -> toml.Value {
+    let .Table { entries: old } = base else { return top.clone() }
+    let .Table { entries: new } = top else { return top.clone() }
+    let out: Vec<toml.Entry> = old.clone()
+    for appends in [false, true] {
+        for e in new {
+            if e.key.ends_with("-append") != appends { continue }
+            let key = if appends { e.key[0..e.key.len() - "-append".len()].clone() } else { e.key.clone() }
+            let at = out.len()
+            for i in 0..out.len() { if out[i].key == key { at = i } }
+            if at == out.len() { out.push(toml.Entry { key, value: e.value.clone() }); continue }
+            if appends {
+                let items: Vec<toml.Value> = if out[at].value is .Array { items: had } { had.clone() } else { [] }
+                if e.value is .Array { items: more } { for v in more { items.push(v.clone()) } }
+                out[at].value = .Array { items }
+            } else {
+                out[at].value = laid_over(out[at].value, e.value)
+            }
+        }
+    }
+    .Table { entries: out }
 }
 
 priv fn extended(text: str, path: str, mut problems: Vec<str>) -> Vec<str> {

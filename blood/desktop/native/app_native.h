@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Results; `status_to_error` reads them. */
+/* Results; `done` in app.blood reads them. */
 #define NATIVE_OK              0
 #define NATIVE_ERR_UNSUPPORTED (-2)
 #define NATIVE_ERR_INVALID_ARG (-3)
@@ -20,8 +20,11 @@
 
 int32_t phux_native_app_start(void);
 
-/* Linux: becomes readable when there is something to poll for. -1 where the window's poll returns by itself. */
+/* Linux: the connections to the display and the bus, and what has come from them. Becomes readable when there is something to poll for. -1 where the window's poll returns by itself. */
 int32_t phux_native_app_wake_fd(void);
+
+/* macOS. Ends the window's poll in so many milliseconds. A second call takes the place of the first. */
+void phux_native_wake_in(uint32_t ms);
 
 /* macOS. `encoded` is what `encode_menus` writes. Changes nothing when it is malformed. */
 int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len);
@@ -35,17 +38,17 @@ int32_t phux_native_app_set_icon(const uint8_t *encoded, uint64_t len, const uin
 /* macOS. Whether the app opens at login. `change` is 1 or 0 to have it so, and -1 to ask. The answer is an event. */
 int32_t phux_native_login_item(int32_t change);
 
-/* `encoded` is what `encode_notice` writes: id, title, body, sound, reply label, then id and title of each
+/* `encoded` is what `encode_notice` writes: id, title, body, reply label, then id and title of each
  * button. Every text ends in NUL. */
 int32_t phux_native_notice_post(const uint8_t *encoded, uint64_t len);
 int32_t phux_native_notice_withdraw(const uint8_t *id, uint64_t len);
 
-/* `encoded` is what `encode_choice` writes: request, flags ('s' save, 'd' folders, 'm' several), title, button,
- * folder, name, then the extensions. Every text ends in NUL. The answer is an event. */
+/* `encoded` is what `encode_choice` writes: request, title and button, each ending in NUL. The answer is an event. */
 int32_t phux_native_choose(const uint8_t *encoded, uint64_t len);
 
 /* The oldest event: a kind byte, then texts that each end in NUL: 'm' menu, 'o' open, 's' service,
  * 'n' notice (id, button, reply), 'c' chosen (request, paths), 'f' failed (id or request, why),
+ * 'p' dropped files and links, 't' dropped text (`ui`'s handle of the window, x, y in points, then what),
  * 'l' open at login ("on", "off", "ask" or "none", why a change failed), 'd' "dark" or "light",
  * and "still" or "moving".
  * `len` is 0 when there is none; `take` removes it when `cap` holds it and returns its length. */
@@ -58,6 +61,34 @@ int32_t phux_native_watch_look(void);
 /* macOS. `window` is `ui`'s handle. `title.blood` says what they do. */
 int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high);
 int32_t phux_native_title_press(uint64_t window, uint32_t clicks);
+
+/* Linux. A thing in a window as a screen reader gets it; the first is the window itself, with id 0. `role` is AT-SPI's
+ * number, `states` has its bits. The texts are places in `text`, each with a NUL behind it: the window's title is
+ * first, and 0 means none. */
+enum {
+    NATIVE_IS_ACTIVE = 1, NATIVE_IS_CHECKED = 4, NATIVE_IS_EDITABLE = 7, NATIVE_IS_ENABLED = 8, NATIVE_IS_EXPANDED = 10,
+    NATIVE_IS_FOCUSED = 12, NATIVE_IS_SELECTED = 23, NATIVE_IS_SENSITIVE = 24, NATIVE_IS_MIXED = 32,
+};
+typedef struct NativeNode {
+    uint64_t id, states;
+    float x, y, w, h; /* in points, from the window's corner */
+    float row; /* of a terminal: how high a line of its text is; else 0 */
+    uint32_t role, parent; /* the parent's place, which is before this one */
+    uint32_t name, about, text;
+    uint32_t place, of; /* in a list, from 1; else 0 */
+    uint32_t presses, pad;
+} NativeNode;
+/* Whether a screen reader runs. Only then does the other do something: it takes all that is in the window now, and
+ * tells the reader what is new in it. */
+int32_t phux_native_has_reader(void);
+void phux_native_tell_reader(uint64_t window, const NativeNode *nodes, uint64_t count, const uint8_t *text, uint64_t len);
+
+/* macOS. The window takes drops from now on. On Linux every window does. */
+void phux_native_take_drops(uint64_t window);
+
+/* Linux with X11. Makes a 'm' event of `command` at each press of `key`, whatever program is in front. `mods` are
+ * `ui`'s. A key of 0 ends it, and so does another one. */
+int32_t phux_native_hold_key(uint32_t key, uint32_t mods, const uint8_t *command, uint64_t len);
 
 /* macOS. The files on the clipboard, each path ending in NUL. Fills `out` when `cap` holds all; returns their length. */
 uint64_t phux_native_clipboard_files(uint8_t *out, uint64_t cap);
