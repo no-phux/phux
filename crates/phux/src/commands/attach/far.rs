@@ -46,7 +46,7 @@ pub(super) use ways::behind;
 #[cfg(feature = "line2")]
 pub(crate) use ways::has_started;
 pub(crate) use ways::{Takes, asked, asked_at, is_way};
-use ways::{Way, computer_of};
+use ways::{Way, computer_of, starts};
 
 /// A way to another computer, open until it is dropped.
 pub(crate) struct Far {
@@ -165,7 +165,8 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
     let dial: Dial = async { target(computer)?.plan().await }
         .await
         .map_err(|why| refused(computer, &why, EXIT_FAILURE))?;
-    let first = dial.clone().without_a_server(no_server);
+    let dial = dial.without_a_server(starts(NoServer::Say));
+    let first = dial.clone().without_a_server(starts(no_server));
     let first = Box::pin(Session::dial(&first))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
