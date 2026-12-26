@@ -40,10 +40,10 @@
 //!
 //! # Who may connect
 //!
-//! Only the user who runs the server, checked by the kernel's word on the
-//! other end of the socket. That is the owner, who sees everything. There are
-//! no other viewers yet; when there are, each has a [`Viewer`] of its own and
-//! everything told already goes through that.
+//! The user who runs the server, on the kernel's word about the other end of
+//! the socket: the owner, who sees everything. And whom they paired, where
+//! [`Listen`] opens a listener. Those have a [`Viewer`] of their own that
+//! everything told goes through, and what they may do is asked each time.
 //!
 //! [`Around`]: crate::creators::Around
 //! [`Keep`]: crate::creators::Keep
@@ -83,6 +83,7 @@ mod keep;
 mod keys;
 mod lease;
 mod linked;
+mod listeners;
 mod machine;
 #[cfg(any(test, feature = "testing"))]
 pub mod measured;
@@ -105,6 +106,7 @@ mod tell;
 mod terminal;
 mod typing;
 mod views;
+mod watch;
 mod way;
 mod withdraw;
 
@@ -138,16 +140,19 @@ use agents::Agents;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
+use listeners::{Guests, Listeners};
 use place::Address;
 use plugins::Beside;
 use rest::Rest;
 use settings::Current;
+use socket::Entry;
 use terminal::Terminals;
 
 pub use answers::JUDGES_WITHIN;
 pub use came::{Came, restore_old};
 pub use copies::{begin_anew, copies, restore};
 pub use handover::Again;
+pub use listeners::Listen;
 pub use old::Old;
 pub use place::{SOCKET, dir_of, dir_seen};
 pub use settings::Settings;
@@ -180,6 +185,8 @@ pub struct Config {
     pub ssh: OsString,
     /// What runs beside it: scripts of plugins, and commands on an event.
     pub plugins: Option<PluginStartupConfig>,
+    /// Where others can come in.
+    pub listen: Listen,
     /// Ends the server.
     pub stop: CancellationToken,
     /// How the program that takes its place is started. Without it, nothing
@@ -212,6 +219,7 @@ impl Config {
             }),
             ssh: ServerEnv::from_process().ssh_program(),
             plugins: Some(plugins),
+            listen: Listen::default(),
             stop: CancellationToken::new(),
             again: None,
             start: Start::default(),
@@ -239,6 +247,9 @@ pub enum Error {
     /// The records can't be used.
     #[error("the 2.0 records can't be used: {0}")]
     Records(String),
+    /// Others can't be let in as the person's config says.
+    #[error("{0}")]
+    Listen(String),
     /// The system refused.
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -256,6 +267,11 @@ const LAST_WORDS: Duration = Duration::from_millis(1_500);
 pub async fn serve(config: Config) -> Result<(), Error> {
     let (door, mut asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
+    let goes_on = config
+        .again
+        .as_ref()
+        .is_some_and(|again| again.resume.is_some());
+    let listeners = Listeners::open(config.listen, goes_on)?;
     // The store is locked, so nobody else writes in this directory.
     let audit = Recording::start_in(&config.dir);
 
@@ -275,11 +291,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     });
     let start = config.start;
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
-    if settings.now().agent {
-        ssh_agent::start(&host, address.path(), &config.stop);
-    }
-    let agent = host.broker(|broker| broker.socket.clone());
-    host.with(|server, _| server.registry.set_ssh_agent(agent));
+    offer_agent(&host, address.path(), &config.stop);
     let terminals = Terminals::new(
         config.engine,
         settings,
@@ -311,11 +323,16 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // Before anyone can do what a hook waits for.
     let beside = config.plugins;
     let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));
-    let ways = way::Ways::new(config.linked, config.ssh);
-    let accept = || {
-        let taken = socket::accept(host.clone(), ways.clone(), listener.clone());
-        tokio::task::spawn_local(taken)
+    let entry = Entry {
+        host: host.clone(),
+        guests: Guests::new(listeners.policy.clone()),
+        ways: way::Ways::new(config.linked, config.ssh),
     };
+    let quic = listeners.quic.map(Rc::new);
+    host.with(|server, _| server.records = listeners.policy.workload_registry());
+    let watch = watch::watch(host.clone(), entry.guests.clone());
+    let watch = tokio::task::spawn_local(watch);
+    let accept = || entry.open(&listener, quic.as_ref());
     if let Some(within) = alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
     }
@@ -328,7 +345,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         let Some(again) = &config.again else {
             continue;
         };
-        accepts.abort();
+        for accept in &accepts {
+            accept.abort();
+        }
         let upgrade = Upgrade {
             host: &host,
             creators: &creators,
@@ -343,7 +362,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     };
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
-    for task in [accepts, wakes, pump, stops].into_iter().chain(others) {
+    for task in [watch, wakes, pump, stops]
+        .into_iter()
+        .chain(accepts)
+        .chain(others)
+    {
         task.abort();
     }
     tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {
@@ -368,6 +391,16 @@ fn address(dir: &Path, named: Option<&Path>, goes_on: bool) -> Result<Address, E
     } else {
         Address::claim(socket)
     }
+}
+
+/// Programs here may use the ssh-agent of whoever is attached, if the person
+/// wants that.
+fn offer_agent(host: &Host, socket: &Path, stop: &CancellationToken) {
+    if host.with(|server, _| server.settings.now().agent) {
+        ssh_agent::start(host, socket, stop);
+    }
+    let agent = host.broker(|broker| broker.socket.clone());
+    host.with(|server, _| server.registry.set_ssh_agent(agent));
 }
 
 /// The server with what is on record, before anything happens in it.

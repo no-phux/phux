@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
 use std::time::Duration;
 
 use phux_core::block::{Applied, BlockKey, Caller, Command, Model, Op, Opaque, YOUNG_MS, Young};
@@ -34,6 +35,7 @@ use crate::edge2::Live;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
 use crate::ssh_agent::Broker;
 use crate::state::{OsKeys, now_stamp};
+use crate::workload::ReloadingWorkloadRegistry;
 
 /// The server's state. Clones are the same one.
 #[derive(Debug, Clone)]
@@ -81,6 +83,10 @@ pub(super) struct Server {
     /// None before they are started, and when nobody wants any.
     pub(super) plugins: Option<Plugins>,
     pub(super) last_client: u32,
+    /// Someone came whose record is to be watched.
+    pub(super) comes: Rc<Notify>,
+    /// Who is paired, when anybody can be.
+    pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
     pub(super) door: Door,
     /// When somebody said that it is to be ended and started again.
     pub(super) returns: Option<Instant>,
@@ -137,6 +143,8 @@ impl Host {
                 approvals: Approvals::default(),
                 plugins: None,
                 last_client: 0,
+                comes: Rc::default(),
+                records: None,
                 door,
                 returns: None,
                 waiting: None,

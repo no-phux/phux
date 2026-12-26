@@ -1,5 +1,6 @@
 //! `phux server` when the server is a 2.0 one.
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -13,9 +14,10 @@ use phux_core::block::{Op, Opaque};
 use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
-use phux_server::server2::{Again, Config, Start, dir_of, until_signal};
+use phux_server::ServerEnv;
+use phux_server::server2::{Again, Config, Listen, Start, dir_of, until_signal};
 
-use super::run::{load_config, log_startup, prepare_process, report_shutdown};
+use super::run::{load_config, log_startup, machine_policy, prepare_process, report_shutdown};
 use super::{restore, startup};
 use crate::commands::ServerArgs;
 use crate::commands::service::SERVICE_MANAGED_ENV;
@@ -56,7 +58,6 @@ pub(super) fn run(args: &ServerArgs, socket: Option<PathBuf>) -> ExitCode {
 fn without(args: &ServerArgs, goes_on: bool) -> Result<(), ExitCode> {
     let asked = [
         ("--listen", args.listen.is_some()),
-        ("--quic", args.quic.is_some()),
         ("--connect", args.connect.is_some()),
         ("--hub", args.hub),
         ("--autosave", args.autosave.is_some()),
@@ -72,8 +73,8 @@ fn without(args: &ServerArgs, goes_on: bool) -> Result<(), ExitCode> {
     Ok(())
 }
 
-/// Whether the machine policy lets this server run. All else that a policy
-/// turns off is not there: see [`without`].
+/// Whether the machine policy lets this server run. The ways in that a policy
+/// turns off are left closed: see [`listens`].
 fn allowed(policy: &MachinePolicy) -> Result<(), String> {
     for warning in policy.warnings() {
         tracing::warn!("{warning}");
@@ -106,7 +107,8 @@ fn prepared(
     })?;
     let socket = prepare_process(socket, args.daemonize, args.resume)?;
     startup::private_state_dir();
-    let theirs = load_config()?;
+    let mut theirs = load_config()?;
+    let listen = listens(&mut theirs, args.quic);
     startup::shell_integration(theirs.defaults.shell_integration);
     let no_screen = || startup::no_screen(|key| std::env::var_os(key));
     startup::browser_shim(theirs.defaults.browser_shim.unwrap_or_else(no_screen));
@@ -128,9 +130,23 @@ fn prepared(
     };
     Ok(Config {
         start,
+        listen,
         again: Some(again),
         ..config
     })
+}
+
+/// Where others can come in, of what the administrator of this machine leaves.
+fn listens(theirs: &mut phux_config::Config, quic: Option<SocketAddr>) -> Listen {
+    let policy = MachinePolicy::read();
+    let ([_, quic], _) = machine_policy::apply(&policy, theirs, [None, quic], None);
+    let mut env = ServerEnv::from_process();
+    machine_policy::apply_env(&policy, &mut env);
+    env.quic_addr = quic.or(env.quic_addr);
+    Listen {
+        policy: theirs.policy,
+        env,
+    }
 }
 
 /// The session that is to be there, unless it is.
