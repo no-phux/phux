@@ -33,6 +33,7 @@ use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge2::Live;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
 use crate::ssh_agent::Broker;
+use crate::state::remote_listeners::ListenerReport;
 use crate::state::{OsKeys, now_stamp};
 use crate::workload::ReloadingWorkloadRegistry;
 
@@ -84,6 +85,8 @@ pub(super) struct Server {
     pub(super) comes: Rc<Notify>,
     /// Who is paired, when anybody can be.
     pub(super) records: Option<Arc<ReloadingWorkloadRegistry>>,
+    /// Where others come in, and what became of each listener.
+    pub(super) reached_at: ListenerReport,
     pub(super) door: Door,
     /// When somebody said that it is to be ended and started again.
     pub(super) returns: Option<Instant>,
@@ -141,6 +144,7 @@ impl Host {
                 last_client: 0,
                 comes: Rc::default(),
                 records: None,
+                reached_at: ListenerReport::default(),
                 door,
                 returns: None,
                 waiting: None,

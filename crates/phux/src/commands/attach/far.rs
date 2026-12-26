@@ -18,7 +18,7 @@ use std::thread::JoinHandle;
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
 use phux_client_runtime::{Target, session::Session};
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{default_socket_path, is_line_two};
 use tokio::sync::oneshot;
 
 use super::bridge::{Bridge, Ending};
@@ -343,7 +343,8 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
     far.map_err(|refusal| refusal.emit(json))
 }
 
-/// `--remote BOX`, when ssh or the server here is the way to that computer.
+/// `--remote BOX`, when the way to that computer is ssh or the server here. The
+/// client of 2.0 dials nothing itself, so there it is every way.
 fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
     // A UI that is shown over the way ends by itself.
     let ends = match command {
@@ -353,13 +354,15 @@ fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
     let Some((remote, json)) = targets::remote(command) else {
         return Ok(None);
     };
-    let over_ssh = |name: &String| {
-        remote::find(name).map_or_else(
-            || linked(name).is_some(),
-            |entry| entry.endpoint.starts_with("ssh://"),
-        )
+    let is_two = is_line_two(&default_socket_path());
+    let over = |name: &String| {
+        is_two
+            || remote::find(name).map_or_else(
+                || linked(name).is_some(),
+                |entry| entry.endpoint.starts_with("ssh://"),
+            )
     };
-    let Some(computer) = remote.take_if(|name| over_ssh(name)) else {
+    let Some(computer) = remote.take_if(|name| over(name)) else {
         return Ok(None);
     };
     let far = match command {

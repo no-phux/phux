@@ -14,16 +14,20 @@ use phux_config::PolicyCfg;
 use phux_core::actor::Actor;
 use phux_core::block::{Block, Caller, Evidence, Model};
 use phux_protocol::policy::TransportType;
+use phux_protocol::wire::RemoteListenerSlot;
 use phux_protocol::wire::frame::ErrorCode;
+use tokio_util::sync::CancellationToken;
 
 use super::client::Client;
 use super::host::Host;
 use super::rights::{self, Rights};
+use super::socket::{Entry, accept_outside};
 use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
 use crate::auth::{BearerAdmission, ConnectionIdentity, Standing};
 use crate::edge2::No;
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
-use crate::runtime::{ServerEnv, listeners_of};
+use crate::runtime::{Home, Listening, ServerEnv, ServerError};
+use crate::transport::Incoming;
 use crate::transport::quic::QuicListener;
 use crate::workload::{RegistryObservation, ReloadingWorkloadRegistry};
 
@@ -40,37 +44,86 @@ pub struct Listen {
     pub env: ServerEnv,
 }
 
-/// The listeners that are open, and who decides about whoever comes.
-pub(super) struct Listeners {
-    pub(super) policy: Arc<dyn PolicyEngine>,
-    pub(super) quic: Option<QuicListener>,
+/// Who decides about whoever comes, and where they may. A server that `goes_on`
+/// from another keeps what runs in it whatever the config says, and is then
+/// reached at its socket alone.
+///
+/// # Errors
+///
+/// The config and the addresses contradict each other, or the records of who was
+/// paired can't be used.
+pub(super) fn asked(
+    listen: Listen,
+    goes_on: bool,
+) -> Result<(Arc<dyn PolicyEngine>, Option<Listening>), super::Error> {
+    match Listening::of(listen.policy, listen.env, goes_on) {
+        Ok((policy, listening)) => Ok((policy, Some(listening))),
+        Err(why) if goes_on => {
+            tracing::error!(%why, "nobody else can connect until the config is mended");
+            Ok((Arc::new(ScopedPolicy::local()), None))
+        }
+        Err(why) => Err(super::Error::Listen(why.to_string())),
+    }
 }
 
-impl Listeners {
-    fn closed() -> Self {
+/// This server, for whoever comes in on a listener.
+#[derive(Clone)]
+pub(super) struct Outside {
+    pub(super) entry: Entry,
+    pub(super) listening: Listening,
+    pub(super) stop: CancellationToken,
+}
+
+impl Outside {
+    pub(super) fn new(entry: &Entry, listening: Listening, stop: &CancellationToken) -> Self {
         Self {
-            policy: Arc::new(ScopedPolicy::local()),
-            quic: None,
+            entry: entry.clone(),
+            listening,
+            stop: stop.clone(),
         }
     }
 
-    /// Open what is asked for. One that can't be opened is left out, with a
-    /// word in the log. A server that `goes_on` from another keeps what runs in
-    /// it whatever the config says, and is then reached at its socket alone.
-    ///
-    /// # Errors
-    ///
-    /// The config and the addresses contradict each other, or the records of
-    /// who was paired can't be used.
-    pub(super) fn open(listen: Listen, goes_on: bool) -> Result<Self, super::Error> {
-        match listeners_of(listen.policy, listen.env, goes_on) {
-            Ok((policy, quic)) => Ok(Self { policy, quic }),
-            Err(why) if goes_on => {
-                tracing::error!(%why, "nobody else can connect until the config is mended");
-                Ok(Self::closed())
-            }
-            Err(why) => Err(super::Error::Listen(why.to_string())),
+    /// Listen until the server stops. An address that can't be had is left out,
+    /// with a word in the log, or tried again if that may pass.
+    pub(super) async fn listen(self) {
+        if let Err(why) = self.listening.clone().serve(&self).await {
+            tracing::error!(%why, "nobody else can connect any more");
         }
+    }
+}
+
+impl Home for Outside {
+    fn env(&self) -> Arc<ServerEnv> {
+        self.listening.env.clone()
+    }
+
+    fn workload_mtls_required(&self) -> bool {
+        self.listening.needs_record()
+    }
+
+    fn record(&self, slot: RemoteListenerSlot) {
+        self.entry
+            .host
+            .with(|server, _| server.reached_at.record(slot));
+    }
+
+    fn adopt(&self, listener: QuicListener) -> QuicListener {
+        let replies = listener.replies();
+        let host = &self.entry.host;
+        host.with(|server, _| server.reached_at.watch_quic_replies(replies));
+        listener.with_tailnet_owner(self.listening.tailnet_owner)
+    }
+
+    fn stops(&self) -> &CancellationToken {
+        &self.stop
+    }
+
+    async fn accept<L: Incoming>(&self, listener: &L) -> Result<(), ServerError> {
+        tokio::select! {
+            () = self.stop.cancelled() => {}
+            () = accept_outside(&self.entry, listener) => {}
+        }
+        Ok(())
     }
 }
 
