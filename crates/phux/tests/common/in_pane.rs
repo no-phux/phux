@@ -97,13 +97,13 @@ impl InPane {
     /// Run all of `scripts` in the pane side by side and wait for them.
     pub fn run_together(&self, scripts: &[String]) -> Vec<Recorded> {
         let names: Vec<_> = scripts.iter().map(|_| self.name()).collect();
-        let mut all = String::new();
-        for (name, script) in names.iter().zip(scripts) {
+        let start = |(name, script): (&String, &String)| {
             let file = self.dir().join(format!("{name}.sh"));
             std::fs::write(&file, script).unwrap();
             let (record, file) = (self.record(), file.display());
-            all += &format!("'{}' {name} /bin/sh '{file}' &\n", record.display());
-        }
+            format!("'{}' {name} /bin/sh '{file}' &\n", record.display())
+        };
+        let all: String = names.iter().zip(scripts).map(start).collect();
         self.run(&(all + "wait"));
         names.iter().map(|name| self.recorded(name)).collect()
     }

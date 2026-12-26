@@ -7,6 +7,7 @@
 
 use std::collections::VecDeque;
 use std::error::Error;
+use std::fmt::Write as _;
 
 pub(crate) struct Step {
     pub act: char,
@@ -104,7 +105,7 @@ async fn walk<R: Real>(
             }
         };
         let step = &graph[at].steps[next];
-        tale.push_str(&format!(" {}{}", step.act, step.at));
+        write!(tale, " {}{}", step.act, step.at)?;
         let is_done = real.act(step).await;
         let is_done = is_done.map_err(|error| format!("after{tale}: {error}"))?;
         assert_eq!(is_done, step.is_done, "after{tale}");

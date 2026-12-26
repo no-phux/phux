@@ -188,7 +188,7 @@ async fn a_connected_enrollment_peer_without_a_stream_keeps_the_admission_deadli
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
                 crate::test_support::skip(super::super::ADMISSION_DEADLINE).await;
-                std::future::pending().await
+                std::future::pending::<()>().await;
             } => unreachable!(),
         }
     })

@@ -2,6 +2,7 @@
 //! The model says what can be seen after each; this knows no rule itself.
 
 use std::error::Error;
+use std::fmt::Write as _;
 use std::sync::atomic::Ordering;
 
 use phux_core::ids::ResourceId;
@@ -19,7 +20,7 @@ struct Source {
     id: BootstrapId,
     cancel: CancellationToken,
     publication: CancellationToken,
-    source_done: CancellationToken,
+    gone: CancellationToken,
     fence: LastValidAttachSequence,
     prior: Option<(BootstrapId, LastValidAttachSequence)>,
     task: Option<(JoinHandle<()>, CancellationToken, CancellationToken)>,
@@ -74,7 +75,7 @@ impl Real for Play {
                     (true, true) => "td",
                 },
             };
-            out.push_str(&format!(",{flags}{ready}{task}"));
+            write!(out, ",{flags}{ready}{task}")?;
         }
         Ok(out)
     }
@@ -97,7 +98,7 @@ impl Play {
                 let source = &self.sources[step.at];
                 let (_, done, _) = source.task.as_ref().ok_or("no task to end")?;
                 done.cancel();
-                source.source_done.cancel();
+                source.gone.cancel();
             }
             'G' => {
                 let source = &self.sources[step.at];
@@ -114,7 +115,7 @@ impl Play {
     fn admit(&mut self) -> Tested {
         let id = self.table.next_bootstrap_id(CLIENT).ok_or("no id left")?;
         let publication = CancellationToken::new();
-        let (cancel, source_done, fence, prior) = self.table.reserve_pump(
+        let (cancel, gone, fence, prior) = self.table.reserve_pump(
             CLIENT,
             self.terminal,
             id,
@@ -125,7 +126,7 @@ impl Play {
             id,
             cancel,
             publication,
-            source_done,
+            gone,
             fence,
             prior,
             task: None,
@@ -162,7 +163,7 @@ impl Play {
         let (terminal, fence) = (self.terminal, &source.fence);
         let done = self.table.publish_pump(CLIENT, terminal, fence);
         if done && !self.table.source_has_emitter(CLIENT, terminal, fence) {
-            source.source_done.cancel();
+            source.gone.cancel();
         }
         done
     }

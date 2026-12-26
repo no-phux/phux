@@ -114,10 +114,11 @@ fn ask(runtime: &tokio::runtime::Runtime, socket: &Path) -> Result<Answer, Strin
         );
         Ok(Answer { server, bound })
     };
-    match runtime.block_on(async { tokio::time::timeout(REBIND_QUERY_TIMEOUT, pending).await }) {
-        Ok(answer) => answer.map_err(|err| no_live_server(socket, &err)),
-        Err(_) => Err(format!("no answer within {REBIND_QUERY_TIMEOUT:?}")),
-    }
+    let answer =
+        runtime.block_on(async { tokio::time::timeout(REBIND_QUERY_TIMEOUT, pending).await });
+    let answer =
+        answer.map_err(|_| format!("no answer within {} ms", REBIND_QUERY_TIMEOUT.as_millis()))?;
+    answer.map_err(|err| no_live_server(socket, &err))
 }
 
 /// Poll until a listener is bound, or until the server that restarted (it was
