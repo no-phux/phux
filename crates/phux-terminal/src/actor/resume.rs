@@ -232,7 +232,7 @@ fn owner_still_alive(owner: Owner, child: Option<i32>, start_ms: Option<u64>) ->
     Some(owner.pid) == child || start_ms == Some(owner.start_ms)
 }
 
-fn pane_child_pid(process: &super::process::TerminalProcess) -> Option<i32> {
+pub(super) fn pane_child_pid(process: &super::process::TerminalProcess) -> Option<i32> {
     if let Some(pty) = process.pty.as_ref() {
         return pty
             .child

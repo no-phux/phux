@@ -33,6 +33,11 @@ impl Keep {
         self.owed = Some((first, now));
     }
 
+    /// The bytes that show the last save above an empty screen of `rows`.
+    pub(super) fn load(&self, rows: u16) -> Vec<u8> {
+        (self.ask.load)(rows)
+    }
+
     fn due(&self, now: Instant) -> bool {
         self.owed.is_some_and(|(first, last)| {
             now.saturating_duration_since(last) >= QUIET
@@ -101,6 +106,7 @@ mod tests {
                 sink.borrow_mut()
                     .push(String::from_utf8(text).expect("UTF-8"));
             }),
+            load: Rc::new(|_| Vec::new()),
         });
         (actor, saves)
     }

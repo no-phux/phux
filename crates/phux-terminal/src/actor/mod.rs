@@ -67,6 +67,7 @@ mod pty_fixture;
 mod publication;
 pub mod requests;
 mod resume;
+mod revive;
 mod run_loop;
 pub mod spawn;
 mod sync;
@@ -228,6 +229,8 @@ pub struct TerminalActor {
     keep: Option<keep::Keep>,
     /// Whether history is left to pack, and when.
     packing: pack::Packing,
+    /// What bringing the engine back after a failure needs.
+    revival: revive::Revival,
     /// Agent-state detector, built in [`Self::run`] for PTY-backed
     /// actors with a sink and rules.
     agent_detect: Option<crate::agent_detect::AgentDetector>,

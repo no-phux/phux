@@ -21,6 +21,7 @@
 
 mod cell;
 pub mod effects;
+mod failure_log;
 pub mod input;
 
 #[cfg(feature = "kitty")]
@@ -33,6 +34,7 @@ pub mod sgr;
 pub mod snapshot;
 
 pub use cell::{cell_color, cell_style};
+pub use failure_log::log_failures;
 
 /// A formatter over `selection` of `terminal`.
 ///

@@ -36,6 +36,7 @@ impl TerminalActor {
         if let Err(err) = result {
             warn!(error = %err, "failed to install client default colors");
         }
+        self.revival.colors.set(Some(req.colors));
         let _ = req.reply.send(());
     }
 

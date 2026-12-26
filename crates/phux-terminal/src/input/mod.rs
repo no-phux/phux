@@ -86,6 +86,46 @@ impl InputEncoderSnapshot {
             cell_px,
         })
     }
+
+    /// The bytes that give another terminal the same modes.
+    pub(crate) fn replay(&self) -> Vec<u8> {
+        use libghostty_vt::mouse::{Format, TrackingMode};
+        let mut out = Vec::new();
+        for (code, on) in [
+            (1, self.key.cursor_key_application),
+            (66, self.key.keypad_key_application),
+            (67, self.key.backarrow_key_mode),
+            (1035, self.key.ignore_keypad_with_numlock),
+            (1036, self.key.alt_esc_prefix),
+            (1004, self.focus_reporting),
+            (2004, self.bracketed_paste),
+        ] {
+            let set = if on { 'h' } else { 'l' };
+            out.extend_from_slice(format!("\x1b[?{code}{set}").as_bytes());
+        }
+        // Only what is on: resetting one mouse mode turns the others off too.
+        let tracking = match self.mouse.tracking_mode {
+            TrackingMode::X10 => "\x1b[?9h",
+            TrackingMode::Normal => "\x1b[?1000h",
+            TrackingMode::Button => "\x1b[?1002h",
+            TrackingMode::Any => "\x1b[?1003h",
+            _ => "",
+        };
+        let format = match self.mouse.format {
+            Format::Utf8 => "\x1b[?1005h",
+            Format::Sgr => "\x1b[?1006h",
+            Format::Urxvt => "\x1b[?1015h",
+            Format::SgrPixels => "\x1b[?1016h",
+            _ => "",
+        };
+        out.extend_from_slice(tracking.as_bytes());
+        out.extend_from_slice(format.as_bytes());
+        if self.key.modify_other_keys_state_2 {
+            out.extend_from_slice(b"\x1b[>4;2m");
+        }
+        out.extend_from_slice(format!("\x1b[={};1u", self.key.kitty_flags.bits()).as_bytes());
+        out
+    }
 }
 
 #[cfg(test)]
@@ -117,17 +157,23 @@ mod snapshot_tests {
         ] {
             let mut terminal = GhosttyTerminal::new(91, 37).expect("terminal");
             terminal.vt_write(modes);
-            let snapshot = InputEncoderSnapshot::capture(
-                &terminal,
-                (9, 17),
-                &mut PerTerminalKeyEncoder::new().expect("key encoder"),
-                &mut PerTerminalMouseEncoder::new().expect("mouse encoder"),
-            )
-            .expect("snapshot");
+            let captured = |terminal: &GhosttyTerminal<'_>| {
+                InputEncoderSnapshot::capture(
+                    terminal,
+                    (9, 17),
+                    &mut PerTerminalKeyEncoder::new().expect("key encoder"),
+                    &mut PerTerminalMouseEncoder::new().expect("mouse encoder"),
+                )
+                .expect("snapshot")
+            };
+            let snapshot = captured(&terminal);
             assert_eq!(
                 (snapshot.cols, snapshot.rows, snapshot.cell_px),
                 (91, 37, (9, 17))
             );
+            terminal.vt_write(b"\x1bc");
+            terminal.vt_write(&snapshot.replay());
+            assert_eq!(captured(&terminal), snapshot, "replayed modes");
             assert_eq!(snapshot.focus_reporting, !modes.is_empty());
             assert_eq!(snapshot.bracketed_paste, !modes.is_empty());
 

@@ -115,4 +115,4 @@ The build, the test runners, the release workflows and the development scripts o
 
 - `PHUX_*_SESSION_ID`: the native session id an agent integration's `[session_identity] native_env` names.
 - `PHUX_NATIVE_*`: reserved for the native agent host; a launch that sets one is refused.
-- `PHUX_TEST_*`: test hooks; debug builds and the repository's own tests read them.
+- `PHUX_TEST_*`: test hooks; debug builds, the terminal engine and the repository's own tests read them.

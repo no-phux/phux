@@ -35,7 +35,7 @@ pub(crate) const FAMILIES: &[(&str, &str, &str)] = &[
     (
         "PHUX_TEST_",
         "",
-        "test hooks; debug builds and the repository's own tests read them",
+        "test hooks; debug builds, the terminal engine and the repository's own tests read them",
     ),
 ];
 

@@ -1,6 +1,6 @@
 use super::{
-    BootstrapPump, DEFAULT_TICK_INTERVAL, ResyncDebounce, RunLoopState, TerminalActor,
-    armed_interval, debug, recv_native_or_pty, service, sleep_until,
+    BootstrapPump, DEFAULT_TICK_INTERVAL, OwedResync, ResyncDebounce, ResyncReason, RunLoopState,
+    TerminalActor, armed_interval, debug, recv_native_or_pty, service, sleep_until,
 };
 
 impl TerminalActor {
@@ -55,6 +55,28 @@ impl TerminalActor {
         }
     }
 
+    /// Bring the pane back, and owe every client a resync.
+    fn service_revival(
+        &mut self,
+        resync: &mut ResyncDebounce,
+        deadline: std::pin::Pin<&mut tokio::time::Sleep>,
+    ) {
+        let again = self.fails_again(tokio::time::Instant::now());
+        if !self.revive() {
+            return;
+        }
+        let owed = OwedResync {
+            reason: ResyncReason::Resize,
+            target: None,
+        };
+        // Failures that come faster than the debounce must not put the picture off for ever.
+        if again && resync.is_owed() {
+            resync.include(owed);
+        } else {
+            resync.arm(owed, deadline);
+        }
+    }
+
     /// Drive the `select!` until cancel, sequence exhaustion, or every
     /// mailbox closes.
     #[expect(
@@ -67,6 +89,9 @@ impl TerminalActor {
         mut resync_deadline: std::pin::Pin<&mut tokio::time::Sleep>,
     ) {
         loop {
+            if self.engine_failed() {
+                self.service_revival(&mut state.resync, resync_deadline.as_mut());
+            }
             // One read serves every guard below.
             let bootstrap_pending = self.native_bootstrap_pending();
             let pump = BootstrapPump::resolve(self.native_work_pending(), state.native_step_due);
@@ -76,6 +101,7 @@ impl TerminalActor {
             }
 
             let packing_at = self.packing_at();
+            let growing_at = self.growing_at();
 
             tokio::select! {
                 biased;
@@ -184,6 +210,9 @@ impl TerminalActor {
                 // Disarmed once the history is packed.
                 () = sleep_until(packing_at), if !bootstrap_pending =>
                     self.service_packing(),
+
+                // Disarmed but for a moment after a revival.
+                () = sleep_until(growing_at) => self.grow_back(),
 
                 Some(req) = self.text_rx.recv(), if !bootstrap_pending =>
                     self.reply_text_block(req),

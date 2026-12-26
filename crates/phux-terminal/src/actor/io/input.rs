@@ -1,4 +1,5 @@
 use super::{EncodedInputRequest, SnapshotBytes, TerminalActor, TerminalInput, debug, trace, warn};
+use libghostty_vt::screen::Screen;
 
 impl TerminalActor {
     /// Synthesize an ATTACH snapshot, optionally priming scrollback (see
@@ -98,6 +99,11 @@ impl TerminalActor {
             trace!("input snapshot skipped: canonical terminal is on loan");
             return;
         };
+        // A failed engine says nothing; the last modes stand until its successor.
+        let Ok(screen) = terminal.active_screen() else {
+            return;
+        };
+        self.revival.alternate.set(screen == Screen::Alternate);
         self.process.publish_input_snapshot(terminal, self.cell_px);
     }
 

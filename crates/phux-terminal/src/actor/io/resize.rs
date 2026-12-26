@@ -34,6 +34,12 @@ impl TerminalActor {
             let mut term = self.terminal.borrow_mut();
             if let Err(err) = term.resize(cols, rows, u32::from(cell_w), u32::from(cell_h)) {
                 warn!(?err, cols, rows, "terminal resize failed");
+                drop(term);
+                if self.engine_failed() {
+                    // Its successor gets the size that was asked for.
+                    (self.cols, self.rows) = (cols, rows);
+                    self.install_cell_px(cell_w, cell_h);
+                }
                 return false;
             }
             // Cache what libghostty settled on, not the request.
@@ -79,34 +85,34 @@ impl TerminalActor {
 
     /// A failed kernel resize is not a settled no-op. A later identical
     /// request retries only the ioctl, without invalidating history again.
-    fn apply_pty_resize(&mut self) {
+    pub(in crate::actor) fn apply_pty_resize(&mut self) {
         if !self.process.resize_pending {
             return;
         }
+        self.process.resize_pending = !self.set_pty_size(self.cols, self.rows);
+    }
+
+    /// Tell the program its size. Whether that is done.
+    pub(in crate::actor) fn set_pty_size(&self, cols: u16, rows: u16) -> bool {
         let Some(pty) = &self.process.pty else {
-            self.process.resize_pending = false;
-            return;
+            return true;
         };
         let (cell_w, cell_h) = self.cell_px;
         let size = PtySize {
-            rows: self.rows,
-            cols: self.cols,
-            pixel_width: self.cols.saturating_mul(cell_w),
-            pixel_height: self.rows.saturating_mul(cell_h),
+            rows,
+            cols,
+            pixel_width: cols.saturating_mul(cell_w),
+            pixel_height: rows.saturating_mul(cell_h),
         };
         let Ok(master) = pty.master.lock() else {
             warn!("pty resize master lock poisoned");
-            return;
+            return false;
         };
-        match master.resize(size) {
-            Ok(()) => self.process.resize_pending = false,
-            Err(err) => warn!(
-                ?err,
-                cols = self.cols,
-                rows = self.rows,
-                "pty resize ioctl failed"
-            ),
+        let resized = master.resize(size);
+        if let Err(err) = &resized {
+            warn!(?err, cols, rows, "pty resize ioctl failed");
         }
+        resized.is_ok()
     }
 
     /// Broadcast a text-only synthesized snapshot as an in-band
