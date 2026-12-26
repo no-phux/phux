@@ -33,6 +33,8 @@ pub struct Link {
     pub others: Vec<Other> = [],
     /// A view of each block that is drawn.
     priv looks: Vec<Look> = [],
+    /// What it draws when it goes to no session.
+    pub stands: Vec<Key> = [],
     /// The pixels of a cell, if the person's terminal tells.
     pub cell: Option<(u64, u64)> = .None,
     /// Red, green and blue of text and of what is behind it, for programs that ask. Empty while nobody knows.
@@ -179,7 +181,7 @@ pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
 pub fn Link.watch(mut l: Link, mut out: std.bytes.Bytes, session: Key) {
     l.session = .Some(session)
     l.stage = .Watching
-    subscribe(mut out, l.number(), l.host, session, l.everywhere)
+    subscribe(mut out, l.number(), l.host, .Some(session), l.everywhere)
     l.read_again(mut out)
     l.list(mut out)
 }
@@ -197,7 +199,7 @@ pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: 
             return .Over { block, why: why.clone() }
         }
     }
-    if l.mirror.view is .None || l.stage is .Greeting | .Choosing { return .Refused { why: why.clone() } }
+    if (l.mirror.view is .None && !(l.start is .Looks)) || l.stage is .Greeting | .Choosing { return .Refused { why: why.clone() } }
     // It was there before this connection, and is not now.
     if l.other_refused(request) { return .Nothing }
     if request != 0 && request == l.arriving.reading { let _ = l.mirror.end(); return .Gone }
@@ -243,7 +245,7 @@ pub fn Link.heard(mut l: Link, mut out: std.bytes.Bytes, h: Heard) -> News {
 }
 
 pub fn Link.event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
-    if l.session is .None { return .Nothing }
+    if l.session is .None && !(l.start is .Looks) { return .Nothing }
     if bphux.field(body, 5) is .None { return l.list_event(mut out, body) }
     let of: Option<Key> = try { .Some(Key.of(bphux.field(body, 5) ?? b"")?) } catch { std.Malformed { .. } => .None }
     if of != l.session { return if of is .Some(s) { l.event_other(mut out, s, body) } else { .Nothing } }

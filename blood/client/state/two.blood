@@ -49,6 +49,11 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
     let news = l.hear(mut c.out, c.seed, kind, body)?
     c.two = .Some(move l)
     if kind == bphux.ERROR { c.lets_stay(bphux.uint(body, 1).to_u32()) }
+    c.take_news(news, kind, body)
+}
+
+/// What a frame came to, of the server here or of another computer.
+pub fn Core.take_news(mut c: Core, news: bphux.two.News, kind: u8, body: [u8]) {
     match news {
         .Nothing => {},
         .Changed => c.show_two(),
@@ -72,9 +77,7 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     let was: Option<LookingBack> = if kind == bphux.two.CUT_READY { c.reading(i) } else { .None }
     if kind == bphux.two.CUT_READY { c.client.panes[i].replaced() }
     if !c.client.panes[i].replica.view_frame(kind, body) {
-        let .Some(l) = std.mem.take(mut c.two) else { return }
-        l.look_again(mut c.out, block)
-        c.two = .Some(move l)
+        c.on_link(block) { mut l, mut out => l.look_again(mut out, block) }
         return
     }
     if kind == bphux.two.CUT_READY {
@@ -92,8 +95,8 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
 }
 
 priv fn Core.is_ending(c: Core, block: bphux.two.Key) -> bool {
-    let .Some(l) = c.two else { return false }
-    let .Some(v) = l.mirror.view else { return false }
+    let .Some(l) = c.link_of(block) else { return false }
+    let .Some(v) = l.records(block) else { return false }
     l.is_ending(v, block)
 }
 
@@ -114,6 +117,7 @@ pub fn Core.show_two(mut c: Core) {
         c.client.connection = .Attached
         c.placed = true
         c.show_sessions(l, v)
+        c.meet_far(l, v)
         c.show_tabs(l, v)
         c.show_box(l, v)
         c.show_elsewhere(l)
@@ -141,24 +145,24 @@ priv fn Core.show_tabs(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
         let .Some(t) = v.tab(key) else { continue }
         if screen is .Some(now) { if now.tab == .Some(key) { active = tabs.len() } }
         if before == .Some(key) { last = .Some(tabs.len()) }
-        tabs.push(tab_of(v, s, key, t.name, t.locked))
+        tabs.push(c.tab_of(v, s, key, t.name, t.locked))
     }
     // A block in no tab that is shown by itself has a tab here, and nowhere else.
-    if screen is .Some(s) { if s.tab is .None && !s.spots.is_empty() { active = tabs.len(); tabs.push(tab_of(v, s, s.spots[0].drawn, "", true)) } }
+    if screen is .Some(s) { if s.tab is .None && !s.spots.is_empty() { active = tabs.len(); tabs.push(c.tab_of(v, s, s.spots[0].drawn, "", true)) } }
     c.client.tabs = move tabs
     c.client.active = active
     c.client.last_tab = last ?? active
 }
 
-pub fn tab_of(v: bphux.two.View, s: bphux.two.Screen, key: bphux.two.Key, name: str, locked: bool) -> Tab {
+priv fn Core.tab_of(c: Core, v: bphux.two.View, s: bphux.two.Screen, key: bphux.two.Key, name: str, locked: bool) -> Tab {
     let at: u64 = 0
     // A popup may have the keyboard; the tab keeps its own.
     let focus = s.focus
     if !s.spots.any({ x => x.drawn == focus }) && !s.spots.is_empty() { focus = s.spots[0].drawn }
-    Tab { id: key.bytes().view_of().to_vec(), name: name.clone(), root: node_of(v, s.layout, s.spots, mut at), locked, focus: PaneId.local(number_of(v, focus)), zoomed: s.zoomed }
+    Tab { id: key.bytes().view_of().to_vec(), name: name.clone(), root: c.node_of(v, s.layout, s.spots, mut at), locked, focus: c.id_two(v, focus), zoomed: s.zoomed }
 }
 
-priv fn node_of(v: bphux.two.View, l: bphux.two.Layout, spots: Vec<bphux.two.Spot>, mut at: u64) -> Node {
+priv fn Core.node_of(c: Core, v: bphux.two.View, l: bphux.two.Layout, spots: Vec<bphux.two.Spot>, mut at: u64) -> Node {
     match l {
         .Leaf { .. } => {
             let s: view bphux.two.Spot = spots[at]
@@ -167,13 +171,13 @@ priv fn node_of(v: bphux.two.View, l: bphux.two.Layout, spots: Vec<bphux.two.Spo
             let shown: u64 = 0
             for b in s.strip {
                 let drawn = if b == s.member { shown = entries.len(); s.drawn } else { b }
-                entries.push(Entry { entry: b.bytes().view_of().to_vec(), pane: PaneId.local(number_of(v, drawn)) })
+                entries.push(Entry { entry: b.bytes().view_of().to_vec(), pane: c.id_two(v, drawn) })
             }
             .Leaf { slot: Slot { entries, shown, stored: shown } }
         },
         .Split { dir, share, first, second } => {
-            let a = node_of(v, first, spots, mut at)
-            let b = node_of(v, second, spots, mut at)
+            let a = c.node_of(v, first, spots, mut at)
+            let b = c.node_of(v, second, spots, mut at)
             .Split { dir, ratio: share.to_f64() / bphux.two.WHOLE.to_f64(), first: a, second: b }
         },
     }
@@ -186,7 +190,7 @@ priv fn Core.show_box(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
     if s.floating.is_empty() { return }
     let top = s.floating[s.floating.len() - 1]
     let title = if v.row(top) is .Some(r) { r.block.name.clone() } else { "" }
-    c.client.popup = .Some(Popup { pane: PaneId.local(number_of(v, top)), title })
+    c.client.popup = .Some(Popup { pane: c.id_two(v, top), title })
 }
 
 /// A pane for every block of a tab, and for the box. What one showed last is kept while it is not on
@@ -204,56 +208,30 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
     c.marks.retain { m => known.contains(m.pane) }
     for k in here {
         let i = c.pane_of(k) ?? {
-            c.client.panes.push(Pane { id: PaneId.local(number_of(v, k)), key: k.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
+            c.client.panes.push(Pane { id: c.id_two(v, k), key: k.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
             c.client.panes.len() - 1
         }
         let .Some(r) = v.row(k) else { continue }
-        c.client.panes[i].id = PaneId.local(number_of(v, k))
+        c.client.panes[i].id = c.id_two(v, k)
         c.client.panes[i].title = r.block.name.clone()
-        c.client.panes[i].program_title = if r.live.status is .Some(s) { s.title.clone() } else { "" }
-        c.client.panes[i].cwd = if r.live.status is .Some(s) { s.directory.clone() } else { "" }
-        c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(c.is_us(h.0)) } else { .None }
-        c.client.panes[i].down = r.live.down is .Some(_)
-        let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
-        // The box says it in its title.
-        c.note_stop(i, match move v.stopped(k) { .Some(s) if !boxed => s.text.clone(), _ => "" }, l.is_ending(v, k))
-        c.say_state(i, l, r)
+        if c.far_of(k) is .Some(far) { c.show_there(i, far, k) } else { c.show_row(i, l, v, r) }
     }
 }
 
-/// Keeps that a program no longer runs, and what Enter does. While it is `ending`, the end of its
-/// view has it written.
-priv fn Core.note_stop(mut c: Core, i: u64, text: str, ending: bool) {
-    if c.client.panes[i].stopped == text { return }
-    c.client.panes[i].stopped = text.clone()
-    c.client.panes[i].noted = false
-    if !ending { c.write_stop(i) }
+/// What the server that a block runs on says of it.
+pub fn Core.show_row(mut c: Core, i: u64, l: bphux.two.Link, v: bphux.two.View, r: bphux.two.Row) {
+    let status = r.live.status
+    c.client.panes[i].program_title = if status is .Some(s) { s.title.clone() } else { "" }
+    c.client.panes[i].cwd = if status is .Some(s) { s.directory.clone() } else { "" }
+    c.client.panes[i].holder = if r.live.lease is .Some(h) { .Some(l.own.us == .Some(h.0)) } else { .None }
+    c.client.panes[i].down = r.live.down is .Some(_)
+    let boxed = match c.client.popup { .Some(p) => p.pane == c.client.panes[i].id, .None => false }
+    // The box says it in its title.
+    let key = r.block.key
+    c.note_stop(i, match move v.stopped(key) { .Some(s) if !boxed => s.text.clone(), _ => "" }, l.is_ending(v, key))
+    c.say_state(i, l, r)
 }
 
-/// Says it under what the program showed last, once.
-priv fn Core.write_stop(mut c: Core, i: u64) {
-    let text = c.client.panes[i].stopped.clone()
-    if text.is_empty() || c.client.panes[i].noted { return }
-    c.client.panes[i].noted = true
-    if c.client.panes[i].replica.drawable() { c.client.panes[i].replica.add_note(text) } else { c.client.panes[i].replica.note(text) }
-}
-
-/// Enter on a pane whose program does not run. False when it runs, or was asked to: then it is typed.
-priv fn Core.enter_two(mut c: Core, id: PaneId) -> bool {
-    let .Some(i) = c.pane_at(id) else { return false }
-    if c.client.panes[i].stopped.is_empty() { return false }
-    let .Some(k) = c.block_of(id) else { return false }
-    let .Some(l) = std.mem.take(mut c.two) else { return false }
-    let starting = l.is_starting(k)
-    if !starting {
-        let what: Option<bphux.two.Stopped> = if l.mirror.view is .Some(v) { v.stopped(k) } else { .None }
-        if what is .Some(s) { if s.then.clone() is .Some(r) { if s.starts { l.start(mut c.out, c.seed, k, r) } else { let _ = l.ask(mut c.out, c.seed, r) } } }
-    }
-    c.two = .Some(move l)
-    !starting
-}
-
-priv fn Core.is_us(c: Core, client: u64) -> bool { if c.two is .Some(l) { l.own.us == .Some(client) } else { client == c.me } }
 
 pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
     let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
@@ -263,22 +241,20 @@ pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
 
 pub fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {
     let .Some(k) = c.block_of(pane) else { return }
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.put(mut c.out, k, t.act(), t.bytes(c.cell))
-    c.two = .Some(move l)
+    let (act, event) = (t.act(), t.bytes(c.cell))
+    if c.takes_two(pane, k, act) { c.on_link(k) { mut l, mut out => l.put(mut out, k, act, event) } }
 }
 
 /// The programs of a pane that is used here see the colours of this client, whoever else shows it.
 priv fn Core.color_two(mut c: Core, pane: PaneId) {
     let .Some(k) = c.block_of(pane) else { return }
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.color(mut c.out, k)
-    c.two = .Some(move l)
+    c.on_link(k) { mut l, mut out => l.color(mut out, k) }
 }
 
 /// After any change: which program has the focus, and what the person sees.
 pub fn Core.settle_two(mut c: Core) {
     c.settle_older()
+    c.ask_reach()
     c.draw_contents()
     c.pack_history()
     c.trim_pictures(MOST_PICTURES)
@@ -383,7 +359,6 @@ priv fn Core.last_two(c: Core) -> Option<PaneId> {
 
 priv fn Core.signal_two(mut c: Core, s: Signal) {
     let block = c.block_of(c.focused() ?? { return }) ?? { return }
-    let .Some(l) = std.mem.take(mut c.two) else { return }
     let (word, ends) = match s {
         .Interrupt => ("interrupt", false),
         .Freeze => ("freeze", false),
@@ -391,15 +366,13 @@ priv fn Core.signal_two(mut c: Core, s: Signal) {
         .Terminate => ("terminate", true),
         .Kill => ("kill", true),
     }
-    l.signal(mut c.out, c.seed, block, word, ends)
-    c.two = .Some(move l)
+    let seed = c.seed.clone()
+    c.on_link(block) { mut l, mut out => l.signal(mut out, seed, block, word, ends) }
 }
 
 priv fn Core.take_keyboard_two(mut c: Core, taken: bool) {
     let block = c.block_of(c.focused() ?? { return }) ?? { return }
-    let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.take_keyboard(mut c.out, block, taken)
-    c.two = .Some(move l)
+    c.on_link(block) { mut l, mut out => l.take_keyboard(mut out, block, taken) }
 }
 
 pub fn Core.zoom_two(mut c: Core) {

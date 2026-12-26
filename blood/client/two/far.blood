@@ -1,0 +1,39 @@
+/// A connection that shows blocks for a session elsewhere: those of another computer that have a tile here.
+/// Which they are is told to it, and it lays out nothing.
+namespace bphux.two
+
+/// Asks the server here for the computer it has linked under that name. What follows is for that one.
+pub const TO: u8 = 0x74
+
+/// Such a connection. A computer knows its blocks by the sessions they are in, so it follows all of those.
+pub fn Link.looking() -> Link { Link { name: "", start: .Looks, everywhere: true } }
+
+/// Greets the computer called that. The same link again starts over: what it showed is asked for anew.
+pub fn Link.call(mut l: Link, mut out: std.bytes.Bytes, computer: str) {
+    l.renew()
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, l.number().to_u64(), 4)
+    bphux.put_field(mut body, 4, std.bytes.of_str(computer))
+    bphux.put_frame(mut out, TO, body)
+    hello(mut out, "bphux/0.1.0", l.watches)
+}
+
+pub fn Link.begin_looking(mut l: Link, mut out: std.bytes.Bytes) {
+    l.stage = .Watching
+    subscribe(mut out, l.number(), l.host, .None, true)
+    l.list(mut out)
+}
+
+/// The session as the server there has it, that says what is true of a block this connection draws.
+pub fn Link.records(l: Link, block: Key) -> Option<view View> {
+    if l.mirror.view is .Some(v) { return .Some(v) }
+    for i in 0..l.others.len() {
+        if l.others[i].mirror.view is .Some(v) { if v.row(block) is .Some(_) { return .Some(v) } }
+    }
+    .None
+}
+
+/// All of that computer is read, and it has no such block.
+pub fn Link.lacks(l: Link, block: Key) -> bool {
+    l.sessions.here && !l.others.any({ o => o.mirror.view is .None }) && l.records(block) is .None
+}

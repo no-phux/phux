@@ -197,6 +197,8 @@ pub struct Core {
     priv machine: str = "",
     /// The 2.0 server this is attached to. `.None` for one of 1.x.
     pub two: Option<bphux.two.Link> = .None,
+    /// The other computers whose blocks have a tile in the session.
+    pub far: Vec<Far> = [],
     /// Questions of a 2.0 session that the person put away here, and the answer being typed.
     priv put_away: Vec<bphux.two.Asked> = [],
     priv typing: Option<Typing> = .None,
@@ -249,6 +251,8 @@ pub fn Core.tell_colors(mut c: Core) {
         let l = move had
         l.recolor(mut c.out, c.colors)
         c.two = .Some(move l)
+        let colors = c.colors.clone()
+        for i in 0..c.far.len() { c.on_far(i) { mut l, mut out => l.recolor(mut out, colors) } }
         return
     }
     if c.client.connection is .Attached && c.can.colors && !c.colors.is_empty() { bphux.viewport_colors(mut c.out, c.colors) }
