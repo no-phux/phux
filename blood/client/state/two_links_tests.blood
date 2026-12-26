@@ -66,6 +66,24 @@ test "a page is shown beside the pane that asks, once and over nothing else" {
     assert !c.show_page_of(PaneId.local(1)) && c.client.overlay is .None
 }
 
+test "a page whose answer came too late does not come up again by itself" {
+    for yes in [true, false] {
+        let c = asks_page(true, "https://id.example/")?
+        assert c.show_page_of(PaneId.local(1))
+        c.now_ns += 2000000000
+        c.act(if yes { .LinkOpen } else { .LinkNo })
+        // The server still lists it, and may go on doing so.
+        verdict(mut c, sent_reply(mut c)[0], 3)?
+        assert !c.show_page_of(PaneId.local(1)) && c.client.overlay is .None && c.opening is .None
+        let next = Core.new(80, 24, [1, 2])
+        next.keep_answers(mut c)
+        assert next.replied.len() == 1
+        // Asked anew, it does.
+        asks_two(mut c, 2, 2, ",\"answerable\":true,\"form\":\"open_link\",\"open_in\":\"https://id.example/\"")?
+        assert c.show_page_of(PaneId.local(1))
+    }
+}
+
 test "a question about a page that changes takes its card along" {
     let c = asks_page(true, "https://id.example/")?
     c.act(answers_of(c)[2].action)
