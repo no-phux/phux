@@ -2,6 +2,8 @@
 //! with a real store. The model says which `@N` each pane has after it.
 
 use std::error::Error;
+use std::fmt::Write as _;
+use std::future::ready;
 
 use phux_core::{Actor, Op, TerminalLaunch};
 
@@ -43,7 +45,26 @@ impl Real for Play {
         })
     }
 
-    async fn act(&mut self, step: &Step) -> Tested<bool> {
+    fn act(&mut self, step: &Step) -> impl Future<Output = Tested<bool>> {
+        ready(self.does(step).map(|()| true))
+    }
+
+    fn seen(&mut self) -> Tested<String> {
+        let mut out = "@".to_owned();
+        for pane in &self.panes {
+            let is_there = self.state.with(|s| s.registry().resource_id(&pane.key));
+            match (is_there, pane.number) {
+                (None, _) => out.push_str(",x"),
+                (_, None) => out.push_str(",-"),
+                (_, Some(number)) => write!(out, ",{number}")?,
+            }
+        }
+        Ok(out)
+    }
+}
+
+impl Play {
+    fn does(&mut self, step: &Step) -> Tested {
         match step.act {
             'M' => self.make()?,
             'R' => self.relaunch(step.at)?,
@@ -65,24 +86,9 @@ impl Real for Play {
             }
             other => return Err(format!("no step is called {other}").into()),
         }
-        Ok(true)
+        Ok(())
     }
 
-    fn seen(&mut self) -> Tested<String> {
-        let mut out = "@".to_owned();
-        for pane in &self.panes {
-            let is_there = self.state.with(|s| s.registry().resource_id(&pane.key));
-            out.push_str(&match (is_there, pane.number) {
-                (None, _) => ",x".to_owned(),
-                (_, None) => ",-".to_owned(),
-                (_, Some(number)) => format!(",{number}"),
-            });
-        }
-        Ok(out)
-    }
-}
-
-impl Play {
     fn id(&self, at: usize) -> Tested<phux_core::ids::ResourceId> {
         let id = self
             .state
