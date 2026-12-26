@@ -38,7 +38,10 @@ pub(super) fn note(view: &SessionView, key: BlockKey) -> Option<String> {
             Some(Outcome::Signaled { signal }) => format!("This was ended by signal {signal}."),
             Some(Outcome::NotStarted { .. }) => "This could not be started.".to_owned(),
             Some(Outcome::Unobserved) if run.server != view.server() => {
-                "This ended when the server was restarted.".to_owned()
+                let live = view.live_of(key);
+                let note = live.and_then(|live| live.status.as_ref()?.note.as_deref());
+                let note = note.map_or_default(|note| format!(" {note}"));
+                format!("This ended when the server was restarted.{note}")
             }
             _ => "This ended.".to_owned(),
         },

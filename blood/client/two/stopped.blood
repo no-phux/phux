@@ -16,11 +16,17 @@ pub fn View.stopped(v: View, block: Key) -> Option<Stopped> {
         return .Some(Stopped { text: "The server lost hold of this. It may still be running. Press Enter to end it.", then: .Some(kill_run(block, run.id)) })
     }
     let what = if run.how == "not_started" { "This could not be started." }
-        else if run.how == "unobserved" && run.server != v.server { "This ended when the server was restarted." }
+        else if run.how == "unobserved" && run.server != v.server { ended_with_server(r) }
         else if run.signal is .Some(n) { "This was ended by signal ${n}." }
         else { match run.code { .Some(n) if n != 0 => "This ended with code ${n}.", _ => "This ended." } }
     if !b.can_run_again { return .Some(Stopped { text: what }) }
     .Some(Stopped { text: "${what} Press Enter to start it again.", then: .Some(run_again(block, b.revision)), starts: true })
+}
+
+/// With what its creator says of starting it again: nothing else says anything of it now.
+priv fn ended_with_server(r: view Row) -> str {
+    let what = "This ended when the server was restarted."
+    match r.live.status { .Some(s) if s.note != "" => "${what} ${s.note}", _ => what }
 }
 
 /// Starts a block again as it was. `seen` is its revision as the person saw it.
