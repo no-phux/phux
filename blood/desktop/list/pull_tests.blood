@@ -101,6 +101,8 @@ test "a folded session is one row that says what its loudest pane does, and lead
     let all = rows(f)
     std.test.assert_eq("rows", [r.text.clone() for r in all], ["This computer", "a", "b", "c"])
     std.test.assert_eq("how many", all[2].also, "2 panes")
+    // They stand together, as all that is one row does.
+    assert all[1].apart && !all[2].apart && !all[3].apart
     assert all[1].mark is .Quiet && all[2].mark is .Asks
     assert all[1].to is .Some(a) && a.pane is .None
     assert all[2].to is .Some(b) && b.pane is .Some(p) && p.id == 4
