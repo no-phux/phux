@@ -17,7 +17,7 @@ use crate::client::Client;
 use crate::server::{Server, run, until};
 
 #[test]
-fn a_block_can_be_listed_shown_and_waited_on() {
+fn a_block_can_be_listed_and_shown() {
     let server = Server::new();
     let at = with(&server, "work", &["cat"]);
     let listed = phux(&server, &["ls", "--json"]).json();
@@ -48,7 +48,12 @@ fn a_block_can_be_listed_shown_and_waited_on() {
     assert_eq!(screen["available"], true);
     assert!(screen["reason"].is_null());
     assert!(methods["block"]["id"].is_string());
+}
 
+#[test]
+fn a_block_can_be_waited_on() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
     let gone = phux(&server, &["resource", "wait", "--json", "@99"]);
     assert_eq!(gone.code, Some(1), "{gone:?}");
     let gone: Value = serde_json::from_str(&gone.out).unwrap();
