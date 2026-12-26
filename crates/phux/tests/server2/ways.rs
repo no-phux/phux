@@ -59,8 +59,10 @@ fn a_block_on_a_linked_computer_is_reached() {
 fn a_large_message_crosses() {
     let (near, far) = pair();
     far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
-    // More than a client may say before HELLO.
-    near.does(&["send-keys", "box/@1", &"a".repeat(20_000)]);
+    // More than a client may say before HELLO. The computer there answers: its
+    // terminal takes no line that long.
+    let said = near.says(&["send-keys", "box/@1", &"a".repeat(20_000)]);
+    assert!(said.err.contains("reads lines of at most"), "{said:?}");
 }
 
 #[test]
