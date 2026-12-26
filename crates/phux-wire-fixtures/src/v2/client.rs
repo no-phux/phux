@@ -60,6 +60,7 @@ fn hello() -> Hello {
 pub(super) fn messages() -> Vec<FromClient> {
     let mut all = asks();
     all.extend(views());
+    all.extend(hands());
     all.extend(calls());
     all
 }
@@ -153,6 +154,7 @@ fn views() -> Vec<FromClient> {
             only_looks: Some(true),
             up: Some(data()),
             answers: Some(true),
+            scale: Some(200),
             asked_by: Some(asked_by().into()),
         }
         .into(),
@@ -162,6 +164,11 @@ fn views() -> Vec<FromClient> {
         }
         .into(),
         ViewClose { stream: stream() }.into(),
+    ]
+}
+
+fn hands() -> Vec<FromClient> {
+    vec![
         Input {
             stream: stream(),
             seq: 11,
@@ -173,6 +180,7 @@ fn views() -> Vec<FromClient> {
         Resize {
             stream: stream(),
             size: SIZE,
+            scale: Some(200),
         }
         .into(),
         ViewUp {

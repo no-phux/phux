@@ -101,6 +101,7 @@ pub(super) fn open(request_id: u32, block: BlockRef, size: Size, only_looks: boo
         output: SCREEN.to_owned(),
         formats: vec![VT.to_owned()],
         size: (!only_looks).then_some(size),
+        scale: None,
         after_log: None,
         after_run: None,
         after: None,

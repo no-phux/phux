@@ -82,7 +82,14 @@ impl Face {
                     return Ok(());
                 }
                 let size = size.clone();
-                Ok(self.link.send(ask::Resize { stream, size }).await?)
+                Ok(self
+                    .link
+                    .send(ask::Resize {
+                        stream,
+                        size,
+                        scale: None,
+                    })
+                    .await?)
             }
             // A view that is only asked for gets its size when it opens.
             View::Open { .. } | View::Asked(_) => Ok(()),

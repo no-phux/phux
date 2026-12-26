@@ -226,6 +226,7 @@ impl Terminals {
                 height: head.rows.into(),
                 unit: SizeUnit::Cells,
                 cell: head.cell,
+                scale: None,
             };
             if let Err(why) = run.resize(size) {
                 tracing::warn!(%why, "a terminal that goes on does not take its size");

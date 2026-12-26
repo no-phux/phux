@@ -18,11 +18,17 @@ use super::host::Server;
 use super::same;
 use crate::edge2::No;
 
+/// How dense a display may be, in percent.
+const SCALES: std::ops::RangeInclusive<u16> = 50..=400;
+
 /// A size a block of this unit can have.
 pub(super) fn fits(size: Size, unit: SizeUnit) -> Result<Size, No> {
     let fits = size.unit == unit
         && (1..=10_000).contains(&size.width)
-        && (1..=10_000).contains(&size.height);
+        && (1..=10_000).contains(&size.height)
+        && size
+            .scale
+            .is_none_or(|scale| unit == SizeUnit::Pixels && SCALES.contains(&scale));
     fits.then_some(size).ok_or_else(wrong_size)
 }
 
@@ -129,6 +135,14 @@ impl Server {
         }
     }
 
+    /// Give the block the size it has, to a creator that may not know it.
+    pub(super) fn size_again(&mut self, block: BlockKey) {
+        if let Some(size) = self.sizes.0.get(&block).and_then(|line| line.now) {
+            // One that is away again hears it when it is back.
+            drop(self.registry.resize(block, size));
+        }
+    }
+
     /// Give the block the size its line says, and tell whose it is.
     pub(super) fn settle_size(&mut self, block: BlockKey) {
         let Some(line) = self.sizes.0.get_mut(&block) else {
@@ -160,5 +174,35 @@ impl Server {
         };
         let news = self.live.size(&self.known, block, owner.into());
         self.announce(&news);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fits;
+    use phux_resource::creator::{Size, SizeUnit};
+
+    const fn size(unit: SizeUnit, scale: Option<u16>) -> Size {
+        Size {
+            width: 1600,
+            height: 1000,
+            unit,
+            cell: None,
+            scale,
+        }
+    }
+
+    #[test]
+    fn only_a_size_in_pixels_says_how_dense_the_display_is() {
+        let fit = |unit, scale| fits(size(unit, scale), unit).is_ok();
+        assert_eq!(
+            [None, Some(50), Some(200), Some(400)].map(|scale| fit(SizeUnit::Pixels, scale)),
+            [true; 4]
+        );
+        assert_eq!(
+            [0, 49, 401].map(|scale| fit(SizeUnit::Pixels, Some(scale))),
+            [false; 3]
+        );
+        assert!(fit(SizeUnit::Cells, None) && !fit(SizeUnit::Cells, Some(100)));
     }
 }
