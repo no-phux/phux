@@ -21,10 +21,6 @@ const IDLE_SECS: u64 = 5;
 /// a watchdog re-check and teardown).
 const EXIT_HANG_CEILING: Duration = Duration::from_secs(45);
 
-/// How long an auto-spawned server without an idle limit is observed before
-/// it counts as persistent: a multiple of `IDLE_SECS`.
-const NO_LIFETIME_OBSERVATION: Duration = Duration::from_secs(3 * IDLE_SECS);
-
 /// Wait for the seed pane's first heartbeat; a pane silent this long on a
 /// server about to leave never will speak.
 const PANE_LIVE_DEADLINE: Duration = Duration::from_secs(10);
@@ -218,52 +214,33 @@ impl AutoSpawned {
         UnixStream::connect(&self.socket).is_ok()
     }
 
-    /// Poll until the socket file is gone (`None` at the deadline). Gating on
-    /// the file, not a connect, is load-bearing: each connect re-arms the idle
-    /// clock. Unlinking also proves the graceful shutdown path ran.
-    fn wait_until_gone(&self, within: Duration) -> Option<Duration> {
-        let start = Instant::now();
-        while start.elapsed() < within {
-            if !self.socket.exists() {
-                return Some(start.elapsed());
-            }
-            std::thread::sleep(POLL);
-        }
-        None
+    /// Whether the socket file goes away in time. Gating on the file, not a
+    /// connect, is load-bearing: each connect re-arms the idle clock. Unlinking
+    /// also proves the graceful shutdown path ran.
+    fn wait_until_gone(&self, within: Duration) -> bool {
+        common::eventually(within, || !self.socket.exists())
     }
 }
 
+/// Auto-spawn has an idle limit when `PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE` gives
+/// one, and none otherwise: a person's own session runs on that path. The
+/// server without one starts first, so it has been idle longer than the limit
+/// when the other goes.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
-fn an_auto_spawned_server_honours_the_environment_idle_limit() {
-    let server = AutoSpawned::start(Some(IDLE_SECS));
-    assert!(server.is_answering());
-
-    server
-        .wait_until_gone(EXIT_HANG_CEILING)
-        .unwrap_or_else(|| {
-            panic!(
-                "an auto-spawned server with PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE={IDLE_SECS} \
-             was still answering {EXIT_HANG_CEILING:?} later. The variable is read by \
-             the spawning process and passed to the child as --exit-after-idle, so a \
-             break is either in that hand-off or in the flag itself",
-            )
-        });
-}
-
-#[test]
-#[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
-fn auto_spawn_has_no_idle_limit_unless_asked() {
-    let server = AutoSpawned::start(None);
+fn only_an_auto_spawned_server_with_an_idle_limit_goes() {
+    let kept = AutoSpawned::start(None);
+    let limited = AutoSpawned::start(Some(IDLE_SECS));
+    assert!(limited.is_answering());
 
     assert!(
-        server.wait_until_gone(NO_LIFETIME_OBSERVATION).is_none(),
-        "an auto-spawned server went away after {NO_LIFETIME_OBSERVATION:?} with no \
-         PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE set; the idle lifetime is opt-in, and \
-         auto-spawn is the path a human's own session runs on",
+        limited.wait_until_gone(EXIT_HANG_CEILING),
+        "a server auto-spawned with PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE={IDLE_SECS} was \
+         still there {EXIT_HANG_CEILING:?} later. The spawning process reads the \
+         variable and passes it on as --exit-after-idle",
     );
-
-    // Still serving, not merely still resident — and the one connection this
-    // costs is spent after the observation window, never inside it.
-    assert!(server.is_answering());
+    assert!(
+        kept.socket.exists() && kept.is_answering(),
+        "a server auto-spawned without an idle limit went away"
+    );
 }

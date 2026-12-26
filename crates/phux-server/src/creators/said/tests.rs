@@ -1,4 +1,5 @@
 use phux_core::block::CreatorGeneration;
+use phux_resource::creator::FromCreator;
 
 use super::*;
 

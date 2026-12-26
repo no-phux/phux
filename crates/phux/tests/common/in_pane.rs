@@ -87,23 +87,42 @@ impl InPane {
 
     /// Run `script` in the pane and wait for it.
     pub fn run(&self, script: &str) -> Recorded {
-        let turn = self.asked.get();
-        self.asked.set(turn + 1);
-        let name = format!("run-{turn}");
+        let name = self.name();
         let draft = self.dir().join("draft");
         std::fs::write(&draft, format!("#{name}\n{script}\n")).unwrap();
         std::fs::rename(draft, self.dir().join("next")).unwrap();
         self.recorded(&name)
     }
 
+    /// Run all of `scripts` in the pane side by side and wait for them.
+    pub fn run_together(&self, scripts: &[String]) -> Vec<Recorded> {
+        let names: Vec<_> = scripts.iter().map(|_| self.name()).collect();
+        let start = |(name, script): (&String, &String)| {
+            let file = self.dir().join(format!("{name}.sh"));
+            std::fs::write(&file, script).unwrap();
+            let (record, file) = (self.record(), file.display());
+            format!("'{}' {name} /bin/sh '{file}' &\n", record.display())
+        };
+        let all: String = names.iter().zip(scripts).map(start).collect();
+        self.run(&(all + "wait"));
+        names.iter().map(|name| self.recorded(name)).collect()
+    }
+
+    fn name(&self) -> String {
+        let turn = self.asked.get();
+        self.asked.set(turn + 1);
+        format!("run-{turn}")
+    }
+
+    /// The shell line that runs the test's `phux` with `args`.
+    pub fn line(args: &[&str]) -> String {
+        let quoted: Vec<_> = args.iter().map(|arg| format!("'{arg}'")).collect();
+        format!("'{}' {}", crate::runner::phux_bin(), quoted.join(" "))
+    }
+
     /// Run the test's `phux` with `args` in the pane.
     pub fn phux(&self, args: &[&str]) -> Recorded {
-        let quoted: Vec<_> = args.iter().map(|arg| format!("'{arg}'")).collect();
-        self.run(&format!(
-            "'{}' {}",
-            crate::runner::phux_bin(),
-            quoted.join(" ")
-        ))
+        self.run(&Self::line(args))
     }
 
     pub fn recorded(&self, name: &str) -> Recorded {

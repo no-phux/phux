@@ -3,7 +3,6 @@
 
 use std::net::SocketAddr;
 use std::path::Path;
-use std::time::Duration;
 
 /// The remote listeners the running server reports bound: what a credential
 /// minted now can actually authenticate against.
@@ -44,31 +43,9 @@ pub(super) fn query_live_listeners(socket: &Path) -> Result<LiveListeners, Liste
             "could not build a runtime to ask the server: {err}"
         ))
     })?;
-    query_listeners_with(&runtime, socket, None)
-}
-
-/// [`query_live_listeners`] on a runtime the caller already holds. `timeout`
-/// bounds one `GET_STATE` while waiting out a restart.
-pub(super) fn query_listeners_with(
-    runtime: &tokio::runtime::Runtime,
-    socket: &Path,
-    timeout: Option<Duration>,
-) -> Result<LiveListeners, ListenerQueryError> {
-    let asked = runtime.block_on(async {
-        let pending = phux_client::state::get_state(socket);
-        match timeout {
-            Some(limit) => match tokio::time::timeout(limit, pending).await {
-                Ok(result) => result,
-                Err(_elapsed) => Err(phux_client::attach::AttachError::Io(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "timed out asking the server which listeners are bound",
-                ))),
-            },
-            None => pending.await,
-        }
-    });
-    let view =
-        asked.map_err(|err| ListenerQueryError::Unavailable(no_live_server(socket, &err)))?;
+    let view = runtime
+        .block_on(phux_client::state::get_state(socket))
+        .map_err(|err| ListenerQueryError::Unavailable(no_live_server(socket, &err)))?;
     live_listeners(view.snapshot().listeners())
 }
 

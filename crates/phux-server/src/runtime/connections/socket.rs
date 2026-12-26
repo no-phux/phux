@@ -140,7 +140,8 @@ pub(crate) async fn handle_existing_socket(socket_path: &Path) -> Result<(), Ser
 
 /// How long [`SocketLock::acquire`] waits for another server to let go:
 /// long enough for a restart's old image to finish exiting.
-const SOCKET_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const SOCKET_LOCK_WAIT: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 100 } else { 3000 });
 
 /// The exclusive `flock` on [`phux_config::socket::server_lock_path`], held
 /// for the server's lifetime: one server per socket path, and what client

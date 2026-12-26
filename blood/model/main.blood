@@ -1,0 +1,10 @@
+namespace models
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let is_numbers = args.len() > 0 && args[0] == "numbers"
+        let drawn = if is_numbers { graph(numbers.Numbers {}) } else { graph(pump.Pump {}) }
+        std.sys.Stdio.write_out(drawn)?
+    }
+}

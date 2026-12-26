@@ -8,6 +8,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`client/`](./client) | The terminal client, `bphux` | Does what the Rust one does; `just blood-tui-check` tries it |
 | [`desktop/`](./desktop/README.md) | The desktop app | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
+| [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 
 ## Work on it
 
@@ -17,6 +18,7 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 
 (cd blood/engine && $BLOOD test .)            # the engine's own tests
 (cd blood/client && $BLOOD test .)            # the terminal client
+(cd blood/model && $BLOOD test .)             # the models of the server
 bun tools/main.ts desk test .                 # the desktop app
 bun tools/main.ts desk run blood/desktop/scripts/*.desk   # and by hand, as it were
 bun tools/main.ts blood-lint                  # all of it
