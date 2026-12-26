@@ -258,6 +258,7 @@ impl Facts {
             directory: self.directory.clone(),
             progress: None,
             note: self.note.clone(),
+            detail: None,
         })
     }
 }

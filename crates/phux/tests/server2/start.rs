@@ -1,0 +1,259 @@
+//! `launch`, `relaunch`, `reopen` and `worktree` on a 2.0 server.
+
+use std::fs;
+use std::process::Command;
+
+use phux_client_core::blocks::{OpenTab, Request};
+use phux_core::block::CloseTarget;
+
+use crate::cli::{phux, with};
+use crate::client::Client;
+use crate::life::{command, made, session};
+use crate::server::{Server, until};
+
+fn plugin(server: &Server) {
+    let home = server.home.path();
+    let root = home.join("plugin");
+    fs::create_dir_all(root.join("integrations")).unwrap();
+    fs::write(
+        root.join("phux-plugin.toml"),
+        "id = \"test-launch\"\nname = \"Test\"\nversion = \"0.0.1\"\nmin_phux_version = \"0.0.1\"\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("integrations/echo.toml"),
+        "id = \"echo\"\ndisplay_name = \"Echo\"\n\n[launch]\ncommand = [\"/bin/sh\", \"-c\", \
+         \"echo from-the-template > launched.txt\"]\nworking_directory = \"workspace\"\n",
+    )
+    .unwrap();
+    let config = home.join(".config/phux");
+    fs::create_dir_all(&config).unwrap();
+    let manifest = root.join("phux-plugin.toml");
+    fs::write(
+        config.join("config.toml"),
+        format!(
+            "[[plugins]]\nmanifest = \"{}\"\nenabled = true\n",
+            manifest.display()
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_template_from_the_config_makes_a_block() {
+    let server = Server::new();
+    plugin(&server);
+    let printed = phux(&server, &["launch", "--print", "echo"]);
+    assert_eq!(printed.code, Some(0), "{printed:?}");
+    assert!(printed.out.contains("/bin/sh"), "{printed:?}");
+
+    let plain = phux(&server, &["launch", "echo"]);
+    assert_eq!(plain.code, Some(0), "{plain:?}");
+    assert!(plain.out.starts_with('@'), "{plain:?}");
+    let mark = server.home.path().join("launched.txt");
+    until("the template ran", || fs::read_to_string(&mark).ok());
+    assert_eq!(
+        fs::read_to_string(&mark).unwrap().trim(),
+        "from-the-template"
+    );
+
+    let made = phux(&server, &["launch", "--json", "echo", "--", "again"]).json();
+    assert_eq!(made["integration"], "echo");
+    assert_eq!(made["plugin"], "test-launch");
+    assert_eq!(made["argv"][3], "again");
+    assert!(made["terminal_id"].is_number(), "{made}");
+
+    let missing = phux(&server, &["launch", "--json", "no-such"]).refusal();
+    assert_eq!(missing.0, "unknown_integration");
+    let none = phux(&server, &["launch", "--json"]).refusal();
+    assert_eq!(none.0, "usage_error");
+}
+
+fn ended(server: &Server, session: &str, at: &str) {
+    until("it ended", || {
+        let listed = phux(server, &["ls", "--json", session]).json();
+        let blocks = listed["blocks"].as_array()?;
+        let block = blocks.iter().find(|block| block["at"] == at)?;
+        (block["state"] == "ended").then_some(())
+    });
+}
+
+#[test]
+fn a_block_runs_again_when_it_has_ended() {
+    let server = Server::new();
+    let shell = with(&server, "work", &["/bin/sh"]);
+    let running = phux(&server, &["relaunch", "--json", &shell]).refusal();
+    assert_eq!(running.1.as_deref(), Some("still_running"));
+    let cat = with(&server, "other", &["cat"]);
+    let busy = phux(&server, &["relaunch", "--json", &cat]).refusal();
+    assert_eq!(busy.1.as_deref(), Some("still_running"));
+
+    let plain = phux(
+        &server,
+        &["spawn", "--retain", "--session", "work", "--", "true"],
+    );
+    assert_eq!(plain.code, Some(0), "{plain:?}");
+    let at = plain.out.trim();
+    ended(&server, "work", at);
+    let again = phux(&server, &["relaunch", at]);
+    assert_eq!(again.code, Some(0), "{again:?}");
+    assert!(again.out.contains(at), "{again:?}");
+
+    let made = phux(
+        &server,
+        &[
+            "spawn",
+            "--json",
+            "--retain",
+            "--session",
+            "work",
+            "--",
+            "true",
+        ],
+    )
+    .json();
+    let at = format!("@{}", made["terminal_id"]);
+    ended(&server, "work", &at);
+    let told = phux(&server, &["relaunch", "--json", &at]).json();
+    assert_eq!(told["verb"], "relaunch");
+    assert_eq!(told["terminal_id"], at);
+    assert!(told["key"].as_str().unwrap().starts_with('^'));
+}
+
+#[test]
+fn a_kept_close_comes_back() {
+    let server = Server::new();
+    let none = phux(&server, &["reopen", "--json"]).refusal();
+    assert_eq!(none.1.as_deref(), Some("nothing_to_undo"));
+
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let applied = client.done(&Request::open_tab(
+        work,
+        None,
+        &OpenTab::of(command(&["cat"])),
+    ));
+    let at = format!("@{}", applied.blocks[0].alias.0);
+    client.done(&Request::close(CloseTarget::Block(made(&applied)), 60_000));
+    let back = phux(&server, &["reopen"]);
+    assert_eq!(back.code, Some(0), "{back:?}");
+    assert_eq!(back.out.trim(), at);
+    phux(&server, &["snapshot", "--json", &at]).json();
+
+    client.done(&Request::close(CloseTarget::Block(made(&applied)), 60_000));
+    let told = phux(&server, &["reopen", "--json"]).json();
+    assert_eq!(told["terminal_id"], at);
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+#[test]
+fn a_worktree_gets_a_session() {
+    let server = Server::new();
+    let repo = server.home.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init"]);
+    fs::write(repo.join("f"), "hi\n").unwrap();
+    git(&repo, &["add", "f"]);
+    git(&repo, &["commit", "-m", "init"]);
+
+    let plain = phux(&server, &["worktree", "new", "--repo", "repo", "feat"]);
+    assert_eq!(plain.code, Some(0), "{plain:?}");
+    assert!(plain.out.contains("Created session"), "{plain:?}");
+    let listed = phux(&server, &["ls", "--json"]).json();
+    let sessions = listed["sessions"].as_array().unwrap();
+    assert!(
+        sessions
+            .iter()
+            .any(|session| session["name"] == "repo-feat")
+    );
+
+    let path = server.home.path().join("other");
+    let made = phux(
+        &server,
+        &[
+            "worktree",
+            "new",
+            "--json",
+            "--repo",
+            "repo",
+            "--path",
+            path.to_str().unwrap(),
+            "-s",
+            "side",
+            "side",
+        ],
+    )
+    .json();
+    assert_eq!(made["session"], "side");
+    assert_eq!(made["branch"], "side");
+    assert!(made["terminal_id"].is_number(), "{made}");
+
+    let empty = server.home.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let refused = phux(
+        &server,
+        &[
+            "worktree",
+            "new",
+            "--json",
+            "--repo",
+            empty.to_str().unwrap(),
+            "nope",
+        ],
+    )
+    .refusal();
+    assert_eq!(refused.0, "workspace");
+}
+
+#[test]
+fn a_worktree_is_opened_once_and_removed_with_its_session() {
+    let server = Server::new();
+    let repo = server.home.path().join("repo");
+    fs::create_dir(&repo).unwrap();
+    git(&repo, &["init"]);
+    git(&repo, &["commit", "--allow-empty", "-m", "init"]);
+    git(&repo, &["worktree", "add", "-b", "feat", "../repo-feat"]);
+
+    let run = |args: &[&str]| {
+        let repo = ["--repo", "repo", "--json", "feat"];
+        phux(&server, &[&["worktree"], args, &repo].concat())
+    };
+    let opened = run(&["open"]).json();
+    assert_eq!(opened["session"], "repo-feat");
+    assert_eq!(run(&["open"]).json(), opened);
+
+    // It is known by where it was made and not by its name.
+    let other = "renamed";
+    phux(&server, &["rename", "repo-feat", other]);
+    assert_eq!(run(&["open"]).json()["session"], other);
+    let listed = phux(&server, &["worktree", "list", "--json", "repo"]).json();
+    let feat = |listed: &serde_json::Value| {
+        let all = listed["worktrees"].as_array().unwrap();
+        all.iter().find(|one| one["branch"] == "feat").cloned()
+    };
+    let row = feat(&listed).unwrap();
+    assert_eq!(
+        (&row["session"], &row["bound"]),
+        (&other.into(), &true.into())
+    );
+
+    let removed = run(&["remove"]).json();
+    assert_eq!(removed["session"], other);
+    assert_eq!(removed["killed_session"], true);
+    let listed = phux(&server, &["ls", "--json"]).json();
+    let sessions = listed["sessions"].as_array().unwrap();
+    assert!(sessions.iter().all(|session| session["name"] != other));
+    assert!(!server.home.path().join("repo-feat").exists());
+}

@@ -15,6 +15,8 @@ use crate::commands::WorktreeAction;
 use super::git::{WorktreeInfo, git_bytes, git_text, parse_worktrees};
 pub(crate) use binding::live_session_names;
 use binding::{bindings, end_bound_session, live_sessions};
+#[cfg(feature = "line2")]
+pub(crate) use session::emit_binding;
 use session::{NewRequest, run_new, run_open};
 
 #[expect(

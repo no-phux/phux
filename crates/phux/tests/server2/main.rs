@@ -17,6 +17,7 @@ mod crossing;
 mod runner;
 
 mod again;
+mod agents;
 mod asks;
 mod attach;
 mod away;
@@ -59,6 +60,7 @@ mod says;
 mod server;
 mod sessions;
 mod signals;
+mod start;
 mod tags;
 mod tiles;
 mod upgrade;
