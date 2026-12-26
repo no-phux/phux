@@ -322,3 +322,55 @@ fn creator_run_stops_on_term() {
     assert_eq!(status.signal(), None);
     assert_eq!(status.code(), Some(128 + libc::SIGTERM));
 }
+
+/// A shell ends before the rest of what it runs does, and a terminal that is
+/// closed tells only the command.
+#[test]
+fn what_the_program_started_ends_with_it() {
+    for signal in [libc::SIGTERM, libc::SIGHUP] {
+        let server = Server::new();
+        let helper = server.home.path().join("helper");
+        let script = format!("sleep 300 & echo $! > '{}'; read line", helper.display());
+        let mut run = Run::start(&server, Path::new("sh"), &["-c", &script]);
+        let pid = until("the helper", || {
+            let written = std::fs::read_to_string(&helper).ok()?;
+            written.trim().parse().ok()
+        });
+        run.signal(signal);
+        let ended = until("the command ends", || run.child.try_wait().unwrap());
+        assert_eq!(ended.code(), Some(128 + signal));
+        let helper = nix::unistd::Pid::from_raw(pid);
+        until("the helper ends", || {
+            nix::sys::signal::kill(helper, None).is_err().then_some(())
+        });
+    }
+}
+
+/// `nohup phux creator run` outlives its terminal, as anything under `nohup`.
+#[test]
+fn creator_run_goes_on_under_nohup() {
+    let server = Server::new();
+    let started = server.home.path().join("started");
+    let script = format!(
+        "trap '' HUP; exec \"$0\" --socket \"$1\" creator run -- sh -c '{}'",
+        "echo x > \"$HOME/started\"; read line"
+    );
+    let mut command = Command::new("sh");
+    command
+        .env_clear()
+        .env("HOME", server.home.path())
+        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+        .args(["-c", &script])
+        .arg(phux())
+        .arg(server.socket())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
+    let mut run = Run {
+        child: command.spawn().unwrap(),
+    };
+    until("the program started", || started.exists().then_some(()));
+    run.signal(libc::SIGHUP);
+    run.signal(libc::SIGTERM);
+    let ended = until("the command ends", || run.child.try_wait().unwrap());
+    assert_eq!(ended.code(), Some(128 + libc::SIGTERM));
+}
