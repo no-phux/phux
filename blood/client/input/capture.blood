@@ -25,7 +25,7 @@ priv fn Input.reports(i: Input, c: bphux.state.Client, s: bphux.screen.Screen) -
     if c.popup is .Some(b) { seen.push(b.pane.clone()) }
     for id in seen {
         let .Some(p) = c.pane(id) else { continue }
-        if !i.quiet.contains(p.id) && wants_mouse(p) && p.replica.screen.modes().mouse_tracking == .Any { return .Motion }
+        if !i.quiet.contains(p.id) && wants_moves(p) { return .Motion }
     }
     .Presses
 }
