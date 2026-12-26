@@ -2,12 +2,12 @@
 by_key() { act chord cmd-q; }
 # What the Dock sends, and a log out: the system goes on only when the answer is no error.
 by_system() { osascript -e 'tell application "'"$app"'" to quit' 2>&1; }
-# A line at a prompt that nobody has sent yet, in any pane.
+# At the end of a line, in any pane. The line may have what an earlier round typed before it.
 waits_in_shell() {
   local pane
   for _ in $(seq 25); do
     for pane in $("$phux" ls --json | jq -r '.terminals[]'); do
-      "$phux" snapshot "$pane" 2>/dev/null | grep -E "[$] $1 *$" >/dev/null && return
+      "$phux" snapshot "$pane" 2>/dev/null | grep -E "$1 *\$" >/dev/null && return
     done
     sleep 0.2
   done
@@ -30,7 +30,7 @@ three_windows() {
   act chord cmd-n
   finds "windows 3" windows; result $? "a third window"
   sleep 1
-  window_with three 800 450 120 320
+  window_with three 800 450 120 220
 }
 # COMMAND ends it right after the last letter. The next start has all of it.
 quits() {
@@ -48,5 +48,4 @@ quits() {
   for one in one two three; do reads "$how: window $one shows what it did" "window-$one"; done
   echo "      $how: $(act docked) after the start"
   shot "$how"
-  act chord ctrl-c
 }
