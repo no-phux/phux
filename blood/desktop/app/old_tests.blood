@@ -18,8 +18,9 @@ test "a 1.x server beside this one is asked for whenever this one is new, said o
     hear_old(mut a, old)
     assert a.lines[0].note().contains("with 3 panes") && a.lines[0].offer == .Some("open-old")
     assert desk.base.why_not(a.windows[0].facts, .Old).is_empty()
-    hear_old(mut a, old)
+    hear_old(mut a, old.replace("3}", "1}"))
     assert a.lines[0].note().contains("with 3 panes") && a.lines[0].offer == .Some("open-old")
+    assert a.windows[0].facts.computers[0].old is .Some(now) && now.holds == "1 pane"
     // The words go with it.
     hear_old(mut a, "{\"old_server\":null}")
     assert a.lines[0].note().is_empty() && a.lines[0].offer is .None
