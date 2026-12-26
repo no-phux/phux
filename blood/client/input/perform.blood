@@ -79,8 +79,7 @@ priv fn on_pane(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: 
         "split-pane" => split_pane(c, focus, a),
         "kill-pane" => {
             let .Some(p) = focus else { return .None }
-            let shows = if c.pane(p) is .Some(on) { on.is_content } else { false }
-            .Some(confirm(if shows { "Close ${p.address()}?" } else { "Kill pane ${p.address()} and its program?" }, .ClosePane { pane: p.clone() }))
+            .Some(confirm("Kill pane ${p.address()} and what runs in it?", .ClosePane { pane: p.clone() }))
         },
         "move-pane" => move_pane(c, focus, a),
         // Its program keeps running, in no tab.
@@ -158,7 +157,7 @@ priv fn on_tab(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, last: O
             let n: u64 = 0
             for s in t.root.slots() { n += s.entries.len() }
             let what = if t.name.is_empty() { "this tab" } else { "tab ${t.name}" }
-            .Some(confirm("Kill ${what} and ${if n == 1 { "its program" } else { "the programs in its ${n} panes" }}?", .CloseTab { index: c.active }))
+            .Some(confirm("Kill ${what} and what runs in ${if n == 1 { "it" } else { "its ${n} panes" }}?", .CloseTab { index: c.active }))
         },
         "next-tab" => .Some(.NextTab),
         "previous-tab" => .Some(.PreviousTab),
