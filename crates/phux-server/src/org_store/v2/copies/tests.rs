@@ -100,7 +100,7 @@ fn a_copy_from_the_future_does_not_stop_the_next() -> Checked {
     let mut before = None;
     for _ in 0..2 {
         let made = copy_each_day(&path, SystemTime::now())?.ok_or("none was made")?;
-        let known: Vec<_> = [&made].into_iter().chain(&before).cloned().collect();
+        let known: Vec<_> = std::iter::once(&made).chain(&before).cloned().collect();
         assert!(backups(&path).starts_with(&known), "{known:?}");
         age(&made, EVERY)?;
         before = Some(made);
