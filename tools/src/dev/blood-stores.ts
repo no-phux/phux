@@ -12,7 +12,7 @@ export interface Store {
 }
 
 /** Of a package of phux, or of a workspace that phux's tools put together. */
-const OURS = /\/blood\/(?:\.work|bench|client|desktop|engine|ghostty|model)(?:\/|$)/;
+const OURS = /\/blood\/(?:\.work|bench|client|desktop|dev|engine|ghostty|model)(?:\/|$)/;
 
 export function storeRoot(env = process.env): string {
   const cache = env["XDG_CACHE_HOME"] ?? join(env["HOME"] ?? homedir(), ".cache");

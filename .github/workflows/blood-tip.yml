@@ -105,10 +105,18 @@ jobs:
           "$BLOOD" test
           cd ../engine
           "$BLOOD" test
+      - name: Build pdev
+        if: steps.roll.outputs.waiting != 'true'
+        working-directory: blood/dev
+        run: |
+          "$BLOOD" test
+          "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
       - name: Benchmarks
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 4
-        run: bun tools/main.ts blood-bench blood/client && bun tools/main.ts blood-bench blood/engine
+        run: |
+          "$RUNNER_TEMP/pdev" bench blood/client
+          "$RUNNER_TEMP/pdev" bench blood/engine
       # A Blood with rules that our code breaks does not become the pin.
       - name: Lint our Blood
         if: steps.roll.outputs.waiting != 'true'
