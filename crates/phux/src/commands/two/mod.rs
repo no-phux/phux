@@ -93,6 +93,7 @@ const fn stays(command: &Command) -> bool {
         command,
         Command::Server(_)
             | Command::PreviewUpgrade(_)
+            | Command::Lua(_)
             | Command::Plugin(_)
             | Command::Pick(_)
             | Command::Play(_)

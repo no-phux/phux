@@ -288,6 +288,18 @@ The client decides which view operations it implements. The terminal
 adapter's `program_status` currently returns an empty `records` list.
 For status reporting see [OSC 7501](./program-protocol.md).
 
+On a phux 2.0 server, scripts reach blocks of every kind:
+
+- Each block in `session.view` and `session.list_blocks` has a `kind`, such as
+  `phux.terminal/shell`: who makes it, and as what.
+- A layout takes the same in `flavor`. Its `options` go to that creator.
+- `block.call` runs any method that a block's creator declares. Pass
+  `block_id`, `method`, `format` and `args`; the answer has `format` and
+  `result`. A call that cannot be undone is refused.
+
+In a plugin, `block.call` and the flavors of other creators need every
+[grant](./plugins.md#lua-script-grants): phux cannot tell what they reach.
+
 ### Script events
 
 For `rex.on(name, function(ctx, event) ... end)` and `rex.wait`, `ctx.origin`
@@ -308,6 +320,11 @@ Server [config hooks](./reference/hooks.md) use separate names and keys.
 | `terminal.process_changed` | `foreground.name`. The first name sets a baseline. Only a different name triggers the event. |
 | `terminal.child_exited` | `exit_code`, plus `error` for nonzero status. Sent before `block_closed` when status is known. |
 | `terminal.bell` | No additional fields |
+
+On a 2.0 server, a program that rings often is heard once a second. An event
+that another creator declares arrives as `CREATOR.EVENT` with its JSON fields.
+After an [upgrade](./reference/cli.md#phux-upgrade), a plugin's script starts
+again: it hears what happens from then on, and not what happened in between.
 
 Register handlers at load time. `rex.on` dispatches exact names in registration
 order. Successful `session.attach` and `session.detach` update a session filter.

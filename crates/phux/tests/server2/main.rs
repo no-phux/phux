@@ -31,6 +31,7 @@ mod input;
 mod lease;
 mod life;
 mod looks;
+mod lua;
 mod open;
 mod person;
 mod pictures;

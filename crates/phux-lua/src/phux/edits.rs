@@ -8,9 +8,10 @@ use phux_protocol::wire::info::SessionInfo;
 use serde_json::{Value, json};
 
 use crate::host::{ApiError, Args};
+use crate::rex::args;
 
 use super::conn::{Ctx, Found, find_block};
-use super::{args, errors, ids, layout, view};
+use super::{errors, ids, layout, view};
 
 /// `{revision}` after an edit of `session`.
 async fn revised(ctx: &mut Ctx, session: SessionId) -> Result<Value, ApiError> {
