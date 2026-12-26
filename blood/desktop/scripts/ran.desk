@@ -1,11 +1,13 @@
 # A shell is called by its last command, also in a session that is not open.
 # A trap says when a command begins, as the bash 3.2 of a Mac has no PS0.
+# The prompt's % is written \\045: the echo of the line that sets it must not look like it.
 focus
 size 1000 640
 wait $
-type exec bash
+type exec env PS1='b''> ' bash --norc
 key enter
-type PS1='\e]133;D;$?\a\e]133;A\a% \e]133;B\a'; trap 'printf "\033]133;C\a"' DEBUG
+wait b>
+type PS1='\e]133;D;$?\a\e]133;A\a\045 \e]133;B\a'; trap 'printf "\033]133;C\a"' DEBUG
 key enter
 wait %
 type true one-two
