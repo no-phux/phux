@@ -215,6 +215,7 @@ impl Play {
             state: State::Behind,
             pace: None,
             turn: 0,
+            missed: false,
             up: None,
             ending: None,
         };

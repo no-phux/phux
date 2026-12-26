@@ -150,6 +150,7 @@ impl Waiting {
             }),
             pace: None,
             turn: 0,
+            missed: false,
             up: None,
             ending: None,
         };
@@ -249,6 +250,7 @@ fn like(of: &View, state: State) -> View {
         state,
         pace: None,
         turn: 0,
+        missed: false,
         up: None,
         ending: None,
     }
@@ -371,6 +373,14 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
             };
             server.views.all.insert(tile, view);
         });
+        // A creator that never drew anything holds nobody up.
+        waiting.shows(vec![0; 100])?;
+        assert_eq!(waiting.shown_to()?, [2]);
+        waiting.written.wrote(200);
+        waiting.host.with(|server, _| {
+            let view = server.views.all.get_mut(&waiting.id);
+            view.map(|view| view.missed = true)
+        });
         let large = Cut {
             body: vec![0; 3 * BEHIND_BYTES].into(),
             ..cut(6)?
@@ -383,7 +393,7 @@ async fn a_large_picture_gets_its_turn_beside_what_always_changes() -> Tested {
         assert_eq!(waiting.sent()?, ["chunk 4", "picture after 6", "ready"]);
         waiting.written.wrote(4 * BEHIND_BYTES);
         waiting.host.with(|server, _| server.caught_up(1));
-        assert_eq!(waiting.sent()?, ["picture after 1", "ready"]);
+        assert_eq!(waiting.sent()?, ["picture after 2", "ready"]);
         Ok(())
     };
     LocalSet::new().run_until(beside).await
