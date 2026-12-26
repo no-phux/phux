@@ -202,6 +202,7 @@ pub(super) type AttachConfig = Result<phux_config::Config, phux_config::ConfigEr
 mod blood;
 mod bridge;
 pub(crate) mod far;
+mod goal;
 mod home;
 pub(crate) mod host_pipe;
 mod local;

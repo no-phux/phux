@@ -12,17 +12,19 @@ priv const TRIES: u64 = 20
 /// How long a server is waited for that said it starts again. launchd can hold one back for a minute.
 priv const RESTART_NS: u64 = 90000000000
 
-/// The status that tells the launcher that the server did not come back. The launcher says the rest.
+/// Tells the launcher that the server did not come back. It says the rest.
 priv const GONE: u8 = 69
+/// And that nothing is open there, which is said here.
+priv const NOTHING: u8 = 66
 
-/// How long a server on another machine is waited for, and the most between two tries. It is most
-/// often this machine that changed networks or slept.
+/// How long a server on another machine is waited for, and the most between two tries. Most
+/// often this machine changed networks or slept.
 priv const FAR_NS: u64 = 60000000000
 priv const FAR_RETRY_NS: u64 = 8000000000
 
 /// Why the loop over one connection stopped.
 priv enum Next {
-    /// The client is done; `why` is empty when the person asked for it.
+    /// The client is done; `why` is empty when the person asked.
     Over { why: str },
     /// Attach to another session.
     Go { target: bphux.Target },
@@ -51,7 +53,7 @@ pub fn attach(path: str, move target: bphux.Target, way: Way, move far: Far) -> 
     if why.is_empty() { return status }
     if clean { std.sys.Stdio.eprintln("phux: ${why}"); return 0 }
     std.sys.Stdio.eprintln("bphux: ${why}")
-    if status == GONE { status } else { 1 }
+    if status == 0 { 1 } else { status }
 }
 
 priv fn window(recorded: bool, input: std.os.Fd, output: std.os.Fd) -> std.sys.Winsize needs { std.sys.Tty } fails { std.sys.IoError } {
@@ -102,6 +104,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     let pictures = std.bytes.Bytes.new()
     ui.look.screen.pictures.leave(mut pictures)
     std.os.write_all(output, pictures) ?? {}
+    if core.no_session { status = NOTHING; if away { why = "${why}; `phux new NAME --remote ${ui.far.name}` begins one" } }
     let state = ui.state.clone()
     ui.acting.drop_talk(mut ui.jobs, state, "")
     ui.close()
@@ -116,11 +119,6 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     why
 }
 
-/// The status of a program that a signal ended, as a shell gives it.
-priv fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }
-
-priv fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
-
 /// Runs one connection after another until the client is done.
 priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, path: str, move target: bphux.Target, mut core: bphux.state.Core, mut ui: Ui) -> str needs { Io } {
     let tries: u64 = 0
@@ -130,6 +128,8 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
     let lost_ns = core.now_ns
     // How often in a row a server refused the version it was greeted with.
     let refused: u64 = 0
+    // Whether a session was shown. From then on nothing is started by coming back.
+    let came = false
     loop {
         // Both ends can have more to say than fits between them, and one that waited to be heard would never listen.
         std.os.set_nonblocking(server) ?? {}
@@ -144,23 +144,30 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         std.os.close_quiet(move server)
         // A server that takes the connection and drops it is not hurried.
         let at_once = core.placed
+        came = came || !core.client.session.name.is_empty()
         if core.placed { tries = 0; refused = 0; patience = usual; lost_ns = std.sys.Clock.now() }
         if core.restarts { patience = std.num.max(patience, RESTART_NS) }
         let two = std.mem.take(mut core.two)
         match move next {
-            .Over { why } => { core.two = move two; return why },
+            .Over { why } => {
+                let first: Option<bphux.Target> = if came { .None } else { first_session(core, target) }
+                let .Some(to) = first else { core.two = move two; return why }
+                target = to.clone()
+                at_once = true
+                ui.typing.anew()
+            },
             .Go { target: to } => {
                 target = move to
                 at_once = true
                 ui.typing.anew()
-                if two is .Some(_) { two = .Some(link_to(target, two)) }
+                if two is .Some(_) { two = .Some(link_to(target, two, .Begins)) }
             },
             .Other => {
                 refused += 1
                 if refused > 1 { return "the server speaks no version of phux's protocol that this client does" }
                 at_once = true
                 ui.typing.anew()
-                two = if two is .Some(_) { .None } else { .Some(link_to(target, .None)) }
+                two = if two is .Some(_) { .None } else { .Some(link_to(target, .None, if came { .Joins } else { .Begins })) }
             },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
@@ -197,7 +204,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    if two is .Some(_) { two = .Some(link_to(target, two)) }
+                    if two is .Some(_) { two = .Some(link_to(target, two, .Begins)) }
                 },
                 .Lost { .. } | .Other => {},
             }

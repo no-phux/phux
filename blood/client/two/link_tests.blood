@@ -56,7 +56,7 @@ priv fn opened_as(request: [u8], stream: u64) -> std.bytes.Bytes {
 priv fn linked(mut out: std.bytes.Bytes) -> (Link, Host, Key, Key) {
     let (h, left) = with_shell()
     let right = h.open(.Beside { block: left, side: .Right })
-    let l = Link.new("work", bphux.Launch {})
+    let l = Link.new("work", .Makes { what: bphux.Launch {} })
     let _ = l.hear(mut out, SEED, bphux.HELLO_OK, welcome_of(4)) ?? .Gone
     let _ = l.hear(mut out, SEED, APPLIED, named_answer(1, h.now.session.key)) ?? .Gone
     let _ = l.heard(mut out, l.mirror.read(h.now.clone()))

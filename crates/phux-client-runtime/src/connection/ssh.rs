@@ -37,14 +37,15 @@ fn shell_quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\\''"))
 }
 
-/// Start the server if it is not running, then bridge to its socket.
+/// Start the server if it is not running, with no session of its own, then
+/// bridge to its socket. A phux from before `--no-seed` is asked without it.
 ///
 /// The shell ssh starts reads no interactive profile, where the installer
 /// puts phux on `PATH`, so the places it installs to are searched last
 /// (`scripts/install.sh`: its default directory, then those `has_cli` knows).
 /// `sh` runs it whatever the login shell is; the program is its `$0`.
 fn remote_command(remote_phux: &str) -> String {
-    const BRIDGE: &str = r#"sh -c 'PATH="$PATH:${PHUX_INSTALL_DIR:-$HOME/.local/bin}:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH; "$0" server --ensure >/dev/null 2>&1; exec "$0" stdio-bridge'"#;
+    const BRIDGE: &str = r#"sh -c 'PATH="$PATH:${PHUX_INSTALL_DIR:-$HOME/.local/bin}:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH; "$0" server --ensure --no-seed >/dev/null 2>&1 || "$0" server --ensure >/dev/null 2>&1; exec "$0" stdio-bridge'"#;
     format!("{BRIDGE} {}", shell_quote(remote_phux))
 }
 
