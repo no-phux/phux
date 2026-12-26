@@ -212,6 +212,7 @@ impl Records {
             }
             .into(),
             name: new.name,
+            tags: BTreeSet::new(),
             detached: Some(
                 Detached {
                     why: why.into(),

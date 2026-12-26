@@ -144,6 +144,7 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"set_divider": {"between": [block, block_key(2)], "share": 1}}),
         json!({"set_front": {"block": block}}),
         json!({"block_rename": {"block": block, "name": "a"}}),
+        json!({"block_tag": {"block": block, "add": ["build"], "remove": ["old"]}}),
         json!({"set_reach": {"block": block, "reach": "granted"}}),
         json!({"set_acts_for": {"block": block, "acts_for": "unknown"}}),
         json!({"set_acts_for": {"block": block, "acts_for": {"one": {

@@ -51,6 +51,7 @@ tables! {
     TOMBSTONES = "tombstones", 1 of ["key", "removed_at"];
     QUARANTINE = "quarantine", 1 of
         ["id", "source", "at", "reason", "record", "columns", "seen"];
+    DATA = "data", 3 of ["at_kind", "at_key", "key", "value", "revision"];
 }
 
 impl Def {
@@ -187,8 +188,13 @@ pub(super) struct Shape(BTreeMap<&'static str, Vec<String>>);
 
 impl Shape {
     pub(super) fn read(conn: &Connection) -> Result<Self, Error> {
+        Self::of(conn, ALL)
+    }
+
+    /// Of some tables only, for a file that may not have the others.
+    pub(super) fn of(conn: &Connection, defs: &[&'static Def]) -> Result<Self, Error> {
         let mut unknown = BTreeMap::new();
-        for def in ALL {
+        for def in defs {
             let mut statement = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
             let names = statement.query_map([def.name], |row| row.get(0))?;
             let names = names.collect::<Result<Vec<String>, _>>()?;

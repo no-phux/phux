@@ -1,11 +1,14 @@
 //! The requests that change a [`super::Model`]. Each names only what it
 //! changes. The rules that apply them live elsewhere; this is vocabulary.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use super::facts::Facts;
 use super::ids::{BlockRef, HostKey};
 use super::layout::Share;
+use super::names::TagName;
 use super::open::Open;
 use super::party::{Reach, Role};
 use super::run::{CloseTarget, Outcome};
@@ -202,6 +205,18 @@ pub enum Op {
         block: BlockKey,
         /// Its new name.
         name: Option<String>,
+    },
+    /// Add tags to a block, and take tags off it. Needs Organize. An
+    /// unchanged set is no change. At most [`super::MAX_TAGS`] after it.
+    BlockTag {
+        /// The block.
+        block: BlockKey,
+        /// Tags to add. One already there stays.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        add: BTreeSet<TagName>,
+        /// Tags to take off. One that is not there is no change.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        remove: BTreeSet<TagName>,
     },
     /// Change who may see that a block exists.
     SetReach {

@@ -30,7 +30,7 @@ pub use asker::{Asker, AskerError};
 pub use launch::terminal;
 pub use link::{Link, LinkError};
 pub use only::{Candidate, NotOne, only_one};
-pub use requests::Sending;
+pub use requests::{DataRow, Sending};
 pub use row::{BlockRow, Placed, RowOutcome, RowPlace, RowRef, Who, WhoKind, row};
 pub use same::{NotTheSame, changes, read, same};
 pub use upgrade::{Upgraded, upgrade};

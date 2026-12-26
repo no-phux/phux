@@ -78,6 +78,16 @@ const fn check_external(text: &str) -> Result<(), NameError> {
     check_length(text, 1, 256)
 }
 
+/// A tag, as 1.x stores one and as `#tag` can name one: 1 to 256 bytes, not
+/// blank, and no control character. The same rule as a block's own name.
+fn check_tag(text: &str) -> Result<(), NameError> {
+    check_length(text, 1, crate::session::MAX_NAME_BYTES)?;
+    if !text.trim().is_empty() && !text.chars().any(char::is_control) {
+        return Ok(());
+    }
+    Err(NameError::Form("not blank, and free of control characters"))
+}
+
 macro_rules! name {
     ($(#[$doc:meta])* $name:ident, $check:ident) => {
         $(#[$doc])*
@@ -160,6 +170,13 @@ name!(
     /// `:` or `.`; neither `server` nor only dots.
     PluginId,
     check_plugin
+);
+name!(
+    /// A tag on a block: what `#build` names. 1 to 256 bytes, not blank,
+    /// and no control character. The same rule as a block's own name, which
+    /// is what 1.x tags are checked against when they are read back.
+    TagName,
+    check_tag
 );
 
 /// The exact preset that made a block, and who contributed it.

@@ -18,7 +18,7 @@ use super::mend::{self, Aside};
 use super::read::{self, Meta};
 use super::rows::PAST_ANY;
 use super::schema::{self, FORMAT, Found, Lock, MIN_READER};
-use super::table::Shape;
+use super::table::{self, Shape};
 use super::write::Db;
 use super::{Opened, Seed, Store, backups, begin, count, data_version};
 
@@ -120,6 +120,7 @@ impl Store {
         let data_version = data_version(&conn)?;
         let tx = begin(&mut conn, data_version, path)?;
         tx.execute_batch(schema::TABLES)?;
+        schema::ensure_data(&tx)?;
         let shape = Shape::default();
         let db = Db {
             tx: &tx,
@@ -175,8 +176,11 @@ impl Store {
             There::Unfinished => return Err(none(Error::Unfinished)),
             There::Store(conn) => conn,
         };
+        // Nothing is written before it is known that this build may.
+        let of_meta = Shape::of(&conn, &[table::META])?;
+        Meta::read(&conn, &of_meta)?.check_reader()?;
+        schema::ensure_data(&conn)?;
         let shape = Shape::read(&conn)?;
-        Meta::read(&conn, &shape)?.check_reader()?;
         let data_version = data_version(&conn)?;
 
         let tx = begin(&mut conn, data_version, path)?;

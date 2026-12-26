@@ -91,6 +91,7 @@ fn block(n: usize, session: SessionKey, host: Option<BlockKey>) -> Block {
         facts: FACTS.into(),
         made_by: made_by().into(),
         name: Some(format!("block {n}")),
+        tags: BTreeSet::new(),
         detached: host.map(shown),
         bound_to: host,
         runs_in: None,

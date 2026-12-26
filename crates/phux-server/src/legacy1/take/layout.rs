@@ -50,6 +50,7 @@ impl Remote {
             facts: Facts::UNSEEN.into(),
             made_by: entry.made_by.clone().into(),
             name: None,
+            tags: BTreeSet::new(),
             detached: None,
             bound_to: None,
             runs_in: None,

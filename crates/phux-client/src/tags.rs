@@ -102,13 +102,23 @@ async fn write_tags(
     Ok((outcome, degradation))
 }
 
+/// One tag as `phux tag` takes it: the leading `#` off, trimmed, or nothing
+/// when that leaves it empty. The same rule add and rm use.
+#[must_use]
+pub fn one(raw: &str) -> Option<&str> {
+    let text = raw.strip_prefix('#').unwrap_or(raw).trim();
+    (!text.is_empty()).then_some(text)
+}
+
 /// Strip an optional leading `#` from each supplied tag and drop empties /
 /// duplicates, so `phux tag add x #x` and `phux tag add x` are equivalent.
 fn normalize(tags: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for t in tags {
-        let t = t.strip_prefix('#').unwrap_or(t).trim();
-        if !t.is_empty() && !out.iter().any(|e| e == t) {
+        let Some(t) = one(t) else {
+            continue;
+        };
+        if !out.iter().any(|e| e == t) {
             out.push(t.to_owned());
         }
     }

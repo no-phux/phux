@@ -187,6 +187,7 @@ fn sound() -> Option<Model> {
             }
             .into(),
             name: None,
+            tags: BTreeSet::new(),
             detached: (n > 3).then(|| Detached { why, since }.into()),
             bound_to: match n {
                 4 => Some(block(1)),

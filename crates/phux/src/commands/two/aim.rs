@@ -164,6 +164,26 @@ impl Two {
         view.block(key).ok_or_else(gone)?;
         Ok(row(view, key))
     }
+
+    /// Every block a `#tag` names. Other words are the one block they mean.
+    pub(crate) async fn tagged(&mut self, target: &str) -> Result<Vec<wire::Match>, Refusal> {
+        let said = read(target)?;
+        self.check(&said)?;
+        if !matches!(said.target, Target::Tag(_)) {
+            return Ok(vec![self.block(target).await?]);
+        }
+        let found = self.link.resolve(&said).await?;
+        if found.is_empty() {
+            let message = format!("nothing here is called `{target}`");
+            return Err(Refusal::new(
+                codes::NO_SUCH_TARGET,
+                message,
+                LIST,
+                EXIT_FAILURE,
+            ));
+        }
+        Ok(found.into_iter().map(|one| (*one).clone()).collect())
+    }
 }
 
 /// The block that has the keyboard of the client that came last, of those

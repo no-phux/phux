@@ -1,8 +1,10 @@
 //! The changes a client can ask for.
 
+use std::collections::BTreeSet;
+
 use phux_core::block::{
     BlockKey, CloseTarget, FlavorRef, HostKey, LayoutNode, NewBlock, NewStack, NewTab, OnEnd, Op,
-    Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, Why,
+    Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, TagName, Why,
 };
 use phux_core::{Attrs, OperationId, Revision, SessionKey, SessionLifetime};
 use sha2::{Digest as _, Sha256};
@@ -275,6 +277,12 @@ impl Request {
     #[must_use]
     pub const fn rename_block(block: BlockKey, name: Option<String>) -> Self {
         Self::plain(Op::BlockRename { block, name })
+    }
+
+    /// Add tags to a block, and take tags off it.
+    #[must_use]
+    pub const fn tag(block: BlockKey, add: BTreeSet<TagName>, remove: BTreeSet<TagName>) -> Self {
+        Self::plain(Op::BlockTag { block, add, remove })
     }
 
     /// Name a tab, or clear its name. Never send a title that was made up for

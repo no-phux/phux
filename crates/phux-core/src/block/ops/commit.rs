@@ -327,6 +327,7 @@ const fn subject(op: &Op) -> (Option<SessionKey>, Option<TabKey>, Option<BlockKe
         }
         Op::Place { block, .. }
         | Op::BlockRename { block, .. }
+        | Op::BlockTag { block, .. }
         | Op::SetReach { block, .. }
         | Op::SetActsFor { block, .. }
         | Op::Rebind { block, .. }

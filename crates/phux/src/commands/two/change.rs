@@ -76,7 +76,11 @@ impl Two {
         Ok(same(&found.block.block).map_err(LinkError::from)?)
     }
 
-    async fn tab_called(&mut self, of: &SessionLine, name: &str) -> Result<TabKey, Refusal> {
+    pub(super) async fn tab_called(
+        &mut self,
+        of: &SessionLine,
+        name: &str,
+    ) -> Result<TabKey, Refusal> {
         self.watch(of).await?;
         let view = self.view()?;
         let mut tabs = view.tabs().filter(|tab| tab.name.as_deref() == Some(name));
@@ -166,6 +170,9 @@ pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     let Some(target) = args.target else {
         return Err(nothing_to_kill());
     };
+    if matches!(read(&target).map(|said| said.target), Ok(Target::Tag(_))) {
+        return kill_tagged(two, &target, args.yes, json).await;
+    }
     let operation = named(args.idempotency_key.as_deref())?;
     let thing = match two.thing(&target).await {
         Ok(thing) => thing,
@@ -194,6 +201,27 @@ pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
     let members =
         matches!(thing, Thing::Session(_)).then(|| u32::try_from(ends).unwrap_or(u32::MAX));
     Ok(killed(json, &target, members))
+}
+
+/// `#tag` ends every block that has it, as 1.x does.
+async fn kill_tagged(mut two: Two, target: &str, yes: bool, json: bool) -> Done {
+    let found = two.tagged(target).await?;
+    let several = if found.len() > 1 {
+        format!(" ({} blocks)", found.len())
+    } else {
+        String::new()
+    };
+    if let Err(code) = confirmed_for(json, yes, &format!("kill {target}{several}")) {
+        return Ok(code);
+    }
+    for one in &found {
+        let block = same(&one.block.block).map_err(LinkError::from)?;
+        two.link
+            .done(&Request::close(CloseTarget::Block(block), 0))
+            .await?;
+    }
+    let members = u32::try_from(found.len()).ok();
+    Ok(killed(json, target, members.filter(|_| found.len() > 1)))
 }
 
 fn killed(json: bool, target: &str, members: Option<u32>) -> ExitCode {
@@ -229,6 +257,20 @@ async fn stop_server(mut two: Two) -> Done {
 pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
     let json = two.json;
     let target = &args.target;
+    // 1.x refuses a tag that names several. One match is that block.
+    if matches!(read(target).map(|said| said.target), Ok(Target::Tag(_))) {
+        let found = two.tagged(target).await?;
+        if found.len() != 1 {
+            let message = format!("'{target}' names {} blocks; rm takes one", found.len());
+            let remedy = "name one block (`@N` or a key `^ab23cd`)";
+            return Err(Refusal::new(
+                codes::SELECTOR_NOT_SINGLE,
+                message,
+                remedy,
+                EXIT_FAILURE,
+            ));
+        }
+    }
     let thing = two.thing(target).await?;
     if let Err(code) = confirmed_for(json, args.yes, &format!("remove {target}{}", on_there())) {
         return Ok(code);

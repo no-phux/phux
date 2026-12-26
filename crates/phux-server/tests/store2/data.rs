@@ -1,0 +1,174 @@
+//! Plugin values: they survive a restart, leave with their place, and keep
+//! their bounds.
+
+use phux_core::block::{BlockKey, CloseTarget, Outcome};
+use phux_core::{SessionLifetime, Stamp};
+use phux_server::org_store::v2::{DataRefuse, Store};
+use rusqlite::Connection;
+
+use super::server::{Server, plain};
+use crate::host::{close, new_tab};
+
+type Tested<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+fn place(server: &mut Server) -> (phux_core::SessionKey, BlockKey) {
+    let session = server.session("work", SessionLifetime::Persistent);
+    let block = server.block(plain(), new_tab(session));
+    (session, block)
+}
+
+#[test]
+fn a_restart_keeps_a_value() -> Tested {
+    let mut server = Server::new();
+    let (_, block) = place(&mut server);
+    let wrote = server
+        .store
+        .data_put("block", block.as_bytes(), "note", Some(b"hi"), Some(0))?;
+    assert_eq!(wrote, 1);
+    let (dir, _, now) = server.stop();
+    let again = Store::open(&dir.path().join("v2.sqlite3"), now)?;
+    let kept = again.store.data_get("block", block.as_bytes(), "note")?;
+    let kept = kept.map(|kept| (kept.value, kept.revision));
+    assert_eq!(kept, Some((b"hi".to_vec(), 1)));
+    Ok(())
+}
+
+#[test]
+fn closing_the_block_removes_its_values_and_an_older_store_still_opens() -> Tested {
+    let mut server = Server::new();
+    let (session, block) = place(&mut server);
+    let tab = server
+        .host
+        .model
+        .tab_of(block)
+        .map(|tab| tab.key)
+        .ok_or("it is in no tab")?;
+    server
+        .store
+        .data_put("block", block.as_bytes(), "note", Some(b"hi"), Some(0))?;
+    server
+        .store
+        .data_put("tab", tab.as_bytes(), "note", Some(b"tab"), Some(0))?;
+    server
+        .store
+        .data_put("session", session.as_bytes(), "note", Some(b"ses"), Some(0))?;
+    server
+        .store
+        .data_put("host", &[], "note", Some(b"host"), Some(0))?;
+    server.end(block, Outcome::Unobserved);
+    server.ok(close(CloseTarget::Session(session), 0));
+    let (dir, _, now) = server.stop();
+    let path = dir.path().join("v2.sqlite3");
+    let opened = Store::open(&path, now)?;
+    assert!(
+        opened
+            .store
+            .data_get("block", block.as_bytes(), "note")?
+            .is_none()
+    );
+    assert!(
+        opened
+            .store
+            .data_get("tab", tab.as_bytes(), "note")?
+            .is_none()
+    );
+    assert!(
+        opened
+            .store
+            .data_get("session", session.as_bytes(), "note")?
+            .is_none()
+    );
+    assert_eq!(
+        opened
+            .store
+            .data_get("host", &[], "note")?
+            .map(|kept| kept.value),
+        Some(b"host".to_vec())
+    );
+    drop(opened);
+    Connection::open(&path)?.execute_batch("DROP TABLE data")?;
+    let mut older = Store::open(&path, Stamp(now.0 + 1))?;
+    assert!(older.store.data_get("host", &[], "note")?.is_none());
+    older
+        .store
+        .data_put("host", &[], "again", Some(b"ok"), Some(0))?;
+    Ok(())
+}
+
+#[test]
+fn an_old_revision_is_refused_with_the_one_it_has() -> Tested {
+    let mut server = Server::new();
+    let session = server.session("work", SessionLifetime::Persistent);
+    let at = session.as_bytes();
+    assert_eq!(
+        server
+            .store
+            .data_put("session", at, "k", Some(b"v"), Some(0))?,
+        1
+    );
+    let stale = server
+        .store
+        .data_put("session", at, "k", Some(b"w"), Some(0));
+    assert!(matches!(stale, Err(DataRefuse::Stale { current: 1 })));
+    assert_eq!(
+        server
+            .store
+            .data_get("session", at, "k")?
+            .map(|kept| kept.value),
+        Some(b"v".to_vec())
+    );
+    let gone = server
+        .store
+        .data_put("session", at, "missing", None, Some(1));
+    assert!(matches!(gone, Err(DataRefuse::Stale { current: 0 })));
+    assert_eq!(server.store.data_put("session", at, "k", None, Some(1))?, 0);
+    assert!(server.store.data_get("session", at, "k")?.is_none());
+    Ok(())
+}
+
+#[test]
+fn each_bound_is_refused() -> Tested {
+    let mut server = Server::new();
+    let session = server.session("work", SessionLifetime::Persistent);
+    let at = session.as_bytes();
+    let long = "k".repeat(257);
+    let over = server
+        .store
+        .data_put("session", at, &long, Some(b"v"), Some(0));
+    assert!(matches!(over, Err(DataRefuse::Bound(_))));
+    let big = vec![0; 64 * 1024 + 1];
+    let over = server
+        .store
+        .data_put("session", at, "big", Some(&big), Some(0));
+    assert!(matches!(over, Err(DataRefuse::Bound(_))));
+    let reserved = server
+        .store
+        .data_put("session", at, "phux.own", Some(b"x"), Some(0));
+    assert!(matches!(reserved, Err(DataRefuse::Reserved)));
+
+    let value = vec![1; 64 * 1024];
+    let mut host_hit = false;
+    for place in 0..32u8 {
+        let mut n = 0u32;
+        loop {
+            let key = format!("k{n}");
+            let put = server
+                .store
+                .data_put("block", &[place], &key, Some(&value), Some(0));
+            match put {
+                Ok(_) => n += 1,
+                Err(DataRefuse::Bound(why)) if why.contains("1 MiB") => break,
+                Err(DataRefuse::Bound(why)) if why.contains("16 MiB") => {
+                    host_hit = true;
+                    break;
+                }
+                other => panic!("bound {place}.{n}: {other:?}"),
+            }
+        }
+        if host_hit {
+            break;
+        }
+    }
+    assert!(host_hit, "the host bound was never hit");
+    Ok(())
+}

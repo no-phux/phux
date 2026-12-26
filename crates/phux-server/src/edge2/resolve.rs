@@ -80,10 +80,9 @@ pub fn resolve(
         Target::Block(_, name) => look.named(name.as_str()),
         Target::Named(name) => look.session_or_block(name.as_str())?,
         Target::Tab(session, tab) => return Err(look.tab(session.as_str(), tab.as_str())),
-        Target::Tag(_) => {
-            let message = format!("`{words}`: this phux keeps no tags");
-            return Err(No::new(ErrorCode::NotFound, "not_found", message));
-        }
+        // Every block with the tag, of any kind. Nothing else is named: a
+        // miss does not hint at a block that does not have it.
+        Target::Tag(tag) => look.tagged(tag.as_str()),
     };
     if blocks.is_empty() {
         return Err(look.nothing());
@@ -226,6 +225,10 @@ impl<'a> Look<'a> {
 
     fn named(&self, name: &str) -> Vec<&'a Block> {
         self.blocks(|block| block.name.as_deref() == Some(name))
+    }
+
+    fn tagged(&self, tag: &str) -> Vec<&'a Block> {
+        self.blocks(|block| block.tags.iter().any(|name| name.as_str() == tag))
     }
 
     fn sessions(&self, fits: impl Fn(&phux_core::block::Session) -> bool) -> usize {

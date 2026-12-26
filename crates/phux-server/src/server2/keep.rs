@@ -19,6 +19,14 @@ impl Stored {
     pub(super) const fn new(store: Store, seq: u64) -> Self {
         Self { store, seq }
     }
+
+    pub(super) const fn store(&self) -> &Store {
+        &self.store
+    }
+
+    pub(super) const fn store_mut(&mut self) -> &mut Store {
+        &mut self.store
+    }
 }
 
 impl Keep for Stored {

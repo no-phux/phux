@@ -5841,6 +5841,14 @@
         "started_by": {
           "$ref": "#/$defs/Attribution",
           "description": "Who opened it. Never changes."
+        },
+        "tags": {
+          "description": "Tags people and programs find it by. Empty is left out. At most\n[`MAX_TAGS`].",
+          "items": {
+            "$ref": "#/$defs/TagName"
+          },
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "required": [
@@ -9058,6 +9066,44 @@
         },
         {
           "additionalProperties": false,
+          "description": "Add tags to a block, and take tags off it. An unchanged set is no\nchange. At most [`super::MAX_TAGS`] after it.",
+          "properties": {
+            "block_tag": {
+              "properties": {
+                "add": {
+                  "description": "Tags to add. One already there stays.",
+                  "items": {
+                    "$ref": "#/$defs/TagName"
+                  },
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "block": {
+                  "$ref": "#/$defs/BlockKey",
+                  "description": "The block."
+                },
+                "remove": {
+                  "description": "Tags to take off. One that is not there is no change.",
+                  "items": {
+                    "$ref": "#/$defs/TagName"
+                  },
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "block"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "block_tag"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Change who may see that a block exists.",
           "properties": {
             "set_reach": {
@@ -11114,6 +11160,10 @@
     "TabKey": {
       "description": "Names a tab forever.",
       "pattern": "^[a-z2-7]{26}$",
+      "type": "string"
+    },
+    "TagName": {
+      "description": "1 to 256 bytes, not blank, and no control character",
       "type": "string"
     },
     "Target": {

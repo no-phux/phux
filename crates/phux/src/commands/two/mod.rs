@@ -24,6 +24,7 @@ mod place;
 mod resource;
 mod send_keys;
 mod snapshot;
+mod tag;
 mod wait;
 mod watch;
 mod wheel;
@@ -194,6 +195,7 @@ async fn verb(two: Two, command: Command) -> Done {
         Command::Spawn(args) => open::spawn(two, args).await,
         Command::Status(args) => about::status(two, args).await,
         Command::SwapPane(args) => place::swap(two, args).await,
+        Command::Tag(args) => tag::run(two, args).await,
         Command::Unlock(args) => change::unlock(two, args).await,
         Command::Version(args) => Ok(about::version(&two, &args)),
         Command::Whoami(args) => about::whoami(two, args).await,

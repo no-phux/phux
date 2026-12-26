@@ -9,6 +9,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Act;
 use phux_protocol::v2::terminal::{EVENTS, events_bytes};
+use phux_protocol::v2::words::Target;
 use tokio::time::Instant;
 
 use super::{Done, Refusal, Two, codes};
@@ -26,11 +27,24 @@ pub(super) type Quiet = (Duration, Duration);
 
 pub(super) async fn run(mut two: Two, args: SendKeysArgs) -> Done {
     check_send_keys(&args.keys).map_err(|why| key_spec_refusal(&why))?;
-    let found = two.block(&args.target).await?;
     let events = events_for(&args.keys);
-    two.type_in(&found, &events, quiet(args.when_quiet, args.timeout))
-        .await?;
-    let panes = [ResourceId::local(found.alias.0)];
+    let quiet = quiet(args.when_quiet, args.timeout);
+    // A `#tag` reaches every block that has it, as it does on 1.x.
+    let found = if matches!(
+        super::aim::read(&args.target).map(|said| said.target),
+        Ok(Target::Tag(_))
+    ) {
+        two.tagged(&args.target).await?
+    } else {
+        vec![two.block(&args.target).await?]
+    };
+    for one in &found {
+        two.type_in(one, &events, quiet).await?;
+    }
+    let panes: Vec<_> = found
+        .iter()
+        .map(|one| ResourceId::local(one.alias.0))
+        .collect();
     Ok(report_receipt(
         two.json,
         &SentDocument::new(&panes, events.len()),

@@ -17,7 +17,7 @@ use super::external::conversation_id;
 use super::names::Names;
 use super::old::{Old, Strange};
 use super::report::{Counts, Note, Report};
-use crate::legacy1::{block_key, tab_key, take};
+use crate::legacy1::{block_key, give_tags, tab_key, take};
 use crate::org_store::v1::Stored as _;
 use crate::org_store::v2::Seed;
 
@@ -55,6 +55,8 @@ pub fn convert(old: &Old, standing: &Standing) -> Result<Converted, Error> {
     let mut rows = take(&old.org);
     // First, because what is left out below had a number too.
     let renumbered = known::number(old, &mut rows);
+    // After the numbers are the ones people know: tags are stored by those.
+    give_tags(&mut rows, &old.live.tags);
     let mut work = Work {
         old,
         names: Names::of(old, &rows),

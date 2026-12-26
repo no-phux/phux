@@ -1,13 +1,16 @@
 //! Requests that change what a block says about itself.
 
+use std::collections::BTreeSet;
+
 use super::answer::Refusal;
 use super::open::vouched;
 use super::work::Work;
 use crate::actor::Verb;
 use crate::block::ids::BlockRef;
 use crate::block::model::shown_with;
+use crate::block::names::TagName;
 use crate::block::party::Role;
-use crate::block::record::{Block, Detached, Home, Why};
+use crate::block::record::{Block, Detached, Home, MAX_TAGS, Why};
 use crate::block::request::Op;
 use crate::block::rule::Record;
 use crate::block::run::CloseTarget;
@@ -28,6 +31,7 @@ impl Work<'_> {
                 block.chosen.name = !creator;
                 Ok(())
             }
+            Op::BlockTag { block, add, remove } => self.tag(*block, add, remove),
             Op::SetReach { block, reach } => {
                 self.may_edit(Record::Block(*block))?;
                 let creator = self.caller.made(self.block(*block)?);
@@ -55,6 +59,29 @@ impl Work<'_> {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Add and take off tags. One that is already as asked is no change, so
+    /// its revision stays. Taking off comes first, so a name in both stays.
+    fn tag(
+        &mut self,
+        key: BlockKey,
+        add: &BTreeSet<TagName>,
+        remove: &BTreeSet<TagName>,
+    ) -> Result<(), Refusal> {
+        self.may_edit(Record::Block(key))?;
+        let now = self.block(key)?.tags.clone();
+        let mut tags = now.clone();
+        tags.retain(|tag| !remove.contains(tag));
+        tags.extend(add.iter().cloned());
+        if tags.len() > MAX_TAGS {
+            return Err(Refusal::Invalid("a block has at most 32 tags"));
+        }
+        if tags == now {
+            return Ok(());
+        }
+        self.block_mut(key)?.tags = tags;
+        Ok(())
     }
 
     /// Refuse unless the caller is the server or the block's own creator.

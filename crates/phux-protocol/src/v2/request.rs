@@ -6,12 +6,14 @@
 //! reports about its runs has messages of its own
 //! ([`super::creator`]).
 
+use std::collections::BTreeSet;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::keys::{BlockKey, BlockRef, HostKey, OperationId, Revision, RunId, SessionKey, TabKey};
 use super::layout::{LayoutNode, Share, Side};
-use super::names::{ExternalId, FlavorRef};
+use super::names::{ExternalId, FlavorRef, TagName};
 use super::party::{Reach, Role};
 use super::record::{OnEnd, Why};
 use super::run::CloseTarget;
@@ -286,6 +288,18 @@ pub enum Op {
         block: BlockKey,
         /// Its new name.
         name: Option<String>,
+    },
+    /// Add tags to a block, and take tags off it. An unchanged set is no
+    /// change. At most [`super::MAX_TAGS`] after it.
+    BlockTag {
+        /// The block.
+        block: BlockKey,
+        /// Tags to add. One already there stays.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        add: BTreeSet<TagName>,
+        /// Tags to take off. One that is not there is no change.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        remove: BTreeSet<TagName>,
     },
     /// Change who may see that a block exists.
     SetReach {

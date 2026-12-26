@@ -105,7 +105,9 @@ impl<'a> Viewer<'a> {
         }
     }
 
-    pub(super) const fn sees_all(&self) -> bool {
+    /// Whether nothing is hidden from them.
+    #[must_use]
+    pub const fn sees_all(&self) -> bool {
         self.everything
     }
 
@@ -113,7 +115,9 @@ impl<'a> Viewer<'a> {
         self.person
     }
 
-    pub(super) fn sees_session(&self, key: SessionKey) -> bool {
+    /// Whether they may know this session is here.
+    #[must_use]
+    pub fn sees_session(&self, key: SessionKey) -> bool {
         self.everything || (self.sees_session)(key)
     }
 

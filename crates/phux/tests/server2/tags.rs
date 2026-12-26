@@ -1,0 +1,49 @@
+//! Tags on blocks, and `#tag` across sessions.
+
+use crate::cli::{phux, with};
+use crate::server::Server;
+
+type Tested = Result<(), Box<dyn std::error::Error>>;
+
+#[test]
+fn a_tag_names_blocks_in_two_sessions_and_no_other() -> Tested {
+    let server = Server::new();
+    let work = with(&server, "work", &["cat"]);
+    let play = with(&server, "play", &["cat"]);
+    let quiet = with(&server, "quiet", &["cat"]);
+    for at in [&work, &play] {
+        let said = phux(&server, &["tag", "add", "--json", at, "build"]);
+        assert_eq!(said.code, Some(0), "{said:?}");
+        let doc = said.json();
+        assert_eq!(doc["action"], "add");
+        assert_eq!(doc["terminals"][0]["tags"][0], "build");
+    }
+    let listed = phux(&server, &["tag", "ls", "--json", "#build"]);
+    assert_eq!(listed.code, Some(0), "{listed:?}");
+    let listed = listed.json();
+    let rows = listed["terminals"].as_array().ok_or("no list")?;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let named: Vec<_> = rows
+        .iter()
+        .map(|row| row["terminal"].as_str().unwrap_or_default())
+        .collect();
+    assert!(named.contains(&work.as_str()), "{named:?}");
+    assert!(named.contains(&play.as_str()), "{named:?}");
+    assert!(!named.contains(&quiet.as_str()), "{named:?}");
+
+    let missed = phux(&server, &["tag", "ls", "--json", "#gone"]);
+    assert_ne!(missed.code, Some(0), "a tag on nothing is a miss");
+
+    let killed = phux(&server, &["kill", "--yes", "--json", "#build"]);
+    assert_eq!(killed.code, Some(0), "{killed:?}");
+    let work_left = phux(&server, &["ls", "--json", "work"]);
+    let play_left = phux(&server, &["ls", "--json", "play"]);
+    assert_eq!(work_left.json()["blocks"].as_array().map(Vec::len), Some(0));
+    assert_eq!(play_left.json()["blocks"].as_array().map(Vec::len), Some(0));
+    let quiet_left = phux(&server, &["ls", "--json", "quiet"]);
+    assert_eq!(
+        quiet_left.json()["blocks"].as_array().map(Vec::len),
+        Some(1)
+    );
+    Ok(())
+}
