@@ -40,6 +40,7 @@ SESSION_READ
   3 00000002
   4 01010101010101010101010101010101
   5 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  6 776f726b
   15 {"party":{"block":{"host":"vkvkvkvkvkvkvkvkvkvkvkvkvi","block":"aeaqcaibaeaqcaibaeaqcaibae"}},"evidence":{"relayed":{"by":"xo53xo53xo53xo53xo53xo53xm"}},"label":"Anna"}
 RESOLVE
   1 00000005
