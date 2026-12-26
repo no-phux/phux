@@ -29,6 +29,12 @@ int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high) 
     return NATIVE_OK;
 }
 
+/* A window behind others, in the Dock or on another desktop is not seen. */
+int32_t phux_native_is_seen(uint64_t window) {
+    NSWindow *w = native_window_of(window);
+    return !w || (w.occlusionState & NSWindowOcclusionStateVisible) != 0;
+}
+
 /* What System Settings says a double-click there does. */
 static void act_twice(NSWindow *w) {
     NSString *what = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];

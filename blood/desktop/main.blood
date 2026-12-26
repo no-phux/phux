@@ -127,7 +127,9 @@ pub fn main() -> u8 needs { Io } {
                 native.take_drops(r.window_handle(id))
             }
             for id in [w.id for w in a.windows] { let _ = r.with_window(id) { mut w => if a.sync_images(id, mut w) { changed = true } } }
+            for w in mut a.windows { w.seen = !w.stowed && r.is_open(w.id) && native.is_seen(r.window_handle(w.id)) }
             if paint(mut studio, jobs, done, mut r, mut a) { changed = true }
+            if a.tell_seen() { soon = true }
             // Sizes and what the person did leave at once.
             for l in mut a.lines { l.send() }
             kept.keep(mut r, mut a, now)
