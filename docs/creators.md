@@ -346,7 +346,8 @@ and give the first answer again. **Remember finished operations for 24 hours.**
 ```
 
 You decide whether it counts. The first one you take closes the question
-everywhere.
+everywhere. To ask under the same `id` again, raise `revision` above the last
+one: an answer names both, so an old answer never meets a new question.
 
 **You send**
 

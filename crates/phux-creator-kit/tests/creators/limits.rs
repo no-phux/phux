@@ -180,6 +180,33 @@ fn a_records_number_can_not_break_the_counting() {
     });
 }
 
+/// An answer names the revision it is for, so an old one never meets a question
+/// that is asked again.
+#[test]
+fn a_question_that_is_over_is_asked_again_under_a_higher_revision() {
+    run(async {
+        let host = Host::new();
+        let mut evil = Puppet::new(&host, "evil.app").await;
+        let at = evil.announce("t", &json!({})).await;
+        let ask = |revision: u64| {
+            json!({
+                "id": "deploy", "revision": revision, "title": "?", "form": "confirm",
+            })
+        };
+        evil.about(&at, "block_ask", &ask(3)).await;
+        evil.about(&at, "block_unask", &json!({"ask": "deploy"}))
+            .await;
+        for old in [2, 3] {
+            evil.about(&at, "block_ask", &ask(old)).await;
+            let refused = evil.hear("refused").await;
+            assert!(refused["why"].to_string().contains("settled"), "{refused}");
+        }
+        evil.about(&at, "block_ask", &ask(4)).await;
+        host.settle().await;
+        assert_eq!(host.asks(key(&at)).len(), 1);
+    });
+}
+
 /// Many large questions are as bad as one endless one. What one of them
 /// leaves behind when it closes or shrinks is free again.
 #[test]
