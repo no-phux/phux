@@ -144,14 +144,14 @@ pub(in crate::runtime) const fn remote_listener_configured(
 /// With no mode set (`mode_unset`) the server is `local` too; where the
 /// overlay listener would otherwise have bound, that is said once at info,
 /// since such a host served it with no configuration before ADR-0179.
-pub(in crate::runtime) fn auto_overlay_allowed(
+pub(crate) fn auto_overlay_allowed(
     ports: AutoOverlayPorts,
     no_auto_listen: bool,
     posture: crate::policy::PolicyPosture,
     mode_unset: bool,
+    default_profile: bool,
 ) -> bool {
-    let gate_open = ports.any()
-        && auto_overlay_gate_open(no_auto_listen, phux_config::instance::is_default_profile());
+    let gate_open = ports.any() && auto_overlay_gate_open(no_auto_listen, default_profile);
     let local_only = posture.is_local();
     if gate_open && local_only && mode_unset {
         info!(

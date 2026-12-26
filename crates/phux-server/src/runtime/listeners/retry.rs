@@ -34,7 +34,8 @@ pub(crate) enum Waits {
 }
 
 impl Waits {
-    fn is_behind(&self) -> bool {
+    /// Whether a 1.x server lives that comes first.
+    pub(super) fn is_behind(&self) -> bool {
         matches!(self, Self::Behind(lives) if lives())
     }
 }
@@ -128,6 +129,29 @@ pub(super) async fn retry_until_bindable(
             on_change(&err);
         }
     }
+}
+
+/// Wait until no 1.x server lives that comes first, and none came back for
+/// [`STAYS_FREE`]. Whether it is so; if not, the server stops. For a way that
+/// has no port of its own: both servers would be found under one name.
+#[cfg_attr(
+    not(any(test, feature = "line2")),
+    expect(dead_code, reason = "only a 2.0 server waits this way")
+)]
+pub(super) async fn until_alone(waits: impl Fn() -> Waits, token: &CancellationToken) -> bool {
+    let old = waits();
+    if !old.is_behind() {
+        return true;
+    }
+    let probe = || {
+        if old.is_behind() {
+            Err(ErrorKind::AddrInUse.into())
+        } else {
+            Ok(())
+        }
+    };
+    let ended = retry_until_bindable(ErrorKind::AddrInUse, waits(), probe, |_| {}, token);
+    matches!(ended.await, Retried::Bindable)
 }
 
 #[cfg(test)]
@@ -259,6 +283,22 @@ mod tests {
         .await;
         assert!(matches!(outcome, Retried::Bindable));
         assert!(start.elapsed() < Duration::from_hours(1) + MAX_DELAY);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_way_without_a_port_waits_until_1x_is_gone() {
+        let start = Instant::now();
+        let token = CancellationToken::new();
+        let lives =
+            |until: u64| move || Waits::Behind(Box::new(move || start.elapsed().as_secs() < until));
+        assert!(until_alone(lives(0), &token).await);
+        assert!(until_alone(|| Waits::Briefly, &token).await);
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert!(until_alone(lives(1000), &token).await);
+        let waited = start.elapsed().as_secs();
+        assert!((1180..1220).contains(&waited), "after {waited} s");
+        token.cancel();
+        assert!(!until_alone(lives(9000), &token).await);
     }
 
     #[tokio::test(start_paused = true)]

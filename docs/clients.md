@@ -50,7 +50,9 @@ answers to tap; a tap sends it right away. For the rest, type.
 
 **The phone can't connect?** It has to be able to reach your computer. The easy
 way is to have both on [Tailscale](https://docs.phux.sh/tailscale). Without it, run
-`phux pair --iroh` and scan that code; it finds its own way through. On iPhone,
+`phux pair --iroh` and scan that code; it finds its own way through. While phux
+1.x and 2.0 run side by side, a firewall has to let the phone through to the port
+two further on as well. On iPhone,
 allow Local Network when it asks.
 
 **It says "Outcome unknown" after you answered?** The connection dropped halfway.

@@ -18,6 +18,7 @@ mod discover;
 pub(super) mod one;
 pub(super) mod remote;
 mod retry;
+mod stand_in;
 #[cfg(feature = "line2")]
 pub(crate) mod two;
 
@@ -68,10 +69,11 @@ impl ConfiguredListeners {
     }
 
     /// The overlay ports no explicitly configured address claimed.
-    pub(in crate::runtime) const fn unclaimed_overlay_ports(&self) -> AutoOverlayPorts {
+    pub(in crate::runtime) fn unclaimed_overlay_ports(&self) -> AutoOverlayPorts {
+        let free = |asked: Option<SocketAddr>, port| asked.is_none().then_some(port);
         AutoOverlayPorts {
-            ws: self.ws_addr.is_none(),
-            quic: self.quic_addr.is_none(),
+            ws: free(self.ws_addr, DEFAULT_WS_PORT),
+            quic: free(self.quic_addr, DEFAULT_QUIC_PORT),
         }
     }
 
@@ -135,7 +137,10 @@ impl RemoteListeners {
             accepts.push(Box::pin(home.accept(quic)));
         }
         for &(transport, addr, first) in &self.waiting {
-            accepts.push(Box::pin(serve_when_bindable(transport, addr, first, home)));
+            let is_held = first == std::io::ErrorKind::AddrInUse;
+            let stands_in = is_held && home.waits().is_behind();
+            let serves = serve_when_bindable(transport, addr, first, stands_in, home);
+            accepts.push(Box::pin(serves));
         }
         accepts
     }
@@ -190,9 +195,10 @@ async fn serve_when_bindable(
     transport: RemoteListenerTransport,
     addr: SocketAddr,
     first: std::io::ErrorKind,
+    stands_in: bool,
     home: &impl Home,
 ) -> Result<(), ServerError> {
-    let outcome = retry::retry_until_bindable(
+    let bindable = retry::retry_until_bindable(
         first,
         home.waits(),
         || retry::probe_bind(transport, addr),
@@ -201,8 +207,11 @@ async fn serve_when_bindable(
             record_waiting(home, transport, addr, err);
         },
         home.stops(),
-    )
-    .await;
+    );
+    let outcome = tokio::select! {
+        outcome = bindable => outcome,
+        never = stand_in::serve(transport, addr, home), if stands_in => match never {},
+    };
     match outcome {
         retry::Retried::Cancelled => return Ok(()),
         retry::Retried::GaveUp(err) => {
@@ -272,17 +281,17 @@ pub(in crate::runtime) const fn auto_overlay_gate_open(
 
 /// Which auto-bound overlay ports no explicit address claimed.
 #[derive(Debug, Clone, Copy)]
-pub(in crate::runtime) struct AutoOverlayPorts {
-    /// The WebSocket port ([`DEFAULT_WS_PORT`]) is unclaimed.
-    pub(in crate::runtime) ws: bool,
-    /// The QUIC port ([`DEFAULT_QUIC_PORT`]) is unclaimed.
-    pub(in crate::runtime) quic: bool,
+pub(crate) struct AutoOverlayPorts {
+    /// The WebSocket port ([`DEFAULT_WS_PORT`]), if unclaimed.
+    pub(crate) ws: Option<u16>,
+    /// The QUIC port ([`DEFAULT_QUIC_PORT`]), if unclaimed.
+    pub(crate) quic: Option<u16>,
 }
 
 impl AutoOverlayPorts {
     /// With neither port free, detection has no consumer and must not run.
     pub(in crate::runtime) const fn any(self) -> bool {
-        self.ws || self.quic
+        self.ws.is_some() || self.quic.is_some()
     }
 }
 
@@ -291,7 +300,7 @@ impl AutoOverlayPorts {
 /// loops are live, and keeps retrying until an address appears (#2430). With
 /// nothing to bind it parks on cancellation, so `select_all` still reads a
 /// first completion as "an accept loop ended".
-pub(in crate::runtime) async fn serve_auto_overlay_listeners(
+pub(crate) async fn serve_auto_overlay_listeners(
     gate_open: bool,
     ports: AutoOverlayPorts,
     detect: fn() -> Vec<std::net::IpAddr>,
@@ -307,7 +316,7 @@ pub(in crate::runtime) async fn serve_auto_overlay_listeners(
             (ports.ws, RemoteListenerTransport::Wss),
             (ports.quic, RemoteListenerTransport::Quic),
         ] {
-            if free {
+            if free.is_some() {
                 let slot = RemoteListenerSlot::waiting_for_address(transport);
                 home.record(slot);
             }
@@ -320,8 +329,8 @@ pub(in crate::runtime) async fn serve_auto_overlay_listeners(
     };
 
     let remote = RemoteListeners::bind(
-        ports.ws.then(|| SocketAddr::new(ip, DEFAULT_WS_PORT)),
-        ports.quic.then(|| SocketAddr::new(ip, DEFAULT_QUIC_PORT)),
+        ports.ws.map(|port| SocketAddr::new(ip, port)),
+        ports.quic.map(|port| SocketAddr::new(ip, port)),
         home,
     )
     .await;

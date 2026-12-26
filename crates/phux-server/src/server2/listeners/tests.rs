@@ -34,6 +34,7 @@ use crate::transport::peer_identity_from_uds;
 use crate::workload::{WorkloadPaths, WorkloadRegistry, init_authority};
 
 mod asks;
+mod beside;
 mod linked;
 mod site;
 
