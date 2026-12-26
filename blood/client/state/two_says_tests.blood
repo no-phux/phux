@@ -36,11 +36,11 @@ test "what a block does and asks is said of its pane" {
 
 test "what runs in a block is asked about before it closes" {
     let c = met()?
-    assert c.client.panes[0].runs() == "a program"
+    assert c.ends(c.client.panes[0]) == "a program"
     said_two(mut c, 1, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"detail\":{\"occupant\":{\"foreground\":\"zsh\",\"is_pane_shell\":true}}}}}")?
-    assert c.client.panes[0].runs() == ""
+    assert c.ends(c.client.panes[0]) == ""
     said_two(mut c, 2, "{\"status\":{\"block\":\"${A.text()}\",\"status\":{\"detail\":{\"occupant\":{\"foreground\":\"node\",\"script\":\"build.js\",\"password\":true}}}}}")?
-    assert c.client.panes[0].runs() == "node" && c.client.panes[0].script == "build.js" && c.client.panes[0].password
+    assert c.ends(c.client.panes[0]) == "node" && c.client.panes[0].script == "build.js" && c.client.panes[0].password
 }
 
 test "a program's note goes to the person as plain text" {

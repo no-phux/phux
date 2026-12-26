@@ -63,7 +63,7 @@ priv fn open_first(mut c: Core) fails { std.Malformed } {
     input.push_str("terminal.event/1")
     input.push_u16_be(16)
     input.push_str("terminal.bytes/1")
-    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (7, input.view_of().to_vec())]))?
+    c.apply(bphux.two.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, std.bytes.of_str(bphux.two.VT)), (7, input.view_of().to_vec())]))?
     let size = std.bytes.Bytes.new()
     size.push_u32_be(40)
     size.push_u32_be(23)

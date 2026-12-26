@@ -21,10 +21,9 @@ pub struct Reader {
     pub paper: Paper = Paper.none(),
     priv markdown: bool = false,
     pub shows: Shows = .Drawn,
-    /// The first row in view, how many have room below the bar, and what the wheel turned of the next.
+    /// The first row in view, how many have room, and what the wheel turned of the next.
     pub top: u64 = 0,
     priv fits: u64 = 1,
-    priv high: f32 = 0.0,
     priv rest: f32 = 0.0,
     pub sought: Option<Sought> = .None,
     pub marked: Option<Span> = .None,
@@ -46,6 +45,8 @@ pub enum Reading {
     Copy,
     Find,
     Finding(desk.base.Finding),
+    All,
+    Unmark,
     /// At a place of the text in view, in points.
     Press { x: f32, y: f32, clicks: u32 },
     Drag { x: f32, y: f32 },
@@ -70,11 +71,9 @@ priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
 
 /// Breaks the lines for that room. The line at the top stays there.
 pub fn Reader.fit(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
-    r.high = room.h
     let line = if r.top < r.paper.rows.len() { r.paper.rows[r.top].line } else { 0 }
     let cell = ui.Size { w: std.num.max(f.cell.w, 1.0), h: std.num.max(f.cell.h, 1.0) }
-    let bar: f32 = if r.sought is .Some(_) { desk.base.FIND_BAR } else { 0.0 }
-    r.fits = std.num.max((std.num.max(room.h - bar, 0.0) / cell.h).to_u64(), 1)
+    r.fits = std.num.max((room.h / cell.h).to_u64(), 1)
     if r.paper.fit((std.num.max(room.w - 2.0 * EDGE, 0.0) / cell.w).to_u64()) && line > 0 { r.top = r.paper.row_of(line) }
     r.go(r.top)
 }
@@ -95,8 +94,10 @@ pub fn update(mut r: Reader, f: desk.base.Facts, room: ui.Size, move does: Readi
         .End { last } => r.go(if last is .Top { 0 } else { r.paper.rows.len() }),
         .Source => if r.markdown { r.shows = if r.shows is .Drawn { .Source } else { .Drawn }; r.turn_over(f, room) },
         .Copy => r.give(mut out),
-        .Find => { if r.sought is .None { r.sought = .Some(Sought {}) }; r.fit(f, room) },
-        .Finding(m) => r.finds(f, room, move m),
+        .Find => if r.sought is .None { r.sought = .Some(Sought {}) },
+        .Finding(m) => r.finds(move m),
+        .All => r.marked = if r.paper.text.is_empty() { .None } else { .Some(Span { from: 0, to: r.paper.text.len() }) },
+        .Unmark => r.marked = .None,
         .Press { x, y, clicks } => {
             let at = r.byte_at(f, x, y)
             r.begun = .Some(at)
@@ -131,8 +132,20 @@ priv fn Reader.follow(mut r: Reader, n: u64) -> Option<str> {
     .None
 }
 
-priv fn Reader.finds(mut r: Reader, f: desk.base.Facts, room: ui.Size, move does: desk.base.Finding) {
-    if does is .End { r.sought = .None; r.fit(f, room); return }
+/// Looks for that from the top of what is in view.
+pub fn Reader.seek(mut r: Reader, text: str, exact: bool) {
+    r.sought = .Some(Sought { text: text.clone(), exact })
+    r.look_from_here()
+}
+
+/// The match in view, and how many there are.
+pub fn Reader.found(r: Reader) -> Option<(u64, u64)> {
+    let .Some(s) = r.sought else { return .None }
+    .Some(if s.hits.is_empty() { (0, 0) } else { (s.at + 1, s.hits.len()) })
+}
+
+priv fn Reader.finds(mut r: Reader, move does: desk.base.Finding) {
+    if does is .End { r.sought = .None; return }
     let .Some(s) = std.mem.take(mut r.sought) else { return }
     match move does {
         .Look { text } => { s.text = text; r.sought = .Some(move s); r.look_from_here(); return },
@@ -178,10 +191,6 @@ priv fn Reader.byte_at(r: Reader, f: desk.base.Facts, x: f32, y: f32) -> u64 {
 
 /// Draws it in a room of that size.
 pub fn draw(r: Reader, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Reading>) {
-    if r.sought is .Some(s) {
-        let now: (u64, u64) = if s.hits.is_empty() { (0, 0) } else { (s.at + 1, s.hits.len()) }
-        v.scope("find", |move m: desk.base.Finding| -> Reading { .Finding(move m) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, s.text, s.exact, .Some(now), .On, room.w, mut v))
-    }
     let n = r.paper.rows.len()
     let end = std.num.min(r.top + r.fits, n)
     let lit = r.lit(f, end)

@@ -1,0 +1,39 @@
+# needs creator run
+# only 2.0: a program of any language offers a picture and a document there
+# Both are panes like any other: in the list until they have a place, in a split, zoomed, closed and brought back.
+focus
+size 1100 700
+wait $
+sh phux creator run -- sh "$REPO/blood/desktop/scripts/show.sh" "$REPO/docs/assets/logo.png" "$REPO/packaging/blood-desktop/icon.png" > "$HOME/made" 2>&1 &
+wait Plan hidden
+click Plan hidden
+gone Plan hidden
+wait first step
+click Drawing hidden
+gone Drawing hidden
+wait Drawing, a picture
+wait Plan hidden
+sh phux insert-pane @2 @3 --split vertical && phux insert-pane @3 @4 --split horizontal
+gone hidden
+wait first step
+wait Drawing, a picture
+shot tiles.png
+click first step
+run fill-window
+gone Drawing, a picture
+run fill-window
+wait Drawing, a picture
+sh touch "$HOME/go"
+wait all done
+run close-pane
+wait Closed Plan
+gone all done
+run undo
+wait all done
+click Drawing, a picture
+run close-pane
+wait Closed Drawing
+run undo
+wait Drawing, a picture
+gone Not all that was typed
+shot tiles-back.png

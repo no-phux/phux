@@ -31,9 +31,7 @@ priv fn other_session(v: bphux.two.View) -> OtherSession {
         let .Some(drawn) = v.drawn(key) else { continue }
         s.tabs.push(OtherTab { name: t.name.clone(), panes: [PaneId.local(number_of(v, b)) for b in drawn.blocks()] })
     }
-    for r in v.blocks {
-        if r.block.detached is .Some(.Other { .. }) && v.closing(r.block.key) is .None { s.hidden.push(PaneId.local(number_of(v, r.block.key))) }
-    }
+    for key in v.off_screen() { s.hidden.push(PaneId.local(number_of(v, key))) }
     s
 }
 
