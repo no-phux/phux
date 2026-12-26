@@ -18,8 +18,18 @@ pub const FIRST: str = "main"
 
 /// Goes out with the hello, whose answer it does not need: that saves a far server's line a round trip.
 pub fn Link.begin(mut l: Link, mut out: std.bytes.Bytes, seed: [u8]) {
+    if l.everywhere && l.start is .Joins | .Begins { .. } { l.enter(mut out); return }
     // A session that is known is only good at the server that it is of.
     if l.session is .None { l.settle_on(mut out, seed) }
+}
+
+/// Follows every session and reads the one that is meant, which the server finds by its name: that saves another.
+/// If it finds none, the list that comes after that says what to do.
+priv fn Link.enter(mut l: Link, mut out: std.bytes.Bytes) {
+    if l.session is .None { l.stage = .Choosing }
+    subscribe(mut out, l.number(), l.host, .None, true)
+    l.read_again(mut out)
+    l.list(mut out)
 }
 
 /// Asks for the session, or for the list to find it in.

@@ -223,6 +223,7 @@ impl Reading {
                 caller: None,
                 session,
                 host: None,
+                name: None,
                 asked_by: None,
             };
             link.send(read).await?;

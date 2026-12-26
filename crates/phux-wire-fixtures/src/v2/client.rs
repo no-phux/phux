@@ -101,6 +101,7 @@ fn asks() -> Vec<FromClient> {
             caller: Some(2),
             session: session(1),
             host: Some(FAR),
+            name: Some("work".to_owned()),
             asked_by: Some(asked_by().into()),
         }
         .into(),

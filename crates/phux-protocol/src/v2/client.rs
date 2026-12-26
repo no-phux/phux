@@ -122,6 +122,12 @@ messages! {
             session: SessionKey = 4,
             /// The linked host it is on. Absent: this one.
             host: Option<HostKey> = 5,
+            /// The name of the one to read when there is no such session, for
+            /// who has no list yet and sends a key of zeros. Empty: the one
+            /// that this person was shown last, else one that somebody shows,
+            /// or the first with anything in it. An older server refuses this
+            /// as it does any session it lacks.
+            name: Option<String> = 6,
             /// Who asked another host for it.
             asked_by: AskedBy = 15,
         }
