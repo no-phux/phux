@@ -120,10 +120,14 @@ impl Two {
             self = Self { link, json, socket };
         }
         without(&[
-            ("--viewer", attach_role() == RolePolicy::VIEWER),
-            ("--take", attach_role() == RolePolicy::TAKEOVER),
-            ("--lock-size", lock_size),
-            ("--rec", rec.is_some()),
+            ("--viewer", attach_role() == RolePolicy::VIEWER, ""),
+            ("--take", attach_role() == RolePolicy::TAKEOVER, ""),
+            ("--lock-size", lock_size, ""),
+            (
+                "--rec",
+                rec.is_some(),
+                "`phux rec --help` says how to record a block",
+            ),
         ])?;
         let name = match target {
             AttachTarget::ByName(name) => name,
