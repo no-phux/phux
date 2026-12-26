@@ -86,7 +86,7 @@ pub fn Core.close_box_two(mut c: Core) {
     let .Some(p) = c.client.popup else { return }
     let .Some(k) = c.block_of(p.pane) else { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
-    l.shut_popup(mut c.out, c.seed, k)
+    let _ = l.shut_popup(mut c.out, c.seed, k)
     c.two = .Some(move l)
     c.show_two()
 }
