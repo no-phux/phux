@@ -11,6 +11,7 @@ pub struct Line {
     pub key: Key,
     pub name: str,
     pub tabs: u64 = 0,
+    pub blocks: u64 = 0,
     pub waiting: u64 = 0,
     pub unseen: u64 = 0,
     /// What it says of its project, in the words that 1.x has for the same.
@@ -21,6 +22,8 @@ pub struct Sessions {
     /// Until the first read there is nothing to change.
     pub here: bool = false,
     priv live: u64 = 0,
+    /// The session that takes in what names no other. Every host has one.
+    pub intake: Key = Key {},
     pub lines: Vec<Line> = [],
     /// Clients by number, with the session that each shows.
     priv shown: Vec<(u64, Key)> = [],
@@ -48,7 +51,7 @@ priv fn ask_sessions(mut out: std.bytes.Bytes, request: u32) {
 
 priv fn read_line(c: std.json.Cursor) -> Line fails { std.json.Bad, std.Malformed } {
     let s = c.field("session")?
-    let l = Line { key: key_of(s, "key")?, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)? }
+    let l = Line { key: key_of(s, "key")?, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), blocks: c.u64_or("blocks", 0)?, waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)? }
     let .Some(a) = s.opt_field("attrs")? else { return l }
     if a.opt_str("project")? is .Some(label) { l.attrs.push(("project.label", label)) }
     if a.opt_str("project_link")? is .Some(link) { l.attrs.push(("project.link", link)) }
@@ -67,6 +70,7 @@ priv fn read_client(c: std.json.Cursor) -> (u64, Option<Key>) fails { std.json.B
 /// One part of the list. True when all of it is here.
 pub fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
     let c = std.json.Cursor.new(bphux.field(body, 4) ?? b"")
+    if opt_key(c, "intake")? is .Some(k) { s.intake = k }
     let (live, lines, shown) = std.mem.take(mut s.part) ?? (c.u64_or("live", 0)?, [], [])
     if c.opt_field("sessions")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { lines.push(read_line(x)?) } }
     if c.opt_field("clients")? is .Some(all) {
