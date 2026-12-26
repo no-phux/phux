@@ -78,6 +78,9 @@ define_server_feature_word! {
         /// The server applies `phux.view.size-release/v1`
         /// ([`crate::wire::frame::VIEW_SIZE_RELEASE_KEY`]).
         SizeRelease = SIZE_RELEASE = 0x0001_0000,
+        /// The server answers `CHECKOUT` `wait`
+        /// ([`crate::checkout::CheckoutRequest::Wait`]).
+        CheckoutWait = CHECKOUT_WAIT = 0x0002_0000,
     }
 }
 

@@ -20,10 +20,12 @@ mod path;
 mod pr;
 mod renamed;
 mod show;
+mod stamp;
 mod types;
 
 pub use path::relative;
 use path::{checkout_rel, io_error, map_open, path_list};
+pub use stamp::stamp;
 
 use entry::read_entry;
 use parse::{
@@ -69,6 +71,14 @@ const MAX_SCANNED_ENTRIES: usize = 50_000;
 
 /// One commit as [`parse_commit`] reads it.
 const LOG_FORMAT: &str = "%H%x1f%h%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s";
+
+const STATUS: [&str; 5] = [
+    "status",
+    "--porcelain=v2",
+    "--branch",
+    "-z",
+    "--untracked-files=all",
+];
 
 const GIT_ENV: [(&str, &str); 4] = [
     ("GIT_OPTIONAL_LOCKS", "0"),
@@ -120,16 +130,7 @@ impl Checkout {
 
     /// Branch, upstream, and every change with line counts.
     pub fn status(&self) -> Result<Snapshot> {
-        let out = self.git_ok(
-            &[
-                "status",
-                "--porcelain=v2",
-                "--branch",
-                "-z",
-                "--untracked-files=all",
-            ],
-            MAX_LISTING_OUTPUT,
-        )?;
+        let out = self.git_ok(&STATUS, MAX_LISTING_OUTPUT)?;
         let text = complete_records(&out);
         let status = parse_status(&text);
         let total = (!out.truncated).then_some(status.entries.len());

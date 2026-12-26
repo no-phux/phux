@@ -5,6 +5,7 @@ use super::*;
 
 mod collapse;
 mod show;
+mod stamp;
 
 /// A fresh repository named for its test, so tests run in parallel.
 fn repo(name: &str) -> PathBuf {

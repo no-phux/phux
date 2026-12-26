@@ -305,19 +305,14 @@ impl Drop for StopBlockingOpen {
 }
 
 #[test]
-fn a_connection_holds_at_most_four_feed_waits() {
+fn a_connection_holds_only_so_many_waits() {
     let client = crate::state::ClientId(90_001);
     let other = crate::state::ClientId(90_002);
-    let first = try_feed_permit(client).expect("a connection may hold four waits");
-    let second = try_feed_permit(client).expect("a connection may hold four waits");
-    let third = try_feed_permit(client).expect("a connection may hold four waits");
-    let fourth = try_feed_permit(client).expect("a connection may hold four waits");
-    assert!(try_feed_permit(client).is_none());
-    let extra = try_feed_permit(other).expect("another connection has its own cap");
-    drop(extra);
-    drop(fourth);
-    assert!(try_feed_permit(client).is_some());
-    drop((first, second, third));
+    let mut held: Vec<_> = std::iter::from_fn(|| try_wait_permit(client)).collect();
+    assert_eq!(held.len(), super::wait_permit::WAITS_PER_CONNECTION);
+    assert!(try_wait_permit(other).is_some(), "it has a cap of its own");
+    held.pop();
+    assert!(try_wait_permit(client).is_some());
 }
 
 #[tokio::test]

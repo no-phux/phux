@@ -7,7 +7,6 @@
 
 mod bulk;
 mod db;
-mod feed_permit;
 mod grep;
 mod journal;
 mod journal_trash;
@@ -16,6 +15,7 @@ mod rate;
 mod scan;
 #[cfg(test)]
 mod stage_gate;
+mod wait_permit;
 #[cfg(test)]
 use stage_gate::{
     arm_stage_cap_gate, arm_stage_quota_gate, clear_stage_cap_gate, clear_stage_quota_gate,
@@ -33,8 +33,8 @@ use phux_protocol::share::{MAX_SHARE_WAIT_SECS, ShareAnswer, ShareCode, ShareReq
 use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use feed_permit::try_feed_permit;
 use store::ShareStore;
+pub(crate) use wait_permit::try_wait_permit;
 
 /// Whether this share removal is past the bulk-delete rail and must be held.
 pub(crate) fn hold_share_rm(

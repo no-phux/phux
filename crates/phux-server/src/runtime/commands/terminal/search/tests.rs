@@ -28,11 +28,7 @@ async fn a_search_leaves_out_panes_the_grant_does_not_cover() -> Tested {
                     let pane = s.add_pane_to_session(session).ok_or("no pane")?;
                     let bundle = seeded_terminal(20, 5, b"a secret");
                     tokio::task::spawn_local(bundle.actor.run());
-                    Ok(s.register_resource_handle(
-                        pane,
-                        bundle.handle,
-                        bundle.token,
-                    )?)
+                    Ok(s.register_resource_handle(pane, bundle.handle, bundle.token)?)
                 })
                 .collect()
         })?;
