@@ -10,7 +10,7 @@ use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use phux_tui::attach::driver::blocks::{Left, run as show};
 use phux_tui::attach::{attach_role, set_attach_role};
 
-use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, LIST, Refusal, Two, codes, without};
+use super::{Done, EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE, Refusal, Two, codes, without};
 #[cfg(feature = "blood-tui")]
 use crate::commands::attach::{attach_in_blood, finalize_recording, report_attach_end};
 use crate::commands::attach_cli::{declare_size_lock, declared_attach_role, plan_rec};
@@ -143,7 +143,7 @@ fn over(end: Result<AttachEnd, AttachError>) -> Done {
         Err(why) => Err(Refusal::new(
             codes::CLI_ERROR,
             why.to_string(),
-            LIST,
+            super::LIST,
             EXIT_FAILURE,
         )),
     }
