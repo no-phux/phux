@@ -163,8 +163,13 @@ impl Place {
     }
 
     pub(super) fn join(&self, grant: &ConnectionGrant) -> Guest {
+        self.join_as(grant, false)
+    }
+
+    pub(super) fn join_as(&self, grant: &ConnectionGrant, only_looks: bool) -> Guest {
         let (out, written) = Out::new();
-        let hello = ask::Hello::new("a guest");
+        let mut hello = ask::Hello::new("a guest");
+        hello.only_looks = Some(only_looks);
         let mut caller = owner();
         caller.actor.principal = grant.principal().clone();
         let id = self

@@ -124,8 +124,20 @@ impl Scope {
     /// What it may do `on` that. With a class, what it may do to content of
     /// that class, which no grant gives that does not name it.
     fn on(&self, on: On<'_>, class: Option<ControlClass>) -> Allowed {
+        let may = self.granted(on, class);
+        if !self.only_looks {
+            return may;
+        }
+        Allowed {
+            verbs: may.verbs.intersect(LOOKS),
+            held: may.held.intersect(LOOKS),
+        }
+    }
+
+    /// The same, if the client did not say that it only looks.
+    fn granted(&self, on: On<'_>, class: Option<ControlClass>) -> Allowed {
         let hidden = matches!(on, On::Block(block) if block.reach != Reach::Granted);
-        let mut may = match &self.clauses {
+        match &self.clauses {
             None => Allowed {
                 verbs: Verbs::ALL,
                 held: Verbs::EMPTY,
@@ -134,24 +146,16 @@ impl Scope {
             Some(_) => self.sum(|selector| {
                 class.map_or_else(|| covers(selector, on), |class| names(selector, class, on))
             }),
-        };
-        if self.only_looks {
-            may = Allowed {
-                verbs: may.verbs.intersect(LOOKS),
-                held: may.held.intersect(LOOKS),
-            };
         }
-        may
     }
 
-    /// What it may do with the block as it is `now` and could not as it `was`.
-    /// A class is granted wherever the block is.
+    /// What it may do with the block as it is `now` and could not as it `was`,
+    /// or only once the owner said yes. That a connection only looks says
+    /// nothing of the next one. A class is granted wherever the block is.
     fn gains(&self, was: &Block, now: &Block) -> Verbs {
-        let [was, now] = [was, now].map(|block| {
-            let may = self.on(On::Block(block), None);
-            may.verbs.union(may.held)
-        });
-        now.without(was)
+        let [was, now] = [was, now].map(|block| self.granted(On::Block(block), None));
+        let asked = now.held.without(was.verbs).without(was.held);
+        now.verbs.without(was.verbs).union(asked)
     }
 
     fn sees_session(&self, key: SessionKey) -> bool {
