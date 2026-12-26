@@ -112,7 +112,8 @@ struct Over {
 
 impl Question {
     /// What was carried here from the server process before.
-    pub(super) fn goes_on(self) -> Self {
+    pub(super) fn goes_on(mut self) -> Self {
+        self.end_if_over();
         let before = self.said.clone().filter(|_| self.open.is_some());
         Self { before, ..self }
     }
@@ -136,6 +137,7 @@ impl Question {
         {
             return (None, None);
         }
+        self.end_if_over();
         if self.is_waited_for() {
             return (None, None);
         }
@@ -154,9 +156,16 @@ impl Question {
     }
 
     /// Whether what is open is a question of `phux ask`.
-    fn is_waited_for(&self) -> bool {
-        let is_asked = |ask: &Ask| ask.until.is_none_or(|until| now_stamp() <= until);
-        self.open.as_ref().is_some_and(is_asked) && matches!(self.by, By::Command)
+    const fn is_waited_for(&self) -> bool {
+        self.open.is_some() && matches!(self.by, By::Command)
+    }
+
+    /// The server shows a question no more once its time is over.
+    fn end_if_over(&mut self) {
+        let until = self.open.as_ref().and_then(|ask| ask.until);
+        if until.is_some_and(|until| until <= now_stamp()) {
+            self.close();
+        }
     }
 
     /// Open `asked` under `id`, about `link` if there is one. The same id while
@@ -172,6 +181,7 @@ impl Question {
         by: By,
     ) -> Result<Turn, String> {
         let id = AskId::new(id).map_err(|why| why.to_string())?;
+        self.end_if_over();
         if self.is_waited_for() && matches!(by, By::Dialog { .. }) {
             return Err("somebody waits for the answer to another question there".to_owned());
         }
@@ -231,7 +241,8 @@ impl Question {
     }
 
     /// What became of a question of `phux ask`.
-    pub(super) fn state_of(&self, of: &AskRef) -> Option<AskState> {
+    pub(super) fn state_of(&mut self, of: &AskRef) -> Option<AskState> {
+        self.end_if_over();
         let is_it = |id: &AskId, revision: u64| {
             id.as_str() == of.id && of.revision.is_none_or(|of| of == revision)
         };
