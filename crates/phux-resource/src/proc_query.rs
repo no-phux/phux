@@ -133,6 +133,20 @@ pub fn process_start_time(pid: i32) -> Option<u64> {
     start::start_time(pid)
 }
 
+/// Whether `pid` has ended and nobody has collected it.
+///
+/// In a container whose first program collects nothing, its number stays
+/// taken for good. macOS answers no question about such a one
+/// ([`process_start_time`]).
+#[must_use]
+pub fn has_ended(pid: i32) -> bool {
+    if !cfg!(target_os = "linux") {
+        return false;
+    }
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
+    stat.is_ok_and(|stat| start::is_over(&stat))
+}
+
 /// `pid`'s start time in Unix ms (Linux adds `/proc/stat` `btime`, read
 /// once, so it is stable per process to within a second of absolute
 /// error).
@@ -176,6 +190,12 @@ mod start {
             .nth(STARTTIME_INDEX_AFTER_COMM)?
             .parse::<u64>()
             .ok()
+    }
+
+    /// Field 3 of `/proc/<pid>/stat`: a zombie, or one that is just going.
+    pub(super) fn is_over(stat: &str) -> bool {
+        let after_comm = stat.rsplit_once(')').map_or("", |(_, rest)| rest);
+        matches!(after_comm.split_whitespace().next(), Some("Z" | "X"))
     }
 
     /// The `btime` line of `/proc/stat`: boot time in whole Unix seconds.
