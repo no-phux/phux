@@ -2,9 +2,9 @@
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
 //! block, but for [`SEARCH`]: one only tells which folder it is in, whatever kind
-//! it is. Each but [`KEEP_AWAKE`] and [`SSH_REPLY`] only reads, and is asked in
-//! [`JSON`]. All but [`SEARCH`] take
-//! `Input`, for they show what no pane does: a client that only looks gets none.
+//! it is. All but [`SSH_REPLY`] are asked in [`JSON`]. All but [`SEARCH`] and
+//! [`AWAKE`] take `Input`, for they show what no pane does: a client that only
+//! looks gets none. [`UPGRADE`] and [`RELOAD`] are for who may do everything.
 
 use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
