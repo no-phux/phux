@@ -1,0 +1,133 @@
+//! A computer that the 2.0 server here has linked. It passes a client's
+//! connection on, and the client speaks with the server there.
+
+use phux_protocol::v2::client as ask;
+use phux_protocol::v2::client::Hello;
+use phux_protocol::v2::server::ToClient;
+
+use crate::box_there::Any;
+use crate::client::Client;
+use crate::looks::{dismissed, not_allowed};
+use crate::server::until;
+
+/// A 2.0 server that has linked another.
+fn pair() -> (Any, Any) {
+    let near = Any::start(2);
+    let far = Any::start(2);
+    near.links(&far);
+    (near, far)
+}
+
+fn to(computer: &str) -> ask::To {
+    ask::To {
+        request_id: 7,
+        computer: computer.to_owned(),
+    }
+}
+
+/// Why no way is given to `computer`.
+fn refusal(near: &Any, computer: &str) -> String {
+    let mut client = Client::silent(&near.socket());
+    client.send(to(computer));
+    let why = client.last_words();
+    assert!(client.is_over());
+    why
+}
+
+#[test]
+fn a_block_on_a_linked_computer_is_reached() {
+    let (near, far) = pair();
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    near.does(&["send-keys", "box/@1", "typed", "Enter"]);
+    until("what was typed", || {
+        near.does(&["snapshot", "box/@1"])
+            .contains("typed")
+            .then_some(())
+    });
+    for list in [&["ls", "box"][..], &["ls", "--remote", "box"]] {
+        assert!(near.does(list).contains("work"));
+    }
+    near.does(&["snapshot", "box/work"]);
+    assert_ne!(near.says(&["kill", "box/work", "--yes"]).code, Some(0));
+    near.does(&["kill", "box/@1", "--yes"]);
+    until("it ends there", || {
+        (far.says(&["snapshot", "@1"]).code != Some(0)).then_some(())
+    });
+}
+
+#[test]
+fn who_only_looks_does_so_there_too_and_cannot_take_it_back() {
+    let (near, far) = pair();
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    let mut hello = Hello::new("a test");
+    hello.only_looks = Some(true);
+    let mut looker = Client::through(&near.socket(), "box", hello);
+    not_allowed("the others' leave", looker.ask(dismissed));
+
+    looker.send(Hello::new("a test"));
+    assert!(looker.last_words().contains("hello before"));
+    assert!(looker.is_over());
+}
+
+#[test]
+fn nothing_goes_over_a_way_before_hello() {
+    let (near, _far) = pair();
+    let mut client = Client::silent(&near.socket());
+    client.send(to("box"));
+    client.hear();
+    client.send(ask::Ping { nonce: 1 });
+    assert!(client.last_words().contains("HELLO comes first"));
+    assert!(client.is_over());
+}
+
+#[test]
+fn a_way_is_only_asked_for_first_and_only_once() {
+    let (near, _far) = pair();
+    let mut client = Client::new(&near.socket());
+    client.send(to("box"));
+    assert!(client.last_words().contains("hello before"));
+
+    // The server there has linked nobody, and is no step to a third.
+    let mut client = Client::through(&near.socket(), "box", Hello::new("a test"));
+    client.send(to("box"));
+    assert!(client.last_words().contains("hello before"));
+}
+
+#[test]
+fn only_a_linked_computer_is_reached_and_that_by_its_name() {
+    let (near, _far) = pair();
+    for other in ["elsewhere", "ssh://box", "-oProxyCommand=true", ""] {
+        let why = refusal(&near, other);
+        assert!(why.contains("is linked here"), "{other}: {why}");
+    }
+}
+
+#[test]
+fn both_ends_of_a_way_close_when_one_goes() {
+    let (near, far) = pair();
+    let mut client = Client::through(&near.socket(), "box", Hello::new("a test"));
+    drop(far);
+    until("the end", || client.is_over().then_some(()));
+    // The server here goes on.
+    near.does(&["ls"]);
+}
+
+#[test]
+fn one_program_has_so_many_ways_and_no_more() {
+    let (near, _far) = pair();
+    let ways: Vec<Client> = (0..32)
+        .map(|_| {
+            let mut client = Client::silent(&near.socket());
+            client.send(to("box"));
+            client.hear();
+            client
+        })
+        .collect();
+    assert!(refusal(&near, "box").contains("too many"));
+    drop(ways);
+    until("a place", || {
+        let mut client = Client::silent(&near.socket());
+        client.send(to("box"));
+        matches!(client.hear(), ToClient::Done(_)).then_some(())
+    });
+}

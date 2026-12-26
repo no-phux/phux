@@ -30,12 +30,14 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 mod ends;
 mod failed;
 mod here;
+mod linked;
 mod targets;
 
 use ends::Carried;
 pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
 use failed::{LOST, refused};
+pub(crate) use linked::linked;
 
 /// A way that is open: its socket, the computer, and what goes over it.
 struct Way {
@@ -175,13 +177,18 @@ fn carry(
 }
 
 async fn dial(computer: &str) -> Result<Bridge, Refusal> {
-    let dial: Dial = async { Target::resolve(computer, None)?.plan().await }
+    let dial: Dial = async { target(computer)?.plan().await }
         .await
         .map_err(|why| refused(computer, &why, EXIT_FAILURE))?;
     let first = Box::pin(Session::dial(&dial))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
     Bridge::open(&dial, first).map_err(|why| failed(computer, &why.into()))
+}
+
+/// Where `computer` is reached: through the server here, or as it was added.
+pub(crate) fn target(computer: &str) -> Result<Target, String> {
+    linked(computer).map_or_else(|| Target::resolve(computer, None), Ok)
 }
 
 /// A target or link that reads as `COMPUTER/` and a pane, tab or session.
@@ -208,13 +215,13 @@ fn is_number(there: &str) -> bool {
     )
 }
 
-/// `text` as an added computer and the target there. `None` for a target of
+/// `text` as another computer and the target there. `None` for a target of
 /// this computer. Refused when nobody can say which of the two it is.
 pub(crate) fn split(text: &str, socket: &Path) -> Result<Option<(String, String)>, Refusal> {
     let Some((computer, there)) = halves(text) else {
         return Ok(None);
     };
-    if !is_added(&computer)? {
+    if !is_dialed(&computer)? {
         return Ok(None);
     }
     if !is_number(&there) && here::fits_here(text, &computer, socket)? {
@@ -223,17 +230,17 @@ pub(crate) fn split(text: &str, socket: &Path) -> Result<Option<(String, String)
     Ok(Some((computer, there)))
 }
 
-/// Whether `computer` is one that only this side knows. A linked machine of
-/// the same name goes first; one that is switched off is refused, because a
-/// target must not go to another computer when that changes.
-fn is_added(computer: &str) -> Result<bool, Refusal> {
+/// Whether this side opens the connection to `computer`: it was added, or it
+/// is linked and the server here passes connections on. A 1.x server has the
+/// panes of a linked one among its own.
+fn is_dialed(computer: &str) -> Result<bool, Refusal> {
     if remote::find(computer).is_none() {
-        return Ok(false);
+        return Ok(linked(computer).is_some());
     }
     let refused = |why: String, remedy: String| {
         Err(Refusal::new(codes::USAGE_ERROR, why, remedy, EXIT_USAGE))
     };
-    let linked = match satellite::load_registry() {
+    let machine = match satellite::load_registry() {
         Ok(machines) => machines
             .into_iter()
             .find(|machine| machine.name == computer),
@@ -244,12 +251,13 @@ fn is_added(computer: &str) -> Result<bool, Refusal> {
             );
         }
     };
-    match linked {
+    match machine {
         None => Ok(true),
         Some(machine) if machine.enabled => {
             warn!("'{computer}' is both a linked and an added computer; the linked one is meant");
-            Ok(false)
+            Ok(linked(computer).is_some())
         }
+        // A target must not go to another computer when that changes.
         Some(_) => refused(
             format!(
                 "'{computer}' is a linked computer that is switched off, and an added one has the same name"
@@ -272,6 +280,11 @@ pub(crate) fn on_there() -> String {
     asked().map_or_else(String::new, |computer| format!(" on '{computer}'"))
 }
 
+/// Whether it was added, or is reached like one that was.
+fn is_known(computer: &str) -> bool {
+    remote::find(computer).is_some() || linked(computer).is_some()
+}
+
 /// [`by_number_alone`] for the target of this process.
 static BY_NUMBER: OnceLock<String> = OnceLock::new();
 
@@ -279,11 +292,11 @@ pub(crate) fn by_number() -> Option<&'static str> {
     BY_NUMBER.get().map(String::as_str)
 }
 
-/// What to do about `target`, when it is a name on an added computer and the
+/// What to do about `target`, when it is a name on another computer and the
 /// verb takes only numbers from there.
 fn by_number_alone(target: &str) -> Option<String> {
     let (computer, there) = halves(target)?;
-    (!is_number(&there) && remote::find(&computer).is_some()).then(|| {
+    (!is_number(&there) && is_known(&computer)).then(|| {
         format!(
             "this looks only on this computer; to change something on '{computer}', name the \
              pane by its number: `phux snapshot {target} --json` shows it, {computer}/@N"
@@ -297,7 +310,7 @@ pub(crate) fn split_path(text: &str) -> Result<Option<(&str, &str)>, Refusal> {
     let Some((computer, path)) = text.split_once(':') else {
         return Ok(None);
     };
-    Ok((!computer.contains('/') && is_added(computer)?).then_some((computer, path)))
+    Ok((!computer.contains('/') && is_dialed(computer)?).then_some((computer, path)))
 }
 
 /// Open the way to the computer that `command`'s targets are on, and leave
@@ -342,7 +355,7 @@ pub(crate) fn open(command: &mut Command, socket: Option<&Path>) -> Result<Optio
     far.map_err(|refusal| refusal.emit(json))
 }
 
-/// `--remote BOX`, when ssh is the way to that computer.
+/// `--remote BOX`, when ssh or the server here is the way to that computer.
 fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
     // A UI that is shown over the way ends by itself.
     let ends = match command {
@@ -353,7 +366,10 @@ fn by_remote(command: &mut Command) -> Result<Option<Far>, ExitCode> {
         return Ok(None);
     };
     let over_ssh = |name: &String| {
-        remote::find(name).is_some_and(|entry| entry.endpoint.starts_with("ssh://"))
+        remote::find(name).map_or_else(
+            || linked(name).is_some(),
+            |entry| entry.endpoint.starts_with("ssh://"),
+        )
     };
     let Some(computer) = remote.take_if(|name| over_ssh(name)) else {
         return Ok(None);
@@ -368,7 +384,7 @@ fn by_list(session: &mut Option<String>, socket: &Path) -> Result<Option<Far>, R
     let Some(text) = session.as_deref() else {
         return Ok(None);
     };
-    let (computer, there) = if !text.contains('/') && is_added(text)? {
+    let (computer, there) = if !text.contains('/') && is_dialed(text)? {
         if here::fits_here(text, text, socket)? {
             return Ok(None);
         }
@@ -382,10 +398,10 @@ fn by_list(session: &mut Option<String>, socket: &Path) -> Result<Option<Far>, R
     Far::open(&computer, Takes::Targets, Ends::OnEvery).map(Some)
 }
 
-/// Whether what `phux attach` is given names an added computer, or may.
+/// Whether what `phux attach` is given names another computer, or may.
 #[cfg(feature = "line2")]
 pub(crate) fn is_elsewhere(text: &str) -> bool {
-    remote::find(text).is_some() || !matches!(split(text, &default_socket_path()), Ok(None))
+    is_known(text) || !matches!(split(text, &default_socket_path()), Ok(None))
 }
 
 fn by_path(source: &mut String, ends: Ends) -> Result<Option<Far>, Refusal> {
@@ -404,7 +420,7 @@ fn by_port(pane: Option<&mut String>, ends: Ends) -> Result<Option<Far>, Refusal
     let Some((computer, there)) = pane.split_once('/') else {
         return Ok(None);
     };
-    if !there.starts_with('@') || !is_added(computer)? {
+    if !there.starts_with('@') || !is_dialed(computer)? {
         return Ok(None);
     }
     let (computer, there) = (computer.to_owned(), there.to_owned());
@@ -415,7 +431,7 @@ fn by_port(pane: Option<&mut String>, ends: Ends) -> Result<Option<Far>, Refusal
 fn stays_here(target: &str, why: &str, socket: &Path) -> Result<(), Refusal> {
     // Before the hint that a number would do.
     if let Some((computer, _)) = halves(target)
-        && remote::find(&computer).is_some()
+        && is_known(&computer)
     {
         let _ = BY_NUMBER.set(format!(
             "this looks only on this computer; for one on '{computer}', run it there"

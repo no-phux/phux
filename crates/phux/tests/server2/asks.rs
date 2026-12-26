@@ -22,6 +22,7 @@ use phux_resource::creator::{
     OutputSpec, Refused, Repeat, Reply, Resume, Review, Size, Start, StartFailed, Started, Stop,
     ViewFailed, ViewStart,
 };
+use phux_server::hub::SatelliteSource;
 use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, serve};
 use tempfile::TempDir;
 use tokio::sync::Notify;
@@ -346,6 +347,8 @@ pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges
         notes: false,
         creators: vec![more],
         judges_within,
+        linked: SatelliteSource::new(|| Ok(Vec::new())),
+        ssh: "ssh".into(),
         stop,
     };
     let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));

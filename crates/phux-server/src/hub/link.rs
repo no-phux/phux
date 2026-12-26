@@ -47,6 +47,8 @@ pub mod net;
 mod net_conn;
 mod net_io;
 mod plan;
+#[cfg(feature = "line2")]
+mod raw;
 pub mod session;
 mod status;
 mod writer;
@@ -61,6 +63,8 @@ use negotiate::{hub_link_capabilities, validate_link_hello_ok};
 pub(crate) use net::{NetLinkConn, NetLinkReader, NetLinkTransport, NetLinkWriter};
 use plan::read_link_token;
 pub(crate) use plan::{DialSpec, plan_link, ssh_argv};
+#[cfg(feature = "line2")]
+pub(crate) use raw::{RawReader, RawWriter, dial_raw};
 pub(crate) use session::run_link;
 pub use status::Backoff;
 pub(crate) use status::{HubLinkStatuses, LinkRefusal, LinkStatus};
