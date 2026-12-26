@@ -178,3 +178,9 @@ required-features = ["measure"]
 [[bench]]
 name = "icount"
 harness = false
+
+# The same for a 2.0 server.
+[[bench]]
+name = "icount2"
+harness = false
+required-features = ["line2", "testing"]
