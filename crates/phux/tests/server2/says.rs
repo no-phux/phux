@@ -5,10 +5,11 @@ use std::time::Duration;
 
 use phux_client_core::blocks::{Happened, OpenTab, Opening, Request};
 use phux_core::block::{BlockKey, OnEnd, PlaceAt, RunState, Side};
+use phux_protocol::v2::client::Showing;
 use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, Notify};
 use rustix::process::Signal;
 
-use crate::client::Client;
+use crate::client::{Client, same};
 use crate::desk::Desk;
 use crate::life::{command, made, session, state};
 use crate::person::configure;
@@ -92,6 +93,32 @@ fn a_bell_is_unseen_and_a_notification_is_told() {
         left.contains(&None)
     });
     drop(desk);
+}
+
+/// What a program prints while nobody looks is new until somebody does.
+#[test]
+fn output_is_unseen_until_someone_looks() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let echoes = quiet("echo first; read x; echo $x; exec cat");
+    let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(echoes))));
+    let is_new = |client: &Client| unseen(client, block) == Some(Happened::Output);
+    client.until("its first words", is_new);
+    let looks = |visible: Vec<_>| Showing {
+        session: Some(same(&session)),
+        tab: None,
+        block: None,
+        zoomed: None,
+        visible: Some(visible),
+    };
+    client.send(looks(vec![same(&block)]));
+    client.until("they are seen", |client| unseen(client, block).is_none());
+
+    client.send(looks(Vec::new()));
+    let view = client.open_view(block, Some((80, 24)));
+    client.type_in(view, "second\n");
+    client.until("the next ones", is_new);
 }
 
 #[test]

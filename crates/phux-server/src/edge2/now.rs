@@ -232,8 +232,19 @@ impl Live {
         })
     }
 
-    /// It put something out, or asked for attention. Say output once for
-    /// each burst and not for every piece: everyone is told.
+    /// It put something out. `None` when that is nothing to tell: it is
+    /// looked at, or something in it is unseen already.
+    pub fn put_out(&mut self, model: &Model, block: BlockKey, at: Stamp) -> Option<News> {
+        let now = self.blocks.get(&block);
+        if now.is_some_and(|now| now.unseen.is_some()) || self.is_shown(block) {
+            return None;
+        }
+        Some(self.change_one(model, block, |now, out| {
+            now.mark(block, UnseenWhat::Output, at, out);
+        }))
+    }
+
+    /// It asked for attention.
     pub fn happened(
         &mut self,
         model: &Model,
