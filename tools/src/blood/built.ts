@@ -97,8 +97,8 @@ export function unpack(
   }
 }
 
-const download = (path: string): Uint8Array =>
-  captureBytes(["gh", "api", path], { timeoutMs: 120_000 });
+/** For all downloads together, in ms. It takes half a minute, and the landing waits. */
+const PATIENCE = 240_000;
 
 /** Put each target's files of a run on SHA into a folder below INTO, and say which run it was. */
 export function find(
@@ -145,8 +145,11 @@ export function built(sha: string, into: string, products: readonly Product[]): 
   let run = "";
   try {
     mkdirSync(into);
+    const end = Date.now() + PATIENCE;
+    const bytes = (path: string): Uint8Array =>
+      captureBytes(["gh", "api", path], { timeoutMs: Math.max(1, end - Date.now()) });
     const tree = git(["rev-parse", `${sha}^{tree}`], ROOT).trim();
-    run = find(sha, tree, products, into, { ...api, bytes: download });
+    run = find(sha, tree, products, into, { ...api, bytes });
   } catch (error) {
     console.error(describe(error));
   }

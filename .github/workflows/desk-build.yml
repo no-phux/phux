@@ -110,6 +110,7 @@ jobs:
           name: desk-aarch64-apple-darwin
           path: dist
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
   linux:
@@ -153,4 +154,5 @@ jobs:
           name: desk-${{ matrix.target }}
           path: dist
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
