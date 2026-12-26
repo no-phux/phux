@@ -176,7 +176,10 @@ The first available source wins:
    MCP `phux_agent_set`.
 2. A live agent session fed by `phux agent emit`.
 3. [OSC 7501 program status](./program-protocol.md#how-phux-shows-program-status).
-4. Hook reports from `phux agent report-state`.
+4. Hook reports from `phux agent report-state`. A 1.x server takes the next look
+   at the screen over them. On a 2.0 server `blocked` and `done` stand until the
+   next report, an answer or typing in the pane, the end of the program, or a
+   screen that a rule knows.
 5. Foreground program and screen matched against agent rules.
 
 ### Commands a program can run

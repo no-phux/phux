@@ -44,9 +44,14 @@ pub enum AgentParentRequest {
     ReportState {
         /// Hook-reported state.
         state: ReportedAgentState,
+        /// Whether `Blocked` and `Done` stand while no rule matches the screen.
+        holds: bool,
         /// Whether the detector accepted the evidence.
         reply: ReportReply,
     },
+    /// Someone typed there or answered: a hook report that holds is over. No
+    /// reply.
+    Answered,
     /// Append hook-reported state as a synthesized record on the live
     /// `AgentSession` child; used only when one exists.
     SynthesizeStateRecord {

@@ -1,8 +1,12 @@
 //! `phux agent`'s local work and what it publishes.
 
+use phux_client_core::blocks::{OpenTab, Request};
+
 use crate::cli::{Said, claude, phux, phux_command, shows, with};
+use crate::cli_asks::answer;
 use crate::client::Client;
 use crate::data::read;
+use crate::life::{command, made, session};
 use crate::server::{Server, until};
 
 #[test]
@@ -215,24 +219,47 @@ fn work_for_another_agent_or_for_none_is_not_typed() {
     }
 }
 
+/// Nothing on the screen says it too, so only a person's hand or the next hook
+/// ends it.
 #[test]
 fn a_hook_says_what_the_agent_does() {
     let server = Server::new();
-    let at = with(&server, "work", &[&claude(&server), "-c", "read line"]);
-    until("it is seen", || {
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let opening = command(&[&claude(&server), "-c", "stty -icanon; cat"]);
+    let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))));
+    let view = client.open_view(block, Some((80, 24)));
+    let alias = client.mirror.view().unwrap().block(block).unwrap().alias;
+    let at = format!("@{}", alias.0);
+    let is = |state: &str| {
         let shown = phux(&server, &["agent", "show", "--json", &at]).json();
-        (shown["agents"][0]["agent"]["id"] == "claude").then_some(())
-    });
-    let said = phux(
-        &server,
-        &["agent", "report-state", &at, "blocked", "--json"],
-    )
-    .json();
-    assert_eq!(said["ok"], true, "{said}");
-    until("its state is what the hook said", || {
-        let shown = phux(&server, &["agent", "show", "--json", &at]).json();
-        (shown["agents"][0]["state"] == "blocked").then_some(())
-    });
+        let agent = &shown["agents"][0];
+        (agent["agent"]["id"] == "claude" && agent["state"] == state).then_some(())
+    };
+    let waits = || {
+        let report = ["agent", "report-state", &at, "blocked", "--json"];
+        let said = phux(&server, &report).json();
+        assert_eq!(said["ok"], true, "{said}");
+        until("its state is what the hook said", || is("blocked"));
+    };
+    until("it is seen", || is("idle"));
+
+    waits();
+    let wait = ["agent", "wait", "--until", "idle", "--timeout", "1", &at];
+    assert_eq!(phux(&server, &wait).code, Some(124), "it stays");
+    assert_eq!(is("blocked"), Some(()));
+    client.type_in(view, "y");
+    client.shows(view, "y");
+    until("somebody typed", || is("idle"));
+
+    waits();
+    phux(&server, &["ask", "--id", "go", &at, "Go?"]).ok();
+    answer(&server, &at, "go", "yes").ok();
+    until("it was answered", || is("idle"));
+
+    waits();
+    phux(&server, &["agent", "report-state", &at, "done"]).ok();
+    until("the next hook", || is("done"));
 }
 
 /// `:q` is a command to an editor, which takes a paste for text. An agent has

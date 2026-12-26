@@ -167,7 +167,7 @@ fn reported_state_is_refused_when_no_agent_can_be_identified() {
     ));
     let unavailable = Err("agent detection is unavailable for this pane".to_owned());
     assert_eq!(
-        actor.apply_hook_state(crate::agent_detect::DetectedState::Working),
+        actor.apply_hook_state(crate::agent_detect::DetectedState::Working, false),
         unavailable
     );
     let (reply, mut answer) = tokio::sync::oneshot::channel();
@@ -182,7 +182,7 @@ fn reported_state_is_refused_when_no_agent_can_be_identified() {
         std::time::Instant::now(),
     ));
     assert_eq!(
-        actor.apply_hook_state(crate::agent_detect::DetectedState::Working),
+        actor.apply_hook_state(crate::agent_detect::DetectedState::Working, false),
         Ok(())
     );
 }

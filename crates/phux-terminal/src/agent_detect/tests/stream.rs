@@ -208,7 +208,7 @@ fn hook_evidence_is_not_suppressed_by_a_live_session() {
     h.session_open();
     let report = h
         .detector
-        .report_hook_state(DetectedState::Blocked, h.now)
+        .report_hook_state(DetectedState::Blocked, false, h.now)
         .expect("a hook edge publishes");
     assert_eq!(report.state, DetectedState::Blocked);
 }

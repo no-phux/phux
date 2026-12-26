@@ -1,0 +1,113 @@
+//! What ends a hook report that holds.
+
+use super::*;
+
+/// A screen that no rule knows.
+const NOTHING: &str = "Pick one";
+
+/// One whose hook said this.
+fn said(state: DetectedState) -> Harness {
+    let mut h = occupied("t", 100);
+    let report = h.detector.report_hook_state(state, true, h.now);
+    assert_eq!(report.expect("a new edge").state, state);
+    h
+}
+
+#[test]
+fn a_screen_that_says_nothing_does_not_replace_it() {
+    for state in [DetectedState::Blocked, DetectedState::Done] {
+        let mut h = said(state);
+        for _ in 0..20 {
+            assert_eq!(h.tick(NOTHING), DetectOutcome::Quiet);
+            assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet);
+        }
+        assert_eq!(h.state(), Some(state));
+    }
+}
+
+/// As on 1.x.
+#[test]
+fn one_that_does_not_hold_is_replaced() {
+    let mut h = Harness::new().past_grace();
+    h.detector
+        .report_hook_state(DetectedState::Blocked, false, h.now)
+        .expect("a new edge");
+    assert_eq!(published(&h.tick(NOTHING)), DetectedState::Idle);
+}
+
+#[test]
+fn a_known_state_on_the_screen_ends_it() {
+    for (screen, state) in [
+        ("WORKING", DetectedState::Working),
+        ("DONE", DetectedState::Done),
+        ("IDLE", DetectedState::Idle),
+    ] {
+        let mut h = said(DetectedState::Blocked);
+        assert_eq!(published(&h.tick(screen)), state);
+        h.tick(NOTHING);
+        h.now += Duration::from_secs(1);
+        h.tick(NOTHING);
+        assert_eq!(h.state(), Some(DetectedState::Idle), "{screen}");
+    }
+}
+
+#[test]
+fn a_person_ends_it() {
+    let mut h = said(DetectedState::Blocked);
+    assert_eq!(h.tick(NOTHING), DetectOutcome::Quiet);
+    assert!(h.detector.let_go());
+    assert_eq!(published(&h.tick(NOTHING)), DetectedState::Idle);
+    assert!(!h.detector.let_go(), "nothing is held any more");
+}
+
+/// `Working` never holds, so an agent that is silent after it comes to rest.
+#[test]
+fn the_next_hook_ends_it() {
+    let mut h = said(DetectedState::Blocked);
+    let next = h
+        .detector
+        .report_hook_state(DetectedState::Working, true, h.now);
+    assert_eq!(next.expect("a new edge").state, DetectedState::Working);
+    h.tick(NOTHING);
+    h.now += Duration::from_secs(1);
+    assert_eq!(published(&h.tick(NOTHING)), DetectedState::Idle);
+}
+
+#[test]
+fn it_ends_with_the_program() {
+    let mut h = said(DetectedState::Blocked);
+    h.occupy(Occupancy::Vacant { pgid: 7 });
+    let mut last = DetectOutcome::Quiet;
+    for _ in 0..VACANT_CONFIRMATIONS {
+        last = h.identity_tick();
+    }
+    assert_eq!(last, DetectOutcome::Retract);
+    h.occupy(agent("t", 200));
+    h.identity_tick();
+    h.now += STARTUP_GRACE;
+    assert_eq!(published(&h.tick(NOTHING)), DetectedState::Idle);
+}
+
+#[test]
+fn it_ends_when_another_agent_takes_its_place() {
+    let mut h = said(DetectedState::Blocked);
+    h.occupy(agent("u", 200));
+    assert_eq!(h.identity_tick(), reidentified("u"));
+    h.now += STARTUP_GRACE;
+    assert_eq!(published(&h.tick(NOTHING)), DetectedState::Idle);
+}
+
+/// One that came too early for anybody holds nothing.
+#[test]
+fn it_ends_with_the_time_that_it_may_wait_for_an_agent() {
+    let mut h = Harness::unidentified();
+    let early = h
+        .detector
+        .report_hook_state(DetectedState::Blocked, true, h.now);
+    assert_eq!(early, None);
+    h.now += HOOK_IDENTITY_GRACE + Duration::from_millis(1);
+    h.launch_agent("t");
+    h.actor_tick(NOTHING);
+    h.now += STARTUP_GRACE;
+    assert_eq!(published(&h.tick(NOTHING)), DetectedState::Idle);
+}

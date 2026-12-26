@@ -82,8 +82,19 @@ impl TerminalActor {
             AgentParentRequest::ReportStreamState { state, reply } => {
                 self.report_stream_state(state, reply);
             }
-            AgentParentRequest::ReportState { state, reply } => {
-                let _ = reply.send(self.apply_hook_state(hook_state(state)));
+            AgentParentRequest::ReportState {
+                state,
+                holds,
+                reply,
+            } => {
+                let _ = reply.send(self.apply_hook_state(hook_state(state), holds));
+            }
+            AgentParentRequest::Answered => {
+                if let Some(detector) = self.agent_detect.as_mut()
+                    && detector.let_go()
+                {
+                    self.agent_dirty_since_detect = true;
+                }
             }
             AgentParentRequest::BindSession { append } => self.bind_agent_session(append),
             AgentParentRequest::SynthesizeStateRecord { state, reply } => {
@@ -166,14 +177,15 @@ impl TerminalActor {
 
     /// Feed hook-reported state into the detector, the path
     /// taken without a live `AgentSession` child. A swallowed edge is a
-    /// success.
+    /// success. `holds`: it stands while no rule matches the screen.
     pub(in crate::actor) fn apply_hook_state(
         &mut self,
         state: DetectedState,
+        holds: bool,
     ) -> Result<(), String> {
-        let report = self
-            .agent_detector()?
-            .report_hook_state(state, std::time::Instant::now());
+        let report =
+            self.agent_detector()?
+                .report_hook_state(state, holds, std::time::Instant::now());
         if let Some(report) = report {
             self.emit_agent_state(AgentDetectEvent::State(report));
         }
@@ -210,7 +222,7 @@ impl TerminalActor {
                 state = state.as_str(),
                 "REPORT_AGENT_STATE: no agent-session stream to append to; using the detector path",
             );
-            return self.apply_hook_state(state);
+            return self.apply_hook_state(state, false);
         }
         if let Ok(detector) = self.agent_detector()
             && let Some(report) =

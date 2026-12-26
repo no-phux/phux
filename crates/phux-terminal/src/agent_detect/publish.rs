@@ -7,8 +7,8 @@ use std::time::Instant;
 use tracing::trace;
 
 use super::{
-    AgentDetector, DetectOutcome, DetectedState, IDLE_CONFIRMATIONS, IDLE_HOLD_CAP, Identified,
-    PendingIdle, VACANT_CONFIRMATIONS, identify,
+    AgentDetector, DetectOutcome, DetectedState, HOOK_IDENTITY_GRACE, IDLE_CONFIRMATIONS,
+    IDLE_HOLD_CAP, Identified, PendingIdle, VACANT_CONFIRMATIONS, identify,
 };
 
 impl AgentDetector {
@@ -32,6 +32,7 @@ impl AgentDetector {
         self.pending_idle = None;
         self.current = None;
         self.pending_hook = None;
+        self.hook_holds = false;
         self.vacant_streak = 0;
         // Gate on having had an identity, not on `published`, which may be
         // briefly `None` after any metadata write.
@@ -83,8 +84,20 @@ impl AgentDetector {
         if !replaced {
             return None;
         }
+        self.hook_holds = false;
         let name = self.manifest_name(&kind);
         Some(DetectOutcome::Reidentified { kind, name })
+    }
+
+    /// What a hook said before identity resolved, unless it said it too long
+    /// ago.
+    pub(super) fn take_pending_hook(&mut self, now: Instant) -> Option<DetectedState> {
+        let (state, reported_at) = self.pending_hook.take()?;
+        if now.saturating_duration_since(reported_at) <= HOOK_IDENTITY_GRACE {
+            return Some(state);
+        }
+        self.hook_holds = false;
+        None
     }
 
     /// The `working -> idle` hold. Returns whether `Idle` may be published now.
