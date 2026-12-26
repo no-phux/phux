@@ -279,12 +279,12 @@ pub fn Core.member_of(c: Core, id: PaneId) -> Option<view Member> {
     .None
 }
 
-/// Which run of its program a pane holds: the server's word for itself, and a number. Both stay the same
-/// over an upgrade in place, and one changes when the program is started again.
+/// Which run of its program a pane holds: a name and a number. Both stay the same over an upgrade in place, and
+/// one changes when the program is started again. A 2.0 server never gives a block the same number twice.
 pub fn Core.run_of(c: Core, id: PaneId) -> Option<(Vec<u8>, u64)> {
     if c.two is .Some(l) {
-        let run = l.mirror.view?.row(c.block_of(id)?)?.block.run.clone()?
-        return .Some((run.server.bytes().view_of().to_vec(), run.id))
+        let b = c.block_of(id)?
+        return .Some((b.bytes().view_of().to_vec(), l.mirror.view?.row(b)?.block.run.clone()?.id))
     }
     let .Some(m) = c.member_of(id) else { return .None }
     if m.instance.is_empty() { .None } else { .Some((m.instance.clone(), m.activation)) }
