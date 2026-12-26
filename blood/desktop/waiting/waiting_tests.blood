@@ -318,6 +318,6 @@ test "what was typed before a crash never gets into another question of the same
 
 test "a question that was answered while the app was away is not waited for, except on a computer that is away" {
     let s = State { brought: [Brought { id: "ask:${c}\n\n1\nq", name: "one", ask: "Which way?", text: "left" } for c in ["", "mini"]] }
-    came_too_late(mut s, [""])
+    came_too_late(mut s, [], [""])
     assert s.moved.len() == 1 && s.brought.len() == 1 && s.brought[0].id.contains("mini")
 }
