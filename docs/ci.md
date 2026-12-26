@@ -118,13 +118,22 @@ for a Mac, a release PR included: its merge commit is qualified once, on
 secrets.
 
 All workflows share five Mac runners, and a publish must always find one. So
-a Rune run holds two of them (desktop then lint, simulator then device), and
-`nix-package` holds one, every six hours and when the Nix files change.
+a Rune run holds at most two of them, and `nix-package` holds one, every six
+hours and when the Nix files change. One job builds both iOS apps, and one
+runs the four journeys one after the other, each with a simulator, server and
+evidence of its own. Two simulators at once are too much for these Macs.
 
 ```text
-macos (tests, package, launch) → macos-motion (lint; frame times at night)
-ios-native (simulator) → ios-qualify (QUIC, WSS, with and without OpenCode) → ios-device (unsigned)
+macos (tests, package, launch) → macos-motion (every lint, frame times; nightly or by hand)
+ios-native (simulator and device apps) → ios-qualify (QUIC, WSS, with and without OpenCode)
 ```
+
+A push lints on the Mac what only a Mac compiles, in the build of the tests and
+of the apps: `RUSTC_WORKSPACE_WRAPPER=clippy-driver` makes clippy the compiler
+of our own crates, and `CARGO_BUILD_WARNINGS=deny` fails on a warning. Linux
+lints everything else on each push. Other sets of features and the docs are
+linted on a Mac at night. The iOS job builds the server first, so that the
+desktop job launches the app against the same one.
 
 What a release needs:
 

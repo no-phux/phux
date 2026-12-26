@@ -60,14 +60,7 @@ test("throwaway qualification CLIs skip interactive dev optimization", () => {
     CARGO_PROFILE_DEV_DEBUG: "0",
     CARGO_PROFILE_DEV_OPT_LEVEL: "0",
   });
-  for (const name of [
-    "linux-x86_64",
-    "linux-aarch64",
-    "macos",
-    "ios-native",
-    "ios-qualify",
-    "ios-device",
-  ]) {
+  for (const name of ["linux-x86_64", "linux-aarch64", "macos", "ios-native", "ios-qualify"]) {
     expect(job(rune, name)["env"]).toBeUndefined();
   }
 });
@@ -342,7 +335,7 @@ test("Apple qualification grants no signing, release or provisioning authority",
       }),
     ).toBe(false);
   }
-  const ios = ["ios-native", "ios-qualify", "ios-device"]
+  const ios = ["ios-native", "ios-qualify"]
     .map((id) =>
       steps(job(workflow("rune-build.yml"), id))
         .map(run)

@@ -2,12 +2,21 @@
 // lane-by-lane verdicts run the workflow step in workflows.test.ts,
 // ci-gate.test.ts, native-gates.test.ts and web-lane.test.ts.
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
 import { aggregate, parseResults } from "./aggregate.ts";
 import { LANES } from "./plan.ts";
+import { job, run, steps, workflow } from "../policy/workflows.ts";
 
 const outputs = Object.fromEntries(
   [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
@@ -81,4 +90,57 @@ test("absent or malformed RESULTS fails the gate", () => {
   expect(cli({ RESULTS: "not json" }).code).toBe(1);
   expect(parseResults("[]")).toBeUndefined();
   expect(parseResults('{"plan":{}}')).toEqual({ plan: {} });
+});
+
+test("iOS qualification finishes every journey, and one that fails fails the job", () => {
+  const qualify = steps(job(workflow("rune-build.yml"), "ios-qualify")).find((step) =>
+    run(step).includes("ios qualify"),
+  );
+  const script = run(qualify ?? {});
+  const invoke = (failWss: boolean) => {
+    const dir = mkdtempSync(join(tmpdir(), "ios-pair-aggregate-"));
+    try {
+      const bundle = join(dir, "ios-qualify-bundle");
+      mkdirSync(bundle, { recursive: true });
+      mkdirSync(join(dir, "ios-simulator/Phux.app"), { recursive: true });
+      writeFileSync(join(bundle, "phux"), "");
+      const driver = join(bundle, "xtask");
+      writeFileSync(
+        driver,
+        `#!/bin/bash
+out= transport= opencode=
+while (($#)); do
+  case "$1" in
+    --out) out="$2"; shift ;;
+    --transport) transport="$2"; shift ;;
+    --opencode) opencode="$2"; shift ;;
+  esac
+  shift
+done
+mkdir -p "$out"
+printf '%s\\n' "\${out##*/} $transport \${opencode##*/}" >> "$RUNNER_TEMP/calls"
+[[ -z "$FAIL_WSS" || "$out" != */wss ]]
+`,
+      );
+      chmodSync(driver, 0o755);
+      const proc = Bun.spawnSync(["bash", "-e", "-c", script], {
+        cwd: repoPath("."),
+        env: { ...process.env, RUNNER_TEMP: dir, FAIL_WSS: failWss ? "1" : "" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const calls = readFileSync(join(dir, "calls"), "utf8").trimEnd().split("\n");
+      return { code: proc.exitCode, calls, stderr: proc.stderr.toString() };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const lanes = [
+    "quic quic ",
+    "wss wss ",
+    "opencode-quic quic opencode",
+    "opencode-wss wss opencode",
+  ];
+  expect(invoke(false)).toMatchObject({ code: 0, calls: lanes });
+  expect(invoke(true)).toMatchObject({ code: 1, calls: lanes });
 });
