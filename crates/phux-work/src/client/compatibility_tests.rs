@@ -173,7 +173,7 @@ fn a_call_outlasts_several_keepers_of_another_build() -> Tested {
     let dir = tempfile::tempdir()?;
     let endpoint = Endpoint::new(dir.path(), dir.path());
     let keepers = other_builds(endpoint.clone(), Some(6))?;
-    let client = Client::new(endpoint, None);
+    let client = Client::new(endpoint.clone(), None);
     client.add(AddObjective {
         repo: "phux".into(),
         title: "once".into(),
@@ -186,6 +186,7 @@ fn a_call_outlasts_several_keepers_of_another_build() -> Tested {
         archived: false,
     })?;
     assert_eq!(listed.len(), 1);
+    send_away(&endpoint)?;
     keepers.join().map_err(|_| "the keeper panicked")?
 }
 
@@ -209,7 +210,7 @@ fn giving_up_on_another_build_says_nothing_was_written() -> Tested {
 }
 
 /// Keepers of another build that turn away `count` calls, all of them without
-/// one, and then this build's keeper on the same store.
+/// one, and then this build's keeper on the same store, until [`send_away`].
 fn other_builds(
     endpoint: Endpoint,
     count: Option<usize>,
@@ -225,7 +226,7 @@ fn other_builds(
             (&stream).write_all((serde_json::to_string(&stale)? + "\n").as_bytes())?;
         }
         drop(listener);
-        crate::service::run_keeper(&endpoint, Duration::from_millis(300))?;
+        crate::service::run_keeper(&endpoint, Duration::from_secs(60))?;
         Ok(())
     }))
 }
