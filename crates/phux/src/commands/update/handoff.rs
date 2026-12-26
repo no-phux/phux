@@ -2,6 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+use phux_client_runtime::release::Channel;
+use phux_config::socket::is_line_two;
+
 use crate::commands::upgrade::{RefusalClass, classify};
 
 /// How the live-server handoff went.
@@ -60,6 +63,9 @@ impl Handoff {
     }
 }
 
+const LEFT_IN_TWO: &str = "what you made in phux 2.0 goes on in its own server; \
+                           `phux channel blood` brings you back to it";
+
 /// A server, and what became of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Served {
@@ -70,6 +76,13 @@ pub(crate) struct Served {
 }
 
 impl Served {
+    /// A 2.0 server, of whoever went back to a channel of 1.x: no phux there
+    /// can take it over.
+    fn is_left_in_two(&self, channel: Channel) -> bool {
+        let is_refused = matches!(self.went, Handoff::Refused(_));
+        channel != Channel::Blood && is_refused && is_line_two(&self.socket)
+    }
+
     pub(crate) fn document(&self) -> serde_json::Value {
         serde_json::json!({
             "socket": self.socket.display().to_string(),
@@ -78,8 +91,11 @@ impl Served {
         })
     }
 
-    /// What to tell a person, if there is something.
-    pub(crate) fn line(&self) -> Option<String> {
+    /// What to tell a person who has phux of `channel` now, if there is something.
+    pub(crate) fn line(&self, channel: Channel) -> Option<String> {
+        if self.is_left_in_two(channel) {
+            return Some(LEFT_IN_TWO.to_owned());
+        }
         let upgrade = format!("`{}`", command(&self.socket, self.is_usual));
         let said = match &self.went {
             Handoff::Current => return None,
@@ -167,7 +183,7 @@ mod tests {
                 is_usual,
                 went: Handoff::Refused("it would end web".to_owned()),
             };
-            served.line().unwrap_or_default()
+            served.line(Channel::Blood).unwrap_or_default()
         };
         let usual = refused(true);
         assert!(usual.starts_with("the running server refused"), "{usual}");
@@ -181,5 +197,18 @@ mod tests {
             other.ends_with("run `phux --socket /run/phux/phux2.sock upgrade`"),
             "{other}"
         );
+    }
+
+    #[test]
+    fn whoever_goes_back_to_1x_hears_where_2x_goes_on() {
+        let refused = |socket: &str| Served {
+            socket: PathBuf::from(socket),
+            is_usual: true,
+            went: Handoff::Refused("it cannot resume this server".to_owned()),
+        };
+        let two = refused("/run/phux/phux2.sock").line(Channel::Stable);
+        assert_eq!(two.as_deref(), Some(LEFT_IN_TWO));
+        let one = refused("/run/phux/phux.sock").line(Channel::Stable);
+        assert!(one.is_some_and(|line| line.contains("refused the handoff")));
     }
 }

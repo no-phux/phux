@@ -244,7 +244,7 @@ phux update            # install from the saved channel and hand off the server
 phux channel next      # switch to a published green main build
 phux channel blood     # the same, on the Blood terminal engine and terminal UI
 phux channel stable    # return to numbered releases
-phux update --rollback # restore the saved binaries and their recorded channel
+phux update --rollback # undo the last update: its binaries and channel
 ```
 
 On **Blood**, `phux` and `phux attach` draw with a terminal UI written in Blood.
