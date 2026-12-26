@@ -5,7 +5,7 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::OperationId;
-use phux_core::block::{OnEnd, RunState};
+use phux_core::block::{BlockKey, OnEnd, RunState};
 
 use super::{Home, Tested, revision};
 use crate::client::{Client, rand_bytes};
