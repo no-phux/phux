@@ -9,7 +9,7 @@ priv const LONGEST: u64 = 40
 pub fn called(p: view bphux.state.Pane) -> str {
     let given = p.title.trim()
     if !given.is_empty() { return given }
-    if !p.agent.is_empty() { return p.agent.clone() }
+    if !p.agent.is_empty() { return bphux.screen.agent_label(p.program_title, p.agent, p.cwd) }
     if p.own_shell { last_ran(p.command) } else { program(p.script, p.foreground) }
 }
 
@@ -19,7 +19,7 @@ priv fn last_ran(command: str) -> str { ui.tokens.fit(command, LONGEST, .Right) 
 priv fn called_elsewhere(p: bphux.state.OtherPane, agent: str) -> str {
     let given = p.title.trim()
     if !given.is_empty() { return given }
-    if !agent.is_empty() { return agent.clone() }
+    if !agent.is_empty() { return bphux.screen.agent_label(p.program_title, agent, p.cwd) }
     if p.own_shell { last_ran(p.command) } else { program(p.script, p.foreground) }
 }
 

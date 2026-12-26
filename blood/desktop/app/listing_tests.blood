@@ -1,5 +1,15 @@
 namespace desk.app
 
+test "the same agent task names a pane here and in another session" {
+    let id = bphux.state.PaneId.local(1)
+    let p = bphux.state.Pane { id: id.clone(), replica: bphux.Replica.new(20, 4), agent: "opencode", program_title: "OC | Fix login" }
+    let other = bphux.state.OtherPane { id, session: [], program_title: p.program_title.clone() }
+    assert called(p) == "Fix login" && called_elsewhere(other, p.agent) == "Fix login"
+    p.title = "backend"
+    other.title = "backend"
+    assert called(p) == "backend" && called_elsewhere(other, p.agent) == "backend"
+}
+
 test "a bell nobody looked at marks the row, louder than work and quieter than a question" {
     let p = bphux.state.Pane { id: bphux.state.PaneId.local(1), replica: bphux.Replica.new(20, 4) }
     p.agent = "claude"

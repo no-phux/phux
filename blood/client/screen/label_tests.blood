@@ -55,6 +55,21 @@ test "a tab nobody named is called by what runs in it" {
     assert tab_name(c, c.tabs[1]) == "2" && tab_name(c, c.tabs[2]) == "7" && tab_name(c, c.tabs[3]) == "4"
 }
 
+test "an unnamed tab follows the agent task until a person names it" {
+    let c = bphux.state.Client.new(80, 24)
+    c.tabs = [tab_of("1", leaf_of(1), 1)]
+    c.panes = [pane_with(1, 80, 22, "")]
+    c.panes[0].agent = "claude"
+    c.panes[0].program_title = "✳ Claude Code"
+    assert tab_name(c, c.tabs[0]) == "claude"
+    c.panes[0].program_title = "✳ Fix login"
+    assert tab_name(c, c.tabs[0]) == "Fix login"
+    c.panes[0].title = "backend"
+    assert tab_name(c, c.tabs[0]) == "backend"
+    c.tabs[0].name = "release"
+    assert tab_name(c, c.tabs[0]) == "release"
+}
+
 test "a pane's title marks its end or its question, not its agent's work" {
     let p = pane_with(1, 1, 1, "")
     p.agent = "claude"

@@ -44,9 +44,15 @@ priv fn plain_tab_name(c: bphux.state.Client, t: bphux.state.Tab) -> str {
     if !numbered(t.name) { return t.name.clone() }
     let place = if !t.name.is_empty() { t.name.clone() } else { match c.tabs.find_index({ x => x.id == t.id }) { .Some(i) => "${i + 1}", .None => "" } }
     let .Some(p) = c.pane(t.focus) else { return place }
-    if p.title.trim().is_empty() && !p.agent.is_empty() { return p.agent.clone() }
+    if p.title.trim().is_empty() && !p.agent.is_empty() { return agent_label(p.program_title, p.agent, p.cwd) }
     let name = pane_name(p)
     if name.is_empty() { place } else { name }
+}
+
+/// An agent names its work in the terminal title. Until then, show the agent itself.
+pub fn agent_label(title: str, agent: str, cwd: str) -> str {
+    let task = task_of(title.trim(), agent, cwd)
+    if task.is_empty() { agent.clone() } else { task }
 }
 
 /// The task in a terminal title, or "" when it names none: a shell's prompt, a path, `user@host:`,
