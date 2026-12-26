@@ -10,11 +10,11 @@ wait This computer
 click Find
 wait Commands
 click Settings
-wait Scrollback
+wait Text size
 # A press on its title does nothing, and one beside it closes it.
 click 500 113
 click 950 600
-gone Scrollback
+gone Text size
 right 600 300
 wait Split Right
 click Split Right
