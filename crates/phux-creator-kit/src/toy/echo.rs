@@ -15,10 +15,10 @@ use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Body, CONTRACT, Call, CallFailed, Carried, Creator,
     CreatorPort, Credits, Cut, CutWhy, Declaration, Delivery, Effect, Encoded, FastInput, FastPort,
-    Flavor, Gone, Inline, Input, InputAct, InputClass, InputEncoder, InputError, InputVerdict,
-    LaneGuard, Local, MethodSpec, Need, NotQueued, OpenView, OutputSpec, Prepared, Refused, Repeat,
-    Resume, Review, Size, SizeUnit, Start, StartFailed, StartSummary, Started, Stop, StreamWriter,
-    TypedLine, ViewFailed, ViewStart,
+    Flavor, Gone, Hold, Inline, Input, InputAct, InputClass, InputEncoder, InputError,
+    InputVerdict, LaneGuard, Local, MethodSpec, Need, NotQueued, OpenView, OutputSpec, Prepared,
+    Refused, Repeat, Resume, Review, Size, SizeUnit, Start, StartFailed, StartSummary, Started,
+    Stop, StreamWriter, TypedLine, ViewFailed, ViewStart,
 };
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -88,13 +88,13 @@ impl Echo {
         let run = Arc::new(Run {
             key,
             port,
-            screen: Mutex::new(Screen {
+            screen: Arc::new(Mutex::new(Screen {
                 writer: screen,
                 shown,
                 size: start.size,
                 over: false,
                 kept: Some(kept),
-            }),
+            })),
             ahead: Arc::default(),
             queue,
             credits: Credits::new(QUEUE),
@@ -245,7 +245,7 @@ fn no_such_method(call: &Call) -> CallFailed {
 struct Run {
     key: RunKey,
     port: BlockPort,
-    screen: Mutex<Screen>,
+    screen: Arc<Mutex<Screen>>,
     /// Pieces that must be shown before anything is shown directly.
     ahead: Arc<AtomicUsize>,
     queue: mpsc::Sender<Encoded>,
@@ -358,7 +358,9 @@ impl BlockIo for Run {
 
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
         let mut screen = lock(&self.screen);
-        let Some((a, b)) = screen.kept.take() else {
+        let kept = screen.kept.as_ref().filter(|_| !screen.over);
+        let copies = kept.and_then(|(a, b)| Some((a.try_clone().ok()?, b.try_clone().ok()?)));
+        let Some((a, b)) = copies else {
             return now(Err(Refused::new("already carried")));
         };
         // The old process says no more about it.
@@ -368,10 +370,16 @@ impl BlockIo for Run {
             "shown": String::from_utf8_lossy(&screen.shown),
         });
         drop(screen);
-        lock(&self.all).remove(&self.key);
+        let (screen, all, key) = (self.screen.clone(), self.all.clone(), self.key);
+        let started = lock(&self.all).remove(&self.key);
+        let hold = Hold::new(move || {
+            lock(&screen).over = false;
+            lock(&all).extend(started.map(|started| (key, started)));
+        });
         now(Ok(Some(Carried {
             state: opaque(CARRIED, state.to_string()),
             fds: vec![a.into(), b.into()],
+            hold,
         })))
     }
 }

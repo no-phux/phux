@@ -1,5 +1,6 @@
 //! What an earlier server process left running.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
@@ -16,11 +17,13 @@ const GOING: Duration = Duration::from_millis(500);
 const STOPS_WITHIN: Duration = Duration::from_millis(1_000);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
-/// Settle every run on record that this process did not start.
-pub(super) async fn settle(host: &Host) {
+/// Settle every run on record that this process did not start, but for those
+/// that `go_on` in it.
+pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) {
     let left = host.with(|server, _| {
         let left = server.known.after_restart(server.id);
-        left.collect::<Vec<_>>()
+        left.filter(|(block, run, _)| !go_on.contains(&(*block, *run)))
+            .collect::<Vec<_>>()
     });
     // One wait for all of them: they lost their terminals together.
     let until = tokio::time::Instant::now() + GOING;

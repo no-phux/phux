@@ -7,15 +7,17 @@ use std::sync::LazyLock;
 
 use bytes::Bytes;
 use phux_core::block::Opaque;
-use phux_protocol::kinds::Verb;
+use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
     CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, PATHS, PIECE, PathsAsked,
-    REPLY, piece_bytes, reply_bytes,
+    REPLY, UPGRADE, UpgradeAsked, piece_bytes, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::handover::Door;
 use super::terminal::named;
 use crate::about;
 use crate::creators::Method;
@@ -26,8 +28,9 @@ const WITHIN_MS: u32 = 100_000;
 
 type Answered = Result<Opaque, CallFailed>;
 
-/// Each takes the right to type: whoever has it could run the same in a shell,
-/// and nobody else reads more of the machine than what its blocks show.
+/// Each that reads takes the right to type: whoever has it could run the same
+/// in a shell, and nobody else reads more of the machine than what its blocks
+/// show. Only who may do everything replaces the server.
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |name| MethodSpec {
         name: named(name),
@@ -39,14 +42,24 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         repeat: Repeat::Safe,
         timeout_ms: WITHIN_MS,
     };
-    [CHECKOUT, FILE, FOLDER, PATHS].map(method).into()
+    let upgrade = MethodSpec {
+        effect: Effect::Write,
+        need: Need {
+            verbs: Verbs::ALL,
+            class: None,
+        },
+        repeat: Repeat::Once,
+        ..method(UPGRADE)
+    };
+    let reads = [CHECKOUT, FILE, FOLDER, PATHS].map(method);
+    reads.into_iter().chain([upgrade]).collect()
 });
 
 pub(super) fn method(name: &str) -> Option<&'static MethodSpec> {
     METHODS.iter().find(|method| method.name == *name)
 }
 
-pub(super) async fn answer(call: Method) -> Answered {
+pub(super) async fn answer(call: Method, door: Door) -> Answered {
     match call.name.as_str() {
         CHECKOUT => checkout(asked(&call)?).await,
         FILE => file(asked(&call)?).await,
@@ -65,6 +78,10 @@ pub(super) async fn answer(call: Method) -> Answered {
                 request_id: 0,
                 result,
             }))
+        }
+        UPGRADE => {
+            let ask: UpgradeAsked = asked(&call)?;
+            json(&door.ask(ask).await.map_err(refused)?)
         }
         other => Err(refused(format!("no method {other}"))),
     }
@@ -92,6 +109,13 @@ fn reply(message: &FrameKind) -> Opaque {
     opaque(REPLY, reply_bytes(message))
 }
 
+fn json(answer: &impl Serialize) -> Answered {
+    let json = serde_json::to_vec(answer).map_err(|why| CallFailed::Failed {
+        why: why.to_string(),
+    })?;
+    Ok(opaque(JSON, json.into()))
+}
+
 async fn checkout(ask: CheckoutAsked) -> Answered {
     if ask.request.mutates() {
         return Err(refused("that changes the checkout, and this only reads it"));
@@ -101,10 +125,7 @@ async fn checkout(ask: CheckoutAsked) -> Answered {
         return Err(refused("a folder is named by its whole path"));
     }
     let answer = about::checkout::of_folder(folder, ask.request).await;
-    let json = serde_json::to_vec(&answer).map_err(|why| CallFailed::Failed {
-        why: why.to_string(),
-    })?;
-    Ok(opaque(JSON, json.into()))
+    json(&answer)
 }
 
 async fn file(ask: FileAsked) -> Answered {

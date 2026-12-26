@@ -16,13 +16,15 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
+use futures_util::future::join_all;
 use phux_core::block::{BlockKey, BlockRef, CreatorGeneration, ExternalId, FlavorName, RunId};
 use phux_resource::creator::{
     Announce, Announced, AnswerVerdict, BlockIo, BlockPort, Body, CallFailed, CoreSide, Creator,
-    CreatorPort, Cut, CutWhy, Flavor, FromCreator, Gone, Input, InputVerdict, Local, OpaqueText,
-    OpenView, Ready, Refused, Report, Reported, Resume, RunAt, Start, StartFailed, Started,
-    StreamSide, Tag, ToCore, ToCreator, ViewFailed, ViewStart, Withdrawn,
+    CreatorPort, Cut, CutWhy, Flavor, FromCreator, Gone, Hold, Input, InputVerdict, Local,
+    OpaqueText, OpenView, Ready, Refused, Report, Reported, Resume, RunAt, Start, StartFailed,
+    Started, StreamSide, Tag, ToCore, ToCreator, ViewFailed, ViewStart, Withdrawn,
 };
 use tokio::sync::oneshot;
 
@@ -94,20 +96,45 @@ impl Linked {
     }
 
     /// Ask every run for what must survive, as the server does before it
-    /// replaces itself, and let go of the runs. It goes into [`Self::new`] of
-    /// the next server process. What has nothing to carry is announced again,
-    /// or it ends.
-    pub async fn hand_over(&self) -> BTreeMap<(BlockKey, RunId), Resume> {
-        let runs = std::mem::take(&mut *self.0.runs.borrow_mut());
-        let mut all = BTreeMap::new();
-        for (key, held) in runs {
-            let carried = held.started.io.carry().await;
-            if let (Ok(Some(carried)), Some(start)) = (carried, held.start) {
-                all.insert(key, Resume { start, carried });
+    /// replaces itself, each for at most `within`. It goes into [`Self::new`]
+    /// of the next server process.
+    pub async fn hand_over(&self, within: Duration) -> HandedOver {
+        // Taken out first: a run may end while the others are asked.
+        let asked: Vec<_> = (self.0.runs.borrow().iter())
+            .filter_map(|(key, held)| {
+                let (key, start, io) = (*key, held.start.clone()?, held.started.io.clone());
+                Some(async move {
+                    let carried = tokio::time::timeout(within, io.carry()).await;
+                    let late = |_| Err(Refused::new("it did not answer in time"));
+                    (key, start, carried.unwrap_or_else(late))
+                })
+            })
+            .collect();
+        let mut all = HandedOver::default();
+        for (key, start, carried) in join_all(asked).await {
+            match carried {
+                Ok(Some(mut carried)) => {
+                    all.holds.push(std::mem::take(&mut carried.hold));
+                    all.carried.insert(key, Resume { start, carried });
+                }
+                Ok(None) => {}
+                Err(why) => drop(all.refused.insert(key, why)),
             }
         }
         all
     }
+}
+
+/// What [`Linked::hand_over`] gives.
+#[derive(Debug, Default)]
+pub struct HandedOver {
+    /// What each run needs in the next server process.
+    pub carried: BTreeMap<(BlockKey, RunId), Resume>,
+    /// Dropping them gives the runs back, when that process never comes.
+    pub holds: Vec<Hold>,
+    /// Those that have something to carry and could not now. One that is in
+    /// neither has nothing to carry: it is announced again, or it ends.
+    pub refused: BTreeMap<(BlockKey, RunId), Refused>,
 }
 
 impl Peer for Linked {

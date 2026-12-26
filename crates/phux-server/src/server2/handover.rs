@@ -1,0 +1,413 @@
+//! A new program takes this one's place, and everything goes on in it.
+//!
+//! The process stays and becomes the new program (`exec`), so what it started
+//! is still its own. The new one gets one file ([`file`]): which runs go on,
+//! what their creators carry of them, and what was typed last.
+//!
+//! What a creator can't carry would end. The person is told which that are
+//! before anything happens, and only what they name in their answer may end.
+//!
+//! Until the very last step everything can be taken back: nobody connects and
+//! what clients say waits, each creator has its runs back as soon as the
+//! holds are dropped, and then everything that waited is done.
+
+mod before;
+mod file;
+
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Seek as _, SeekFrom, Write as _};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::process::CommandExt as _;
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::Duration;
+
+use futures_util::future::join_all;
+use phux_core::block::{BlockKey, CreatorName, Fate, RunId};
+use phux_core::{FreshKeys as _, InstanceId, Stamp};
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::host::{Ends, UpgradeAnswer, UpgradeAsked};
+use tokio::net::UnixListener;
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::Instant;
+
+use super::host::{Host, Server};
+use crate::creators::{HandedOver, Linked};
+use crate::runtime::upgrade::{
+    FdFlagsGuard, InheritedUpgradeEnv, PinnedExecutable, cleanup_executable_snapshot,
+    pin_validated_executable, preflight_blob,
+};
+use crate::state::OsKeys;
+use crate::upgrade::{SNAPSHOT_DIR_ENV, SOURCE_EXE_ENV};
+
+pub(super) use before::Before;
+use file::Typed;
+pub(crate) use file::preflight;
+
+/// How long a creator has to say what it carries of its runs.
+const CARRIES_WITHIN: Duration = Duration::from_secs(5);
+/// How long answers that are on their way may take.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(1);
+/// How long a client has to hang up once the server said its last. Until then
+/// what a person types still comes.
+const LEAVES_WITHIN: Duration = Duration::from_millis(500);
+const LOOK_AGAIN: Duration = Duration::from_millis(5);
+
+/// Most messages of clients that wait. An upgrade is over long before a
+/// person or a program gets there.
+const MOST_WAITING: usize = 16 * 1024;
+
+type Key = (BlockKey, RunId);
+
+/// `false` when it never was.
+async fn until(within: Duration, mut is_so: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + within;
+    while !is_so() {
+        if Instant::now() >= end {
+            return false;
+        }
+        tokio::time::sleep(LOOK_AGAIN).await;
+    }
+    true
+}
+
+/// Someone asked for it, and the new program can run here.
+pub(super) struct Asked {
+    program: PinnedExecutable,
+    may_end: Vec<wire::BlockKey>,
+    answer: oneshot::Sender<Result<UpgradeAnswer, String>>,
+}
+
+/// How a client asks for it.
+#[derive(Debug, Clone)]
+pub(super) struct Door {
+    /// `None` when this one can't be started again.
+    asks: Option<mpsc::Sender<Asked>>,
+    /// The installed program, when this one runs from elsewhere.
+    installed: Option<PathBuf>,
+}
+
+impl Door {
+    pub(super) fn new(again: Option<&Again>) -> (Self, mpsc::Receiver<Asked>) {
+        let (asks, asked) = mpsc::channel(1);
+        let door = Self {
+            asks: again.map(|_| asks),
+            installed: again.and_then(|again| again.env.source_exe.clone()),
+        };
+        (door, asked)
+    }
+
+    /// Look at the new program first, which takes the longest and stops
+    /// nobody, and then let the server do it.
+    pub(super) async fn ask(self, asked: UpgradeAsked) -> Result<UpgradeAnswer, String> {
+        let Self { asks, installed } = self;
+        let asks = asks.ok_or("this server can't be replaced while it runs")?;
+        let program =
+            tokio::task::spawn_blocking(move || pin_validated_executable(installed.as_deref()));
+        let program = program.await.map_err(|why| why.to_string())?;
+        let program = program.map_err(|why| why.to_string())?;
+        let (answer, answered) = oneshot::channel();
+        let asked = Asked {
+            program,
+            may_end: asked.may_end,
+            answer,
+        };
+        let sent = asks.try_send(asked);
+        sent.map_err(|_| "another upgrade is on its way".to_owned())?;
+        let gone = |_| Err("the server is ending".to_owned());
+        answered.await.unwrap_or_else(gone)
+    }
+}
+
+/// How this program is started once more.
+#[derive(Debug)]
+pub struct Again {
+    /// Its arguments, without what says that it goes on from another.
+    args: Vec<OsString>,
+    /// The file to go on from, if it does.
+    pub(super) resume: Option<RawFd>,
+    env: InheritedUpgradeEnv,
+}
+
+/// What says that a server goes on from another.
+const RESUME: &str = "--resume";
+
+impl Again {
+    /// As this process was started. Called before it has a second thread.
+    ///
+    /// # Errors
+    ///
+    /// `--resume` came without the number of a file.
+    pub fn of_this_process() -> Result<Self, String> {
+        let mut again = Self::read(std::env::args_os().skip(1))?;
+        if again.resume.is_some() {
+            again.env = InheritedUpgradeEnv::take_from_env();
+            cleanup_executable_snapshot(again.env.snapshot_dir.as_deref());
+        }
+        Ok(again)
+    }
+
+    /// Its arguments, without what says that it goes on from another.
+    pub fn args(&self) -> impl Iterator<Item = OsString> + '_ {
+        self.args.iter().cloned()
+    }
+
+    fn read(mut all: impl Iterator<Item = OsString>) -> Result<Self, String> {
+        let (mut args, mut resume) = (Vec::new(), None);
+        while let Some(arg) = all.next() {
+            if arg == RESUME {
+                let fd = all.next().and_then(|fd| fd.to_str()?.parse().ok());
+                resume = Some(fd.ok_or("--resume takes the number of an open file")?);
+            } else {
+                args.push(arg);
+            }
+        }
+        Ok(Self {
+            args,
+            resume,
+            env: InheritedUpgradeEnv::none(),
+        })
+    }
+}
+
+/// Why it does not happen.
+enum Not {
+    /// These would end, and nobody said that they may.
+    Ends(Vec<Ends>),
+    Failed(String),
+}
+
+fn failed(why: impl std::fmt::Display) -> Not {
+    Not::Failed(why.to_string())
+}
+
+/// All that the new program gets.
+struct Ready {
+    program: PinnedExecutable,
+    file: File,
+    /// Closes the descriptors again for what is started later, if it fails.
+    _open: FdFlagsGuard,
+    /// The descriptors themselves, and what gives the runs back.
+    _runs: BTreeMap<CreatorName, HandedOver>,
+}
+
+/// What one upgrade needs of the server.
+pub(super) struct Upgrade<'a> {
+    pub(super) host: &'a Host,
+    pub(super) creators: &'a [(CreatorName, Linked)],
+    pub(super) listener: &'a UnixListener,
+    pub(super) again: &'a Again,
+}
+
+impl Upgrade<'_> {
+    /// Do it. This comes back only when it did not happen, and then
+    /// everything goes on as it was. Nobody may be accepted meanwhile.
+    pub(super) async fn run(self, asked: Asked) {
+        self.host
+            .with(|server, _| server.waiting = Some(Vec::new()));
+        let refused = match self.prepare(asked.program, &asked.may_end).await {
+            Ok(ready) => {
+                let began = UpgradeAnswer {
+                    began: true,
+                    ends: Vec::new(),
+                };
+                drop(asked.answer.send(Ok(began)));
+                let why = self.leave(ready).await;
+                tracing::error!(%why, "the upgrade failed at its end, and this server goes on");
+                return;
+            }
+            Err(Not::Ends(ends)) => Ok(UpgradeAnswer { began: false, ends }),
+            Err(Not::Failed(why)) => Err(why),
+        };
+        self.host.with(Server::hear_what_waited);
+        drop(asked.answer.send(refused));
+    }
+
+    async fn prepare(
+        &self,
+        program: PinnedExecutable,
+        may_end: &[wire::BlockKey],
+    ) -> Result<Ready, Not> {
+        let asked = self.creators.iter().map(|(name, linked)| async move {
+            (name.clone(), linked.hand_over(CARRIES_WITHIN).await)
+        });
+        let runs: BTreeMap<_, _> = join_all(asked).await.into_iter().collect();
+        let ends = self.host.with(|server, _| server.would_end(&runs));
+        if ends.iter().any(|ends| !may_end.contains(&ends.block)) {
+            return Err(Not::Ends(ends));
+        }
+        let mut file = tempfile::tempfile().map_err(failed)?;
+        let bytes = file::write(self.listener.as_raw_fd(), &runs).map_err(failed)?;
+        file.write_all(&bytes).map_err(failed)?;
+        let checked = tokio::task::spawn_blocking(move || {
+            file.rewind()?;
+            preflight_blob(&program.path, &mut file).map(|()| (program, file))
+        });
+        let (program, file) = checked.await.map_err(failed)?.map_err(failed)?;
+        let mut open = FdFlagsGuard::new();
+        let carried = runs.values().flat_map(|handed| handed.carried.values());
+        let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));
+        for fd in fds.chain([self.listener.as_raw_fd(), file.as_raw_fd()]) {
+            open.clear_cloexec(fd).map_err(failed)?;
+        }
+        Ok(Ready {
+            program,
+            file,
+            _open: open,
+            _runs: runs,
+        })
+    }
+
+    /// Say goodbye and become the new program. Comes back with why not.
+    async fn leave(&self, mut ready: Ready) -> io::Error {
+        let is_answered =
+            |server: &mut Server, _| server.clients.values().all(|client| client.calls == 0);
+        until(ANSWERS_WITHIN, || self.host.with(is_answered)).await;
+        self.host.with(|server, _| {
+            for client in server.clients.values() {
+                client.out.finish();
+            }
+        });
+        let is_alone = |server: &mut Server, _| server.clients.is_empty();
+        until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
+        let typed = self.host.with(|server, _| server.typed_meanwhile());
+        let Err(why) = self.become_it(&mut ready, &typed);
+        // Its creator has a run again before anything is typed into it.
+        drop(ready);
+        self.host.with(|server, _| server.type_again(typed));
+        why
+    }
+
+    fn become_it(&self, ready: &mut Ready, typed: &[Typed]) -> io::Result<Infallible> {
+        ready.file.seek(SeekFrom::End(0))?;
+        ready.file.write_all(&file::write_typed(typed)?)?;
+        ready.file.rewind()?;
+        let program = &ready.program;
+        Err(Command::new(program.exec_path()?)
+            .args(&self.again.args)
+            .arg(RESUME)
+            .arg(ready.file.as_raw_fd().to_string())
+            .env(SOURCE_EXE_ENV, &program.source_path)
+            .env(SNAPSHOT_DIR_ENV, program.dir.path())
+            .exec())
+    }
+}
+
+impl Server {
+    /// Every run that would end with this process, and is not ending anyway.
+    fn would_end(&self, handed: &BTreeMap<CreatorName, HandedOver>) -> Vec<Ends> {
+        let is_carried =
+            |key: &Key| (handed.values()).any(|handed| handed.carried.contains_key(key));
+        let refused = |key: &Key| handed.values().find_map(|handed| handed.refused.get(key));
+        // As a server finds them that started none of them.
+        let other = InstanceId::from_bytes(OsKeys.fresh());
+        let left = self.known.after_restart(other);
+        left.filter(|(block, run, fate)| *fate != Fate::Stays && !is_carried(&(*block, *run)))
+            .filter_map(|(key, run, _)| {
+                let block = self.known.block(key)?;
+                let why = refused(&(key, run)).map_or_else(
+                    || format!("{} can't take it along", block.made_by.creator),
+                    |refused| refused.why.clone(),
+                );
+                Some(Ends {
+                    block: wire::BlockKey::from_bytes(*key.as_bytes()),
+                    name: (block.name.clone()).unwrap_or_else(|| format!("@{}", block.alias.0)),
+                    why,
+                })
+            })
+            .collect()
+    }
+
+    /// The message, unless it waits until an upgrade is over or did not
+    /// happen. `Err`: too many do.
+    pub(super) fn heard_now(
+        &mut self,
+        client: u32,
+        message: FromClient,
+    ) -> Result<Option<FromClient>, TooMany> {
+        // One that leaves takes nothing back of what it said.
+        if self.waiting.is_none() || matches!(message, FromClient::Detach(_)) {
+            return Ok(Some(message));
+        }
+        let typed = match &message {
+            FromClient::Input(input) => self.typed((client, input.stream), input),
+            _ => None,
+        };
+        let typed = typed.and_then(Result::ok);
+        let waiting = self.waiting.get_or_insert_default();
+        if waiting.len() >= MOST_WAITING {
+            return Err(TooMany);
+        }
+        waiting.push(Waits {
+            client,
+            message,
+            typed: typed.map(|(block, input)| Typed { block, input }),
+        });
+        Ok(None)
+    }
+
+    /// Nothing was upgraded, so all of it is done now.
+    fn hear_what_waited(&mut self, now: Stamp) {
+        for waits in self.waiting.take().unwrap_or_default() {
+            if self.clients.contains_key(&waits.client) {
+                self.hear(waits.client, waits.message, now);
+            } else {
+                self.type_again(waits.typed);
+            }
+        }
+    }
+
+    /// What clients typed since they are not heard any more. Whatever else
+    /// they asked they ask again: they got no answer.
+    fn typed_meanwhile(&mut self) -> Vec<Typed> {
+        let waiting = self.waiting.take().unwrap_or_default();
+        waiting
+            .into_iter()
+            .filter_map(|waits| waits.typed)
+            .collect()
+    }
+
+    fn type_again(&mut self, typed: impl IntoIterator<Item = Typed>) {
+        for Typed { block, input } in typed {
+            if let Err(why) = self.registry.input(block, input) {
+                tracing::warn!(%why, "something that was typed during the upgrade is lost");
+            }
+        }
+    }
+}
+
+/// Something a client said meanwhile.
+#[derive(Debug)]
+pub(super) struct Waits {
+    client: u32,
+    message: FromClient,
+    /// What it types, and where: the client may be gone when it is done.
+    typed: Option<Typed>,
+}
+
+/// See [`MOST_WAITING`].
+#[derive(Debug)]
+pub(super) struct TooMany;
+
+#[cfg(test)]
+mod tests {
+    use super::Again;
+
+    type Tested = Result<(), Box<dyn std::error::Error>>;
+
+    #[test]
+    fn a_server_starts_again_as_it_was_started() -> Tested {
+        let read = |all: &[&str]| Again::read(all.iter().map(Into::into));
+        let again = read(&["server", "--resume", "12", "--name", "a"])?;
+        assert_eq!(again.args, ["server", "--name", "a"]);
+        assert_eq!(again.resume, Some(12));
+        assert!(read(&["--resume"]).is_err());
+        assert!(read(&["--resume", "x"]).is_err());
+        assert_eq!(read(&["--dir", "x"])?.resume, None);
+        Ok(())
+    }
+}

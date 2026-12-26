@@ -11,6 +11,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use phux_server::server2::Again;
+
 const USAGE: &str = "usage: phux2-server --dir DIR [--name NAME]";
 
 fn read(mut args: impl Iterator<Item = OsString>) -> Option<(PathBuf, String)> {
@@ -31,11 +33,26 @@ fn say(why: std::fmt::Arguments<'_>) {
 }
 
 fn main() -> ExitCode {
-    let Some((dir, name)) = read(std::env::args_os().skip(1)) else {
+    // What a server asks the program that is to take its place.
+    let mut args = std::env::args_os();
+    if args
+        .nth(1)
+        .is_some_and(|arg| arg == "--version" || arg == "config")
+    {
+        return phux::run();
+    }
+    let again = match Again::of_this_process() {
+        Ok(again) => again,
+        Err(why) => {
+            say(format_args!("phux2-server: {why}"));
+            return ExitCode::from(2);
+        }
+    };
+    let Some((dir, name)) = read(again.args()) else {
         say(format_args!("{USAGE}"));
         return ExitCode::from(2);
     };
-    match phux_server::server2::run(dir, name, Arc::new(phux_terminal::TerminalEngine)) {
+    match phux_server::server2::run(dir, name, Arc::new(phux_terminal::TerminalEngine), again) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             say(format_args!("phux2-server: {error}"));

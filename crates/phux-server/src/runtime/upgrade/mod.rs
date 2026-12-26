@@ -17,15 +17,18 @@ mod plan;
 use crate::runtime::upgrade::kinds::UpgradeCut;
 use crate::state::SharedState;
 use crate::upgrade::blob::StateBlob;
+pub(crate) use plan::FdFlagsGuard;
+use plan::Staged;
 pub(in crate::runtime) use plan::UpgradePlan;
-use plan::{FdFlagsGuard, Staged};
 
 #[cfg(test)]
 mod tests;
 pub(super) mod validate;
 
-pub(super) use validate::{InheritedUpgradeEnv, cleanup_executable_snapshot};
-use validate::{PinnedExecutable, pin_validated_executable, preflight_blob};
+pub(crate) use validate::{
+    InheritedUpgradeEnv, PinnedExecutable, cleanup_executable_snapshot, pin_validated_executable,
+    preflight_blob,
+};
 
 const PANE_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often to capture again when the tree moved during the capture.

@@ -61,6 +61,8 @@ pub(super) struct Out {
     pictures: Rc<Cell<usize>>,
     /// It is to be let go.
     over: Rc<Notify>,
+    /// Nothing more is said once what waits is written.
+    last: Rc<Cell<bool>>,
 }
 
 #[derive(Debug)]
@@ -84,6 +86,7 @@ pub(super) struct Written {
     later: VecDeque<VecDeque<Queued>>,
     waits: Rc<Cell<usize>>,
     pictures: Rc<Cell<usize>>,
+    last: Rc<Cell<bool>>,
     /// Bytes of pictures that were taken and not written yet.
     taken: usize,
 }
@@ -93,11 +96,13 @@ impl Out {
         let (send, recv) = mpsc::unbounded_channel();
         let waits = Rc::new(Cell::new(0));
         let pictures = Rc::new(Cell::new(0));
+        let last = Rc::new(Cell::new(false));
         let out = Self {
             send,
             waits: waits.clone(),
             pictures: pictures.clone(),
             over: Rc::new(Notify::new()),
+            last: last.clone(),
         };
         let written = Written {
             recv,
@@ -105,6 +110,7 @@ impl Out {
             later: VecDeque::new(),
             waits,
             pictures,
+            last,
             taken: 0,
         };
         (out, written)
@@ -154,6 +160,18 @@ impl Out {
         self.over.notify_one();
     }
 
+    /// This is the last it hears, once all of that is written. It is still
+    /// heard itself.
+    pub(super) fn finish(&self) {
+        self.last.set(true);
+        // Wakes the writer.
+        drop(self.send.send(Queued {
+            frame: Bytes::new(),
+            stream: None,
+            is_picture: false,
+        }));
+    }
+
     /// Whether so much waits that another picture has to wait too. So at most
     /// one large one is held for a client that does not read.
     pub(super) fn is_full(&self) -> bool {
@@ -199,7 +217,12 @@ impl Written {
     /// when nothing more comes.
     pub(super) async fn fill(&mut self, batch: &mut BytesMut) -> bool {
         if self.soon.is_empty() && self.later.is_empty() {
-            match self.recv.recv().await {
+            let next = if self.last.get() {
+                self.recv.try_recv().ok()
+            } else {
+                self.recv.recv().await
+            };
+            match next {
                 Some(first) => self.sort(first),
                 None => return false,
             }

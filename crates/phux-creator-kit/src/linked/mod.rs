@@ -84,12 +84,15 @@ impl Linked {
     }
 
     /// Ask every run for what must survive, as a server does before it
-    /// replaces itself, and let go of the runs.
+    /// replaces itself, and let go of the runs. The first time the next process
+    /// never comes, so each is given back, and is asked again.
     pub async fn hand_over(&self) {
         let runs = std::mem::take(&mut *self.runs.borrow_mut());
         for (key, held) in runs {
+            drop(held.io.carry().await);
             let carried = held.io.carry().await;
-            if let (Ok(Some(carried)), Some(start)) = (carried, held.start) {
+            if let (Ok(Some(mut carried)), Some(start)) = (carried, held.start) {
+                std::mem::take(&mut carried.hold).taken();
                 let resume = Resume { start, carried };
                 self.carried.borrow_mut().insert(key, resume);
             }

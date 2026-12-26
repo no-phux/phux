@@ -256,11 +256,23 @@ impl Link {
         args: wire::Opaque,
         confirm: bool,
     ) -> Result<wire::Opaque, LinkError> {
+        let to = wire::Target::Block(block);
+        self.call(to, method, args, confirm).await
+    }
+
+    /// Have a block, a creator or the server's machine do something.
+    pub(super) async fn call(
+        &mut self,
+        to: wire::Target,
+        method: &str,
+        args: wire::Opaque,
+        confirm: bool,
+    ) -> Result<wire::Opaque, LinkError> {
         let request_id = self.number();
         let call = ask::BlockCall {
             request_id,
             caller: None,
-            to: Box::new(wire::Target::Block(block)),
+            to: Box::new(to),
             method: method.to_owned(),
             args,
             operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),

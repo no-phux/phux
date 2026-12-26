@@ -1,6 +1,7 @@
 //! Connections: bytes in, bytes out, and nothing of what they mean.
 
 use std::io;
+use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -13,6 +14,7 @@ use phux_protocol::wire::framing::split_frame;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
+use tokio::task::JoinHandle;
 
 use super::client::{Client, Out, Written};
 use super::host::Host;
@@ -33,7 +35,7 @@ const HELLO_WITHIN: Duration = Duration::from_secs(10);
 const LAST_WITHIN: Duration = Duration::from_secs(2);
 
 /// Take connections until the task is stopped.
-pub(super) async fn accept(host: Host, listener: UnixListener) {
+pub(super) async fn accept(host: Host, listener: Rc<UnixListener>) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) if is_mine(&stream) => {
@@ -96,7 +98,7 @@ async fn serve(host: Host, stream: UnixStream) {
         last = listen(&host, id, &mut reader, &out) => last,
         () = out.is_over() => None,
         // It can't be written to, so what it holds goes to others.
-        _ = &mut writer => None,
+        () = is_cut(&mut writer) => None,
     };
     if let Some(last) = last {
         out.say(last);
@@ -175,18 +177,26 @@ async fn write_last(mut to: OwnedWriteHalf, last: BytesMut) -> io::Result<()> {
     to.shutdown().await
 }
 
-async fn write(host: Host, id: u32, mut to: OwnedWriteHalf, mut from: Written) {
+/// Until nothing more can be written, unless that is because everything is.
+async fn is_cut(writer: &mut JoinHandle<bool>) {
+    if matches!(writer.await, Ok(true)) {
+        std::future::pending::<()>().await;
+    }
+}
+
+/// `true` once all that is said to the client is written.
+async fn write(host: Host, id: u32, mut to: OwnedWriteHalf, mut from: Written) -> bool {
     let mut batch = BytesMut::new();
     while from.fill(&mut batch).await {
         if to.write_all(&batch).await.is_err() {
-            return;
+            return false;
         }
         if from.wrote(batch.len()) {
             host.with(|server, _| server.caught_up(id));
         }
         batch.clear();
     }
-    drop(to.shutdown().await);
+    to.shutdown().await.is_ok()
 }
 
 impl super::host::Server {

@@ -169,7 +169,10 @@ impl Server {
                 let waiting = self.registry.call_creator(name, method);
                 Box::pin(waiting.map_err(failed)?)
             }
-            Whose::Host => Box::pin(async { Ok(machine::answer(method).await) }),
+            Whose::Host => {
+                let door = self.door.clone();
+                Box::pin(async { Ok(machine::answer(method, door).await) })
+            }
         };
         let (Some(host), Some(one)) = (self.host(), self.clients.get_mut(&client)) else {
             return Ok(());

@@ -109,6 +109,7 @@ fn a_host() -> Result<(tempfile::TempDir, Host), Box<dyn std::error::Error>> {
         First::new(phux_config::FirstSession::default(), "sh"),
         Vec::new(),
         crate::server2::JUDGES_WITHIN,
+        crate::server2::handover::Door::new(None).0,
     );
     Ok((dir, host))
 }

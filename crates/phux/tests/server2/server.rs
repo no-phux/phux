@@ -1,6 +1,6 @@
 //! A server of a test's own.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -34,7 +34,11 @@ pub fn built(name: &str) -> OsString {
 
 /// The program, with a home of its own and nothing of whoever runs the test.
 pub fn program(home: &Path, dir: &Path) -> Command {
-    let mut command = Command::new(built("phux2-server"));
+    program_at(&built("phux2-server"), home, dir)
+}
+
+fn program_at(at: &OsStr, home: &Path, dir: &Path) -> Command {
+    let mut command = Command::new(at);
     command
         .env_clear()
         .env("HOME", home)
@@ -93,14 +97,22 @@ impl Server {
 
     /// One for the person whose home this is.
     pub fn at(home: TempDir) -> Self {
-        let child = Self::start(home.path());
+        let child = Self::start(home.path(), None);
         Self { home, child }
     }
 
-    fn start(home: &Path) -> Child {
+    /// One that runs a program of its own.
+    pub fn run_by(home: TempDir, program: &Path) -> Self {
+        let child = Self::start(home.path(), Some(program));
+        Self { home, child }
+    }
+
+    fn start(home: &Path, by: Option<&Path>) -> Child {
         let dir = home.join("two");
         drop(std::fs::remove_file(dir.join(SOCKET)));
-        let mut command = program(home, &dir);
+        let built = built("phux2-server");
+        let by = by.map_or(built.as_os_str(), Path::as_os_str);
+        let mut command = program_at(by, home, &dir);
         let child = command.stderr(Stdio::inherit()).spawn().unwrap();
         // The file is there a moment before anyone listens.
         until("a socket", || UnixStream::connect(dir.join(SOCKET)).ok());
@@ -145,13 +157,13 @@ impl Server {
 
     /// Start it after its end.
     pub fn again(&mut self) {
-        self.child = Self::start(self.home.path());
+        self.child = Self::start(self.home.path(), None);
     }
 
     /// The same, but it has no time to say goodbye to anything.
     pub fn crash(&mut self) {
         self.signal(libc::SIGKILL);
-        self.child = Self::start(self.home.path());
+        self.child = Self::start(self.home.path(), None);
     }
 }
 
