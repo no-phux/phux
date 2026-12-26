@@ -13,7 +13,7 @@ use phux_core::Stamp;
 use phux_core::block::{BlockKey, Caller, CreatorName, FlavorRef, Op, Opaque, StartNow};
 use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::creator::Flavor;
+use phux_resource::creator::{Declaration, Flavor};
 
 use super::registry::{Failed, Registry, base_of, newest_of};
 use super::request::{May, new_blocks, options_of};
@@ -108,6 +108,12 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let (id, _) = self.owner(key)?;
         let block = self.model.block(key)?;
         self.registration(id)?.declaration.flavor(base_of(block))
+    }
+
+    /// What a creator declares that starts things. `None` while it is away.
+    #[must_use]
+    pub fn declared_by(&self, creator: &CreatorName) -> Option<&Declaration> {
+        Some(&self.newest(creator)?.1.declaration)
     }
 
     /// What only the registry can refuse about new blocks: core knows neither

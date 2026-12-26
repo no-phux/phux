@@ -4,13 +4,11 @@ use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use phux_core::block::{BlockKey, Caller, Command, Fate, Op, Outcome, RunId};
-use phux_core::{FreshKeys as _, OperationId, ProcIdentity};
+use phux_core::ProcIdentity;
+use phux_core::block::{BlockKey, Fate, Op, Outcome, RunId};
 use phux_resource::proc_query::proc_identity;
 
 use super::host::Host;
-use crate::creators::{Asked, Opening};
-use crate::state::OsKeys;
 
 /// How long a program that lost its terminal gets to be gone.
 const GOING: Duration = Duration::from_millis(500);
@@ -46,7 +44,7 @@ pub(super) async fn settle(host: &Host) {
                 }
             }
         };
-        report(host, op);
+        report(host, &op);
     }
 }
 
@@ -58,25 +56,11 @@ const fn ended(block: BlockKey, run: RunId) -> Op {
     }
 }
 
-fn report(host: &Host, op: Op) {
-    let command = Command {
-        operation: OperationId::from_bytes(OsKeys.fresh()),
-        op,
-    };
-    let asked = Asked {
-        may: &|_, _| true,
-        options: Vec::new(),
-        saved: None,
-        opening: Opening::default(),
-    };
-    let done = host.with(|server, now| {
-        server
-            .registry
-            .request(&Caller::server(), &command, asked, now)
-    });
+fn report(host: &Host, op: &Op) {
+    let done = host.with(|server, now| server.settle(op, now));
     if let Err(why) = done {
         // It stays as it was, and is settled at the next start.
-        tracing::warn!(%why, op = ?command.op, "a run of before can't be settled");
+        tracing::warn!(%why, ?op, "a run of before can't be settled");
     }
 }
 
@@ -102,7 +86,7 @@ pub(super) async fn stop(host: Host, block: BlockKey, run: RunId, proc: ProcIden
         if !is_there(&proc) {
             // A creator that held it all the same says how it ended itself.
             if host.with(|server, _| server.known.is_open(block, run)) {
-                report(&host, ended(block, run));
+                report(&host, &ended(block, run));
             }
             return;
         }

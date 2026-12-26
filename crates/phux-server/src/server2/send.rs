@@ -1,0 +1,203 @@
+//! `SEND_INPUT`: input from someone who does not watch the block.
+//!
+//! What became of each is remembered by its operation, so a sender that did
+//! not hear the answer can ask with the same one and nothing goes in twice.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use phux_core::block::BlockKey;
+use phux_core::{OperationId, PrincipalId};
+use phux_protocol::v2::client::SendInput;
+use phux_protocol::v2::server::{Done, Failure};
+use phux_protocol::wire::frame::ErrorCode;
+use phux_resource::creator::{self, InputVerdict, Tag};
+
+use super::asks::not_found;
+use super::host::Server;
+use super::same;
+use crate::edge2::No;
+
+/// How many are remembered.
+const KEPT: usize = 512;
+
+/// How many may wait for one block, so that one that takes nothing leaves
+/// room for the others.
+const WAITING: usize = 32;
+
+/// How long a block has to say what became of it. A program that does not
+/// read takes nothing for as long as it likes.
+const TAKES_WITHIN: Duration = Duration::from_secs(5);
+
+/// A client, and its number for the request.
+type Waiter = (u32, u32);
+
+/// See the [module](self).
+#[derive(Debug, Default)]
+pub(super) struct Sent(VecDeque<One>);
+
+#[derive(Debug)]
+struct One {
+    operation: OperationId,
+    /// Whose it is. Nobody else hears of it.
+    by: PrincipalId,
+    block: BlockKey,
+    became: Became,
+}
+
+#[derive(Debug)]
+enum Became {
+    /// The block has it and did not say yet. These want to hear.
+    Waiting(Vec<Waiter>),
+    Said(InputVerdict),
+}
+
+impl Server {
+    /// Carry out `SEND_INPUT`. The answer follows once the block said what
+    /// became of it.
+    pub(super) fn send_input(&mut self, client: u32, ask: SendInput) -> Result<(), No> {
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        let block = self.seen_block(one, ask.block)?.key;
+        let operation = OperationId::from_bytes(*ask.operation.as_bytes());
+        let by = one.caller.actor.principal.clone();
+        let waiter = (client, ask.request_id);
+        if self.sent_before((operation, &by, block), waiter)? {
+            return Ok(());
+        }
+        let format = self.takes(block, ask.input.format.as_str())?;
+        if let Some(no) = self.held_from(block, client) {
+            return Err(no);
+        }
+        if self.waiting_for(block) >= WAITING || !self.has_room_to_send() {
+            let why = "too much input waits to be taken";
+            return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
+        }
+        let input = creator::Input {
+            format,
+            body: ask.input.bytes.into(),
+            act: same::act(ask.act),
+            operation: Some(operation),
+            quiet_ms: ask.quiet_ms,
+        };
+        let waiting = self.registry.input(block, input);
+        let waiting =
+            waiting.map_err(|why| No::new(ErrorCode::PreconditionFailed, "away", why.why))?;
+        self.sent.0.push_back(One {
+            operation,
+            by,
+            block,
+            became: Became::Waiting(vec![waiter]),
+        });
+        let (Some(waiting), Some(host)) = (waiting, self.host()) else {
+            self.became(operation, &InputVerdict::Unknown);
+            return Ok(());
+        };
+        tokio::task::spawn_local(async move {
+            let said = tokio::time::timeout(TAKES_WITHIN, waiting).await;
+            // Late, or its creator went away with it.
+            let verdict = said.ok().and_then(Result::ok);
+            let verdict = verdict.unwrap_or(InputVerdict::Unknown);
+            host.with(|server, _| server.became(operation, &verdict));
+        });
+        Ok(())
+    }
+
+    /// Whether this was sent already. Its sender then hears what became of it.
+    fn sent_before(
+        &mut self,
+        (operation, by, block): (OperationId, &PrincipalId, BlockKey),
+        waiter: Waiter,
+    ) -> Result<bool, No> {
+        let mut all = self.sent.0.iter_mut();
+        let Some(one) = all.find(|one| one.operation == operation) else {
+            return Ok(false);
+        };
+        if (&one.by, one.block) != (by, block) {
+            let why = "other input had this id";
+            return Err(No::new(ErrorCode::InvalidCommand, "id_used", why));
+        }
+        match &mut one.became {
+            Became::Waiting(waiting) => waiting.push(waiter),
+            Became::Said(verdict) => {
+                let verdict = verdict.clone();
+                self.say_became(waiter, operation, &verdict);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The input format a client named, if the block takes it.
+    fn takes(&self, block: BlockKey, format: &str) -> Result<Tag, No> {
+        let flavor = self.registry.flavor_of(block);
+        let flavor = flavor.ok_or_else(|| not_found("the creator of that block"))?;
+        let mut formats = flavor.input.iter();
+        let format = formats.find(|one| one.as_str() == format).cloned();
+        format.ok_or_else(|| {
+            let why = "that block takes no such input";
+            No::new(ErrorCode::InvalidCommand, "no_input", why)
+        })
+    }
+
+    fn waiting_for(&self, block: BlockKey) -> usize {
+        let waits = |one: &&One| one.block == block && matches!(one.became, Became::Waiting(_));
+        self.sent.0.iter().filter(waits).count()
+    }
+
+    /// Whether one more can be remembered. For that the oldest is forgotten
+    /// whose sender has its answer.
+    fn has_room_to_send(&mut self) -> bool {
+        if self.sent.0.len() < KEPT {
+            return true;
+        }
+        let is_over = |one: &One| matches!(one.became, Became::Said(_));
+        let oldest = self.sent.0.iter().position(is_over);
+        oldest.and_then(|at| self.sent.0.remove(at)).is_some()
+    }
+
+    fn became(&mut self, operation: OperationId, verdict: &InputVerdict) {
+        let mut all = self.sent.0.iter_mut();
+        let Some(one) = all.find(|one| one.operation == operation) else {
+            return;
+        };
+        let was = std::mem::replace(&mut one.became, Became::Said(verdict.clone()));
+        if let Became::Waiting(waiting) = was {
+            for waiter in waiting {
+                self.say_became(waiter, operation, verdict);
+            }
+        }
+    }
+
+    fn say_became(&self, waiter: Waiter, operation: OperationId, verdict: &InputVerdict) {
+        let (client, request_id) = waiter;
+        let operation = Some(phux_protocol::v2::OperationId::from_bytes(
+            *operation.as_bytes(),
+        ));
+        let no = match verdict {
+            InputVerdict::Taken => {
+                return self.say(
+                    client,
+                    Done {
+                        request_id,
+                        operation,
+                    },
+                );
+            }
+            InputVerdict::Refused { why } => No::new(ErrorCode::InvalidCommand, "refused", why),
+            InputVerdict::NotTaken => {
+                let why = "there was no room for it, or someone had just typed";
+                No::new(ErrorCode::PreconditionFailed, "not_taken", why)
+            }
+            InputVerdict::Unknown => No {
+                outcome: Failure::Unknown,
+                ..No::new(
+                    ErrorCode::InternalError,
+                    "unknown",
+                    "nobody can tell whether it arrived",
+                )
+            },
+        };
+        self.say(client, no.failed(Some(request_id), operation));
+    }
+}

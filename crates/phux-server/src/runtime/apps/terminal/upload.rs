@@ -332,7 +332,7 @@ fn unguarded_upload_dir(env: &crate::runtime::ServerEnv) -> Result<PathBuf, Stri
 fn digest_reader(
     reader: &mut impl Read,
 ) -> Result<sha2::digest::Output<Sha256>, (ErrorCode, String)> {
-    crate::runtime::download::sha256_of(reader).map_err(io_error)
+    crate::about::file::sha256_of(reader).map_err(io_error)
 }
 
 fn path_string(path: &Path) -> Result<String, (ErrorCode, String)> {

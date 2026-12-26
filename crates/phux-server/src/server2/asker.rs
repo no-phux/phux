@@ -1,0 +1,92 @@
+//! Who is at the other end of the socket, and what its words mean.
+//!
+//! The kernel says which process connected. A process that runs in the
+//! session of a block's program, or was started by one that does, asks from
+//! that block: `self` is it, and what it opens was opened by it. That is all
+//! it changes. Whoever connects is the owner either way, and nothing a client
+//! says about itself counts.
+
+use nix::unistd::{Pid, getsid};
+use phux_core::ProcIdentity;
+use phux_core::block::{BlockRef, Caller, Evidence};
+use phux_protocol::v2::client::Resolve;
+use phux_protocol::v2::server::Resolved;
+use phux_resource::proc_query::{proc_identity, process_parent};
+
+use super::asks::not_yet;
+use super::client::Client;
+use super::host::{Server, owner};
+use crate::edge2::{Asker, Meant, No, resolve};
+
+/// How far up from the process that connected this looks.
+const GENERATIONS: usize = 64;
+
+/// The process sessions that this process and those above it run in, the
+/// nearest first.
+fn sessions(pid: i32) -> impl Iterator<Item = i32> {
+    std::iter::successors(Some(pid), |pid| process_parent(*pid).filter(|up| *up > 1))
+        .take(GENERATIONS)
+        .filter_map(|pid| getsid(Some(Pid::from_raw(pid))).ok())
+        .map(Pid::as_raw)
+}
+
+impl Server {
+    /// The owner, and the block they ask from when the process is in one.
+    pub(super) fn caller(&self, pid: Option<i32>) -> Caller {
+        let block = pid.and_then(|pid| sessions(pid).find_map(|leader| self.led_by(leader)));
+        let Some(block) = block else {
+            return owner();
+        };
+        Caller {
+            block: Some(block),
+            evidence: Evidence::SameSession,
+            ..owner()
+        }
+    }
+
+    /// Who a client is.
+    pub(super) fn caller_of(&self, client: u32) -> Caller {
+        let one = self.clients.get(&client);
+        one.map_or_else(owner, |one| one.caller.clone())
+    }
+
+    /// The block whose program leads this process session.
+    fn led_by(&self, leader: i32) -> Option<BlockRef> {
+        let is_it = |proc: &ProcIdentity| {
+            proc.pid == leader && proc_identity(leader).as_ref() == Some(proc)
+        };
+        let block = self.known.blocks().find(|block| {
+            let run = block.run.as_ref().filter(|run| run.state.may_be_running());
+            let proc = run.and_then(|run| run.proc.as_ref());
+            proc.is_some_and(|proc| is_it(proc))
+        })?;
+        Some(BlockRef {
+            host: self.known.host(),
+            block: block.key,
+        })
+    }
+
+    /// Answer `RESOLVE`.
+    pub(super) fn resolve(&self, client: &Client, ask: &Resolve) -> Result<(), No> {
+        let of = ask.of.map(|of| BlockRef {
+            host: phux_core::block::HostKey::from_bytes(*of.host.as_bytes()),
+            block: phux_core::block::BlockKey::from_bytes(*of.block.as_bytes()),
+        });
+        let asker = Asker {
+            block: client.caller.block,
+            viewer: &client.viewer(),
+            here: &self.name,
+        };
+        match resolve(&ask.words, of, &asker, &self.known)? {
+            Meant::Blocks(matches) => {
+                client.out.say(Resolved {
+                    request_id: ask.request_id,
+                    matches: Box::new(matches),
+                    more: None,
+                });
+                Ok(())
+            }
+            Meant::Elsewhere { .. } => Err(not_yet("words for another host")),
+        }
+    }
+}
