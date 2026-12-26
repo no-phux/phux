@@ -18,12 +18,14 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{DeliveryKind, EndWhy, ToClient};
-use phux_protocol::v2::terminal::{Detail, Occupant};
+use phux_protocol::v2::terminal::{Detail, EVENT, Occupant};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 mod hands;
+
+pub use hands::rand_bytes;
 
 use crate::server::{SOON, until};
 
@@ -43,6 +45,8 @@ pub struct Screen {
     pub cuts: u32,
     /// Its output shows only its newest.
     is_newest: bool,
+    /// The number of the form in which it takes keys and the pointer.
+    events: u16,
     ready: bool,
     last: u64,
     pub end: Option<EndWhy>,
@@ -131,7 +135,7 @@ impl Client {
         client
     }
 
-    fn greets(socket: &Path, hello: ask::Hello) -> Self {
+    pub fn greets(socket: &Path, hello: ask::Hello) -> Self {
         let mut client = Self::silent(socket);
         client.greet(hello);
         client
@@ -248,8 +252,10 @@ impl Client {
             ToClient::EventSent(event) => self.event(event),
             ToClient::ViewOpened(view) => {
                 let is_newest = view.delivery == DeliveryKind::Snapshot;
+                let events = view.input.iter().position(|form| form == EVENT);
                 let screen = Screen {
                     is_newest,
+                    events: events.map_or(0, |at| u16::try_from(at).unwrap()),
                     ..Screen::default()
                 };
                 self.views.insert(view.stream, screen);
@@ -262,6 +268,7 @@ impl Client {
                     format: cut.format.as_str().to_owned(),
                     cuts: cut.cut,
                     is_newest: view.is_newest,
+                    events: view.events,
                     last: cut.after,
                     ..Screen::default()
                 };
@@ -470,59 +477,6 @@ impl Client {
     pub fn done(&mut self, request: &Request) -> wire::Applied {
         let operation = OperationId::from_bytes(rand_bytes());
         self.apply(operation, request).unwrap()
-    }
-
-    pub fn open_view(&mut self, block: BlockKey, size: Option<(u32, u32)>) -> StreamId {
-        self.open_view_with(block, size, None)
-    }
-
-    /// With what it would say in `VIEW_UP`.
-    pub fn open_view_with(
-        &mut self,
-        block: BlockKey,
-        size: Option<(u32, u32)>,
-        up: Option<Bytes>,
-    ) -> StreamId {
-        let block = wire::BlockRef {
-            host: same(&self.host),
-            block: same(&block),
-        };
-        let asked = |request_id| {
-            let open = ask::ViewOpen {
-                request_id,
-                caller: None,
-                block,
-                output: "screen".to_owned(),
-                formats: vec!["acme.better/1".to_owned(), "terminal.vt/1".to_owned()],
-                size: size.map(cells),
-                after_log: None,
-                after_run: None,
-                after: None,
-                only_looks: size.is_none().then_some(true),
-                up: up.map(wire::Data),
-                answers: None,
-                asked_by: None,
-            };
-            open.into()
-        };
-        let ToClient::ViewOpened(answer) = self.ask(asked).unwrap() else {
-            panic!("that is no answer");
-        };
-        assert_eq!(answer.format, "terminal.vt/1");
-        answer.stream
-    }
-}
-
-pub fn rand_bytes() -> [u8; 16] {
-    *uuid::Uuid::new_v4().as_bytes()
-}
-
-fn cells((width, height): (u32, u32)) -> wire::Size {
-    wire::Size {
-        width,
-        height,
-        unit: wire::SizeUnit::Cells.into(),
-        cell: None,
     }
 }
 

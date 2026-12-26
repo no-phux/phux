@@ -342,7 +342,7 @@ impl Server {
         // A client learns only now what the block counts its size in.
         let sizes = !looks && may(&Need::of(&[Verb::Bind]));
         let size = ask.size.as_ref().filter(|_| sizes);
-        let size = size.and_then(same::size_of);
+        let size = size.and_then(|size| same::size_of(size, ask.scale));
         let size = size.filter(|size| size.unit == flavor.size);
         let size = size.map(|size| fits(size, flavor.size)).transpose()?;
         let stream = StreamId::new(one.streams + 1).ok_or_else(missing)?;

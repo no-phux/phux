@@ -353,7 +353,10 @@ fn told() -> Vec<ToCreator> {
             operation: Some(OPERATION),
             quiet_ms: Some(1000),
         }),
-        about!(BlockResize { size: SIZE }),
+        about!(BlockResize {
+            size: SIZE,
+            scale: Some(200),
+        }),
         about!(OutputWatched {
             output: "screen".to_owned(),
             watched: true,
@@ -394,6 +397,7 @@ fn asked() -> Vec<ToCreator> {
             contributed: Some(sample("Contributed", 0)),
             socket: Some(data()),
             token: Some(Secret([9; 32])),
+            scale: Some(200),
         }),
         MethodRead {
             request_id: 5,

@@ -152,6 +152,7 @@ impl Two {
             only_looks: None,
             up: None,
             answers: None,
+            scale: None,
             asked_by: None,
         };
         self.link.send(open).await?;
