@@ -18,6 +18,21 @@ pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
     c.tell_colors()
 }
 
+/// The connection is over. What is typed until the next one waits for the program it is for.
+pub fn Core.line_over(mut c: Core) {
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.renew()
+    c.two = .Some(move l)
+}
+
+/// How much was typed that has not gone out. Nobody gets it.
+pub fn Core.drop_typed(mut c: Core) -> u64 {
+    let .Some(l) = std.mem.take(mut c.two) else { return 0 }
+    let n = l.drop_typed()
+    c.two = .Some(move l)
+    n
+}
+
 /// The number a pane goes by here. A block that this client may not see has none of its own.
 priv fn number_of(v: bphux.two.View, block: bphux.two.Key) -> u32 {
     if v.row(block) is .Some(r) { if r.block.alias > 0 && r.block.alias < 0x80000000 { return r.block.alias.to_u32() } }
@@ -109,7 +124,8 @@ priv fn Core.view_over(mut c: Core, block: bphux.two.Key, why: str, ended: bool)
 pub fn Core.show_two(mut c: Core) {
     if c.client.connection is .Ended { .. } { return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
-    if l.mirror.view is .Some(v) {
+    if l.left_out() { c.say(.Warning, "What you typed while the server was away was for a program that has ended. It is left out.") }
+    if l.mirror.view is .Some(v) && l.mirror.current {
         c.client.connection = .Attached
         c.placed = true
         c.show_sessions(l, v)

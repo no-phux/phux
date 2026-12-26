@@ -44,6 +44,14 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
         .Some(l) => {
             let next = move l
             next.renew()
+            // The same session: what is typed before it is read again is for the pane that has the keyboard now.
+            if next.mirror.view is .Some(_) {
+                core.client.tabs = std.mem.take(mut old.client.tabs)
+                core.client.active = old.client.active
+                core.client.last_tab = old.client.last_tab
+                core.client.popup = std.mem.take(mut old.client.popup)
+                core.client.sync_panes = old.client.sync_panes
+            }
             core.meet(move next)
             core.client.panes = std.mem.take(mut old.client.panes)
             core.contents = std.mem.take(mut old.contents)
