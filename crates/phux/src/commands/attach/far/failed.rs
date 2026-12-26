@@ -1,7 +1,6 @@
 //! What a verb says when the other computer does not answer, or refuses.
 
-#[cfg(feature = "line2")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -44,6 +43,25 @@ pub(crate) fn given_up(socket: &Path) -> Option<Refusal> {
     let (_, why) = lost.take_if(|lost| lost.0 == computer)?;
     drop(lost);
     Some(refused(&computer, &why, EXIT_FAILURE))
+}
+
+/// The last try that failed, by the socket of its way, and why.
+static LAST: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+
+/// Another connection over the way at `socket` could not be had. The next may.
+pub(in crate::commands::attach) fn tried(socket: &Path, why: &AttachError) {
+    let last = Some((socket.to_owned(), in_words(why)));
+    *LAST.lock().unwrap_or_else(PoisonError::into_inner) = last;
+}
+
+/// What the last try over the way at `socket` failed of, for who waits.
+#[cfg(feature = "line2")]
+pub(crate) fn last_try(socket: &Path) -> Option<String> {
+    let computer = super::asked_at(socket)?;
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    let (_, why) = last.take_if(|(at, _)| at == socket)?;
+    drop(last);
+    Some(refused(&computer, &why, EXIT_FAILURE).err.message)
 }
 
 /// The refusal for a `computer` that did not answer, or no longer does.

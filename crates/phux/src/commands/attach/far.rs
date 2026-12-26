@@ -39,11 +39,11 @@ use ends::Carried;
 pub(crate) use ends::Ends;
 pub(crate) use failed::failed;
 #[cfg(feature = "line2")]
-pub(crate) use failed::given_up;
-pub(super) use failed::none_runs;
-#[cfg(feature = "line2")]
 pub(crate) use failed::why_alone;
+#[cfg(feature = "line2")]
+pub(crate) use failed::{given_up, last_try};
 use failed::{lost, refused};
+pub(super) use failed::{none_runs, tried};
 use here::is_number;
 #[cfg(feature = "blood-tui")]
 pub(super) use linked::all_linked;

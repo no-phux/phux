@@ -206,6 +206,32 @@ fn a_forward_to_a_computer_that_lets_nobody_in_ends_and_says_why() -> Tested {
     Ok(())
 }
 
+/// It may be back at any time, so this goes on, and says each reason once.
+#[test]
+fn a_forward_that_waits_for_a_linked_computer_says_why() -> Tested {
+    let (near, far) = (Any::start(2), Any::start(2));
+    near.links(&far);
+    let to = format!("0:localhost:{}", echoes());
+    let mut command = near.command(&["forward", "--remote", "box", "-L", &to]);
+    let mut runs = Runs::new({
+        command.stderr(Stdio::piped());
+        command
+    });
+    assert_eq!(says_back(runs.port(), b"one")?, b"one");
+    let err = BufReader::new(runs.child.stderr.take().ok_or("no stderr")?);
+    let mut reasons = err.lines().map_while(Result::ok);
+    let mut reasons = reasons.by_ref().filter(|line| line.contains("'box'"));
+    drop(far);
+    let first = reasons.next().ok_or("no reason")?;
+    assert!(first.contains("trying again"), "{first}");
+    let refuses = "#!/bin/sh\necho 'box: Permission denied (publickey).' >&2\nexit 255\n";
+    std::fs::write(near.home().join("ssh"), refuses)?;
+    let second = reasons.next().ok_or("no other reason")?;
+    assert!(second.contains("Permission denied"), "{first}\n{second}");
+    assert!(runs.child.try_wait()?.is_none(), "it goes on");
+    Ok(())
+}
+
 /// The server may still hold it for the connection that was lost.
 #[test]
 fn a_port_there_that_is_held_is_asked_for_again() -> Tested {

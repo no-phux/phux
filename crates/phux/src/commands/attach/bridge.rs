@@ -17,6 +17,7 @@ use phux_config::socket::{LINE_TWO_SOCKET, default_socket_path, is_line_two};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 
+use super::far::tried;
 use super::reconnect::{ReconnectOutcome, verdict};
 
 /// How long the client's last frames, its leaving above all, may take to
@@ -115,6 +116,9 @@ impl Bridge {
     fn judge(&mut self, relayed: Relayed) -> Option<Ending> {
         self.answered |= relayed.answered;
         let error = AttachError::from(relayed.failure?);
+        if !relayed.answered {
+            tried(&self.place.socket, &error);
+        }
         if !self.answered && !matches!(error, AttachError::Disconnected) {
             return Some(Ending::NeverAttached(error));
         }

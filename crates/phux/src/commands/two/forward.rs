@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::{Done, EXIT_USAGE, Refusal, Two, codes, connect_within};
-use crate::commands::attach::far::given_up;
+use crate::commands::attach::far::{given_up, last_try};
 use crate::commands::forward::{Plan, Spec};
 use crate::commands::forward_list::{closed_json, listed_json, print_table};
 use crate::commands::{ForwardAction, ForwardArgs};
@@ -352,6 +352,7 @@ impl Forwards {
 /// The server, once it is there again. Refused when it can't be reached any
 /// more, as when it takes this computer no longer.
 async fn back(socket: &Path) -> Result<Link, Refusal> {
+    let mut said = None;
     loop {
         match connect_within(socket, DIALS).await {
             Ok(link) => return Ok(link),
@@ -360,6 +361,12 @@ async fn back(socket: &Path) -> Result<Link, Refusal> {
         }
         if let Some(why) = given_up(socket) {
             return Err(why);
+        }
+        // Once for each reason.
+        let why = last_try(socket).filter(|why| said.as_ref() != Some(why));
+        if let Some(why) = why {
+            warn!("{why}; trying again");
+            said = Some(why);
         }
         tokio::time::sleep(AGAIN).await;
     }
