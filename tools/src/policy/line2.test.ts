@@ -76,3 +76,10 @@ test("the check above would notice", () => {
   expect(turnsOn('[target."cfg(unix)".dependencies.p]\nfeatures = ["line2"]')).toEqual(["p"]);
   expect(turnsOn('[features]\nline2 = ["p/line2"]')).toEqual([]);
 });
+
+test("the phone's 2.0 view keeps the name that its store check looks for", () => {
+  // phux-mobile's scripts/ios-build.sh refuses an app of BLOOD without this name.
+  // Whoever renames it changes it there too.
+  const view = read("clients/rune/src/ui/phone/navigation/two.rs");
+  expect(view).toContain('"phone-two-session-head-');
+});
