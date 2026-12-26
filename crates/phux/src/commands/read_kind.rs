@@ -7,12 +7,12 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::commands::attach::far::address;
 use phux_client::attach::AttachError;
 use phux_client::deadline::Deadline;
 use phux_client::read::{
     self, DocumentWait, Resolved, TerminalOnly, TextMatch, WaitError, WrongKind,
 };
-use phux_client::selector::format_terminal_id;
 use phux_client::tree::{Document, Kind, TreeError};
 use phux_client::wait::Condition;
 
@@ -50,7 +50,7 @@ pub(crate) fn out_on_terminal(json: bool, resolved: &Resolved) -> ExitCode {
         json,
         format!(
             "`--out` writes a document's content to a file, and {} is a terminal",
-            format_terminal_id(&resolved.id)
+            address(&resolved.id)
         ),
         "drop `--out`; a terminal's screen prints on stdout",
     )
@@ -62,7 +62,7 @@ fn needs_text(json: bool, resolved: &Resolved) -> ExitCode {
         json,
         format!(
             "{} is {}, which has no idle: a wait on it matches text",
-            format_terminal_id(&resolved.id),
+            address(&resolved.id),
             read::kind_label(resolved.kind)
         ),
         "pass `--until TEXT` or `--regex PATTERN`",
@@ -96,7 +96,7 @@ pub(crate) async fn snapshot_document(
             json,
             format!(
                 "{} is a pixel surface: its image goes to a file, not the terminal",
-                format_terminal_id(&resolved.id)
+                address(&resolved.id)
             ),
             "pass `--out FILE`",
         );
@@ -144,7 +144,7 @@ pub(crate) async fn wait_document(
         return needs_text(json, resolved);
     };
     let waited = read::wait_document(socket, &resolved.id, kind, matcher, deadline).await;
-    let id = format_terminal_id(&resolved.id);
+    let id = address(&resolved.id);
     match waited {
         Ok(DocumentWait::Matched { document, .. }) => {
             if !json {

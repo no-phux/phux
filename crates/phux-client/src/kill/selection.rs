@@ -6,7 +6,6 @@ use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 use crate::org::OrgError;
 use crate::selector::{self, Selector};
-use crate::state::Degradation;
 
 use super::session::{kill_each_terminal, kill_keyed, kill_session, kill_whole_session};
 
@@ -97,24 +96,15 @@ pub enum KillError {
         /// Notices from the request.
         interleaved: Vec<String>,
     },
-    /// The selector matched nothing against a complete view, or a named
-    /// session is absent (hub-local, so a partial fleet cannot hide it).
-    #[error("no such target: {target}")]
-    NoSuchTarget {
+    /// The selector matched nothing, or a named session is absent
+    /// (hub-local, so a partial fleet cannot hide it).
+    #[error("{}", crate::contract::target_miss(Some(target), &miss.degradation).message)]
+    Miss {
         /// The selector as the caller typed it.
         target: String,
-    },
-    /// The selector matched nothing against a partial fleet view: a miss
-    /// here does not mean the target is gone.
-    #[error(
-        "could not resolve '{target}': this server's view of the fleet is incomplete, so a \
-         miss here does not mean the target is gone"
-    )]
-    Unresolved {
-        /// The selector as the caller typed it.
-        target: String,
-        /// What the snapshot could not see.
-        degradation: Degradation,
+        /// What it got wrong. Against a partial fleet view this does not
+        /// mean that the target is gone.
+        miss: selector::Miss,
     },
     /// The server refused a whole-target kill.
     #[error("kill refused for {label}: {message}")]
@@ -263,8 +253,8 @@ impl KillError {
 ///
 /// Snapshot partial-view notices for a *hit* are appended to `notices`
 /// before the kill runs, so a caller can warn even when the kill then
-/// fails. A miss does not append: the [`KillError::Unresolved`] /
-/// [`KillError::NoSuchTarget`] is the whole answer.
+/// fails. A miss does not append: the [`KillError::Miss`] is the whole
+/// answer.
 pub async fn selected(
     conn: &mut Connection,
     selector: &Selector,
@@ -331,8 +321,9 @@ pub async fn resolve(
             return Err(KillError::EmptySessionUnsupported { session });
         }
         if ids.is_empty() {
-            return Err(KillError::NoSuchTarget {
+            return Err(KillError::Miss {
                 target: target.to_owned(),
+                miss: selector::Miss::default(),
             });
         }
         notices.extend(degradation.notices().iter().cloned());
@@ -340,7 +331,10 @@ pub async fn resolve(
     }
     let tab = crate::state::tab_panes_on(conn, selector, &snapshot).await?;
     if tab.panes.is_empty() {
-        return Err(target_miss(target, degradation));
+        return Err(KillError::Miss {
+            target: target.to_owned(),
+            miss: selector::Miss::new(selector, &snapshot, degradation),
+        });
     }
     // One close per pane would end every pane but the last, which the server
     // then refuses: a lock is all or nothing.
@@ -394,21 +388,6 @@ impl Plan {
             (Closes::Terminals(terminals), None) => {
                 kill_each_terminal(conn, terminals, &target).await
             }
-        }
-    }
-}
-
-/// A miss, told apart so a partial fleet view never claims the target is
-/// gone: `#tag` and `@id` search the pane list a hub aggregates.
-fn target_miss(target: &str, degradation: Degradation) -> KillError {
-    if degradation.is_complete() {
-        KillError::NoSuchTarget {
-            target: target.to_owned(),
-        }
-    } else {
-        KillError::Unresolved {
-            target: target.to_owned(),
-            degradation,
         }
     }
 }

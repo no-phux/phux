@@ -9,6 +9,7 @@ Package {
         Dep { name: "diff" }
         Dep { name: "image" }
         Dep { name: "md" }
+        Dep { name: "motion" }
         Dep { name: "native", allow_ffi: true }
         Dep { name: "toml" }
         Dep { name: "ui", allow_ffi: true }

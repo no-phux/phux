@@ -215,7 +215,7 @@ priv fn veil(f: desk.base.Facts, o: desk.base.Over) -> ui.Style {
 /// The list. It comes in from the edge of the window and goes back there, while the panes have their new place at once.
 priv fn side(w: Window, mut v: ui.View<Msg>) {
     let f: view desk.base.Facts = w.drawn()
-    let out = v.spring("side", if f.list is .Some(_) { 0.0 } else { 1.0 }, ui.motion.Token { enter: desk.base.MOVES, exit: desk.base.MOVES })
+    let out = v.spring("side", if f.list is .Some(_) { 0.0 } else { 1.0 }, motion.Token { enter: desk.base.MOVES, exit: desk.base.MOVES })
     if out > 0.995 { return }
     let at = f.list ?? ui.Rect.new(0.0, w.corner.h, w.list_w, std.num.max(f.window.h - w.corner.h, 0.0))
     v.row("beside", ui.Box.fill()) { mut v =>

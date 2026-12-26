@@ -110,6 +110,11 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             encode_resource_ids(ids, enc);
             encode_optional_key(operation_id.as_ref(), enc);
         }
+        Command::Search { query } => {
+            enc.write_u8(crate::wire::frame::COMMAND_TAG_SEARCH);
+            encode_resource_ids(&query.panes, enc);
+            query.encode(enc);
+        }
         Command::CloseTabResources { ids } => {
             enc.write_u8(COMMAND_TAG_CLOSE_TAB_RESOURCES);
             encode_resource_ids(ids, enc);

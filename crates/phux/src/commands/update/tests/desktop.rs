@@ -15,7 +15,7 @@ const PROGRAM: &str = if cfg!(target_os = "macos") {
 } else {
     "phux-blood"
 };
-const BUILD: &str = if cfg!(target_os = "macos") {
+pub(super) const BUILD: &str = if cfg!(target_os = "macos") {
     "Contents/Resources/phux-build"
 } else {
     "phux-build"
@@ -492,41 +492,6 @@ fn an_older_version_that_is_asked_for_is_installed_and_the_app_stays() -> Tested
     assert_eq!((outcome.action, outcome.desktop), (Action::Installed, None));
     assert_ne!(fs::read_to_string(bin.join("phux"))?, "old phux");
     assert_eq!(program(&app)?, "newest\n");
-    Ok(())
-}
-
-#[test]
-fn an_app_is_found_only_where_it_names_its_build() -> Tested {
-    let scratch = tempfile::tempdir()?;
-    assert_eq!(desktop::find(scratch.path()), None);
-    let app = seed_app(scratch.path(), "app", "blood.x")?;
-    assert_eq!(desktop::find(scratch.path()), Some(app.clone()));
-    let elsewhere = tempfile::tempdir()?;
-    std::os::unix::fs::symlink(&app, elsewhere.path().join(APP))?;
-    assert_eq!(desktop::find(elsewhere.path()), None);
-    fs::remove_file(app.join(BUILD))?;
-    assert_eq!(desktop::find(scratch.path()), None);
-    Ok(())
-}
-
-/// `--applications-dir` puts it anywhere.
-#[test]
-fn an_app_is_found_where_the_installer_noted_that_it_put_it() -> Tested {
-    let scratch = tempfile::tempdir()?;
-    let (bin, place) = (scratch.path().join("bin"), scratch.path().join("my apps"));
-    fs::create_dir_all(&bin)?;
-    let app = seed_app(&place, "app", "blood.x")?;
-    assert_eq!(desktop::noted(&bin), None);
-    let note = bin.join(".phux-blood-app");
-    fs::write(&note, format!("{}\n", place.display()))?;
-    assert_eq!(desktop::installed(Some(&bin)), Some(app.clone()));
-    let installer = include_str!("../../../../../../scripts/install.sh");
-    assert!(installer.contains("/.phux-blood-app\""));
-    // It was removed, or the note is no place.
-    fs::remove_dir_all(&app)?;
-    assert_eq!(desktop::noted(&bin), None);
-    fs::write(&note, "my apps\n")?;
-    assert_eq!(desktop::noted(&bin), None);
     Ok(())
 }
 

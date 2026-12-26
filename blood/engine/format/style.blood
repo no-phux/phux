@@ -14,8 +14,9 @@ pub struct Pen {
     pub cells: u64,
 }
 
-/// One row of cells. `page` is the engine page they are in.
-pub struct TextRow { priv row: u64, pub page: u64, pub offset: u64, pub first: u64, pub cells: Vec<u64> }
+/// The cells of one row up to the last written one, and how many `blank` ones follow. `page` is
+/// the engine page they are in.
+pub struct TextRow { priv row: u64, pub page: u64, pub offset: u64, pub first: u64, pub cells: Vec<u64>, pub blank: u64 }
 
 pub fn new_pen(emit: i32) -> Pen {
     Pen { out: std.bytes.Bytes.new(), emit, style: plain_style(), style_key: 0, link: .None, link_key: 0, rows: 0, cells: 0 }

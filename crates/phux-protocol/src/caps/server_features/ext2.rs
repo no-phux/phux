@@ -72,6 +72,9 @@ define_server_feature_word! {
         /// `INPUT_LEASE_HELD`. A client MUST see the bit first: an older
         /// server releases the lease when the connection closes.
         PrincipalLease = PRINCIPAL_LEASE = 0x0000_4000,
+        /// The server answers `SEARCH`: text in all that Terminals still hold
+        /// (`crate::search`). A client MUST see the bit first.
+        Search = SEARCH = 0x0000_8000,
     }
 }
 

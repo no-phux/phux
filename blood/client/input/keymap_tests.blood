@@ -47,3 +47,18 @@ test "a chord's name reads back as the same chord" {
         assert parse_chord(c.name())? == c
     }
 }
+
+/// `crates/phux-config/tests/it/keybind.rs` has the same pairs.
+test "modifiers in words name the same keys, and are written in letters" {
+    let pairs: [(str, str); 12] = [
+        ("ctrl-a", "C-a"), ("ctrl-shift-t", "C-S-t"), ("ctrl-T", "C-T"), ("alt-pageup", "M-PageUp"), ("cmd-left", "D-Left"),
+        ("shift-tab", "BackTab"), ("ctrl-minus", "C--"), ("ctrl--", "C--"), ("ctrl-,", "C-,"), ("f5", "F5"), ("escape", "Esc"),
+        ("C-alt-x", "C-M-x"),
+    ]
+    for p in pairs { std.test.assert_eq(p.0, parse_chords(p.0)?, parse_chords(p.1)?) }
+    assert parse_chords("ctrl-b v")? == parse_chords("C-b v")?
+    for wrong in ["ctrl-", "ctrl", "control-a", "Ctrl-a", "f25"] { assert (try parse_chord(wrong)) is .Err(_) }
+    assert parse_chord("alt-shift-left")?.name() == "M-S-Left"
+    let map = Keymap.read(["[keybindings]\nprefix = \"ctrl-b\"\n[keybindings.prefix-table]\n\"shift-x\" = \"toggle-zoom\"\n"])
+    assert map.problems.is_empty() && runs(mut map, "C-b X") == "toggle-zoom()"
+}

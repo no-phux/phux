@@ -200,6 +200,8 @@ pub(super) type AttachConfig = Result<phux_config::Config, phux_config::ConfigEr
 
 #[cfg(feature = "blood-tui")]
 mod blood;
+mod bridge;
+pub(crate) mod far;
 mod home;
 pub(crate) mod host_pipe;
 mod local;
@@ -212,7 +214,9 @@ pub(crate) use home::{
 };
 #[cfg(test)]
 use local::{missing_session_lines, session_is_missing};
-pub(crate) use local::{missing_session_without_tty, run_attach, run_attach_rec};
+pub(crate) use local::{
+    missing_session_without_tty, run_attach, run_attach_rec, session_of_target,
+};
 pub(crate) use reconnect::attach_with_reconnect;
 pub(crate) use remote::{Repair, run_attach_remote, run_attach_remote_outcome};
 pub(crate) use stdio::run_attach_stdio;

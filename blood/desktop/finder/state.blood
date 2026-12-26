@@ -143,9 +143,18 @@ pub fn history(f: desk.base.Facts, query: str) -> Vec<Row> {
     if s.text != query.trim() { return out }
     for h in s.hits {
         let where = if h.computer.is_empty() { h.name.clone() } else { "${h.name} · ${h.computer}" }
-        out.push(Row { title: h.text.clone(), detail: where, go: .Read { place: h.place.clone(), text: h.text.trim() } })
+        let (title, from) = around(h.text, h.from)
+        let marks: Vec<(u64, u64)> = if title.is_char_boundary(from + s.text.len()) { [(from, s.text.len())] } else { [] }
+        out.push(Row { title, detail: where, marks, go: .Read { place: h.place.clone(), text: h.text.trim() } })
     }
     out
+}
+
+/// A line from a little before `at`, so that the row shows what was found, and where that is now.
+priv fn around(line: str, at: u64) -> (str, u64) {
+    let blank = line.len() - line.trim_start().len()
+    let from = std.num.min(at, std.num.max(blank, if at > 40 { line.floor_char_boundary(at - 24) } else { 0 }))
+    if from <= blank { (line[from..].clone(), at - from) } else { ("…${line[from..]}", at - from + "…".len()) }
 }
 
 /// What the open finder, keys page or menu shows.
@@ -319,11 +328,29 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     let n = std.num.min(scored.len(), KEPT)
     for i in 0..n { out.push(rows[scored[i].1].clone()) }
     if scored.len() > KEPT { out.push(Row { title: "Keep typing", detail: "${scored.len() - KEPT} more", why: "more", go: .None }) }
+    if addressed(f, s.query.trim()) is .Some(row) { out.insert(0, row.clone()) ?? {} }
     let past = history(f, s.query)
-    if out.is_empty() && past.is_empty() { out.push(Row { title: "Nothing matches", detail: "Try a pane, a session or a command", why: "none", go: .None }) }
-    if !past.is_empty() { out.push(head("In panes")) }
+    let (busy, full, refused) = if f.search is .Some(x) { (x.busy, x.full, x.refused.clone()) } else { (false, false, "") }
+    if out.is_empty() && past.is_empty() {
+        let none = if busy { ("Looking in panes", "") } else { ("Nothing matches", "Try a pane, a session or a command") }
+        out.push(Row { title: none.0, detail: none.1, why: "none", go: .None })
+    }
+    if !past.is_empty() { out.push(head(if full { "In panes, the first ${past.len()}" } else { "In panes" })) }
+    if !refused.is_empty() { out.push(Row { title: "Not every pane was looked through", detail: refused, why: "none", go: .None }) }
     for h in past { out.push(h.clone()) }
     out
+}
+
+/// What a typed or pasted address or link names, or why it is not there.
+priv fn addressed(f: desk.base.Facts, text: str) -> Option<Row> {
+    if !desk.base.is_address(f.computers, text) { return .None }
+    let place = match desk.base.find_address(f.computers, text) {
+        .At { place } => place,
+        .Not { why, .. } => { return .Some(Row { title: why, why: "none", go: .None }) },
+    }
+    let row: Option<Row> = if place.pane is .Some(pane) { pane_row(f, desk.base.PaneRef { line: place.line, pane: pane.clone() }) } else { .None }
+    let (title, detail) = if row is .Some(r) { (r.title.clone(), "${r.detail} · ${text}") } else { (place.session.clone(), text.clone()) }
+    .Some(Row { title, detail, go: .Show { place } })
 }
 
 priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, words: [str], move row: Row) {

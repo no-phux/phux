@@ -500,6 +500,7 @@ mod bundle;
 mod channels;
 mod desktop;
 mod manifest;
+mod place;
 mod progress;
 mod put_back;
 mod releases;

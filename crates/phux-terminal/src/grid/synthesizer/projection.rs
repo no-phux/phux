@@ -98,25 +98,19 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         // `--cells`-absent snapshot pays nothing.
         let mut cell_infos: Option<Vec<CellInfo>> = cells.then(Vec::new);
 
-        let mut lines: Vec<String> = Vec::with_capacity(usize::from(rows_n));
         // Soft-wrap bits, always reported so a consumer can
         // tell "nothing wraps" from "older server".
         let mut wrapped_lines: Vec<u32> = Vec::new();
-        let mut cluster = String::new();
         walk_viewport_rows(rows_pool, &snapshot, rows_n, |row_index, row| {
             if viewport_row_is_wrapped(row)? {
                 wrapped_lines.push(u32::from(row_index));
             }
-            lines.push(project_row_text(
-                cells_pool,
-                row,
-                cols,
-                row_index,
-                &mut cell_infos,
-                &mut cluster,
-            )?);
+            if let Some(infos) = &mut cell_infos {
+                collect_row(cells_pool, row, row_index, infos)?;
+            }
             Ok(())
         })?;
+        let lines = rows_text(terminal, Point::Viewport, (0, usize::from(rows_n)))?;
 
         Ok(ViewportProjection {
             cols,
@@ -155,7 +149,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             }
         }
         Ok(ScrollbackWindow {
-            lines: history_text(terminal, cols, start, total)?,
+            lines: rows_text(terminal, Point::History, (start, total))?,
             wrapped,
             truncated: start > 0,
         })
@@ -171,47 +165,23 @@ fn pane_title(terminal: &GhosttyTerminal<'_>) -> Option<String> {
         .map(|title| crate::actor::plain_title(&String::from_utf8_lossy(title)))
 }
 
-/// Project one viewport row to its right-trimmed plain text, recording each
-/// cell's [`CellInfo`] into `cell_infos` when the caller asked for cells.
-fn project_row_text<'alloc>(
+/// Collect the [`CellInfo`] of each cell in a viewport row that has a style or
+/// semantic mark worth reporting.
+fn collect_row<'alloc>(
     cells_pool: &mut CellIterator<'alloc>,
     row: &RowIteration<'alloc, '_>,
-    cols: u16,
     row_index: u16,
-    cell_infos: &mut Option<Vec<CellInfo>>,
-    cluster: &mut String,
-) -> Result<String, SynthesisError> {
-    let mut buf = String::with_capacity(usize::from(cols));
-    let mut col_index: u16 = 0;
-    let mut cell_iter = cells_pool.update(row)?;
-    while let Some(cell) = cell_iter.next() {
-        let wide = cell.raw_cell()?.wide()?;
-        if matches!(wide, CellWide::SpacerTail) {
-            // Wide-cell tail: the base glyph already covers this column.
-            continue;
-        }
-        record_cell_info(cell_infos, cell, row_index, col_index)?;
-        cell.graphemes_utf8(cluster)?;
-        buf.push_str(if cluster.is_empty() { " " } else { cluster });
-        // Advance by display width so columns match the grid (and cursor.x).
-        col_index = col_index.saturating_add(if matches!(wide, CellWide::Wide) { 2 } else { 1 });
-    }
-    Ok(buf.trim_end().to_owned())
-}
-
-/// Record this cell's sparse [`CellInfo`] projection, if the caller asked for
-/// cells and the cell carries a style or semantic mark worth reporting.
-fn record_cell_info(
-    cell_infos: &mut Option<Vec<CellInfo>>,
-    cell: &CellIteration<'_, '_>,
-    row_index: u16,
-    col_index: u16,
+    infos: &mut Vec<CellInfo>,
 ) -> Result<(), SynthesisError> {
-    let Some(infos) = cell_infos.as_mut() else {
-        return Ok(());
-    };
-    if let Some(info) = collect_cell(cell, row_index, col_index)? {
-        infos.push(info);
+    let mut cell_iter = cells_pool.update(row)?;
+    for col in 0_u16.. {
+        let Some(cell) = cell_iter.next() else {
+            break;
+        };
+        // The base glyph already covers its tail's column.
+        if cell.raw_cell()?.wide()? != CellWide::SpacerTail {
+            infos.extend(collect_cell(cell, row_index, col)?);
+        }
     }
     Ok(())
 }
@@ -226,48 +196,54 @@ pub(super) fn history_window_start(total: usize, want: u32) -> usize {
 }
 
 /// Soft-wrap bit of one history row: true when it continues onto the next.
-pub(super) fn history_row_is_wrapped(
-    terminal: &GhosttyTerminal<'_>,
-    y: u32,
-) -> Result<bool, SynthesisError> {
+fn history_row_is_wrapped(terminal: &GhosttyTerminal<'_>, y: u32) -> Result<bool, SynthesisError> {
     let head = Point::History(PointCoordinate { x: 0, y });
     Ok(terminal.grid_ref(head)?.row()?.is_wrapped()?)
 }
 
-/// Format physical rows in batches to bound scratch space on long histories.
-fn history_text(
+/// Rows `[start, end)` of `space`, right-trimmed. In batches, which bounds the
+/// scratch space for a long history.
+fn rows_text(
     terminal: &GhosttyTerminal<'_>,
-    cols: u16,
-    start: usize,
-    total: usize,
+    space: fn(PointCoordinate) -> Point,
+    (start, end): (usize, usize),
 ) -> Result<Vec<String>, SynthesisError> {
     const BATCH: usize = 128;
+    let cols = terminal.cols()?;
     let at = |x, y| {
-        terminal.grid_ref(Point::History(PointCoordinate {
-            x,
-            y: u32::try_from(y).unwrap_or(u32::MAX),
-        }))
+        let y = u32::try_from(y).unwrap_or(u32::MAX);
+        space(PointCoordinate { x, y })
     };
-    let mut lines = Vec::with_capacity(total - start);
-    for first in (start..total).step_by(BATCH) {
-        let end = first.saturating_add(BATCH).min(total);
-        let selection = Selection::new(
-            terminal,
-            at(0, first)?,
-            at(cols.saturating_sub(1), end - 1)?,
-            false,
-        );
-        let mut formatter = phux_vt::selection_formatter(terminal, selection)?;
-        // Default plain, unjoined rows. Trim in Rust: the formatter can
-        // discard clusters based on a space.
-        formatter.set_trim(false)?.set_extras(Extras::NONE)?;
-        let bytes = formatter.format_alloc(None)?;
-        let text = std::str::from_utf8(&bytes).map_err(|_| SynthesisError::Buffer)?;
+    let mut lines = Vec::with_capacity(end - start);
+    for first in (start..end).step_by(BATCH) {
+        let next = first.saturating_add(BATCH).min(end);
+        let text = plain_rows(terminal, at(0, first), at(cols.saturating_sub(1), next - 1))?;
         lines.extend(text.split('\n').map(|line| line.trim_end().to_owned()));
         // Plain output omits trailing blank rows even with trimming disabled.
-        lines.resize_with(end - start, String::new);
+        lines.resize_with(next - start, String::new);
     }
     Ok(lines)
+}
+
+/// The rows from `first` to `last` as plain text, one line each: untrimmed,
+/// since the formatter can discard clusters based on a space, and without
+/// the blank rows at the end.
+pub(super) fn plain_rows(
+    terminal: &GhosttyTerminal<'_>,
+    first: Point,
+    last: Point,
+) -> Result<String, SynthesisError> {
+    let selection = Selection::new(
+        terminal,
+        terminal.grid_ref(first)?,
+        terminal.grid_ref(last)?,
+        false,
+    );
+    let mut formatter = phux_vt::selection_formatter(terminal, selection)?;
+    formatter.set_trim(false)?.set_extras(Extras::NONE)?;
+    let bytes = formatter.format_alloc(None)?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| SynthesisError::Buffer)?;
+    Ok(text.to_owned())
 }
 
 /// Project a viewport cell into a [`CellInfo`], or `None` for a plain cell

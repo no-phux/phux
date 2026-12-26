@@ -261,15 +261,9 @@ fn report_selected(
                     }
                     ExitCode::from(2)
                 }
-                KillError::NoSuchTarget { target } => {
-                    error!("no such target: {target}");
-                    hint!("run `phux ls` to see live sessions and panes");
-                    ExitCode::FAILURE
+                KillError::Miss { target, miss } => {
+                    partial::report_target_miss(false, Some(&target), &miss)
                 }
-                KillError::Unresolved {
-                    target,
-                    degradation,
-                } => partial::report_target_miss(Some(&target), &degradation),
                 KillError::Refused { label, message, .. } => {
                     error!("kill refused for {label}: {message}");
                     ExitCode::from(2)
@@ -314,17 +308,7 @@ fn report_kill_error_json(err: KillError, server: &ServerTarget, target: &str) -
         KillError::OutcomeUnknown { .. }
         | KillError::Partial { .. }
         | KillError::NotSent { .. } => unreachable!("projected above"),
-        KillError::NoSuchTarget { target } => json_err::Refusal::new(
-            codes::NO_SUCH_TARGET,
-            format!("no such target: {target}"),
-            "run `phux ls` to see live sessions and panes",
-            crate::exit_codes::EXIT_FAILURE,
-        )
-        .emit(true),
-        KillError::Unresolved {
-            target,
-            degradation,
-        } => partial::report_target_miss_for(true, Some(&target), &degradation),
+        KillError::Miss { target, miss } => partial::report_target_miss(true, Some(&target), &miss),
         KillError::Refused { label, message, .. } => refused(
             "server_error",
             format!("kill refused for {label}: {message}"),

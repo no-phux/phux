@@ -90,35 +90,11 @@ priv fn count_of(v: toml.Value, key: str, otherwise: u64) -> u64 {
     if n < 0 { otherwise } else { n.to_u64() }
 }
 
-/// `top` merged into `base`: tables by key, `x-append` onto the array `x`, anything else replaced.
-priv fn laid_over(base: toml.Value, top: toml.Value) -> toml.Value {
-    let .Table { entries: old } = base else { return top.clone() }
-    let .Table { entries: new } = top else { return top.clone() }
-    let out: Vec<toml.Entry> = old.clone()
-    for appends in [false, true] {
-        for e in new {
-            if e.key.ends_with("-append") != appends { continue }
-            let key = if appends { e.key[0..e.key.len() - "-append".len()].clone() } else { e.key.clone() }
-            let at = out.len()
-            for i in 0..out.len() { if out[i].key == key { at = i } }
-            if at == out.len() { out.push(toml.Entry { key, value: e.value.clone() }); continue }
-            if appends {
-                let items: Vec<toml.Value> = if out[at].value is .Array { items: had } { had.clone() } else { [] }
-                if e.value is .Array { items: more } { for v in more { items.push(v.clone()) } }
-                out[at].value = .Array { items }
-            } else {
-                out[at].value = laid_over(out[at].value, e.value)
-            }
-        }
-    }
-    .Table { entries: out }
-}
-
 /// The look for a terminal and a config: its text and those it extends, oldest first. One that does not parse is
 /// left out.
 pub fn Look.read(layers: Vec<str>, outer: Outer) -> Look {
     let v = parsed(SHIPPED) ?? empty_table()
-    for text in layers { if parsed(text) is .Some(top) { v = laid_over(v, top) } }
+    for text in layers { if parsed(text) is .Some(top) { v = bphux.input.laid_over(v, top) } }
     let theme = Theme.chosen(outer)
     let colors = table(v, "theme")
     for i in 0..24 {

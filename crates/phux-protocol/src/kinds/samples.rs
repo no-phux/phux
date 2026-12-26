@@ -38,6 +38,53 @@ fn upload() -> FileUploadId {
     FileUploadId::new([1; 16]).unwrap()
 }
 
+/// The commands whose answer or effect covers a list of panes.
+fn pane_list_samples() -> [(Command, &'static Rule); 5] {
+    [
+        (
+            Command::HoldClose {
+                ids: vec![terminal()],
+                grace_ms: 60_000,
+                end_session: false,
+            },
+            &C_HOLD_CLOSE,
+        ),
+        (
+            Command::HoldClose {
+                ids: vec![terminal()],
+                grace_ms: 60_000,
+                end_session: true,
+            },
+            &C_HOLD_CLOSE_SESSION,
+        ),
+        (
+            Command::ReopenClosed {
+                ids: vec![terminal()],
+            },
+            &C_REOPEN_CLOSED,
+        ),
+        (Command::ReopenClosed { ids: vec![] }, &C_REOPEN_NEWEST),
+        (
+            Command::Search {
+                query: crate::search::SearchQuery {
+                    panes: vec![terminal()],
+                    text: "error".to_owned(),
+                    exact: true,
+                    each: 20,
+                    limit: 200,
+                    after: Some(crate::search::SearchAt {
+                        pane: 0,
+                        up: 4_096,
+                        rows: 50_000,
+                        hits: 3,
+                    }),
+                },
+            },
+            &C_SEARCH,
+        ),
+    ]
+}
+
 /// One sample per forwarding op, then each bounded op at the largest values
 /// the decoder accepts; all but `FORWARD_LIST` share a row.
 fn forward_samples() -> Vec<(Command, &'static Rule)> {

@@ -27,7 +27,7 @@ pub enum ReadError {
     /// A `%name` selector was refused (ADR-0075 point 3).
     Resolve(AgentResolveError),
     /// The selector matched no Terminal, against this view of the fleet.
-    Miss(Degradation),
+    Miss(crate::selector::Miss),
     /// A `#tag` matched several panes; the message names them.
     Ambiguous(String),
 }
@@ -95,8 +95,10 @@ pub async fn show(
     if let Some(message) = crate::selector::ambiguous_tag(selector, &candidates, &snapshot) {
         return Err(ReadError::Ambiguous(message));
     }
+    let miss =
+        |degradation| ReadError::Miss(crate::selector::Miss::new(selector, &snapshot, degradation));
     let Some(target) = pick_target_pane(&candidates, &snapshot.focused_resource) else {
-        return Err(ReadError::Miss(degradation));
+        return Err(miss(degradation));
     };
     let terminal = format_terminal_id(&target);
     let plugins = configured_agents();
@@ -105,7 +107,7 @@ pub async fn show(
         .into_iter()
         .find(|report| report.terminal == terminal)
     else {
-        return Err(ReadError::Miss(degradation));
+        return Err(miss(degradation));
     };
     Ok(Projection {
         reports: vec![report],

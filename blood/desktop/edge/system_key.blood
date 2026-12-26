@@ -1,10 +1,11 @@
-/// The key that opens the quick terminal from any program. The system gives it to one of our windows, so it is asked
-/// for again when that window closes.
+/// The key that opens the quick terminal from any program.
 namespace desk.edge
 
 @derive(Copy)
 pub struct SystemKey {
-    /// The window that has it.
+    /// Linux: the app has it.
+    priv held: bool = false,
+    /// macOS: the window that has it.
     priv win: Option<u32> = .None,
     /// What was asked for last, also when it was refused.
     priv asked: Option<desk.base.Chord> = .None,
@@ -13,7 +14,22 @@ pub struct SystemKey {
 pub fn SystemKey.new() -> SystemKey { SystemKey {} }
 
 /// Has the system give this app the key that the person chose. Says why when it does not.
-pub fn SystemKey.hold(mut k: SystemKey, mut r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<str> needs { ui.WindowHost } {
+pub fn SystemKey.hold(mut k: SystemKey, mut r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<str> needs { ui.WindowHost, native.AppSys } {
+    if a.mac { return k.hold_on_mac(mut r, a) }
+    if k.asked == a.quick_key { return .None }
+    k.asked = a.quick_key
+    k.held = false
+    let .Some(chord) = a.quick_key else { native.free_key(); return .None }
+    let code = press_of(chord.key) ?? { return .Some(taken(chord, false)) }
+    match try native.hold_key(code, ui.engine.mac_mod_bits(chord.mods), "quick-terminal") {
+        .Ok(_) => { k.held = true; .None },
+        .Err(.Taken) => .Some(taken(chord, false)),
+        .Err(.Unsupported) => .Some("${chord.shown(false)} cannot open the quick terminal on Wayland. Have your desktop run phux-blood --quick on a key."),
+    }
+}
+
+/// On a Mac `ui` has it for one of our windows, so it is asked for again when that window closes.
+priv fn SystemKey.hold_on_mac(mut k: SystemKey, mut r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<str> needs { ui.WindowHost } {
     let has = if k.win is .Some(w) { r.is_open(w) } else { false }
     if k.asked == a.quick_key && (has || k.win is .None) { return .None }
     if has && k.win is .Some(w) { let _ = r.with_window(w) { mut x => { let _ = x.unregister_hotkey(desk.app.QUICK_ID) } } }
@@ -24,19 +40,17 @@ pub fn SystemKey.hold(mut k: SystemKey, mut r: ui.app.Runner<u32, desk.app.Event
     let id = a.windows[win].id
     k.asked = .Some(chord)
     let done = false
-    if key_code(chord.key, a.mac) is .Some(code) { let _ = r.with_window(id) { mut x => done = x.register_hotkey(desk.app.QUICK_ID, code, chord.mods) } }
-    if done { k.win = .Some(id); return .None }
-    let name = chord.shown(a.mac)
-    if ui.host_capabilities().has(ui.CAP_HOTKEYS) { .Some("${name} does not open the quick terminal: another program has that key.") }
-    else { .Some("${name} cannot open the quick terminal on Wayland. Have your desktop run phux-blood --quick on a key.") }
+    if place_of(chord.key) is .Some(code) { let _ = r.with_window(id) { mut x => done = x.register_hotkey(desk.app.QUICK_ID, code, chord.mods) } }
+    if !done { return .Some(taken(chord, true)) }
+    k.win = .Some(id)
+    .None
 }
 
-pub fn SystemKey.is_held(k: SystemKey) -> bool { k.win is .Some(_) }
+priv fn taken(chord: desk.base.Chord, mac: bool) -> str { "${chord.shown(mac)} does not open the quick terminal: another program has that key." }
 
-/// The key as the system names it. Linux has the character, or the code that a press of it brings; a Mac has the
-/// place on the keyboard.
-priv fn key_code(key: ui.KeyIn, mac: bool) -> Option<u32> { if mac { place_of(key) } else { press_of(key) } }
+pub fn SystemKey.is_held(k: SystemKey) -> bool { k.held || k.win is .Some(_) }
 
+/// The key as X11's side names it: the character, or the code that a press of it brings.
 priv fn press_of(key: ui.KeyIn) -> Option<u32> {
     match key {
         .Char { ch } => .Some(ch),
@@ -59,7 +73,7 @@ priv fn press_of(key: ui.KeyIn) -> Option<u32> {
     }
 }
 
-/// From Carbon's `Events.h`: the character at each place of the usual American keyboard, a blank where there is none.
+/// From Carbon's `Events.h`, for the place on the keyboard: the character at each place of the usual American keyboard, a blank where there is none.
 priv const PLACES: str = "asdfhgzxcv bqweryt123465=97-80]ou[ip lj'k;\\,/nm.  `"
 priv const FUNCTIONS: [u32; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
 

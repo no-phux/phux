@@ -179,7 +179,8 @@ Every record falls into one of three classes:
   `file.put`), input leases, port and ssh-agent forwards, clipboard reads,
   `open_url`, and non-local or delegated connections.
 - `read`: read-only queries (`GET_*`, `ARRANGEMENT_GET`, `MIRROR_PROVIDE`,
-  `DESCRIBE_API`, `PRIVACY_STATUS`, `HOST_CHECKLIST`, `FORWARD_LIST`) and
+  `DESCRIBE_API`, `PRIVACY_STATUS`, `HOST_CHECKLIST`, `FORWARD_LIST`,
+  `SEARCH`) and
   local owner `connection.open`/`connection.close`.
 
 By default (`[audit] reads = "summary"`), `read` records from the local owner

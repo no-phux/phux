@@ -177,6 +177,9 @@ impl TerminalActor {
                 _ = state.keep_tick.tick(), if !bootstrap_pending && self.keep_owed() =>
                     self.service_keep(),
 
+                Some(req) = self.text_rx.recv(), if !bootstrap_pending =>
+                    self.reply_text_block(req),
+
                 () = tokio::task::yield_now(), if pump == BootstrapPump::YieldDue =>
                     state.native_step_due = true,
 
