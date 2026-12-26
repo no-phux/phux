@@ -10,14 +10,16 @@ use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::host::{
     AGENTS, AWAKE, CHECKOUT, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
-    KeepAwakeAsked, PATHS, PIECE, PUT, PathsAsked, RELOAD, REPLY, SEARCH, SSH_AGENT, SSH_NEXT,
-    SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
+    KeepAwakeAsked, PATHS, PIECE, PUT, PathsAsked, RELOAD, REPLY, REVIEW, ReviewAsked, SEARCH,
+    SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes,
+    read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use super::again;
 use super::host::Host;
 use super::keys;
 use super::search;
@@ -37,7 +39,8 @@ pub(super) type Answered = Result<Opaque, CallFailed>;
 /// Whoever has the right to type could run the same in a shell, and nobody else
 /// reads more of the machine than what its blocks show. The search takes nothing
 /// by itself: it asks for each block that it looks in. Only who may do
-/// everything replaces the server, or makes it read the config again.
+/// everything replaces the server, makes it read the config again, or reads the
+/// command line of a block, which may hold a secret.
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
         name: named(name),
@@ -53,8 +56,8 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
         repeat: Repeat::Safe,
         timeout_ms: WITHIN_MS,
     };
-    let whole = |name, repeat| MethodSpec {
-        effect: Effect::Write,
+    let whole = |name, effect, repeat| MethodSpec {
+        effect,
         need: Need {
             verbs: Verbs::ALL,
             class: None,
@@ -68,7 +71,11 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let types = types.map(|name| (name, &[Verb::Input][..]));
     let looks = [(AWAKE, &[Verb::Observe][..]), (SEARCH, &[][..])];
     let reads = types.into_iter().chain(looks).map(method);
-    let wholes = [whole(RELOAD, Repeat::Safe), whole(UPGRADE, Repeat::Once)];
+    let wholes = [
+        whole(RELOAD, Effect::Write, Repeat::Safe),
+        whole(REVIEW, Effect::Read, Repeat::Safe),
+        whole(UPGRADE, Effect::Write, Repeat::Once),
+    ];
     reads.chain(wholes).collect()
 });
 
@@ -125,6 +132,10 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
                 request_id: 0,
                 result,
             }))
+        }
+        REVIEW => {
+            let ask: ReviewAsked = asked(&call)?;
+            json(&again::read(&host, client, ask).await?)
         }
         RELOAD => json(&settings::reload(&host).await.map_err(refused)?),
         UPGRADE => {

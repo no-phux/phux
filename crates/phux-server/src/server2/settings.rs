@@ -4,7 +4,9 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use phux_config::shell::resolve_shell;
-use phux_config::{Config, FirstSession, FromPrograms, KeepAwake, ScrollbackLimits, loader};
+use phux_config::{
+    Config, FirstSession, FromPrograms, KeepAwake, RestoreCfg, ScrollbackLimits, loader,
+};
 use phux_protocol::v2::host::Reloaded;
 
 use super::host::Host;
@@ -27,6 +29,8 @@ pub struct Settings {
     pub(super) notes: bool,
     /// How much a terminal keeps of what it showed.
     pub(super) history: ScrollbackLimits,
+    /// Which programs are started again after the server ended, and how.
+    pub(super) restore: RestoreCfg,
     sections: ConfigSections,
 }
 
@@ -41,6 +45,7 @@ impl Settings {
             agent: config.forward.agent,
             notes: config.notifications.from_programs == FromPrograms::Notes,
             history: config.defaults.scrollback_limits(),
+            restore: config.restore.clone(),
             sections: ConfigSections::default(),
         }
     }

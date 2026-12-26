@@ -61,8 +61,9 @@ impl Creator for Line {
         &self,
         flavor: &phux_core::block::FlavorName,
         saved: &phux_core::block::Opaque,
+        kept: Option<&phux_core::block::Opaque>,
     ) -> Result<Review, Refused> {
-        self.0.review(flavor, saved)
+        self.0.review(flavor, saved, kept)
     }
 
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {

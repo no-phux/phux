@@ -16,6 +16,7 @@ use phux_core::block::{
 use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{Declaration, Flavor, Need};
+use sha2::{Digest, Sha256};
 
 use super::registry::{Failed, Registry, base_of, newest_of};
 use super::request::{May, new_blocks, options_of};
@@ -36,6 +37,8 @@ pub struct Apply<'a> {
     pub op: &'a wire::Op,
     /// The options that came beside it.
     pub options: Vec<wire::Opaque>,
+    /// What a block that is started again runs, when its sender did not say.
+    pub runs: Option<Opaque>,
     /// Who asks, as core knows it. The server has authenticated it.
     pub caller: &'a Caller,
     /// What the sender can see.
@@ -84,7 +87,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             viewer: ask.viewer,
             may: ask.may,
         };
-        let asked = edge2::Asked::carry_out(
+        let mut asked = edge2::Asked::carry_out(
             ask.operation,
             ask.op,
             ask.options,
@@ -107,8 +110,19 @@ impl<K: Keep, A: Around> Registry<K, A> {
             format: options.format.as_str().into(),
             bytes: options.bytes.clone(),
         });
+        let options: Vec<_> = options.chain(ask.runs).collect();
+        if let Op::RunAgain {
+            block,
+            options_digest: None,
+            ..
+        } = asked.command.op
+        {
+            let runs = options.iter().map(|options| Sha256::digest(&options.bytes));
+            let runs = runs.map(|digest| Delta::PutOptions(block, digest.into()));
+            asked.applied.transition.deltas.extend(runs);
+        }
         let beside = Beside {
-            options: options_of(&asked.applied, &options.collect::<Vec<_>>()),
+            options: options_of(&asked.applied, &options),
             ..Beside::default()
         };
         let opened = asked.applied.reply.blocks.iter();

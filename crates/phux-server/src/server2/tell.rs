@@ -68,6 +68,7 @@ impl Server {
             });
         self.are_there(put.collect());
         self.withdraw_after(&before, &commit.transition);
+        self.forget_read();
         if let Some(receipt) = &commit.transition.receipt {
             self.young.note(receipt, commit.at);
         }

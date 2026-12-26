@@ -9,7 +9,9 @@ use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::process::AgentInFront;
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::host::TEXT;
-use phux_protocol::v2::terminal::{Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older};
+use phux_protocol::v2::terminal::{
+    CONVERSATION, Detail, GET_SCREEN, REPORT, USUAL_HISTORY, read_older,
+};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Carried, CutWhy, Gone, Input,
@@ -26,7 +28,7 @@ use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use super::asks::Calls;
+use super::asks::{Calls, conversation, sent};
 use super::branch::Branch;
 use super::last::Last;
 use super::left::Left;
@@ -38,6 +40,7 @@ use super::signals::Signals;
 use super::start::cells;
 use super::text;
 use super::typing;
+use super::wants::Wants;
 use super::{FROZEN, Runs, SCREEN, Terminals, VT, carry, found, lock, named, ready, screen};
 use crate::server2::before;
 
@@ -101,6 +104,7 @@ impl Run {
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
         let screen = port.stream(SCREEN).map_err(|why| why.to_string())?;
         let (typed, queue) = typing::Queue::new();
+        let settings = of.settings.now();
         let typing = typing::write(terminal.clone(), of.colors.clone(), port.clone(), queue);
         let run = Arc::new(Self {
             key,
@@ -124,7 +128,8 @@ impl Run {
             found: engine.agent_state,
             branch: Branch::default(),
             own: Own::new(engine.program_status),
-            says: Says::new(of.settings.now().notes.then_some(engine.program_note)),
+            says: Says::new(settings.notes.then_some(engine.program_note)),
+            wants: Wants::new(engine.resume, engine.program_resume, &settings.restore),
             screen: Some(screen),
             run: run.clone(),
             runs: of.runs.clone(),
@@ -142,6 +147,23 @@ impl Run {
             fast: None,
             proc: run.proc,
         }
+    }
+
+    /// Write what its next run needs.
+    fn keep(&self) {
+        let saved = lock(&self.told).last.write();
+        if let Some(saved) = saved {
+            self.port.keep(saved);
+        }
+    }
+
+    /// An agent says which conversation it has. It is written at once: nobody
+    /// says it a second time.
+    fn talks(&self, call: &Call) -> Result<Opaque, CallFailed> {
+        let said = conversation(call)?;
+        lock(&self.told).last.talks(said);
+        self.keep();
+        Ok(sent())
     }
 
     pub(super) fn is_over(&self) -> bool {
@@ -172,6 +194,7 @@ struct Follow {
     branch: Branch,
     own: Own,
     says: Says,
+    wants: Wants,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
     run: Arc<Run>,
@@ -260,8 +283,9 @@ impl Follow {
                 found = next(&mut self.found) => self.found(found).await,
                 name = self.branch.next() => self.is_on(name),
                 () = self.own.next() => self.tell(lock(&self.run.told)),
-                () = owed => self.keep(),
+                () = owed => self.run.keep(),
                 due = self.says.due() => self.says.tell(due, &self.run.port),
+                want = self.wants.next(&self.run.told) => want.note(&mut lock(&self.run.told).last),
             }
         };
         self.end(outcome).await;
@@ -371,14 +395,6 @@ impl Follow {
         }
     }
 
-    /// Write where it is, for its next run.
-    fn keep(&self) {
-        let saved = lock(&self.run.told).last.write();
-        if let Some(saved) = saved {
-            self.run.port.keep(saved);
-        }
-    }
-
     /// The program is gone. Its last picture stays as long as its block does,
     /// and everything else goes.
     async fn end(mut self, outcome: Option<ExitOutcome>) {
@@ -391,7 +407,7 @@ impl Follow {
             self.run.port.withdraw_ask(&ask);
         }
         self.says.rest(&self.run.port);
-        self.keep();
+        self.run.keep();
         self.redraw(CutWhy::Final).await;
         let last = Left::of(&self.run.terminal).await;
         *lock(&self.run.last) = last;
@@ -458,6 +474,9 @@ impl BlockIo for Run {
         }
         if call.method.as_str() == REPORT {
             return Box::pin(super::report::answer(self.agent.clone(), call));
+        }
+        if call.method.as_str() == CONVERSATION {
+            return ready(self.talks(&call));
         }
         Box::pin(self.signals.clone().call(self.terminal.clone(), call))
     }

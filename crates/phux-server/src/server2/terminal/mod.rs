@@ -11,6 +11,7 @@
 //! encodes for the modes the program is in, or the colors of a viewer
 //! ([`COLORS`]). All go in as they came, one after the other.
 
+mod again;
 mod asks;
 mod branch;
 mod carry;
@@ -28,15 +29,14 @@ mod signals;
 mod start;
 mod text;
 mod typing;
+mod wants;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use phux_core::block::{
-    BlockKey, CreatorName, EndsWith, Facts, FlavorName, FlavorRef, Opaque, RunId,
-};
+use phux_core::block::{BlockKey, CreatorName, EndsWith, Facts, FlavorName, Opaque, RunId};
 use phux_protocol::caps::TerminalDefaultColors;
 use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
@@ -100,12 +100,6 @@ fn event(name: &str) -> EventSpec {
 fn no_such_method(call: &Call) -> CallFailed {
     let why = format!("no method {}", call.method);
     CallFailed::Refused { why }
-}
-
-/// Whether one is started again after the server before ended.
-pub(super) fn starts_by_itself(made_by: &FlavorRef) -> bool {
-    let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
-    phux_protocol::v2::terminal::starts_by_itself(made_by.creator.as_str(), base.as_str())
 }
 
 impl Terminals {
@@ -214,8 +208,13 @@ impl Creator for Terminals {
         ready(had.map_or_else(|| self.begin(key, &start, core), Ok))
     }
 
-    fn review(&self, flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
-        start::review(flavor, saved)
+    fn review(
+        &self,
+        flavor: &FlavorName,
+        options: &Opaque,
+        kept: Option<&Opaque>,
+    ) -> Result<Review, Refused> {
+        self.look(flavor, options, kept)
     }
 
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {

@@ -365,7 +365,9 @@ pub enum Op {
         block: BlockKey,
         /// The revision the caller saw.
         expected: Revision,
-        /// SHA-256 of new options; absent keeps the stored ones.
+        /// SHA-256 of new options, or of those that `host.review` said would
+        /// run, which then need not come with it. Absent runs what its creator
+        /// says now.
         #[serde(default, with = "super::digest")]
         #[schemars(with = "Option<String>", extend("pattern" = "^[a-z2-7]{52}$"))]
         options_digest: Option<[u8; 32]>,

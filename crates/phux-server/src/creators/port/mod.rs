@@ -325,8 +325,9 @@ impl Inner {
                 request,
                 flavor,
                 saved,
+                kept,
             } => {
-                let answer = self.creator.review(&flavor, &saved).into();
+                let answer = self.creator.review(&flavor, &saved, kept.as_ref()).into();
                 self.core.said(FromCreator::StartReview { request, answer });
             }
             ToCreator::BlockAnnounced { external, answer } => {

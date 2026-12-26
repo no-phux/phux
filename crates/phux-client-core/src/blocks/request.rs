@@ -258,6 +258,17 @@ impl Request {
         Self { op, options }
     }
 
+    /// Start a block again with what `host.review` said it would run, which has
+    /// this digest, and with nothing else.
+    #[must_use]
+    pub const fn run_reviewed(block: BlockKey, seen: Revision, digest: [u8; 32]) -> Self {
+        Self::plain(Op::RunAgain {
+            block,
+            expected: seen,
+            options_digest: Some(digest),
+        })
+    }
+
     /// Stop a run and keep its block. `force` kills it without asking first.
     #[must_use]
     pub const fn stop(block: BlockKey, run: RunId, force: bool) -> Self {

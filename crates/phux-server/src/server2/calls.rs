@@ -31,7 +31,7 @@ const SLACK: Duration = Duration::from_millis(500);
 
 /// Most answers that one client waits for at a time. Some stay open for long,
 /// as one for each file that it shows and watches.
-const MOST_CALLS: usize = 32;
+pub(super) const MOST_CALLS: usize = 32;
 
 /// Whose method it is.
 #[derive(Debug)]
@@ -365,6 +365,7 @@ mod tests {
             host::PUT,
             host::SSH_NEXT,
             host::RELOAD,
+            host::REVIEW,
             host::UPGRADE,
         ];
         let ours = format!("*@session:{}", model.intake());

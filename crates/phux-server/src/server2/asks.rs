@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
-use phux_core::block::{Block, BlockKey, Command, Op};
+use phux_core::block::{Block, BlockKey, Command, Op, Opaque};
 use phux_core::{OperationId, SessionKey, Stamp};
 use phux_protocol::ids::StreamId;
 use phux_protocol::kinds::Verb;
@@ -17,6 +17,7 @@ use phux_protocol::v2::server::{
 use phux_protocol::wire::frame::ErrorCode;
 use phux_resource::creator::{Delivery, Flavor, Need, OutputSpec, Tag};
 
+use super::again::Again;
 use super::client::Client;
 use super::handover::TooMany;
 use super::host::Server;
@@ -162,7 +163,25 @@ impl Server {
         self.say(client, done);
     }
 
-    fn apply(&mut self, client: u32, mut ask: ApplyAsked, now: Stamp) -> Answer {
+    fn apply(&mut self, client: u32, ask: ApplyAsked, now: Stamp) -> Answer {
+        let operation = OperationId::from_bytes(*ask.operation.as_bytes());
+        // One sent before gets its first answer.
+        let is_new = self.registry.model().receipt(operation).is_none();
+        match Again::of(&ask).filter(|_| is_new) {
+            Some(again) => self.run_again(client, ask, again, now),
+            None => self.apply_with(client, ask, None, now),
+        }
+    }
+
+    /// Carry it out. `runs` is what a block that is started again runs, if its
+    /// creator was asked.
+    pub(super) fn apply_with(
+        &mut self,
+        client: u32,
+        mut ask: ApplyAsked,
+        runs: Option<Opaque>,
+        now: Stamp,
+    ) -> Answer {
         self.settings.now().choose(&mut ask);
         let operation = OperationId::from_bytes(*ask.operation.as_bytes());
         if self.claimed.contains(&operation) {
@@ -196,6 +215,7 @@ impl Server {
             operation: ask.operation,
             op: &ask.op,
             options: ask.options.unwrap_or_default(),
+            runs,
             caller: &caller,
             viewer: &viewer,
             may: &|asks, record| {

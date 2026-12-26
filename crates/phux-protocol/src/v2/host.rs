@@ -1,15 +1,16 @@
 //! What a client can ask of the machine a server runs on.
 //!
 //! These are methods of [`Target::Host`](super::Target::Host). They need no
-//! block, but for [`SEARCH`]: one only tells which folder it is in, whatever kind
+//! block, but for [`REVIEW`] and [`SEARCH`]: one only tells which folder it is in, whatever kind
 //! it is. Each but [`KEEP_AWAKE`], [`PUT`], [`RELOAD`], [`SSH_REPLY`] and [`UPGRADE`]
-//! only reads, and all but [`PUT`] are asked in [`JSON`]. All but [`SEARCH`] take
-//! `Input`, for they show what no pane does: a client that only looks gets none.
+//! only reads, and all but [`PUT`] are asked in [`JSON`]. All but [`SEARCH`] and
+//! [`AWAKE`] take `Input` or more, for they show what no pane does: a client that
+//! only looks gets none.
 
 use bytes::{Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
-use super::{BlockKey, BlockRef};
+use super::{BlockKey, BlockRef, Revision};
 use crate::checkout::CheckoutRequest;
 use crate::forward::MAX_AGENT_MESSAGE_BYTES;
 use crate::search::SearchQuery;
@@ -36,6 +37,12 @@ pub const UPGRADE: &str = "host.upgrade";
 /// [`Reloaded`] in [`JSON`]. A config that is wrong is refused, and the one
 /// before goes on.
 pub const RELOAD: &str = "host.reload";
+/// What a block that does not run would run if it were started now.
+///
+/// A person reads it before they agree to it. Asked a [`ReviewAsked`], it answers a
+/// [`Reviewed`] in [`JSON`]. As a command line may hold a secret, it is only
+/// for who may do everything, like [`RELOAD`] and [`UPGRADE`].
+pub const REVIEW: &str = "host.review";
 /// Text in all that blocks still hold. Asked a [`SearchAsked`], it answers a
 /// [`SearchPage`](crate::search::SearchPage) in [`JSON`]. What is no block, or
 /// one that this client may not see, is left out without a word.
@@ -213,6 +220,37 @@ pub struct Ends {
     pub name: String,
     /// Why not, for a person.
     pub why: String,
+}
+
+/// What [`REVIEW`] is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewAsked {
+    /// Which.
+    pub block: BlockKey,
+}
+
+/// What [`REVIEW`] answers. All text in it is as it was saved: escape it before
+/// it is shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reviewed {
+    /// The program and its arguments. None for a shell, and for what is not a
+    /// program.
+    #[serde(default)]
+    pub argv: Vec<String>,
+    /// The folder.
+    #[serde(default)]
+    pub directory: Option<String>,
+    /// The names of the variables it gets, never their values.
+    #[serde(default)]
+    pub env_names: Vec<String>,
+    /// It only runs again when the owner says so.
+    pub needs_owner: bool,
+    /// The revision of the block that was looked at.
+    pub revision: Revision,
+    /// SHA-256 of the options that would be started. `run_again` with it and
+    /// without options starts these and nothing else.
+    #[serde(with = "super::digest")]
+    pub options_digest: [u8; 32],
 }
 
 /// What [`SEARCH`] is asked. Its places are those of its `blocks`.

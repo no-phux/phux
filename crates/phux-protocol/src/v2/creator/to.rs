@@ -294,8 +294,11 @@ messages! {
             generation: CreatorGeneration = 4,
             /// The preset.
             flavor: FlavorName = 7,
-            /// The saved options.
+            /// How it is started.
             options: Opaque = 8,
+            /// What an earlier run of it left with `BLOCK_KEEP`. It may say how to
+            /// go on.
+            saved: Option<Box<Opaque>> = 9,
         }
     }
 }

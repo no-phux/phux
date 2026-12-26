@@ -48,12 +48,20 @@ pub trait Creator: Send + Sync + Debug {
     /// before the answer is given.
     fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>>;
 
-    /// Say what saved options would run, without starting anything.
+    /// Say what a block with these options would run, without starting
+    /// anything. `kept` is what an earlier run of it kept
+    /// ([`BlockPort::keep`](super::BlockPort::keep)). The options in the answer
+    /// are what is then started, so they may say how to go on.
     ///
     /// # Errors
     ///
     /// [`Refused`] for options that can't run any more.
-    fn review(&self, flavor: &FlavorName, saved: &Opaque) -> Result<Review, Refused>;
+    fn review(
+        &self,
+        flavor: &FlavorName,
+        options: &Opaque,
+        kept: Option<&Opaque>,
+    ) -> Result<Review, Refused>;
 
     /// Take back a run the server carried through an upgrade. The run is
     /// already this registration's, so `core` may be used at once. An error
