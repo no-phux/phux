@@ -43,7 +43,8 @@ test "only the newest of what a program publishes is kept" {
     moves_on(mut c, 1, 10, b"old")
     assert c.contents[0].bytes == b"new".to_vec()
     c.show_beside([])
-    assert c.contents[0].bytes.is_empty() && c.out.len() > 0
+    // It is not sent any more, and what it showed stays.
+    assert c.contents[0].bytes == b"new".to_vec() && !c.contents[0].watched && c.out.len() > 0
 }
 
 test "a document says what it is" {
