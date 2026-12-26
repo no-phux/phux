@@ -21,7 +21,7 @@ use super::calls::has;
 use super::client::Client;
 use super::host::Server;
 use super::same;
-use super::views::{State, View};
+use super::views::{Pace, State, View};
 use crate::creators::{Apply, Opening};
 use crate::edge2::{Moment, No, applied};
 
@@ -64,6 +64,7 @@ const fn takes(message: &FromClient) -> Option<(Verb, &'static str)> {
         | FromClient::ViewOpen(_)
         | FromClient::ViewClose(_)
         | FromClient::ViewUp(_)
+        | FromClient::ViewShown(_)
         | FromClient::Input(_)
         | FromClient::Resize(_)
         | FromClient::Showing(_)
@@ -140,6 +141,10 @@ impl Server {
             }
             FromClient::ViewUp(up) => {
                 self.view_up((client, up.stream), up.bytes.0);
+                Ok(())
+            }
+            FromClient::ViewShown(shown) => {
+                self.shown((client, shown.stream), shown.cut);
                 Ok(())
             }
             FromClient::Input(input) => {
@@ -343,6 +348,7 @@ impl Server {
             Delivery::Snapshot => (State::Shows(0), DeliveryKind::Snapshot),
             Delivery::Log => return Err(not_yet("logs")),
         };
+        let paced = delivery == DeliveryKind::Snapshot && ask.answers == Some(true);
         let looks = ask.only_looks == Some(true) || !one.may.contains(Verb::Input);
         let view = View {
             block: key,
@@ -356,6 +362,7 @@ impl Server {
             },
             looks,
             cuts: 0,
+            pace: paced.then(Pace::new),
             state,
             turn: 0,
             up: None,

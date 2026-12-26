@@ -5,8 +5,7 @@ use super::event::{DataAt, Looked, Subscription};
 use super::keys::{BlockKey, BlockRef, HostKey, LogId, OperationId, RunId, SessionKey, TabKey};
 use super::message::messages;
 use super::names::{AskId, CreatorName, ExternalId};
-use super::open::{Kept, Open};
-use super::party::Attribution;
+use super::open::Open;
 use super::request::Op;
 use super::status::Size;
 use super::value::{Data, Opaque, Private, Secret, TypedToken};
@@ -15,6 +14,7 @@ use crate::ids::StreamId;
 
 mod choices;
 
+use choices::AskedBy;
 pub use choices::{Act, Hold, Target};
 
 messages! {
@@ -86,7 +86,7 @@ messages! {
             /// each one's bytes, exactly as they are here.
             options: Option<Vec<Opaque>> = 6,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Asks what an earlier request did.
         ReceiptRead = 0x58 "RECEIPT_READ" => "APPLIED" {
@@ -97,7 +97,7 @@ messages! {
             /// The request.
             operation: OperationId = 4,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Reads the host.
         HostRead = 0x59 "HOST_READ" => "HOST_VIEW" {
@@ -106,7 +106,7 @@ messages! {
             /// Which attached caller asks.
             caller: Option<u32> = 3,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Reads one session, whole.
         SessionRead = 0x5A "SESSION_READ" => "SESSION_VIEW" {
@@ -119,7 +119,7 @@ messages! {
             /// The linked host it is on. Absent: this one.
             host: Option<HostKey> = 5,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Asks which blocks some words mean: `self`, `right`, `starter`,
         /// `@7`, `^3fga2c`, `%tests`, `studio/%tests`.
@@ -134,7 +134,7 @@ messages! {
             /// caller's own.
             of: Option<BlockRef> = 5,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Asks what a flavor name means on the host that will run it.
         FlavorsRead = 0x5C "FLAVORS_READ" => "FLAVORS" {
@@ -149,7 +149,7 @@ messages! {
             /// The linked host that will run it. Absent: this one.
             host: Option<HostKey> = 6,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Reads what can make blocks.
         CreatorsRead = 0x5D "CREATORS_READ" => "CREATORS" {
@@ -158,7 +158,7 @@ messages! {
             /// Which attached caller asks.
             caller: Option<u32> = 3,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Says what to send `EVENT`s about.
         Subscribe = 0x5E "SUBSCRIBE" => "DONE" {
@@ -169,7 +169,7 @@ messages! {
             /// Everything wanted.
             to: Box<Subscription> = 4,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
 
         /// Watches one output of a block. With `quic_streams` it may be the
@@ -199,8 +199,22 @@ messages! {
             /// Whether it only looks. It then never owns the size and can't
             /// type.
             only_looks: Option<bool> = 10,
+            /// For a snapshot: `VIEW_SHOWN` answers its pictures, so a few are
+            /// on their way at most. Absent, only what is written counts.
+            answers: Option<bool> = 13,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
+        }
+        /// Says that this client is done with a picture of a snapshot: it is
+        /// on the screen, or can't be drawn.
+        ///
+        /// While nobody can see the view it says nothing, and soon gets
+        /// nothing. The last picture of a run that ended comes all the same.
+        ViewShown = 0x73 "VIEW_SHOWN" {
+            /// The view.
+            stream: StreamId = 2,
+            /// This picture and those before it.
+            cut: u32 = 4,
         }
         /// Stops watching.
         ViewClose = 0x60 "VIEW_CLOSE" => "VIEW_END" {
@@ -255,7 +269,7 @@ messages! {
             /// Only if nobody typed there for this long.
             quiet_ms: Option<u32> = 8,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Changes who sizes a block.
         SizeClaim = 0x65 "SIZE_CLAIM" => "DONE" {
@@ -268,7 +282,7 @@ messages! {
             /// What to do.
             claim: Hold = 5,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Asks to be the only one who may type into a block, or stops
         /// being.
@@ -284,7 +298,7 @@ messages! {
             /// For how long.
             for_ms: Option<u32> = 6,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Says what this client shows, so others can read it. What is left
         /// out is not known.
@@ -314,7 +328,7 @@ messages! {
             /// now, or the block would never be unseen again.
             looked: Box<Looked> = 4,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Makes other clients leave, and never the one that asks: those that
         /// show the session, or any at all.
@@ -326,7 +340,7 @@ messages! {
             /// The session. Absent: every one of the host.
             session: Option<SessionKey> = 4,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Asks a client to show a block.
         Show = 0x68 "SHOW" => "DONE" {
@@ -339,7 +353,7 @@ messages! {
             /// The block.
             block: BlockRef = 5,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
 
         /// Runs a method that only reads. A method declared to do more is
@@ -356,7 +370,7 @@ messages! {
             /// Its arguments.
             args: Opaque = 6,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Runs a method that may change something. It is checked, approved
         /// and logged by the method's name before its arguments go anywhere.
@@ -378,7 +392,7 @@ messages! {
             /// How long the caller waits.
             within_ms: Option<u32> = 10,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Answers a block's question.
         AskAnswer = 0x6B "ASK_ANSWER" => "ANSWERED" {
@@ -397,7 +411,7 @@ messages! {
             /// The answer.
             reply: Box<Private<Open<Reply>>> = 8,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
 
         /// Attaches an identity the server issued to this connection.
@@ -407,7 +421,7 @@ messages! {
             /// The identity's secret.
             token: Secret = 4,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Takes an identity off this connection. The identity stays good.
         CallerDetach = 0x6D "CALLER_DETACH" => "DONE" {
@@ -416,7 +430,7 @@ messages! {
             /// The caller.
             caller: u32 = 3,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Gives an agent a block and an identity. The same conversation
         /// gets the same block.
@@ -437,7 +451,7 @@ messages! {
             /// The block it ends with.
             bound_to: Option<BlockKey> = 9,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
 
         /// Reads values kept for plugins.
@@ -453,7 +467,7 @@ messages! {
             /// Whether `key` is only the start.
             prefix: Option<bool> = 6,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
         /// Keeps a value for a plugin, or removes it. No key means anything
         /// to the server.
@@ -472,7 +486,7 @@ messages! {
             /// there.
             expected: Option<u64> = 7,
             /// Who asked another host for it.
-            asked_by: Option<Box<Kept<Attribution>>> = 15,
+            asked_by: AskedBy = 15,
         }
     }
 }

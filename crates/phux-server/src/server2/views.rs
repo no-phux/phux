@@ -15,8 +15,10 @@ use super::client::BEHIND_BYTES;
 use super::host::Server;
 use super::sizes::ViewId;
 use newest::Whole;
+pub(super) use pace::Pace;
 
 mod newest;
+mod pace;
 
 /// How long a creator gets to draw a picture.
 const DRAWS_WITHIN: Duration = Duration::from_secs(10);
@@ -53,6 +55,8 @@ pub(super) struct View {
     /// How many pictures it had.
     pub(super) cuts: u32,
     pub(super) state: State,
+    /// For a client that says when it has shown one.
+    pub(super) pace: Option<Pace>,
     /// When it was last sent a picture, by [`Views::turns`].
     pub(super) turn: u64,
     /// What its client sent up, until a picture was drawn for it.

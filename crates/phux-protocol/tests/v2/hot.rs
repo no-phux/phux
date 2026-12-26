@@ -298,5 +298,5 @@ fn a_hub_passes_hot_messages_on_without_allocating() {
         passed += 1;
     }
     // Every one but the four between a creator and its own server.
-    assert_eq!(passed, 8);
+    assert_eq!(passed, 7);
 }

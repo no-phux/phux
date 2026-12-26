@@ -269,9 +269,10 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         if ui.dirty && now >= ui.pace.at() {
             ui.dirty = false
             ui.pace.drew(now)
-            if !core.client.plugins.is_empty() || !core.client.sections.is_empty() { let names: Vec<str> = []; for t in core.client.tabs { names.push(bphux.screen.tab_name(core.client, t)) }; core.lay_sections(names) }
             ui.look.paint(output, mut core)?
         }
+        // The terminal took all of it, which is all that every terminal tells.
+        if !ui.dirty && !ui.look.screen.pictures.busy() { core.contents_shown() }
         // Nothing else is done meanwhile, so that it is under way stands on the screen first.
         if !ui.dirty { if std.mem.take(mut core.releasing) is .Some(id) { core.act(.Show { overlay: release(ui.path, id) }); ui.dirty = true } }
         send(server, mut core, mut ui.typing, mut tx)
