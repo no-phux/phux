@@ -93,10 +93,10 @@ bloat *ARGS:
 # `--update` rewrites the baseline; see docs/development.md#performance before
 # committing that file.
 #
-# Builds phux-server's `icount` and phux-terminal's `terminal_icount` benches
-# with the `icount` profile and runs them under callgrind, then compares their
-# combined Ir to the baseline. Valgrind comes from the flake's nixpkgs so its
-# libc matches the devshell that built the bench.
+# Builds the benches `icount` and `icount2` (a 2.0 server) of phux-server and
+# `terminal_icount` of phux-terminal with the `icount` profile, runs them under
+# callgrind, and compares their combined Ir to the baseline. Valgrind comes from
+# the flake's nixpkgs so its libc matches the devshell that built the bench.
 [group('perf')]
 [doc('Callgrind instruction counts against benchmarks/icount-baseline.json.')]
 [positional-arguments]
@@ -136,10 +136,11 @@ perf-icount *ARGS:
     # 1.100, build/<package>/<hash>/out/ since) is not ours to guess.
     executables="$(
       cargo build --locked --profile icount --message-format=json-render-diagnostics \
-        -p phux-server --bench icount -p phux-terminal --bench terminal_icount \
+        --features phux-server/line2,phux-server/testing \
+        -p phux-server --bench icount --bench icount2 -p phux-terminal --bench terminal_icount \
         | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | "\(.target.name)\t\(.executable)"'
     )"
-    for bench in icount terminal_icount; do
+    for bench in icount icount2 terminal_icount; do
       executable="$(awk -F '\t' -v bench="$bench" '$1 == bench { print $2 }' <<<"$executables" | tail -1)"
       if [[ -z ${executable} || ! -x ${executable} ]]; then
         echo "perf-icount: cargo reported no ${bench} bench executable" >&2

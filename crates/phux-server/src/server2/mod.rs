@@ -79,6 +79,8 @@ mod keys;
 mod lease;
 mod linked;
 mod machine;
+#[cfg(any(test, feature = "testing"))]
+pub mod measured;
 mod old;
 mod others;
 mod place;
