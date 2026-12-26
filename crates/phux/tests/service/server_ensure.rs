@@ -152,26 +152,6 @@ fn assert_success(output: &Output) {
     assert!(!output.stderr.contains(&0x1b), "no terminal escapes");
 }
 
-/// Who comes over ssh finds a server, and no shell started for it.
-#[test]
-fn a_connection_from_elsewhere_starts_the_server_and_no_session() {
-    let mut fixture = Fixture::new();
-    fixture.config("[[remote]]\nname = 'box'\nendpoint = 'ssh://box'\n");
-    let ssh = fixture.dir.path().join("ssh");
-    let phux = std::path::Path::new(crate::runner::phux_bin());
-    let bin = phux.parent().expect("a folder").display();
-    let script = format!("#!/bin/sh\nfor c; do :; done\nPATH='{bin}:/bin' exec sh -c \"$c\"\n");
-    common::write_executable(&ssh, script);
-    let mut look = fixture.command();
-    look.env("PHUX_SSH", &ssh).args(["snapshot", "box/@1"]);
-    let looked = bounded_output(&mut look);
-    fixture.server.capture_pid();
-    let said = String::from_utf8_lossy(&looked.stderr);
-    assert!(said.contains("no such target"), "{said}");
-    assert_eq!(fixture.status()["sessions"], serde_json::json!([]));
-    fixture.assert_cleaned_up();
-}
-
 #[test]
 fn cold_profile_start_obeys_seed_policy_and_reuses_the_same_coordinator() {
     let mut fixture = Fixture::new();
@@ -527,4 +507,5 @@ fn a_server_start_makes_the_state_dir_owner_only() {
 
 mod adoption;
 mod descriptors;
+mod elsewhere;
 mod other_major;
