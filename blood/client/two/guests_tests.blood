@@ -118,7 +118,7 @@ test "a popup asked for comes up though the person went elsewhere" {
     let w = watch(h)
     let made = h.open(.Popup { client: 1 })
     h.answer(1, .Some(made), false)
-    w.own.asked_focus(1)
+    w.own.asked_focus(1, .None)
     w.focus(right)
     w.listen(h)
     w.own.answered(w.view(), 1, h.answers[0].1)

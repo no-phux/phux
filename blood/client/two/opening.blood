@@ -14,11 +14,11 @@ pub enum Landing { Waits, Here, Never }
 @derive(Copy, Eq, Show)
 priv struct Dragged { request: u32, a: Key, b: Key, next: Option<u64> = .None }
 
-/// Asks for a new block, which gets the keyboard once it is here.
-pub fn Link.open(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request) {
+/// Asks for a new block, or to have the block `brings` here. It gets the keyboard once it is there.
+pub fn Link.open(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], r: Request, brings: Option<Key>) {
     let request = l.ask(mut out, seed, r)
-    l.own.asked_focus(request)
-    l.opening = .Some(Opening { request })
+    l.own.asked_focus(request, brings)
+    l.opening = .Some(Opening { request, made: brings })
 }
 
 /// Whether what was opened has the keyboard by now. Asked again, there is nothing to wait for.
@@ -48,7 +48,7 @@ priv fn Link.send_divider(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], a: 
 
 /// A request was answered, whichever way.
 pub fn Link.went_on(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], request: u32, made: Option<Key>) {
-    if l.opening is .Some(o) { if o.request == request { l.opening = .Some(Opening { request, made }) } }
+    if l.opening is .Some(o) { if o.request == request { l.opening = .Some(Opening { request, made: if made is .Some(_) { made } else { o.made } }) } }
     let .Some(d) = l.dragged else { return }
     if d.request != request { return }
     l.dragged = .None
