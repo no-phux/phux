@@ -76,6 +76,8 @@ priv fn sum_up(f: desk.base.Facts, s: desk.base.Session, mut to: Row) {
     for t in s.tabs { for p in t.panes { panes.push(p.clone()) } }
     let n = panes.len() + s.lost.len()
     to.also = if n == 1 { "1 pane" } else { "${n} panes" }
+    // These did not come back when the server started anew.
+    if !s.lost.is_empty() { to.also.push(", ${s.lost.len()} not running") }
     for p in panes {
         if f.focus == .Some(p.pane.clone()) { to.here = true }
         if rank(p.mark) <= rank(to.mark) { continue }
@@ -87,10 +89,14 @@ priv fn sum_up(f: desk.base.Facts, s: desk.base.Session, mut to: Row) {
 
 /// The same for this row wherever it is in the list, so that a row that moves is seen to do so.
 pub fn Row.same(r: Row) -> u64 {
+    // A session stays the same one when it gets a second pane, and on another connection.
+    if r.depth == 1 && r.key is .Some(key) { return named("${r.computer} ${key}") }
     let pane = if r.pane is .Some(p) { p.address() } else { "" }
     let who = r.key ?? r.lost ?? (if r.pane is .None { "${r.session} ${r.text}" } else { "" })
-    std.hash.crc32c(std.bytes.of_str("${r.computer} ${r.line.n} ${r.depth} ${who} ${pane}")).to_u64()
+    named("${r.computer} ${r.line.n} ${r.depth} ${who} ${pane}")
 }
+
+priv fn named(text: str) -> u64 { std.hash.crc32c(std.bytes.of_str(text)).to_u64() }
 
 /// What a program made and no session was named for. Going to it puts it into the session in view.
 priv fn push_intake(f: desk.base.Facts, s: desk.base.Session, mut out: Vec<Row>) {

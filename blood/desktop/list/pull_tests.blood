@@ -29,7 +29,7 @@ priv fn middle_of(f: desk.base.Facts, row: u64) -> f32 {
 /// Drags the session `key` to a place so far down, and says onto which one it would go.
 priv fn held_over(mut s: State, f: desk.base.Facts, key: str, y: f32) -> str {
     let out = desk.base.Out {}
-    update(mut s, f, .Pull { line: HERE, key: key.clone(), drag: hand(.Move, y) }, mut out)
+    update(mut s, f, .Pull { computer: "", key: key.clone(), drag: hand(.Move, y) }, mut out)
     let all = rows(f)
     match landing(s, f, all, heights(all, f.look.size), 0) { .Some(l) => if l.to is .Some(to) { to.1 } else { "stays" }, .None => "nothing" }
 }
@@ -50,7 +50,7 @@ test "what was dropped stays marked until the order is the new one, or the serve
     let s = State {}
     let out = desk.base.Out {}
     assert held_over(mut s, f, "a", 500.0) == "c"
-    update(mut s, f, .Pull { line: HERE, key: "a", drag: hand(.End, 500.0) }, mut out)
+    update(mut s, f, .Pull { computer: "", key: "a", drag: hand(.End, 500.0) }, mut out)
     assert out.asks[0] is .MoveSession { key, onto, .. } && key == "a" && onto == "c"
     assert s.pull is .Some(p) && p.dropped
     // Something else has changed, and the order has not.
@@ -63,14 +63,14 @@ test "what was dropped stays marked until the order is the new one, or the serve
     renewed(mut s, 0, true)
     assert s.pull is .None && s.slides
     assert held_over(mut s, f, "a", 500.0) == "c"
-    update(mut s, f, .Pull { line: HERE, key: "a", drag: hand(.End, 500.0) }, mut out)
+    update(mut s, f, .Pull { computer: "", key: "a", drag: hand(.End, 500.0) }, mut out)
     heard(mut s, f, .Due { what: "dropped" }, mut out)
     // A press that comes before that is a click like any other.
     assert held_over(mut s, f, "a", 500.0) == "c"
-    update(mut s, f, .Pull { line: HERE, key: "a", drag: hand(.End, 500.0) }, mut out)
+    update(mut s, f, .Pull { computer: "", key: "a", drag: hand(.End, 500.0) }, mut out)
     out.asks.clear()
-    update(mut s, f, .Pull { line: HERE, key: "b", drag: hand(.Start, 40.0) }, mut out)
-    update(mut s, f, .Pull { line: HERE, key: "b", drag: hand(.End, 40.0) }, mut out)
+    update(mut s, f, .Pull { computer: "", key: "b", drag: hand(.Start, 40.0) }, mut out)
+    update(mut s, f, .Pull { computer: "", key: "b", drag: hand(.End, 40.0) }, mut out)
     assert out.asks.any({ a => a is .Show { place, .. } && place.session == "b" })
     assert s.pull is .None
 }
@@ -82,7 +82,7 @@ test "a drag that is broken off, or let go in its own place, moves nothing" {
         let s = State {}
         let out = desk.base.Out {}
         let _ = held_over(mut s, f, "a", y)
-        update(mut s, f, .Pull { line: HERE, key: "a", drag: hand(kind, y) }, mut out)
+        update(mut s, f, .Pull { computer: "", key: "a", drag: hand(kind, y) }, mut out)
         assert s.pull is .None && out.asks.is_empty()
     }
 }
@@ -139,6 +139,9 @@ test "a row is the same one wherever it is, and no two are" {
     let ids: Vec<u64> = [r.same() for r in rows(f)]
     for i in 0..ids.len() { assert !ids[i + 1..].any({ x => x == ids[i] }) }
     f.computers[0].sessions[0].folded = true
+    assert rows(f)[1].same() == ids[1] && rows(f)[2].same() == ids[5]
+    // With one pane left it is that pane's row too.
+    let _ = f.computers[0].sessions[1].tabs[0].panes.pop()?
     assert rows(f)[2].same() == ids[5]
 }
 

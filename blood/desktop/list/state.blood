@@ -80,7 +80,7 @@ pub enum Msg {
     /// Tries to reach a computer at once, and not when its turn comes.
     Again { computer: str },
     /// The session of that key is dragged.
-    Pull { line: desk.base.LineId, key: str, drag: ui.DragEvent },
+    Pull { computer: str, key: str, drag: ui.DragEvent },
     Fold { computer: str, key: str, on: bool },
 }
 
@@ -92,7 +92,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
         desk.base.Command { name: "show-beside", title: "Show a Session Beside", group: .Session, given: "session" },
         desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
-        desk.base.Command { name: "fold-session", title: "Fold or Unfold the Session", group: .Session, also: "collapse expand hide list", mac: "cmd-l", linux: "ctrl-shift-l", needs: .Pane },
+        desk.base.Command { name: "fold-session", title: "Fold or Unfold the Session", group: .Session, also: "collapse expand hide list", mac: "cmd-shift-l", linux: "ctrl-shift-l", needs: .Pane },
         desk.base.Command { name: "fold-others", title: "Fold or Unfold All Other Sessions", group: .Session, also: "collapse expand hide list" },
         desk.base.Command { name: "list-wider", title: "Wider List", group: .Window },
         desk.base.Command { name: "list-narrower", title: "Narrower List", group: .Window },
@@ -128,7 +128,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Rename { row } => name_pane(s, f, all, row, mut out),
         .Sign { computer } => sign_in(computer, mut out),
         .Again { computer } => out.asks.push(.Connect { computer, starts: true }),
-        .Pull { line, key, drag } => pull(mut s, f, all, line, key, drag, mut out),
+        .Pull { computer, key, drag } => pull(mut s, f, all, computer, key, drag, mut out),
         .Fold { computer, key, on } => out.asks.push(.Fold { computer, key, on }),
     }
 }
