@@ -46,6 +46,7 @@ mod read;
 mod restore;
 mod rows;
 mod schema;
+mod shown;
 mod table;
 mod write;
 
