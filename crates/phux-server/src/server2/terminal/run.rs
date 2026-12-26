@@ -9,8 +9,7 @@ use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    Activity, AskId, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status,
-    StreamWriter,
+    AskId, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status, StreamWriter,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};

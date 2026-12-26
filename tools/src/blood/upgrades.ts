@@ -68,6 +68,11 @@ export async function allCheck(
   const there = { ...home.env, PHUX_SOCKET: strange };
   const asks = async (env: Record<string, string>) =>
     table(JSON.parse(await run([home.phux, "status", "--json"], env).catch(() => "{}")));
+  // Of the server itself: `status` reads that of a 1.x one from a file that all of them write.
+  const version = async (env: Record<string, string>) =>
+    table(JSON.parse(await run([home.phux, "whoami", "--json"], env).catch(() => "{}")))[
+      "server_version"
+    ];
   try {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     mkdirSync(dirname(strange), { mode: 0o700 });
@@ -85,7 +90,7 @@ export async function allCheck(
       async () => (await asks(there))["pid"] !== undefined,
       () => "the server of another installation",
     );
-    const before = await asks(there);
+    const before = [(await asks(there))["pid"], await version(there)];
     copyFileSync(newer, `${home.phux}.next`);
     renameSync(`${home.phux}.next`, home.phux);
     const named = (await run([home.phux, "--version"], usual)).trim().split(" ").at(-1) ?? "";
@@ -96,11 +101,11 @@ export async function allCheck(
     const said = table(JSON.parse(await run([home.phux, "upgrade", "--all", "--json"], usual)));
     const results = list(said["servers"]).map(table);
     const other = results.find((one) => one["socket"] === strange);
-    const after = await asks(there);
+    const after = [(await asks(there))["pid"], await version(there)];
     if (
       other?.["result"] !== "other_installation" ||
-      before["pid"] !== after["pid"] ||
-      before["server_version"] !== after["server_version"]
+      after[1] === undefined ||
+      JSON.stringify(before) !== JSON.stringify(after)
     ) {
       throw new Failure(`another installation's server: ${JSON.stringify([other, before, after])}`);
     }
@@ -108,7 +113,7 @@ export async function allCheck(
       let serves = "";
       await until(
         async () => {
-          serves = String((await asks(at(socket)))["server_version"]);
+          serves = String(await version(at(socket)));
           return serves.split(" ").at(-1) === named;
         },
         () => `${named} on ${line}, where ${serves} serves: ${JSON.stringify(said)}`,
