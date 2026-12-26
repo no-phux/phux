@@ -142,7 +142,7 @@ impl Server {
         if is_terminal && name == BELL {
             let what = wire::UnseenWhat::Bell;
             let news = self.live.happened(&self.known, block, what, now);
-            return self.announce(&news);
+            self.announce(&news);
         }
         let body = wire::Opaque::new(&body.format, body.bytes.clone());
         let news = self.live.custom(&self.known, block, name, body);
