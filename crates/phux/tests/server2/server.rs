@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use phux_config::KeepAwake;
 use phux_resource::creator::Creator;
 use phux_server::hub::SatelliteSource;
-use phux_server::server2::{Config, SOCKET, Settings, Start, serve};
+use phux_server::server2::{Config, JUDGES_WITHIN, SOCKET, Settings, Start, serve};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
@@ -202,29 +202,42 @@ pub fn runs(pid: u32) -> bool {
 
 /// A 2.0 server in this thread, with one more creator.
 pub fn run(dir: PathBuf, more: Arc<dyn Creator>, stop: CancellationToken, judges_within: Duration) {
+    let config = Config {
+        creators: vec![more],
+        judges_within,
+        ..plain(dir, stop)
+    };
+    in_this_thread(serve(config)).unwrap();
+}
+
+/// What a 2.0 server runs in.
+pub fn in_this_thread<T>(work: impl Future<Output = T>) -> T {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
+    tokio::task::LocalSet::new().block_on(&runtime, work)
+}
+
+/// A server that runs nothing beside it and knows no other computer.
+pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
     let mut theirs = phux_config::Config::default();
     theirs.defaults.shell = Some("/bin/sh".to_owned());
     theirs.defaults.keep_awake = KeepAwake::Off;
-    let config = Config {
+    Config {
         dir,
         name: "here".to_owned(),
         engine: Arc::new(phux_terminal::TerminalEngine),
         settings: Settings::fixed(&theirs),
-        creators: vec![more],
-        judges_within,
+        creators: Vec::new(),
+        judges_within: JUDGES_WITHIN,
         plugins: None,
         linked: SatelliteSource::new(|| Ok(Vec::new())),
         ssh: "ssh".into(),
         stop,
         again: None,
         start: Start::default(),
-    };
-    let served = tokio::task::LocalSet::new().block_on(&runtime, serve(config));
-    served.unwrap();
+    }
 }
 
 /// Send a signal to a program that a test started and has not waited for.

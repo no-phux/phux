@@ -252,7 +252,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let (door, mut asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
     // The store is locked, so nobody else writes in this directory.
-    let _audit = Recording::start_in(&config.dir);
+    let audit = Recording::start_in(&config.dir);
 
     let settings = host.with(|server, _| server.settings.clone());
     let agents: Arc<dyn Creator> = Arc::new(Agents::new(settings.clone()));
@@ -346,6 +346,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         }
     });
     keep_awake::release();
+    // Whoever finds the address free starts here at once.
+    drop(audit);
+    host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     ended
 }

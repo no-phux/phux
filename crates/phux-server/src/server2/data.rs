@@ -32,14 +32,14 @@ impl Server {
             self.registry
                 .stored()
                 .store()
-                .data_prefix(&kind, &at, &ask.key)
+                .and_then(|store| store.data_prefix(&kind, &at, &ask.key))
                 .map_err(|why| broken(&why))?
         } else {
             let found = self
                 .registry
                 .stored()
                 .store()
-                .data_get(&kind, &at, &ask.key)
+                .and_then(|store| store.data_get(&kind, &at, &ask.key))
                 .map_err(|why| broken(&why))?;
             found.map_or_default(|kept| vec![(ask.key.clone(), kept)])
         };
@@ -54,14 +54,9 @@ impl Server {
         let (kind, at, may) = self.place(one, &ask.at)?;
         may.check(Verbs::of(&[Verb::Organize]), "write it")?;
         let value = ask.value.as_ref().map(|data| data.0.as_ref());
-        let wrote = self.registry.keep_mut().store_mut().data_put(
-            &kind,
-            &at,
-            &ask.key,
-            value,
-            ask.expected,
-        );
-        match wrote {
+        let store = self.registry.keep_mut().store_mut();
+        let store = store.map_err(|why| broken(&why))?;
+        match store.data_put(&kind, &at, &ask.key, value, ask.expected) {
             Ok(revision) => {
                 self.done(client, ask.request_id);
                 let revision = ask.value.is_some().then_some(revision);
