@@ -5,7 +5,7 @@ Subject: [PATCH] feat(ui): give screen readers on a Mac the text of a terminal
 
 
 diff --git a/pkg/ui/a11y.blood b/pkg/ui/a11y.blood
-index 99019213bd05f27cf5bb9e466b06b37b2706f430..e5357bb2fdb92158cfc3f9833edfd352f7f30a18 100644
+index fdc9e1060734fabb4acca733bcaeaaf3fa6ea422..4ef7c0592badbf49e8785748df90bec25d002e00 100644
 --- a/pkg/ui/a11y.blood
 +++ b/pkg/ui/a11y.blood
 @@ -88,6 +88,8 @@ pub const SELECTED: u8 = 4u8
