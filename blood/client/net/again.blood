@@ -50,7 +50,13 @@ pub fn renewed(mut old: bphux.state.Core, move two: Option<bphux.two.Link>, role
     core
 }
 
-/// The name that a 2.0 session is asked for by. One is made when there is none.
-pub fn named(t: bphux.Target) -> str {
-    match t { .Name { name } => name.clone(), .Create { name, .. } => name.clone(), .Last | .Id { .. } => "main" }
+/// A link to the session of a 2.0 server that is meant, from `l` when that server is spoken to already.
+/// One is made when there is none.
+pub fn link_to(t: bphux.Target, l: Option<bphux.two.Link>) -> bphux.two.Link {
+    let (name, first) = match t {
+        .Name { name } => (name.clone(), bphux.Launch {}),
+        .Create { name, argv, cwd } => (name.clone(), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }),
+        .Last | .Id { .. } => ("main", bphux.Launch {}),
+    }
+    match l { .Some(had) => had.towards(name, first), .None => bphux.two.Link.new(name, first) }
 }

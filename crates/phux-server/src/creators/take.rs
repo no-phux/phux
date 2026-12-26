@@ -1,25 +1,15 @@
 //! What a creator says, checked before it is believed.
 
-use phux_core::block::{
-    CreatorGeneration, ExternalId, MAX_SAVED_BYTES, Op, Opaque, Open, Outcome, RunState,
-};
+use phux_core::block::{CreatorGeneration, MAX_SAVED_BYTES, Op, Opaque, Open, Outcome, RunState};
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
     AnswerVerdict, FromCreator, MAX_EVENT_BYTES, Report, RunAt, StartFailed, ToCore, ToCreator,
 };
 use sha2::{Digest as _, Sha256};
 
+use super::about::{About, about};
 use super::registry::{ConnId, Failed, Registry, base_of, is_open};
 use super::{Around, Beside, Keep, News};
-
-/// Everything a message named, to say which one was not taken.
-#[derive(Default)]
-struct About {
-    what: &'static str,
-    at: Option<RunAt>,
-    external: Option<ExternalId>,
-    request: Option<u32>,
-}
 
 /// How long to wait before a store that failed is tried again.
 const STORE_AGAIN_MS: u64 = 1_000;
@@ -371,8 +361,9 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 Ok(())
             }
             Report::BlockAsk(ask) => {
-                if !self.flavor(id, at)?.facts.converses {
-                    let why = "its flavor does not say that it converses";
+                if !self.flavor(id, at)?.may_ask() {
+                    let why =
+                        "its flavor says neither that it converses nor that it can be typed into";
                     return Err(Failed::Not(why.to_owned()));
                 }
                 if self.live.entry(block).or_default().ask(ask)? {
@@ -458,68 +449,4 @@ impl<K: Keep, A: Around> Registry<K, A> {
 /// An outcome of a kind this build does not know is an end all the same.
 pub(super) fn known(outcome: &Open<Outcome>) -> Outcome {
     outcome.known().cloned().unwrap_or(Outcome::Unobserved)
-}
-
-fn about(message: &ToCore) -> About {
-    let said = match message {
-        ToCore::Reported(reported) => {
-            return About {
-                what: name(&reported.report),
-                at: Some(reported.at),
-                ..About::default()
-            };
-        }
-        ToCore::Said(said) => said,
-    };
-    let of = |what| About {
-        what,
-        ..About::default()
-    };
-    let run = |what, at: &RunAt| About {
-        at: Some(*at),
-        ..of(what)
-    };
-    let request = |what, request: &u32| About {
-        request: Some(*request),
-        ..of(what)
-    };
-    let external = |what, external: &ExternalId| About {
-        external: Some(external.clone()),
-        ..of(what)
-    };
-    match said {
-        FromCreator::CreatorRegister { .. } => of("creator_register"),
-        FromCreator::ListDone { .. } => of("list_done"),
-        FromCreator::Unsupported { .. } => of("unsupported"),
-        FromCreator::RunResumed { at, .. } => run("run_resumed", at),
-        FromCreator::BlockStarted { at, .. } => run("block_started", at),
-        FromCreator::BlockFailed { at, .. } => run("block_failed", at),
-        FromCreator::BlockWithdraw { at, .. } => run("block_withdraw", at),
-        FromCreator::BlockRebind { at, .. } => run("block_rebind", at),
-        FromCreator::AnswerTaken { at, .. } => run("answer_taken", at),
-        FromCreator::BlockAnnounce { announce, .. } => {
-            external("block_announce", &announce.external)
-        }
-        FromCreator::BlockWithdrawExternal { external: id, .. } => {
-            external("block_withdraw_external", id)
-        }
-        FromCreator::StartReview { request: n, .. } => request("start_review", n),
-        FromCreator::BlockResult { request: n, .. } => request("block_result", n),
-        FromCreator::BlockCut { request: n, .. } => request("block_cut", n),
-        FromCreator::BlockSaved { request: n, .. } => request("block_saved", n),
-    }
-}
-
-const fn name(report: &Report) -> &'static str {
-    match report {
-        Report::BlockEnded { .. } => "block_ended",
-        Report::BlockLost => "block_lost",
-        Report::BlockStatus(_) => "block_status",
-        Report::BlockOutput { .. } => "block_output",
-        Report::BlockKeep { .. } => "block_keep",
-        Report::BlockEvent { .. } => "block_event",
-        Report::BlockAsk(_) => "block_ask",
-        Report::BlockUnask { .. } => "block_unask",
-        Report::InputTaken { .. } => "input_taken",
-    }
 }

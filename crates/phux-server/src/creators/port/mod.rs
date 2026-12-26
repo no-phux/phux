@@ -9,11 +9,13 @@
 //! from a new picture, which `draw` asks for. No other block hears of
 //! it.
 
+mod draw;
+mod due;
+
 use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::rc::{Rc, Weak};
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use phux_core::block::{BlockKey, BlockRef, CreatorGeneration, ExternalId, FlavorName, RunId};
 use phux_resource::creator::{
@@ -41,6 +43,9 @@ struct Inner {
     runs: RefCell<BTreeMap<(BlockKey, RunId), Held>>,
     /// What an earlier server process handed over.
     carried: RefCell<BTreeMap<(BlockKey, RunId), Resume>>,
+    /// Runs that are starting or resuming, and what was said to them
+    /// meanwhile.
+    starting: RefCell<HashMap<RunAt, Option<due::Due>>>,
 }
 
 /// One run the creator holds.
@@ -81,9 +86,10 @@ impl Linked {
             core,
             runs: RefCell::default(),
             carried: RefCell::new(carried),
+            starting: RefCell::default(),
         };
         let inner = Rc::new(inner);
-        tokio::task::spawn_local(draw_all(queue.clone(), Rc::downgrade(&inner)));
+        tokio::task::spawn_local(draw::draw_all(queue.clone(), Rc::downgrade(&inner)));
         (Self(inner), Said(queue))
     }
 
@@ -230,52 +236,6 @@ impl Drop for Inner {
     }
 }
 
-/// Ask for every new picture a stream needs, as long as the creator is held.
-async fn draw_all(queue: Arc<Queue>, inner: Weak<Inner>) {
-    loop {
-        let (at, output) = match queue.next_blank() {
-            Some(blank) => blank,
-            None if inner.strong_count() == 0 => return,
-            None => {
-                queue.blanked().await;
-                continue;
-            }
-        };
-        // One slow block keeps no other from its picture.
-        tokio::task::spawn_local(draw(queue.clone(), inner.clone(), at, output));
-    }
-}
-
-/// How long to wait before a picture is asked for again: first, and at most.
-const DRAW_AGAIN: [Duration; 2] = [Duration::from_millis(10), Duration::from_secs(1)];
-
-/// How often a run may be missing before its stream is given up. One that is
-/// just starting is not held yet.
-const MISSING: u32 = 10;
-
-/// Start a stream over from a new picture, after it lost what waited.
-async fn draw(queue: Arc<Queue>, inner: Weak<Inner>, at: RunAt, output: Tag) {
-    let [mut wait, longest] = DRAW_AGAIN;
-    let mut missing = 0;
-    // Neither asking nor waiting keeps the creator alive.
-    while let Some(asked) = inner.upgrade().map(|inner| inner.picture(at, &output)) {
-        if let Some((io, view)) = asked {
-            let cut = shared(io.view(view).await).ok();
-            if cut.is_some_and(|cut| queue.start_over(at, &output, cut)) {
-                return;
-            }
-        } else {
-            missing += 1;
-            if missing > MISSING {
-                queue.forget(at, &output);
-                return;
-            }
-        }
-        tokio::time::sleep(wait).await;
-        wait = (wait * 2).min(longest);
-    }
-}
-
 impl Inner {
     fn port(&self, at: RunAt, flavor: &FlavorName) -> Option<BlockPort> {
         let mut flavors = self.flavors.iter();
@@ -396,11 +356,7 @@ impl Inner {
                     answer: saved.map(|saved| saved.map(OpaqueText)).into(),
                 });
             }
-            ToCreator::BlockStop { at, how } => {
-                if let Some(io) = self.io(at) {
-                    io.stop(how);
-                }
-            }
+            ToCreator::BlockStop { at, how } => self.stop(at, how),
             ToCreator::BlockClosed { at, gone } => {
                 let this = self.clone();
                 tokio::task::spawn_local(async move { this.closed(at, gone).await });
@@ -449,11 +405,16 @@ impl Inner {
             return false;
         };
         let start = resume.start.clone();
-        let Ok(started) = self.creator.resume(resume, port).await else {
+        self.begins(at);
+        let started = self.creator.resume(resume, port).await;
+        let due = self.began(at);
+        // Whoever asked reports a loss.
+        let Ok(started) = started else {
             return false;
         };
         let proc = started.proc;
         self.hold(at, started, Some(start));
+        self.catch_up(at, due);
         if proc.is_some() {
             self.core.said(FromCreator::RunResumed { at, proc });
         }
@@ -471,6 +432,7 @@ impl Inner {
         let held = self.runs.borrow_mut().remove(&key);
         match held {
             Some(held) => held.started.io.closed(gone),
+            None if self.owes(at, due::Due::Closed(gone)) => {}
             None => self.core.report(at, Report::BlockLost),
         }
     }
@@ -489,14 +451,24 @@ impl Inner {
             };
             return self.core.said(FromCreator::BlockFailed { at, failed });
         };
+        self.begins(at);
         let work = self.creator.start(start.clone(), port);
-        self.later(work, move |this, result| match result {
-            Ok(started) => {
-                let proc = started.proc;
-                this.hold(at, started, Some(start));
-                FromCreator::BlockStarted { at, proc }
+        self.later(work, move |this, result| {
+            let due = this.began(at);
+            match result {
+                Ok(started) => {
+                    let proc = started.proc;
+                    this.hold(at, started, Some(start));
+                    this.catch_up(at, due);
+                    FromCreator::BlockStarted { at, proc }
+                }
+                Err(failed) => {
+                    if matches!(due, Some(due::Due::Closed(_))) {
+                        this.core.report(at, Report::BlockLost);
+                    }
+                    FromCreator::BlockFailed { at, failed }
+                }
             }
-            Err(failed) => FromCreator::BlockFailed { at, failed },
         });
     }
 

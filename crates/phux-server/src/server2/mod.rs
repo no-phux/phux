@@ -56,20 +56,26 @@
 //! [`edge2`]: crate::edge2
 
 mod answers;
+mod asker;
 mod asks;
 mod before;
 mod calls;
 mod client;
+mod closing;
 mod host;
 mod keep;
 mod lease;
+mod machine;
+mod others;
 mod place;
 mod rest;
 mod same;
+mod send;
 mod sizes;
 mod socket;
 mod tell;
 mod terminal;
+mod typing;
 mod views;
 
 use std::collections::BTreeMap;
@@ -190,7 +196,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     before::settle(&host).await;
     // The store's lock is held, so whatever socket is there is a dead one.
     let listener = place::listen(&config.dir)?;
-    let terminals = Arc::new(Terminals::new(config.engine, config.shell, config.notes));
+    let socket = std::path::absolute(config.dir.join(SOCKET))?;
+    let terminals = Terminals::new(config.engine, config.shell, config.notes, socket);
+    let terminals = Arc::new(terminals);
     let mut pump = hold(&host, terminals.clone());
     let others = config.creators.into_iter();
     let others: Vec<_> = others.map(|creator| hold(&host, creator)).collect();

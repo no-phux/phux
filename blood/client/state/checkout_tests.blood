@@ -48,3 +48,52 @@ test "a file that changed while it was read is not shown" {
     c.answer(n, r) ?? {}
     assert c.checked.len() == 1 && c.checked[0].answer is .Refused { .. }
 }
+
+test "a 2.0 server is asked the same, and its answers are for whoever asked" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    let n = c.check_out(PaneId.local(1), .File { path: "/a\"b" })
+    c.client.panes[1].cwd = "/w"
+    let m = c.check_out(PaneId.local(2), .Status)
+    let out = gone_out(mut c)
+    assert out.len() == 2 && out[0].0 == bphux.two.BLOCK_READ && out[1].0 == bphux.two.BLOCK_READ
+    assert std.text.from_utf8_lossy(bphux.field(out[0].1, 4) ?? b"") == "\"host\""
+    assert (bphux.field(out[0].1, 5) ?? b"") == b"host.file"
+    assert (bphux.field(out[1].1, 6) ?? b"") == b"\x00\x0bhost.json/1{\"folder\":\"/w\",\"request\":{\"op\":\"status\"}}"
+    assert (bphux.field(out[0].1, 6) ?? b"") == b"\x00\x0bhost.json/1{\"path\":\"/a\\\"b\",\"offset\":0,\"max_bytes\":1048576}"
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, num(m.to_u64(), 4)), (4, b"\x00\x0bhost.json/1{\"kind\":\"status\",\"root\":\"/r\"}".to_vec())]))?
+    c.apply(bphux.two.BLOCK_RESULT, frame([(1, num(n.to_u64(), 4)), (4, b"\x00\x0chost.piece/1\x00\x00\x00\x00\x00\x00\x00\x09\x00\x00\x00\x02a\n\x00".to_vec())]))?
+    assert c.checked.len() == 2 && c.checked[0].request == m && c.checked[0].answer is .Status(_)
+    assert c.checked[1].request == n && c.checked[1].answer is .File(f) && f.text == "a\n" && f.cut
+    // What is refused is said, and nothing waits for ever. A pane whose folder nobody knows is not asked about.
+    let not = c.check_out(PaneId.local(2), .Status)
+    c.apply(bphux.ERROR, frame([(1, num(not.to_u64(), 4)), (2, num(7, 2)), (3, b"not here".to_vec())]))?
+    assert c.checked[2].request == not && c.checked[2].answer is .Refused { why } && why.contains("not here")
+    let _ = gone_out(mut c)
+    let _ = c.check_out(PaneId.local(1), .Status)
+    assert c.checked[3].answer is .Refused { .. } && gone_out(mut c).is_empty()
+}
+
+test "files, folders and Git of another computer are not asked of this server" {
+    let c = Core.new(81, 24, [1])
+    c.elsewhere.on = false
+    c.meet(bphux.two.Link.new("work", bphux.Launch {}))
+    c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    c.apply(bphux.two.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    c.apply(bphux.two.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json().replace("\"home\":\"here\"", "\"home\":{\"on\":\"${T.text()}\"}")))]))?
+    c.client.panes[0].cwd = "/w"
+    let _ = gone_out(mut c)
+    for ask in [CheckoutAsk.Status, .File { path: "/w/a" }] { let _ = c.check_out(PaneId.local(1), ask) }
+    assert gone_out(mut c).is_empty() && c.checked.len() == 2 && c.checked.all({ x => x.answer is .Refused { .. } })
+}
+
+test "who only watches is told so in place of files and folders" {
+    let c = met_as(bphux.VIEWER)?
+    let _ = gone_out(mut c)
+    let _ = c.check_out(PaneId.local(1), .File { path: "/a" })
+    c.act(.Browse { path: "" })
+    c.act(.LockSize { locked: true })
+    assert gone_out(mut c).is_empty() && c.checked[0].answer is .Refused { .. }
+    let .Some(no) = std.mem.take(mut c.browsed) else { assert false; return }
+    assert no.1.refused is .Some(_) && !c.locked
+}

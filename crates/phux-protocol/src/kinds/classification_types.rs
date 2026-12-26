@@ -70,6 +70,9 @@ impl Verbs {
     /// The empty set.
     pub const EMPTY: Self = Self(0);
 
+    /// Every verb: what the owner may.
+    pub const ALL: Self = Self(Self::KNOWN_BITS);
+
     /// The bits a grant may carry under the current scope schema (v2): all
     /// eight verbs.
     pub const KNOWN_BITS: u8 = 0xFF;

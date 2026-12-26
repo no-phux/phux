@@ -145,6 +145,7 @@ priv fn question_menu(c: bphux.state.Client, focus: Option<bphux.state.PaneId>) 
     let .Some(q) = p.ask else { return .Some(.FocusPane { pane: id.clone() }) }
     let rows: Vec<bphux.state.Choice> = []
     for text in q.answers {
+        if !q.choices.is_empty() { break }
         let send: bphux.state.Action = .Answer { pane: id.clone(), id: q.id.clone(), text: .Some(text.clone()) }
         // A row cuts a long one, which is then read whole before it goes.
         let act = if bphux.screen.width(text) > 40 { bphux.state.Action.Show { overlay: .Confirm { text: text.clone(), yes: send } } } else { send }

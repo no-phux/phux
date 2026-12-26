@@ -1,0 +1,120 @@
+//! What a person or a program does to a block: input, its size, who has the
+//! keyboard, and signals.
+
+use bytes::Bytes;
+use phux_core::OperationId;
+use phux_core::block::BlockKey;
+use phux_protocol::ids::StreamId;
+use phux_protocol::input::InputEvent;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client as ask;
+use phux_protocol::v2::server::ToClient;
+use phux_protocol::v2::terminal::{SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes};
+
+use super::{Client, cells, same};
+
+impl Client {
+    pub fn type_in(&mut self, stream: StreamId, text: &str) {
+        let bytes = Bytes::copy_from_slice(text.as_bytes());
+        self.put_in(stream, wire::Act::Typed, 0, bytes);
+    }
+
+    /// A key, a paste or the pointer, for the terminal to write as its
+    /// program wants it.
+    pub fn event_in(&mut self, stream: StreamId, event: &InputEvent) {
+        self.put_in(stream, act_of(event), 1, event_bytes(event));
+    }
+
+    fn put_in(&mut self, stream: StreamId, act: wire::Act, format: u16, bytes: Bytes) {
+        self.typed += 1;
+        let input = ask::Input {
+            stream,
+            seq: self.typed,
+            act,
+            format,
+            bytes: wire::Data(bytes),
+        };
+        self.send(input);
+    }
+
+    /// Say what it wants with a block's size.
+    pub fn claim(
+        &mut self,
+        block: BlockKey,
+        claim: ask::Hold,
+    ) -> Result<ToClient, wire::server::Failed> {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        self.ask(|request_id| {
+            let claim = ask::SizeClaim {
+                request_id,
+                caller: None,
+                block,
+                claim,
+                asked_by: None,
+            };
+            claim.into()
+        })
+    }
+
+    /// Ask to be the only one who types into a block, or give that up.
+    pub fn lease(
+        &mut self,
+        block: BlockKey,
+        claim: ask::Hold,
+        for_ms: Option<u32>,
+    ) -> Result<ToClient, wire::server::Failed> {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        self.ask(|request_id| {
+            let claim = ask::LeaseClaim {
+                request_id,
+                caller: None,
+                block,
+                claim,
+                for_ms,
+                asked_by: None,
+            };
+            claim.into()
+        })
+    }
+
+    /// Use one of the methods of a terminal that send signals.
+    pub fn signal(
+        &mut self,
+        block: BlockKey,
+        method: &str,
+        signal: Signal,
+        operation: OperationId,
+        confirm: bool,
+    ) -> Result<ToClient, wire::server::Failed> {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        let args = serde_json::to_vec(&SignalArgs { signal }).unwrap();
+        self.ask(|request_id| {
+            let call = ask::BlockCall {
+                request_id,
+                caller: None,
+                to: Box::new(ask::Target::Block(block)),
+                method: method.to_owned(),
+                args: wire::Opaque::new(SIGNAL_ARGS, args),
+                operation: same(&operation),
+                confirm: confirm.then_some(true),
+                within_ms: None,
+                asked_by: None,
+            };
+            call.into()
+        })
+    }
+
+    pub fn resize(&mut self, stream: StreamId, width: u32, height: u32) {
+        let size = cells((width, height));
+        self.send(ask::Resize { stream, size });
+    }
+}

@@ -1,0 +1,215 @@
+//! The verbs on a 2.0 server.
+//!
+//! [`run`] asks the server on the socket which protocol it speaks. A 1.x
+//! server refuses, and the verb goes on as ever. A 2.0 server gets the verb
+//! from here, from the one table in [`verb`]. All of them have a [`Two`] and
+//! give an exit code or a [`Refusal`], which carries what the server said:
+//! its reason is `error.cause_code`.
+//!
+//! What a target means is worked out in [`aim`], for every verb the same. A
+//! verb that can only be done to some blocks finds that out from what the
+//! block's creator declares, never from its name.
+
+mod about;
+mod aim;
+mod attach;
+mod change;
+mod ls;
+mod open;
+mod paste;
+mod place;
+mod send_keys;
+mod snapshot;
+mod wait;
+mod wheel;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use phux_client::blocks::{Link, LinkError};
+use phux_config::socket::default_socket_path;
+use phux_protocol::v2::server::Failure;
+use phux_protocol::wire::frame::ErrorCode;
+
+use crate::commands::json_err::{CliError, Refusal, codes};
+use crate::commands::{Command, socketless_verb, verb_remote};
+use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
+
+/// How long a server has for its welcome.
+const WELCOME: Duration = Duration::from_secs(5);
+
+/// A verb's connection to a 2.0 server, and how it answers.
+pub(crate) struct Two {
+    pub(crate) link: Link,
+    pub(crate) json: bool,
+    /// Where the server listens.
+    socket: PathBuf,
+}
+
+type Done = Result<ExitCode, Refusal>;
+
+/// Run `command` if a 2.0 server listens on `socket`. `Err` gives it back:
+/// no such server, or nothing a server is asked for.
+pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, Box<Command>> {
+    if socketless_verb(&command).is_some()
+        || verb_remote(&command).is_some()
+        || stays(&command)
+        || is_far(&command)
+    {
+        return Err(Box::new(command));
+    }
+    let socket = socket.map_or_else(default_socket_path, Path::to_owned);
+    let json = crate::json_output_requested();
+    let Ok(runtime) = super::build_cli_runtime() else {
+        // The verb says so itself.
+        return Err(Box::new(command));
+    };
+    let done = match runtime.block_on(connect(&socket)) {
+        Ok(None) => return Err(Box::new(command)),
+        Ok(Some(link)) => {
+            let two = Two { link, json, socket };
+            runtime.block_on(verb(two, command))
+        }
+        Err(refusal) => Err(refusal),
+    };
+    // A read of the terminal may still wait for a key.
+    runtime.shutdown_background();
+    Ok(done.unwrap_or_else(|refusal| refusal.emit(json)))
+}
+
+/// An attach that names its server by more than the socket.
+const fn is_far(command: &Command) -> bool {
+    matches!(command, Command::Attach(args)
+        if args.quic.is_some() || args.ws.is_some() || args.code.is_some())
+}
+
+/// Those that say themselves what kind of server there is, need none, or only
+/// carry bytes between two that know.
+const fn stays(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Server(_)
+            | Command::PreviewUpgrade(_)
+            | Command::Pick(_)
+            | Command::Play(_)
+            | Command::Doctor(_)
+            | Command::Update(_)
+            | Command::Channel(_)
+            | Command::Service(_)
+            | Command::Config(_)
+            | Command::Theme(_)
+            | Command::Omarchy(_)
+            | Command::StdioBridge(_)
+            | Command::HostPipe(_)
+            | Command::AgentPipe(_)
+            | Command::Bootstrap(_)
+    )
+}
+
+/// The welcome of a 2.0 server. `None` when none is there.
+async fn connect(socket: &Path) -> Result<Option<Link>, Refusal> {
+    match tokio::time::timeout(WELCOME, Link::connect(socket, "phux")).await {
+        Ok(Ok(link)) => Ok(Some(link)),
+        // A 1.x server refuses, or hangs up; without one the verb knows what
+        // to say, or starts one.
+        Ok(Err(_)) => Ok(None),
+        Err(_) => Err(Refusal::new(
+            codes::TIMEOUT,
+            format!("the server at {} does not answer", socket.display()),
+            "",
+            EXIT_UNREACHABLE,
+        )),
+    }
+}
+
+/// The table of verbs.
+#[allow(
+    clippy::cognitive_complexity,
+    reason = "one arm for each verb; the table is clearer whole than split."
+)]
+async fn verb(two: Two, command: Command) -> Done {
+    match command {
+        Command::Attach(args) => attach::run(two, args).await,
+        Command::Detach(args) => change::detach(two, args).await,
+        Command::Give(args) => wheel::give(two, args).await,
+        Command::InsertPane(args) => place::insert(two, args).await,
+        Command::Kill(args) => change::kill(two, args).await,
+        Command::Lock(args) => change::lock(two, args).await,
+        Command::Ls(args) => ls::run(two, args).await,
+        Command::Mv(args) => place::mv(two, args).await,
+        Command::New(args) => open::new(two, args).await,
+        Command::Paste(args) => paste::run(two, args).await,
+        Command::Rename(args) => change::rename(two, args).await,
+        Command::Resize(args) => wheel::resize(two, args).await,
+        Command::Rm(args) => change::rm(two, args).await,
+        Command::Run(args) => wait::run(two, args).await,
+        Command::SendKeys(args) => send_keys::run(two, args).await,
+        Command::Signal(args) => wheel::signal(two, args).await,
+        Command::Slot(args) => place::slot(two, args).await,
+        Command::Snapshot(args) => snapshot::run(two, args).await,
+        Command::Spawn(args) => open::spawn(two, args).await,
+        Command::Status(args) => about::status(two, args).await,
+        Command::SwapPane(args) => place::swap(two, args).await,
+        Command::Take(args) => wheel::take(two, args).await,
+        Command::Unlock(args) => change::unlock(two, args).await,
+        Command::Version(args) => Ok(about::version(&two, &args)),
+        Command::Wait(args) => wait::wait(two, args).await,
+        Command::Whoami(args) => about::whoami(two, args).await,
+        _ => Err(not_yet("this command")),
+    }
+}
+
+/// `what` is not done on a 2.0 server yet.
+fn not_yet(what: &str) -> Refusal {
+    let message = format!("{what} does not work on a phux 2.0 server yet");
+    Refusal::new(codes::UNSUPPORTED_SERVER, message, "", EXIT_USAGE)
+}
+
+/// Refuse the flags that were given and are not done on a 2.0 server yet.
+fn without(flags: &[(&str, bool)]) -> Result<(), Refusal> {
+    let given = flags.iter().find(|(_, given)| *given);
+    given.map_or(Ok(()), |(flag, _)| Err(not_yet(&format!("`{flag}`"))))
+}
+
+impl From<LinkError> for Refusal {
+    fn from(why: LinkError) -> Self {
+        let message = why.to_string();
+        match why {
+            LinkError::Refused(failed) => {
+                let unknown = failed.outcome == Some(Failure::Unknown);
+                let code = match failed.code {
+                    _ if unknown => codes::OUTCOME_UNKNOWN,
+                    ErrorCode::NotFound => codes::NO_SUCH_TARGET,
+                    ErrorCode::PermissionDenied => codes::PERMISSION_DENIED,
+                    _ => codes::CLI_ERROR,
+                };
+                let exit = if failed.code == ErrorCode::NotFound {
+                    EXIT_FAILURE
+                } else {
+                    EXIT_USAGE
+                };
+                let error = CliError::new(code, message, "");
+                let reason = failed.refusal.map(|refusal| refusal.reason);
+                Self::from_error(
+                    match reason {
+                        Some(reason) => error.with_cause_code(reason),
+                        None => error,
+                    },
+                    exit,
+                )
+            }
+            LinkError::NotOne(not_one) if not_one.candidates.is_empty() => {
+                Self::new(codes::NO_SUCH_TARGET, message, LIST, EXIT_FAILURE)
+            }
+            LinkError::NotOne(_) => Self::new(codes::AMBIGUOUS_TARGET, message, "", EXIT_USAGE),
+            LinkError::Io(_) | LinkError::Over(_) | LinkError::Dismissed => {
+                Self::new(codes::SERVER_DISCONNECTED, message, "", EXIT_FAILURE)
+            }
+            LinkError::Nonsense(_) => Self::new(codes::TRANSPORT, message, "", EXIT_FAILURE),
+        }
+    }
+}
+
+/// Where to find what there is.
+const LIST: &str = "`phux ls` lists the sessions, and `phux ls SESSION` what is in one";

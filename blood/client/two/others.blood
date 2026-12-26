@@ -1,0 +1,111 @@
+/// One session as it arrives, and the sessions of the server that this client does not show, for one that
+/// lists what is in them all.
+namespace bphux.two
+
+/// Changes of a commit, and parts of a read, that are not all here.
+@derive(std.Default)
+pub struct Arriving {
+    priv gathered: Vec<Change> = [],
+    priv part: Option<Read> = .None,
+    /// The request that reads the session.
+    pub reading: u32 = 0,
+}
+
+pub struct Other { pub key: Key, pub mirror: Mirror = Mirror {}, priv arriving: Arriving = Arriving {} }
+
+/// Takes in one part of a read.
+pub fn Arriving.read(mut a: Arriving, mut m: Mirror, body: [u8]) -> Heard fails { std.Malformed } {
+    let part = try { read_view(bphux.field(body, 4) ?? b"")? } catch { std.json.Bad => { fail std.Malformed { at: 0 } }, std.Malformed { at } => { fail std.Malformed { at } } }
+    let whole = match move std.mem.take(mut a.part) {
+        .None => part,
+        .Some(had) => {
+            let sum = move had
+            // Half of it is of another moment.
+            if !sum.join(part) { return .ReadAgain }
+            sum
+        },
+    }
+    if bphux.uint(body, 5) != 0 { a.part = .Some(whole); return .Same }
+    m.read(whole)
+}
+
+/// Takes in one event of a session, from that server process.
+pub fn Arriving.event(mut a: Arriving, mut m: Mirror, server: Key, body: [u8]) -> Heard {
+    a.gathered.append_move(read_event(bphux.field(body, 8) ?? b""))
+    if bphux.uint(body, 10) != 0 { return .Same }
+    let changes = std.mem.take(mut a.gathered)
+    // Before the first read there is nothing to change, and that read is of later than this.
+    if m.view is .None { return .Same }
+    if bphux.field(body, 6) is .Some(_) { return m.update(Update { server, at: .View { n: bphux.uint(body, 6) }, changes }) }
+    if bphux.field(body, 7) is .Some(_) { return m.update(Update { server, at: .Live { n: bphux.uint(body, 7) }, changes }) }
+    m.missed()
+}
+
+/// Follows every session of the server from now on.
+pub fn Link.look_everywhere(mut l: Link, mut out: std.bytes.Bytes) {
+    if l.everywhere { return }
+    l.everywhere = true
+    let .Some(s) = l.session else { return }
+    if !(l.stage is .Watching) { return }
+    subscribe(mut out, l.number(), l.host, s, true)
+    l.read_others(mut out)
+}
+
+/// Reads the sessions that are new in the list, and forgets those that are gone.
+pub fn Link.read_others(mut l: Link, mut out: std.bytes.Bytes) {
+    if !l.everywhere || !l.sessions.here { return }
+    let old = std.mem.take(mut l.others)
+    for line in l.sessions.lines {
+        let key = line.key
+        if l.session == .Some(key) { continue }
+        if old.find_index({ o => o.key == key }) is .Some(i) { l.others.push(old.remove(i) ?? { continue }); continue }
+        let o = Other { key }
+        o.ask(mut out, l.number())
+        l.others.push(move o)
+    }
+}
+
+priv fn Other.ask(mut o: Other, mut out: std.bytes.Bytes, n: u32) {
+    o.arriving.part = .None
+    o.arriving.reading = n
+    ask_session(mut out, n, o.key)
+}
+
+/// A read of one of them. `.None` when it was not asked for one.
+pub fn Link.read_other(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> Option<News> fails { std.Malformed } {
+    let request = bphux.uint(body, 1).to_u32()
+    let i = l.others.find_index({ o => o.arriving.reading == request }) ?? { return .None }
+    let h = l.others[i].arriving.read(mut l.others[i].mirror, body)?
+    .Some(l.heard_other(mut out, i, h))
+}
+
+/// The server would not read it. The list says it when it is gone.
+pub fn Link.other_refused(l: Link, request: u32) -> bool { request != 0 && l.others.any { o => o.arriving.reading == request } }
+
+pub fn Link.event_other(mut l: Link, mut out: std.bytes.Bytes, session: Key, body: [u8]) -> News {
+    let i = l.others.find_index({ o => o.key == session }) ?? { return .Nothing }
+    let h = l.others[i].arriving.event(mut l.others[i].mirror, l.server, body)
+    let news = l.heard_other(mut out, i, h)
+    if news is .Changed { with_note(body) } else { news }
+}
+
+priv fn Link.heard_other(mut l: Link, mut out: std.bytes.Bytes, i: u64, h: Heard) -> News {
+    match h {
+        .Changed => .Changed,
+        .ReadAgain => { let n = l.number(); l.others[i].ask(mut out, n); .Nothing },
+        // The list says that it is gone.
+        .Same | .Gone => .Nothing,
+    }
+}
+
+/// The question of that name of a block of any session, if it is still asked.
+pub fn Link.ask_of(l: Link, block: Key, name: str) -> Option<Ask> {
+    if l.mirror.view is .Some(v) { if v.ask_of(block, name) is .Some(q) { return .Some(q) } }
+    for o in l.others { if o.mirror.view is .Some(v) { if v.ask_of(block, name) is .Some(q) { return .Some(q) } } }
+    .None
+}
+
+priv fn View.ask_of(v: View, block: Key, name: str) -> Option<Ask> {
+    for q in v.row(block)?.live.asks { if q.name() == name { return .Some(q.clone()) } }
+    .None
+}

@@ -2,7 +2,7 @@ namespace bphux.two
 
 test "an answer goes out as on the Rust side" {
     provide { std.sys.Host } {
-        let l = Link.new("work")
+        let l = Link.new("work", bphux.Launch {})
         l.host = HOST
         let out = std.bytes.Bytes.new()
         l.reply(mut out, [0x0Fu8; 12], Asked { block: ONES, ask: "q1", revision: 2 }, reply_typed("c", true))
