@@ -274,11 +274,11 @@ pub(crate) fn ensure_server_unseeded(
     ensure_server_with(socket_path, Seed::None, quiet, false)
 }
 
-/// [`ensure_server`] for `phux bootstrap` (`phux attach --ssh`, ADR-0120): a
-/// server started here gets the login-shell marker, because ssh ran it
-/// non-interactively.
+/// [`ensure_server_unseeded`] for `phux bootstrap` (`phux attach --ssh`,
+/// ADR-0120): a server started here gets the login-shell marker, because ssh
+/// ran it non-interactively. Who attaches begins a session, or only looks.
 pub(crate) fn ensure_server_for_bootstrap(socket_path: &Path) -> std::io::Result<()> {
-    ensure_server_with(socket_path, Seed::Configured, false, true).map(|_| ())
+    ensure_server_with(socket_path, Seed::None, false, true).map(|_| ())
 }
 
 /// A live server costs one probe and no seed lookup or spawn lock.

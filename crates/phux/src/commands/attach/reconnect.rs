@@ -13,6 +13,7 @@ use phux_protocol::wire::frame::AttachTarget;
 use phux_record::cast::CastVersion;
 use phux_tui::attach::{record::SessionRecorder, status_bar::Notice};
 
+use super::goal::Goal;
 use super::{AttachAttempt, RecorderHandle, ReplayHandle, close_recorder};
 use crate::commands::rec::RecordSpec;
 
@@ -243,7 +244,9 @@ pub(super) async fn wait_until_connectable(
 /// status-bar notice, and a gone or never-accepting socket prints its failure
 /// report HERE and returns `Err(Disconnected)`, so callers must not print a
 /// second remedy. `default_name = Some` enables one lookup-only `ByName` retry
-/// after a refused `Last`.
+/// after a refused `Last`. When that finds nothing on another computer, the
+/// person who asked for it gets a session of that name; one who only looks, or
+/// a connection that comes back, starts nothing.
 pub(crate) async fn attach_with_reconnect(
     dial: &Dial,
     first: Option<Box<Connection>>,
@@ -295,19 +298,22 @@ pub(crate) async fn attach_with_reconnect(
     // announces the recovery (a cooked eprintln would be alt-screened over).
     let mut initial_notice: Option<Notice> = None;
     let mut reconnect_connection = first;
-    let attempt = AttachAttempt {
-        dial,
-        target: &target,
-        default_name,
-        recorder: recorder.as_ref(),
-        input_replay: input_replay.as_ref(),
-    };
+    let mut goal = Goal::new(dial, target, default_name);
     let outcome = loop {
+        let attempt = AttachAttempt {
+            dial,
+            target: &goal.target,
+            default_name: goal.default_name,
+            recorder: recorder.as_ref(),
+            input_replay: input_replay.as_ref(),
+        };
         let result =
             Box::pin(attempt.run(reconnect_connection.take(), initial_notice.take())).await;
         match result {
             Ok(end) => break Ok(end),
+            Err(AttachError::Refused(_)) if goal.begin() => {}
             Err(AttachError::Disconnected) => {
+                goal.lost();
                 // The in-flight correlation died with the socket; the
                 // journaled operations themselves survive for the next
                 // attempt to re-decide.

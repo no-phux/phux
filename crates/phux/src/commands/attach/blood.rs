@@ -197,6 +197,10 @@ async fn attached(
                 },
             ))
         }
+        // It is said, and no other way there finds more.
+        Ok(status) if status.code() == Some(words::NOTHING_OPEN) => {
+            Err(AttachError::Disconnected.into())
+        }
         Ok(status) if status.success() => Ok(AttachEnd::Detached { reason: None }),
         Ok(status) => Err(NotOver::Client {
             reason: crash.unwrap_or_else(|| format!("{} {}", client.display(), ending_of(status))),

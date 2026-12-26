@@ -208,6 +208,7 @@ priv fn stand_word(c: desk.base.Computer) -> str {
         .Login => "sign in",
         .Refused => "refused",
         .Old => "too old",
+        .Empty => "nothing open",
         .Paused => "paused",
     }
 }
@@ -221,7 +222,7 @@ priv fn computer_label(c: desk.base.Computer) -> str {
 /// What a person can do about a computer that is not there. This one has its own message for that.
 priv fn help_for(c: desk.base.Computer) -> Option<Help> {
     if c.name.is_empty() || c.up { return .None }
-    match c.stands { .Login => .Some(.SignIn), .Lost => .Some(.TryNow), .Trying | .Here | .Refused | .Old | .Paused => .None }
+    match c.stands { .Login => .Some(.SignIn), .Lost => .Some(.TryNow), .Trying | .Here | .Refused | .Old | .Empty | .Paused => .None }
 }
 
 priv fn sign_in(computer: str, mut out: desk.base.Out) {
