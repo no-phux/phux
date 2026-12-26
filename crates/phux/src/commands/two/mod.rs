@@ -23,6 +23,7 @@ mod attach;
 mod change;
 mod declared;
 mod doctor;
+mod document;
 mod download;
 mod git;
 mod launch;

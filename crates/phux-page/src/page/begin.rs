@@ -1,0 +1,144 @@
+//! How a page begins: its browser, what is asked of it, and its address.
+
+use std::time::Instant;
+
+use phux_resource::creator::{Activity, Size, SizeUnit, Start, Status, status_line};
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use super::film::{Outlet, Pace};
+use super::{Order, Page, Place, TITLE, Voice};
+use crate::address::{EMPTY, FORBIDDEN, HELD, address};
+use crate::browser::{self, Program};
+use crate::declare::{JPEG, Options, PICTURE, PNG, SHARP};
+use crate::keys::Pointer;
+use crate::tools::{Event, Tools};
+
+/// How large a page is until somebody shows it.
+const SIZE: Size = Size {
+    width: 1280,
+    height: 800,
+    unit: SizeUnit::Pixels,
+    cell: None,
+    scale: None,
+};
+/// The world of phux's own script, which the page's scripts do not see.
+const WORLD: &str = "phux";
+const SAYS_TITLE: &str = "(() => { if (self !== top) return; let was; \
+    const say = () => { if (document.title !== was) phuxTitle(was = document.title); }; \
+    const looks = new MutationObserver(() => { if (!document.head) return; looks.disconnect(); \
+    looks.observe(document.head, {childList: true, subtree: true, characterData: true}); say(); }); \
+    looks.observe(document, {childList: true, subtree: true}); })()";
+
+pub(super) type Begun = (Page, mpsc::UnboundedReceiver<Event>, Program);
+
+/// Start a browser with one page and let it go to its address.
+pub(super) async fn begin(
+    start: &Start,
+    place: &Place,
+    voice: &Voice,
+    orders: mpsc::UnboundedSender<Order>,
+) -> Result<Begun, String> {
+    let options = Options::read(&start.options.bytes)?;
+    let url = match saved_url(start) {
+        Some(url) => url,
+        None => address(&options.url)?,
+    };
+    let home = &place.home;
+    std::fs::create_dir_all(home).map_err(|why| format!("no folder for its profile: {why}"))?;
+    let started = browser::start(&(place.browser)()?, home)?;
+    let (tools, events) = Tools::new(started.to, started.from);
+    let gone = |_| browser::complaint(home);
+    let list = tools
+        .ask("Target.getTargets", json!({}))
+        .await
+        .map_err(gone)?;
+    let mut targets = list["targetInfos"].as_array().into_iter().flatten();
+    let target = targets.find(|target| target["type"] == "page");
+    let target = target.and_then(|target| target["targetId"].as_str());
+    let target = target.ok_or("the browser has no page")?.to_owned();
+    let joins = json!({"targetId": target, "flatten": true});
+    let session = tools.ask("Target.attachToTarget", joins).await?;
+    let session = session["sessionId"]
+        .as_str()
+        .ok_or("its page cannot be reached")?;
+    tools.asks_page(session.to_owned());
+    hold(&tools).await?;
+    let before = [
+        ("Page.enable", json!({})),
+        ("Inspector.enable", json!({})),
+        ("Runtime.enable", json!({})),
+        ("Target.setDiscoverTargets", json!({"discover": true})),
+        // There is nowhere to put them.
+        ("Browser.setDownloadBehavior", json!({"behavior": "deny"})),
+        (
+            "Runtime.addBinding",
+            json!({"name": TITLE, "executionContextName": WORLD}),
+        ),
+        (
+            "Page.addScriptToEvaluateOnNewDocument",
+            json!({"source": SAYS_TITLE, "worldName": WORLD}),
+        ),
+    ];
+    for (method, params) in before {
+        tools.ask(method, params).await?;
+    }
+    let outlets = (
+        Outlet::new(PICTURE, JPEG, "jpeg"),
+        Outlet::new(SHARP, PNG, "png"),
+    );
+    let (Some(picture), Some(sharp)) = outlets else {
+        return Err("its outputs have no name".to_owned());
+    };
+    let page = Page {
+        tools,
+        voice: voice.clone(),
+        orders,
+        size: start.size.unwrap_or(SIZE),
+        pointer: Pointer::default(),
+        typed: None,
+        outlets: [picture, sharp],
+        shrunk: 1,
+        pace: Pace::new(Instant::now()),
+        target,
+        status: Status {
+            title: status_line(&url),
+            note: status_line(&url),
+            activity: Activity::Working,
+            ..Status::default()
+        },
+        url: String::new(),
+        saved: String::new(),
+        is_broken: false,
+        is_doubted: false,
+        ends: None,
+    };
+    page.fits();
+    page.tools.say("Page.navigate", &json!({"url": url}));
+    Ok((page, events, started.program))
+}
+
+/// See that nothing in this browser goes anywhere but to the web. Its profile
+/// says so, and another browser, or an argument for it, may not care.
+async fn hold(tools: &Tools) -> Result<(), String> {
+    // It is typed into though no window has the keyboard. Chromium 161 crashes
+    // when a page goes somewhere before it has the focus.
+    let focus = json!({"enabled": true});
+    tools
+        .ask("Emulation.setFocusEmulationEnabled", focus)
+        .await?;
+    let went = tools
+        .ask("Page.navigate", json!({"url": FORBIDDEN}))
+        .await?;
+    if went["errorText"] != HELD {
+        return Err("this browser does not keep pages to web addresses".to_owned());
+    }
+    let went = tools.ask("Page.navigate", json!({"url": EMPTY})).await;
+    went.map(drop)
+}
+
+/// Where an earlier run of it was.
+fn saved_url(start: &Start) -> Option<String> {
+    let saved: Value = serde_json::from_slice(&start.saved.as_ref()?.bytes).ok()?;
+    address(saved["url"].as_str()?).ok()
+}

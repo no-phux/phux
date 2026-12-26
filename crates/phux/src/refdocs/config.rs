@@ -294,6 +294,11 @@ fn scalar_rows(value: &toml::Value, path: &str, rows: &mut Vec<(String, String)>
 /// `tristate_keys_are_really_unset_in_the_schema`.
 const TRISTATE_ROWS: &[(&str, &str)] = &[
     (
+        "defaults.browser",
+        "unset — the Chrome or Chromium that is found. An argv: `chrome`, \
+         `chromium` or a path, then its arguments",
+    ),
+    (
         "defaults.browser-shim",
         "unset — on when the server has no screen (not macOS, and neither \
          `DISPLAY` nor `WAYLAND_DISPLAY` set) and was given no `BROWSER`, off \
