@@ -45,7 +45,7 @@ pub enum Msg {
     Press { x: f32, y: f32, scale: f32 },
     Lift { x: f32, y: f32, scale: f32 },
     /// Points that the wheel turned, and how many pixels of the picture one is.
-    Wheel { dx: f32, dy: f32, scale: f32 },
+    Wheel { x: f32, y: f32, dx: f32, dy: f32, scale: f32 },
     Use { input: bphux.state.PageInput },
     Paste,
     HandBack,
@@ -202,7 +202,7 @@ pub fn update(mut s: State, f: desk.base.Facts, on: Option<desk.base.PaneRef>, m
             let far = std.num.max((x - h.px).abs(), (y - h.py).abs())
             apply(s.pages[i].on.clone(), if far < DRAG { .Click { x: h.x, y: h.y } } else { .Drag { x: h.x, y: h.y, to_x: pixel(x, scale), to_y: pixel(y, scale) } }, mut out)
         },
-        .Wheel { dx, dy, scale } => if s.meant(on) is .Some(p) { apply(p, .Scroll { right: (dx * scale).round().to_i64(), down: (dy * scale).round().to_i64() }, mut out) },
+        .Wheel { x, y, dx, dy, scale } => if s.meant(on) is .Some(p) { apply(p, .Scroll { right: (dx * scale).round().to_i64(), down: (dy * scale).round().to_i64(), at: .Some((pixel(x, scale), pixel(y, scale))) }, mut out) },
     }
 }
 
@@ -287,7 +287,7 @@ priv const DRAG: f32 = 4.0
 priv fn pixel(at: f32, scale: f32) -> u32 { std.num.max(at * scale, 0.0).to_u32() }
 
 priv fn apply(on: desk.base.PaneRef, move input: bphux.state.PageInput, mut out: desk.base.Out) {
-    if input is .Scroll { right: 0, down: 0 } { return }
+    if input is .Scroll { right: 0, down: 0, .. } { return }
     out.asks.push(.Drive { on: on.clone(), input })
 }
 
