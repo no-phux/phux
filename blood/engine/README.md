@@ -52,8 +52,6 @@ For a fault of Blood's `vt` the number is its issue.
 - Each call from C costs about 11 ns before it does anything
   ([815](https://github.com/anomalyco/blood/issues/815)): reading a cell takes 17 ns, and 1 in libghostty. So
   phux reads text and replays through the formatter, in one call.
-- Text whose background changes every few characters, in red or green alone, is three times slower than
-  other text ([6252](https://github.com/anomalyco/blood/issues/6252)); mended at Blood, after our pin.
 - A VT text prints its way over every soft wrap. libghostty steps over blanks there, and a replay loses the
   wrap when a line runs on into a row that begins empty or coloured. `loses_wraps` in phux-terminal mends that.
 
