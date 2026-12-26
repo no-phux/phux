@@ -271,6 +271,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let others = others.map(|creator| hold(&host, creator, before.as_mut()));
     let (mut creators, others): (Vec<_>, Vec<_>) = others.unzip();
     creators.push(first);
+    host.with(|server, _| server.say_who_is_away());
     let wakes = tokio::task::spawn_local(host.clone().wake());
     tracing::info!(dir = %config.dir.display(), "the 2.0 server is up");
 
