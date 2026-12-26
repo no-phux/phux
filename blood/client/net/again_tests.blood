@@ -20,3 +20,24 @@ test "changes are followed before the sessions are read, so that none falls betw
         assert follows < reads
     }
 }
+
+test "what was on screen stays there until the next server has said what is open" {
+    provide { std.sys.Host } {
+        let core = fresh(80, 24)
+        core.client.tabs = [
+            bphux.state.Tab { id: [1], name: "one", root: .Leaf { slot: bphux.state.Slot { entries: [], shown: 0, stored: 0 } }, locked: false, focus: bphux.state.PaneId { host: "", id: 1 }, zoomed: false },
+            bphux.state.Tab { id: [2], name: "two", root: .Leaf { slot: bphux.state.Slot { entries: [], shown: 0, stored: 0 } }, locked: false, focus: bphux.state.PaneId { host: "", id: 2 }, zoomed: false },
+        ]
+        core.client.active = 1
+        core.client.session.name = "work"
+        let next = renewed(mut core, .Some(link_to(.Last, .None, .Joins)), 0)
+        assert !next.placed
+        assert next.client.tabs.len() == 2 && next.client.active == 1
+        assert next.client.session.name == "work"
+    }
+}
+
+test "only a server that left its socket behind is started again" {
+    assert fell(std.os.ECONNREFUSED)
+    assert !fell(std.os.ENOENT) && !fell(std.os.EACCES)
+}
