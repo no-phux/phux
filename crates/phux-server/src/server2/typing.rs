@@ -131,7 +131,7 @@ impl Server {
         let unit = self.registry.flavor_of(block).map(|flavor| flavor.size);
         let unit = unit.filter(|_| !view.looks);
         let unit = unit.ok_or_else(|| not_allowed("say how large it is"));
-        let size = same::size_of(&resize.size).ok_or_else(wrong_size);
+        let size = same::size_of(&resize.size, resize.scale).ok_or_else(wrong_size);
         let size = unit.and_then(|unit| fits(size?, unit));
         let may = self.may_in(id.0, block, Verb::Bind, "say how large it is");
         match may.and(size) {

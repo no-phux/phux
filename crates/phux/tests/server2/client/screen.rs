@@ -14,6 +14,8 @@ pub struct Screen {
     pub cuts: u32,
     /// Its output shows only its newest.
     pub(super) is_newest: bool,
+    /// The number of the form in which it takes keys and the pointer.
+    pub(super) events: u16,
     pub(super) ready: bool,
     pub(super) last: u64,
     pub end: Option<EndWhy>,

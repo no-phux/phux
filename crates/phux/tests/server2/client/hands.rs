@@ -38,7 +38,8 @@ impl Client {
     /// A key, a paste or the pointer, for the terminal to write as its
     /// program wants it.
     pub fn event_in(&mut self, stream: StreamId, event: &InputEvent) {
-        self.put_in(stream, act_of(event), 1, event_bytes(event));
+        let form = self.views[&stream].events;
+        self.put_in(stream, act_of(event), form, event_bytes(event));
     }
 
     /// What it draws text in, and what is behind that: a gray each.
@@ -164,7 +165,11 @@ impl Client {
 
     pub fn resize(&mut self, stream: StreamId, width: u32, height: u32) {
         let size = cells((width, height));
-        self.send(ask::Resize { stream, size });
+        self.send(ask::Resize {
+            stream,
+            size,
+            scale: None,
+        });
     }
 }
 

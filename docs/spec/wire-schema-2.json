@@ -2074,7 +2074,7 @@
           "type": "u64"
         },
         {
-          "doc": "Whether it only looks. It then never owns the size and can't type.",
+          "doc": "Whether it only looks: it never sizes the block or types.",
           "id": 10,
           "name": "only_looks",
           "required": false,
@@ -2093,6 +2093,13 @@
           "name": "answers",
           "required": false,
           "type": "flag"
+        },
+        {
+          "doc": "The display's density.",
+          "id": 14,
+          "name": "scale",
+          "required": false,
+          "type": "u16"
         },
         {
           "doc": "Who asked another host for it.",
@@ -2166,7 +2173,7 @@
       "type_byte": "0x61"
     },
     {
-      "doc": "Says how large the block is drawn here now. Applied when this client owns the size, and kept for when it does.",
+      "doc": "Says how large the block is drawn here. Applied when this client owns the size, and kept for when it does.",
       "fields": [
         {
           "doc": "The view.",
@@ -2181,6 +2188,13 @@
           "name": "size",
           "required": true,
           "type": "size"
+        },
+        {
+          "doc": "The display's density.",
+          "id": 5,
+          "name": "scale",
+          "required": false,
+          "type": "u16"
         }
       ],
       "from": "client",
@@ -2188,7 +2202,7 @@
       "type_byte": "0x62"
     },
     {
-      "doc": "Bytes for whoever serves the view, in the terms of its format: an acknowledgement, a request for older lines.",
+      "doc": "Bytes for whoever serves the view, in terms of its format: an acknowledgement, a request for older lines.",
       "fields": [
         {
           "doc": "The view.",
@@ -3264,6 +3278,13 @@
           "name": "token",
           "required": false,
           "type": "secret"
+        },
+        {
+          "doc": "The display's density.",
+          "id": 17,
+          "name": "scale",
+          "required": false,
+          "type": "u16"
         }
       ],
       "from": "server, to a creator",
@@ -3400,6 +3421,13 @@
           "name": "size",
           "required": true,
           "type": "size"
+        },
+        {
+          "doc": "The display's density.",
+          "id": 8,
+          "name": "scale",
+          "required": false,
+          "type": "u16"
         }
       ],
       "from": "server, to a creator",

@@ -31,6 +31,7 @@ fn a_creator_that_stops_reading_slows_nobody() {
             height: 24,
             unit: phux_resource::creator::SizeUnit::Cells,
             cell: None,
+            scale: None,
         };
         let mut sent = 0;
         while server.see(|registry| registry.is_connected(deaf.id)) {

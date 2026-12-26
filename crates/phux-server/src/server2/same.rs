@@ -27,7 +27,7 @@ pub(super) fn size(size: core::Size) -> wire::Size {
 }
 
 /// `None` for a unit this build does not know.
-pub(super) fn size_of(size: &wire::Size) -> Option<core::Size> {
+pub(super) fn size_of(size: &wire::Size, scale: Option<u16>) -> Option<core::Size> {
     let unit = match size.unit.known()? {
         wire::SizeUnit::None => core::SizeUnit::None,
         wire::SizeUnit::Cells => core::SizeUnit::Cells,
@@ -38,6 +38,7 @@ pub(super) fn size_of(size: &wire::Size) -> Option<core::Size> {
         height: size.height,
         unit,
         cell: size.cell,
+        scale,
     })
 }
 
