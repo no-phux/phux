@@ -139,7 +139,7 @@ use agents::Agents;
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
-use listeners::{Guests, Listeners};
+use listeners::{Guests, Outside};
 use place::Address;
 use plugins::Beside;
 use rest::Rest;
@@ -269,7 +269,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         .again
         .as_ref()
         .is_some_and(|again| again.resume.is_some());
-    let listeners = Listeners::open(config.listen, goes_on)?;
+    let (policy, listening) = listeners::asked(config.listen, goes_on)?;
     // The store is locked, so nobody else writes in this directory.
     let audit = Recording::start_in(&config.dir);
 
@@ -321,20 +321,23 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // Before anyone can do what a hook waits for.
     let beside = config.plugins;
     let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));
+    let (open, is_open) = tokio::sync::watch::channel(true);
     let entry = Entry {
         host: host.clone(),
-        guests: Guests::new(listeners.policy.clone()),
+        guests: Guests::new(policy.clone()),
         ways: way::Ways::new(config.linked, config.ssh),
+        is_open,
     };
-    let quic = listeners.quic.map(Rc::new);
-    host.with(|server, _| server.records = listeners.policy.workload_registry());
+    host.with(|server, _| server.records = policy.workload_registry());
     let watch = watch::watch(host.clone(), entry.guests.clone());
     let watch = tokio::task::spawn_local(watch);
-    let accept = || entry.open(&listener, quic.as_ref());
     if let Some(within) = alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
     }
-    let mut accepts = accept();
+    let outside = listening.map(|listening| {
+        tokio::task::spawn_local(Outside::new(&entry, listening, &config.stop).listen())
+    });
+    let accept = tokio::task::spawn_local(socket::accept(entry, listener.clone()));
     let ended = loop {
         let asked = tokio::select! {
             () = config.stop.cancelled() => break Ok(()),
@@ -343,9 +346,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         let Some(again) = &config.again else {
             continue;
         };
-        for accept in &accepts {
-            accept.abort();
-        }
+        open.send_replace(false);
         let upgrade = Upgrade {
             host: &host,
             creators: &creators,
@@ -355,14 +356,14 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         };
         tokio::select! {
             () = config.stop.cancelled() => break Ok(()),
-            () = upgrade.run(asked) => accepts = accept(),
+            () = upgrade.run(asked) => drop(open.send_replace(true)),
         }
     };
     // Nothing is stored from here on: a program that ends because the server
     // does has not ended for its block.
-    for task in [watch, wakes, pump, stops]
+    for task in [accept, watch, wakes, pump, stops]
         .into_iter()
-        .chain(accepts)
+        .chain(outside)
         .chain(others)
     {
         task.abort();

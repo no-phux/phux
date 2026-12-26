@@ -93,6 +93,7 @@ pub(crate) mod host;
 pub(crate) mod json_err;
 pub(crate) mod kill;
 pub(crate) mod launch;
+pub(crate) mod listening;
 pub(crate) mod logs;
 pub(crate) mod ls;
 pub(crate) mod lua;
