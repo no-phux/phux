@@ -9,7 +9,7 @@ run waiting
 wait Open a link to a.test?
 gone wants to open a link
 shot link-asked-list.png
-click Open the link…
+click Open the link
 wait wants to open a link on this computer
 wait a.test, text
 wait 0007
