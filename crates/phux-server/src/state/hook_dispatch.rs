@@ -14,3 +14,14 @@ impl ServerState {
         self.hook_dispatcher.as_ref()
     }
 }
+
+impl super::SharedState {
+    /// Fire `event`, if there is a dispatcher. Takes the state lock briefly,
+    /// so never call it inside `with`/`with_mut`.
+    pub(crate) fn fire_hook(&self, event: crate::hooks::HookEvent) {
+        let Some(dispatcher) = self.with(|s| s.hook_dispatcher().cloned()) else {
+            return;
+        };
+        dispatcher.fire(event);
+    }
+}

@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use super::spawn::GroupChild;
 
 /// How long a sidecar has to exit after `SIGTERM` before the group is killed.
-pub(super) const STOP_GRACE: Duration = Duration::from_secs(5);
+pub(crate) const STOP_GRACE: Duration = Duration::from_secs(5);
 
 /// Signal `children` in parallel and wait until every group is empty or
 /// the grace has elapsed.
@@ -18,14 +18,14 @@ pub(super) const STOP_GRACE: Duration = Duration::from_secs(5);
 /// still handling `SIGTERM` keeps `killpg(pgid, 0)` from returning
 /// `ESRCH`, so it gets the rest of the shared grace. Survivors are
 /// `SIGKILL`ed only once that deadline has passed.
-pub(super) async fn stop_children(children: &mut [GroupChild]) {
+pub(super) async fn stop_children(children: &mut [GroupChild], grace: Duration) {
     if children.is_empty() {
         return;
     }
     for child in children.iter() {
         child.signal(libc::SIGTERM);
     }
-    wait_until_groups_empty(STOP_GRACE, children).await;
+    wait_until_groups_empty(grace, children).await;
     for child in children.iter() {
         if child.group_exists() {
             child.signal(libc::SIGKILL);

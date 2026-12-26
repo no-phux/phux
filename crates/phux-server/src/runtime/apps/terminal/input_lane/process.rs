@@ -84,10 +84,10 @@ pub(super) fn process_attached(
         None => false,
     };
     if accepted && is_focus_gained {
-        crate::hooks::fire_hook(
-            state,
-            crate::hooks::HookEvent::focus_changed(terminal_id, client_id),
-        );
+        state.fire_hook(crate::hooks::HookEvent::focus_changed(
+            terminal_id,
+            client_id.0,
+        ));
     }
     accepted && live
 }

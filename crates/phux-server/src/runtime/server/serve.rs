@@ -11,8 +11,8 @@ use crate::runtime::posture::{
     remote_listener_configured, startup_policy,
 };
 use crate::runtime::services::{
-    arm_idle_exit, drain_engines, install_hook_dispatcher, spawn_connector_supervisors,
-    spawn_hangup_reload, spawn_hub_links, spawn_shutdown_folder,
+    arm_idle_exit, drain_engines, install_hook_dispatcher, install_sidecars,
+    spawn_connector_supervisors, spawn_hangup_reload, spawn_hub_links, spawn_shutdown_folder,
 };
 use crate::runtime::startup::{
     adopt_or_bind_listener, install_hub_table, iroh_consumer_tokens,
@@ -330,9 +330,8 @@ impl ServerRuntime {
                 if let Some(source) = &mirror_source {
                     crate::runtime::apps::terminal::standing::install(&state, source, &root_token);
                 }
-                let startup_task = plugin_startup.map(|cfg| {
-                    crate::plugin_startup::install(&state, *cfg, socket_path, root_token.clone())
-                });
+                let startup_task = plugin_startup
+                    .map(|cfg| install_sidecars(&state, *cfg, socket_path, root_token.clone()));
                 let accept_result = drive_accept_loops(accepts, &root_token).await;
                 // Stop sidecars before this future returns. Dropping the
                 // LocalSet afterwards would abort the task mid-grace.

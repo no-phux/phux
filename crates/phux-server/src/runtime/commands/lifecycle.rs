@@ -112,7 +112,7 @@ pub(super) async fn handle_upgrade(
             let err = plan.exec(state).await;
             // Only reached if exec failed: the old image keeps serving, so
             // the sidecars stopped for the exec come back.
-            crate::plugin_startup::resume(state);
+            state.resume_sidecars();
             error!(error = %err, "UPGRADE exec failed; continuing on the current image");
             return;
         }

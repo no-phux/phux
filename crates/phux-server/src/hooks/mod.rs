@@ -8,8 +8,7 @@
 //!
 //! `HookDispatcher::fire` is a non-blocking `try_send` onto a bounded
 //! queue (a full queue drops the event); the dispatcher runs each command on
-//! its own task, at most `MAX_CONCURRENT_HOOKS` at once. The `hooks` ↔
-//! `state` import cycle is deliberate: it keeps `ClientId` typed.
+//! its own task, at most `MAX_CONCURRENT_HOOKS` at once.
 
 mod catalog;
 mod dispatch;
@@ -97,22 +96,19 @@ impl HookEvent {
 
     /// [`FOCUS_CHANGED`]: a client's focus landed on a pane.
     #[must_use]
-    pub fn focus_changed(
-        terminal_id: &phux_protocol::ids::ResourceId,
-        client_id: crate::state::ClientId,
-    ) -> Self {
+    pub fn focus_changed(terminal_id: &phux_protocol::ids::ResourceId, client_id: u64) -> Self {
         let mut context = terminal_context(terminal_id);
-        context.push(("client-id".to_owned(), client_id.0.to_string()));
+        context.push(("client-id".to_owned(), client_id.to_string()));
         Self::new(FOCUS_CHANGED, context)
     }
 
     /// [`CLIENT_ATTACHED`]: fired after a client's ATTACH completes.
     #[must_use]
-    pub fn client_attached(client_id: crate::state::ClientId, session: &str) -> Self {
+    pub fn client_attached(client_id: u64, session: &str) -> Self {
         Self::new(
             CLIENT_ATTACHED,
             [
-                ("client-id".to_owned(), client_id.0.to_string()),
+                ("client-id".to_owned(), client_id.to_string()),
                 ("session".to_owned(), session.to_owned()),
             ],
         )
@@ -121,8 +117,8 @@ impl HookEvent {
     /// [`CLIENT_DETACHED`]: a client detached; `session` may be absent if
     /// already reaped.
     #[must_use]
-    pub fn client_detached(client_id: crate::state::ClientId, session: Option<&str>) -> Self {
-        let mut context = vec![("client-id".to_owned(), client_id.0.to_string())];
+    pub fn client_detached(client_id: u64, session: Option<&str>) -> Self {
+        let mut context = vec![("client-id".to_owned(), client_id.to_string())];
         if let Some(session) = session {
             context.push(("session".to_owned(), session.to_owned()));
         }
@@ -232,15 +228,6 @@ fn terminal_context(terminal_id: &phux_protocol::ids::ResourceId) -> Vec<(String
         .map(|id| ("terminal-id".to_owned(), id.to_string()))
         .into_iter()
         .collect()
-}
-
-/// Fire `event` through the state's dispatcher, if any. Takes the state lock
-/// briefly, so never call it inside `with`/`with_mut`.
-pub(crate) fn fire_hook(state: &crate::state::SharedState, event: HookEvent) {
-    let Some(dispatcher) = state.with(|s| s.hook_dispatcher().cloned()) else {
-        return;
-    };
-    dispatcher.fire(event);
 }
 
 /// One resolved hook execution: a label for logs, the owning plugin (none

@@ -18,15 +18,17 @@ mod reap;
 mod rotate;
 mod spawn;
 mod stop;
+pub(crate) use stop::STOP_GRACE;
 mod supervise;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::state::SharedState;
+use crate::hooks::HookDispatcher;
 
 pub(crate) use plan::catalog_from_plugins;
 pub use plan::{StartupCatalog, StartupSpec};
@@ -123,8 +125,7 @@ pub fn config_from(
     }
 }
 
-/// Handle stored on the server so upgrade and config reload can reach the
-/// supervisor without waiting on it while holding the state lock.
+/// How an upgrade and a config reload reach the supervisor.
 #[derive(Clone, Debug)]
 pub(crate) struct StartupHandle {
     tx: mpsc::UnboundedSender<Cmd>,
@@ -144,13 +145,12 @@ impl StartupHandle {
     }
 
     /// Stop every sidecar and wait until the grace has finished.
-    pub(crate) async fn pause(&self) {
+    pub(crate) async fn pause(&self, grace: Duration) {
         let (tx, rx) = oneshot::channel();
-        if self.tx.send(Cmd::Pause(tx)).is_err() {
+        if self.tx.send(Cmd::Pause(grace, tx)).is_err() {
             return;
         }
-        let _ =
-            tokio::time::timeout(stop::STOP_GRACE + std::time::Duration::from_secs(3), rx).await;
+        let _ = tokio::time::timeout(grace + Duration::from_secs(3), rx).await;
     }
 
     /// Start the catalog again after [`Self::pause`], if upgrade did not exec.
@@ -159,51 +159,25 @@ impl StartupHandle {
     }
 }
 
-/// Spawn the supervisor on the current `LocalSet` and store its handle.
+/// Spawn the supervisor on the current `LocalSet`. It also swaps the catalog of
+/// `hooks` on a reload. `incarnation` names this server process in the report.
 /// The caller awaits the join handle before dropping the `LocalSet`, after
 /// the root token is cancelled, so the grace period finishes first.
 pub(crate) fn install(
-    state: &SharedState,
     cfg: PluginStartupConfig,
     socket: PathBuf,
+    incarnation: Vec<u8>,
+    hooks: Option<HookDispatcher>,
     root: CancellationToken,
-) -> tokio::task::JoinHandle<()> {
+) -> (StartupHandle, tokio::task::JoinHandle<()>) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let incarnation =
-        state.with(|server| server.lifecycle().server_incarnation().as_bytes().to_vec());
     let observation = observation::ObservationWriter::shared(&cfg.state_dir, &socket, incarnation);
-    let hooks = state.with(|server| server.hook_dispatcher().cloned());
-    state.with_mut(|server| {
-        server.set_plugin_startup(StartupHandle {
-            tx,
-            observation: observation.clone(),
-        });
-    });
-    tokio::task::spawn_local(async move {
-        supervise::run(rx, cfg, socket, root, observation, hooks).await;
-    })
-}
-
-/// Stop sidecars before upgrade `exec`. No-op when none are supervised.
-pub(crate) async fn pause(state: &SharedState) {
-    let handle = state.with(|server| server.plugin_startup().cloned());
-    if let Some(handle) = handle {
-        handle.pause().await;
-    }
-}
-
-/// Start sidecars again after a failed upgrade prepare or exec.
-pub(crate) fn resume(state: &SharedState) {
-    if let Some(handle) = state.with(|server| server.plugin_startup().cloned()) {
-        handle.resume();
-    }
-}
-
-/// Queue a reconcile from the config-reload doorbell.
-pub(crate) fn request_reload(state: &SharedState) {
-    if let Some(handle) = state.with(|server| server.plugin_startup().cloned()) {
-        handle.request_reload();
-    }
+    let handle = StartupHandle {
+        tx,
+        observation: observation.clone(),
+    };
+    let task = supervise::run(rx, cfg, socket, root, observation, hooks);
+    (handle, tokio::task::spawn_local(task))
 }
 
 #[cfg(test)]
