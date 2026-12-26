@@ -63,9 +63,21 @@ fn a_block_can_be_listed_shown_and_waited_on() {
     assert_eq!(slow["outcome"], "timed_out");
 
     let script = "until test -e go; do sleep 0.02; done; exit 3";
-    let ended = with(&server, "done", &["/bin/sh", "-c", script]);
+    let kept = [
+        "spawn",
+        "--json",
+        "--retain",
+        "--session",
+        "work",
+        "--",
+        "/bin/sh",
+        "-c",
+        script,
+    ];
+    let kept = phux(&server, &kept).json();
+    let ended = format!("@{}", kept["terminal_id"]);
     let go = server.home.path().join("go");
-    // Whichever comes first, the end is told.
+    // Its block is kept, so the end is told whichever comes first.
     let waited = std::thread::scope(|scope| {
         let waits = scope.spawn(|| {
             let args = ["resource", "wait", "--timeout", "10s", "--json", &ended];
