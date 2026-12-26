@@ -107,6 +107,10 @@ pub fn Input.over_link(mut i: Input, link: bool) { i.decoder.link = link }
 /// not run without its start.
 priv const PAUSE_NS: u64 = 700000000
 
+/// Faster than a person goes on after Enter. A paste may come as keys, and its next line may be the rest of
+/// the same command.
+priv const BURST_NS: u64 = 50000000
+
 /// Leaves out what was typed and not handled. True when there was any, or some was `lost` before.
 pub fn Input.leave_out(mut i: Input, lost: bool, now_ns: u64) -> bool {
     let any = lost
@@ -115,8 +119,8 @@ pub fn Input.leave_out(mut i: Input, lost: bool, now_ns: u64) -> bool {
     any
 }
 
-/// The same after a line that broke within what was typed. What follows Enter is a command from its start,
-/// so whoever types on without a pause loses no more than the broken one.
+/// The same after a line that broke within what was typed. What a person types after Enter is a
+/// command from its start, so whoever goes on without a pause loses no more than the broken one.
 pub fn Input.leave_out_command(mut i: Input, now_ns: u64) {
     let _ = i.leave_out(true, now_ns)
     i.to_enter = true
@@ -141,7 +145,7 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     i.observe(c, now_ns)
     if now_ns < i.rest_ns && e is .Key { .. } | .Paste { .. } {
         let is_over = i.to_enter && if e is .Key { key } { key.code == K_ENTER } else { false }
-        i.rest_ns = if is_over { 0 } else { now_ns + PAUSE_NS }
+        i.rest_ns = now_ns + if is_over { BURST_NS } else { PAUSE_NS }
         return .Some([])
     }
     match e {

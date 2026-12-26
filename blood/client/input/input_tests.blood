@@ -43,6 +43,18 @@ test "after a line that broke within a command, the next command goes though nob
     r.wait(100)
     r.send("ls\r")
     std.test.assert_eq("the next", r.typed(), "ls<58>")
+    // A paste of several lines is left out whole, as one piece or as keys.
+    for paste in ["\x1b[200~old \\\rnew\rls\r\x1b[201~", "old \\\rnew\rls\r"] {
+        r.input.leave_out_command(r.now)
+        r.send(paste)
+        std.test.assert_eq("pasted", r.typed(), "")
+        r.wait(20)
+        r.send("more\r")
+        std.test.assert_eq("still pasted", r.typed(), "")
+        r.wait(100)
+        r.send("ls\r")
+        std.test.assert_eq("typed after it", r.typed(), "ls<58>")
+    }
     // Without an Enter a pause is enough.
     r.input.leave_out_command(r.now)
     r.wait(800)
