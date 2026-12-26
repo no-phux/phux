@@ -7,7 +7,8 @@ pub fn main() fails { std.sys.IoError } {
             "pump" => graph(pump.Pump {}),
             "numbers" => graph(numbers.Numbers {}),
             "views" => graph(views.Views {}),
-            _ => "one of pump, numbers and views\n",
+            "beside" => graph(beside.Beside {}),
+            _ => "one of pump, numbers, views and beside\n",
         }
         std.sys.Stdio.write_out(drawn)?
     }

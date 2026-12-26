@@ -1,0 +1,201 @@
+/// Two views of one client: what the pictures of one do to the keys of the other. `Server::cut` in
+/// crates/phux-server/src/server2/views.rs decides what may wait for a client, and `Written` in client.rs
+/// what goes first. The model `views` has one view, and its client reads everything at once, so no key
+/// of it ever stands behind the picture of another.
+namespace beside
+
+/// How many pictures and keys there are.
+pub const PICTURES: u64 = 2
+pub const KEYS: u64 = 2
+/// Sizes are in parts: so much of a picture is written at a time. With this many waiting, a picture of
+/// more than one has to wait too.
+pub const FULL: u64 = 4
+
+/// What a client is sent of a view.
+@derive(Eq, Ord, Hash, Copy)
+pub enum Sent {
+    Part,
+    /// A picture of one part. It counts as what is typed.
+    Small,
+    /// The picture is whole, so it is shown.
+    Ready,
+    Key,
+}
+
+/// The first view shows large pictures. The second is typed into.
+@derive(Eq, Ord, Hash)
+pub struct State {
+    /// What goes before all that is large, and of which view it is.
+    pub soon: Vec<(u64, Sent)>,
+    /// Large pictures, and what comes after them in the same view.
+    pub lines: Vec<Vec<Sent>>,
+    /// The views that have a line, in the order of their turns.
+    pub turns: Vec<u64>,
+    /// A view whose picture was not taken. It gets a new one, once almost nothing waits.
+    pub behind: Vec<bool>,
+    pub pictures: u64 = 0,
+    pub keys: u64 = 0,
+    /// So many writes may still pass before the client shows a key.
+    pub due: Option<u64> = .None,
+    pub is_late: bool = false,
+    /// What the last step wrote.
+    pub wrote: Vec<(u64, Sent)>,
+}
+
+@derive(Eq, Ord, Hash, Copy)
+pub enum Act {
+    /// A picture of so many parts.
+    Picture { view: u64, parts: u64 },
+    /// The program says something to a key.
+    Key,
+    /// The client can take a little more.
+    Write,
+}
+
+@derive(Eq, Copy)
+pub enum Bug {
+    None,
+    /// A picture of one part waits for the large ones too.
+    SmallWaits,
+    /// A view has its turn until its line is empty.
+    NoTurns,
+}
+
+@derive(Copy)
+pub struct Beside { pub bug: Bug = .None }
+
+priv fn count(line: Vec<Sent>, what: Sent) -> u64 {
+    let n: u64 = 0
+    for sent in line { if sent == what { n += 1 } }
+    n
+}
+
+priv fn waiting(s: State) -> u64 { count(s.lines[0], .Part) + count(s.lines[1], .Part) }
+
+/// In order within a view: after a line that it has, else before all lines.
+priv fn say(mut s: State, view: u64, sent: Sent) {
+    if s.lines[view].is_empty() { s.soon.push((view, sent)) } else { s.lines[view].push(sent) }
+}
+
+priv fn picture(m: Beside, mut s: State, view: u64, parts: u64) {
+    let is_small = parts == 1 && !(m.bug is .SmallWaits)
+    if s.behind[view] || (!is_small && waiting(s) >= FULL) {
+        s.behind[view] = true
+        return
+    }
+    if is_small {
+        say(mut s, view, .Small)
+    } else {
+        if s.lines[view].is_empty() { s.turns.push(view) }
+        for _ in 0..parts { s.lines[view].push(.Part) }
+    }
+    say(mut s, view, .Ready)
+}
+
+/// The other view has a turn between any two of this one, and what follows a part comes with the next.
+priv fn soonest(s: State) -> u64 { 2 * count(s.lines[1], .Part) + 2 }
+
+priv fn key(mut s: State) {
+    s.keys += 1
+    if s.due is .None { s.due = .Some(soonest(s)) }
+    if !s.behind[1] { say(mut s, 1, .Key) }
+}
+
+/// What goes soon, and one part of one view.
+priv fn write(m: Beside, mut s: State) {
+    s.wrote.append_move(std.mem.take(mut s.soon))
+    if !s.turns.is_empty() {
+        let view = s.turns.remove(0) ?? 0
+        let line = std.mem.take(mut s.lines[view])
+        let end: u64 = 0
+        while end < line.len() && !(line[end] is .Part) { end += 1 }
+        end = std.num.min(end + 1, line.len())
+        for sent in line[..end] { s.wrote.push((view, sent)) }
+        s.lines[view] = line[end..].to_vec()
+        if !s.lines[view].is_empty() {
+            if m.bug is .NoTurns { s.turns = [view, 1 - view]; s.turns.retain { v => !s.lines[v].is_empty() } } else { s.turns.push(view) }
+        }
+    }
+    if waiting(s) > 0 { return }
+    for view in 0..2 {
+        if s.behind[view] {
+            s.behind[view] = false
+            picture(m, mut s, view, 1)
+        }
+    }
+}
+
+/// Whether the client shows the key by now, and may still wait for the next.
+priv fn judge(mut s: State) {
+    let .Some(left) = s.due else { return }
+    if s.wrote.contains((1, .Key)) {
+        let more = s.soon.contains((1, .Key)) || s.lines[1].contains(.Key)
+        s.due = if more { .Some(soonest(s)) } else { .None }
+    } else if left <= 1 { s.is_late = true } else { s.due = .Some(left - 1) }
+}
+
+pub fn is_possible(s: State, act: Act) -> bool {
+    match act {
+        // One that is neither small nor let has to wait in the second view as well: there are never two
+        // large ones held for a client.
+        .Picture { view, parts } => s.pictures < PICTURES && (view == 0 || parts == 1 || waiting(s) < FULL),
+        .Key => s.keys < KEYS,
+        .Write => !s.soon.is_empty() || !s.turns.is_empty(),
+    }
+}
+
+pub fn does(m: Beside, mut s: State, act: Act) {
+    s.wrote.clear()
+    match act {
+        .Picture { view, parts } => { s.pictures += 1; picture(m, mut s, view, parts) },
+        .Key => key(mut s),
+        .Write => { write(m, mut s); judge(mut s) },
+    }
+}
+
+pub fn first() -> State { State { soon: [], lines: [[], []], turns: [], behind: [false, false], wrote: [] } }
+
+impl verify.Model<State, Act> for Beside {
+    fn init(_m: Beside, mut out: Vec<State>) { out.push(first()) }
+
+    fn actions(_m: Beside, _s: State, mut out: Vec<Act>) {
+        out.append_move([.Picture { view: 0, parts: 5 }, .Picture { view: 0, parts: 3 }, .Picture { view: 1, parts: 2 }, .Picture { view: 1, parts: 1 }, .Key, .Write])
+    }
+
+    fn step(m: Beside, s: State, act: Act) -> Option<State> {
+        if !is_possible(s, act) { return .None }
+        let next = s.clone()
+        does(m, mut next, act)
+        .Some(next)
+    }
+
+    fn check(_m: Beside, s: State, mut broken: Vec<verify.FailureId>) {
+        if s.is_late { broken.push(verify.FailureId.invariant("beside", .Custom("late"))) }
+    }
+}
+
+impl verify.Named<Act> for Beside {
+    /// The number is the size of a picture.
+    fn action_name(_m: Beside, act: Act) -> str {
+        match act {
+            .Picture { view, parts } => if view == 0 { "L$parts" } else { "S$parts" },
+            .Key => "K",
+            .Write => "W",
+        }
+    }
+}
+
+/// What the client just got: parts, the end of a picture and keys, each with the number of its view.
+pub fn seen(s: State) -> str {
+    let out = "-"
+    for w in s.wrote {
+        out.push(match w.1 { .Part | .Small => "p", .Ready => "r", .Key => "k" })
+        out.push("${w.0}")
+    }
+    out
+}
+
+impl models.Drawn<State, Act> for Beside {
+    fn seen(_m: Beside, s: State) -> str { seen(s) }
+    fn is_let(_m: Beside, _s: State, _act: Act) -> bool { true }
+}
