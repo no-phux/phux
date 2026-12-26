@@ -146,6 +146,12 @@ impl Server {
         self.send(if stop { libc::SIGSTOP } else { libc::SIGCONT });
     }
 
+    /// The terminal it was started from is closed, or a script asks it to read
+    /// its configuration.
+    pub fn hang_up(&self) {
+        self.send(libc::SIGHUP);
+    }
+
     fn send(&self, signal: i32) {
         tell(&self.child, signal);
     }
