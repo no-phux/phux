@@ -330,10 +330,10 @@ jobs:
           nix develop -c just web-vt-check
       - run: nix develop .#browser -c just web-client-check
 
-  # It has tests of its own.
+  # It has tests of its own, and takes longest. So it builds its own engine, and starts with the others.
   rune:
     name: rune
-    needs: [plan, engine]
+    needs: plan
     if: needs.plan.outputs.rune == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
