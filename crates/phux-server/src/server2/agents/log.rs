@@ -166,6 +166,7 @@ impl Log {
             question,
             suggestions,
             for_program: true,
+            link: None,
         })
     }
 
