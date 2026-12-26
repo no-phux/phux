@@ -36,7 +36,11 @@ fn a_released_blob_is_answered_as_readable() {
     .join("../phux-server/tests/fixtures/upgrade-blob/0001.json");
     let output = preflight(std::fs::File::open(fixture).expect("fixture").into());
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(output.stdout.trim_ascii(), b"upgrade-blob-readable");
+    // A server looks for these very words.
+    assert_eq!(
+        output.stdout,
+        b"upgrade-blob-readable\nupgrade-engines-readable\n"
+    );
 }
 
 #[test]
