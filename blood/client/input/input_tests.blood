@@ -22,6 +22,20 @@ test "one read asks about the pane the keys before it chose" {
     assert !r.did.any({ a => a is .ClosePane { .. } }) && r.core.client.overlay is .None
 }
 
+test "what was typed for a program that is gone is left out up to the next pause" {
+    let r = Rig.new("")
+    assert !r.input.leave_out(false, r.now)
+    r.send("a")
+    assert r.typed() == "a"
+    r.input.feed(b"rm -rf ", r.now)
+    assert r.input.leave_out(false, r.now)
+    for word in ["old", "/new", "\r"] { r.wait(500); r.send(word); std.test.assert_eq(word, r.typed(), "") }
+    r.wait(800)
+    r.send("ls")
+    assert r.typed() == "ls"
+    assert r.input.leave_out(true, r.now)
+}
+
 test "a lone escape waits for silence, then is the program's" {
     let r = Rig.new("")
     r.send("\x1b")
