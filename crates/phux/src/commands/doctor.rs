@@ -37,7 +37,7 @@ use permissions::check_permissions;
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
 pub(crate) use render::count;
-use server_health::check_server_health;
+use server_health::{check_behind, check_server_health};
 use state::check_state;
 use supervision::check_supervision;
 
@@ -93,7 +93,11 @@ impl Check {
         }
     }
 
-    fn warn(name: &'static str, detail: impl Into<String>, hint: impl Into<String>) -> Self {
+    pub(crate) fn warn(
+        name: &'static str,
+        detail: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
         Self {
             name,
             status: Status::Warn,
@@ -119,6 +123,7 @@ impl Check {
 /// Exit codes: 0 when nothing failed (warnings do not fail the run), 1 when
 /// any check failed.
 pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
+    let named = socket.clone();
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let mut checks = vec![
         check_config(),
@@ -129,10 +134,9 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
         check_server(&socket_path),
     ];
     checks.extend(check_supervision(&socket_path));
-    // The rest of these a 2.0 server is not asked.
     let is_one = !is_line_two(&socket_path);
+    checks.extend(check_behind(named.as_deref(), &socket_path));
     if is_one {
-        // Several server-health conditions can hold at once; each is reported.
         checks.extend(check_server_health(&socket_path));
         checks.extend(check_permissions(&socket_path));
         checks.push(plugins::check(&socket_path));

@@ -267,6 +267,7 @@ jobs:
           bun tools/main.ts blood-upgrades 1.x "$out" "$own"
           if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade from one is shown"; exit 0; fi
           bun tools/main.ts blood-upgrades 2.0 "$out" "$own"
+          bun tools/main.ts blood-upgrades all "$out" "$own"
 
       - &keep
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

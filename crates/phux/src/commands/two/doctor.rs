@@ -27,13 +27,16 @@ pub(crate) async fn doctor(socket: &Path) -> Check {
     // The intake is there before anyone made a session.
     let here = here.filter(|line| line.session.key != host.intake || line.blocks > 0);
     let blocks: usize = here.clone().map(|line| line.blocks as usize).sum();
-    Check::pass(
-        "server",
-        format!(
-            "reachable at {} ({}, {}); {program}",
-            socket.display(),
-            count(here.count(), "session", "sessions"),
-            count(blocks, "block", "blocks"),
-        ),
-    )
+    let detail = format!(
+        "reachable at {} ({}, {}); {program}",
+        socket.display(),
+        count(here.count(), "session", "sessions"),
+        count(blocks, "block", "blocks"),
+    );
+    let ours = env!("PHUX_VERSION_LABEL");
+    if program == ours {
+        return Check::pass("server", detail);
+    }
+    let upgrade = "`phux upgrade` takes it along; what runs in it goes on";
+    Check::warn("server", format!("{detail}; this phux is {ours}"), upgrade)
 }
