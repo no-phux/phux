@@ -37,6 +37,7 @@
 //! missing without a word.
 
 mod creators;
+mod data;
 mod error;
 mod log;
 mod mend;
@@ -58,6 +59,7 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 pub use creators::{Creator, IDLE_LINES, LineHashes, Registration};
+pub use data::{Kept as DataKept, Refuse as DataRefuse};
 pub use error::Error;
 pub use mend::SetAside;
 pub use read::Claimed;

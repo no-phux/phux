@@ -278,6 +278,7 @@ impl Row for Block {
             facts: Facts::UNSEEN.into(),
             made_by: made_by.into(),
             name: None,
+            tags: std::collections::BTreeSet::new(),
             detached: None,
             bound_to: None,
             runs_in: None,

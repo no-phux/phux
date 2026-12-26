@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::facts::Facts;
 use super::ids::{Alias, BlockRef, HostKey};
-use super::names::{ExternalId, FlavorRef};
+use super::names::{ExternalId, FlavorRef, TagName};
 use super::open::{Extra, Kept, Opaque, Open};
 use super::party::{ActsFor, Attribution, Reach};
 use super::run::Run;
@@ -22,6 +22,9 @@ pub const MAX_SAVED_BYTES: usize = 1024 * 1024;
 /// Most blocks from one to the last it is bound to in the end, both counted.
 /// Keeps following a binding cheap, whoever made the blocks.
 pub const MAX_BOUND_DEPTH: usize = 64;
+
+/// Most tags on one block. More than that, and finding them stops being cheap.
+pub const MAX_TAGS: usize = 32;
 
 /// Feature names this build understands in a row's `needs`.
 const KNOWN_NEEDS: &[&str] = &[];
@@ -59,6 +62,10 @@ pub struct Block {
     pub made_by: Kept<FlavorRef>,
     /// Its name, if someone gave it one.
     pub name: Option<String>,
+    /// Tags people and programs find it by. Empty is left out. At most
+    /// [`MAX_TAGS`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tags: BTreeSet<TagName>,
     /// Set exactly when no tab holds it. Where it *is* placed is written
     /// only in the tab, so the two can't disagree
     /// ([`super::Model::place`]).

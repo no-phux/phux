@@ -72,7 +72,8 @@ const fn takes(message: &FromClient) -> Option<(Verb, &'static str)> {
         | FromClient::Showing(_)
         | FromClient::BlockRead(_)
         | FromClient::BlockCall(_)
-        | FromClient::DataRead(_) => None,
+        | FromClient::DataRead(_)
+        | FromClient::DataWrite(_) => None,
         FromClient::LeaseClaim(_) => Some((Verb::Input, "take the keyboard")),
         FromClient::AskAnswer(_) => Some((Verb::Input, "answer it")),
         FromClient::SendInput(_) => Some((Verb::Input, "type into it")),
@@ -188,6 +189,8 @@ impl Server {
             FromClient::ReceiptRead(ask) => self.receipt_read(client, &ask),
             FromClient::DetachClients(ask) => self.dismiss(client, &ask),
             FromClient::AskAnswer(ask) => self.answer(client, &ask, now),
+            FromClient::DataRead(ask) => self.data_read(client, &ask),
+            FromClient::DataWrite(ask) => self.data_write(client, &ask),
             _ => Err(not_yet(name)),
         }
     }

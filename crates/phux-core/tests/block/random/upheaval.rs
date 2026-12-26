@@ -171,6 +171,7 @@ fn unmatched(key: BlockKey, alias: Alias, session: phux_core::SessionKey, placed
         facts: facts(1).into(),
         made_by: plain_flavor().into(),
         name: None,
+        tags: BTreeSet::new(),
         detached: (!placed).then(|| detached.into()),
         bound_to: None,
         runs_in: None,

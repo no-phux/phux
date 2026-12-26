@@ -1,7 +1,10 @@
 //! Undoing what only organized things.
 
+use std::collections::BTreeSet;
+
 use phux_core::block::{
-    BlockKey, CloseTarget, NewBlock, Op, Outcome, PlaceAt, Record, Refusal, Share, Side, Why,
+    BlockKey, CloseTarget, NewBlock, Op, Outcome, PlaceAt, Record, Refusal, Share, Side, TagName,
+    Why,
 };
 use phux_core::{OperationId, SessionLifetime};
 
@@ -90,6 +93,11 @@ fn undo_puts_everything_back_and_undoing_that_redoes_it() {
         Op::BlockRename {
             block: a,
             name: Some("x".to_owned()),
+        },
+        Op::BlockTag {
+            block: a,
+            add: "build".parse::<TagName>().into_iter().collect(),
+            remove: BTreeSet::new(),
         },
         Op::SessionRename {
             session,

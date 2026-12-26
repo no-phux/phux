@@ -103,7 +103,7 @@ fn row(n: usize) -> Value {
         "reach": (["owner_only", "granted"][n % 2]), "created": 3,
         "chosen": {"name": true, "reach": true},
         "on_end": (["remove", "keep"][n % 2]), "run": run, "external": "their id",
-        "needs": ["later"], "revision": 12,
+        "needs": ["later"], "revision": 12, "tags": ["build", "ci"],
     })
 }
 
@@ -227,6 +227,7 @@ fn ops() -> Vec<Value> {
         json!({"set_divider": {"between": [block(1), block(2)], "share": 3333}}),
         json!({"set_front": {"block": block(1)}}),
         json!({"block_rename": {"block": block(1), "name": "n"}}),
+        json!({"block_tag": {"block": block(1), "add": ["build"], "remove": ["old"]}}),
         json!({"set_reach": {"block": block(1), "reach": "owner_only"}}),
         json!({"set_acts_for": {"block": block(1), "acts_for": "shared"}}),
         json!({"rebind": {"block": block(1), "bound_to": block(2), "runs_in": here(2)}}),

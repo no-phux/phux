@@ -177,6 +177,7 @@ impl Work<'_> {
             facts: filled.facts.into(),
             made_by: new.made_by.clone().into(),
             name: new.name.clone(),
+            tags: BTreeSet::new(),
             detached: None,
             bound_to: new.bound_to,
             runs_in: new.runs_in,

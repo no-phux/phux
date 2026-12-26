@@ -230,6 +230,11 @@ impl<K: Keep, A: Around> Registry<K, A> {
     }
 
     /// Where it stores things.
+    pub const fn stored(&self) -> &K {
+        &self.keep
+    }
+
+    /// Where it stores things.
     pub const fn keep_mut(&mut self) -> &mut K {
         &mut self.keep
     }

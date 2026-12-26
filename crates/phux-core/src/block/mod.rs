@@ -66,7 +66,7 @@ pub use layout::{
     StackError,
 };
 pub use model::{External, FORGET_IDS_AFTER_MS, Model, NoPosition, Rows};
-pub use names::{CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId};
+pub use names::{CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId, TagName};
 pub use open::{Extra, Kept, Opaque, Open};
 pub use ops::{
     Applied, Caller, Closing, Command, Delta, Effect, Event, Fate, Given, Gone, Opened, RESERVED,
@@ -74,8 +74,8 @@ pub use ops::{
 };
 pub use party::{ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, Reach, Role};
 pub use record::{
-    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd,
-    Payload, Place, Why, unknown_needs,
+    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
+    OnEnd, Payload, Place, Why, unknown_needs,
 };
 pub use request::{
     ArrangedTab, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, RemoteEntry, StartNow, Withdrawn,

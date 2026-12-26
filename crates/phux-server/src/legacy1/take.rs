@@ -13,6 +13,8 @@
 //!   be changed gets the session's key added.
 //! - Run zero is the first.
 
+#[cfg(feature = "line2")]
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use phux_core::block::{
@@ -121,6 +123,7 @@ impl Reader<'_> {
             facts: self.facts(old).into(),
             made_by: made_by(old),
             name: old.name.as_deref().and_then(name),
+            tags: BTreeSet::new(),
             detached: Some(detached(why(old.kind))),
             bound_to: self.org.bound_to(old).map(block_key),
             runs_in: runs_in.map(|key| BlockRef {
@@ -289,6 +292,32 @@ pub(super) fn name(old: &str) -> Option<String> {
     let mut name: String = old.chars().filter(|c| !c.is_control()).collect();
     name.truncate(name.floor_char_boundary(phux_core::session::MAX_NAME_BYTES));
     (!name.trim().is_empty()).then_some(name)
+}
+
+/// Put a pane's 1.x tags on the block that kept its number. A value that is
+/// not the JSON array 1.x stores, or a name that is not a tag, is left out.
+#[cfg(feature = "line2")]
+pub(crate) fn give_tags(rows: &mut Rows, tags: &BTreeMap<u32, Vec<u8>>) {
+    if tags.is_empty() {
+        return;
+    }
+    for block in &mut rows.blocks {
+        let Some(bytes) = tags.get(&block.alias.0) else {
+            continue;
+        };
+        block.tags = read_tags(bytes);
+    }
+}
+
+#[cfg(feature = "line2")]
+fn read_tags(bytes: &[u8]) -> BTreeSet<phux_core::block::TagName> {
+    let Ok(names) = serde_json::from_slice::<Vec<String>>(bytes) else {
+        return BTreeSet::new();
+    };
+    names
+        .into_iter()
+        .filter_map(|text| phux_core::block::TagName::new(text).ok())
+        .collect()
 }
 
 fn session_name(key: SessionKey, old: &str) -> String {

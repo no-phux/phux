@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::facts::Facts;
 use super::keys::{Alias, BlockKey, BlockRef, HostKey, Revision, SessionKey, Stamp};
-use super::names::{ExternalId, FlavorRef};
+use super::names::{ExternalId, FlavorRef, TagName};
 use super::open::{Extra, Kept, Open};
 use super::party::{ActsFor, Attribution, Reach};
 use super::run::Run;
@@ -15,6 +15,9 @@ use super::run::Run;
 /// Most blocks from one to the last it is bound to in the end, both counted.
 /// A server refuses a longer chain.
 pub const MAX_BOUND_DEPTH: usize = 64;
+
+/// Most tags on one block.
+pub const MAX_TAGS: usize = 32;
 
 /// Most bytes of options a block may be made with.
 pub const MAX_OPTIONS_BYTES: usize = 256 * 1024;
@@ -49,6 +52,10 @@ pub struct Block {
     pub made_by: Kept<FlavorRef>,
     /// Its name, if someone gave it one.
     pub name: Option<String>,
+    /// Tags people and programs find it by. Empty is left out. At most
+    /// [`MAX_TAGS`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tags: BTreeSet<TagName>,
     /// Set exactly when no tab holds it. Where it *is* placed is written
     /// only in the tab, so the two can't disagree.
     pub detached: Option<Kept<Detached>>,

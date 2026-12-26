@@ -13,7 +13,6 @@ use super::run::{CloseTarget, Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
 use crate::activation::SessionLifetime;
 use crate::keys::{BlockKey, Revision, RunId, TabKey};
-use crate::session::MAX_NAME_BYTES;
 
 impl Model {
     /// Every record that breaks a rule. Empty for a model that keeps them
@@ -401,7 +400,7 @@ fn same_host(a: &Home, b: &Home) -> bool {
 }
 
 pub(super) fn is_name(name: &str) -> bool {
-    !name.trim().is_empty() && name.len() <= MAX_NAME_BYTES && !name.chars().any(char::is_control)
+    super::names::TagName::new(name).is_ok()
 }
 
 /// What a check has found so far.

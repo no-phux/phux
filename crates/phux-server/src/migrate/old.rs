@@ -52,6 +52,10 @@ pub struct Live {
     pub next: Option<u32>,
     /// What was closed and can still be brought back.
     pub closing: BTreeSet<ResourceKey>,
+    /// Tags of panes, by the number they have. The value is the JSON array
+    /// 1.x stores under `phux.tags/v1`. A cold store has none: tags are not
+    /// written in it.
+    pub tags: BTreeMap<u32, Vec<u8>>,
 }
 
 /// What a later 1.x said about a resource.

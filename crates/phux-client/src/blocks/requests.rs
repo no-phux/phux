@@ -9,6 +9,17 @@ use phux_protocol::wire::frame::ErrorCode;
 
 use super::link::{Link, LinkError};
 
+/// One value kept for a plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataRow {
+    /// Its key.
+    pub key: String,
+    /// The bytes. A key that is not there is left out of the list.
+    pub value: Option<Vec<u8>>,
+    /// Its revision.
+    pub revision: Option<u64>,
+}
+
 /// Input for a block that the sender does not watch.
 #[derive(Debug, Clone)]
 pub struct Sending {
@@ -398,6 +409,75 @@ impl Link {
                 return Ok(found);
             }
         }
+    }
+
+    /// Values kept for a plugin under `at`, one key or every key that starts
+    /// with it. No event is sent for a change; this is the read.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn data_read(
+        &mut self,
+        at: wire::DataAt,
+        key: &str,
+        prefix: bool,
+    ) -> Result<Vec<DataRow>, LinkError> {
+        let request_id = self.number();
+        let read = ask::DataRead {
+            request_id,
+            caller: None,
+            at: Box::new(at),
+            key: key.to_owned(),
+            prefix: prefix.then_some(true),
+            asked_by: None,
+        };
+        self.send(read).await?;
+        let mut rows = Vec::new();
+        loop {
+            let part = self.answer(request_id, |message| match message {
+                ToClient::DataValue(part) if part.request_id == request_id => Some(part),
+                _ => None,
+            });
+            let part = part.await?;
+            if let Some(key) = part.key {
+                rows.push(DataRow {
+                    key,
+                    value: part.value.map(|data| data.0.to_vec()),
+                    revision: part.revision,
+                });
+            }
+            if part.more != Some(true) {
+                return Ok(rows);
+            }
+        }
+    }
+
+    /// Keep a value for a plugin, or remove it when `value` is absent.
+    /// `expected` of 0 is a key that is not there.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn data_write(
+        &mut self,
+        at: wire::DataAt,
+        key: &str,
+        value: Option<&[u8]>,
+        expected: Option<u64>,
+    ) -> Result<(), LinkError> {
+        let request_id = self.number();
+        let write = ask::DataWrite {
+            request_id,
+            caller: None,
+            at: Box::new(at),
+            key: key.to_owned(),
+            value: value.map(|bytes| wire::Data(bytes::Bytes::copy_from_slice(bytes))),
+            expected,
+            asked_by: None,
+        };
+        self.send(write).await?;
+        self.finished(request_id).await
     }
 
     /// Wait for the `DONE` of a request.

@@ -98,13 +98,16 @@ pub use layout::{
     Axis, LayoutNode, MAX_LAYOUT_DEPTH, Share, ShareError, Side, Split, Stack, StackError,
 };
 pub use message::{FieldSpec, MessageSpec};
-pub use names::{AskId, CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId};
+pub use names::{
+    AskId, CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId, TagName,
+};
 pub use open::{Extra, Kept, Open};
 pub use party::{
     ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, PrincipalId, Reach, Role,
 };
 pub use record::{
-    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Why,
+    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
+    OnEnd, Why,
 };
 pub use request::{NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use run::{

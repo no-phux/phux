@@ -78,6 +78,16 @@ const fn check_external(text: &str) -> Result<(), NameError> {
     check_length(text, 1, 256)
 }
 
+/// A tag: 1 to 256 bytes, not blank, and no control character. The same rule
+/// a block's own name has, which is what 1.x tags are checked against.
+fn check_tag(text: &str) -> Result<(), NameError> {
+    check_length(text, 1, 256)?;
+    if !text.trim().is_empty() && !text.chars().any(char::is_control) {
+        return Ok(());
+    }
+    Err(NameError::Form("not blank, and free of control characters"))
+}
+
 const fn check_ask(text: &str) -> Result<(), NameError> {
     check_length(text, 1, 128)
 }
@@ -169,6 +179,13 @@ name!(
     PluginId,
     check_plugin,
     "a plugin manifest id"
+);
+name!(
+    /// A tag on a block: what `#build` names. 1 to 256 bytes, not blank,
+    /// and no control character.
+    TagName,
+    check_tag,
+    "1 to 256 bytes, not blank, and no control character"
 );
 
 name!(

@@ -75,6 +75,7 @@ fn every(op: &Op) -> Vec<Named> {
         }
         Op::SetFront { block }
         | Op::BlockRename { block, .. }
+        | Op::BlockTag { block, .. }
         | Op::SetReach { block, .. }
         | Op::StopRun { block, .. }
         | Op::RunAgain { block, .. } => vec![(*block).into()],

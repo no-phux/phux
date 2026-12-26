@@ -1,5 +1,7 @@
 //! Undoing a request that only organized things.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use super::answer::Refusal;
@@ -9,6 +11,7 @@ use crate::activation::SessionLifetime;
 use crate::actor::Verb;
 use crate::block::layout::{LayoutNode, Stack};
 use crate::block::model::Model;
+use crate::block::names::TagName;
 use crate::block::open::Kept;
 use crate::block::party::Reach;
 use crate::block::record::{Block, Chosen, Detached};
@@ -129,6 +132,7 @@ changed! {
     BlockChange of BlockKey {
         place: Place = |b: &Block| (b.session, b.detached.clone());
         name: Option<String> = |b: &Block| b.name.clone();
+        tags: BTreeSet<TagName> = |b: &Block| b.tags.clone();
         reach: Reach = |b: &Block| b.reach;
         chosen: Kept<Chosen> = |b: &Block| b.chosen.clone();
     }
@@ -161,6 +165,7 @@ const fn can_undo(op: &Op) -> bool {
             | Op::SetDivider { .. }
             | Op::SetFront { .. }
             | Op::BlockRename { .. }
+            | Op::BlockTag { .. }
             | Op::SetReach { .. }
             | Op::Undo { .. }
     )
@@ -369,6 +374,7 @@ impl Work<'_> {
             (block.session, block.detached) = before;
         }
         set(change.name, &mut block.name);
+        set(change.tags, &mut block.tags);
         set(change.reach, &mut block.reach);
         set(change.chosen, &mut block.chosen);
         Ok(())

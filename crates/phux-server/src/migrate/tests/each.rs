@@ -443,3 +443,28 @@ fn a_report_with_nothing_to_do_says_so() -> Checked {
     assert!(!text.contains(friendly), "{text}");
     Ok(())
 }
+
+#[test]
+fn a_panes_tags_come_along() -> Checked {
+    let mut world = World::new();
+    world.add(ResourceKind::Terminal, 1, None).launch = Some(terminal(&["cat"], Some(7)));
+    world.tab(1, &[0]);
+    let live = Live {
+        numbers: std::collections::BTreeMap::from([(key(0), 7)]),
+        tags: std::collections::BTreeMap::from([(7, br#"["build","ci"]"#.to_vec())]),
+        ..Live::default()
+    };
+    let new = convert(
+        &Old::of(&world.org()?, 1, live, source("live")),
+        &standing(),
+    )?;
+    let block = new.seed.rows.blocks.iter().find(|block| block.alias.0 == 7);
+    let tags: Vec<_> = block
+        .ok_or("no block has the number")?
+        .tags
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(tags, ["build", "ci"]);
+    Ok(())
+}

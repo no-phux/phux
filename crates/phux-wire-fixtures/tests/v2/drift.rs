@@ -203,6 +203,7 @@ fn the_wire_has_every_field_of_every_row() {
         external,
         needs,
         revision,
+        tags,
         extra: _,
     } = first[0].clone();
     understood::<wire::Block>(&json!(core::Block {
@@ -227,6 +228,7 @@ fn the_wire_has_every_field_of_every_row() {
         external,
         needs,
         revision,
+        tags,
         extra: extra(),
     }));
     has_every_other_field(&first[0]);

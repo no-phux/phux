@@ -216,9 +216,15 @@ impl Db<'_> {
         let tx = self.tx;
         match delta {
             Delta::PutSession(row) => self.put(&**row)?,
-            Delta::DropSession(key) => table::drop(tx, Session::DEF, &session_key(*key))?,
+            Delta::DropSession(key) => {
+                table::drop(tx, Session::DEF, &session_key(*key))?;
+                super::data::drop_at(tx, "session", key.as_bytes())?;
+            }
             Delta::PutTab(row) => self.put(&**row)?,
-            Delta::DropTab(key) => table::drop(tx, Tab::DEF, &tab_key(*key))?,
+            Delta::DropTab(key) => {
+                table::drop(tx, Tab::DEF, &tab_key(*key))?;
+                super::data::drop_at(tx, "tab", key.as_bytes())?;
+            }
             Delta::PutBlock(row) => {
                 self.put(&**row)?;
                 self.see_creator(row.made_by.creator.as_str())?;
@@ -238,7 +244,10 @@ impl Db<'_> {
                     self.edit_payload(*block, |payload| payload.saved = None)?;
                 }
             }
-            Delta::DropBlock(key) => self.drop_block(*key)?,
+            Delta::DropBlock(key) => {
+                self.drop_block(*key)?;
+                super::data::drop_at(tx, "block", key.as_bytes())?;
+            }
             Delta::DropTombstone(key) => table::drop(tx, table::TOMBSTONES, &block_key(*key))?,
             Delta::PutClose(row) => self.put(&**row)?,
             Delta::DropClose(key) => table::drop(tx, table::CLOSES, &close_key(*key))?,

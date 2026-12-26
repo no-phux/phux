@@ -297,6 +297,7 @@ fn demands(case: &Case<'_>, out: &mut Faults) {
     let edited = match case.op {
         Op::Place { block: key, .. }
         | Op::BlockRename { block: key, .. }
+        | Op::BlockTag { block: key, .. }
         | Op::SetReach { block: key, .. }
         | Op::SetActsFor { block: key, .. }
         | Op::Rebind { block: key, .. }
@@ -334,7 +335,10 @@ fn rights(case: &Case<'_>, out: &mut Faults) {
         return;
     };
     let named: Vec<(Verb, Record)> = match case.op {
-        Op::Place { block, .. } | Op::BlockRename { block, .. } | Op::SetReach { block, .. } => {
+        Op::Place { block, .. }
+        | Op::BlockRename { block, .. }
+        | Op::BlockTag { block, .. }
+        | Op::SetReach { block, .. } => {
             vec![(Verb::Organize, Record::Block(*block))]
         }
         Op::Swap { a, b } => [a, b]

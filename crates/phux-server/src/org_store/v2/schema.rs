@@ -149,6 +149,27 @@ CREATE TABLE quarantine (
 );
 ";
 
+/// The plugin-data table, added after the first 2.0 stores. An older file
+/// still opens: this is created if it is missing, and an older build that
+/// does not know the table leaves it alone.
+pub(super) const DATA_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS data (
+    at_kind TEXT NOT NULL,
+    at_key BLOB NOT NULL,
+    key TEXT NOT NULL,
+    value BLOB NOT NULL,
+    revision INTEGER NOT NULL,
+    sum BLOB NOT NULL,
+    PRIMARY KEY (at_kind, at_key, key)
+);
+";
+
+/// Make the data table if this file was written before it existed.
+pub(super) fn ensure_data(conn: &Connection) -> Result<(), Error> {
+    conn.execute_batch(DATA_TABLE)?;
+    Ok(())
+}
+
 /// How long a write waits for a reader from outside.
 pub(super) const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
 

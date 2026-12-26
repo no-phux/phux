@@ -354,6 +354,7 @@ impl Client {
                 ToClient::ViewOpened(ok) => ok.request_id,
                 ToClient::Answered(ok) => ok.request_id,
                 ToClient::BlockResult(ok) => ok.request_id,
+                ToClient::DataValue(ok) => ok.request_id,
                 _ => continue,
             };
             assert_eq!(answers, id);
