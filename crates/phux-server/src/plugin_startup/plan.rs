@@ -6,7 +6,7 @@
 //! entries run, taken in `[[plugins]]` order and then manifest order. Later
 //! ones are reported as skipped for the cap, not failed validation.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use phux_config::plugin::{self, MAX_STARTUP_ENTRIES, PluginConfigEntry, PluginManifest};
 
@@ -181,9 +181,18 @@ fn command_for(startup: &plugin::PluginManifestStartup) -> Vec<String> {
     if startup.lua.is_some()
         && let (Some(program), Ok(own)) = (command.first_mut(), std::env::current_exe())
     {
-        *program = own.to_string_lossy().into_owned();
+        *program = cli(own).to_string_lossy().into_owned();
     }
     command
+}
+
+/// The `phux` of this server: itself, but for the unfinished 2.0 one, which
+/// is a program beside it that has no commands.
+fn cli(own: PathBuf) -> PathBuf {
+    if own.ends_with("phux2-server") {
+        return own.with_file_name("phux");
+    }
+    own
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {

@@ -39,8 +39,8 @@ pub const EVENTS: &str = "terminal.events/1";
 pub const NOTIFY: &str = "notify";
 /// How a [`Notify`] is written: JSON.
 pub const NOTIFY_BODY: &str = "terminal.notify/1";
-/// The event of a program that rings. The server makes it
-/// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
+/// The event of a program that rings, without a body. Beside it, the server
+/// keeps [`UnseenWhat::Bell`](super::UnseenWhat::Bell) until someone looks.
 pub const BELL: &str = "bell";
 /// The method that says what a terminal shows, as text. It is asked a
 /// [`ScreenAsked`] and answers a `ScreenState` of phux-core, both in
