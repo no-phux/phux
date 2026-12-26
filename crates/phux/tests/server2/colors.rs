@@ -1,6 +1,7 @@
 //! What a program hears when it asks what is behind its text.
 
 use phux_client_core::blocks::{OpenTab, Request};
+use phux_core::SessionKey;
 use phux_core::block::BlockKey;
 use phux_protocol::v2::client::Hold;
 
@@ -10,8 +11,7 @@ use crate::server::Server;
 
 /// Asks after each key, and shows the answers. With `at_once` it asks before the
 /// first one too.
-fn asks(client: &mut Client, at_once: bool) -> BlockKey {
-    let session = session(client, "work");
+fn asks(client: &mut Client, session: SessionKey, at_once: bool) -> BlockKey {
     let first = if at_once { "ask;" } else { "" };
     let script = format!(
         "ask() {{ printf '\\033]11;?\\033\\\\'; head -c 25 | cut -c6-23 | tr -d '\\n'; printf .; }}
@@ -25,21 +25,22 @@ fn asks(client: &mut Client, at_once: bool) -> BlockKey {
 fn a_program_hears_the_colors_of_whoever_said_them_last() {
     let server = Server::new();
     let mut one = Client::new(&server.socket());
-    let block = asks(&mut one, false);
+    let session = session(&mut one, "work");
+    let block = asks(&mut one, session, false);
     let first = one.open_view(block, Some((80, 24)));
     one.colors_in(first, 0, 0xee);
     one.type_in(first, "k");
     one.shows(first, "rgb:eeee/eeee/eeee.");
 
     let mut two = Client::new(&server.socket());
-    two.watch(one.session.unwrap());
+    two.watch(session);
     let second = two.open_view(block, Some((80, 24)));
     two.colors_in(second, 0xff, 0x11);
     two.type_in(second, "k");
     one.shows(first, "rgb:1111/1111/1111.");
 
     // One that starts asks before anyone looks at it.
-    let early = asks(&mut one, true);
+    let early = asks(&mut one, session, true);
     let view = one.open_view(early, Some((80, 24)));
     one.shows(view, "rgb:1111/1111/1111.");
 

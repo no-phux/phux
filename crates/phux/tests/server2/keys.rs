@@ -111,9 +111,17 @@ fn a_program_uses_the_keys_of_the_client_that_offers_them() {
     let two = asked(&mut lender);
     assert_ne!(two.id, one.id);
     drop(lender);
-    client.until("it is refused", |client| {
-        client.views[&view].text().matches("got 05.").count() == 2
-    });
+    let refused = |times| {
+        move |client: &Client| client.views[&view].text().matches("got 05.").count() == times
+    };
+    client.until("it is refused", refused(2));
+
+    // Nor is one asked that left before its offer was read.
+    let mut brief = Client::new(&server.socket());
+    offer(&mut brief);
+    drop(brief);
+    client.type_in(view, "\r");
+    client.until("it is refused again", refused(3));
 }
 
 /// Without it in the config nothing is forwarded. Who only looks never lends.
