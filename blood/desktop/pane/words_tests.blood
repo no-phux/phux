@@ -1,0 +1,33 @@
+namespace desk.pane
+
+/// What is selected after two clicks at a cell, and a drag from there.
+priv fn picked(text: str, at: (u64, u64), to: Option<(u64, u64)>) -> str {
+    let panes = Panes.new()
+    let p = pane_with(text, 1)
+    let _ = panes.look_at(on(), mut p, true, 1.0, 0)
+    let mods = vt.KeyMods {}
+    let _ = panes.touch(on(), mut p, .Input { input: .PointerDown { button: .Left, col: at.1, row: at.0, mods, clicks: .Double, x_pt: at.1.to_f32() * 8.0, y_pt: at.0.to_f32() * 16.0 } }, 0)
+    if to is .Some((row, col)) {
+        let _ = panes.touch(on(), mut p, .Input { input: .PointerMove { col, row, x_pt: col.to_f32() * 8.0, y_pt: row.to_f32() * 16.0, mods } }, 1)
+    }
+    p.replica.screen.selected_text()
+}
+
+test "two clicks take a path, a flag or a version whole, and not the marks around it" {
+    assert picked("ls ~/a-b/c.d", (0, 6), .None) == "~/a-b/c.d"
+    assert picked("x --no-ff=1 y", (0, 2), .None) == "--no-ff=1"
+    assert picked("(v1.2-rc3)", (0, 4), .None) == "v1.2-rc3"
+    assert picked("a 日本/語 b", (0, 5), .None) == "日本/語"
+    assert picked("a:b", (0, 1), .None) == ":"
+}
+
+test "a word goes on in the next row only when its line does" {
+    assert picked("cd /home/someone/a/long/path x", (1, 1), .None) == "/home/someone/a/long/path"
+    assert picked("cd /home/someone/a/long/path x", (0, 5), .None) == "/home/someone/a/long/path"
+    assert picked("12345678901234567890\r\nabc", (1, 1), .None) == "abc"
+}
+
+test "a drag after two clicks takes whole words, forwards and back" {
+    assert picked("a/1 b/2 c/3", (0, 0), .Some((0, 4))) == "a/1 b/2"
+    assert picked("a/1 b/2 c/3", (0, 9), .Some((0, 5))) == "b/2 c/3"
+}

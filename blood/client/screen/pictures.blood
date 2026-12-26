@@ -359,7 +359,7 @@ priv fn image_of(t: vt.Terminal, y: u64, x: u64, marks: str) -> Option<u32> {
     }
     let high: u32 = 0
     let n: u32 = 0
-    for ch in marks.chars() { if n == 3 { if vt.kitty_diacritic_index(ch) is .Some(i) { high = i.to_u32() } }; n += 1 }
+    for ch in marks.chars() { if n == 3 { if ui.tokens.kitty_diacritic_index(ch) is .Some(i) { high = i.to_u32() } }; n += 1 }
     let store: view vt.KittyGraphicsStore = t.sink.kitty
     if high < 256 { if store.get_image((high << 24) | low) is .Some(_) { return .Some((high << 24) | low) } }
     // The byte may stand in a cell further left.

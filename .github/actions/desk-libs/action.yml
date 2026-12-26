@@ -9,7 +9,7 @@ runs:
       run: |
         sudo apt-get install -y --no-install-recommends libclang-rt-20-dev libwayland-dev wayland-protocols libxkbcommon-dev \
           libxcb1-dev libxcb-randr0-dev libxcb-imdkit-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev \
-          libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon mesa-vulkan-drivers fonts-dejavu-core
+          libdbus-1-dev libatspi2.0-dev at-spi2-core dbus-daemon xvfb xauth mesa-vulkan-drivers fonts-dejavu-core
     - uses: ./.github/actions/wgpu-native
       with:
         ready: "true"

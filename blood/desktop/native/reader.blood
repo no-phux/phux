@@ -1,0 +1,80 @@
+/// Screen readers on Linux, which `ui` does not serve there. The numbers of roles and states are AT-SPI's.
+namespace native
+
+/// A thing in a window.
+pub struct Thing {
+    pub id: u64,
+    /// The place of what it is in, before it; without one that is the window.
+    pub up: Option<u64> = .None,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// How high a line of the text is, where all are the same.
+    pub row: f32 = 0.0,
+    pub role: u32,
+    pub states: u64,
+    pub name: str = "",
+    pub about: str = "",
+    pub text: Option<str> = .None,
+    pub presses: bool = false,
+    /// In a list, from 1.
+    pub place: u64 = 0,
+    pub of: u64 = 0,
+}
+
+/// `NativeNode` of `app_native.h`.
+@repr(C, nopad) @derive(abi.C)
+pub struct Node {
+    id: u64
+    states: u64
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    row: f32
+    role: u32
+    parent: u32
+    name: u32
+    about: u32
+    text: u32
+    place: u32
+    of: u32
+    presses: u32
+    pad: u32
+}
+
+/// All that is in a window now, and where in the texts each is.
+priv struct Told { nodes: Vec<Node>, text: Vec<u8> }
+
+priv fn Told.put(mut t: Told, text: str) -> u32 {
+    let at = t.text.len()
+    t.text.append_move(std.bytes.of_str(text))
+    t.text.push(0)
+    at.to_u32()
+}
+
+priv fn Told.add(mut t: Told, x: Thing, parent: u64) {
+    let name = if x.name.is_empty() { 0 } else { t.put(x.name) }
+    let about = if x.about.is_empty() { 0 } else { t.put(x.about) }
+    let text = if x.text is .Some(text) { t.put(text) } else { 0 }
+    t.nodes.push(Node {
+        id: x.id, states: x.states, x: x.x, y: x.y, w: x.w, h: x.h, row: x.row, role: x.role, parent: parent.to_u32()
+        name, about, text, place: x.place.to_u32(), of: x.of.to_u32(), presses: if x.presses { 1 } else { 0 }, pad: 0
+    })
+}
+
+/// Whether a reader runs.
+pub fn has_reader() -> bool needs { AppSys } { std.os.target() is .Linux && AppSys.has_reader() != 0 }
+
+/// Tells the readers what is new since the last time in a window, `room` wide and high.
+pub fn tell_reader(window: u64, title: str, active: bool, room: (f32, f32), things: [Thing]) needs { AppSys } {
+    if !(std.os.target() is .Linux) { return }
+    let t = Told { nodes: [], text: [] }
+    let _ = t.put(title)
+    // The window itself: enabled, sensitive, showing, visible and maybe active, a frame.
+    let states: u64 = 1 << 8 | 1 << 24 | 1 << 25 | 1 << 30 | (if active { 1 << 1 } else { 0 })
+    t.add(Thing { id: 0, x: 0.0, y: 0.0, w: room.0, h: room.1, role: 23, states }, 0)
+    for x in things { t.add(x, if x.up is .Some(up) { up + 1 } else { 0 }) }
+    AppSys.tell_reader(window, t.nodes.view_of(), t.text.view_of())
+}

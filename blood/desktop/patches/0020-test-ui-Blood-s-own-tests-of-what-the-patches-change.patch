@@ -1,0 +1,548 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phux <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 20:35:15 +0000
+Subject: [PATCH] test(ui): Blood's own tests of what the patches change
+
+Most of them compare lines of the source, or count calls.
+
+diff --git a/pkg/ui/input_handler_tests.blood b/pkg/ui/input_handler_tests.blood
+index db03cb06beaf972d23c9ed47749e5e2cf55fe409..bef647890195488bf50e2e260dcd82566f95d77d 100644
+--- a/pkg/ui/input_handler_tests.blood
++++ b/pkg/ui/input_handler_tests.blood
+@@ -1142,7 +1142,9 @@ test "button_from_mods, ev_needs_routes, and HostEvent keys/mods/text/right-butt
+     assert ui.engine.button_from_mods(0u32) is .Left
+     assert ui.engine.button_from_mods(1u32 << ui.engine.BUTTON_SHIFT) is .Right
+     assert ui.engine.button_from_mods(2u32 << ui.engine.BUTTON_SHIFT) is .Middle
+-    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Left
++    assert ui.engine.button_from_mods(3u32 << ui.engine.BUTTON_SHIFT) is .Back
++    assert ui.engine.button_from_mods((4u32 << ui.engine.BUTTON_SHIFT) | 2u32) is .Forward
++    assert ui.engine.button_from_mods(5u32 << ui.engine.BUTTON_SHIFT) is .Left
+     assert ui.engine.ev_needs_routes(host_ev(ui.engine.EV_MODS, 0u32, 0, 0, 0u64))
+     assert !ui.engine.ev_needs_routes(host_ev(ui.engine.EV_DOWN, 0u32, 0, 0, 0u64))
+ 
+diff --git a/pkg/ui/linux_shell_tests.blood b/pkg/ui/linux_shell_tests.blood
+index 8fd9e9a5b68e6679301b10928e422fb41d30fb2d..f162f8ad5577c30da586511f22df8ff905108147 100644
+--- a/pkg/ui/linux_shell_tests.blood
++++ b/pkg/ui/linux_shell_tests.blood
+@@ -58,8 +58,9 @@ test "shell_linux.c names every key and modifier the wire's way, so the one deco
+         for row in [
+             "case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab: return 9;", "case XKB_KEY_Return: case XKB_KEY_KP_Enter: return 13;",
+             "case XKB_KEY_Escape: return 27;", "case XKB_KEY_BackSpace: return 127;", "case XKB_KEY_space: return 32;",
+-            "case XKB_KEY_Up: return 0xF700;", "case XKB_KEY_Down: return 0xF701;", "case XKB_KEY_Left: return 0xF702;",
+-            "case XKB_KEY_Right: return 0xF703;",
++            "case XKB_KEY_Up: case XKB_KEY_KP_Up: return 0xF700;", "case XKB_KEY_Down: case XKB_KEY_KP_Down: return 0xF701;", "case XKB_KEY_Left: case XKB_KEY_KP_Left: return 0xF702;",
++            "case XKB_KEY_Right: case XKB_KEY_KP_Right: return 0xF703;",
++            "case XKB_KEY_Insert: case XKB_KEY_KP_Insert: return UI_KEY_INSERT;",
+             "case XKB_KEY_Delete: case XKB_KEY_KP_Delete: return 0xF728;",
+             "case XKB_KEY_Home: case XKB_KEY_KP_Home: return 0xF729;",
+             "case XKB_KEY_End: case XKB_KEY_KP_End: return 0xF72B;",
+@@ -2568,8 +2569,69 @@ static void expect(LinuxShell *s, uint32_t kind, uint32_t mods) {
+     assert(ev.kind == kind && ev.mods == mods);
+ }
+ 
++static void expect_scroll(LinuxShell *s, uint32_t phase, int32_t a, int32_t b) {
++    assert(s->head < s->tail && s->inbox[s->head].a == a && s->inbox[s->head].b == b);
++    expect(s, EV_SCROLL, phase);
++}
++
++static void wl_scroll(LinuxShell *s, uint32_t source, int32_t x, int32_t y) {
++    ptr_source(s, NULL, source);
++    if (x) ptr_axis(s, NULL, 0, WL_POINTER_AXIS_HORIZONTAL_SCROLL, wl_fixed_from_int(x));
++    if (y) ptr_axis(s, NULL, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(y));
++}
++
++// Content moves up and left by negative sixteenths of a point.
++static void check_scrolls(LinuxShell *s) {
++    static const int32_t notches[][2] = { { 0, 384 }, { 0, -384 }, { 384, 0 }, { -384, 0 } };
++    for (uint8_t i = 0; i < 4; i++) {
++        send_x11(s, XCB_BUTTON_PRESS, (uint8_t)(4 + i), 0);
++        send_x11(s, XCB_BUTTON_RELEASE, (uint8_t)(4 + i), 0);
++        expect(s, EV_MOVE, 0);
++        expect_scroll(s, 0, notches[i][0], notches[i][1]);
++    }
++    s->wl_seat_ver = 5u;
++    wl_scroll(s, WL_POINTER_AXIS_SOURCE_WHEEL, 10, 0);
++    assert(s->head == s->tail); // until the frame ends
++    ptr_frame(s, NULL);
++    expect_scroll(s, 0, -384, 0);
++    wl_scroll(s, WL_POINTER_AXIS_SOURCE_CONTINUOUS, 0, 2);
++    ptr_frame(s, NULL);
++    expect_scroll(s, UI_WHEEL_PRECISE, 0, -32);
++
++    uint32_t began = UI_WHEEL_PRECISE | (UI_WHEEL_PHASE_BEGAN << UI_WHEEL_PHASE_SHIFT);
++    uint32_t changed = UI_WHEEL_PRECISE | (UI_WHEEL_PHASE_CHANGED << UI_WHEEL_PHASE_SHIFT);
++    uint32_t ended = UI_WHEEL_PRECISE | (UI_WHEEL_PHASE_ENDED << UI_WHEEL_PHASE_SHIFT);
++    wl_scroll(s, WL_POINTER_AXIS_SOURCE_FINGER, 1, -3);
++    ptr_frame(s, NULL);
++    expect_scroll(s, began, -16, 48);
++    wl_scroll(s, WL_POINTER_AXIS_SOURCE_FINGER, 0, -1);
++    ptr_stop(s, NULL, 0, WL_POINTER_AXIS_HORIZONTAL_SCROLL);
++    ptr_frame(s, NULL);
++    expect_scroll(s, changed, 0, 16);
++    ptr_stop(s, NULL, 0, WL_POINTER_AXIS_VERTICAL_SCROLL);
++    ptr_frame(s, NULL);
++    expect_scroll(s, ended, 0, 0);
++    ptr_stop(s, NULL, 0, WL_POINTER_AXIS_VERTICAL_SCROLL);
++    ptr_frame(s, NULL);
++    assert(s->head == s->tail);
++    wl_scroll(s, WL_POINTER_AXIS_SOURCE_FINGER, 0, 1);
++    ptr_frame(s, NULL);
++    expect_scroll(s, began, 0, -16);
++    pointer_left(s);
++    expect_scroll(s, ended, 0, 0);
++    expect(s, EV_MOVE, 0);
++    // A seat from before frames sends each axis on its own.
++    s->wl_seat_ver = 4u;
++    ptr_axis(s, NULL, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(10));
++    expect_scroll(s, 0, 0, -384);
++}
++
++static bool hear_nothing(const UiLinuxNative *, uint32_t, void *) { return false; }
++
+ int main(void) {
+     LinuxShell s = { .mu = PTHREAD_MUTEX_INITIALIZER };
++    check_scrolls(&s);
++    s.wl_seat_ver = 5u;
+     send_x11(&s, XCB_BUTTON_PRESS, 1, XCB_MOD_MASK_SHIFT);
+     send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_SHIFT | XCB_MOD_MASK_CONTROL);
+     send_x11(&s, XCB_MOTION_NOTIFY, 0, XCB_BUTTON_MASK_1 | XCB_MOD_MASK_1);
+@@ -2629,6 +2691,19 @@ int main(void) {
+     expect(&s, EV_BLUR, 0);
+     expect(&s, EV_DOWN, 0);
+     expect(&s, EV_UP, 0);
++
++    // Ctrl+Q quits, unless the app hears what the display says.
++    xkb_state_update_mask(s.xkb_st, XCB_MOD_MASK_CONTROL, 0, 0, 0, 0, 0);
++    key_down_sym_repeat(&s, XKB_KEY_q, 'q', false);
++    expect(&s, EV_QUIT, 0);
++    blood_linux_tap(hear_nothing);
++    key_down_sym_repeat(&s, XKB_KEY_q, 'q', false);
++    assert(s.inbox[s.head].a == 'q');
++    expect(&s, EV_KEY, UI_MOD_CMD);
++    xkb_state_update_mask(s.xkb_st, 0, 0, 0, 0, 0, 0);
++    key_down_sym_repeat(&s, XKB_KEY_F11, 0, false);
++    assert(s.inbox[s.head].a == UI_KEY_F11);
++    expect(&s, EV_KEY, 0);
+     xkb_state_unref(s.xkb_st);
+     xkb_keymap_unref(s.xkb_map);
+     xkb_context_unref(s.xkb_ctx);
+@@ -2731,11 +2806,9 @@ static void check_x11(void) {
+     assert(sc.kind == EV_SCROLL && sc.mods == UI_MOD_OPT && sc.b == 24 * 16);
+     assert(mv.t_ns == sc.t_ns);
+ 
+-    // Wheel release, unhandled horizontal buttons, and ignores_mouse emit nothing.
++    // Wheel release and ignores_mouse emit nothing.
+     send_x11(&s, XCB_BUTTON_RELEASE, 4, 0, 100, 100);
+     send_x11(&s, XCB_BUTTON_RELEASE, 5, 0, 100, 100);
+-    send_x11(&s, XCB_BUTTON_PRESS, 6, 0, 100, 100);
+-    send_x11(&s, XCB_BUTTON_PRESS, 7, 0, 100, 100);
+     assert(s.head == s.tail);
+     s.ignores_mouse = true;
+     send_x11(&s, XCB_BUTTON_PRESS, 4, 0, 100, 100);
+@@ -2830,6 +2903,7 @@ static void check_wayland(void) {
+     // Enter without motion emits EV_MOVE divided by ui_scale only (not buffer scale), then axis.
+     ptr_l.enter(&s, s.wl_ptr, 4, s.wl_surf, wl_fixed_from_int(100), wl_fixed_from_int(50));
+     ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(10));
++    ptr_l.frame(&s, s.wl_ptr);
+     HostEvent mv = pop_ev(&s);
+     HostEvent sc = pop_ev(&s);
+     assert(s.ptr_inside && s.head == s.tail);
+@@ -2842,6 +2916,7 @@ static void check_wayland(void) {
+     assert(left.kind == EV_MOVE && left.a == -16 && left.b == -16 && !s.ptr_inside);
+     ptr_l.enter(&s, s.wl_ptr, 6, s.wl_surf, wl_fixed_from_int(250), wl_fixed_from_int(150));
+     ptr_l.axis(&s, s.wl_ptr, 0, WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_int(-10));
++    ptr_l.frame(&s, s.wl_ptr);
+     mv = pop_ev(&s);
+     sc = pop_ev(&s);
+     assert(s.ptr_inside && s.head == s.tail);
+@@ -2937,6 +3012,7 @@ struct xkb_state {
+ typedef struct LinuxShell {
+     struct xkb_state *xkb_st;
+ } LinuxShell;
++static void *g_tap;
+ 
+ static xkb_keysym_t xkb_state_key_get_one_sym(struct xkb_state *st, uint32_t key) {
+     (void)key;
+@@ -2949,6 +3025,7 @@ static uint32_t xkb_state_key_get_utf32(struct xkb_state *st, uint32_t key) {
+ static uint32_t xkb_keysym_to_utf32(xkb_keysym_t sym) { return (uint32_t)sym; }
+ static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
+ static int32_t named_key_code(xkb_keysym_t sym) { return sym == XKB_KEY_Return ? 13 : 0; }
++static xkb_keysym_t chord_keysym(LinuxShell *s, uint32_t key, xkb_keysym_t sym) { (void)s; (void)key; return sym; }
+ static uint64_t mono_ns(void) { return 1uLL; }
+ static int g_fs_toggles = 0;
+ static uint64_t toggle_fullscreen(LinuxShell *s) { (void)s; g_fs_toggles++; return 0u; }
+@@ -5503,7 +5580,7 @@ int main(void) {
+     }
+ }
+ 
+-test "opening a Linux window with no Vulkan adapter returns NULL before creating a surface" {
++test "opening a Linux window with no adapter returns NULL before creating a surface, and Wayland tries OpenGL first" {
+     if std.os.target_os() != 0 { return }
+     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+         let probe = r##"#define _POSIX_C_SOURCE 200809L
+@@ -5512,12 +5589,13 @@ test "opening a Linux window with no Vulkan adapter returns NULL before creating
+ #include <webgpu/webgpu.h>
+ #include <webgpu/wgpu.h>
+ 
+-static int created, released, enumerated, surface_calls;
++static int created, released, enumerated, on_gl, surface_calls;
+ static size_t fake_adapter_count;
+ 
+-static WGPUInstance count_create(const WGPUInstanceDescriptor *desc) {
++// The display is made up, so no driver may see it.
++static WGPUInstance count_create(const WGPUInstanceDescriptor *) {
+     created++;
+-    return wgpuCreateInstance(desc);
++    return wgpuCreateInstance(NULL);
+ }
+ static void count_release(WGPUInstance instance) {
+     released++;
+@@ -5531,8 +5609,9 @@ static size_t fake_enumerate_adapters(
+     assert(instance != NULL);
+     assert(options != NULL);
+     assert(options->nextInChain == NULL);
+-    assert(options->backends == WGPUInstanceBackend_Vulkan);
++    assert(options->backends == WGPUInstanceBackend_Vulkan || options->backends == WGPUInstanceBackend_GL);
+     assert(adapters == NULL);
++    on_gl += options->backends == WGPUInstanceBackend_GL;
+     enumerated++;
+     return fake_adapter_count;
+ }
+@@ -5563,24 +5642,24 @@ int main(void) {
+ 
+     fake_adapter_count = 0u;
+     assert(ui_gpu_create(&xcb, 32, 16, 1.0f) == NULL);
+-    assert(enumerated == 1);
++    assert(enumerated == 1 && on_gl == 0);
+     assert(surface_calls == 0);
+     assert(created == 1);
+     assert(released == 1);
+ 
+     assert(ui_gpu_create(&wl, 32, 16, 1.0f) == NULL);
+-    assert(enumerated == 2);
++    assert(enumerated == 3 && on_gl == 1);
+     assert(surface_calls == 0);
+-    assert(created == 2);
+-    assert(released == 2);
++    assert(created == 3);
++    assert(released == 3);
+ 
+     // When a Vulkan adapter exists, surface creation still runs and NULL still releases cleanly.
+     fake_adapter_count = 1u;
+     assert(ui_gpu_create(&xcb, 32, 16, 1.0f) == NULL);
+-    assert(enumerated == 3);
++    assert(enumerated == 4);
+     assert(surface_calls == 1);
+-    assert(created == 3);
+-    assert(released == 3);
++    assert(created == 4);
++    assert(released == 4);
+     return 0;
+ }
+ "##
+@@ -6718,6 +6797,7 @@ typedef uint32_t xkb_keysym_t;
+ #define XKB_KEY_space 0x20u
+ struct xkb_state { uint32_t mods; };
+ typedef struct LinuxShell { struct xkb_state *xkb_st; } LinuxShell;
++static void *g_tap;
+ static uint32_t xkb_mods(struct xkb_state *st) { return st ? st->mods : 0u; }
+ static uint32_t linux_key_event_mods(uint32_t m, bool r) { return r ? (m | MOD_REPEAT) : m; }
+ static uint64_t mono_ns(void) { return 1uLL; }
+@@ -7580,7 +7660,7 @@ static int test_basic_and_sizing(void) {
+     if (er[1].size_milli != (uint16_t)(16u * 16u)) return 13;
+     if (er[1].rgba[0] != 235u || er[1].rgba[1] != 235u || er[1].rgba[2] != 235u || er[1].rgba[3] != 200u) return 14;
+     if (er[2].rgba[0] != 10u || er[2].rgba[1] != 20u || er[2].rgba[2] != 30u) return 15;
+-    if (er[3].size_milli != (uint16_t)(13u * 16u) || er[3].byte_off != p_fire || er[3].byte_len != 4u) return 16;
++    if (er[3].size_milli != 243u || er[3].byte_off != p_fire || er[3].byte_len != 4u) return 16;
+     if (er[4].byte_off != p_k1 || er[4].byte_len != 7u) return 17;
+     if (er[5].byte_off != p_kh || er[5].byte_len != 4u) return 18;
+     linux_oob_filter_free(&oob);
+@@ -8235,7 +8315,7 @@ int main(void) {
+ }
+ 
+ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits and push_point carries them with modifiers" {
+-    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00030000u32
++    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00070000u32
+     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+         let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
+         let sh_h: str = std.sys.Fs.read_text("pkg/ui/linux/shell_linux.h")?
+@@ -8247,7 +8327,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+             "#define UI_BUTTON_RIGHT   1u",
+             "#define UI_BUTTON_MIDDLE  2u",
+             "#define UI_BUTTON_SHIFT   16u",
+-            "#define UI_BUTTON_MASK    0x00030000u",
++            "#define UI_BUTTON_MASK    0x00070000u",
+         ] { assert abi.contains(row) }
+         assert sh_h.contains("UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, uint32_t mods, double x_pt, double y_pt);")
+         for row in [
+@@ -8262,7 +8342,7 @@ test "Linux pointer button codes map Wayland/X11 buttons onto UI_BUTTON_* bits a
+             "static inline bool x11_button_code(uint8_t detail, uint32_t *out)",
+             "x11_button_code(bp->detail, &btn)",
+             "push_point(s, type == XCB_BUTTON_PRESS ? EV_DOWN : EV_UP, x11_pointer_mods(s, bp->state) | (btn << UI_BUTTON_SHIFT),",
+-            "type == XCB_BUTTON_PRESS && (bp->detail == 4 || bp->detail == 5)",
++            "type == XCB_BUTTON_PRESS && bp->detail >= 4 && bp->detail <= 7",
+         ] { assert x11.contains(row) }
+ 
+         let w_ix = wl.find("static inline bool wayland_button_code(") ?? 0
+@@ -8288,11 +8368,11 @@ _Static_assert(UI_BUTTON_LEFT == 0u, "UI_BUTTON_LEFT");
+ _Static_assert(UI_BUTTON_RIGHT == 1u, "UI_BUTTON_RIGHT");
+ _Static_assert(UI_BUTTON_MIDDLE == 2u, "UI_BUTTON_MIDDLE");
+ _Static_assert(UI_BUTTON_SHIFT == 16u, "UI_BUTTON_SHIFT");
+-_Static_assert(UI_BUTTON_MASK == 0x00030000u, "UI_BUTTON_MASK");
++_Static_assert(UI_BUTTON_MASK == 0x00070000u, "UI_BUTTON_MASK");
+ _Static_assert((UI_BUTTON_LEFT << UI_BUTTON_SHIFT) == 0u, "left bits");
+ _Static_assert((UI_BUTTON_RIGHT << UI_BUTTON_SHIFT) == 0x00010000u, "right bits");
+ _Static_assert((UI_BUTTON_MIDDLE << UI_BUTTON_SHIFT) == 0x00020000u, "middle bits");
+-_Static_assert(((UI_BUTTON_MIDDLE << UI_BUTTON_SHIFT) & ~UI_BUTTON_MASK) == 0u, "range");
++_Static_assert(((UI_BUTTON_FORWARD << UI_BUTTON_SHIFT) & ~UI_BUTTON_MASK) == 0u, "range");
+ 
+ "##
+         c_src.push(wl_helper)
+@@ -8304,13 +8384,19 @@ int main(void) {
+     if (!wayland_button_code(0x110u, &out) || out != UI_BUTTON_LEFT) return 1;
+     if (!wayland_button_code(0x111u, &out) || out != UI_BUTTON_RIGHT) return 2;
+     if (!wayland_button_code(0x112u, &out) || out != UI_BUTTON_MIDDLE) return 3;
+-    if (wayland_button_code(0x113u, &out)) return 4;
++    if (!wayland_button_code(0x113u, &out) || out != UI_BUTTON_BACK) return 4;
++    if (!wayland_button_code(0x116u, &out) || out != UI_BUTTON_BACK) return 6;
++    if (!wayland_button_code(0x114u, &out) || out != UI_BUTTON_FORWARD) return 7;
++    if (!wayland_button_code(0x115u, &out) || out != UI_BUTTON_FORWARD) return 8;
++    if (wayland_button_code(0x117u, &out)) return 9;
+     if (wayland_button_code(0x100u, &out)) return 5;
+-    for (uint8_t d = 0u; d <= 5u; d++) {
++    for (uint8_t d = 0u; d <= 10u; d++) {
+         bool ok = x11_button_code(d, &out);
+         if (d == 1u) { if (!ok || out != UI_BUTTON_LEFT) return 10 + (int)d; }
+         else if (d == 2u) { if (!ok || out != UI_BUTTON_MIDDLE) return 10 + (int)d; }
+         else if (d == 3u) { if (!ok || out != UI_BUTTON_RIGHT) return 10 + (int)d; }
++        else if (d == 8u) { if (!ok || out != UI_BUTTON_BACK) return 10 + (int)d; }
++        else if (d == 9u) { if (!ok || out != UI_BUTTON_FORWARD) return 10 + (int)d; }
+         else if (ok) return 10 + (int)d;
+     }
+     return 0;
+diff --git a/pkg/ui/mac/smoke_mac.m b/pkg/ui/mac/smoke_mac.m
+index 1cd9b8aa4dc0d50d941680a71938759b05fa726e..e2c6bf64468ad169e66a7b7c87d1c4d8f122910c 100644
+--- a/pkg/ui/mac/smoke_mac.m
++++ b/pkg/ui/mac/smoke_mac.m
+@@ -3190,14 +3190,15 @@ static bool verify_a11y_row_updates(void) {
+     UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
+     if (!ax) return false;
+     UiA11yNode tree[] = {
+-        {.id = 1, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP, .label_len = 1}, // without a name it would be left out
+         {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_LIST},
+         {.id = 3, .parent = 2, .role = UI_A11Y_ROLE_LIST_ITEM},
+         {.id = 4, .parent = 2, .role = UI_A11Y_ROLE_LIST_ITEM, .flags = UI_A11Y_FLAG_SELECTED},
+         {.id = 5, .parent = 1, .role = UI_A11Y_ROLE_BUTTON},
+         {.id = 6, .role = UI_A11Y_ROLE_GROUP}
+     };
+-    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, NULL, 0, 4, true);
++    const uint8_t *name = (const uint8_t *)"G";
++    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, name, 1, 4, true);
+     NSArray *roots = (__bridge NSArray *)ui_mac_a11y_root_children(ax);
+     NSAccessibilityElement *group = roots.firstObject;
+     NSArray *children = group.accessibilityChildren;
+@@ -3231,13 +3232,13 @@ static bool verify_a11y_row_updates(void) {
+ 
+     // A complete reordered declaration restores preorder. No duplicate after fallback.
+     UiA11yNode full[] = {tree[0], tree[1], tree[3], next[0], tree[4]};
+-    ok = ok && ui_mac_a11y_update(ax, full, 5, NULL, 0, NULL, 0, 0, false) &&
++    ok = ok && ui_mac_a11y_update(ax, full, 5, NULL, 0, name, 1, 0, false) &&
+         group.accessibilityChildren.count == 2 && group.accessibilityChildren.firstObject == late &&
+         late.accessibilityChildren.count == 2 && late.accessibilityChildren.firstObject == focused;
+     // Replace the focused object with a new generation of the same id.
+     uint64_t old = 4;
+     ok = ok && [focused isAccessibilitySelected] && [focused isAccessibilityFocused] &&
+-        ui_mac_a11y_update(ax, full, 5, &old, 1, NULL, 0, 4, true);
++        ui_mac_a11y_update(ax, full, 5, &old, 1, name, 1, 4, true);
+     NSAccessibilityElement *replacement = (__bridge id)ui_mac_a11y_focused_element(ax);
+     ok = ok && replacement && replacement != focused && [replacement isAccessibilityFocused] &&
+         ![focused isAccessibilitySelected] && ![focused isAccessibilityFocused] &&
+@@ -3253,6 +3254,66 @@ static bool verify_a11y_row_updates(void) {
+     return ok;
+ }
+ 
++// A terminal: layout around rows of text, and the keys without a focus of `ui`.
++static bool verify_a11y_layout_and_keys(void) {
++    UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
++    if (!ax) return false;
++    const uint8_t *text = (const uint8_t *)"shellhi";
++    UiA11yNode tree[] = {
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .value_len = 5, .flags = UI_A11Y_FLAG_FOCUSED},
++        {.id = 3, .parent = 2, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 4, .parent = 3, .role = UI_A11Y_ROLE_GROUP, .value_at = 5, .value_len = 2},
++        {.id = 5, .parent = 3, .role = UI_A11Y_ROLE_GROUP},
++        {.id = 6, .parent = 1, .role = UI_A11Y_ROLE_TEXT_FIELD}
++    };
++    bool ok = ui_mac_a11y_update(ax, tree, 6, NULL, 0, text, 7, 0, false);
++    NSAccessibilityElement *root = ((__bridge NSArray *)ui_mac_a11y_root_children(ax)).firstObject;
++    NSArray *shown = root.accessibilityChildren;
++    NSAccessibilityElement *terminal = shown.firstObject;
++    NSAccessibilityElement *row = terminal.accessibilityChildren.firstObject;
++    ok = ok && !root.isAccessibilityElement && shown.count == 2 && terminal.accessibilityChildren.count == 1 &&
++        [row.accessibilityValue isEqual:@"hi"] && row.accessibilityParent == terminal &&
++        [row.accessibilityRole isEqual:NSAccessibilityStaticTextRole] &&
++        [terminal.accessibilityRole isEqual:NSAccessibilityGroupRole];
++    ok = ok && ui_mac_a11y_focused_element(ax) == (__bridge void *)terminal && terminal.isAccessibilityFocused;
++    // A field that `ui` gives its focus goes first, and the terminal has the keys again after it.
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 6, true) &&
++        ui_mac_a11y_focused_element(ax) == (__bridge void *)shown.lastObject && !terminal.isAccessibilityFocused;
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 0, true) && terminal.isAccessibilityFocused;
++    // An app that takes keys as a whole has the focus on what is around the terminal.
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 1, true) && terminal.isAccessibilityFocused &&
++        !root.isAccessibilityFocused;
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 0, true);
++    tree[1].flags = 0;
++    ok = ok && ui_mac_a11y_update(ax, &tree[1], 1, NULL, 0, text, 7, 0, false) && !ui_mac_a11y_focused_element(ax);
++    ui_mac_a11y_destroy(ax);
++    return ok;
++}
++
++// Only a group that carries nothing goes, and never what is in it.
++static bool verify_a11y_groups(void) {
++    UiMacA11y *ax = ui_mac_a11y_create(NULL, NULL, NULL);
++    if (!ax) return false;
++    const uint8_t *text = (const uint8_t *)"Go";
++    UiA11yNode tree[] = {
++        {.id = 1, .role = UI_A11Y_ROLE_GROUP, .label_len = 2},
++        {.id = 2, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .flags = UI_A11Y_FLAG_SELECTED},
++        {.id = 4, .parent = 1, .role = UI_A11Y_ROLE_GROUP, .flags = UI_A11Y_FLAG_DISABLED},
++        {.id = 5, .parent = 4, .role = UI_A11Y_ROLE_BUTTON, .label_len = 2, .flags = UI_A11Y_FLAG_DISABLED},
++        {.id = 6, .parent = 1, .role = UI_A11Y_ROLE_GROUP}
++    };
++    bool ok = ui_mac_a11y_update(ax, tree, 5, NULL, 0, text, 2, 0, false);
++    NSAccessibilityElement *root = ((__bridge NSArray *)ui_mac_a11y_root_children(ax)).firstObject;
++    NSArray *shown = root.accessibilityChildren;
++    NSAccessibilityElement *button = shown.lastObject;
++    ok = ok && shown.count == 2 && [button.accessibilityTitle isEqual:@"Go"] && button.accessibilityParent == root;
++    ok = ok && ui_mac_a11y_update(ax, NULL, 0, NULL, 0, NULL, 0, 6, true) && root.accessibilityChildren.count == 3 &&
++        ui_mac_a11y_focused_element(ax) == (__bridge void *)root.accessibilityChildren.lastObject;
++    ui_mac_a11y_destroy(ax);
++    return ok;
++}
++
+ // Exercises a11y_mac.m strictly headless (hostView == NULL): declaration order (no hash sort),
+ // cycle parentId clearing, focus guard on deleted/unknown ids, row count, and single label speech.
+ static bool verify_a11y_headless(void) {
+@@ -3345,16 +3406,18 @@ static bool verify_a11y_headless(void) {
+         // 7. Parent cycles (2-node, 3-node + lasso, self-loop) clear parentId so accessibilityParent terminates.
+         UiMacA11y *cax = ui_mac_a11y_create(NULL, NULL, NULL);
+         if (!cax) return false;
++        // Named, or as layout they would be left out.
++        const uint8_t *cname = (const uint8_t *)"G";
+         UiA11yNode cyc[7] = {
+-            make_ax_node(3uLL, 5uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(5uLL, 3uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(40uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(10uLL, 20uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(20uLL, 30uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(30uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
+-            make_ax_node(7uLL, 7uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 0u, 0u, 0u, 0u, 0u),
++            make_ax_node(3uLL, 5uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(5uLL, 3uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(40uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(10uLL, 20uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(20uLL, 30uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(30uLL, 10uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
++            make_ax_node(7uLL, 7uLL, UI_A11Y_ROLE_GROUP, 0u, 0u, 1u, 0u, 0u, 0u, 0u),
+         };
+-        ok = ok && ui_mac_a11y_update(cax, cyc, 7u, NULL, 0u, NULL, 0u, 0uLL, false);
++        ok = ok && ui_mac_a11y_update(cax, cyc, 7u, NULL, 0u, cname, 1u, 0uLL, false);
+         NSArray<NSAccessibilityElement *> *croots = (__bridge NSArray *)ui_mac_a11y_root_children(cax);
+         // 3 disjoint cyclic components -> exactly 3 roots; traverse entire tree and verify parent chains end at nil.
+         ok = ok && croots.count == 3;
+@@ -3391,7 +3454,7 @@ static bool verify_a11y_headless(void) {
+         ok = ok && ui_mac_a11y_update(sax, sw, 3u, NULL, 0u, stb, sizeof(stb) - 1u, 0uLL, false);
+         ok = ok && [[sroots[2] accessibilityValue] isEqual:@1];
+         ui_mac_a11y_destroy(sax);
+-        return ok && verify_a11y_row_updates();
++        return ok && verify_a11y_row_updates() && verify_a11y_layout_and_keys() && verify_a11y_groups();
+     }
+ }
+ 
+diff --git a/pkg/ui/mac_shell_tests.blood b/pkg/ui/mac_shell_tests.blood
+index 77c6da5def70b1d78be7b0125b9ce4eee74f5e9f..2238f6d1c308e5d040b67fa99b983208782dacff 100644
+--- a/pkg/ui/mac_shell_tests.blood
++++ b/pkg/ui/mac_shell_tests.blood
+@@ -535,7 +535,7 @@ test "macOS native host source contracts, shared ui_host_table wiring, and zero
+             "NSWindowCollectionBehaviorStationary;",
+             "[s->window orderFrontRegardless];", "s->is_panel) return 0;",
+             "RemoveEventHandler(s->hotkey_handler);",
+-            "windowDidResignKey:", "windowDidBecomeKey:", "applicationShouldTerminate:",
++            "windowDidResignKey:", "windowDidChangeOcclusionState:", "windowDidBecomeKey:", "applicationShouldTerminate:",
+             "NSTrackingMouseEnteredAndExited", ".a = -16, .b = -16",
+             "if (!start_hidden) blood_ui_set_visible(",
+             "static bool            g_app_inited = false;",
+@@ -2479,23 +2479,23 @@ int main(void) {
+ }
+ 
+ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_UP and unified button routing keeps modifiers" {
+-    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00030000u32
++    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00070000u32
+     provide { std.sys.FsSys, std.sys.SystemFs } {
+         let c: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
+         let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
+         for row in [
+-            "rightMouseDown:", "otherMouseDown:", "e.buttonNumber == 2",
++            "rightMouseDown:", "otherMouseDown:", "if (other_button(e))",
+             "pushNonPanelMouseDown:(NSEvent *)e button:(uint32_t)button",
+             "pushNonPanelMouseDown:e button:UI_BUTTON_LEFT",
+             "pushNonPanelMouseDown:e button:UI_BUTTON_RIGHT",
+-            "pushNonPanelMouseDown:e button:UI_BUTTON_MIDDLE",
++            "pushNonPanelMouseDown:e button:(uint32_t)e.buttonNumber",
+             "right_drag_owner", "middle_drag_owner",
+             "right_drag_sibling", "middle_drag_sibling",
+             "is_btn_drag", "is_btn_down", "is_btn_up",
+             "shell_overlay_blocks_view",
+             "UI_BUTTON_RIGHT", "UI_BUTTON_MIDDLE", "UI_BUTTON_SHIFT",
+             "translate_mods(e.modifierFlags) | (btn << UI_BUTTON_SHIFT)",
+-            "([NSEvent pressedMouseButtons] & 7u) != 0u",
++            "([NSEvent pressedMouseButtons] & 31u) != 0u",
+             "_Static_assert((UI_BUTTON_MASK & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL | UI_MOD_REPEAT)) == 0u",
+         ] { assert c.contains(row) }
+         for row in [
+@@ -2503,7 +2503,7 @@ test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_U
+             "#define UI_BUTTON_RIGHT   1u",
+             "#define UI_BUTTON_MIDDLE  2u",
+             "#define UI_BUTTON_SHIFT   16u",
+-            "#define UI_BUTTON_MASK    0x00030000u",
++            "#define UI_BUTTON_MASK    0x00070000u",
+         ] { assert abi.contains(row) }
+         let move_index = c.find("if (t == NSEventTypeMouseMoved || is_btn_drag) {") ?? 0
+         let position_index = c.find("if (dst->metal_view && !sibling_drag) {") ?? 0
+diff --git a/pkg/ui/round21_metal_tests.blood b/pkg/ui/round21_metal_tests.blood
+index ac3f299b1e235044e0d326acf835f5afb6b2092c..8ea800bdd239429558e40cb0b0fa0ef70effd481 100644
+--- a/pkg/ui/round21_metal_tests.blood
++++ b/pkg/ui/round21_metal_tests.blood
+@@ -142,7 +142,7 @@ test "wave1 macOS CTFrame multiline alignment reuses cache, chords/drag/headless
+         assert mac.contains("CTLineGetPenOffsetForFlush(ln, al == 1u ? 0.5 : 1.0, (double)tr->rect[2])")
+         assert sh.contains("(mods & (1u | 4u | 8u)) != 0")
+         assert sh.contains("[e charactersByApplyingModifiers:0]")
+-        assert sh.contains("s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 7u) != 0u")
++        assert sh.contains("s->left_drag_owner != 0u || s->right_drag_owner != 0u || s->middle_drag_owner != 0u || ([NSEvent pressedMouseButtons] & 31u) != 0u")
+         assert sh.contains("!NSPointInRect(pt, dst->metal_view.bounds)")
+         let hl_ix = sh.find("if (s->headless) {") ?? 0
+         assert hl_ix > 0 && sh[hl_ix..hl_ix + 64].contains("@autoreleasepool")
+diff --git a/pkg/ui/win_shell_tests.blood b/pkg/ui/win_shell_tests.blood
+index 7f9a3766fb27862ee03ae9767b9392b5d241053e..90b2e7274dd16d6a963dfc54b3de56613396b11d 100644
+--- a/pkg/ui/win_shell_tests.blood
++++ b/pkg/ui/win_shell_tests.blood
+@@ -683,7 +683,7 @@ test "Windows render helpers match FACE_ID_CAP, chunk >128 script runs, reverse-
+ }
+ 
+ test "Windows shell carries EV_DOWN/EV_UP button identity for all three mouse buttons and shares the UI_BUTTON_* wire bits" {
+-    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00030000u32
++    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00070000u32
+     provide { std.sys.FsSys, std.sys.SystemFs } {
+         let sh: str = std.sys.Fs.read_text("pkg/ui/win/shell_win.c")?
+         let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
+@@ -714,7 +714,7 @@ test "Windows shell carries EV_DOWN/EV_UP button identity for all three mouse bu
+             "#define UI_BUTTON_RIGHT   1u",
+             "#define UI_BUTTON_MIDDLE  2u",
+             "#define UI_BUTTON_SHIFT   16u",
+-            "#define UI_BUTTON_MASK    0x00030000u",
++            "#define UI_BUTTON_MASK    0x00070000u",
+         ] { assert abi.contains(row) }
+     }
+ }

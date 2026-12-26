@@ -1,0 +1,46 @@
+/// What a screen reader is told.
+namespace desk.edge
+
+priv enum Msg { Pressed, Typed { text: str } }
+
+/// A pane with two lines and a blank one between, a button in a row, and a field, as `ui` has them.
+priv fn drawn(at_pane: bool) -> ui.Scene<Msg> {
+    let scene = ui.Scene.open<Msg>(256, 300.0, 200.0)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(at_pane, mut shell, ui.OutlineText {}, |at_pane: bool, mut v: ui.View<Msg>| {
+        v.col("all", ui.Box.fill()) { mut v =>
+            v.col("pane", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 } }) { mut v =>
+                v.describe(if at_pane { ui.FOCUSED } else { 0 }, "work")
+                for line in ["", "$ ls", "", "a.txt"] {
+                    v.stack(line, ui.Box { w: .Fill, h: .Fixed { pt: 15.0 } }) { mut v => if !line.is_empty() { v.describe(0, line) } }
+                }
+            }
+            v.button_box("find", "Ctrl+K", .Hug, .Fixed { pt: 20.0 }, v.style(ui.Style {}), .Pressed)
+            v.describe(0, "Find")
+            v.field("name", "Name", "phux", ui.FieldSpec { w: .Fill, h: .Fixed { pt: 20.0 }, style: v.style(ui.Style {}) }, |move text: str| -> Msg { .Typed { text } })
+        }
+    })
+    scene
+}
+
+test "a pane is a terminal with its lines as one text, and has the keyboard" {
+    let scene = drawn(true)
+    let things = things_in(scene.a11y, true)
+    let pane = things[0]
+    std.test.assert_eq("name", pane.name, "work")
+    std.test.assert_eq("text", pane.text ?? "none", "\n$ ls\n\na.txt")
+    assert pane.role == TERMINAL && pane.row == 15.0 && pane.states & FOCUSED != 0
+    // Its lines are not told once more.
+    assert things.len() == 3
+    assert things_in(scene.a11y, false)[0].states & FOCUSED == 0
+}
+
+test "a button is called what the app says of it, and a field has its label and its text" {
+    let scene = drawn(false)
+    let things = things_in(scene.a11y, true)
+    std.test.assert_eq("button", things[1].name, "Find")
+    assert things[1].presses && things[1].about.is_empty()
+    std.test.assert_eq("field", things[2].name, "Name")
+    std.test.assert_eq("its text", things[2].text ?? "none", "phux")
+    assert !things.any({ x => x.states & FOCUSED != 0 })
+}

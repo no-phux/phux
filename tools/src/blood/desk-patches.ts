@@ -16,8 +16,8 @@ export function patchFiles(directory: string): string[] {
 }
 
 /**
- * Applies each patch to the tree at SOURCE, or fails with the name of the one that does not fit. What
- * a patch changes in files that match LEFT_OUT, such as Blood's tests, is not in the tree.
+ * Applies each patch to the tree at SOURCE, or fails with the names of those that do not fit. One can
+ * fail only because an earlier one did. What a patch changes in files that match LEFT_OUT, such as Blood's tests, is not in the tree.
  */
 export function applyPatches(
   source: string,
@@ -27,6 +27,7 @@ export function applyPatches(
   // SOURCE may lie inside phux's repository. git would then skip, in silence, what is not under it.
   const env = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(resolve(source)) };
   const exclude = leftOut.map((pattern) => `--exclude=${pattern}`);
+  const failed: string[] = [];
   for (const patch of patches) {
     const ran = sh(["git", "apply", "--whitespace=nowarn", ...exclude, patch], {
       cwd: source,
@@ -34,6 +35,26 @@ export function applyPatches(
     });
     if (ran.code === 0) continue;
     const name = patch.slice(patch.lastIndexOf("/") + 1);
-    throw new Failure(`${name} does not apply to Blood's commit:\n${ran.stderr.trim()}`);
+    failed.push(`${name} does not apply to Blood's commit:\n${ran.stderr.trim()}`);
   }
+  if (failed.length > 0) throw new Failure(failed.join("\n"));
+}
+
+/** The patches in the table of README whose issue at Blood is CLOSED, as `0003 (5571)`, with commas. */
+export function sparePatches(readme: string, closed: (issue: string) => boolean): string {
+  const rows = readme.matchAll(/^\| (\d{4}) \|.*\|([^|]*)\|$/gm);
+  return [...rows]
+    .map(([, patch, issues = ""]) => {
+      const done = [...issues.matchAll(/#(\d+)/g)].map(([, issue = ""]) => issue).filter(closed);
+      return done.length > 0 ? `${patch} (${done.join(", ")})` : "";
+    })
+    .filter((row) => row !== "")
+    .join(", ");
+}
+
+/** Whether Blood closed ISSUE. */
+export function closedAtBlood(issue: string): boolean {
+  const ran = sh(["gh", "api", `repos/anomalyco/blood/issues/${issue}`, "--jq", ".state"]);
+  if (ran.code !== 0) throw new Failure(`issue ${issue} of Blood: ${ran.stderr.trim()}`);
+  return ran.stdout.trim() === "closed";
 }

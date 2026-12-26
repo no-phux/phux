@@ -1,11 +1,11 @@
 /* The buttons in the top left corner of a window that `ui` made, and what its title bar does. `ui` draws under
  * both. Belongs to the thread that owns the windows. */
-#include "app_native.h"
+#import "event_mac.h"
 
 #import <AppKit/AppKit.h>
 
 /* The window that `ui` calls `window`: its view knows the number. */
-static NSWindow *window_of(uint64_t window) {
+NSWindow *native_window_of(uint64_t window) {
     SEL number = NSSelectorFromString(@"shellHandle");
     for (NSWindow *w in NSApp.windows) {
         for (NSView *v in w.contentView.subviews) {
@@ -17,7 +17,7 @@ static NSWindow *window_of(uint64_t window) {
 
 int32_t phux_native_title_room(uint64_t window, uint32_t *wide, uint32_t *high) {
     *wide = *high = 0;
-    NSWindow *w = window_of(window);
+    NSWindow *w = native_window_of(window);
     if (!w) return NATIVE_ERR_NO_APP;
     if (w.styleMask & NSWindowStyleMaskFullScreen) return NATIVE_OK;
     NSButton *first = [w standardWindowButton:NSWindowCloseButton], *last = [w standardWindowButton:NSWindowZoomButton];
@@ -38,7 +38,7 @@ static void act_twice(NSWindow *w) {
 }
 
 int32_t phux_native_title_press(uint64_t window, uint32_t clicks) {
-    NSWindow *w = window_of(window);
+    NSWindow *w = native_window_of(window);
     if (!w) return NATIVE_ERR_NO_APP;
     if (w.styleMask & NSWindowStyleMaskFullScreen) return NATIVE_OK;
     NSEvent *press = NSApp.currentEvent;
