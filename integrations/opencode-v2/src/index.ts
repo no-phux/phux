@@ -124,6 +124,10 @@ const plugin = Plugin.define({
     }
 
     if (reportLifecycle) {
+      await ctx.session.hook("prompt", async ({ sessionID }) => {
+        const session = await ctx.session.get({ sessionID });
+        if (session.parentID === undefined) await lifecycle.show(sessionID);
+      });
       await ctx.tool.hook("execute.before", async (event) => {
         await lifecycle.toolStart(event.sessionID, event.tool, event.id);
       });
@@ -164,7 +168,7 @@ const plugin = Plugin.define({
  * the hosting pane's sessions, state and asks, and registers `phux mcp` for
  * the phux tools unless the config already names a `phux` MCP server.
  */
-async function server(_input: unknown, value?: unknown): Promise<V1Hooks> {
+async function server(input: V1Input, value?: unknown): Promise<V1Hooks> {
   const options = readOptions(value);
   const config: V1Hooks["config"] = async (cfg) => {
     cfg.mcp ??= {};
@@ -181,6 +185,10 @@ async function server(_input: unknown, value?: unknown): Promise<V1Hooks> {
   });
   return {
     config,
+    "chat.message": async ({ sessionID }) => {
+      const session = await input.client.session.get({ path: { id: sessionID } });
+      if (session.data !== undefined && session.data.parentID === undefined) await lifecycle.show(sessionID);
+    },
     event: ({ event }) => applyV1Event(lifecycle, event),
     "tool.execute.before": (input) => lifecycle.toolStart(input.sessionID, input.tool, input.callID),
     "tool.execute.after": (input) => lifecycle.toolEnd(input.sessionID, input.tool, input.callID),
@@ -188,9 +196,15 @@ async function server(_input: unknown, value?: unknown): Promise<V1Hooks> {
   };
 }
 
+/** What this plugin uses of the OpenCode 1.x `PluginInput`. */
+interface V1Input {
+  client: { session: { get(ask: { path: { id: string } }): Promise<{ data?: { parentID?: string } }> } };
+}
+
 /** The OpenCode 1.x hooks this plugin uses (`@opencode-ai/plugin` `Hooks`). */
 interface V1Hooks {
   config?: (cfg: { mcp?: Record<string, unknown> }) => Promise<void>;
+  "chat.message"?: (input: { sessionID: string }) => Promise<void>;
   event?: (input: { event: { type?: unknown; properties?: unknown } }) => Promise<void>;
   "tool.execute.before"?: (input: { tool: string; sessionID: string; callID: string }) => Promise<void>;
   "tool.execute.after"?: (input: { tool: string; sessionID: string; callID: string }) => Promise<void>;
