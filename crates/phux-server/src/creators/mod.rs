@@ -41,6 +41,7 @@
 //!
 //! [`Model`]: phux_core::block::Model
 
+mod about;
 mod announce;
 mod ask;
 mod behind;
