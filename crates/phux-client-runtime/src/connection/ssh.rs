@@ -43,9 +43,11 @@ fn shell_quote(word: &str) -> String {
 /// The shell ssh starts reads no interactive profile, where the installer
 /// puts phux on `PATH`, so the places it installs to are searched last
 /// (`scripts/install.sh`: its default directory, then those `has_cli` knows).
-/// `sh` runs it whatever the login shell is; the program is its `$0`.
+/// `sh` runs it whatever the login shell is; the program is its `$0`. An older
+/// phux refuses `--no-seed` with status 2, and only then starts its server
+/// with a session.
 fn remote_command(remote_phux: &str) -> String {
-    const BRIDGE: &str = r#"sh -c 'PATH="$PATH:${PHUX_INSTALL_DIR:-$HOME/.local/bin}:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH; "$0" server --ensure --no-seed >/dev/null 2>&1 || "$0" server --ensure >/dev/null 2>&1; exec "$0" stdio-bridge'"#;
+    const BRIDGE: &str = r#"sh -c 'PATH="$PATH:${PHUX_INSTALL_DIR:-$HOME/.local/bin}:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; export PATH; "$0" server --ensure --no-seed >/dev/null 2>&1 || [ $? != 2 ] || "$0" server --ensure >/dev/null 2>&1; exec "$0" stdio-bridge'"#;
     format!("{BRIDGE} {}", shell_quote(remote_phux))
 }
 
@@ -327,6 +329,20 @@ mod tests {
         assert_eq!(run("phux", &path), bridged(&own));
         let chosen_path = chosen.to_str().expect("utf-8");
         assert_eq!(run(chosen_path, "/usr/bin:/bin"), bridged(&chosen));
+
+        // Only a phux that does not know `--no-seed` starts with a session.
+        for (status, seeded) in [(1, false), (2, true)] {
+            let asked = root.path().join(format!("asked{status}"));
+            let said = format!(
+                "#!/bin/sh\necho \"$*\" >> {}\ncase \"$*\" in *--no-seed) exit {status};; esac\n",
+                asked.display()
+            );
+            std::fs::write(&own, said).expect("write");
+            run("phux", &path);
+            let asked = std::fs::read_to_string(&asked).expect("asked");
+            let plain = asked.lines().any(|line| line == "server --ensure");
+            assert_eq!(plain, seeded, "{asked}");
+        }
     }
 
     /// Command-line options beat the user's ssh config, so these hold

@@ -80,7 +80,8 @@ pub fn Link.new(name: str, start: Start) -> Link { Link { name: name.clone(), st
 
 /// The same client on a new connection: it goes on where it was once the session is read again.
 pub fn Link.renew(mut l: Link) {
-    if l.session is .Some(_) { l.start = .Joins }
+    // One that was gone to and not shown yet is still what a person asked for.
+    if l.filled { l.start = .Joins }
     l.stage = .Greeting
     l.arriving = Arriving {}
     l.others.clear()
