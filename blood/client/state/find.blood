@@ -106,5 +106,8 @@ pub fn Core.find_panes(mut c: Core, text: str, s: bphux.Snapshot) {
         c.find_in.push((p.id.clone(), if i is .Some(i) { s.sessions[i].name.clone() } else { "" }))
         panes.push(p.id.clone())
     }
-    c.hunt_in(Hunt { text: text.clone(), exact: true, each: 20, most: 500 }, panes)
+    c.hunt_in(Hunt { text: text.clone(), exact: is_exact(text), each: 20, most: 500 }, panes)
 }
+
+/// Capitals count only when some are typed.
+pub fn is_exact(text: str) -> bool { text != text.lower() }

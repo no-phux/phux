@@ -57,3 +57,7 @@ test "who typed into a pane shows, fades and goes" {
     c.settle()
     assert c.client.panes[0].typed_by == "" && c.wake() == .None
 }
+
+test "capitals count only when some are typed" {
+    assert !is_exact("error 3") && is_exact("Error") && !is_exact("日本")
+}

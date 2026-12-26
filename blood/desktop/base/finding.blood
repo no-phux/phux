@@ -14,7 +14,7 @@ pub enum Finding {
 pub enum Order { Back, On }
 
 /// How much counts of what is looked for: a capital that was typed does, as in most editors.
-pub fn is_exact(text: str, exact: bool) -> bool { exact || text != text.lower() }
+pub fn is_exact(text: str, exact: bool) -> bool { exact || bphux.state.is_exact(text) }
 
 pub const FIND_BAR: f32 = 30.0
 pub const FIND_WIDE: f32 = 390.0
