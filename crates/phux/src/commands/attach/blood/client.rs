@@ -42,12 +42,19 @@ pub(in crate::commands::attach) async fn chosen() -> Option<Client> {
         return Some(Client::Named(path.into()));
     }
     // Without a terminal there is nothing to choose, and the Rust UI says so.
-    let carried = CARRIED.filter(|_| std::io::stdin().is_terminal())?;
+    if CARRIED.is_empty() || !std::io::stdin().is_terminal() {
+        return None;
+    }
     if !wanted(std::env::var(UI_ENV).ok().as_deref(), setting) {
         return None;
     }
     let directory = phux_config::instance::state_dir().join("blood-ui");
-    match own::ready(&directory, &carried).await {
+    // Signing changes it after the build, so the compiler must not know what is in it.
+    let ready = match own::Carried::read(std::hint::black_box(CARRIED)) {
+        Some(carried) => own::ready(&directory, &carried).await,
+        None => Err("this build does not hold it whole".to_owned()),
+    };
+    match ready {
         Ok(path) => Some(Client::Own(path)),
         Err(why) => {
             warn!("the Blood UI cannot start ({why}); using the Rust UI");
@@ -75,12 +82,9 @@ fn wanted(asked: Option<&str>, setting: impl FnOnce() -> bool) -> bool {
 }
 
 #[cfg(blood_client)]
-const CARRIED: Option<own::Carried> = Some(own::Carried {
-    id: env!("PHUX_BLOOD_CLIENT_ID"),
-    bytes: include_bytes!(env!("PHUX_BLOOD_CLIENT")),
-});
+static CARRIED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/carried"));
 #[cfg(not(blood_client))]
-const CARRIED: Option<own::Carried> = None;
+static CARRIED: &[u8] = &[];
 
 mod own {
     use std::io::{self, Write as _};
@@ -95,8 +99,23 @@ mod own {
 
     /// The client in this executable. Another build's has another `id`.
     pub(super) struct Carried {
-        pub(super) id: &'static str,
+        pub(super) id: u64,
         pub(super) bytes: &'static [u8],
+    }
+
+    impl Carried {
+        /// What `crates/phux/build.rs` laid out, or tools/src/blood/carried.ts after it.
+        pub(super) fn read(carried: &'static [u8]) -> Option<Self> {
+            let (numbers, place) = carried.get(32..)?.split_at_checked(24)?;
+            let mut numbers = numbers
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|number| u64::from_le_bytes(*number));
+            let id = numbers.next()?;
+            let bytes = place.get(..usize::try_from(numbers.next()?).ok()?)?;
+            (!bytes.is_empty()).then_some(Self { id, bytes })
+        }
     }
 
     /// Beside the client: what [`seen`] said of the file that was last found
@@ -107,7 +126,7 @@ mod own {
     /// takes longer than the client takes to start, so it is read again only
     /// when anything about it differs from the note, and tried when written.
     pub(super) async fn ready(directory: &Path, client: &Carried) -> Result<PathBuf, String> {
-        let path = directory.join(format!("{NAME}{}", client.id));
+        let path = directory.join(format!("{NAME}{:016x}", client.id));
         let now = seen(&path, client);
         if now.is_some() && now == std::fs::read_to_string(directory.join(NOTE)).ok() {
             return Ok(path);
@@ -215,15 +234,32 @@ mod own {
 
         type Tested = Result<(), Box<dyn std::error::Error>>;
         const RUNS: Carried = Carried {
-            id: "2",
+            id: 2,
             bytes: b"#!/bin/sh\nexit 0\n",
         };
+
+        #[test]
+        fn a_carried_client_ends_where_its_place_begins_to_be_empty() {
+            let of = |length: u64| {
+                let mut carried = vec![b'-'; 32];
+                for number in [7, length, 5] {
+                    carried.extend(number.to_le_bytes());
+                }
+                carried.extend(b"run\0\0");
+                Carried::read(carried.leak()).map(|client| (client.id, client.bytes))
+            };
+            assert_eq!(of(3), Some((7, &b"run"[..])));
+            assert_eq!(of(0), None);
+            assert_eq!(of(6), None);
+            assert_eq!(of(u64::MAX), None);
+            assert!(Carried::read(&[0; 40]).is_none());
+        }
 
         #[tokio::test]
         async fn a_client_is_written_once_and_replaces_an_earlier_one() -> Tested {
             let home = tempfile::tempdir()?;
             let directory = home.path().join("state/blood-ui");
-            let earlier = ready(&directory, &Carried { id: "1", ..RUNS }).await?;
+            let earlier = ready(&directory, &Carried { id: 1, ..RUNS }).await?;
             let path = ready(&directory, &RUNS).await?;
             assert!(!earlier.exists());
             let made = std::fs::metadata(&path)?.modified()?;
@@ -262,10 +298,10 @@ mod own {
         #[tokio::test]
         async fn a_client_that_cannot_start_says_why_and_is_not_kept() -> Tested {
             let home = tempfile::tempdir()?;
-            let of = |bytes| Carried { id: "3", bytes };
+            let of = |bytes| Carried { id: 3, bytes };
             let failed = ready(home.path(), &of(b"#!/bin/sh\nexit 3\n")).await;
             assert_eq!(failed, Err("exited with status 3".to_owned()));
-            assert!(!home.path().join("bphux-3").exists());
+            assert!(!home.path().join("bphux-0000000000000003").exists());
             let missing = ready(home.path(), &of(b"#!/no/such/program\n")).await;
             assert!(missing.is_err_and(|why| why.starts_with("running ")));
             let file = home.path().join("file");

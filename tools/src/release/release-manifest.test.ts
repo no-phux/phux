@@ -11,6 +11,7 @@ import {
   desktopAssetNames,
   desktopOf,
   assetName,
+  origin,
   bridgeRecord,
   COMMIT_CHANNELS,
   isCommitChannel,
@@ -271,4 +272,12 @@ test("bad arguments are usage errors before any I/O", () => {
     expect(() => releaseManifest.run(bad)).toThrow(UsageError);
   }
   expect(releaseManifest.run(["fixtures", "--check"])).toBe(0);
+});
+
+test("the notes name the run that built a commit, and nothing else goes into them", () => {
+  const sha = "a".repeat(40);
+  expect(origin(sha, "12")).toBe(
+    `phux ${sha} was built by https://github.com/no-phux/phux/actions/runs/12`,
+  );
+  for (const run of ["", "12\n", "x"]) expect(() => origin(sha, run)).toThrow("--built-by");
 });
