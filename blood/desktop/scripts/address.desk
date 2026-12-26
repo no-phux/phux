@@ -3,7 +3,7 @@
 # needs host-pipe
 focus
 wait $
-sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/s"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/s"; phux server --ensure; phux new -s far --json; unset PHUX_SOCKET; phux host add box ssh://box
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\numask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "exec $last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; mkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"; phux server --ensure; phux new -s far --json; unset PHUX_SOCKET; phux host add box ssh://box
 wait ended 0
 run reconnect
 wait far, text
