@@ -9,7 +9,7 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { put, take } from "./carried.ts";
-import { liveCheck } from "./live.ts";
+import { liveCheck, Server } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
 import { linkedCheck } from "./live-linked.ts";
@@ -71,23 +71,23 @@ export const commands: Record<string, Command> = {
   },
   "blood-client-live": {
     summary: "Drive the Blood client against a throwaway server and compare it with phux snapshot",
-    usage: "CLIENT PHUX",
-    help: "CLIENT is a built blood/client, PHUX a phux binary. Neither touches the running server.",
+    usage: "CLIENT PHUX [--two]",
+    help: "CLIENT is a built blood/client, PHUX a phux binary. Neither touches the running server. --two: against a 2.0 server, which a PHUX with `--features line2` has; without the checks that change what 1.x sends or link computers its way.",
     async run(args) {
-      const [client, phux, ...rest] = args;
+      const two = args.includes("--two");
+      const [client, phux, ...rest] = args.filter((word) => word !== "--two");
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const one of [
+      if (two) Server.socketName = "phux2.sock";
+      const both = [
         besideCheck,
         talkCheck,
         luaCheck,
-        linkedCheck,
         olderCheck,
-        harmCheck,
-        gapCheck,
         idleCheck,
         pointerCheck,
         liveCheck,
-      ]) {
+      ];
+      for (const one of two ? both : [...both, linkedCheck, harmCheck, gapCheck]) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
