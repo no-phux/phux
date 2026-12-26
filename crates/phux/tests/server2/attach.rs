@@ -3,7 +3,9 @@
 
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{CloseTarget, LayoutNode, PlaceAt, Side, Stack};
-use phux_protocol::v2::client::Showing;
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::client::{SessionRead, Showing};
+use phux_protocol::v2::server::ToClient;
 
 use crate::client::{Client, same};
 use crate::desk::{Desk, cells, with_sh};
@@ -174,6 +176,21 @@ fn the_session_shown_last_is_known() {
         let last = sessions.iter().max_by_key(|line| line.shown_at)?;
         last.shown_at.map(|_| last.session.name.clone())
     };
+    // The one a client gets that says no name.
+    let meant = |server: &Server| {
+        let read = |request_id| SessionRead {
+            request_id,
+            caller: None,
+            session: wire::SessionKey::from_bytes([0; 16]),
+            host: None,
+            name: Some(String::new()),
+            asked_by: None,
+        };
+        match Client::new(&server.socket()).ask(|id| read(id).into()) {
+            Ok(ToClient::SessionViewed(answer)) => answer.view.read().unwrap().session.name,
+            other => panic!("no session: {other:?}"),
+        }
+    };
     assert_eq!(last(&server), None);
     for name in ["side", "work"] {
         let mut desk = Desk::new(&server, name);
@@ -183,6 +200,7 @@ fn the_session_shown_last_is_known() {
     }
     server.crash();
     assert_eq!(last(&server).as_deref(), Some("work"));
+    assert_eq!(meant(&server), "work", "though side is older");
 
     // Of two that are open, it is the one where the keyboard moved.
     let mut desk = Desk::new(&server, "side");
