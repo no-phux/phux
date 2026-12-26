@@ -24,6 +24,7 @@ use phux_terminal_api::agent_detect::AgentDetectEvent;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use super::asks::Calls;
 use super::branch::Branch;
 use super::last::Last;
 use super::left::Left;
@@ -51,6 +52,7 @@ pub(super) struct Told {
 pub(super) struct Before {
     pub(super) told: Told,
     pub(super) question: Question,
+    pub(super) calls: Calls,
     pub(super) signals: Signals,
 }
 
@@ -63,6 +65,7 @@ pub(super) struct Run {
     typed: typing::Queue,
     question: Arc<Mutex<Question>>,
     told: Arc<Mutex<Told>>,
+    calls: Calls,
     signals: Signals,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
@@ -87,6 +90,7 @@ impl Run {
         let Before {
             told,
             question,
+            calls,
             signals,
         } = before;
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
@@ -100,6 +104,7 @@ impl Run {
             typed,
             question: Arc::new(Mutex::new(question)),
             told: Arc::new(Mutex::new(told)),
+            calls,
             signals,
             proc: engine.proc,
             token: engine.token.clone(),
@@ -427,6 +432,14 @@ impl BlockIo for Run {
         if call.method.as_str() == TEXT {
             return Box::pin(text::read(self.terminal.clone(), call));
         }
+        if super::asks::is_one(&call) {
+            let (calls, question) = (self.calls.clone(), self.question.clone());
+            let (port, terminal) = (self.port.clone(), self.terminal.clone());
+            return Box::pin(async move {
+                let is_back = is_child_in_front(&terminal).await;
+                super::asks::answer(&calls, &question, &port, &call, is_back)
+            });
+        }
         if self.is_over() {
             return ready(Err(Refused::new("its program is gone").into()));
         }
@@ -452,8 +465,10 @@ impl BlockIo for Run {
         }
         let (typed, terminal) = (self.typed.clone(), self.terminal.clone());
         let (question, told) = (self.question.clone(), self.told.clone());
-        let signals = self.signals.clone();
-        Box::pin(carry::carry(typed, terminal, question, told, signals))
+        let (calls, signals) = (self.calls.clone(), self.signals.clone());
+        Box::pin(carry::carry(
+            typed, terminal, question, told, calls, signals,
+        ))
     }
 
     fn save(&self) -> Local<Result<Option<Opaque>, Refused>> {

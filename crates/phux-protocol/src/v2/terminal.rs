@@ -44,9 +44,18 @@ pub const EVENTS: &str = "terminal.events/1";
 pub const COLORS: &str = "terminal.colors/1";
 /// The event of a program that asks for a notification (OSC 9 or 777). Its body
 /// is a [`Notify`]. Who listens later does not hear of it.
+///
+/// The method of the same name posts one. It is asked a [`Notify`] as
+/// [`NOTIFY_BODY`], and the block then says this event.
 pub const NOTIFY: &str = "notify";
-/// How a [`Notify`] is written: JSON.
+/// How a [`Notify`] is written: JSON. The method and the event both use it.
 pub const NOTIFY_BODY: &str = "terminal.notify/1";
+/// The method that asks a person a question, as a program does with its title.
+/// It is asked an [`Asked`] as [`ASK_ARGS`]. Asking again under the same id
+/// while that question is open replaces it.
+pub const ASK: &str = "ask";
+/// How an [`Asked`] is written: JSON.
+pub const ASK_ARGS: &str = "terminal.ask/1";
 /// The event of a program that rings. The server makes it
 /// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
 pub const BELL: &str = "bell";
@@ -172,6 +181,20 @@ pub struct Notify {
     /// At most 480 characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
+}
+
+/// What [`ASK`] is asked. The text is cleaned as a title question is: one
+/// plain line, and at most 16 suggestions that can be typed as one line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    /// Names it within the run. 1 to 128 bytes, and no control character.
+    /// Asking again under this id while it is open replaces that question.
+    pub id: String,
+    /// The question.
+    pub question: String,
+    /// Suggested answers, in the order they are offered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<String>,
 }
 
 /// An event as [`EVENT`] has it. The body is the 1.x input event, with no
@@ -406,5 +429,29 @@ mod tests {
         assert!(act_of(&key()).is_typing());
         assert_eq!(act_of(&InputEvent::Focus(FocusEvent::Lost)), Act::Focus);
         assert!(!act_of(&InputEvent::Focus(FocusEvent::Lost)).is_typing());
+    }
+
+    /// The method arguments are JSON, and a question with no suggestions
+    /// leaves that field out.
+    #[test]
+    fn an_ask_and_a_note_keep_their_words() -> serde_json::Result<()> {
+        let asked = super::Asked {
+            id: "q1".to_owned(),
+            question: "Go?".to_owned(),
+            suggestions: vec!["yes".to_owned(), "no".to_owned()],
+        };
+        let text = serde_json::to_string(&asked)?;
+        assert_eq!(serde_json::from_str::<super::Asked>(&text)?, asked);
+        let bare = r#"{"id":"q1","question":"Go?"}"#;
+        let bare: super::Asked = serde_json::from_str(bare)?;
+        assert!(bare.suggestions.is_empty());
+        let note = super::Notify {
+            title: "built".to_owned(),
+            body: Some("all of it".to_owned()),
+        };
+        let text = serde_json::to_string(&note)?;
+        assert_eq!(serde_json::from_str::<super::Notify>(&text)?, note);
+        assert!(!text.contains("null"));
+        Ok(())
     }
 }

@@ -4,9 +4,9 @@
 use phux_client_core::blocks::{Ask, Holder, OpenTab, Request};
 use phux_core::OperationId;
 use phux_core::block::BlockKey;
-use phux_protocol::v2::client::{self as ask, Act, Hold};
+use phux_protocol::v2::client::{self as ask, Act, Hold, Target};
 use phux_protocol::v2::server::ToClient;
-use phux_protocol::v2::terminal::{SIGNAL, Signal, TYPED};
+use phux_protocol::v2::terminal::{NOTIFY, NOTIFY_BODY, SIGNAL, Signal, TYPED};
 use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 
 use crate::cli::{phux, with};
@@ -116,6 +116,46 @@ fn a_program_gets_it_once() -> Tested {
     let last = OperationId::from_bytes(rand_bytes());
     assert!(types(&mut client, block, last, "last\r"));
     has("go yes\na line\nint\nlast\n");
+    Ok(())
+}
+
+/// A question that somebody asked for a program stays open, and a note is not
+/// said a second time.
+#[test]
+fn a_question_stays_and_a_note_is_told_once() -> Tested {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let tab = OpenTab::of(command(&["cat"]));
+    let block = made(&client.done(&Request::open_tab(work, None, &tab)));
+    let asks = ["ask", "--json", "--id", "deploy", "work", "Go on?"];
+    assert_eq!(phux(&server, &asks).code, Some(0));
+    let says = |client: &mut Client, id: OperationId, title: &str| -> Tested {
+        let to = Target::Block(at(client, block));
+        let body = serde_json::to_vec(&serde_json::json!({"title": title}))?;
+        let note = wire::Opaque::new(NOTIFY_BODY, body);
+        let said = client.call(to, NOTIFY, note, id, false);
+        said.map_err(|no| no.message)?;
+        Ok(())
+    };
+    let id = OperationId::from_bytes(rand_bytes());
+    client.watch(work);
+    says(&mut client, id, "first")?;
+    client.until("the note", |client| !client.said.is_empty());
+    drop(client);
+
+    upgrade(&server);
+    let mut client = Client::new(&server.socket());
+    client.watch(work);
+    client.until("the question", |client| {
+        let live = client.mirror.view().and_then(|view| view.live_of(block));
+        live.is_some_and(|live| live.asks.iter().any(|ask| ask.title == "Go on?"))
+    });
+    says(&mut client, id, "first")?;
+    says(&mut client, OperationId::from_bytes(rand_bytes()), "second")?;
+    client.until("the next note", |client| !client.said.is_empty());
+    let (_, _, body) = &client.said[0];
+    assert!(String::from_utf8_lossy(&body.bytes).contains("second"));
     Ok(())
 }
 

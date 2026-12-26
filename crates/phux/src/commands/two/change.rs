@@ -27,7 +27,7 @@ use crate::output::quoted;
 /// What a target can mean where not only blocks are meant. The records of its
 /// session are read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Thing {
+pub(super) enum Thing {
     Session(SessionKey),
     Tab(TabKey),
     Block(BlockKey),
@@ -46,7 +46,7 @@ impl Thing {
 impl Two {
     /// What a target means. A name is a session's before it is a block's, as
     /// everywhere.
-    async fn thing(&mut self, target: &str) -> Result<Thing, Refusal> {
+    pub(super) async fn thing(&mut self, target: &str) -> Result<Thing, Refusal> {
         let said = read(target)?;
         if said.of.is_none() {
             match &said.target {

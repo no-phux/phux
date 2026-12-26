@@ -21,6 +21,30 @@ const MOST_TYPED: usize = 1000;
 /// Most answers a program may propose.
 const MOST_PROPOSED: usize = 16;
 
+/// What [`Question::open_named`] changed. `ask` of `None` is the same
+/// question again: nothing is told.
+#[derive(Debug)]
+pub(super) struct Turn {
+    pub(super) withdraw: Option<AskId>,
+    pub(super) ask: Option<Ask>,
+}
+
+impl Turn {
+    const fn same() -> Self {
+        Self {
+            withdraw: None,
+            ask: None,
+        }
+    }
+
+    const fn open(ask: Ask) -> Self {
+        Self {
+            withdraw: None,
+            ask: Some(ask),
+        }
+    }
+}
+
 /// What a program asks now, if anything.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -78,6 +102,45 @@ impl Question {
         (had.map(|had| had.id), ask)
     }
 
+    /// Open `asked` under `id`. The same id while it is open replaces that
+    /// question. Anything else that was open is withdrawn: the last question
+    /// wins, as a title does. `is_back` as for [`Self::answer`].
+    pub(super) fn open_named(
+        &mut self,
+        id: &str,
+        asked: AskedPayload,
+        is_back: bool,
+    ) -> Result<Turn, String> {
+        if (self.at_prompt || self.has_shell) && is_back {
+            return Err(
+                "the shell there is at its prompt, so nothing would read the answer; ask while a \
+                 program there waits for one"
+                    .to_owned(),
+            );
+        }
+        let id = AskId::new(id).map_err(|why| why.to_string())?;
+        let fresh = named_ask(&id, asked).ok_or_else(|| "the question is empty".to_owned())?;
+        let Some(open) = &self.open else {
+            self.open = Some(fresh.clone());
+            return Ok(Turn::open(fresh));
+        };
+        if open.id != id {
+            let withdraw = open.id.clone();
+            self.open = Some(fresh.clone());
+            return Ok(Turn {
+                withdraw: Some(withdraw),
+                ask: Some(fresh),
+            });
+        }
+        if same_words(open, &fresh) {
+            return Ok(Turn::same());
+        }
+        let mut fresh = fresh;
+        fresh.revision = open.revision.saturating_add(1);
+        self.open = Some(fresh.clone());
+        Ok(Turn::open(fresh))
+    }
+
     /// The program is gone. Nothing it asked is for a person any more.
     pub(super) fn close(&mut self) -> Option<AskId> {
         self.open.take().map(|ask| ask.id)
@@ -116,6 +179,12 @@ impl Question {
 }
 
 fn ask_of(asked: AskedPayload, number: u64) -> Option<Ask> {
+    let id = AskId::new(number.to_string()).ok()?;
+    named_ask(&id, asked)
+}
+
+/// The same question a title opens, under an id the caller chose.
+fn named_ask(id: &AskId, asked: AskedPayload) -> Option<Ask> {
     let proposed = asked.suggestions.into_iter();
     let proposed = proposed
         .filter(|text| is_one_line(text))
@@ -138,7 +207,7 @@ fn ask_of(asked: AskedPayload, number: u64) -> Option<Ask> {
         }
     };
     Some(Ask {
-        id: AskId::new(number.to_string()).ok()?,
+        id: id.clone(),
         revision: 1,
         title: line(&asked.question)?,
         body: None,
@@ -149,6 +218,11 @@ fn ask_of(asked: AskedPayload, number: u64) -> Option<Ask> {
         until: None,
         exact: true,
     })
+}
+
+/// Whether replacing would change nothing a person reads.
+fn same_words(open: &Ask, fresh: &Ask) -> bool {
+    open.title == fresh.title && open.form == fresh.form
 }
 
 /// Whether it can be typed and entered as it is.
@@ -343,6 +417,31 @@ mod tests {
         assert_eq!(over.as_ref(), Some(&first.id));
         assert!(again.is_some_and(|again| again.id != first.id));
         assert_eq!(question.asks(None).1, None);
+        Ok(())
+    }
+
+    /// A method asks under its own id. The same id replaces; another id wins.
+    #[test]
+    fn asking_again_under_the_same_id_replaces_it() -> Result<(), String> {
+        let mut question = Question::default();
+        let mut ask = |id: &str, payload| {
+            let turn = question.open_named(id, payload, true)?;
+            let asks = turn
+                .ask
+                .map(|ask| (ask.id.as_str().to_owned(), ask.revision));
+            Ok::<_, String>((asks, turn.withdraw.map(|id| id.as_str().to_owned())))
+        };
+        let deploy = |revision| Some(("deploy".to_owned(), revision));
+        assert_eq!(ask("deploy", asked(&["yes"]))?, (deploy(1), None));
+        let same = ask("deploy", asked(&["yes"]))?;
+        assert_eq!(same, (None, None), "the same words are not a new question");
+        let mut changed = asked(&["no"]);
+        changed.question = "Stop?".to_owned();
+        assert_eq!(ask("deploy", changed)?, (deploy(2), None));
+        let (other, gone) = ask("other", asked(&[]))?;
+        assert_eq!(other.map(|(id, _)| id).as_deref(), Some("other"));
+        assert_eq!(gone.as_deref(), Some("deploy"));
+        assert!(ask("", asked(&[])).is_err());
         Ok(())
     }
 }
