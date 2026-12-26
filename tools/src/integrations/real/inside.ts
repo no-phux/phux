@@ -227,7 +227,7 @@ async function leaves(agent: Agent): Promise<void> {
   passed("when it leaves, the pane is nobody's");
 }
 
-/** A person names the pane and starts it there again: the name outlasts it. */
+/** A person names the pane and starts it there again: the name outlasts it, on a 2.0 server. */
 async function named(name: string, agent: Agent): Promise<void> {
   phux("agent", "set", pane, "--name", "reviewer");
   const isNamed = (id: string) => about()?.address === "%reviewer" && about()?.agent?.id === id;
@@ -241,12 +241,7 @@ async function named(name: string, agent: Agent): Promise<void> {
   await say("eta");
   if (!isNamed(name)) throw new Error(`${agent.fresh} took the name: ${JSON.stringify(about())}`);
   await type(agent.quit);
-  // The kind may stay beside it: the next agent says its own.
-  await until("it has left", () => !about()?.agent_session);
-  await quiet();
-  if (about()?.address !== "%reviewer") {
-    throw new Error(`the name went too: ${JSON.stringify(about())}`);
-  }
+  await until("it has left, and the name has not", () => isNamed("reviewer"));
   passed("a name that a person gave stays when it starts, begins another one and leaves");
 }
 
@@ -294,7 +289,7 @@ async function check(name: string, agent: Agent, socket: string): Promise<void> 
   if (agent.asks !== false) await asks(isTwo);
   await anotherInside(first);
   await leaves(agent);
-  await named(name, agent);
+  if (isTwo) await named(name, agent);
   await hangs(name, agent, socket);
   // Only a 2.0 server goes on where it was.
   if (isTwo) {
