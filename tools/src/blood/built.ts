@@ -48,7 +48,8 @@ export interface Artifact {
 }
 
 /** The artifact NAME, among all that GitHub lists for RUN. After a rerun of one job the others' files stay valid:
- * a job that runs again puts its own in the place of the old ones, or the run is not green. */
+ * a job that runs again puts its own in the place of the old ones, or the run is not green. One that is skipped the
+ * second time leaves the old ones, of the same commit, and the landing tries the app itself. */
 export function pick(artifacts: readonly unknown[], name: string, run: Table): Artifact {
   const [found, ...more] = artifacts.map(table).filter((each) => each["name"] === name);
   if (found === undefined || more.length > 0) throw new Failure(`not exactly one ${name}`);
