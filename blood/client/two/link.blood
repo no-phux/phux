@@ -94,6 +94,7 @@ pub fn Link.renew(mut l: Link) {
     l.opening = .None
     l.dragged = .None
     l.own.shut.clear()
+    l.own.forget_asked()
     let _ = l.mirror.missed()
 }
 
