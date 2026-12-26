@@ -1,0 +1,44 @@
+/// A model as a graph, for `model_walk.rs` of phux-server to walk on the real code. A line is a state,
+/// counted from 0: what can be seen of it, then every step from it as LETTER[NUMBER]:STATE, a small
+/// letter if the real thing refuses.
+namespace models
+
+@derive(Copy)
+pub enum Done { Yes, Refused, Impossible }
+
+pub trait Drawn<S, A> {
+    fn first(m: Self) -> S
+    fn acts(m: Self) -> Vec<A>
+    fn letter(m: Self, act: A) -> str
+    fn seen(m: Self, s: S) -> str
+    fn does(m: Self, mut s: S, act: A) -> Done
+}
+
+pub fn graph<M: Drawn<S, A>, S: std.Eq + std.Hash + std.Clone, A>(model: M) -> str {
+    let states: Vec<S> = [model.first()]
+    let known: Map<S, u64> = Map.new()
+    let _ = known.insert(model.first(), 0)
+    let out = "# @generated: blood run . in blood/model\n"
+    let at: u64 = 0
+    while at < states.len() {
+        let state = states[at].clone()
+        out.push(model.seen(state))
+        for act in model.acts() {
+            let next = state.clone()
+            let name = match model.does(mut next, act) {
+                .Yes => model.letter(act),
+                .Refused => model.letter(act).lower(),
+                .Impossible => continue,
+            }
+            let to = known.get_cloned(next) ?? states.len()
+            if to == states.len() {
+                let _ = known.insert(next.clone(), to)
+                states.push(move next)
+            }
+            out.push(" $name:$to")
+        }
+        out.push("\n")
+        at += 1
+    }
+    out
+}

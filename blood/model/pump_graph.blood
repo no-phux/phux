@@ -1,6 +1,4 @@
-/// The graph that `pumps/model_tests.rs` walks on the real table. A line is a state, counted from 0:
-/// what can be seen of it, then every step from it as LETTER[SOURCE]:STATE, a small letter if the
-/// table refuses.
+/// What `pumps/model_tests.rs` sees of the real table after each step.
 namespace pump
 
 pub fn letter(act: Act) -> str {
@@ -40,32 +38,14 @@ pub fn seen(s: State) -> str {
     out
 }
 
-pub const FIRST_LINE: str = "# @generated: blood run . in blood/model\n"
+impl models.Drawn<State, Act> for Pump {
+    fn first(_m: Pump) -> State { first() }
+    fn acts(_m: Pump) -> Vec<Act> { acts() }
+    fn letter(_m: Pump, act: Act) -> str { letter(act) }
+    fn seen(_m: Pump, s: State) -> str { seen(s) }
 
-pub fn graph() -> str {
-    let model = Pump {}
-    let states: Vec<State> = [first()]
-    let known: Map<State, u64> = Map.new()
-    let _ = known.insert(first(), 0)
-    let out = FIRST_LINE.clone()
-    let at: u64 = 0
-    while at < states.len() {
-        let state = states[at].clone()
-        out.push(seen(state))
-        for act in acts() {
-            if !is_possible(model, state, act) { continue }
-            let next = state.clone()
-            let name = letter(act)
-            if !does(model, mut next, act) { name = name.lower() }
-            let to = known.get_cloned(next) ?? states.len()
-            if to == states.len() {
-                let _ = known.insert(next.clone(), to)
-                states.push(move next)
-            }
-            out.push(" $name:$to")
-        }
-        out.push("\n")
-        at += 1
+    fn does(m: Pump, mut s: State, act: Act) -> models.Done {
+        if !is_possible(m, s, act) { return .Impossible }
+        if does(m, mut s, act) { .Yes } else { .Refused }
     }
-    out
 }

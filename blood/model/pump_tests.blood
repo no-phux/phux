@@ -11,7 +11,7 @@ test "no order of steps lets an old source write after a new one, or keeps one t
 test "the server's test walks the graph of this model" {
     provide { std.sys.Host } {
         let file = "../../crates/phux-server/src/state/resource_table/pumps.graph"
-        assert std.sys.Fs.read_text(file)? == graph()
+        assert std.sys.Fs.read_text(file)? == models.graph(Pump {})
     }
 }
 
