@@ -98,6 +98,27 @@ fn serves(here: &Computer, args: &[&str]) -> std::io::Result<Child> {
     Ok(child)
 }
 
+/// So it is when a 1.x server still has the port.
+#[test]
+fn status_says_where_nobody_comes_in_yet() -> Result<(), Box<dyn Error>> {
+    let here = Computer::new()?;
+    paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
+    let taken = UdpSocket::bind("127.0.0.1:0")?;
+    let quic = taken.local_addr()?.to_string();
+    let mut server = serves(&here, &["--quic", &quic])?;
+    until("why it waits", || {
+        let said = here.phux(&["status"]).ok()?.out;
+        said.contains(&format!("quic {quic} waiting to bind"))
+            .then_some(())
+    });
+    let status = here.phux(&["status", "--json"])?.json();
+    let row = &status["remote_listeners"][0];
+    assert_eq!((&row["addr"], &row["bound"]), (&quic.into(), &false.into()));
+    here.stops()?;
+    server.wait()?;
+    Ok(())
+}
+
 /// Nobody can dial it, so it opens the link and keeps it open.
 #[test]
 fn a_computer_that_connects_by_itself_is_reached() -> Result<(), Box<dyn Error>> {
