@@ -36,14 +36,13 @@ use phux_protocol::v2::host::{Ends, UpgradeAnswer, UpgradeAsked};
 use phux_protocol::wire::frame::DetachReason;
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::Instant;
 
 use super::host::{Host, Server};
 use super::plugins::Beside;
-use super::terminal::only_picture;
+use super::terminal::{Copies, How, Terminals};
 use crate::creators::{HandedOver, Linked};
 use crate::runtime::upgrade::{
-    FdFlagsGuard, InheritedUpgradeEnv, PinnedExecutable, UpgradeError, cleanup_executable_snapshot,
+    FdFlagsGuard, InheritedUpgradeEnv, PROBE_TIMEOUT, UpgradeError, cleanup_executable_snapshot,
     pin_validated_executable, preflight_blob,
 };
 use crate::state::OsKeys;
@@ -57,6 +56,8 @@ use program::{Checked, take_name};
 
 /// How long a creator has to say what it carries of its runs.
 const CARRIES_WITHIN: Duration = Duration::from_secs(5);
+/// How long the next program may read what is copied ahead. Nobody waits for it.
+const READS_AHEAD_WITHIN: Duration = Duration::from_secs(600);
 /// How long answers that are on their way may take.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 /// How long a client has to hang up once the server said its last. Until then
@@ -69,18 +70,6 @@ const LOOK_AGAIN: Duration = Duration::from_millis(5);
 const MOST_WAITING: usize = 16 * 1024;
 
 type Key = (BlockKey, RunId);
-
-/// `false` when it never was.
-pub(super) async fn until(within: Duration, mut is_so: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + within;
-    while !is_so() {
-        if Instant::now() >= end {
-            return false;
-        }
-        tokio::time::sleep(LOOK_AGAIN).await;
-    }
-    true
-}
 
 /// How soon the end comes for which [`RETURNS`](wire::host::RETURNS) was said.
 const RETURNS_WITHIN: Duration = Duration::from_secs(10);
@@ -99,10 +88,8 @@ pub(super) async fn part(host: &Host) {
             client.out.part(why);
         }
     });
-    until(LEAVES_WITHIN, || {
-        host.with(|server, _| server.clients.is_empty())
-    })
-    .await;
+    host.until(LEAVES_WITHIN, |server| server.clients.is_empty())
+        .await;
     part_links(host).await;
 }
 
@@ -117,7 +104,7 @@ async fn part_links(host: &Host) {
 
 /// Someone asked for it, and the new program can run here.
 pub(super) struct Asked {
-    program: PinnedExecutable,
+    program: Arc<Checked>,
     may_end: Vec<wire::BlockKey>,
     answer: oneshot::Sender<Result<UpgradeAnswer, String>>,
 }
@@ -146,8 +133,11 @@ impl Door {
     pub(super) async fn ask(self, asked: UpgradeAsked) -> Result<UpgradeAnswer, String> {
         let Self { asks, installed } = self;
         let asks = asks.ok_or("this server can't be replaced while it runs")?;
-        let program =
-            tokio::task::spawn_blocking(move || pin_validated_executable(installed.as_deref()));
+        let program = tokio::task::spawn_blocking(move || {
+            // It reads all of the program.
+            let program = Checked::of(pin_validated_executable(installed.as_deref())?)?;
+            Ok::<_, UpgradeError>(Arc::new(program))
+        });
         let program = program.await.map_err(|why| why.to_string())?;
         let program = program.map_err(|why| why.to_string())?;
         let (answer, answered) = oneshot::channel();
@@ -241,8 +231,29 @@ enum Not {
     Failed(String),
 }
 
+impl std::fmt::Display for Not {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ends(ends) => write!(f, "{} programs would end", ends.len()),
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 fn failed(why: impl std::fmt::Display) -> Not {
     Not::Failed(why.to_string())
+}
+
+/// The descriptors and the states, and what gives the runs back.
+type Runs = BTreeMap<CreatorName, HandedOver>;
+
+/// Whether the new program can go on from `file`.
+async fn try_out(program: &Arc<Checked>, file: &File, within: Duration) -> Result<(), Not> {
+    let program = program.clone();
+    let mut file = file.try_clone().map_err(failed)?;
+    let tried =
+        tokio::task::spawn_blocking(move || preflight_blob(program.tried(), &mut file, within));
+    tried.await.map_err(failed)?.map_err(failed)
 }
 
 /// All that the new program gets.
@@ -252,7 +263,7 @@ struct Ready {
     /// Closes the descriptors again for what is started later, if it fails.
     _open: FdFlagsGuard,
     /// The descriptors themselves, and what gives the runs back.
-    _runs: BTreeMap<CreatorName, HandedOver>,
+    _runs: Runs,
 }
 
 /// Let a new program take over whenever one is asked for. While it tries,
@@ -264,8 +275,9 @@ pub(super) async fn stay(
 ) {
     while let Some(asked) = asks.recv().await {
         if let Some(upgrade) = &upgrade {
+            let how = upgrade.look_ahead(&asked).await;
             open.send_replace(false);
-            upgrade.run(asked).await;
+            upgrade.run(asked, how).await;
             open.send_replace(true);
         }
     }
@@ -276,18 +288,45 @@ pub(super) async fn stay(
 pub(super) struct Upgrade<'a> {
     pub(super) host: &'a Host,
     pub(super) creators: &'a [(CreatorName, Linked)],
+    pub(super) terminals: &'a Terminals,
     pub(super) listener: &'a UnixListener,
     pub(super) beside: Option<&'a Beside>,
     pub(super) again: &'a Again,
 }
 
 impl Upgrade<'_> {
+    /// Do as much as can be done while everybody is still served: every
+    /// terminal is copied, and the next program has read it. Gives how they
+    /// are carried then.
+    async fn look_ahead(&self, asked: &Asked) -> How {
+        match self.copy(&asked.program).await {
+            Ok(copies) => How::Engine(copies),
+            Err(why) => {
+                // Its engine may be another, and any engine can draw.
+                tracing::warn!(%why, "the terminals are handed over as pictures");
+                How::Picture
+            }
+        }
+    }
+
+    async fn copy(&self, program: &Arc<Checked>) -> Result<Arc<Copies>, Not> {
+        let copies = Arc::new(file::begin().map_err(failed)?);
+        let tries = self.terminals.copy_ahead(&copies).await.map_err(failed)?;
+        let rest = file::write(self.listener.as_raw_fd(), &Runs::new(), &tries);
+        let file = file::finish(&How::Engine(copies.clone()), &rest.map_err(failed)?);
+        try_out(program, &file.map_err(failed)?, READS_AHEAD_WITHIN).await?;
+        copies.are_tried();
+        // That took a while, and some went on.
+        self.terminals.copy_ahead(&copies).await.map_err(failed)?;
+        Ok(copies)
+    }
+
     /// Do it. This comes back only when it did not happen, and then
     /// everything goes on as it was. Nobody may be accepted meanwhile.
-    async fn run(&self, asked: Asked) {
+    async fn run(&self, asked: Asked, how: How) {
         self.host
             .with(|server, _| server.waiting = Some(Vec::new()));
-        let refused = match self.prepare(asked.program, &asked.may_end).await {
+        let refused = match self.prepare(asked.program, how, &asked.may_end).await {
             Ok(ready) => {
                 let began = UpgradeAnswer {
                     began: true,
@@ -296,6 +335,7 @@ impl Upgrade<'_> {
                 drop(asked.answer.send(Ok(began)));
                 let why = self.leave(ready).await;
                 tracing::error!(%why, "the upgrade failed at its end, and this server goes on");
+                self.terminals.carry_as(How::Picture).await;
                 return;
             }
             Err(Not::Ends(ends)) => Ok(UpgradeAnswer { began: false, ends }),
@@ -303,35 +343,18 @@ impl Upgrade<'_> {
         };
         self.host.with(Server::hear_what_waited);
         drop(asked.answer.send(refused));
+        // Lets go of the file.
+        self.terminals.carry_as(How::Picture).await;
     }
 
     async fn prepare(
         &self,
-        program: PinnedExecutable,
+        program: Arc<Checked>,
+        how: How,
         may_end: &[wire::BlockKey],
     ) -> Result<Ready, Not> {
-        let asked = self.creators.iter().map(|(name, linked)| async move {
-            (name.clone(), linked.hand_over(CARRIES_WITHIN).await)
-        });
-        let mut runs: BTreeMap<_, _> = join_all(asked).await.into_iter().collect();
-        let ends = self.host.with(|server, _| server.would_end(&runs));
-        if ends.iter().any(|ends| !may_end.contains(&ends.block)) {
-            return Err(Not::Ends(ends));
-        }
-        // It reads all of the program, so it is not done at the very end, where
-        // somebody may be typing.
-        let program = tokio::task::spawn_blocking(move || Checked::of(program));
-        let program = Arc::new(program.await.map_err(failed)?.map_err(failed)?);
-        let (mut file, reads_engines) = self.tried_out(&program, &runs).await?;
-        if !reads_engines {
-            tracing::warn!("the new program gets pictures, as it reads no engines");
-            for handed in runs.values_mut() {
-                for run in handed.carried.values_mut() {
-                    only_picture(&mut run.carried.state).map_err(failed)?;
-                }
-            }
-            (file, _) = self.tried_out(&program, &runs).await?;
-        }
+        let (runs, file) = self.carry(how, may_end).await?;
+        try_out(&program, &file, PROBE_TIMEOUT).await?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));
@@ -346,23 +369,20 @@ impl Upgrade<'_> {
         })
     }
 
-    /// The file with `runs`, once the new program can go on from it, and
-    /// whether it reads the engines in there.
-    async fn tried_out(
-        &self,
-        program: &Arc<Checked>,
-        runs: &BTreeMap<CreatorName, HandedOver>,
-    ) -> Result<(File, bool), Not> {
-        let bytes = file::write(self.listener.as_raw_fd(), runs).map_err(failed)?;
-        let program = program.clone();
-        let tried = tokio::task::spawn_blocking(move || {
-            let mut file = tempfile::tempfile()?;
-            file.write_all(&bytes)?;
-            file.rewind()?;
-            let reads_engines = preflight_blob(program.tried(), &mut file)?;
-            Ok::<_, UpgradeError>((file, reads_engines))
+    /// What the creators carry, and the file with it.
+    async fn carry(&self, how: How, may_end: &[wire::BlockKey]) -> Result<(Runs, File), Not> {
+        self.terminals.carry_as(how.clone()).await;
+        let asked = self.creators.iter().map(|(name, linked)| async move {
+            (name.clone(), linked.hand_over(CARRIES_WITHIN).await)
         });
-        tried.await.map_err(failed)?.map_err(failed)
+        let runs: Runs = join_all(asked).await.into_iter().collect();
+        let ends = self.host.with(|server, _| server.would_end(&runs));
+        if ends.iter().any(|ends| !may_end.contains(&ends.block)) {
+            return Err(Not::Ends(ends));
+        }
+        let rest = file::write(self.listener.as_raw_fd(), &runs, &[]).map_err(failed)?;
+        let file = file::finish(&how, &rest).map_err(failed)?;
+        Ok((runs, file))
     }
 
     /// Say goodbye and become the new program. Comes back with why not.
@@ -371,22 +391,21 @@ impl Upgrade<'_> {
         if let Some(beside) = self.beside {
             beside.pause().await;
         }
-        let is_answered = |server: &mut Server, _| server.owes_nothing();
-        until(ANSWERS_WITHIN, || self.host.with(is_answered)).await;
+        self.host.until(ANSWERS_WITHIN, Server::owes_nothing).await;
         self.host.with(|server, _| {
             for client in server.clients.values() {
                 client.out.finish();
             }
         });
-        let is_alone = |server: &mut Server, _| server.clients.is_empty();
-        if !until(LEAVES_WITHIN, || self.host.with(is_alone)).await {
+        let is_alone = |server: &Server| server.clients.is_empty();
+        if !self.host.until(LEAVES_WITHIN, is_alone).await {
             // The others may go on sending until the very end.
             self.host.with(|server, _| {
                 for client in server.clients.values() {
                     client.out.close();
                 }
             });
-            until(LEAVES_WITHIN, || self.host.with(is_alone)).await;
+            self.host.until(LEAVES_WITHIN, is_alone).await;
         }
         part_links(self.host).await;
         let memory = self.host.with(|server, _| {

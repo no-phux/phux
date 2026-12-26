@@ -10,7 +10,7 @@ use super::projection::plain_rows;
 use super::{GhosttyTerminal, Point, PointCoordinate, SynthesisError};
 
 /// Rows read in one turn of the actor, which holds up its input that long.
-const ROWS: u32 = 256;
+const ROWS: u32 = 512;
 /// Rows a block may grow by so that it does not begin inside a line. A longer
 /// line is read in parts.
 const WRAPPED: u32 = 256;
@@ -45,19 +45,22 @@ impl RowCount {
     ) -> Result<u32, SynthesisError> {
         let screen = terminal.active_screen()?;
         let y = rows.saturating_sub(1);
-        let was = self.pin.take().filter(|pin| pin.screen == screen);
+        let was = self.pin.as_ref().filter(|pin| pin.screen == screen);
         let was = was.and_then(|pin| {
             let on = pin.on.point(Space::Screen).ok()??;
-            Some(on.y.saturating_add(pin.below))
+            Some((on.y.saturating_add(pin.below), pin.below))
         });
         // Fewer than before when blank rows at the end went.
-        let new = was.map_or(rows, |was| y.wrapping_sub(was));
+        let new = was.map_or(rows, |(was, _)| y.wrapping_sub(was));
         self.number = self.number.wrapping_add(new);
 
         let of_view = u32::from(terminal.rows()?);
         let below = of_view.saturating_sub(1 + u32::from(terminal.cursor_y()?));
-        let on = terminal.track_grid_ref(at(0, y.saturating_sub(below)))?;
-        self.pin = Some(Pin { on, screen, below });
+        // A new pin packs the history again that the block before opened.
+        if was != Some((y, below)) {
+            let on = terminal.track_grid_ref(at(0, y.saturating_sub(below)))?;
+            self.pin = Some(Pin { on, screen, below });
+        }
         Ok(self.number)
     }
 }

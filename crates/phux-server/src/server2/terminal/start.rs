@@ -22,6 +22,7 @@ use phux_terminal_api::{
 use tokio_util::sync::CancellationToken;
 
 use super::again::{self, Ways, folder};
+use super::kept::OneKept;
 use super::last::{Last, Saved};
 use super::run::{Before, Run, Told};
 use super::{COMMAND, OPTIONS, Terminals, lock};
@@ -37,7 +38,7 @@ const ANEW: &str = "Its conversation can't be taken up, so it would begin a new 
 const EVENTS: usize = 64;
 
 /// What the options say. No bytes is the shell.
-fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, String> {
+pub(super) fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, String> {
     if *options.format != *OPTIONS {
         return Err(format!("a terminal's options are {OPTIONS}"));
     }
@@ -58,12 +59,15 @@ fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, String> {
     Ok(launch)
 }
 
-/// Whose reports of how to start it again an engine believes.
+/// What an engine hands over, and whose reports of how to start it again it
+/// believes.
 #[derive(Default)]
 pub(super) struct Reports {
     pub(super) token: Option<String>,
     /// The program that reported last, and when.
     pub(super) clock: Option<(u32, u64)>,
+    /// Where its last lines go, if they are kept.
+    pub(super) kept: Option<OneKept>,
 }
 
 /// What a program meets, beside how it is launched.
@@ -182,6 +186,8 @@ impl Terminals {
         let size = size.map_err(|why| failed("size", why.why))?;
         let (cols, rows) = size.unwrap_or((COLS, ROWS));
         let saved = Saved::of(start.saved.as_ref());
+        let kept = self.kept.as_ref();
+        let kept = kept.and_then(|kept| kept.of(key.0, &launch));
         let settings = self.settings.now();
         let hears = settings.restore.program_resume;
         let token = hears.then(mint_program_resume_token);
@@ -205,9 +211,13 @@ impl Terminals {
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
         let source = EngineSource::Fresh {
             command: Some(command),
-            seed: Vec::new(),
+            seed: kept.as_ref().map_or_else(Vec::new, |kept| kept.seed(rows)),
         };
-        let reports = Reports { token, clock: None };
+        let reports = Reports {
+            token,
+            clock: None,
+            kept,
+        };
         let before = Before {
             told: Told {
                 last: Last::of(saved),
@@ -247,7 +257,7 @@ impl Terminals {
                 event_capacity: EVENTS,
                 agent_capacity: EVENTS,
                 live_session: Some(Rc::new(move || session.load(Ordering::Relaxed))),
-                keep_scrollback: None,
+                keep_scrollback: heard.kept.map(OneKept::ask),
                 program_resume_token: heard.token,
                 program_resume_clock: heard.clock,
             },

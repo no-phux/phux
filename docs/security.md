@@ -224,9 +224,9 @@ still unauthenticated; new programs should use OSC 7577.
 Off by default. With [`[restore] scrollback`](./recovery.md#kept-scrollback)
 the server writes what each pane last printed to disk, and that can hold
 secrets. `org/v1.scrollback/` in the [state directory](./reference/files.md#state)
-(0700, one 0600 file per pane; a server on another socket has its own beside
-its store in `org/sockets/`) holds the last lines of each pane's main screen,
-as text and colors.
+(0700, one 0600 file per pane) holds the last lines of each pane's main screen,
+as text and colors. A 2.0 server and one on another socket have their own beside
+their store.
 
 - The files are not encrypted; use full-disk encryption. Your own backups of
   the state directory include them; phux's reports, archives and logs do not.

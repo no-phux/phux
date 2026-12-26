@@ -16,8 +16,10 @@ mod asks;
 mod branch;
 mod carry;
 mod clipboard;
+mod copies;
 mod doubt;
 mod found;
+mod kept;
 mod last;
 mod left;
 mod own;
@@ -36,8 +38,9 @@ mod typing;
 mod wants;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use phux_core::block::{BlockKey, CreatorName, EndsWith, Facts, FlavorName, Opaque, RunId};
@@ -50,10 +53,13 @@ use phux_resource::creator::{
 };
 use phux_terminal_api::TerminalEngineFactory;
 
+use super::host::Host;
 use super::settings::Current;
+pub(super) use carry::{How, can_go_on};
+pub(super) use copies::Copies;
+use kept::Kept;
 use run::Run;
 
-pub(super) use carry::only_picture;
 pub use phux_protocol::v2::terminal::{
     BELL, COLORS, COMMAND, COMMAND_FINISHED, COMMAND_STARTED, CREATOR, EVENT, EVENTS, FROZEN,
     NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
@@ -68,7 +74,13 @@ pub(super) struct Terminals {
     login: bool,
     /// Where `phux` finds this server from inside.
     socket: PathBuf,
+    /// The last lines that outlast the server, if the person wants that.
+    kept: Option<Arc<Kept>>,
     runs: Runs,
+    turns: carry::Turns,
+    /// The file of the upgrade that made this process, which each [`Resume`]
+    /// holds.
+    before: Weak<File>,
     colors: LastColors,
 }
 
@@ -113,24 +125,37 @@ impl Terminals {
         settings: Current,
         login: bool,
         socket: PathBuf,
-    ) -> Self {
-        Self {
+        dir: &Path,
+        before: Option<&Arc<File>>,
+    ) -> Arc<Self> {
+        let kept = Kept::open(dir, &settings.now().restore);
+        Arc::new(Self {
             engine,
             settings,
             login,
             socket,
+            kept,
             runs: Runs::default(),
+            turns: carry::Turns::default(),
+            before: before.map_or_default(Arc::downgrade),
             colors: LastColors::default(),
-        }
+        })
     }
 
     pub(super) fn name() -> CreatorName {
         named(CREATOR)
     }
 
+    /// Know from here on whose last lines may be kept.
+    pub(super) fn keep_lines(&self, host: &Host) {
+        if let Some(kept) = &self.kept {
+            kept.clone().follow(host.clone());
+        }
+    }
+
     /// End every program, because the server does. Waits until they are gone,
     /// at most so long.
-    pub(super) async fn shut(&self, within: Duration) {
+    pub(super) async fn shut(&self, host: &Host, within: Duration) {
         let runs: Vec<_> = lock(&self.runs).values().cloned().collect();
         for run in &runs {
             run.let_go();
@@ -142,6 +167,9 @@ impl Terminals {
         };
         if tokio::time::timeout(within, gone).await.is_err() {
             tracing::warn!("some programs were still running when the server ended");
+        }
+        if let Some(kept) = &self.kept {
+            kept.finish(host).await;
         }
     }
 

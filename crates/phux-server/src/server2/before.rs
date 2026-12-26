@@ -41,6 +41,8 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
     // One wait for all of them: they lost their terminals together.
     let until = tokio::time::Instant::now() + GOING;
     let mut found = Left::default();
+    // What is not on disk yet when the machine fails is settled again.
+    host.wait_for_disk(false);
     for (block, run, fate) in left {
         let op = match fate {
             Fate::Stays => continue,
@@ -66,6 +68,7 @@ pub(super) async fn settle(host: &Host, go_on: &BTreeSet<(BlockKey, RunId)>) -> 
             found.ended.push((block, Some(run)));
         }
     }
+    host.wait_for_disk(true);
     found
 }
 

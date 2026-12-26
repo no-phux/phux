@@ -220,7 +220,23 @@ impl Store {
         Ok((&self.shape, tx))
     }
 
-    /// Write everything one request changed. It is on disk when this returns.
+    /// Whether each commit waits for the disk, as it does at first. One that
+    /// does waits for all before it too. Without, a machine that fails
+    /// forgets the last ones, but never one in the middle: only for what the
+    /// next start would do again.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`]; it is as it was.
+    pub fn wait_for_disk(&self, waits: bool) -> Result<(), Error> {
+        // Without the log, a commit that does not wait can spoil the file.
+        let waits = waits || !schema::is_write_ahead(&self.conn)?;
+        let mode = if waits { "FULL" } else { "NORMAL" };
+        Ok(self.conn.pragma_update(None, "synchronous", mode)?)
+    }
+
+    /// Write everything one request changed. It is on disk when this returns,
+    /// unless [`Self::wait_for_disk`] says otherwise.
     ///
     /// `journal_seq` is this commit's number: one more than the last. A
     /// caller that lost a commit on the way is stopped here, before the store

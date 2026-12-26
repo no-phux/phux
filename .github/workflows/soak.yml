@@ -13,7 +13,8 @@
 # (docs/development.md#release-soak) on the same candidate: an hour of it,
 # and half an hour each way against the previous release (its clients on the
 # candidate's server, the candidate's clients on its server). They fail the
-# run but set no status, so they do not gate promotion.
+# run but set no status, so they do not gate promotion. Another hour is for
+# the 2.0 server (`just soak-two`), on the same terms.
 name: soak
 
 on:
@@ -187,6 +188,41 @@ jobs:
           name: release-soak-1h
           path: ${{ runner.temp }}/release-soak
           if-no-files-found: ignore
+
+  two-soak:
+    name: 2.0 server 1h ${{ inputs.ref || 'latest stable' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Choose the candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ -z $REF ]]; then REF="$(gh release view --json tagName --jq .tagName)"; fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.candidate.outputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-lane: test
+      - name: just soak-two 60
+        run: |
+          set -euo pipefail
+          if [[ ! -f crates/phux/tests/server2/soak.rs ]]; then
+            echo "::notice::this release predates the soak of the 2.0 server"
+            exit
+          fi
+          nix develop -c just soak-two 60
 
   peer-soak:
     name: release soak vs previous release ${{ inputs.ref || 'latest stable' }}

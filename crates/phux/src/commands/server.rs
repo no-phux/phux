@@ -1,3 +1,4 @@
+use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -49,10 +50,13 @@ pub(crate) const ENSURE_SCHEMA_VERSION: u8 = 1;
 /// this image resume from the blob on stdin? The server refuses the upgrade
 /// on a failure here, while every pane is still alive.
 pub(crate) fn answer_upgrade_preflight() -> ExitCode {
-    let mut blob = Vec::new();
-    let verdict = std::io::Read::read_to_end(&mut std::io::stdin(), &mut blob)
+    let verdict = std::io::stdin()
+        .as_fd()
+        .try_clone_to_owned()
         .map_err(|error| format!("read upgrade blob: {error}"))
-        .and_then(|_| phux_server::upgrade::blob::preflight(&blob));
+        .and_then(|blob| {
+            phux_server::upgrade::blob::preflight(blob.into(), &phux_terminal::TerminalEngine)
+        });
     match verdict {
         Ok(()) => {
             use phux_server::upgrade::blob::{PREFLIGHT_PASSED, READS_ENGINES};

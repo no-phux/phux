@@ -215,6 +215,16 @@ soak-long DURATION="24h" *ARGS: worktree-claim
     cargo run --release -p phux-server --example release_soak -- --duration {{DURATION}} {{ARGS}}
 
 
+# 60 terminals in a 2.0 server, clients that come and go, blocks that are made
+# and closed, and eight upgrades. Fails when its memory, open files, threads,
+# files on disk or the time of a key rise. Linux only; soak.yml runs it nightly.
+[group('test')]
+[doc('Long soak of a 2.0 server.')]
+soak-two MINUTES="60": worktree-claim
+    SOAK_MINUTES={{MINUTES}} cargo test --locked --release -p phux --features line2 \
+      --test server2 -- --ignored --exact soak::nothing_rises
+
+
 [group('test')]
 [doc('60-second smoke of the long release soak.')]
 soak-long-smoke: (soak-long "60s" "--sample-every" "2s")

@@ -110,23 +110,48 @@ pub(super) fn native_step_bytes(
 #[derive(Debug)]
 pub(super) enum CanonicalTerminal {
     Plain(Option<GhosttyTerminal<'static>>),
+    /// It goes on from another engine, and not all of its history is there.
+    /// Whoever reads that, or a new width, needs [`Self::fill`] before.
+    Filling(Box<super::goes_on::Filling>),
     Native(crate::native_state::NativeTerminalManager),
 }
 
 impl CanonicalTerminal {
+    /// Take in one more part of the history. Whether more is left.
+    pub(super) fn fill_a_part(&mut self) -> bool {
+        let Self::Filling(filling) = self else {
+            return false;
+        };
+        let more = filling.step().unwrap_or_else(|why| {
+            tracing::error!(%why, "a terminal goes on without some of its history");
+            false
+        });
+        if !more && let Self::Filling(filling) = std::mem::replace(self, Self::Plain(None)) {
+            *self = Self::Plain(Some(filling.into_terminal()));
+        }
+        more
+    }
+
+    /// Take in all of the history.
+    pub(super) fn fill(&mut self) {
+        while self.fill_a_part() {}
+    }
+
     /// The canonical terminal, or `None` while it is on loan (to the native
     /// manager or a snapshot capture); callers degrade rather than abort.
     pub(super) const fn try_terminal(&self) -> Option<&GhosttyTerminal<'static>> {
         match self {
             Self::Plain(terminal) => terminal.as_ref(),
+            Self::Filling(filling) => Some(filling.terminal()),
             Self::Native(manager) => manager.try_terminal(),
         }
     }
 
     /// Like `try_terminal`, to change it in place.
-    pub(super) const fn try_terminal_mut(&mut self) -> Option<&mut GhosttyTerminal<'static>> {
+    pub(super) fn try_terminal_mut(&mut self) -> Option<&mut GhosttyTerminal<'static>> {
         match self {
             Self::Plain(terminal) => terminal.as_mut(),
+            Self::Filling(filling) => Some(filling.terminal_mut()),
             Self::Native(manager) => manager.try_terminal_mut(),
         }
     }
@@ -141,6 +166,7 @@ impl CanonicalTerminal {
                     "vt_write with the plain canonical terminal taken; dropping the write"
                 );
             }
+            Self::Filling(filling) => filling.terminal_mut().vt_write(bytes),
             Self::Native(manager) => manager.vt_write(bytes),
         }
     }
@@ -153,6 +179,7 @@ impl CanonicalTerminal {
         cell_width_px: u32,
         cell_height_px: u32,
     ) -> libghostty_vt::error::Result<()> {
+        self.fill();
         match self {
             Self::Plain(Some(terminal)) => {
                 terminal.resize(cols, rows, cell_width_px, cell_height_px)
@@ -160,6 +187,10 @@ impl CanonicalTerminal {
             Self::Plain(None) => {
                 tracing::error!("resize with the plain canonical terminal taken; refusing it");
                 Err(libghostty_vt::error::Error::InvalidValue)
+            }
+            Self::Filling(filling) => {
+                let terminal = filling.terminal_mut();
+                terminal.resize(cols, rows, cell_width_px, cell_height_px)
             }
             Self::Native(manager) => manager.resize(cols, rows, cell_width_px, cell_height_px),
         }
@@ -171,6 +202,7 @@ impl CanonicalTerminal {
         &mut crate::native_state::NativeTerminalManager,
         crate::native_state::NativeStateError,
     > {
+        self.fill();
         if let Self::Plain(slot) = self {
             let terminal = slot
                 .take()
@@ -189,7 +221,9 @@ impl CanonicalTerminal {
         }
         match self {
             Self::Native(manager) => Ok(manager),
-            Self::Plain(_) => Err(crate::native_state::NativeStateError::InvalidState),
+            Self::Plain(_) | Self::Filling(_) => {
+                Err(crate::native_state::NativeStateError::InvalidState)
+            }
         }
     }
 }

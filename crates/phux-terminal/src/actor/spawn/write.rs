@@ -63,6 +63,27 @@ pub(in crate::actor) fn write_all_pty(
     write_all_retry(writer, bytes, Some(master))
 }
 
+/// Write what fits without waiting, and say how much that was.
+pub(in crate::actor) fn write_what_fits(
+    writer: &mut (dyn Write + Send),
+    bytes: &[u8],
+) -> Result<usize, WriteError> {
+    loop {
+        match writer.write(bytes) {
+            Ok(written) => return Ok(written),
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => return Ok(0),
+            Err(err) => {
+                return Err(WriteError {
+                    failure: classify_write_error(&err),
+                    source: err,
+                    written: 0,
+                });
+            }
+        }
+    }
+}
+
 fn write_all_retry(
     writer: &mut (dyn Write + Send),
     bytes: &[u8],

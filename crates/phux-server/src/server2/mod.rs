@@ -294,8 +294,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let mut before = take_over(config.again.as_ref());
     let names = others.iter().map(|one| one.declare().name);
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
-    let go_on = before.as_mut().map(|before| before.keys(&names));
-    let go_on = go_on.unwrap_or_default();
+    let go_on = before.as_mut().map_or_default(|before| before.keys(&names));
     let left = before::settle(&host, &go_on).await;
     host.with(|server, _| {
         server.list_linked(linked::Linked::read(&config.dir));
@@ -304,9 +303,10 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let start = config.start;
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
     offer_agent(&host, address.path(), &config.stop);
+    let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
-    let terminals = Terminals::new(config.engine, settings, start.login, own);
-    let terminals = Arc::new(terminals);
+    let engine = config.engine;
+    let terminals = Terminals::new(engine, settings, start.login, own, &config.dir, file);
     let (first, pump) = hold(&host, terminals.clone(), before.as_mut());
     let others = others.into_iter();
     let others = others.map(|creator| hold(&host, creator, before.as_mut()));
@@ -318,17 +318,18 @@ pub async fn serve(config: Config) -> Result<(), Error> {
 
     let sums = tokio::task::spawn_local(run_summary_flush_task());
     keep_awake::spawn(host.clone(), &config.stop);
-    let alone_for = start.alone_for;
     // What went on in this process did not end with the one before.
     let is_wanted = before.is_none() && start.again;
+    // Whose lines are kept is known before anything runs.
+    terminals.keep_lines(&host);
     let listener = Rc::new(match before {
         Some(before) => before.went_on(&host, &go_on).await,
         None => start::cold(&host, start.first, &address).await?,
     });
     // What a person starts from here on is theirs, even if it ends at once.
-    let over = again::over(&host);
     // Clients come in meanwhile: with many blocks it takes a while.
-    let stops = tokio::task::spawn_local(came::begin(host.clone(), over, left, is_wanted));
+    let begins = came::begin(host.clone(), again::over(&host), left, is_wanted);
+    let stops = tokio::task::spawn_local(begins);
     // Before anyone can do what a hook waits for.
     let beside = config.plugins;
     let beside = beside.map(|run| Beside::start(&host, run, address.path().to_owned()));
@@ -346,7 +347,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         address.path().clone_into(&mut server.at);
     });
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
-    if let Some(within) = alone_for {
+    if let Some(within) = start.alone_for {
         tokio::task::spawn_local(start::alone(host.clone(), within, config.stop.clone()));
     }
     let hangs_up = CancellationToken::new();
@@ -357,6 +358,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let upgrade = config.again.as_ref().map(|again| Upgrade {
         host: &host,
         creators: &creators,
+        terminals: &terminals,
         listener: &listener,
         beside: beside.as_ref(),
         again,
@@ -376,7 +378,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     // Nobody else comes in, and the ways in stay until those here have heard.
     open.send_replace(false);
     tokio::join!(
-        terminals.shut(LAST_WORDS),
+        terminals.shut(&host, LAST_WORDS),
         handover::part(&host),
         end_plugins(beside)
     );
