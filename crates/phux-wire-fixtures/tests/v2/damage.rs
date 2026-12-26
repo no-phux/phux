@@ -63,10 +63,19 @@ fn view_frame(view: &str) -> Bytes {
     build(spec.byte, &[(1, id), (4, view.as_bytes().to_vec())])
 }
 
+fn viewed(view: &str) -> Result<SessionView, Fault> {
+    match FromServer::decode(&view_frame(view)) {
+        Ok(FromServer::Client(ToClient::SessionViewed(message))) => message.view.read(),
+        Ok(other) => panic!("{other:?}"),
+        Err(error) => {
+            assert_eq!(error.request_id, Some(3));
+            Err(error.fault)
+        }
+    }
+}
+
 fn fault(view: &str) -> Fault {
-    let error = FromServer::decode(&view_frame(view)).unwrap_err();
-    assert_eq!(error.request_id, Some(3));
-    error.fault
+    viewed(view).unwrap_err()
 }
 
 #[test]
@@ -80,7 +89,7 @@ fn a_record_from_a_peer_is_bounded_like_a_stored_row() {
         let open = "[".repeat(levels);
         view(&format!("\"later\":{open}{}", "]".repeat(levels)))
     };
-    assert!(FromServer::decode(&view_frame(&nested(MAX_NESTING - 1))).is_ok());
+    assert!(viewed(&nested(MAX_NESTING - 1)).is_ok());
     let deep = fault(&nested(MAX_NESTING));
     assert!(deep.to_string().contains("nests past"), "{deep}");
     let much_deeper = fault(&nested(500_000));
@@ -115,7 +124,7 @@ fn the_deepest_tab_crosses_the_wire() {
         let again = FromServer::decode(&out.freeze()).unwrap();
         assert_eq!(again, FromServer::Client(message.clone()));
         match message {
-            phux_protocol::v2::ToClient::SessionViewed(message) => *message.view,
+            ToClient::SessionViewed(message) => message.view.read().unwrap(),
             other => panic!("{other:?}"),
         }
     };

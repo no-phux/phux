@@ -325,10 +325,10 @@ impl Happened {
 type Views = BTreeMap<SessionKey, SessionView>;
 
 fn read(host: &Host, viewer: &Viewer<'_>) -> Views {
-    let all = host.model.sessions().filter_map(|session| {
-        let view = host.moment().session(session.key, viewer).unwrap()?;
-        Some((session.key, view))
-    });
+    let all = host
+        .model
+        .sessions()
+        .filter_map(|session| Some((session.key, host.reads(session.key, viewer)?)));
     all.collect()
 }
 
@@ -405,10 +405,8 @@ fn told_now(host: &Host, views: &Views, sees: impl Fn(&Block) -> bool) -> Option
 
 /// A view with nothing in it, for a session nobody read before.
 fn empty(host: &Host) -> SessionView {
-    let view = Host::new()
-        .moment()
-        .session(host.model.intake(), &Viewer::owner());
-    let mut view = view.unwrap().expect("the intake session is always there");
+    let view = Host::new().reads(host.model.intake(), &Viewer::owner());
+    let mut view = view.expect("the intake session is always there");
     view.view = 0;
     view
 }

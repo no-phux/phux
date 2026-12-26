@@ -7,7 +7,7 @@ use super::message::messages;
 use super::open::Kept;
 use super::party::Attribution;
 use super::status::Size;
-use super::value::{Data, Opaque, Secret, Text, TypedToken, open_byte};
+use super::value::{Data, Opaque, Secret, Text, TypedToken, Written, open_byte};
 use super::view::{Applied, CreatorList, FlavorList, HostView, Matches, Refusal, SessionView};
 use crate::caps::CompressionSet;
 use crate::ids::StreamId;
@@ -117,7 +117,7 @@ messages! {
             /// The request.
             request_id: u32 = 1,
             /// The session, or a part of it.
-            view: Box<SessionView> = 4,
+            view: Written<SessionView> = 4,
             /// Whether another part follows.
             more: Option<bool> = 5,
         }
