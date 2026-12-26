@@ -94,7 +94,7 @@ impl Any {
         std::fs::read_to_string(self.home().join("ssh.log")).unwrap_or_default()
     }
 
-    fn command(&self, args: &[&str]) -> Command {
+    pub fn command(&self, args: &[&str]) -> Command {
         let mut command = command(self.home(), &self.socket());
         command.args(args);
         command
