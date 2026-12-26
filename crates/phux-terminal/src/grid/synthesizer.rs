@@ -133,6 +133,7 @@ impl BoundedSnapshotBytes {
         let start = self.bytes.len();
         let mut room = guess.min(self.max_bytes.saturating_sub(start));
         loop {
+            self.bytes.truncate(start);
             self.bytes
                 .try_reserve_exact(room)
                 .map_err(|_| SynthesisError::OutOfMemory)?;

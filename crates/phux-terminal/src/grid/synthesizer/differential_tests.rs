@@ -11,6 +11,7 @@
 
 use libghostty_vt::terminal::ScrollViewport;
 
+use super::tests::blanks::seen_on_screen;
 use super::*;
 
 /// Seeds per geometry; each run is a few hundred operations.
@@ -288,24 +289,47 @@ impl Pair {
         }
         // `b`'s synthesizer rebuilds its pool every tick, so a fresh walk
         // here costs it nothing.
-        let source = wraps(&self.b);
+        let source = wraps(&self.b, &self.b);
         assert!(source.is_ok(), "{ctx}: read soft wraps");
         assert_eq!(
-            wraps(&self.mirror).ok(),
+            wraps(&self.mirror, &self.b).ok(),
             source.ok(),
             "{ctx}: mirror soft wraps"
         );
+        let (shown, wanted) = (seen_on_screen(&self.mirror), seen_on_screen(&self.b));
+        let (shown, wanted) = (shown.expect("mirror cells"), wanted.expect("cells"));
+        for (row, (shown, wanted)) in shown.iter().zip(&wanted).enumerate() {
+            assert_eq!(
+                &shown[..wanted.len()],
+                &wanted[..],
+                "{ctx}: mirror row {row}"
+            );
+        }
     }
 }
 
-/// Viewport rows that soft-wrap onto the next viewport row.
-fn wraps(t: &GhosttyTerminal<'_>) -> Result<Vec<u32>, SynthesisError> {
+/// Viewport rows of `t` that soft-wrap onto the next viewport row. Those whose last cell in `source`
+/// was erased since are left out: libghostty's replay does not mark them.
+fn wraps(
+    t: &GhosttyTerminal<'_>,
+    source: &GhosttyTerminal<'_>,
+) -> Result<Vec<u32>, SynthesisError> {
     let screen = SnapshotSynthesizer::new()?.screen_state(t, 0)?;
     let last = u32::from(screen.rows).saturating_sub(1);
     let mut lines = screen.soft_wrap.map_or_default(|wrap| wrap.lines);
     // The bottom row's wrap continues off screen: nothing below can mark it.
     lines.retain(|&row| row < last);
-    Ok(lines)
+    let mut kept = Vec::new();
+    for y in lines {
+        let x = screen.cols - 1;
+        let cell = source
+            .grid_ref(Point::Viewport(PointCoordinate { x, y }))?
+            .cell()?;
+        if cell.has_text()? || cell.wide()? != CellWide::Narrow {
+            kept.push(y);
+        }
+    }
+    Ok(kept)
 }
 
 fn run(seed: u64, (cols, rows): (u16, u16)) -> (usize, usize) {
