@@ -335,6 +335,7 @@ fn run(dir: PathBuf, heard: Arc<Heard>, stop: CancellationToken, judges_within: 
         history: phux_config::ScrollbackLimits::default(),
         creators: vec![Arc::new(Asker { echo, heard })],
         judges_within,
+        plugins: None,
         stop,
         again: None,
     };

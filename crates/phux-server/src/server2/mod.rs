@@ -63,12 +63,14 @@ mod calls;
 mod client;
 mod closing;
 pub(crate) mod handover;
+mod hooks;
 mod host;
 mod keep;
 mod lease;
 mod machine;
 mod others;
 mod place;
+mod plugins;
 mod rest;
 mod same;
 mod send;
@@ -98,10 +100,12 @@ use tokio_util::sync::CancellationToken;
 
 use crate::creators::{Linked, Registry};
 use crate::org_store::v2::{self, Seed, Store};
+use crate::plugin_startup::{PluginStartupConfig, config_from};
 use crate::state::{OsKeys, now_stamp};
 use handover::{Before, Door, Upgrade};
 use host::Host;
 use keep::Stored;
+use plugins::Beside;
 use rest::Rest;
 use terminal::Terminals;
 
@@ -133,6 +137,8 @@ pub struct Config {
     /// How long a creator gets to judge an answer before its sender hears
     /// that nobody knows.
     pub judges_within: Duration,
+    /// What runs beside it: scripts of plugins, and commands on an event.
+    pub plugins: Option<PluginStartupConfig>,
     /// Ends the server.
     pub stop: CancellationToken,
     /// How the program that takes its place is started. Without it, nothing
@@ -217,7 +223,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         config.shell,
         config.notes,
         config.history,
-        socket,
+        socket.clone(),
     );
     let terminals = Arc::new(terminals);
     let (first, mut pump) = hold(&host, terminals.clone(), before.as_mut());
@@ -233,6 +239,9 @@ pub async fn serve(config: Config) -> Result<(), Error> {
         // The store's lock is held, so whatever socket is there is a dead one.
         None => place::listen(&config.dir)?,
     });
+    // Before anyone can do what a hook waits for.
+    let beside = config.plugins;
+    let beside = beside.map(|run| Beside::start(&host, run, socket));
     let accept = || tokio::task::spawn_local(socket::accept(host.clone(), listener.clone()));
     let mut accepts = accept();
     let ended = loop {
@@ -252,6 +261,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
             host: &host,
             creators: &creators,
             listener: &listener,
+            beside: beside.as_ref(),
             again,
         };
         tokio::select! {
@@ -264,7 +274,11 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     for task in [accepts, wakes, pump].into_iter().chain(others) {
         task.abort();
     }
-    terminals.shut(LAST_WORDS).await;
+    tokio::join!(terminals.shut(LAST_WORDS), async {
+        if let Some(beside) = beside {
+            beside.end().await;
+        }
+    });
     drop(std::fs::remove_file(config.dir.join(SOCKET)));
     ended
 }
@@ -344,6 +358,7 @@ pub fn run(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
+    let plugins = Some(config_from(&loader::config_path(), &theirs.plugins, &dir));
     let stop = CancellationToken::new();
     let config = Config {
         dir,
@@ -354,6 +369,7 @@ pub fn run(
         history: theirs.defaults.scrollback_limits(),
         creators: Vec::new(),
         judges_within: JUDGES_WITHIN,
+        plugins,
         stop: stop.clone(),
         again: Some(again),
     };

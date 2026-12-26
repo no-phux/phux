@@ -6,6 +6,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::EndWhy;
 
 use super::host::Server;
+use super::plugins::Plugins;
 use super::rest::Heard;
 use super::terminal::{BELL, Terminals};
 use super::{before, same};
@@ -51,6 +52,9 @@ impl Server {
                 Err(why) => tracing::error!(%why, "a commit can't be told"),
             }
         }
+        if let Some(plugins) = &mut self.plugins {
+            plugins.hear(told.events(&self.live, &followed, &Plugins::viewer()));
+        }
         if let Some(receipt) = &commit.transition.receipt {
             self.young.note(receipt, commit.at);
         }
@@ -79,12 +83,16 @@ impl Server {
     }
 
     /// Tell what changed beside the records.
-    pub(super) fn announce(&self, news: &edge2::News) {
+    pub(super) fn announce(&mut self, news: &edge2::News) {
         for client in self.clients.values().filter(|client| client.listens()) {
             match news.events(&self.known, &self.live, &client.viewer(), None) {
                 Ok(events) => client.tell(events),
                 Err(why) => tracing::error!(%why, "a change can't be told"),
             }
+        }
+        if let Some(plugins) = &mut self.plugins {
+            let sent = news.events(&self.known, &self.live, &Plugins::viewer(), None);
+            plugins.hear(sent);
         }
     }
 
