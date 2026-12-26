@@ -120,6 +120,38 @@ test "a pane is taken into a session that has no tab left" {
     assert asked(mut c).len() == 1 && c.client.notices.is_empty()
 }
 
+/// The second pane is in no tab.
+priv fn with_one_apart() -> Core fails { std.Malformed } {
+    let c = met()?
+    let k = c.block_of(PaneId.local(2)) ?? { return c }
+    let l = std.mem.take(mut c.two) ?? { return c }
+    let v = std.mem.take(mut l.mirror.view) ?? { return c }
+    for b in mut v.blocks { if b.block.key == k { b.block.detached = .Some(.Other { word: "not_placed" }) } }
+    for t in mut v.tabs { if t.layout.without([k]) is .Some(rest) { t.layout = rest } }
+    l.mirror.view = .Some(move v)
+    c.two = .Some(move l)
+    c.show_two()
+    let _ = gone_out(mut c)
+    c
+}
+
+test "a pane that no tab shows is moved beside another in one step" {
+    let c = with_one_apart()?
+    assert c.hidden_two().len() == 1
+    c.act(.MovePane { pane: PaneId.local(2), beside: PaneId.local(1), side: .Right })
+    let all = asked(mut c)
+    assert all.len() == 1 && all[0].contains("\"right\"")
+}
+
+test "one that is looked at by itself gets a tab before something stands beside it" {
+    let c = with_one_apart()?
+    c.act(.FocusPane { pane: PaneId.local(2) })
+    assert c.focused() == .Some(PaneId.local(2)) && asked(mut c).is_empty()
+    c.act(.Split { dir: .Horizontal })
+    let all = asked(mut c)
+    assert all.len() == 2 && all[0].contains("new_tab") && all[1].contains("\"right\"")
+}
+
 /// How many keys left.
 priv fn keys_out(mut c: Core) -> u64 {
     let n: u64 = 0

@@ -55,6 +55,15 @@ priv fn key_two(b: [u8]) -> Option<bphux.two.Key> { try { .Some(bphux.two.Key.of
 /// The block whose spot a pane is drawn in.
 priv fn Core.spot_two(c: Core, pane: PaneId) -> Option<bphux.two.Key> { key_two(c.entry_of(pane)?) }
 
+/// The spot that something is to stand beside. One that is looked at by itself, in no tab, gets a tab first.
+priv fn Core.side_two(mut c: Core, pane: PaneId) -> Option<bphux.two.Key> {
+    let k = c.spot_two(pane)?
+    let s = c.session_two()?
+    let apart = if c.two is .Some(l) && l.mirror.view is .Some(v) { v.tab_of(k) is .None } else { false }
+    if apart { c.ask_two(bphux.two.place_in_tab(k, s)) }
+    .Some(k)
+}
+
 /// A shell in the directory of a pane, if that runs on the server's own machine.
 pub fn Core.shell_two(c: Core, pane: PaneId) -> bphux.Launch {
     let none = bphux.Launch {}
@@ -82,7 +91,7 @@ pub fn Core.room_two(mut c: Core, from: PaneId, dir: SplitDir) -> Option<bphux.t
     let room = lay(t.root, c.area).any({ s => s.pane == from && (if dir is .Horizontal { s.rect.w } else { s.rect.h }) >= ROOM })
     if !room { c.say(.Warning, "There is no room for another pane here"); return .None }
     let zoomed = t.zoomed
-    let spot = c.spot_two(from)?
+    let spot = c.side_two(from)?
     if zoomed { c.zoom_two() }
     .Some(spot)
 }
@@ -124,10 +133,12 @@ pub fn Core.change_two(mut c: Core, a: Action) -> bool {
         .SetRatio { path, ratio } => { if divider(c.client.tabs[i].root, path, ratio) is .Some(m) { c.divide_two(m) } },
         .RenamePane { name } => { if c.block_of(focus) is .Some(key) { c.ask_two(bphux.two.rename(.Block { key }, name)) } },
         .MovePane { pane, beside, side } => {
-            let .Some(block) = c.spot_two(pane) else { return true }
-            let .Some(to) = c.spot_two(beside) else { return true }
-            c.ask_two(bphux.two.place_beside(block, to, two_side(side)))
-            let _ = c.focus_two(pane)
+            let .Some(to) = c.side_two(beside) else { return true }
+            if c.spot_two(pane) is .Some(block) {
+                c.ask_two(bphux.two.place_beside(block, to, two_side(side)))
+                let _ = c.focus_two(pane)
+            // One that no tab shows gets the keyboard when it is there.
+            } else if c.block_of(pane) is .Some(block) { c.bring_two(bphux.two.place_beside(block, to, two_side(side)), .Some(block)) }
         },
         .HidePane { pane } => {
             let .Some(s) = c.session_two() else { return true }
@@ -166,7 +177,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
         .SendPane { .. } => {},
         .TakePane { key, beside, side, .. } => {
             let .Some(block) = key_two(key) else { return true }
-            let to: Option<bphux.two.Key> = if beside is .Some(b) { c.spot_two(b) } else { .None }
+            let to: Option<bphux.two.Key> = if beside is .Some(b) { c.side_two(b) } else { .None }
             // The person sent it here, so it gets the keyboard.
             c.bring_two(if to is .Some(by) { bphux.two.place_beside(block, by, two_side(side)) } else { bphux.two.place_in_tab(block, s) }, .Some(block))
         },
@@ -188,7 +199,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             c.open_two(bphux.two.open_tab(s, c.next_two(), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, ""))
         },
         .NewPaneBeside { pane, side, cwd, argv } => {
-            if c.spot_two(pane) is .Some(spot) { c.open_two(bphux.two.open_beside(spot, two_side(side), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, "")) }
+            if c.side_two(pane) is .Some(spot) { c.open_two(bphux.two.open_beside(spot, two_side(side), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, "")) }
         },
         .NewTabIn { cwd, host } => {
             if !host.is_empty() { return false }

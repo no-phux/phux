@@ -155,7 +155,10 @@ pub fn Core.pane_keyed(c: Core, key: [u8]) -> Option<PaneId> {
 pub fn Stopped.name(s: Stopped) -> str { bphux.key_text(s.key) }
 
 /// The same for a pane of any session, or empty.
-pub fn Core.key_name(c: Core, id: PaneId) -> str { if c.member_of(id) is .Some(m) { bphux.key_text(m.key) } else { "" } }
+pub fn Core.key_name(c: Core, id: PaneId) -> str {
+    if c.block_of(id) is .Some(k) { return k.text() }
+    if c.member_of(id) is .Some(m) { bphux.key_text(m.key) } else { "" }
+}
 
 /// Those of one session that did not come back.
 pub fn Core.stopped_in(c: Core, session: u32) -> Vec<Stopped> {
