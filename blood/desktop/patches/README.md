@@ -23,9 +23,9 @@ A patch goes when Blood's issue beside it is done, or when its code can live in 
 
 | Patch | What a program gets | Blood's issue |
 | --- | --- | --- |
-| 0001 | Linux, for the C in `../native`: `blood_linux_tap` hears what the display says to a window before `ui` does, `blood_linux_native` hands out the window, `blood_linux_ime` takes composed text. An app that taps also gets Ctrl+Q and F11 | #159, #4339 |
+| 0001 | Linux, for the C in `../native`: `blood_linux_tap` hears what the display says to a window before `ui` does, `blood_linux_native` hands out the window, `blood_linux_ime` takes composed text | #159 |
 | 0002 | Linux: both axes, and the phases of a touchpad | #687 |
-| 0003 | Linux: Ctrl+Shift+comma is the key of the comma, Insert and the arrows of the keypad arrive | #5569, #5571 |
+| 0003 | Linux: Ctrl+Shift+comma is the key of the comma. An app that taps the window gets Ctrl+Q and F11 | #5571, #4339 |
 | 0004 | macOS: `blood_ui_set_option_is_alt` names the Option keys that type no letter while an input method is on | #6239 |
 | 0005 | The side buttons of a mouse, also for programs in a terminal | #3940 |
 | 0006 | Wayland: `EV_PREEDIT` and `EV_COMMIT` through text-input-v3 | #174 |

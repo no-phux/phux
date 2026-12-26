@@ -363,7 +363,7 @@ index 0000000000000000000000000000000000000000..e150fd3619e5b3d3fcc5aa1d2459cae3
 +    memset(l, 0, sizeof(*l));
 +}
 diff --git a/pkg/ui/linux/shaders.wgsl.inc b/pkg/ui/linux/shaders.wgsl.inc
-index 956086c1b9977e0da2afc5e8fe302e8661a0f476..45672e2f7a92c248e28197ba29623c6c940aa787 100644
+index f03b5544aa045317220539df3dfcc15f7b15decb..3870fc6dc49c1fcbf2c99e88c4774fcc02818303 100644
 --- a/pkg/ui/linux/shaders.wgsl.inc
 +++ b/pkg/ui/linux/shaders.wgsl.inc
 @@ -77,6 +77,8 @@ struct ClipRect {
@@ -437,10 +437,10 @@ index 0000000000000000000000000000000000000000..b8ec654f48b9ec7b909ec548a283f96a
 +    hb_shape(font, buf, one_width ? apart : NULL, one_width ? 2u : 0u);
 +}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 2bae8bf9abc59c7f11cbf489bd86f922b904bdac..02c06385c61f7296b17bc2ab4a8d39676ef6e161 100644
+index 1ffd3fbe1657721dc7930314f195006da9324a6d..55095bb2bad04470458db771dc4ce566192c61a2 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -1560,6 +1560,8 @@ static void linux_lower_icons(
+@@ -1572,6 +1572,8 @@ static void linux_lower_icons(
              glyph = ui_lookup_symbol(name, ic->byte_len);
          }
          tr.face = 0u;
@@ -449,8 +449,8 @@ index 2bae8bf9abc59c7f11cbf489bd86f922b904bdac..02c06385c61f7296b17bc2ab4a8d3967
  
          // File and emoji icons ignore size_milli (matching macOS). Symbol icons clamp explicit
          // size_milli to 0.95*side, and glyphs are fitted against actual shaped advance so wide
-@@ -1571,7 +1573,7 @@ static void linux_lower_icons(
-             float req_pt = (float)ic->size_milli / 16.0f;
+@@ -1583,7 +1585,7 @@ static void linux_lower_icons(
+             float req_pt = (float)ic->size_milli / 64.0f;
              pt = req_pt < cap_pt ? req_pt : cap_pt;
          } else {
 -            pt = side * ((base_kind == UI_ICON_EMOJI) ? 0.65f : 0.8f);
@@ -459,7 +459,7 @@ index 2bae8bf9abc59c7f11cbf489bd86f922b904bdac..02c06385c61f7296b17bc2ab4a8d3967
          if (txt && side > 1.0f) {
              const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index d656f49e6529d23c4c3aab47bed5c35901195a8a..b34bf33455c2a48c1a0e44cde5fbf3d9d55959a7 100644
+index e8cc43798d337a9f6ae4bb27530d7aca2c0ffc3a..1de2395a42469eff61382f624555f1d3f058f10b 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -178,7 +178,7 @@ typedef struct LinuxShell {
@@ -470,9 +470,9 @@ index d656f49e6529d23c4c3aab47bed5c35901195a8a..b34bf33455c2a48c1a0e44cde5fbf3d9
 +    int32_t                           ti_sent[4]; // the place the compositor was told last
      bool                              ti_pending_preedit;
      bool                              ti_pending_commit;
-     char                              ti_preedit_pend[UI_IME_BUF_CAP];
+     bool                              ti_commit_failed;
 diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
-index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd39ce951e0 100644
+index 881c210f4e9e1c7ccd31a251110d54f1e2f72339..c086c2fa8de2e941e55e05a6902d8a45ea19bff8 100644
 --- a/pkg/ui/linux/text_linux.c
 +++ b/pkg/ui/linux/text_linux.c
 @@ -22,6 +22,8 @@ UI_LINUX_DEP_LIB("freetype");
@@ -484,7 +484,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
  
  #define FONT_CACHE   96u
  // The glyph map is open-addressed; GLYPH_BITS sizes it, a power of two.
-@@ -44,6 +46,11 @@ _Static_assert(SHAPE_CACHE_MAX_GLYPHS <= SHAPE_INIT_CAP, "SHAPE_CACHE_MAX_GLYPHS
+@@ -43,6 +45,11 @@ _Static_assert(SHAPE_CACHE_MAX_GLYPHS <= SHAPE_INIT_CAP, "SHAPE_CACHE_MAX_GLYPHS
  #define GLYPH_SINGLE_BIN_PX 128u
  // The fallback face takes the slot after the last registrable one.
  #define FALLBACK_SLOT UI_FACE_SLOTS
@@ -496,7 +496,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
  
  // Where a face slot's glyphs come from: a font file and the face inside it.
  typedef struct {
-@@ -61,6 +68,8 @@ typedef struct {
+@@ -60,6 +67,8 @@ typedef struct {
      float      descent_px;
      float      line_px;
      float      cap_px;
@@ -505,7 +505,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      uint64_t   last_use;
      bool       used;
  } SizedFont;
-@@ -69,15 +78,16 @@ typedef struct {
+@@ -68,15 +77,16 @@ typedef struct {
      uint64_t key;
      uint16_t x, y, w, h;
      int16_t  bx, by;
@@ -524,7 +524,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
  } Shaped;
  
  // One cached shaped run: keyed by (font_key, fb_key, byte_len, bytes[0..byte_len]).
-@@ -107,12 +117,17 @@ struct UiText {
+@@ -106,12 +116,17 @@ struct UiText {
      float        scale;
      FaceFile     faces[UI_FACE_SLOTS];
      FaceFile     fallback;
@@ -542,7 +542,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      // Set when a glyph did not fit: ui_text_begin_frame starts the atlas over.
      bool         atlas_full;
      hb_buffer_t *buf;
-@@ -172,8 +187,13 @@ static bool fc_find(const char *object, const char *name, int weight, bool exact
+@@ -171,8 +186,13 @@ static bool fc_find(const char *object, const char *name, int weight, bool exact
  static void forget_glyphs(UiText *t) {
      memset(t->glyphs, 0, sizeof(t->glyphs));
      memset(t->atlas, 0, (size_t)UI_ATLAS_DIM * UI_ATLAS_DIM);
@@ -556,7 +556,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      t->atlas_full = false;
  }
  
-@@ -226,6 +246,8 @@ void ui_text_destroy(UiText *t) {
+@@ -225,6 +245,8 @@ void ui_text_destroy(UiText *t) {
      if (t->ft) FT_Done_FreeType(t->ft);
      free(t->shaped);
      free(t->atlas);
@@ -565,7 +565,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      forget_shapes(t);
      free(t);
  }
-@@ -276,22 +298,8 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+@@ -275,22 +297,8 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
      return found.set;
  }
  
@@ -581,7 +581,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
 -        if (slot >= UI_FACE_SLOTS || !t->faces[slot].set) slot = 0;
 -        ff = &t->faces[slot];
 -    }
--    float pt = (float)size_milli / 16.0f;
+-    float pt = (float)size_milli / 64.0f;
 -    if (pt < 6.0f) pt = 6.0f;
 -    float q4 = roundf(pt * t->scale * 4.0f);
 -    uint32_t px_q4 = q4 < 24.0f ? 24u : (q4 > 65535.0f ? 65535u : (uint32_t)q4);
@@ -590,7 +590,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      uint32_t key = (slot << 16) | px_q4;
      uint32_t free_ix = FONT_CACHE, cold = FONT_CACHE;
      for (uint32_t i = 0; i < FONT_CACHE; i++) {
-@@ -311,8 +319,9 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+@@ -310,8 +318,9 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
      SizedFont *f = &t->fonts[free_ix < FONT_CACHE ? free_ix : cold];
      if (f->used) drop_font(f);
      FT_Face face = NULL;
@@ -602,7 +602,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
          FT_Done_Face(face);
          return NULL;
      }
-@@ -321,8 +330,10 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+@@ -320,8 +329,10 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
          FT_Done_Face(face);
          return NULL;
      }
@@ -613,7 +613,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      f->hb = hb;
      f->ascent_px = (float)face->size->metrics.ascender / 64.0f;
      f->descent_px = -(float)face->size->metrics.descender / 64.0f;
-@@ -348,6 +359,92 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
+@@ -347,6 +358,92 @@ static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
      return f;
  }
  
@@ -634,7 +634,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
 +        if (slot >= UI_FACE_SLOTS || !t->faces[slot].set) slot = 0;
 +        ff = &t->faces[slot];
 +    }
-+    float pt = (float)size_milli / 16.0f;
++    float pt = (float)size_milli / 64.0f;
 +    if (pt < 6.0f) pt = 6.0f;
 +    float q4 = roundf(pt * t->scale * 4.0f);
 +    uint32_t px_q4 = q4 < 24.0f ? 24u : (q4 > 65535.0f ? 65535u : (uint32_t)q4);
@@ -706,7 +706,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
  static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t subbin) {
      // slot and size 25 bits | glyph 24 | subpixel bin 2.
      uint64_t key = ((uint64_t)f->key << 26) | ((uint64_t)(gid & 0xFFFFFFu) << 2) | (uint64_t)(subbin & 3u);
-@@ -361,10 +458,13 @@ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t
+@@ -360,10 +457,13 @@ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t
      // 64 occupied probes is a saturated map, not a missing glyph: start over.
      if (ix == GLYPH_CAP) { t->atlas_full = true; return NULL; }
      GlyphEntry *e = &t->glyphs[ix];
@@ -721,7 +721,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      if (!err) err = FT_Render_Glyph(f->ft->glyph, FT_RENDER_MODE_NORMAL);
      FT_Set_Transform(f->ft, NULL, NULL);
      const FT_Bitmap *bm = &f->ft->glyph->bitmap;
-@@ -446,7 +546,83 @@ static uint32_t ensure_shaped(UiText *t, uint32_t need) {
+@@ -445,7 +545,83 @@ static uint32_t ensure_shaped(UiText *t, uint32_t need) {
      return need;
  }
  
@@ -806,7 +806,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
  // and, through width_px, their whole advance, and returns the glyphs in *out_glyphs.
  static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, float *width_px, const Shaped **out_glyphs) {
      if (!s || len == 0u) {
-@@ -477,35 +653,23 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+@@ -476,35 +652,23 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
              }
          }
      }
@@ -856,7 +856,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
          size_t glyph_bytes = (size_t)n * sizeof(Shaped);
          size_t total = glyph_bytes + (size_t)len;
          void *raw = malloc(total);
-@@ -539,12 +703,14 @@ typedef struct {
+@@ -538,12 +702,14 @@ typedef struct {
  
  static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx, float base_px, float dy) {
      if (em->n >= em->cap || !isfinite(gx) || !isfinite(base_px) || !isfinite(dy)) return;
@@ -873,7 +873,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      GlyphInst *g = &em->out[em->n++];
      // At rest a glyph is the raster of its quarter-pixel bin on a whole pixel, and its baseline is
      // on a whole pixel. A run in motion is that same raster moved by its shift, between pixels
-@@ -564,7 +730,24 @@ static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx
+@@ -563,7 +729,24 @@ static void emit_glyph(UiText *t, Emit *em, SizedFont *f, uint32_t gid, float gx
      g->size = (blood_f16x2){ (_Float16)(e->w * em->zoom), (_Float16)(e->h * em->zoom_y) };
      g->uv_pos = (blood_f16x2){ (_Float16)((float)e->x * inv), (_Float16)((float)e->y * inv) };
      g->uv_size = (blood_f16x2){ (_Float16)((float)e->w * inv), (_Float16)((float)e->h * inv) };
@@ -899,7 +899,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
  }
  
  // Shaped glyphs [i0, i1) from pen x_px on the baseline base_px.
-@@ -572,7 +755,12 @@ static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const S
+@@ -571,7 +754,12 @@ static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const S
      float pen = x_px;
      for (uint32_t i = i0; i < i1; i++) {
          const Shaped *g = &shaped[i];
@@ -913,7 +913,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
          pen += g->adv;
      }
  }
-@@ -785,6 +973,15 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
+@@ -782,6 +970,15 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
      return true;
  }
  
@@ -929,7 +929,7 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
  const uint8_t *ui_text_atlas(const UiText *t) {
      return t ? t->atlas : NULL;
  }
-@@ -884,6 +1081,11 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
+@@ -881,6 +1078,11 @@ bool ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1) {
      return false;
  }
  
@@ -942,10 +942,10 @@ index ca2a9d2c27c28136bf72ebadf7da2c76ae1554f8..f6a6d8d7d5cafb05c2066deff609edd3
      (void)t;
      errno = ENOSYS;
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
-index edd8bac05150dd934730db206390d8eb6e90a6f0..c52810d7e6e5b2167a6295b8643c1e7a781b4950 100644
+index 989db31309b195cc4c652405e9c05d2e44e05dcc..b15d0307b555e93feb24deb189a7f905001a1f7e 100644
 --- a/pkg/ui/linux/ui_linux.h
 +++ b/pkg/ui/linux/ui_linux.h
-@@ -179,6 +179,11 @@ uint32_t       ui_text_shape_band(
+@@ -182,6 +182,11 @@ uint32_t       ui_text_shape_band(
  // The atlas rows written since the last call, [*y0, *y1); false when there are none.
  bool           ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1);
  const uint8_t *ui_text_atlas(const UiText *t);
@@ -958,7 +958,7 @@ index edd8bac05150dd934730db206390d8eb6e90a6f0..c52810d7e6e5b2167a6295b8643c1e7a
  // out[0..4] = ascent, descent (positive), leading, cap height in points.
  bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index b6899595c446d5f363b10d1f873325cb353b09b3..878d87c836387ff09ca25ddf5032c1356ddd8416 100644
+index 7be320eb90fe8ac0e21829db69a3e7ed88cd2fa5..3928f4c9b2a587c4ae2e312a4313db5426bdec68 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
 @@ -116,6 +116,9 @@ struct UiGpu {
