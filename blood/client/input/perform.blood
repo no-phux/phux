@@ -47,7 +47,7 @@ priv fn far_session(c: bphux.state.Client, host: str, name: str) -> bphux.state.
 /// What a bound action does, on pane `focus` where it is about one. `.None` when it has nothing to act on, such as a kill with no pane.
 /// Modes and copy mode are `Input`'s to start. `last` is the session used before this one.
 pub fn perform(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>, a: Named) -> Option<bphux.state.Action> {
-    if !map.offers_this(a) { return .Some(unsupported(a.name)) }
+    if !map.offers(a.name) { return .Some(unsupported(a.name)) }
     match a.name {
         "agent-fleet" => .Some(agent_fleet(c)),
         "fork-agent" => .Some(fork_agent(c, focus, a.str_arg("place") == .Some("tab"))),
