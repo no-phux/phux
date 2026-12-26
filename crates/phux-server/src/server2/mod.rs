@@ -281,6 +281,7 @@ const HANGS_UP_WITHIN: Duration = Duration::from_secs(5);
 pub async fn serve(config: Config) -> Result<(), Error> {
     let (door, asks) = Door::new(config.again.as_ref());
     let host = host(&config, door)?;
+    settings::at_hang_up(host.clone(), config.stop.clone())?;
     let goes_on = config.again.as_ref().is_some_and(Again::goes_on);
     let (policy, listening) = listeners::asked(config.listen, goes_on)?;
     // The store is locked, so nobody else writes in this directory.
@@ -374,21 +375,32 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     }
     // Nobody else comes in, and the ways in stay until those here have heard.
     open.send_replace(false);
-    tokio::join!(terminals.shut(LAST_WORDS), handover::part(&host), async {
-        if let Some(beside) = beside {
-            beside.end().await;
-        }
-    });
-    hangs_up.cancel();
-    if let Some(outside) = outside {
-        drop(tokio::time::timeout(HANGS_UP_WITHIN, outside).await);
-    }
+    tokio::join!(
+        terminals.shut(LAST_WORDS),
+        handover::part(&host),
+        end_plugins(beside)
+    );
+    hang_up(&hangs_up, outside).await;
     keep_awake::release();
     // Whoever finds the address free starts here at once.
     drop(audit);
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     Ok(())
+}
+
+async fn end_plugins(beside: Option<Beside>) {
+    if let Some(beside) = beside {
+        beside.end().await;
+    }
+}
+
+/// Let those from elsewhere go, who have heard by now that it ends.
+async fn hang_up(hangs_up: &CancellationToken, outside: Option<JoinHandle<()>>) {
+    hangs_up.cancel();
+    if let Some(outside) = outside {
+        drop(tokio::time::timeout(HANGS_UP_WITHIN, outside).await);
+    }
 }
 
 /// Where it is reached. One that goes on for another has that address already.
