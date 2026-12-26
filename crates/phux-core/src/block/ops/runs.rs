@@ -364,7 +364,7 @@ impl Work<'_> {
     }
 
     /// A run ended. Its block goes too unless it is kept, or how it ended is
-    /// worth reading: it never started, or nobody saw.
+    /// worth reading: it never started, or nobody saw and it is missed.
     fn run_ended(&mut self, key: BlockKey, id: RunId, outcome: &Outcome) -> Result<(), Refusal> {
         if self.stop_reported(key, id, false)? {
             self.say_ended(key, id, outcome.ends_in(), Some(&outcome.clone().into()));
@@ -377,8 +377,13 @@ impl Work<'_> {
             run.ended = Some(now);
             run.outcome = Some(outcome.clone().into());
         })?;
-        let seen = !matches!(outcome, Outcome::NotStarted { .. } | Outcome::Unobserved);
-        if !seen || self.block(key)?.on_end == OnEnd::Keep {
+        let block = self.block(key)?;
+        let stays = match outcome {
+            Outcome::NotStarted { .. } => true,
+            Outcome::Unobserved => block.facts.is_missed(),
+            _ => false,
+        };
+        if stays || block.on_end == OnEnd::Keep {
             // It exited, so whoever ran it was done. A signal, or an end
             // nobody saw, is something to recover from.
             let done = matches!(outcome, Outcome::Exited { .. });
