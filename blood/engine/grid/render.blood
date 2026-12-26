@@ -121,8 +121,8 @@ pub fn render_state_update(state: Option<Addr>, t: Option<Addr>) -> i32 {
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
         let f = load<Frame>(state)
-        update_frame(mut f, mut term)
-        update_images(mut f, mut term)
+        update_frame(mut f, mut term[0])
+        update_images(mut f, mut term[0])
         store<Frame>(state, f)
     }
 }

@@ -97,11 +97,11 @@ pub fn terminal_compress(t: Option<Addr>, mode: i32, out: Option<Addr>) -> i32 {
     provide { std.Unsafe } {
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
-        let done = term.vt.compress_cold_scrollback(if mode == MODE_STEP { 1 } else { UNLIMITED })
-        term.freed = term.freed || done.pages_compressed > 0
+        let done = term[0].vt.compress_cold_scrollback(if mode == MODE_STEP { 1 } else { UNLIMITED })
+        term[0].freed = term[0].freed || done.pages_compressed > 0
         if done.has_more { return store<i32>(out, RESULT_PENDING) }
         // The allocator keeps what packing freed until it is told.
-        if term.freed { term.freed = false; let _ = std.mem.trim_heap() }
+        if term[0].freed { term[0].freed = false; let _ = std.mem.trim_heap() }
         store<i32>(out, RESULT_COMPLETE)
     }
 }

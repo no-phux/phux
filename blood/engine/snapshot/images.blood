@@ -204,7 +204,7 @@ pub fn read_page_placements(mut r: Payload, plan: PixelPlan, alternate: bool, ro
     if rows == 0 || all.len() == 0 { return }
     let .Some(term) = take(t) else { return }
     let lost = height - rows
-    for p in all { place(mut term, alternate, p, if p.y >= lost && p.y < height { .Some(p.y - lost) } else { .None }, plan) }
+    for p in all { place(mut term[0], alternate, p, if p.y >= lost && p.y < height { .Some(p.y - lost) } else { .None }, plan) }
     give(t, move term)
 }
 
@@ -222,14 +222,14 @@ pub fn read_pixels(move body: Payload, screens: Vec<Option<Restored>>, mut plan:
     let .Some(term) = take(t) else { return nothing }
     defer { give(t, move term) }
     let generation = plan.waiting[i].frames[n].generation
-    if !is_awaited(term, alternate, generation) || !(has_pixels(images_on(term, alternate), id, n, generation)) { return nothing }
+    if !is_awaited(term[0], alternate, generation) || !(has_pixels(images_on(term[0], alternate), id, n, generation)) { return nothing }
     let at = r.skip(len)?
     r.done()?
     let pixels = blood_pixels(if n == 0 { plan.waiting[i].format } else { 1 }, r.b.view_of()[at..at + len])
-    if alternate == term.images_alternate { fill_image(mut term.vt.sink.kitty, id, n, move pixels) } else { fill_image(mut term.other_images, id, n, move pixels) }
+    if alternate == term[0].images_alternate { fill_image(mut term[0].vt.sink.kitty, id, n, move pixels) } else { fill_image(mut term[0].other_images, id, n, move pixels) }
     let left: Vec<Awaited> = []
-    for a in term.awaited { if a.alternate != alternate || a.generation != generation { left.push(a) } }
-    term.awaited = move left
+    for a in term[0].awaited { if a.alternate != alternate || a.generation != generation { left.push(a) } }
+    term[0].awaited = move left
     .Image { alternate, id, frame, bytes: len }
 }
 
