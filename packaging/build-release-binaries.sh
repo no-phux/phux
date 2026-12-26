@@ -52,7 +52,7 @@ if [[ ${PHUX_BUILD_CHANNEL:-stable} != stable ]]; then
 fi
 # The blood channel attaches with the terminal client in blood/client, which phux carries inside its
 # own executable: the archive's members, and so the installer and every updater, stay as they are.
-# An engine built elsewhere brings it along. A Mac's must be signed before it goes in.
+# An engine built elsewhere brings it along.
 features=()
 if [[ ${PHUX_BUILD_CHANNEL:-stable} == blood ]]; then
   # It ships with each push. A numbered release takes the time for whole-program optimization, which is

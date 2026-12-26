@@ -29,7 +29,9 @@ import {
   fixtures,
   manifest,
   manifestEntry,
+  NOTES,
   now,
+  origin,
   render,
   serverAssetName,
   SHA,
@@ -366,11 +368,6 @@ function prune(
 export const publishedSha = (channel: CommitChannel, product = "phux"): string =>
   entrySha(publishedManifest(channel), product);
 
-const NOTES: Record<CommitChannel, string> = {
-  next: "Moving next channel (green main). Not a stable release.",
-  blood: "Moving blood channel (green BLOOD: phux on the Blood engine). Not a stable release.",
-};
-
 /** Upload the assets of `dist` with their signed checksums, and check what arrived. */
 function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string, string>): Table[] {
   const paths = Object.keys(built).map((name) => join(dist, name));
@@ -420,6 +417,7 @@ function publishCommit(
   sha: string,
   dist: string,
   app: "keep" | "take-back",
+  builtBy?: string,
 ): void {
   valid(SHA, sha, "sha");
   const built = verifiedDist(channel, sha, dist);
@@ -442,6 +440,10 @@ function publishCommit(
     uploadFiles(channel, { [name]: text });
   }
 
+  if (builtBy !== undefined) {
+    ghRelease("edit", channel, "--notes", `${NOTES[channel]}\n\n${origin(sha, builtBy)}`);
+  }
+
   const previous = entrySha(current);
   if (previous) prune(channel, [sha, previous]);
   console.log(`published phux ${version} at ${sha} on ${channel}`);
@@ -455,12 +457,13 @@ export const releaseManifest: Command = {
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
   next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel;
-                                           with --no-desktop the channel has no Phux Blood after it
+                                           with --no-desktop the channel has no Phux Blood after it;
+                                           --built-by RUN names the run that built it in the notes
   blood-desktop --sha SHA --dist DIR       publish Phux Blood built at SHA to the blood channel
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
-    const options = { out: flag, sha: flag, dist: flag, tag: flag };
+    const options = { out: flag, sha: flag, dist: flag, tag: flag, "built-by": flag };
     const switches = {
       publish: { type: "boolean" },
       check: { type: "boolean" },
@@ -475,7 +478,8 @@ export const releaseManifest: Command = {
     if (rest.length > 0) throw new UsageError("too many arguments");
     if (isCommitChannel(command)) {
       const app = values["no-desktop"] === true ? "take-back" : "keep";
-      publishCommit(command, required(values.sha, "--sha"), required(values.dist, "--dist"), app);
+      const [sha, dist] = [required(values.sha, "--sha"), required(values.dist, "--dist")];
+      publishCommit(command, sha, dist, app, values["built-by"]);
       return 0;
     }
     switch (command) {
