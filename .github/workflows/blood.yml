@@ -26,10 +26,4 @@ jobs:
             tar -xzf phux-blood.*-aarch64-apple-darwin.tar.gz --strip-components 1
             ./phux --version
           done
-      - run: bun benchmarks/people.ts 8 "thin=$RUNNER_TEMP/thin/phux" "local=$RUNNER_TEMP/local/phux"
-      - if: ${{ !cancelled() }}
-        run: |
-          python3 --version
-          for i in 1 2 3 4; do for each in thin local; do
-            python3 benchmarks/echo_hops.py run "$RUNNER_TEMP/$each/phux" --keys 1500 --scenarios letter enter | tr -d ' \n' | sed "s/^/$each /"; echo
-          done; done
+      - run: bun benchmarks/people.ts 20 "thin=$RUNNER_TEMP/thin/phux" "local=$RUNNER_TEMP/local/phux"

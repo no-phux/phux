@@ -32,4 +32,11 @@ for (let r = 0; r < Number(rounds); r++) for (const each of r % 2 ? builds.toRev
     row(name, "panes20_wall_ms", performance.now() - t); row(name, "panes20_cpu_s", cpu() - c);
   } finally { server.kill(); await server.exited; rmSync(home, { recursive: true, force: true }); }
 }
-for (const [k, v] of [...at].toSorted(([a], [b]) => (a < b ? -1 : 1))) console.log(k, "median", mid(v).toFixed(2), "|", v.toSorted((a, b) => a - b).map((x) => x.toFixed(1)).join(" "));
+for (const [k, v] of [...at].toSorted(([a], [b]) => (a < b ? -1 : 1))) console.log(k, "median", mid(v).toFixed(2), "|", v.map((x) => x.toFixed(1)).join(" "));
+// Each round by itself: the second build against the first, in percent.
+const [a, b] = builds.map((x) => x.split("=")[0]!);
+for (const what of new Set([...at.keys()].map((k) => k.split(" ")[0]!))) {
+  const x = at.get(`${what} ${a}`)!, y = at.get(`${what} ${b}`)!;
+  const d = x.map((v, i) => (y[i]! / v - 1) * 100);
+  console.log("pairs", what, "median", mid(d).toFixed(1) + "%", "slower in", d.filter((v) => v > 0).length, "of", d.length, "|", d.map((v) => v.toFixed(0)).join(" "));
+}
