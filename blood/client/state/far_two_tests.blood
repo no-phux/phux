@@ -264,3 +264,18 @@ test "a key typed before that computer has said what runs is not for the next pr
     c.act(.SendKey { key: Key { code: 20, text: "c" } })
     assert sent_there(mut c).any { f => f.0 == bphux.two.INPUT }
 }
+
+test "a plugin's action is told that it cannot reach a tile of another computer" {
+    let c = with_guest()?
+    answers(mut c, YONDER, RUNS)?
+    shows_there(mut c, "$")?
+    let there = PaneId { host: "box", id: 3 }
+    assert c.held_run(there) is .Some(_)
+    let _ = gone_out(mut c)
+    let _ = sent_there(mut c)
+    c.ask_screen_two(there)
+    assert (c.talk_reply() ?? { assert false; return }).0.contains("runs on box")
+    c.paste_two(there, b"ls")
+    assert (c.talk_reply() ?? { assert false; return }).0.contains("runs on box")
+    assert gone_out(mut c).is_empty() && sent_there(mut c).is_empty()
+}
