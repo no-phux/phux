@@ -27,7 +27,7 @@ blood-unpack:
 # Clippy as phux is built: with all there is, without the Blood client, and without 2.0 too. What only
 # one of them compiles, no other sees.
 [private]
-blood-lint: lint
+blood-lint: fmt-check lint
     cargo clippy -p phux --features line2 --all-targets -- -D warnings
     cargo clippy -p phux -p phux-server --all-targets -- -D warnings
 

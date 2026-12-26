@@ -166,9 +166,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Only for a candidate: what lands is the very commit.
+  # For a candidate, which is the commit that lands.
   lint:
-    name: rust lint
     needs: [plan, engine]
     if: needs.plan.outputs.pool == 'true' && github.ref != 'refs/heads/BLOOD'
     runs-on: ubuntu-24.04-arm
@@ -184,9 +183,9 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: check
-      - run: nix develop -c just fmt-check blood-lint
+      - run: nix develop -c just blood-lint
 
-  # phux's tests linked with the engine, compiled once. main's cache is for arm64.
+  # phux's tests with the engine, compiled once. main's cache is for arm64.
   test-build:
     name: test build (arm64)
     needs: [plan, engine]
@@ -290,7 +289,7 @@ jobs:
           "$RUNNER_TEMP/pdev" bench blood/client
           "$RUNNER_TEMP/pdev" bench blood/engine
 
-  # Every probe, and those end-to-end tests of phux that can judge it. The second is on a server of 2.0.
+  # Every probe, and the end-to-end tests that can judge it. The second is on a server of 2.0.
   terminal:
     name: terminal client, ${{ matrix.check }}
     needs: [plan, test-build]
@@ -320,13 +319,13 @@ jobs:
     secrets: &cachix
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-  # After a new Blood or a changed patch. The app waits for it, the client does not.
+  # After a new Blood or patch. Only the app waits for it.
   windows:
     needs: [plan, engine]
     if: needs.plan.outputs.windows == 'true'
     uses: ./.github/workflows/desk-ui-linux.yml
 
-  # In real Chrome against a real server, both on this engine.
+  # Real Chrome against a real server, both on this engine.
   browser:
     name: browser
     needs: [plan, engine]
@@ -335,7 +334,7 @@ jobs:
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-  # It has tests of its own, and takes longest. So it builds its own engine, and starts with the others.
+  # It takes longest, so it builds its own engine and starts with the others.
   rune:
     name: rune
     needs: plan
@@ -367,7 +366,7 @@ jobs:
     uses: ./.github/workflows/blood-counts.yml
     secrets: *cachix
 
-  # The archives to publish. They wait for no test, and each is installed and attaches. What a candidate
+  # The archives to publish. They wait for no test, and each installs and attaches. What a candidate
   # built of this very commit is taken, and only the Mac signs its own.
   cli:
     needs: [plan, engine]
