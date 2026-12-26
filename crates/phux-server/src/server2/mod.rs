@@ -133,7 +133,7 @@ use terminal::Terminals;
 pub use answers::JUDGES_WITHIN;
 pub use handover::Again;
 pub use old::Old;
-pub use place::{SOCKET, dir_of};
+pub use place::{SOCKET, dir_of, dir_seen};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
