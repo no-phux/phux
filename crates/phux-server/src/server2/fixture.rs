@@ -12,6 +12,7 @@ use super::keep::Stored;
 use super::rest::Rest;
 use super::rights::{Rights, tests::a_model};
 use super::settings::{Current, Settings};
+use crate::audit::AuditActor;
 use crate::creators::Registry;
 use crate::policy::ConnectionGrant;
 use crate::state::{OsKeys, now_stamp};
@@ -45,6 +46,8 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         calls: 0,
         kind: PrincipalKind::Human,
         caller: owner(),
+        actor: AuditActor::server(),
+        proof: None,
         chunk: 1024,
         wants: wire::Subscription::default(),
         streams: 1,

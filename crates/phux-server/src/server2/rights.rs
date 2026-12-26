@@ -24,7 +24,6 @@ use phux_protocol::wire::frame::{ControlClass, ErrorCode};
 use phux_resource::creator::Need;
 
 use super::asks::{Answer, not_allowed};
-use super::client::Client;
 use super::host::Server;
 use crate::edge2::{No, Viewer};
 use crate::policy::{Authority, ConnectionGrant};
@@ -308,20 +307,16 @@ impl Rights {
     }
 }
 
-/// Refuse who is not the owner to take a block where anybody but the owner
-/// may do more with it. Else whoever may arrange two sessions could give out
+/// Refuse to take a block where one of these may do more with it, which holds
+/// for all but the owner. Else whoever may arrange two sessions could give out
 /// more than the owner did, also to themselves.
 pub(super) fn may_go<'a>(
-    mover: &Rights,
-    mut guests: impl Iterator<Item = &'a Client>,
+    mut guests: impl Iterator<Item = &'a Rights>,
     was: &Block,
     now: &Block,
 ) -> Result<(), No> {
-    if mover.is_owners() {
-        return Ok(());
-    }
     let gained = guests.find_map(|one| {
-        let gained = one.rights.scope.gains(was, now);
+        let gained = one.scope.gains(was, now);
         Verb::ALL.into_iter().find(|verb| gained.contains(*verb))
     });
     let Some(verb) = gained else {

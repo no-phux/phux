@@ -11,7 +11,7 @@ use tracing::debug;
 
 use super::{ConnectionGrant, POLICY_TARGET};
 use crate::auth::AuthenticatedCredential;
-use crate::workload::ReloadingWorkloadRegistry;
+use crate::workload::{ReloadingWorkloadRegistry, WorkloadCredential, WorkloadRegistry};
 
 /// The boxed future [`PolicyEngine::authorize_hello`] returns.
 pub type GrantFuture<'a> =
@@ -184,25 +184,35 @@ fn scoped_grant(
         debug!(target: POLICY_TARGET, credential = %credential.id, "HELLO refused: credential not active in the registry");
         return Err(PolicyError::refused());
     };
-    let ceiling = record.ceiling().map_err(|_| {
-        debug!(target: POLICY_TARGET, credential = %credential.id, "HELLO refused: ceiling does not parse");
-        PolicyError::refused()
-    })?;
-    // HELLO carries no scope request, so the request is
-    // the ceiling: one clause per ceiling grant.
-    let mut grant = ConnectionGrant::scoped(ceiling, Some(record.id.clone()))
-        .map_err(|_| {
-            debug!(target: POLICY_TARGET, credential = %credential.id, "HELLO refused: effective set over its bound");
+    ConnectionGrant::of_record(record, &snapshot)
+}
+
+impl ConnectionGrant {
+    /// What the record of a pairing gives, as it stands in `snapshot`.
+    pub(crate) fn of_record(
+        record: &WorkloadCredential,
+        snapshot: &WorkloadRegistry,
+    ) -> Result<Self, PolicyError> {
+        let ceiling = record.ceiling().map_err(|_| {
+            debug!(target: POLICY_TARGET, credential = %record.id, "HELLO refused: ceiling does not parse");
             PolicyError::refused()
-        })?
-        // A paired device is a person; an automation is not (ADR-0163 §6).
-        .with_kind(record.enrolled_for().kind());
-    grant.registry_instance = snapshot.instance_id().map(str::to_owned);
-    grant.registry_generation = snapshot.generation();
-    grant.expires_at = record
-        .expires_at
-        .and_then(|seconds| Timestamp::from_second(seconds).ok());
-    Ok(grant)
+        })?;
+        // HELLO carries no scope request, so the request is
+        // the ceiling: one clause per ceiling grant.
+        let mut grant = Self::scoped(ceiling, Some(record.id.clone()))
+            .map_err(|_| {
+                debug!(target: POLICY_TARGET, credential = %record.id, "HELLO refused: effective set over its bound");
+                PolicyError::refused()
+            })?
+            // A paired device is a person; an automation is not (ADR-0163 §6).
+            .with_kind(record.enrolled_for().kind());
+        grant.registry_instance = snapshot.instance_id().map(str::to_owned);
+        grant.registry_generation = snapshot.generation();
+        grant.expires_at = record
+            .expires_at
+            .and_then(|seconds| Timestamp::from_second(seconds).ok());
+        Ok(grant)
+    }
 }
 
 /// Errors from the policy seam. An `Err` at HELLO is a refusal.

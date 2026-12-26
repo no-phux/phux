@@ -84,8 +84,11 @@ impl Brokers for Host {
     }
 
     fn who(&self, client: u32) -> (AuditActor, u64) {
-        // Every way in is a socket of the owner's own.
-        (AuditActor::server(), client.into())
+        let actor = self.with(|server, _| {
+            let one = server.clients.get(&client);
+            one.map_or_else(AuditActor::server, |one| one.actor.clone())
+        });
+        (actor, client.into())
     }
 }
 

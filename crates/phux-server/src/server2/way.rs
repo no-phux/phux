@@ -21,16 +21,17 @@ use bytes::BytesMut;
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::v2::client::To;
 use phux_protocol::v2::server::{Done, Failed, ToClient};
-use phux_protocol::wire::frame::{ErrorCode, TYPE_HELLO};
+use phux_protocol::wire::frame::{ErrorCode, MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN, TYPE_HELLO};
 use phux_protocol::wire::framing::LENGTH_PREFIX_LEN;
 use phux_protocol::wire::ssh_origin::restamp_hello;
-use tokio::io::AsyncWriteExt as _;
-use tokio::net::unix::OwnedWriteHalf;
 
-use super::socket::{HELLO_WITHIN, LAST_WITHIN, Reader};
+use super::listeners::{Who, pid_of};
+use super::socket::{Ear, HELLO_WITHIN, LAST_WITHIN, linger};
+use crate::auth::ConnectionIdentity;
 use crate::hub::adopt::SatelliteAdopter;
 use crate::hub::link::{NetLinkTransport, RawReader, RawWriter, dial_raw};
 use crate::hub::{HubTable, SatelliteSource, SatelliteTarget};
+use crate::transport::FrameWriter;
 
 /// How long a computer may take to be reached: less than a client waits, so
 /// that it hears why.
@@ -109,13 +110,28 @@ impl Ways {
 }
 
 /// Give the client its way, and carry it until either end goes.
-pub(super) async fn carry(
+///
+/// That is for the owner alone: the computer there would hear anybody as this
+/// server's owner.
+pub(super) async fn carry<R: Ear, W: FrameWriter>(
     ways: Rc<Ways>,
-    pid: Option<i32>,
+    identity: &ConnectionIdentity,
+    who: &Who,
     ask: To,
-    mut reader: Reader,
-    mut to: OwnedWriteHalf,
+    mut reader: R,
+    mut to: W,
 ) {
+    if !who.grant.is_owner() {
+        let why = "only the owner at this computer reaches others through it";
+        let no = Failed {
+            code: ErrorCode::PermissionDenied,
+            ..failed(Some(ask.request_id), why.to_owned())
+        };
+        say(&mut to, no).await;
+        drop(to.close().await);
+        return linger(&mut reader).await;
+    }
+    let pid = pid_of(identity);
     let opened = async {
         let counted = ways.count(pid)?;
         Ok::<_, String>((counted, ways.dial(&ask.computer).await?))
@@ -129,14 +145,17 @@ pub(super) async fn carry(
         operation: None,
     };
     say(&mut to, done).await;
-    let hello = tokio::time::timeout(HELLO_WITHIN, reader.next()).await;
+    let hello = tokio::time::timeout(
+        HELLO_WITHIN,
+        reader.read_frame_capped(MAX_PRE_HELLO_FRAME_LEN),
+    )
+    .await;
     let Ok(Ok(Some(hello))) = hello else {
         return;
     };
     if hello.get(LENGTH_PREFIX_LEN) != Some(&TYPE_HELLO) {
         return say(&mut to, failed(None, "HELLO comes first".to_owned())).await;
     }
-    reader.let_in();
     let stamped = restamp_hello(&hello, None);
     if let Err(why) = to_there.send(stamped.as_deref().unwrap_or(&hello)).await {
         return say(&mut to, failed(None, why)).await;
@@ -154,10 +173,10 @@ pub(super) async fn carry(
 }
 
 /// Pass on what the client says. The way there closes behind the last of it.
-async fn there(mut reader: Reader, mut to_there: RawWriter) -> Result<(), String> {
+async fn there<R: Ear>(mut reader: R, mut to_there: RawWriter) -> Result<(), String> {
     loop {
         let frame = tokio::select! {
-            frame = reader.next() => frame,
+            frame = reader.read_frame_capped(MAX_FRAME_LEN) => frame,
             () = to_there.due() => {
                 to_there.keep_alive().await?;
                 continue;
@@ -172,13 +191,13 @@ async fn there(mut reader: Reader, mut to_there: RawWriter) -> Result<(), String
 }
 
 /// Pass on what the computer says.
-async fn back(mut from_there: RawReader, mut to: OwnedWriteHalf) {
+async fn back<W: FrameWriter>(mut from_there: RawReader, mut to: W) {
     let mut has_answered = false;
     loop {
         match from_there.next().await {
             Ok(Some(frame)) => {
                 has_answered = true;
-                if to.write_all(&frame).await.is_err() {
+                if to.write_frame(&frame).await.is_err() || to.flush().await.is_err() {
                     return;
                 }
             }
@@ -207,10 +226,14 @@ const fn failed(request_id: Option<u32>, message: String) -> Failed {
     }
 }
 
-async fn say(to: &mut OwnedWriteHalf, message: impl Into<ToClient>) {
+async fn say<W: FrameWriter>(to: &mut W, message: impl Into<ToClient>) {
     let mut frame = BytesMut::new();
     if message.into().encode(&mut frame).is_ok() {
         // A client that is gone hears nothing.
-        drop(tokio::time::timeout(LAST_WITHIN, to.write_all(&frame)).await);
+        let written = async {
+            to.write_frame(&frame).await?;
+            to.flush().await
+        };
+        drop(tokio::time::timeout(LAST_WITHIN, written).await);
     }
 }

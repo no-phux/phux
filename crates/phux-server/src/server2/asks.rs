@@ -1,6 +1,6 @@
 //! What a client asks, and its answer.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::BTreeSet;
 
 use phux_core::block::{Block, BlockKey, Command, Op};
@@ -20,7 +20,8 @@ use phux_resource::creator::{Delivery, Flavor, Need, OutputSpec, Tag};
 use super::client::Client;
 use super::handover::TooMany;
 use super::host::Server;
-use super::rights::{On, may_go, not_approved, verb};
+use super::listeners::Others;
+use super::rights::{On, not_approved, verb};
 use super::same;
 use super::sizes::fits;
 use super::views::{Pace, State, UP_BYTES, View};
@@ -192,6 +193,12 @@ impl Server {
         };
         let viewer = one.viewer();
         let held = Cell::new(false);
+        let others = Others {
+            here: &self.clients,
+            records: self.records.as_deref(),
+            known: &self.known,
+            paired: OnceCell::new(),
+        };
         let asked = Apply {
             operation: ask.operation,
             op: &ask.op,
@@ -203,7 +210,7 @@ impl Server {
                 held.set(held.get() || may.is_held(verb(asks)));
                 may.has(verb(asks))
             },
-            may_go: &|was, now| may_go(&one.rights, self.clients.values(), was, now),
+            may_go: &|was, now| others.may_go(&one.rights, was, now),
             may_open: &|need, block| one.rights.check(need, On::Block(block), "open that"),
             opening: Opening::default(),
         };

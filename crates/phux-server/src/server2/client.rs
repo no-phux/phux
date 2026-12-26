@@ -15,7 +15,9 @@ use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use super::rights::Rights;
+use crate::audit::AuditActor;
 use crate::edge2::Viewer;
+use crate::policy::{Revocation, WatchedConnection};
 
 /// Bytes that may wait for a client before its views stop following. They go
 /// on from a new picture once it has read them. An estimate, not measured.
@@ -38,10 +40,14 @@ pub(super) struct Client {
     pub(super) platform: Option<String>,
     /// What it may see and do.
     pub(super) rights: Rights,
+    /// The record that says so, when one does. It may be taken back.
+    pub(super) proof: Option<WatchedConnection>,
     /// How many methods it waits for.
     pub(super) calls: usize,
     /// Who it is, for what it does.
     pub(super) caller: Caller,
+    /// The same for the audit log.
+    pub(super) actor: AuditActor,
     /// Whether a person is at it, which decides who takes a lease from whom.
     pub(super) kind: PrincipalKind,
     /// Most bytes in one piece of a picture.
@@ -63,6 +69,8 @@ pub(super) struct Out {
     pictures: Rc<Cell<usize>>,
     /// It is to be let go.
     over: Rc<Notify>,
+    /// Nothing that waits is for it any more, but the last.
+    is_cut: Rc<Cell<bool>>,
     /// Nothing more is said once what waits is written.
     last: Rc<Cell<bool>>,
     /// Nothing more is taken from it.
@@ -91,8 +99,11 @@ pub(super) struct Written {
     waits: Rc<Cell<usize>>,
     pictures: Rc<Cell<usize>>,
     last: Rc<Cell<bool>>,
+    is_cut: Rc<Cell<bool>>,
     /// Bytes of pictures that were taken and not written yet.
     taken: usize,
+    /// Where each message of the last batch ends in it.
+    ends: Vec<usize>,
 }
 
 impl Out {
@@ -106,6 +117,7 @@ impl Out {
             waits: waits.clone(),
             pictures: pictures.clone(),
             over: Rc::new(Notify::new()),
+            is_cut: Rc::default(),
             last: last.clone(),
             closed: CancellationToken::new(),
         };
@@ -116,7 +128,9 @@ impl Out {
             waits,
             pictures,
             last,
+            is_cut: out.is_cut.clone(),
             taken: 0,
+            ends: Vec::new(),
         };
         (out, written)
     }
@@ -132,6 +146,9 @@ impl Out {
     }
 
     fn queue(&self, message: &ToClient, is_picture: bool) {
+        if self.is_cut.get() {
+            return;
+        }
         let mut frame = BytesMut::new();
         if let Err(fault) = message.encode(&mut frame) {
             // It would wait for this forever, or go on without it.
@@ -158,9 +175,23 @@ impl Out {
 
     /// Someone wants the client to leave. It is told so, and then given up.
     pub(super) fn dismiss(&self) {
+        self.end(
+            DetachReason::Requested,
+            "another client asked this one to leave",
+        );
+    }
+
+    /// Its record gives it nothing any more. Of all that waits it hears only
+    /// this, and nothing after it.
+    pub(super) fn cut(&self, why: Revocation) {
+        self.end(why.detach_reason(), why.message());
+        self.is_cut.set(true);
+    }
+
+    fn end(&self, reason: DetachReason, message: &str) {
         self.say(Detached {
-            reason: Some(DetachReason::Requested as u8),
-            message: Some("another client asked this one to leave".to_owned()),
+            reason: Some(reason as u8),
+            message: Some(message.to_owned()),
         });
         self.over.notify_one();
     }
@@ -248,14 +279,21 @@ impl Written {
     /// The same for what is there now. `false` when nothing is.
     pub(super) fn pull(&mut self, batch: &mut BytesMut) -> bool {
         let had = batch.len();
+        self.ends.clear();
         while let Ok(more) = self.recv.try_recv() {
             self.sort(more);
+        }
+        if self.is_cut.get() {
+            self.later.clear();
+            let last = self.soon.len().saturating_sub(1);
+            self.soon.drain(..last);
         }
         while batch.len() < WRITE_BYTES {
             let Some(next) = self.soon.pop_front() else {
                 break;
             };
             batch.extend_from_slice(&next.frame);
+            self.ends.push(batch.len());
         }
         // One at least each time, or a busy view would keep it back forever.
         let is_next = |view: &VecDeque<Queued>| {
@@ -266,6 +304,7 @@ impl Written {
         if let Some(mut view) = next.and_then(|at| self.later.remove(at)) {
             while let Some(next) = view.pop_front() {
                 batch.extend_from_slice(&next.frame);
+                self.ends.push(batch.len());
                 if next.is_picture {
                     self.taken += next.frame.len();
                     break;
@@ -287,6 +326,11 @@ impl Written {
             None if queued.is_picture => self.later.push_back(VecDeque::from([queued])),
             None => self.soon.push_back(queued),
         }
+    }
+
+    /// Where each message of the last batch ends in it.
+    pub(super) fn ends(&self) -> &[usize] {
+        &self.ends
     }
 
     /// So much was written. Whether so little waits now that views can go on.
