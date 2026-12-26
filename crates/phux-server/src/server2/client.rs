@@ -188,7 +188,6 @@ const fn stream_of(message: &ToClient) -> Option<StreamId> {
         ToClient::Output(it) => Some(it.stream),
         ToClient::LogRecord(it) => Some(it.stream),
         ToClient::LogGap(it) => Some(it.stream),
-        ToClient::Snapshot(it) => Some(it.stream),
         ToClient::ViewDown(it) => Some(it.stream),
         ToClient::ViewEnd(it) => Some(it.stream),
         _ => None,

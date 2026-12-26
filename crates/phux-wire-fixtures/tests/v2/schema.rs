@@ -386,13 +386,12 @@ fn every_answer_names_the_operation() {
 /// Typing, output, sizes and everything else sent per key or per chunk.
 #[test]
 fn nothing_sent_per_key_or_per_chunk_holds_json() {
-    const OFTEN: [&str; 12] = [
+    const OFTEN: [&str; 11] = [
         "INPUT",
         "RESIZE",
         "VIEW_UP",
         "OUTPUT",
         "CUT_CHUNK",
-        "SNAPSHOT",
         "VIEW_DOWN",
         "BLOCK_INPUT",
         "BLOCK_RESIZE",

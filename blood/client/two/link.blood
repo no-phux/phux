@@ -131,7 +131,7 @@ pub fn Link.hear(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], kind: u8, bo
         return .Shows { block, format: std.text.from_utf8_lossy(bphux.field(body, 5) ?? b""), lost }
     }
     let block = l.block_of(bphux.uint(body, 2)) ?? { return .Nothing }
-    if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT || kind == SNAPSHOT { return .Picture { block } }
+    if kind == CUT_BEGIN || kind == CUT_CHUNK || kind == CUT_READY || kind == OUTPUT { return .Picture { block } }
     if kind == VIEW_REFUSED { return .Say { text: "Not all that was typed arrived: ${std.text.from_utf8_lossy(bphux.field(body, 6) ?? b"")}" } }
     if kind == VIEW_END {
         // The session says that it left. It may come back.
