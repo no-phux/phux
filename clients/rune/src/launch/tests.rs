@@ -146,6 +146,14 @@ fn a_1x_server_beside_a_2_0_one_is_taken_instead() {
             r#"{"socket":"/run/phux.sock","pid":7,"panes":3,"sessions":1}"#,
             "/run/phux.sock",
         ),
+        (
+            r#"{"socket":"/run/phux.sock","pid":7,"panes":null,"sessions":null}"#,
+            "/run/phux.sock",
+        ),
+        (
+            r#"{"socket":"/run/phux.sock","pid":7,"panes":0,"sessions":0}"#,
+            "/run/phux2.sock",
+        ),
         ("null", "/run/phux2.sock"),
     ] {
         let said = format!(r#"{{"socket":"/run/phux2.sock","old_server":{old}}}"#);
@@ -154,7 +162,9 @@ fn a_1x_server_beside_a_2_0_one_is_taken_instead() {
         asked.named_phux = Some(phux.clone());
         let answer = asked.ensured();
         assert_eq!(answer.socket, Ok(PathBuf::from(found)));
-        assert_eq!(answer.leftover, old != "null");
+        assert_eq!(answer.leftover, found == "/run/phux.sock");
+        let named = ensure_server(&phux, Some(Path::new("/run/phux2.sock")));
+        assert_eq!(named, Ok((PathBuf::from("/run/phux2.sock"), false)));
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

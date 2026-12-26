@@ -61,6 +61,23 @@ fn app_is_over(standing: &Standing) -> bool {
     matches!(standing, Standing::Incompatible(words) if matches!(older_side(words), Older::Client(_)))
 }
 
+/// The way on from an app that phux has outgrown, and the way back.
+fn over(machine: &str, remote: bool) -> (&'static str, String) {
+    let there = if remote {
+        format!(
+            " on {machine}. Installing the new app also moves phux on this computer to the blood \
+             channel"
+        )
+    } else {
+        String::new()
+    };
+    let detail = format!(
+        "This app is for phux 1.x. phux on {machine} is 2.0: use the new app.\n\
+         To go back, run `phux channel stable`{there}."
+    );
+    ("Use the new Phux app", detail)
+}
+
 /// Whether this computer's updates can fix `standing`. The app can always
 /// catch up, but a server behind on another machine updates there.
 fn updates_can_fix(standing: &Standing, remote: bool) -> bool {
@@ -113,20 +130,7 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
                 more(words)
             ),
         ),
-        Standing::Incompatible(_) if app_is_over(standing) => {
-            let there = if remote {
-                format!(" on {machine}")
-            } else {
-                String::new()
-            };
-            (
-                "Use the new Phux app",
-                format!(
-                    "This app is for phux 1.x. phux on {machine} is 2.0: use the new app.\n\
-                     To go back, run `phux update --rollback`{there}."
-                ),
-            )
-        }
+        Standing::Incompatible(_) if app_is_over(standing) => over(machine, remote),
         Standing::Incompatible(words) => (
             "Update Phux",
             format!(

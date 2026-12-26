@@ -111,10 +111,10 @@ fn a_2_0_server_sends_people_to_the_new_app_and_not_to_an_update() {
     assert_eq!(title, "Use the new Phux app");
     let here = crate::desk::link::here();
     assert!(detail.contains(&format!("phux on {here} is 2.0: use the new app")));
-    assert!(detail.contains("`phux update --rollback`."), "{detail}");
+    assert!(detail.contains("`phux channel stable`."), "{detail}");
     let there = words(&standing, "mini", true).1;
     assert!(
-        there.contains("`phux update --rollback` on mini."),
+        there.contains("`phux channel stable` on mini. Installing"),
         "{there}"
     );
     let size = (1100.0, 720.0);

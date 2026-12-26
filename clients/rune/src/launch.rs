@@ -353,8 +353,8 @@ pub(crate) fn run_for(phux: &Path, args: &[&str], timeout: Duration) -> Result<V
 }
 
 /// `socket` keeps a named server named; without it the CLI picks its own.
-/// A 2.0 server is none for this app: the 1.x one that still runs beside it
-/// is taken instead, and the answer says so.
+/// A 2.0 server is none for this app: when the CLI picked it, a 1.x one beside
+/// it that still has sessions is taken instead, and the answer says so.
 fn ensure_server(phux: &Path, socket: Option<&Path>) -> Result<(PathBuf, bool), String> {
     let at: Vec<&str> = match socket {
         Some(socket) => vec![
@@ -375,7 +375,10 @@ fn ensure_server(phux: &Path, socket: Option<&Path>) -> Result<(PathBuf, bool), 
     }
     let status: serde_json::Value = serde_json::from_slice(&call(&["status", "--json"])?)
         .map_err(|error| format!("`phux status --json` printed no JSON: {error}"))?;
-    let old = status["old_server"]["socket"].as_str();
+    let old = &status["old_server"];
+    // A count that couldn't be read is null: something may be there.
+    let kept = socket.is_none() && old["sessions"] != 0;
+    let old = old["socket"].as_str().filter(|_| kept);
     old.or_else(|| status["socket"].as_str())
         .map(|socket| (PathBuf::from(socket), old.is_some()))
         .ok_or_else(|| "no running phux server after `phux server --ensure`".to_owned())
