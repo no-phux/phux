@@ -194,6 +194,9 @@ test "a session with one pane is one row, which goes to that pane and can be dra
     std.test.assert_eq("rows", ["${r.depth}${r.text}${r.also}" for r in all], ["0This computer", "1ap1", "1bp2", "1c", "2p3", "2vim"])
     assert all[1].drag && all[2].to is .Some(to) && to.pane is .Some(p) && p.id == 2
     assert all[1].apart && !all[2].apart && all[3].apart
+    f.computers[0].sessions[0].tabs[0].panes[0].agent = .Some("claude")
+    let expanded = rows(f)
+    assert expanded[1].text == "a" && expanded[2].text == "p1" && expanded[2].depth == 2
 }
 
 priv fn only(line: desk.base.LineId, id: u32) -> Vec<desk.base.Tab> { [desk.base.Tab { index: 0, name: "p${id}", panes: [pane_row(line, id)] }] }
