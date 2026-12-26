@@ -91,6 +91,7 @@ impl Live {
             blocks,
             needs_you,
             unseen,
+            shown_at: None,
         }))
     }
 

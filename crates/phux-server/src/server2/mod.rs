@@ -91,6 +91,7 @@ mod same;
 mod search;
 mod send;
 mod settings;
+mod shown;
 mod sizes;
 mod socket;
 mod start;
