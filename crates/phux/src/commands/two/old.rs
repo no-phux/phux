@@ -106,7 +106,8 @@ pub(crate) fn after_update() -> Option<String> {
         "\nThis is phux 2.0. `phux` starts a new server with your sessions, their tabs and folders.\n\
          Nothing was ended: {runs}.\n\
          To go on with them:     phux --socket {at} attach\n\
-         To go back to phux 1.x: phux update --rollback (what you make in 2.0 stays in 2.0)"
+         To go back to phux 1.x: phux channel stable (your 1.x sessions are as you left them, and \
+         what you make in 2.0 stays in 2.0)"
     ))
 }
 

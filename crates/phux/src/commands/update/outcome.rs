@@ -230,7 +230,8 @@ impl Outcome {
             ),
         ];
         lines.extend(self.action_lines());
-        lines.extend(self.servers.iter().filter_map(Served::line));
+        let servers = self.servers.iter();
+        lines.extend(servers.filter_map(|served| served.line(self.plan.channel)));
         lines.extend(self.desktop.as_ref().map(Desktop::line));
         lines
     }

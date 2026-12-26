@@ -214,6 +214,7 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
     let said = here.phux(&["update", "--after"])?;
     assert!(said.out.contains("1 pane in 1 session"), "{said:?}");
     assert!(said.out.contains(&format!("phux --socket {old} attach")));
+    assert!(said.out.contains("phux channel stable"), "{said:?}");
 
     here.does(&["server", "--ensure"])?;
     assert_eq!(
