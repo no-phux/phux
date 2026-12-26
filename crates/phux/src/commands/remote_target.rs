@@ -186,9 +186,20 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
     } else {
         entry
     };
+    if let Some(code) = attach_two(&args, &entry) {
+        return code;
+    }
     // Just paired: the dial is the proof, and a failure now is reported
     // as itself rather than repaired against credentials seconds old.
     attach::run_attach_remote(&entry, args.session, args.rec)
+}
+
+/// See [`attach::remote::run_attach_two`]. A typed `:PORT` goes along.
+fn attach_two(args: &RemoteAttach<'_>, entry: &RemoteEntry) -> Option<ExitCode> {
+    let name = &entry.name;
+    let computer = (args.target.port).map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
+    let session = args.session.clone().or_else(|| entry.session.clone());
+    attach::remote::run_attach_two(&computer, session, args.rec)
 }
 
 /// Attach through a registered entry, repairing it over ssh on an early
@@ -196,6 +207,9 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
 /// start the server over ssh and redial; if still refused, re-pair and redial;
 /// if ssh itself failed, report both. `--no-enroll` stops after the first dial.
 fn attach_registered(args: &RemoteAttach<'_>, entry: RemoteEntry) -> ExitCode {
+    if let Some(code) = attach_two(args, &entry) {
+        return code;
+    }
     // A typed `:PORT` overrides this dial only; it is not the place to
     // rewrite the entry's route.
     let entry = if args.target.port.is_some() {

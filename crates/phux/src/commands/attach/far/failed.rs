@@ -51,7 +51,9 @@ pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
     Refusal::new(
         codes::TRANSPORT,
         format!("the computer '{computer}' is not reached: {why}"),
-        format!("`phux attach {computer}` sets the connection up again; `phux host ls` lists it"),
+        format!(
+            "`phux host add {computer}` checks the connection and repairs it; `phux host ls` lists it"
+        ),
         exit,
     )
 }
