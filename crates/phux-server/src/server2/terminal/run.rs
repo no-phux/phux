@@ -9,7 +9,8 @@ use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY};
 use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
-    AskId, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status, StreamWriter,
+    Activity, AskId, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status,
+    StreamWriter,
 };
 use phux_resource::event_sink::EventSource;
 use phux_resource::{ResourceOutput, ResyncReason};
@@ -263,10 +264,14 @@ impl Follow {
         self.speaker.says(&self.run.terminal, name).await;
         let mut told = lock(&self.run.told);
         told.says = self.own.activity(&told.detail);
-        if let Some(activity) = told.says {
-            let over = lock(&self.run.question).agent_says(activity);
-            self.withdraw(over);
-        }
+        let mut question = lock(&self.run.question);
+        let over = match told.says {
+            Some(activity) => question.agent_says(activity),
+            // It says no more, so what was found out counts again.
+            None => question.agent_is(told.status.activity),
+        };
+        drop(question);
+        self.withdraw(over);
         self.tell(told);
     }
 
