@@ -48,6 +48,19 @@ pub fn line_modes(master_fd: RawFd) -> Option<LineModes> {
     })
 }
 
+/// Whether this process was started to ignore `signal`, as `nohup` does.
+#[must_use]
+pub fn ignores(signal: i32) -> bool {
+    let mut now = std::mem::MaybeUninit::<libc::sigaction>::zeroed();
+    // SAFETY: it only reads the setting into `now`, whose zeroes are a valid
+    // one. A signal that there is not leaves it as it was.
+    let now = unsafe {
+        libc::sigaction(signal, std::ptr::null(), now.as_mut_ptr());
+        now.assume_init()
+    };
+    now.sa_sigaction == libc::SIG_IGN
+}
+
 /// Foreground process group of the tty behind `master_fd`, or `None`.
 #[must_use]
 pub fn foreground_pgid(master_fd: RawFd) -> Option<i32> {
