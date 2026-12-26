@@ -111,3 +111,28 @@ test "a document in a tab of 1.x is attached to look, and is no terminal" {
     c.act(.SendKey { key: Key { code: 20, text: "a" } })
     assert c.out.is_empty() && c.client.notices.len() == 1
 }
+
+test "who only watches uses no page, and still turns those of a text" {
+    let c = Core.new(80, 24, [])
+    c.client.connection = .Attached
+    c.role = bphux.VIEWER
+    let m = member(4)
+    m.kind = 4
+    c.members.push(m)
+    c.doc = Doc { groups: [DocGroup { id: id16(100), root: one(4) }] }
+    c.place()
+    let s = bphux.Snapshot {}
+    s.panes.push(bphux.SnapPane { id: at(4), kind: 4, parent: .Some(at(1)) })
+    c.learn_contents(s)
+    c.contents[0].takes = true
+    c.out.clear()
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    c.act(.Paste { text: b"abc".to_vec() })
+    assert c.out.is_empty() && c.client.notices.any({ n => n.text.starts_with("You only watch") })
+
+    let c = shows_content("text/plain")?
+    newest(mut c, "text/plain", 1, b"1\n2\n3\n4\n5\n6\n7\n8\n")?
+    c.role = bphux.VIEWER
+    c.act(.SendKey { key: Key { code: bphux.input.K_END } })
+    assert seen(c).trim_end().ends_with("8")
+}

@@ -304,7 +304,10 @@ pub fn Core.select_two(mut c: Core, index: u64) {
 pub fn Core.act_two(mut c: Core, a: Action) -> bool {
     match a {
         .SendKey { key } => {
-            if c.role == bphux.VIEWER { if key.press is .Down { c.say(.Warning, "You only watch here, so nothing is typed") }; return true }
+            if c.role == bphux.VIEWER {
+                for p in c.typed_into() { if !c.use_content(p, a) && key.press is .Down { c.only_watches() } }
+                return true
+            }
             if !(key.press is .Release) { c.scroll_down() }
             for p in c.typed_into() { c.key_two(p, key) }
         },

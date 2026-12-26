@@ -105,6 +105,8 @@ pub fn Core.use_content(mut c: Core, pane: PaneId, a: Action) -> bool {
     true
 }
 
+pub fn Core.only_watches(mut c: Core) { c.say(.Warning, "You only watch here, so nothing is typed") }
+
 pub fn Core.takes_nothing(mut c: Core, i: u64) {
     c.say(.Warning, "This pane only shows something, so nothing is typed there")
 }

@@ -203,6 +203,7 @@ pub fn Core.drives(c: Core, id: PaneId) -> bool {
 pub fn Core.drive(mut c: Core, id: PaneId, input: PageInput) {
     let i = c.content_at(id) ?? { return }
     if !c.contents[i].takes || c.contents[i].gone || !c.contents[i].refused.is_empty() { return }
+    if c.role == bphux.VIEWER { c.only_watches(); return }
     let fresh = if c.contents[i].held_ns is .Some(at) { c.now_ns < at + HOLD_NS / 2 } else { false }
     if !fresh {
         c.contents[i].held_ns = .Some(c.now_ns)
