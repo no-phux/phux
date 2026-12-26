@@ -245,8 +245,12 @@ jobs:
         run: bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
 
       # As phux update does it, from the build that is out. It never goes back, so that one must be earlier.
-      - name: Upgrade the servers that people have
-        if: inputs.channel == 'blood' && matrix.target == 'x86_64-unknown-linux-gnu' && hashFiles('tools/src/blood/upgrades.ts') != ''
+      # A Mac's is shown before a landing only: what is published there is that same phux, signed.
+      - &upgrades
+        name: Upgrade the servers that people have
+        if: >-
+          inputs.channel == 'blood' && env.TARGET != 'aarch64-unknown-linux-gnu' &&
+          !(inputs.built && runner.os == 'macOS') && hashFiles('tools/src/blood/upgrades.ts') != ''
         run: |
           set -euo pipefail
           # The verb is only in a phux that has the 2.0 server.
@@ -357,6 +361,7 @@ jobs:
       - *pack
       - *size
       - *attach
+      - *upgrades
 
       # macOS installs on every channel keep privacy grants through one
       # signed Server.app identity (docs/install.md#macos-permissions).
