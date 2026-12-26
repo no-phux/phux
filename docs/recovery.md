@@ -104,5 +104,7 @@ scrollback-exclude = ["secrets", "psql"] # session, pane, or program names
 A pane that starts again then has its last lines in its history, above a
 `-- before the restart, … --` divider. A crash loses the last few seconds of
 output, and only the main screen is kept, never a full-screen program's.
+The lines also come back when a pane's terminal engine fails and phux starts
+it again. Without this setting the program goes on, but its history is lost.
 Read [what is on disk](./security.md#kept-scrollback) before turning it on.
 Run `phux upgrade` to apply the change without closing panes.
