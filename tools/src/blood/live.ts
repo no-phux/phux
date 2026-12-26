@@ -16,6 +16,7 @@ export interface Screen {
   readonly cols: number;
   readonly rows: number;
   readonly lines: readonly string[];
+  readonly title: string;
 }
 
 /** One throwaway server with its own home, stopped by its own pid. */
@@ -103,6 +104,7 @@ export class Server {
       cols: Number(shot["cols"]),
       rows: Number(shot["rows"]),
       lines: strings(shot["lines"]),
+      title: str(shot["title"]) ?? "",
     };
   }
 

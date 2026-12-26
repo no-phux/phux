@@ -56,15 +56,14 @@ class Own {
     writeFileSync(path, Buffer.concat(this.#bytes));
     // Reset after it too: a shell without line editing would keep the modes it turned on.
     const reset = String.raw`printf '\033c'`;
-    this.desk.run("send-keys", "desk", `${reset}; cat ${path}; read x; ${reset}`, "Enter");
-    let last = "";
+    // The title comes behind the picture, so a screen that has it has all of the picture.
+    const drawn = String.raw`cat ${path}; printf '\033]2;${name}\a'`;
+    this.desk.run("send-keys", "desk", `${reset}; ${drawn}; read x; ${reset}`, "Enter");
+    let screen = this.desk.screen("desk");
     await until("the screen to be read", () => {
-      const now = this.desk.screen("desk").lines.join("\n");
-      const same = now === last && !now.includes(name);
-      last = now;
-      return same;
+      screen = this.desk.screen("desk");
+      return screen.title === name;
     });
-    const screen = this.desk.screen("desk");
     this.desk.run("send-keys", "desk", "Enter");
     return screen;
   }
@@ -105,7 +104,9 @@ export async function pointerCheck(
   try {
     await desk.start();
     await server.start();
-    desk.run("new", "--json", "-s", "desk", "--", "/bin/sh");
+    // The terminal answers what the client asks of it. An echo of that would land in the picture.
+    const quiet = "stty -echo; exec /bin/sh";
+    desk.run("new", "--json", "-s", "desk", "--", "/bin/sh", "-c", quiet);
     server.run("new", "--json", "-s", WORK, "--", "/bin/sh");
     const step = async (what: string, ready: () => boolean): Promise<void> => {
       await until(what, ready);
