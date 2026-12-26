@@ -7,7 +7,7 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use phux_core::ProcIdentity;
 use phux_core::block::{BlockKey, Fate, Op, Outcome, RunId};
-use phux_resource::proc_query::proc_identity;
+use phux_resource::proc_query::{has_ended, proc_identity};
 
 use super::host::Host;
 
@@ -73,7 +73,7 @@ fn report(host: &Host, op: &Op) -> bool {
 }
 
 fn is_there(proc: &ProcIdentity) -> bool {
-    proc_identity(proc.pid).is_some_and(|now| is_same(&now, proc))
+    proc_identity(proc.pid).is_some_and(|now| is_same(&now, proc)) && !has_ended(proc.pid)
 }
 
 /// Whether it is the same process, and not another with its number.

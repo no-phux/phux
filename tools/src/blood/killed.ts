@@ -1,6 +1,14 @@
 // Kills a 2.0 server that has 20 panes at any moment, and looks at what the next `phux` finds: the same
 // sessions, tabs, names and places, a prompt in the folder of each shell, and no program of before.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
@@ -10,9 +18,13 @@ import { Attach, Home, run, until } from "./packed.ts";
 const SHELLS = 16;
 const BUSY = 4;
 
+/** Whether it runs. In a container that collects nobody, one that has ended keeps its number. */
 function isThere(pid: number): boolean {
   try {
-    return process.kill(pid, 0);
+    process.kill(pid, 0);
+    if (process.platform !== "linux") return true;
+    const stat = readFileSync(`/proc/${String(pid)}/stat`, "utf8");
+    return !/^ [ZX]/.test(stat.slice(stat.lastIndexOf(")") + 1));
   } catch {
     return false;
   }
@@ -34,8 +46,10 @@ export async function killedCheck(
     const shells: { at: string; folder: string }[] = [];
     for (const name of ["one", "two"]) await phux("new", "--json", "-s", name);
     for (let n = 0; n < SHELLS; n += 1) {
-      const folder = join(home.folder, `folder ${String(n)}`);
-      mkdirSync(folder);
+      const made = join(home.folder, `folder ${String(n)}`);
+      mkdirSync(made);
+      // A shell that is started again knows it by its real name, which on a Mac is another.
+      const folder = realpathSync(made);
       const last = shells.at(-1)?.at;
       const place =
         n % 2 === 0 || last === undefined
@@ -58,10 +72,13 @@ export async function killedCheck(
     const prompts = async () => {
       for (const { at, folder } of shells) {
         await phux("send-keys", at, 'clear; echo is$((1+1)) in "$PWD."', "Enter");
+        let screen = "";
         await until(
-          async () =>
-            (await phux("snapshot", at)).replaceAll("\n", "").includes(`is2 in ${folder}.`),
-          () => `a prompt of ${at} in ${folder}`,
+          async () => {
+            screen = await phux("snapshot", at);
+            return screen.replaceAll("\n", "").includes(`is2 in ${folder}.`);
+          },
+          () => `a prompt of ${at} in ${folder}; it shows ${JSON.stringify(screen)}`,
         );
       }
     };
