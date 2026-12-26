@@ -121,7 +121,7 @@ lowers them; nobody raises them.
 
 Tests are beside the code, in `*_tests.blood`: put facts and a message in, and look at the state and what was asked.
 
-`desk page` uses a page of a real Chrome by a script (`scripts/page`). `desk-page.yml` runs it, by hand or when that code changes.
+`desk page` uses a page of a real Chrome by a script (`scripts/page`), and with `DESK_LINE=2.0` one that is a tile. `desk-page.yml` runs it, by hand or when that code changes.
 
 `desk run` starts a phux server of its own for each script, with one session, `work`, and stops it afterwards.
 It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names (on a 2.0 server with `DESK_LINE=2.0`), and

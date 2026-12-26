@@ -93,7 +93,7 @@ priv fn row_of(l: desk.line.Line, p: view bphux.state.Pane) -> desk.base.PaneRow
     let given = !p.title.trim().is_empty()
     desk.base.PaneRow {
         pane: desk.base.PaneRef { line: l.id, pane: p.id.clone() }, name: called(p), given, idle: p.own_shell && !given && p.agent.is_empty(), agent: desk.base.if_any(p.agent), state: desk.base.if_any(p.agent_state),
-        asks: asks(p), mark: mark_of(p), path: folder_of(l.core.client, p).trim(), runs: runs_of(l.core, p), title: p.program_title.clone(), exit: exit_of(p.last_exit),
+        asks: asks(p), mark: mark_of(p), path: if p.is_content { "" } else { folder_of(l.core.client, p).trim() }, runs: runs_of(l.core, p), title: p.program_title.clone(), exit: exit_of(p.last_exit),
     }
 }
 

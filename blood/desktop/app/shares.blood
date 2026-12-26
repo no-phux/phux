@@ -31,7 +31,7 @@ priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
             let on = desk.base.PaneRef { line, pane: m.id.clone() }
             if out.any({ x => x.on == on }) { continue }
             let parent: Option<desk.base.PaneRef> = if m.parent is .Some(p) { .Some(desk.base.PaneRef { line, pane: p.clone() }) } else { .None }
-            out.push(desk.base.Share { on, parent, picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), drives: a.lines[n].core.drives(m.id), version: m.version })
+            out.push(desk.base.Share { on, parent, picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone, refused: m.refused.clone(), says: m.says.clone(), note: m.note.clone(), drives: a.lines[n].core.drives(m.id), version: m.version })
         }
     }
     out
