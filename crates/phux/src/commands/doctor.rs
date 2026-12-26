@@ -21,12 +21,14 @@ mod credentials;
 pub(crate) mod other_host;
 mod permissions;
 mod plugins;
+mod policy;
 mod remote;
 mod remote_cert;
 mod render;
 mod server_health;
 mod state;
 mod supervision;
+pub(crate) mod too_old;
 
 #[cfg(test)]
 use agents::shim_check;
@@ -34,6 +36,7 @@ use agents::{check_agent_shim, check_skill};
 use audit::check_audit;
 use credentials::{check_client_certs, check_token_store, check_workload_authority};
 use permissions::check_permissions;
+use policy::{check_machine_policy, respect_policy};
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
 pub(crate) use render::count;
@@ -135,7 +138,9 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     ];
     checks.extend(check_supervision(&socket_path));
     checks.extend(check_behind(named.as_deref(), &socket_path));
-    if !is_line_two(&socket_path) {
+    if is_line_two(&socket_path) {
+        checks.extend(too_old::checks());
+    } else {
         checks.extend(check_server_health(&socket_path));
         checks.extend(check_permissions(&socket_path));
         checks.push(plugins::check(&socket_path));
@@ -169,38 +174,6 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
 // ---------------------------------------------------------------------------
 // checks
 // ---------------------------------------------------------------------------
-
-/// Who manages this machine and what its policy turns off; no row when no
-/// policy is set.
-fn check_machine_policy(policy: &phux_config::machine_policy::MachinePolicy) -> Option<Check> {
-    let summary = crate::commands::policy::summary(policy)?;
-    Some(if policy.untrusted() {
-        Check::warn(
-            "machine-policy",
-            summary,
-            phux_config::machine_policy::REMEDY,
-        )
-    } else {
-        Check::pass("machine-policy", summary)
-    })
-}
-
-/// A hint whose command the machine policy refuses names the refusal and
-/// who to ask instead.
-fn respect_policy(checks: &mut [Check], policy: &phux_config::machine_policy::MachinePolicy) {
-    for check in checks {
-        if let Some(refusal) = check
-            .hint
-            .as_deref()
-            .and_then(|hint| crate::commands::policy::refuses(policy, hint))
-        {
-            check.hint = Some(format!(
-                "{refusal}; {}",
-                phux_config::machine_policy::REMEDY
-            ));
-        }
-    }
-}
 
 /// Does the config parse, and does every key exist in the schema? Reuses
 /// `phux config check`.

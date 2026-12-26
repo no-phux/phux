@@ -117,6 +117,9 @@ server while it runs; after that you get new shells in the same folders.
 `phux channel blood` brings you to 2.0 again. `phux update --rollback` undoes only
 the last update, so after a second one it leads to another 2.0.
 
+Plugins of agents and the old Phux app may know only 1.x. `phux update` and
+`phux doctor` name each such one here, with the command that updates it.
+
 ## A pane marked lost
 
 Its program may still be running, but phux no longer controls it, and no command
