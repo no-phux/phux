@@ -43,6 +43,7 @@ priv enum Step {
 
 pub fn write(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
     let .Some(term) = take(t) else { return }
+    fail_on_request(term, "write")
     // libghostty answers a settings query that is cancelled as one it does not know.
     let cancelled = data.len() > 0 && (data[0] == 0x18u8 || data[0] == 0x1Au8)
         && std.bytes.starts_with(term.tail.view_of(), std.bytes.of_str("\x1bP$$q"))

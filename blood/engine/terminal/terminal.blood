@@ -94,6 +94,8 @@ pub struct Term {
     pub opened: Vec<Opened>,
     /// Whether packing freed memory that the allocator still holds.
     pub freed: bool,
+    /// Whether a program may ask for a trap: see `fail_on_request`.
+    pub fails_on_request: bool,
 }
 
 /// A terminal is in a list of one, so claiming its handle moves the list and not the terminal.
@@ -257,6 +259,7 @@ pub fn new_term(cols: u64, rows: u64) -> Term {
         awaited: [],
         opened: [],
         freed: false,
+        fails_on_request: false,
     }
     limit_images(mut term, DEFAULT_KITTY_LIMIT)
     install_palette(mut term, move palette)
@@ -298,7 +301,9 @@ pub fn terminal_new(allocator: Option<Addr>, out: Option<Addr>, cols: u16, rows:
         let .Some(out) = out else { return INVALID }
         let _ = store<Slot>(out, null())
         if cols == 0 || rows == 0 { return INVALID }
-        let .Some(block) = publish(new_term(cols.to_u64(), rows.to_u64())) else { return OUT_OF_MEMORY }
+        let term = new_term(cols.to_u64(), rows.to_u64())
+        if !(std.os.target() is .Wasm) { term.fails_on_request = provide { std.sys.SystemEnv } { std.sys.Env.var("PHUX_TEST_ENGINE_FAULT") is .Some(_) } }
+        let .Some(block) = publish(move term) else { return OUT_OF_MEMORY }
         store<Slot>(out, block.slot())
     }
 }
@@ -313,18 +318,19 @@ pub fn free_terminal(t: Addr) needs { std.Unsafe, Heap } {
     c_release(t.slot())
 }
 
-@export("ghostty_terminal_vt_write")
-pub fn terminal_vt_write(t: Option<Addr>, data: [u8]) {
+@export("engine_vt_write")
+pub fn vt_write_inside(t: Option<Addr>, data: [u8]) {
     let .Some(t) = t else { return }
     provide { std.Unsafe } { provide { Heap, Call, Media, std.os.Libc } { write(t, data) } }
 }
 
-@export("ghostty_terminal_resize")
-pub fn terminal_resize(t: Option<Addr>, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -> i32 {
+@export("engine_resize")
+pub fn resize_inside(t: Option<Addr>, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -> i32 {
     provide { std.Unsafe } { provide { Heap, Call } {
         let .Some(t) = t else { return INVALID }
         if cols == 0 || rows == 0 { return INVALID }
         let .Some(term) = take(t) else { return INVALID }
+        fail_on_request(term, "resize")
         term.cell_w = cell_w
         term.cell_h = cell_h
         let grid = vt.GridSize.new(rows.to_u64(), cols.to_u64())

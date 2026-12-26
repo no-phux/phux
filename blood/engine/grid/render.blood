@@ -114,8 +114,8 @@ priv fn zeroed(bytes: u64) -> Slot needs { std.Unsafe, Heap } {
     p.slot()
 }
 
-@export("ghostty_render_state_update")
-pub fn render_state_update(state: Option<Addr>, t: Option<Addr>) -> i32 {
+@export("engine_render_update")
+pub fn render_update_inside(state: Option<Addr>, t: Option<Addr>) -> i32 {
     provide { std.Unsafe, Heap } {
         let (.Some(state), .Some(t)) = (state, t) else { return INVALID }
         let .Some(term) = take(t) else { return INVALID }

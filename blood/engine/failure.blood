@@ -1,0 +1,89 @@
+/// What happens when the engine traps. Blood's runtime gives the host zero for an answer, which reads
+/// as success, and the terminal that was in use is gone: every later call answers `INVALID`.
+///
+/// So the long calls run behind a second export, whose trap comes back here. The host's log gets the
+/// place in the source, which names no text of the person's, and the call answers `INVALID` itself.
+namespace engine
+
+pub extern service Guarded {
+    fn write(t: Option<Addr>, data: [u8]) = "engine_vt_write";
+    fn resize(t: Option<Addr>, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -> i32 = "engine_resize";
+    fn compress(t: Option<Addr>, mode: i32, out: Option<Addr>) -> i32 = "engine_compress";
+    fn update(state: Option<Addr>, t: Option<Addr>) -> i32 = "engine_render_update";
+    fn format(f: Option<Addr>, allocator: Option<Addr>, out: Option<Addr>, len: Option<Addr>) -> i32 = "engine_format";
+    fn format_buf(f: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 = "engine_format_buf";
+    fn encode(t: Option<Addr>, allocator: Option<Addr>, out: Option<Addr>, len: Option<Addr>) -> i32 = "engine_encode";
+    fn encode_to(t: Option<Addr>, move writer: CReader) -> i32 = "engine_encode_to";
+    fn open(t: Option<Addr>, from: u64, to: u64) -> i32 = "engine_open_rows";
+}
+
+/// The runtime's record of the last trap on this thread. An export clears it, so only code that is
+/// already inside one can read it.
+pub extern service Record {
+    @target(os: "linux", os: "macos", os: "windows")
+    fn code() -> i32 = "engine_last_trap_code";
+    @target(os: "linux", os: "macos", os: "windows")
+    fn text() -> std.ffi.CStr = "engine_last_trap_msg";
+}
+
+/// `result`, unless the call that gave it trapped. `a` and `b` are what tells its calls apart.
+priv fn answer(result: i32, call: str, a: u64, b: u64) -> i32 needs { std.Unsafe, Record, Heap, Call } {
+    // In a browser a trap is an exception, which the page gets itself.
+    if std.os.target() is .Wasm { return result }
+    let code = Record.code()
+    if code == 0 { return result }
+    let place = Record.text().to_str() ?? "trap ${code}"
+    log_error("${call} ${a} ${b}: ${place}")
+    INVALID
+}
+
+@export("ghostty_terminal_vt_write")
+pub fn terminal_vt_write(t: Option<Addr>, data: [u8]) {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { Guarded.write(t, data); let _ = answer(OK, "write", data.len(), 0) } }
+}
+
+@export("ghostty_terminal_resize")
+pub fn terminal_resize(t: Option<Addr>, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -> i32 {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { answer(Guarded.resize(t, cols, rows, cell_w, cell_h), "resize", cols.to_u64(), rows.to_u64()) } }
+}
+
+@export("ghostty_terminal_compress")
+pub fn terminal_compress(t: Option<Addr>, mode: i32, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { answer(Guarded.compress(t, mode, out), "compress", mode.to_u64(), 0) } }
+}
+
+@export("ghostty_render_state_update")
+pub fn render_state_update(state: Option<Addr>, t: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { answer(Guarded.update(state, t), "render", 0, 0) } }
+}
+
+@export("ghostty_formatter_format_alloc")
+pub fn formatter_format_alloc(formatter: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { answer(Guarded.format(formatter, allocator, out_ptr, out_len), "format", 0, 0) } }
+}
+
+@export("ghostty_formatter_format_buf")
+pub fn formatter_format_buf(formatter: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { answer(Guarded.format_buf(formatter, buf, cap, written), "format", 0, 0) } }
+}
+
+@export("ghostty_snapshot_encode")
+pub fn snapshot_encode(t: Option<Addr>, move writer: CReader) -> i32 {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { answer(Guarded.encode_to(t, move writer), "snapshot", 0, 0) } }
+}
+
+@export("ghostty_snapshot_encode_alloc")
+pub fn snapshot_encode_alloc(t: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
+    provide { std.Unsafe } { provide { Guarded, Record, Heap, Call } { answer(Guarded.encode(t, allocator, out_ptr, out_len), "snapshot", 0, 0) } }
+}
+
+/// Opens packed rows of the history for a call that reads them a cell at a time.
+pub fn open_to_read(t: Addr, from: u64, to: u64) needs { std.Unsafe, Guarded, Record, Heap, Call } {
+    let _ = answer(Guarded.open(.Some(t), from, to), "history", from, to)
+}
+
+/// Traps on purpose, in a host that runs with `PHUX_TEST_ENGINE_FAULT`, once a program has said by OSC 7
+/// that it is in "fault" and the name of a call. This is how the tests of what a person then sees make it happen.
+pub fn fail_on_request(term: Term, call: str) {
+    if term.fails_on_request { assert !std.bytes.starts_with(term.pwd.view_of(), std.bytes.of_str("fault ${call}")) }
+}
