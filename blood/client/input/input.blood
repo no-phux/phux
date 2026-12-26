@@ -21,6 +21,8 @@ pub struct Input {
     priv done: u64 = 0,
     /// Until when what is typed belongs to what was left out.
     priv rest_ns: u64 = 0,
+    /// Enter ends that too.
+    priv to_enter: bool = false,
     priv out: Vec<bphux.state.Action> = [],
     /// When silence settles a lone Escape, and when the which-key list opens.
     priv escape_at: Option<u64> = .None,
@@ -109,8 +111,15 @@ priv const PAUSE_NS: u64 = 700000000
 pub fn Input.leave_out(mut i: Input, lost: bool, now_ns: u64) -> bool {
     let any = lost
     for n in i.done..i.queue.len() { if i.queue[n] is .Key { .. } | .Paste { .. } { i.queue[n] = Event.SchemeChanged; any = true } }
-    if any { i.rest_ns = now_ns + PAUSE_NS }
+    if any { i.rest_ns = now_ns + PAUSE_NS; i.to_enter = false }
     any
+}
+
+/// The same after a line that broke within what was typed. What follows Enter is a command from its start,
+/// so whoever types on without a pause loses no more than the broken one.
+pub fn Input.leave_out_command(mut i: Input, now_ns: u64) {
+    let _ = i.leave_out(true, now_ns)
+    i.to_enter = true
 }
 
 /// The actions of the next thing typed, or `.None` when all of it is handled. Call it after `tick`
@@ -130,7 +139,11 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
     let e = std.mem.replace(mut i.queue[i.done], Event.SchemeChanged)
     i.done += 1
     i.observe(c, now_ns)
-    if now_ns < i.rest_ns && e is .Key { .. } | .Paste { .. } { i.rest_ns = now_ns + PAUSE_NS; return .Some([]) }
+    if now_ns < i.rest_ns && e is .Key { .. } | .Paste { .. } {
+        let is_over = i.to_enter && if e is .Key { key } { key.code == K_ENTER } else { false }
+        i.rest_ns = if is_over { 0 } else { now_ns + PAUSE_NS }
+        return .Some([])
+    }
     match e {
         .Key { key } => i.key(c, s, with_text(key), now_ns),
         .Mouse { mouse } => i.mouse(c, s, mouse, now_ns),

@@ -36,6 +36,20 @@ test "what was typed for a program that is gone is left out up to the next pause
     assert r.input.leave_out(true, r.now)
 }
 
+test "after a line that broke within a command, the next command goes though nobody paused" {
+    let r = Rig.new("")
+    r.input.leave_out_command(r.now)
+    for word in ["-rf ", "old", "\r"] { r.wait(500); r.send(word); std.test.assert_eq(word, r.typed(), "") }
+    r.wait(100)
+    r.send("ls\r")
+    std.test.assert_eq("the next", r.typed(), "ls<58>")
+    // Without an Enter a pause is enough.
+    r.input.leave_out_command(r.now)
+    r.wait(800)
+    r.send("pwd")
+    assert r.typed() == "pwd"
+}
+
 test "a lone escape waits for silence, then is the program's" {
     let r = Rig.new("")
     r.send("\x1b")
