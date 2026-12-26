@@ -10,14 +10,14 @@ use phux_core::{OperationId, SessionKey};
 use phux_creator_kit::toy::Board;
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::{AskAnswer, BlockCall, Target, ViewOpen};
-use phux_protocol::v2::server::{DeliveryKind, EndWhy, Failed, Failure, Snapshot, ToClient};
+use phux_protocol::v2::server::{DeliveryKind, EndWhy, Failed, Failure, ToClient};
 use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 use phux_server::server2::{JUDGES_WITHIN, SOCKET};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
 use crate::asks::run;
-use crate::client::{Client, rand_bytes, same};
+use crate::client::{Client, Newest, rand_bytes, same};
 use crate::life::{made, session, sh};
 
 const BITMAP: &str = "toy.bitmap/1";
@@ -159,11 +159,11 @@ fn agree(here: &Here, client: &mut Client) {
 }
 
 /// The next picture of a view.
-fn shown(client: &mut Client, view: StreamId) -> Snapshot {
+fn shown(client: &mut Client, view: StreamId) -> Newest {
     client.until("a picture", |client| !client.newest.is_empty());
     let newest = client.newest.pop_front().unwrap();
     assert_eq!(newest.stream, view);
-    assert_eq!(newest.format.as_str(), BITMAP);
+    assert_eq!(newest.format, BITMAP);
     newest
 }
 
@@ -177,12 +177,12 @@ fn a_kind_nobody_heard_of_is_shown_to_who_can_draw_it() {
 
     let view = here.look(&mut client, &["image/png", BITMAP]).unwrap();
     let first = shown(&mut client, view);
-    assert_eq!(&first.body.0[..], b"one");
+    assert_eq!(first.body, b"one");
     here.draw(&mut client, "+two");
     // One picture may be cut before the stroke is in it.
     let second = loop {
         let newest = shown(&mut client, view);
-        if newest.body.0.ends_with(b"two") {
+        if newest.body.ends_with(b"two") {
             break newest;
         }
     };
@@ -272,5 +272,5 @@ fn a_kind_nobody_heard_of_is_a_tile_like_any_other() {
     assert_eq!(spot(&again, board), before);
     assert_eq!(name(&again, board), Some("Plan"));
     let view = here.look(&mut again, &[BITMAP]).unwrap();
-    assert_eq!(&shown(&mut again, view).body.0[..], b"one or not?");
+    assert_eq!(&shown(&mut again, view).body[..], b"one or not?");
 }

@@ -49,6 +49,8 @@ pub struct Content {
     priv gen: bphux.Generation = bphux.Generation {},
     priv seq: u64 = 0,
     priv sent: std.bytes.Bytes,
+    /// The format of what is still coming.
+    priv coming: str = "",
     /// When this client last took the right to type there.
     priv held_ns: Option<u64> = .None,
 }
@@ -90,6 +92,7 @@ priv fn Core.has_stream(c: Core, i: u64) -> bool { let k = c.contents[i].kind; k
 
 /// More than a server sends. What is longer is not kept.
 priv const MOST_BYTES: u64 = 8 * 1024 * 1024
+priv const MOST_NEWEST: u64 = 4 * 1024 * 1024
 /// The right to type there ends so long after the last input, and is asked for again after half of it.
 priv const HOLD_MS: u32 = 60000
 priv const HOLD_NS: u64 = 60000000000
@@ -175,6 +178,28 @@ priv fn Content.take(mut m: Content, kind: u8, body: [u8]) {
         m.seq = seq
         m.show(data)
     } else if kind == bphux.BOOTSTRAP_TOMBSTONE { m.live = false }
+}
+
+/// A 2.0 server sends each one in pieces. What is shown stays until the last piece is here.
+pub fn Content.piece(mut m: Content, kind: u8, body: [u8]) {
+    let gen = bphux.Generation { stream: bphux.uint(body, 2), bootstrap: bphux.uint(body, 4) }
+    if kind == bphux.two.CUT_BEGIN {
+        m.gen = gen
+        m.live = true
+        m.sent.clear()
+        m.coming = std.text.from_utf8_lossy(bphux.field(body, 7) ?? b"")
+        return
+    }
+    if gen != m.gen || !m.live { return }
+    if kind == bphux.two.CUT_CHUNK {
+        let part = bphux.field(body, 6) ?? b""
+        if m.sent.len() + part.len <= MOST_NEWEST { m.sent.push_bytes(part) } else { m.live = false; m.sent.clear() }
+    } else if kind == bphux.two.CUT_READY {
+        m.live = false
+        m.format = std.mem.take(mut m.coming)
+        let sent = std.mem.take(mut m.sent)
+        m.show(sent)
+    }
 }
 
 /// The first of a document has before it what it is.

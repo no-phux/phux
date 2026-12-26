@@ -152,12 +152,12 @@ pub fn Core.shows(mut c: Core, block: bphux.two.Key, format: str, lost: bool) {
     if lost { c.takes_nothing(i) }
 }
 
-/// The newest that a block shows, whole.
-pub fn Core.newest(mut c: Core, block: bphux.two.Key, body: [u8]) {
-    let .Some(i) = c.pane_of(block) else { return }
-    let .Some(k) = c.content_at(c.client.panes[i].id) else { return }
-    c.contents[k].format = std.text.from_utf8_lossy(bphux.field(body, 7) ?? b"")
-    c.contents[k].show(bphux.field(body, 6) ?? b"")
+/// Part of the newest that a block shows. False for a terminal.
+pub fn Core.newest(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) -> bool {
+    let .Some(i) = c.pane_of(block) else { return false }
+    if !c.client.panes[i].is_content { return false }
+    if c.content_at(c.client.panes[i].id) is .Some(k) { c.contents[k].piece(kind, body) }
+    true
 }
 
 /// The panes that the tab in view shows, and the box over it.
