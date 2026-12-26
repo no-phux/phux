@@ -195,6 +195,10 @@ pub(crate) enum ServerAction {
     /// the newest copy back; what was done since is lost. The server must
     /// not run. The files it replaces stay beside the new ones, under a
     /// name with `replaced` in it.
+    #[cfg_attr(
+        not(feature = "line2"),
+        expect(dead_code, reason = "there is no such store without 2.0")
+    )]
     Restore {
         /// Take this backup, not the newest, whichever server it is of.
         #[usage(long, value_name = "FILE")]
