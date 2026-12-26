@@ -17,7 +17,7 @@ use phux_client::wait::{DEFAULT_POLL_INTERVAL, MatchScope, Screens, has_semantic
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{Detail, ScreenAsked};
 
-use super::{Done, Refusal, Two};
+use super::{Done, EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::duration::DurationArg;
 use crate::commands::run::{patience, report, run_nonce};
 use crate::commands::wait::{
@@ -73,6 +73,17 @@ pub(super) async fn run(mut two: Two, args: RunArgs) -> Done {
     let json = two.json;
     let ready = async {
         let found = two.block(&args.target).await?;
+        if two.without_screen(&found).await?.is_some() {
+            let at = found.alias.0;
+            let message = format!("@{at} has no screen of text, so nothing can be run in it");
+            let remedy = "name a terminal; `phux ls SESSION` lists what is there";
+            return Err(Refusal::new(
+                codes::USAGE_ERROR,
+                message,
+                remedy,
+                EXIT_USAGE,
+            ));
+        }
         let shell = if args.force {
             (None, ShellAvailability::Available)
         } else {
