@@ -191,7 +191,6 @@ impl Sent<'_> {
             return Err(refuse(Refused::AgentMismatch(other)));
         }
         let started = Instant::now();
-        // It is for the run that was looked at: another one refuses it.
         let operation = two.type_in(&found, &events, self.quiet).await?;
         let outcome = PromptOutcome {
             delivery: Delivery::Acked,
