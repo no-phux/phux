@@ -14,16 +14,19 @@ const SOCKETS: Readonly<Record<string, string>> = { "1.x": "phux.sock", "2.0": "
 const COUNTS = "i=0; while :; do i=$((i+1)); echo $i; sleep 0.005; done";
 const NOISE = "while :; do seq 1 3000; done";
 
-/** Lines that phux said it took, and how many it said it did not: a command may meet the end of the server. */
+/**
+ * Lines that phux said it took, and those where it met the end of the server. Of the second kind one may be there
+ * all the same, when only the answer was lost.
+ */
 interface Typed {
   took: string[];
-  failed: number;
+  failed: string[];
 }
 
 /** Types numbers, each as a program of its own, until it is told to stop. */
 async function types(home: Home, target: string, stop: { now: boolean }): Promise<Typed> {
   const took: string[] = [];
-  let failed = 0;
+  const failed: string[] = [];
   for (let line = 1; !stop.now; line += 1) {
     const text = String(line);
     try {
@@ -31,7 +34,7 @@ async function types(home: Home, target: string, stop: { now: boolean }): Promis
       took.push(text);
     } catch (error) {
       if (!(error instanceof Failure)) throw error;
-      failed += 1;
+      failed.push(text);
     }
   }
   return { took, failed };
@@ -106,13 +109,15 @@ export async function upgradesCheck(
     const { took, failed } = await typing;
     if (took.length < TIMES) throw new Failure(`only ${String(took.length)} lines typed`);
     const got = () => readFileSync(heard, "utf8").trimEnd().split("\n");
+    const doubtful = new Set(failed);
+    const sure = () => got().filter((text) => !doubtful.has(text));
     await until(
-      () => got().length >= took.length,
+      () => sure().length >= took.length,
       () => `${String(took.length)} lines that were typed; ${String(got().length)} came`,
     );
-    sameLines("typed", got(), took);
+    sameLines("typed", sure(), took);
     say(
-      `ok  ${line}: ${String(took.length)} lines typed over ${String(TIMES)} upgrades, each there once, and none of ${String(failed)} refused`,
+      `ok  ${line}: ${String(took.length)} lines typed over ${String(TIMES)} upgrades, each there once, and ${String(failed.length)} unanswered`,
     );
     const counted = await count();
     if (counted.length <= before || before === 0) {
