@@ -42,9 +42,10 @@ pub fn main() -> u8 needs { Io } {
     let served = option(args, "--socket") ?? socket()
     let items = desk.edge.items_of(args)
     let alone = desk.edge.Alone.free()
+    let fell = !again.is_empty()
     if !state.is_empty() {
         match desk.edge.take_file(state, served) {
-            .First { alone: own } => alone = move own,
+            .First { alone: own, crashed } => { alone = move own; if crashed && option(args, "--session") is .None { fell = true } },
             .Second { socket: other } => {
                 if !scripted && other == served && option(args, "--session") is .None {
                     if desk.edge.hand_over(state, items) { return 0 }
@@ -61,7 +62,7 @@ pub fn main() -> u8 needs { Io } {
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
         // On Linux the processor draws, and at twice the scale that is most of what a script waits for.
-        if crashes { mind_crashes(args, again, reports) }
+        if crashes { mind_crashes(args, again, reports, state) }
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>(if mac { .Retina2x } else { .Scale1x }) } else { ui.app.Runner.open<u32, desk.app.Event>() }
         let a = desk.app.App.new(mac)
         // A script looks at what is there when a step is over, until it asks for `motion`.
@@ -75,7 +76,7 @@ pub fn main() -> u8 needs { Io } {
         // The settings say these once a window is open.
         let problems: Vec<str> = []
         a.quick = desk.settings.has_quick(bphux.input.read_layers(bphux.net.config_path(), mut problems), own_settings(), std.sys.Fs.read_text(a.old_app) ?? "", mac)
-        if again.is_empty() || !a.come_back(kept.text, reports, std.sys.Clock.now()) { begin(mut a, args, kept.text) }
+        begin(mut a, args, kept.text, if fell { what_happened(again, reports) } else { "" })
         // A Mac says at once whether it is dark, so that the first picture is right.
         if hosted { native.watch_look(); let _ = hear_system(mut a, mut edge, 0) }
         for x in items { a.ask(desk.edge.asked(x)) }
@@ -185,13 +186,6 @@ pub fn main() -> u8 needs { Io } {
         if a.again && !scripted && !desk.edge.start_again(started_with(args)) { say("phux could not start again; open it by hand") }
     }
     status
-}
-
-/// What opens at first: what was named, a shell at home, or what was open last.
-priv fn begin(mut a: desk.app.App, args: [str], kept: str) needs { Io } {
-    if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) }
-    else if desk.settings.wants_home(own_settings()) { a.open_window("", .Create { name: "shell" }) }
-    else if !a.restore(kept) { a.open_window("", .Last) }
 }
 
 /// Tells the system where letters are typed, so that dead keys and input methods work in the panes. A field of

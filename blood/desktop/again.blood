@@ -1,5 +1,6 @@
-/// The app begins again by itself when it crashes: the same process starts the program once more, which opens
-/// what `keep` wrote down. What happens at the crash itself is in `native/crash.c`.
+/// The app begins again by itself when a signal ends it: the same process starts the program once more, which opens
+/// what `keep` wrote down. What happens at the crash itself is in `native/crash.c`. After a trap of Blood the next
+/// start by the person does the same.
 namespace desk
 
 /// The options a person gave: no links and folders, which are open already, and nothing of a crash before.
@@ -11,11 +12,16 @@ priv fn started_with(args: [str]) -> Vec<str> {
 
 /// A crash from here on starts the app again. `again` is what this one was started with after a crash: `once`, or
 /// nothing when a person started it.
-priv fn mind_crashes(args: [str], again: str, reports: str) needs { Io, native.AppSys } {
-    let words: Vec<str> = ["phux-blood ${desk.base.VERSION}", reports.clone()]
+priv fn mind_crashes(args: [str], again: str, reports: str, state: str) needs { Io, native.AppSys } {
+    let words: Vec<str> = ["phux-blood ${desk.base.VERSION}", reports.clone(), desk.edge.door_of(state)]
     words.append_move(started_with(args))
     words.push("--again")
     if !native.begin_again(words, !again.is_empty()) { say("phux will not start again by itself after a crash") }
+}
+
+/// What is said when the app is back after one that did not quit.
+priv fn what_happened(again: str, reports: str) -> str {
+    if again.is_empty() { "phux did not end by a quit last time. Your windows are as they were." } else { "phux crashed and was started again. Nothing on the server stopped. What happened: ${reports}" }
 }
 
 /// How many crashes are kept.
@@ -44,4 +50,12 @@ priv fn after_crash(again: str, reports: str) -> Option<u8> needs { Io, native.A
     native.tell("phux crashed twice", why) ?? {}
     say(why)
     .Some(101)
+}
+
+/// What opens at first. After a crash it is what was open, and the person is told `why`. Else: what was named, a shell at home, or what was open last.
+priv fn begin(mut a: desk.app.App, args: [str], kept: str, why: str) needs { Io } {
+    if !why.is_empty() && a.come_back(kept, why) { return }
+    if option(args, "--session") is .Some(name) { a.open_window("", .Name { name }) }
+    else if desk.settings.wants_home(own_settings()) { a.open_window("", .Create { name: "shell" }) }
+    else if !a.restore(kept) { a.open_window("", .Last) }
 }

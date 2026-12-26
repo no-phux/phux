@@ -1,9 +1,10 @@
-/// The app begins again by itself when it crashes.
+/// The app begins again by itself when a signal ends it.
 namespace native
 
 /// After a crash this process starts the program again with the arguments and one more: `once`, or `twice` when it was
 /// started like that itself (`second`) and that was less than 30 seconds ago. `words` begins with
-/// the name of this build and the file where the crash is written down; the arguments follow. False when it will not.
+/// the name of this build, the file where the crash is written down, and the one that any other end takes away; the
+/// arguments follow. False when it will not.
 pub fn begin_again(words: [str], second: bool) -> bool needs { AppSys } {
     if !(std.os.target() is .MacOs | .Linux) { return false }
     let all = std.bytes.Bytes.new()
