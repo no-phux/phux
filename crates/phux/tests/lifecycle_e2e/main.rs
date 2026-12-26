@@ -10,6 +10,8 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../common/crossing.rs"]
+mod crossing;
 #[path = "../common/listeners.rs"]
 mod listeners;
 #[path = "../automation_e2e/mcp.rs"]
@@ -51,6 +53,7 @@ mod server_log_level_e2e;
 mod shared_home_e2e;
 mod slot_tabs_e2e;
 mod ssh_bootstrap_e2e;
+mod upgrade_crossing_e2e;
 mod upgrade_e2e;
 mod upgrade_fd_e2e;
 mod upgrade_preflight_e2e;

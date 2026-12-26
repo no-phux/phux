@@ -294,6 +294,10 @@ pub struct PaneBlob {
     /// Replayable scrollback history that precedes the viewport, or empty.
     #[serde(default)]
     pub scrollback_bytes: Vec<u8>,
+    /// The start of a character or an escape sequence whose rest the program had
+    /// not written yet. Replayed last, as the rest comes from the PTY. Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unfinished: Vec<u8>,
     /// Whether the two replays above leave the empty end of a row empty.
     /// An older image wrote it as spaces, which the resume takes out.
     #[serde(default)]
