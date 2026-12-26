@@ -4,9 +4,14 @@ use std::error::Error;
 use std::io::{BufRead as _, BufReader};
 use std::process::{Child, ChildStdout, Command, Stdio};
 
+use phux_client_core::blocks::{OpenTab, Opening, Request};
+use phux_core::block::{FlavorRef, Opaque, PlaceAt, Why};
+use phux_protocol::v2::agent::{CREATOR, OPTIONS, SESSION};
 use serde_json::{Value, json};
 
 use crate::cli::{phux, with};
+use crate::client::Client;
+use crate::life::{made, session, sh};
 use crate::person::configure;
 use crate::server::{Server, built, until};
 
@@ -236,7 +241,7 @@ fn a_log_is_followed_over_an_upgrade_to_its_end() {
         }
     }
     assert_eq!(numbers(&log(&server, &[&at])), [1, 2, 3, 4, 5]);
-    let closed = phux(&server, &["kill", &at]);
+    let closed = phux(&server, &["kill", "--yes", &at]);
     assert_eq!(closed.code, Some(0), "{closed:?}");
     let status = until("it ends", || follower.child.try_wait().unwrap());
     assert!(status.success(), "{status}");
@@ -294,4 +299,46 @@ fn what_was_said_of_an_agent_stays() {
     assert_eq!(cleared.code, Some(0), "{cleared:?}");
     let listed = phux(&server, &["agent", "list", "--json"]).json();
     assert_eq!(listed["agents"], json!([]));
+}
+
+/// Whoever never closes one does not take the place of the next, once its
+/// agent has said that it is over.
+#[test]
+fn a_session_that_is_over_makes_room() {
+    let server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let work = session(&mut client, "work");
+    let block = made(&client.done(&Request::open_tab(work, None, &OpenTab::of(sh()))));
+    let mut opens = || {
+        let made_by = FlavorRef {
+            creator: CREATOR.parse().unwrap(),
+            flavor: SESSION.parse().unwrap(),
+            from: None,
+            base: None,
+        };
+        let options = Opaque {
+            format: OPTIONS.into(),
+            bytes: br#"{"provider":"claude"}"#[..].into(),
+        };
+        let mut opening = Opening::new(made_by, options);
+        opening.block.bound_to = Some(block);
+        let at = PlaceAt::Detached {
+            session: work,
+            why: Why::NoView,
+        };
+        client.done(&Request::open(&opening, at, None)).blocks[0].alias
+    };
+    let first = format!("@{}", opens().0);
+    emit(&server, &first, "session_end", &json!({}));
+    for _ in 1..256 {
+        opens();
+    }
+    let last = open(&server, "work");
+    let gone = phux(&server, &["agent", "log", &first]);
+    assert_ne!(gone.code, Some(0), "{gone:?}");
+    assert_eq!(numbers(&log(&server, &[&last])), [0; 0]);
+    let args = ["agent", "session", "open", "--provider", "claude", "work"];
+    let full = phux(&server, &args);
+    assert_ne!(full.code, Some(0), "{full:?}");
+    assert!(full.err.contains("256 agents have a session"), "{full:?}");
 }
