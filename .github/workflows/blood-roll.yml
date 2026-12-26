@@ -53,3 +53,5 @@ jobs:
           git push origin HEAD:BLOOD
           # A push with this token starts no run, and the commit would stay unpublished.
           gh workflow run blood.yml --ref BLOOD -f tip=false
+          # Beside it, and holding nothing back: the app in a real window of a Mac with this Blood.
+          gh workflow run desk-ui-proof.yml --ref BLOOD

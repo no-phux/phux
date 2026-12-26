@@ -1,6 +1,6 @@
 # Uses the desktop app on a Mac as a person does, and runs the tests of its C and of phux's patches to Blood's window
-# kit (blood/desktop/patches). Runs by hand only, as all of phux shares five Mac runners:
-# `gh workflow run desk-ui-proof.yml --ref BRANCH`. No secrets.
+# kit (blood/desktop/patches). blood-roll.yml starts it for each new Blood, and nothing else does, as
+# all of phux shares five Mac runners. By hand: `gh workflow run desk-ui-proof.yml --ref BRANCH`. No secrets.
 name: desk-ui-proof
 
 on:
@@ -88,3 +88,16 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/blood"
           "$BLOOD" test --timeout='ui.mac_smoke_tests.the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG=120' apps/ui-native/app_tests.blood pkg/ui/window_host_tests.blood pkg/ui/terminal/render_tests.blood pkg/ui/mac_smoke_tests.blood pkg/ui/mac_shell_tests.blood pkg/ui/round21_metal_tests.blood
+
+  # Nobody looks at a run that nobody started.
+  report:
+    needs: mac
+    if: ${{ !cancelled() && github.ref_name == 'BLOOD' && inputs.only == '' }}
+    permissions:
+      issues: write
+    uses: ./.github/workflows/blood-report.yml
+    with:
+      title: The desktop app fails in a Mac window
+      passed: ${{ needs.mac.result == 'success' }}
+      what: ${{ github.sha }}
+      about: Published all the same. The summary of the run says which step, and `desk-ui-whole` has a picture of each. This issue closes itself after the next green run on BLOOD.
