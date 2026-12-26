@@ -85,6 +85,10 @@ export function applyV1Event(
         ...(suggestions.length === 0 ? {} : { suggestions }),
       });
     }
+    // Its tool can run for long before it says anything more.
+    case "permission.replied":
+    case "question.replied":
+      return lifecycle.observeState(sessionID, "working");
     default:
       return applyServerEvent(lifecycle, { type: event.type, data: props });
   }
