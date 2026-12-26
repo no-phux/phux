@@ -86,6 +86,31 @@ The legacy `[[restore.program]]` entry is only for OSC 7501 `resume=`.
 `phux service install` runs the server under launchd or systemd (with
 linger on Linux), so it starts at login and after a reboot.
 
+## Coming from phux 1.x
+
+The first time a 2.0 server starts, it reads the sessions of phux 1.x and
+begins with their names, tabs, splits and folders. It changes nothing of
+1.x, and does this once: what you close in 2.0 does not come back.
+
+```text
+1.x store ──read a copy──▶ 2.0 store (new)
+1.x server, if it runs: its programs stay in it
+```
+
+Shells start in their folders. Everything else waits for Enter, since it may
+still run in the old server: its tile says so for as long as it does. Panes on
+other computers, documents and pages stay behind.
+
+If nothing came, or you want them again, stop the 2.0 server and run
+`phux server restore --from-1x`. It puts the sessions of 1.x in the place of
+those in 2.0, and keeps the store it replaces beside the new one.
+
+`phux` says what came along, or why nothing did, and
+`came_along` in `phux status --json` keeps it. While the old server runs, look
+at it with `phux --socket OLD attach` and end it with
+`phux --socket OLD server stop`; `phux` prints both with its path. Only the
+server on the usual socket takes anything over.
+
 ## A pane marked lost
 
 Its program may still be running, but phux no longer controls it, and no command

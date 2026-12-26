@@ -36,12 +36,12 @@ fn runs_again(place: &Place, block: BlockKey) -> Tested<Request> {
 }
 
 /// What a server does at its start, if `all` ended with the one before.
-fn stopped<'a>(place: &'a Place, all: &'a [(BlockKey, RunId)]) -> impl Future<Output = ()> + 'a {
+fn stopped<'a>(place: &'a Place, all: &'a [again::Ended]) -> impl Future<Output = ()> + 'a {
     again::stopped(&place.host, again::over(&place.host), all)
 }
 
-fn with_run(place: &Place, block: BlockKey) -> Tested<(BlockKey, RunId)> {
-    Ok((block, run_of(place, block).ok_or("no run")?))
+fn with_run(place: &Place, block: BlockKey) -> Tested<again::Ended> {
+    Ok((block, Some(run_of(place, block).ok_or("no run")?)))
 }
 
 async fn until(place: &Place, block: BlockKey, state: RunState) {
