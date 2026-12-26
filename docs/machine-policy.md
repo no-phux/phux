@@ -44,7 +44,7 @@ closed and logs it; with remote access locked it runs as
 server reads the policy when it starts, so `phux upgrade` applies a change
 without closing panes.
 
-A 2.0 server opens none of these ways in yet. It does not start, and says why,
+A 2.0 server leaves the same ways in closed. It does not start, and says why,
 when the policy turns `unix` off, can't be trusted, asks for a newer phux, or has
 `audit-reads = "full"`, which it can't do yet.
 

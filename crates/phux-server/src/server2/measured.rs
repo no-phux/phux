@@ -24,8 +24,10 @@ use super::client::{Out, Written};
 use super::handover::Door;
 use super::host::{Host, owner};
 use super::keep::Stored;
+use super::listeners::Who;
 use super::rest::Rest;
 use super::settings::{Current, Settings};
+use crate::audit::AuditActor;
 use crate::creators::Registry;
 use crate::policy::ConnectionGrant;
 use crate::policy::testing::{parse_scopes, scoped_grant};
@@ -116,9 +118,13 @@ impl Room {
         caller.actor.principal = grant.principal().clone();
         let (out, written) = Out::new();
         let hello = Hello::new("measured");
-        let id = self
-            .host
-            .with(|server, _| server.join(&hello, &grant, caller, out));
+        let who = Who {
+            grant,
+            bearer: None,
+            caller,
+            actor: AuditActor::server(),
+        };
+        let id = self.host.with(|server, _| server.join(&hello, who, out));
         self.seats.push(Seat {
             id,
             written,
