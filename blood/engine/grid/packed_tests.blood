@@ -1,0 +1,107 @@
+/// Packed history reads as if it had never been packed.
+namespace engine
+
+@overflow(wrap)
+priv fn next(mut r: u64) -> u64 {
+    r = r ^ (r << 13)
+    r = r ^ (r >> 7)
+    r = r ^ (r << 17)
+    r
+}
+
+/// Lines as programs print them: coloured, wide, clusters, links, tabs, some longer than the pane.
+priv fn varied(mut r: u64, count: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for i in 0..count {
+        let n = next(mut r)
+        out.push_str(match n % 7 {
+            0 => "\x1b[1;32m   Compiling\x1b[0m crate-${n % 99991} v${n % 9}.${n % 31}.${i % 7} (/home/me/src/crate-${n % 77})",
+            1 => "2026-12-26T00:${i % 60}Z \x1b[38;5;${n % 256}mINFO\x1b[0m request id=${n} took ${n % 5000}us path=/api/v1/items/${n % 1013}",
+            2 => "日本語の出力 ${n} 漢字と\x1b[48;2;${n % 256};${n % 199};10m混在\x1b[0mした行",
+            3 => "\x1b]8;;https://example.invalid/${n % 5}\x1b\\link\x1b]8;;\x1b\\ e\u{301} \u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467} \x1b[4:3;58:5:9mwavy\x1b[0m",
+            4 => "\x1b[4${n % 8}m",
+            5 => "",
+            _ => "-rw-r--r-- 1 user group ${n}\tDec 26 00:${i % 60}\tfile_${n}.rs",
+        })
+        if n % 5 != 0 { out.push_str("\x1b[0m") }
+        out.push_str(if n % 11 == 0 { "" } else { "\r\n" })
+    }
+    out
+}
+
+priv fn shown(mut term: Term, emit: i32, from: u64, to: u64) -> str {
+    let pen = new_pen(emit)
+    let span = Span { from: vt.AbsPoint.new(from, 0), to: vt.AbsPoint.new(to, term.vt.cols() - 1), rectangle: false }
+    put_contents(mut pen, mut term, false, span, Look { emit, unwrap: emit == EMIT_VT, trim: false })
+    std.text.from_utf8_lossy(pen.out)
+}
+
+/// Whether both say the same of rows `from..=to` and as a whole, by every way there is to read them.
+priv fn same(mut a: Term, mut b: Term, from: u64, to: u64) -> bool {
+    for emit in [EMIT_PLAIN, EMIT_VT, EMIT_HTML] { if shown(mut a, emit, from, to) != shown(mut b, emit, from, to) { return false } }
+    open_rows(mut b, false, from - std.num.min(from, 1), to + 1)
+    for row in from..=to {
+        if row_word(a.vt.primary, row) != row_word(b.vt.primary, row) { return false }
+        for col in 0..a.vt.cols() {
+            let (x, y) = (cell_info(a.vt.primary, row, col), cell_info(b.vt.primary, row, col))
+            // A page renumbers its styles when it is read again.
+            if x.style != y.style || x.extra != y.extra || (x.raw ^ y.raw) & vt.CELL_SCALAR_MASK != 0 { return false }
+        }
+    }
+    let (x, y) = (encode_snapshot(mut a), encode_snapshot(mut b))
+    match (x, y) {
+        (.Some(x), .Some(y)) => x.view_of() == y.view_of(),
+        (.None, .None) => true,
+        _ => false,
+    }
+}
+
+/// What a host may do next to a terminal, done to `t`.
+priv fn act(mut t: Term, n: u64, mut r: u64) {
+    match n % 6 {
+        0 | 1 => t.vt.feed(varied(mut r, n % 400).view_of()),
+        2 => t.vt.resize(20 + n % 30, 40 + n % 90),
+        3 => t.vt.scroll(.Delta((n % 900).to_i64())),
+        4 => t.vt.scroll(.Bottom),
+        _ => t.vt.feed_str("\x1b[2J\x1b[3J"),
+    }
+}
+
+test "history reads the same packed and not, whatever happens in between" {
+    for seed in 1..13u64 {
+        let r = seed * 0x9E37_79B9
+        let plain = new_term(80, 24)
+        // A limit that some seeds reach, so that the oldest pages go.
+        plain.vt.primary = vt.Screen.new(24, 80, vt.default_scrollback_bytes(24, 80, 400 + seed * 300), true, 1)
+        let packing = new_term(80, 24)
+        packing.vt.primary = vt.Screen.new(24, 80, vt.default_scrollback_bytes(24, 80, 400 + seed * 300), true, 1)
+        for step in 0..12 {
+            // Seldom a clear, or there is never any history.
+            let n = next(mut r)
+            let n = if n % 6 == 5 && step % 5 != 4 { n - 5 } else { n }
+            let (ra, rb) = (r, r)
+            act(mut plain, n, mut ra)
+            close_rows(mut packing)
+            act(mut packing, n, mut rb)
+            let _ = packing.vt.compress_cold_scrollback(1 + n % 9)
+            let last = plain.vt.total_rows() - 1
+            let from = next(mut r) % (last + 1)
+            assert (seed, step, same(mut plain, mut packing, from, std.num.min(from + r % 700, last))) == (seed, step, true)
+        }
+        assert packing.vt.scrollback_stats().decode_failures == 0
+    }
+}
+
+test "50,000 lines take less than 3 MB once packed, and reading them all leaves them packed" {
+    let term = new_term(200, 60)
+    term.vt.primary = vt.Screen.new(60, 200, vt.default_scrollback_bytes(60, 200, 50_000), true, 1)
+    let r: u64 = 1
+    term.vt.feed(varied(mut r, 50_000).view_of())
+    assert held_bytes(term) > 60_000_000
+    let _ = term.vt.compress_cold_scrollback(UNLIMITED)
+    let packed = held_bytes(term)
+    assert packed < 3_000_000
+    let _ = shown(mut term, EMIT_VT, 0, term.vt.total_rows() - 1)
+    close_rows(mut term)
+    assert held_bytes(term) == packed
+}

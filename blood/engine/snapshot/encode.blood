@@ -20,14 +20,12 @@ priv fn is_on_at_first(word: u16) -> bool {
 pub fn encode_snapshot(mut term: Term) -> Option<std.bytes.Bytes> {
     let open = continuation(term)
     if !at_ground(term) && (term.continuation_max == 0 || open.len() > term.continuation_max || open.len() == 0) { return .None }
-    let cold = term.vt.primary.pages.cold_count
-    if cold > 0 { term.vt.primary.pages.materialize_all() }
     let out = SnapOut.new()
     let both = has_alternate(term)
     put_terminal(mut out, term, both)
     let screens: u64 = if both { 2 } else { 1 }
     for i in 0..screens {
-        put_screen(mut out, term, i == 1)
+        put_screen(mut out, mut term, i == 1)
         put_images(mut out, term, i == 1)
     }
     out.begin(REC_CONTINUATION)
@@ -37,11 +35,10 @@ pub fn encode_snapshot(mut term: Term) -> Option<std.bytes.Bytes> {
     out.end()
     let sent: Vec<u64> = []
     put_visible_pixels(mut out, term, term.vt.is_alt_screen(), mut sent)
-    for i in 0..screens { put_history(mut out, term, i == 1, mut sent) }
+    for i in 0..screens { put_history(mut out, mut term, i == 1, mut sent) }
     put_other_pixels(mut out, term, both, mut sent)
     out.begin(REC_FINISH)
     out.end()
-    if cold > 0 { let _ = term.vt.primary.compress_cold_scrollback(cold) }
     .Some(std.mem.take(mut out.b))
 }
 
@@ -145,7 +142,7 @@ priv fn put_wire_palette(mut b: std.bytes.Bytes, term: Term) {
 
 // ---- Screens ----
 
-priv fn put_screen(mut o: SnapOut, term: Term, alternate: bool) {
+priv fn put_screen(mut o: SnapOut, mut term: Term, alternate: bool) {
     let s = screen_of(term.vt, alternate)
     let history = s.scrollback_len()
     let total = s.pages.total_rows
@@ -156,7 +153,7 @@ priv fn put_screen(mut o: SnapOut, term: Term, alternate: bool) {
     o.b.push_u64_le(history)
     put_wire_cursor(mut o.b, s, guard_of(term, alternate))
     o.end()
-    for (first, count) in chunks { put_page(mut o, s, first, count) }
+    for (first, count) in chunks { put_page(mut o, mut term, alternate, first, count) }
 }
 
 priv fn put_wire_cursor(mut b: std.bytes.Bytes, s: vt.Screen, guard: u8) {
@@ -272,7 +269,9 @@ priv struct Sheet {
     linked: u64,
 }
 
-priv fn put_page(mut o: SnapOut, s: vt.Screen, first: u64, count: u64) {
+priv fn put_page(mut o: SnapOut, mut term: Term, alternate: bool, first: u64, count: u64) {
+    open_rows(mut term, alternate, first - std.num.min(first, 1), first + count - 1)
+    let s = screen_of(term.vt, alternate)
     let page = s.pages.pages[s.pages.locate(first).page_id.to_u64()]
     let sheet = Sheet {
         words: Vec.filled<u64>(count * s.cols, 0),
@@ -450,7 +449,7 @@ priv fn put_clusters(mut b: std.bytes.Bytes, sheet: Sheet, page: vt.Page) {
 // ---- History ----
 
 /// Every declared screen has a history, even an empty one. The newest page comes first.
-priv fn put_history(mut o: SnapOut, term: Term, alternate: bool, mut sent: Vec<u64>) {
+priv fn put_history(mut o: SnapOut, mut term: Term, alternate: bool, mut sent: Vec<u64>) {
     let s = screen_of(term.vt, alternate)
     let chunks = page_chunks(s, 0, first_with_ready(s))
     o.begin(REC_HISTORY)
@@ -462,7 +461,7 @@ priv fn put_history(mut o: SnapOut, term: Term, alternate: bool, mut sent: Vec<u
     while i > 0 {
         i -= 1
         let (first, count) = chunks[i]
-        put_page(mut o, s, first, count)
+        put_page(mut o, mut term, alternate, first, count)
         put_page_placements(mut o, term, alternate, first, count)
         put_page_pixels(mut o, term, alternate, first, count, mut sent)
     }

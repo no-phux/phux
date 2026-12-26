@@ -192,6 +192,7 @@ impl TerminalActor {
         if let Some(keep) = &mut self.keep {
             keep.touch(started);
         }
+        self.owe_packing();
         self.source_events();
         self.start_next_native_bootstrap();
         let done = std::time::Instant::now();

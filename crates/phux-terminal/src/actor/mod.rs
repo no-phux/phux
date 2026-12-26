@@ -53,6 +53,7 @@ mod io;
 mod keep;
 mod native;
 mod osc_scan;
+mod pack;
 #[cfg(target_os = "linux")]
 mod pane_scope;
 mod park;
@@ -225,6 +226,8 @@ pub struct TerminalActor {
     program_note_sink: Option<watch::Sender<Option<phux_terminal_api::agent_detect::ProgramNote>>>,
     /// `[restore] scrollback`; `None` when off.
     keep: Option<keep::Keep>,
+    /// Whether history is left to pack, and when.
+    packing: pack::Packing,
     /// Agent-state detector, built in [`Self::run`] for PTY-backed
     /// actors with a sink and rules.
     agent_detect: Option<crate::agent_detect::AgentDetector>,

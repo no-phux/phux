@@ -357,14 +357,16 @@ priv fn memory_usage(term: Term, out: Addr) -> i32 needs { std.Unsafe } {
     let _ = store<bool>(out.at(8), true)
     let t = term.vt
     let stats = t.scrollback_stats()
-    let alternate: u64 = if term.alt_used { 1 } else { 0 }
     let counters: [u64; 12] = [
-        t.page_count(), t.allocated_cell_bytes(), t.allocated_cell_bytes(), stats.cold_pages, stats.compressed_bytes,
-        t.kitty_used_bytes(), alternate, 0, 0, 0, 0, 0,
+        t.page_count(), t.page_count() * vt.PAGE_CELL_BYTES, held_bytes(term), stats.cold_pages, stats.compressed_bytes,
+        t.kitty_used_bytes(), if term.alt_used { 1 } else { 0 }, 0, 0, 0, 0, 0,
     ]
     for i in 0..12 { let _ = store<u64>(out.at(16 + i * 8), counters[i]) }
     OK
 }
+
+/// The bytes of a terminal's cells, packed or not.
+pub fn held_bytes(term: Term) -> u64 { term.vt.allocated_cell_bytes() + term.vt.scrollback_stats().compressed_bytes }
 
 @export("ghostty_color_palette_default")
 pub fn color_palette_default(out: Option<Addr>) {

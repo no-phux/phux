@@ -31,6 +31,14 @@ pub(super) fn join_pty_burst(first: Bytes, rest: &[Bytes], total: usize) -> Byte
     Bytes::from(joined)
 }
 
+/// Ready at `at`; never without one, and then without a timer.
+pub(super) async fn sleep_until(at: Option<tokio::time::Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
+    }
+}
+
 /// A `MissedTickBehavior::Delay` interval with its immediate first tick
 /// consumed. `Delay` spaces late ticks instead of bursting to catch up.
 pub(super) async fn armed_interval(period: std::time::Duration) -> tokio::time::Interval {

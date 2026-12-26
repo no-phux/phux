@@ -28,7 +28,7 @@ mod ingress;
 #[path = "run_loop_replies.rs"]
 mod replies;
 pub(super) use helpers::icount_join_pty_burst;
-use helpers::{armed_interval, join_pty_burst};
+use helpers::{armed_interval, join_pty_burst, sleep_until};
 #[cfg(test)]
 #[path = "tests_run_loop.rs"]
 mod tests;

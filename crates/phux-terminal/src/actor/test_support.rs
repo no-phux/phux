@@ -39,6 +39,7 @@ impl TerminalActor {
         if let Some(keep) = &mut self.keep {
             keep.touch(std::time::Instant::now());
         }
+        self.owe_packing();
     }
 
     /// Test-only: run one state-sync tick exactly as the `run` loop's tick

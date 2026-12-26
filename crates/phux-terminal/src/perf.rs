@@ -123,6 +123,8 @@ pub static CONSUMER_ACK_RTT: Histogram = Histogram::new();
 /// Includes scrollback and bounded refusals for raw/state-sync attach and
 /// resize/gap resyncs; excludes queue wait, reply handoff and capability adaptation.
 pub static BOOTSTRAP_SYNTH: Histogram = Histogram::new();
+/// Microseconds to pack one page of history, which is what a key may wait for.
+pub static HISTORY_PACK: Histogram = Histogram::new();
 /// Microseconds initializing one native capture: bounded stock encoding,
 /// record indexing, engine loan and initial scratch allocation. Includes
 /// refused starts; excludes backlog wait.
@@ -180,6 +182,7 @@ pub static TABLE: &[Metric] = &[
     Metric::counter("consumer.reaped", Unit::Count, &CONSUMER_REAPED),
     Metric::histogram("consumer.ack_rtt", Unit::Micros, &CONSUMER_ACK_RTT),
     Metric::histogram("bootstrap.synth", Unit::Micros, &BOOTSTRAP_SYNTH),
+    Metric::histogram("history.pack", Unit::Micros, &HISTORY_PACK),
     Metric::histogram(
         "bootstrap.native_begin",
         Unit::Micros,

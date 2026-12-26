@@ -8,9 +8,9 @@ use std::pin::Pin;
 use futures_util::FutureExt;
 use tokio::time::Sleep;
 
-use super::{RunLoopState, TerminalActor};
+use super::{RunLoopState, TerminalActor, sleep_until};
 
-const SERVICE_SLOTS: usize = 15;
+const SERVICE_SLOTS: usize = 17;
 
 #[derive(Default)]
 pub(super) struct ServiceRotation {
@@ -33,7 +33,7 @@ impl TerminalActor {
             let served = match slot {
                 0..6 => !bootstrap_pending && self.try_snapshot_service(slot, state),
                 6..11 => self.try_control_service(slot, state),
-                14 => self
+                16 => self
                     .publication
                     .next_cancelled()
                     .now_or_never()
@@ -162,6 +162,10 @@ impl TerminalActor {
                 .tick()
                 .now_or_never()
                 .map(|_| self.service_keep())
+                .is_some(),
+            15 => sleep_until(self.packing_at())
+                .now_or_never()
+                .map(|()| self.service_packing())
                 .is_some(),
             _ => false,
         }

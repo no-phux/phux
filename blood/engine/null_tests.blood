@@ -19,6 +19,7 @@ test "without a handle every entry point refuses" {
     let point = CPoint { tag: 0, pad0: 0, x: 0, y: 0, pad1: 0 }
     let results: Vec<i32> = [
         terminal_new(.None, .None, 80, 24), terminal_resize(.None, 80, 24, 0, 0), terminal_set(.None, 0, .None),
+        terminal_compress(.None, 0, .None),
         terminal_get(.None, 1, .None), terminal_scroll_viewport(.None, CScroll { tag: 0, pad0: 0, value: 0, pad1: 0 }),
         terminal_grid_ref(.None, point, .None), terminal_grid_ref_track(.None, point, .None),
         terminal_point_from_grid_ref(.None, .None, 0, .None), terminal_select_all(.None, .None),
@@ -59,6 +60,7 @@ test "a working handle refuses to report into null" {
         assert is_refused(formatter_format_buf(.Some(formatter), .None, size(0), .None))
         assert is_refused(snapshot_encode(.Some(t), CReader { call: null(), user: null() }))
         assert is_refused(render_state_update(.Some(state), .None))
+        assert is_refused(terminal_compress(.Some(t), 0, .None))
         formatter_free(.Some(formatter))
         render_state_free(.Some(state))
         terminal_free(.Some(t))
