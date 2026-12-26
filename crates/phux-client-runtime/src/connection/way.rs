@@ -220,20 +220,21 @@ mod tests {
     }
 
     #[test]
-    fn it_is_two_ports_further_and_holds_to_the_same_certificate() {
+    fn it_is_two_ports_further_and_holds_to_the_same_certificate() -> Result<(), &'static str> {
         let far = paired(Target::quic("[fd7a::1]:8788"));
-        let beside = far.beside_old().expect("one beside it");
+        let beside = far.beside_old().ok_or("none beside it")?;
         assert_eq!(
             beside.transport,
             Transport::Quic("[fd7a::1]:8790".to_owned())
         );
         assert_eq!(beside.cert_fingerprint, far.cert_fingerprint);
         let web = paired(Target::ws("wss://studio:8787")).beside_old();
-        let web = web.expect("one beside it");
+        let web = web.ok_or("none beside it")?;
         assert_eq!(
             web.transport,
             Transport::Ws("wss://studio:8789/".to_owned())
         );
+        Ok(())
     }
 
     #[test]

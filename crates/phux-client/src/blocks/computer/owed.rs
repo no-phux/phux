@@ -7,7 +7,7 @@ use phux_client_core::blocks::Request;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::server::{Failure, ToClient};
+use phux_protocol::v2::server::{Failed, Failure, HelloOk, ToClient};
 
 use super::hearing::Number;
 use super::{Became, Once};
@@ -34,7 +34,7 @@ struct One {
     what: Once,
     /// A clock that goes on while the device sleeps.
     since: SystemTime,
-    /// The server process that has it, or may.
+    /// The first server process that has it, or may.
     to: Option<wire::InstanceId>,
     /// The number of the request on this connection.
     request: Option<u32>,
@@ -42,17 +42,32 @@ struct One {
 
 impl One {
     /// Whether another connection may not take it along, and what became of it.
-    fn is_over(&self, server: wire::InstanceId) -> Option<Became> {
-        let is_old = self.since.elapsed().is_ok_and(|age| age > TYPED_FOR);
-        match (&self.what, self.to) {
-            (Once::Input { .. }, None) if is_old => Some(Became::NotSent(
-                "it was typed too long ago for what is there now".to_owned(),
-            )),
-            // Another process may not know that it was typed.
-            (Once::Input { .. }, Some(to)) if is_old || to != server => Some(unknown()),
-            (Once::Answer { .. }, Some(_)) => Some(unknown()),
-            _ => None,
+    fn is_over(&self, hello: &HelloOk) -> Option<Became> {
+        if !matches!(self.what, Once::Input { .. }) {
+            return None;
         }
+        let is_old = self.since.elapsed().is_ok_and(|age| age > TYPED_FOR);
+        // One that doesn't would type it into whatever is there now.
+        let features = hello.features.iter().flatten();
+        let minds_the_run = features.into_iter().any(|name| name == wire::FOR_RUN);
+        let why = match (is_old, minds_the_run) {
+            (true, _) => "it was typed too long ago for what is there now",
+            (_, false) => "the connection broke, and another program may be there now",
+            (false, true) => return None,
+        };
+        Some(
+            self.to
+                .map_or_else(|| Became::NotSent(why.to_owned()), |_| unknown()),
+        )
+    }
+
+    /// What it means that it did not work. A server that took over from one
+    /// that crashed doesn't know whether that one did it.
+    fn did_not(&self, server: wire::InstanceId, became: Became) -> Became {
+        if self.to.is_none_or(|to| to == server) {
+            return became;
+        }
+        unknown()
     }
 
     fn message(&self, number: u32) -> Result<FromClient, LinkError> {
@@ -116,9 +131,18 @@ pub(in crate::blocks) fn change(
     Ok(apply.into())
 }
 
+/// Whether it was typed for a program that is no longer there.
+fn is_other_run(no: &Failed) -> bool {
+    let refusal = no.refusal.as_ref();
+    refusal.is_some_and(|refusal| refusal.reason == "other_run")
+}
+
 fn unknown() -> Became {
     Became::Unknown("the connection broke before it was known whether it arrived".to_owned())
 }
+
+#[cfg(test)]
+mod tests;
 
 impl Owed {
     pub(super) fn add(&mut self, operation: wire::OperationId, what: Once) {
@@ -137,11 +161,11 @@ impl Owed {
 
     /// Another connection is there: everything is to be asked for again on it,
     /// but for what is over with the one before.
-    pub(super) fn again(&mut self, server: wire::InstanceId) -> Vec<Settled> {
+    pub(super) fn again(&mut self, hello: &HelloOk) -> Vec<Settled> {
         let mut over = Vec::new();
         self.0.retain_mut(|one| {
             one.request = None;
-            let became = one.is_over(server);
+            let became = one.is_over(hello);
             let stays = became.is_none();
             over.extend(became.map(|became| (one.operation, became)));
             stays
@@ -168,14 +192,15 @@ impl Owed {
             if one.request.is_none() {
                 let number = number();
                 due.push(one.message(number)?);
-                (one.request, one.to) = (Some(number), Some(server));
+                one.request = Some(number);
+                one.to.get_or_insert(server);
             }
         }
         Ok(due)
     }
 
-    /// What came of one of them, if this says it.
-    pub(super) fn hear(&mut self, message: &ToClient) -> Option<Settled> {
+    /// What came of one of them, if this server says it.
+    pub(super) fn hear(&mut self, message: &ToClient, server: wire::InstanceId) -> Option<Settled> {
         let (number, became) = match message {
             ToClient::Done(done) => (done.request_id, Became::Done(None)),
             ToClient::AppliedOk(done) => {
@@ -197,6 +222,7 @@ impl Owed {
             ToClient::Failed(no) => {
                 let became = match no.outcome {
                     Some(Failure::Unknown) => Became::Unknown(no.message.clone()),
+                    _ if is_other_run(no) => Became::NotSent(no.message.clone()),
                     _ => Became::Refused(Box::new(no.clone())),
                 };
                 (no.request_id?, became)
@@ -205,6 +231,10 @@ impl Owed {
         };
         let is_it = |one: &One| one.request == Some(number);
         let one = self.0.remove(self.0.iter().position(is_it)?)?;
+        let became = match became {
+            Became::Done(_) => became,
+            became => one.did_not(server, became),
+        };
         Some((one.operation, became))
     }
 }

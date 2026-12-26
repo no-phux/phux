@@ -37,6 +37,9 @@ pub enum LinkError {
     /// What this device shows is not taken there.
     #[error("{0}")]
     NotLetIn(String),
+    /// A server of 1.x is there, which this client does not speak with.
+    #[error("phux there is of 1.x: run `phux update` there")]
+    Old,
     /// Someone made this client leave. It is not to come back by itself.
     #[error("another client asked this one to leave")]
     Dismissed,

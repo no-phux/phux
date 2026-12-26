@@ -62,7 +62,7 @@ impl<'a> Serve<'a> {
     }
 
     pub(super) async fn run(mut self, welcome: Welcome) -> Ended {
-        for (operation, how) in self.owed.again(self.line.hello.server) {
+        for (operation, how) in self.owed.again(&self.line.hello) {
             self.inner.happened(News::Became { operation, how }, |_| {});
         }
         self.inner.comes(welcome);
@@ -189,7 +189,7 @@ impl<'a> Serve<'a> {
         if let Some(asked) = &mut self.asked {
             *asked = self.heard;
         }
-        if let Some((operation, how)) = self.owed.hear(&message) {
+        if let Some((operation, how)) = self.owed.hear(&message, self.line.hello.server) {
             self.inner.happened(News::Became { operation, how }, |_| {});
             return self.do_owed();
         }
@@ -198,6 +198,7 @@ impl<'a> Serve<'a> {
         let took = self.hearing.hear(&mut shared.records, message, &number);
         drop(shared);
         match took? {
+            Took::Nothing => Ok(()),
             Took::Records(asks) => {
                 self.inner.happened(News::Records, |_| {});
                 self.queue(asks)?;

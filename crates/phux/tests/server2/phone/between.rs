@@ -1,0 +1,191 @@
+//! The network between a phone and a computer, which can go quiet or be
+//! replaced by another one.
+
+use std::collections::HashMap;
+use std::io::{self, Read as _, Write as _};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::Duration;
+
+/// How long a thread reads before it looks whether it is to end.
+const LOOKS: Duration = Duration::from_millis(5);
+
+/// What passes.
+#[derive(Debug, Clone, Copy)]
+struct Now {
+    /// To the computer.
+    up: bool,
+    /// To the phone.
+    down: bool,
+    /// Which network it is. Nothing of one before is ever heard again.
+    which: u32,
+    over: bool,
+}
+
+impl Now {
+    const fn is(self, which: u32) -> bool {
+        self.which == which && !self.over
+    }
+}
+
+#[derive(Debug)]
+struct Net {
+    now: Mutex<Now>,
+    turned: Condvar,
+}
+
+impl Net {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            now: Mutex::new(Now {
+                up: true,
+                down: true,
+                which: 0,
+                over: false,
+            }),
+            turned: Condvar::new(),
+        })
+    }
+
+    fn now(&self) -> Now {
+        *self.now.lock().unwrap()
+    }
+
+    fn turns(&self, how: impl FnOnce(&mut Now)) {
+        how(&mut self.now.lock().unwrap());
+        self.turned.notify_all();
+    }
+
+    fn waits(&self, until: impl Fn(&Now) -> bool) -> Now {
+        let now = self.now.lock().unwrap();
+        *self.turned.wait_while(now, |now| !until(now)).unwrap()
+    }
+}
+
+/// Carries to one address until it is dropped.
+#[derive(Debug)]
+pub struct Between {
+    pub at: SocketAddr,
+    net: Arc<Net>,
+}
+
+impl Drop for Between {
+    fn drop(&mut self) {
+        self.net.turns(|now| now.over = true);
+        // Whoever waits for a connection gets one.
+        drop(TcpStream::connect(self.at));
+    }
+}
+
+impl Between {
+    /// What the computer says is lost.
+    pub fn loses_answers(&self) {
+        self.net.turns(|now| now.down = false);
+    }
+
+    /// What the phone says is lost.
+    pub fn loses_questions(&self) {
+        self.net.turns(|now| now.up = false);
+    }
+
+    /// Another network, on which everything passes.
+    pub fn changes(&self) {
+        self.net.turns(|now| {
+            *now = Now {
+                up: true,
+                down: true,
+                which: now.which + 1,
+                over: false,
+            };
+        });
+    }
+
+    /// Datagrams.
+    pub fn udp(to: SocketAddr) -> io::Result<Self> {
+        let front = Arc::new(UdpSocket::bind("127.0.0.1:0")?);
+        front.set_read_timeout(Some(LOOKS))?;
+        let (at, net) = (front.local_addr()?, Net::new());
+        let passes = net.clone();
+        thread::spawn(move || {
+            let mut backs = HashMap::new();
+            let mut bytes = [0; 16384];
+            while !passes.now().over {
+                let Ok((len, from)) = front.recv_from(&mut bytes) else {
+                    continue;
+                };
+                let now = passes.now();
+                // One that was open before is not known on another network.
+                let (which, back) = backs.entry(from).or_insert_with(|| {
+                    let back = Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap());
+                    back.connect(to).unwrap();
+                    back.set_read_timeout(Some(LOOKS)).unwrap();
+                    let (passes, front, down) = (passes.clone(), front.clone(), back.clone());
+                    thread::spawn(move || answers(&passes, now.which, &down, &front, from));
+                    (now.which, back)
+                });
+                if now.is(*which) && now.up {
+                    drop(back.send(&bytes[..len]));
+                }
+            }
+        });
+        Ok(Self { at, net })
+    }
+
+    /// Connections. What can't pass waits, as in a real one.
+    pub fn tcp(to: SocketAddr) -> io::Result<Self> {
+        let front = TcpListener::bind("127.0.0.1:0")?;
+        let (at, net) = (front.local_addr()?, Net::new());
+        let passes = net.clone();
+        thread::spawn(move || {
+            for near in front.incoming() {
+                let now = passes.now();
+                if now.over {
+                    return;
+                }
+                let (Ok(near), Ok(far)) = (near, TcpStream::connect(to)) else {
+                    continue;
+                };
+                let (near2, far2) = (near.try_clone().unwrap(), far.try_clone().unwrap());
+                let (up, down) = (passes.clone(), passes.clone());
+                thread::spawn(move || carry(near, far, &up, now.which, |now| now.up));
+                thread::spawn(move || carry(far2, near2, &down, now.which, |now| now.down));
+            }
+        });
+        Ok(Self { at, net })
+    }
+}
+
+fn answers(net: &Net, which: u32, from: &UdpSocket, front: &UdpSocket, to: SocketAddr) {
+    let mut bytes = [0; 16384];
+    while net.now().is(which) {
+        if let Ok(len) = from.recv(&mut bytes)
+            && net.now().down
+        {
+            drop(front.send_to(&bytes[..len], to));
+        }
+    }
+}
+
+fn carry(mut from: TcpStream, mut to: TcpStream, net: &Net, which: u32, passes: fn(&Now) -> bool) {
+    use io::ErrorKind::{TimedOut, WouldBlock};
+    from.set_read_timeout(Some(LOOKS)).unwrap();
+    let mut bytes = [0; 16384];
+    while net.now().is(which) {
+        let len = match from.read(&mut bytes) {
+            Ok(0) => {
+                drop(to.shutdown(Shutdown::Write));
+                return;
+            }
+            Ok(len) => len,
+            Err(why) if matches!(why.kind(), WouldBlock | TimedOut) => continue,
+            Err(_) => return,
+        };
+        let now = net.waits(|now| passes(now) || !now.is(which));
+        if now.is(which) && to.write_all(&bytes[..len]).is_err() {
+            return;
+        }
+    }
+    // Neither side hears that it is over.
+    net.waits(|now| now.over);
+}

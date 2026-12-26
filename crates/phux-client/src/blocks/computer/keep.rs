@@ -5,8 +5,7 @@ use std::time::Duration;
 
 use phux_client_runtime::Target;
 use phux_protocol::Version;
-use phux_protocol::wire::frame::ErrorCode;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::inner::Inner;
 use super::owed::Owed;
@@ -19,7 +18,8 @@ use crate::blocks::link::LinkError;
 /// shown. It is looked for further meanwhile.
 const BESIDE: Duration = Duration::from_millis(1500);
 
-/// A connection that was up for less has not earned a try at once.
+/// A connection that was up for less has not earned a try at once, and a try
+/// that is younger is not given up.
 const WAS_UP: Duration = Duration::from_secs(1);
 
 pub(super) struct Keep {
@@ -44,7 +44,7 @@ impl Keep {
         let mut wait = Duration::ZERO;
         loop {
             let found = tokio::select! {
-                found = self.find() => found,
+                found = self.find_now() => found,
                 () = self.inner.is_left() => return,
             };
             let state = match found {
@@ -74,13 +74,26 @@ impl Keep {
         }
     }
 
+    /// Find it. Somebody who wants it looked for now is not told to wait for a
+    /// try that began on another network.
+    async fn find_now(&self) -> Found {
+        loop {
+            let since = Instant::now();
+            let again = async {
+                self.inner.is_looked_for().await;
+                sleep_until(since + WAS_UP).await;
+            };
+            tokio::select! {
+                found = self.find() => return found,
+                () = again => {}
+            }
+        }
+    }
+
     async fn find(&self) -> Found {
         match Line::dial(&self.target, &self.name, self.tries.within).await {
             Ok(line) => Found::New(Box::new(line), false),
-            // Only a 1.x server says so to this one.
-            Err(LinkError::Refused(no)) if no.code == ErrorCode::VersionIncompatible => {
-                self.find_beside().await
-            }
+            Err(LinkError::Old) => self.find_beside().await,
             Err(why) => Found::Not(why),
         }
     }

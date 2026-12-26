@@ -75,7 +75,6 @@ use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_two};
-use phux_protocol::wire::frame::ErrorCode;
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 
@@ -308,7 +307,7 @@ fn judged(
 ) -> Result<Link, Refusal> {
     let why = match met {
         Ok(Ok(link)) => return Ok(link.answers_within(within)),
-        Ok(Err(LinkError::Refused(no))) if no.code == ErrorCode::VersionIncompatible => {
+        Ok(Err(LinkError::Old)) => {
             use super::attach::far::{asked, asked_at};
             old::there(asked_at(socket).or_else(asked).as_deref())
         }

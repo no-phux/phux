@@ -32,6 +32,8 @@ pub(super) struct Hearing {
 
 #[derive(Debug)]
 enum Reading {
+    /// It only listens from then on.
+    Listens,
     Host(Option<wire::HostView>),
     Session(SessionKey, Option<Box<wire::SessionView>>),
 }
@@ -39,6 +41,8 @@ enum Reading {
 /// What came of a message.
 #[derive(Debug)]
 pub(super) enum Took {
+    /// Nothing that anybody has to know.
+    Nothing,
     /// It is about the records. This is to be asked for then.
     Records(Vec<FromClient>),
     /// It is not.
@@ -81,7 +85,8 @@ impl Hearing {
         read.into()
     }
 
-    fn subscribe(&self, number: u32) -> FromClient {
+    fn subscribe(&mut self, number: u32) -> FromClient {
+        self.reads.insert(number, Reading::Listens);
         let subscribe = ask::Subscribe {
             request_id: number,
             caller: None,
@@ -185,6 +190,10 @@ impl Hearing {
             ToClient::HostViewed(part) => self.host_part(records, part, number),
             ToClient::SessionViewed(part) => self.session_part(records, part, number),
             ToClient::EventSent(event) => self.event(records, event, number),
+            ToClient::Done(done) if self.reads.contains_key(&done.request_id) => {
+                self.reads.remove(&done.request_id);
+                Ok(Took::Nothing)
+            }
             ToClient::Failed(failed) => {
                 let read = failed.request_id.and_then(|id| self.reads.remove(&id));
                 let Some(Reading::Session(key, _)) = read else {

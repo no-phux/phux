@@ -72,6 +72,7 @@ mod outlasts;
 mod own_pane;
 mod page;
 mod person;
+mod phone;
 mod pictures;
 mod place;
 mod plugins;
