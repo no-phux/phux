@@ -54,7 +54,7 @@ test "each of several lost panes can be started, whichever was asked about last"
         let key = member(lost).key.clone()
         c.out.clear()
         c.act(.StartStopped { key: key.clone() })
-        assert sent(c).contains("prepare_relaunch") && sent(c).contains(key_text(key))
+        assert sent(c).contains("prepare_relaunch") && sent(c).contains(bphux.key_text(key))
         c.proposed(key, asked_as(9))
         assert sent(c).contains("\"approval\":${asked_as(9)}")
     } }
@@ -111,10 +111,10 @@ test "a pane may come back until its program runs and the layout is read" {
     let c = Core.new(80, 24, [1, 2])
     let there = Member { key: [1], session: [1] }
     c.members = [there]
-    assert c.brings_back(key_text([1])) && !c.brings_back(key_text([2]))
+    assert c.brings_back(bphux.key_text([1])) && !c.brings_back(bphux.key_text([2]))
     c.members[0].live = .Some(PaneId.local(1))
     c.waiting.clear()
-    assert !c.brings_back(key_text([1]))
+    assert !c.brings_back(bphux.key_text([1]))
     c.refresh()
-    assert c.brings_back(key_text([1])) && !c.brings_back(key_text([2]))
+    assert c.brings_back(bphux.key_text([1])) && !c.brings_back(bphux.key_text([2]))
 }

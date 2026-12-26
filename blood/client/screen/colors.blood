@@ -33,16 +33,8 @@ pub fn Named.get(n: Named, keys: [str]) -> Option<Rgb> {
 priv fn hex_color(s: str) -> Option<Rgb> {
     let t = s.trim()
     if !t.starts_with("#") || (t.len() != 7 && t.len() != 9) { return .None }
-    let v: u32 = 0
-    let i: u64 = 0
-    for c in t.chars() {
-        let n: u32 = c
-        i += 1
-        if i == 1 || i > 7 { continue }
-        let digit: u32 = if n >= '0' && n <= '9' { n - '0' } else if n >= 'a' && n <= 'f' { n - 'a' + 10 } else if n >= 'A' && n <= 'F' { n - 'A' + 10 } else { return .None }
-        v = v * 16 + digit
-    }
-    .Some(Rgb.hex(v))
+    let v = std.enc.hex_decode_vec(t[1..t.len()]) ?? { return .None }
+    .Some(Rgb { r: v[0], g: v[1], b: v[2] })
 }
 
 priv const BRIGHT: [(str, str, str); 6] = [

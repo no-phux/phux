@@ -4,11 +4,15 @@ namespace bphux.state
 
 /// Speaks 2.0 from now on, to a server that is not greeted yet.
 pub fn Core.meet(mut c: Core, move l: bphux.two.Link) {
-    bphux.two.hello(mut c.out, "bphux/0.1.0")
+    bphux.two.hello(mut c.out, "bphux/0.1.0", c.role == bphux.VIEWER)
     let link = move l
     link.lock_size(mut c.out, c.locked)
+    link.watches = c.role == bphux.VIEWER
+    link.takes = c.role == bphux.TAKE
+    if c.elsewhere.on { link.look_everywhere(mut c.out) }
     c.two = .Some(move link)
-    if c.role != 0 { c.client.connection = .Ended { why: "--viewer and --take are not in this client for a 2.0 server yet" } }
+    c.can.list = true
+    c.can.paths = true
 }
 
 /// The number a pane goes by here. A block that this client may not see has none of its own.
@@ -18,7 +22,7 @@ priv fn number_of(v: bphux.two.View, block: bphux.two.Key) -> u32 {
 }
 
 pub fn Core.block_of(c: Core, id: PaneId) -> Option<bphux.two.Key> {
-    let i = c.pane_at(id)?
+    let i = c.pane_at(id) ?? { return if c.pane_elsewhere(id) is .Some(p) { p.key } else { .None } }
     try { .Some(bphux.two.Key.of(c.client.panes[i].key)?) } catch { std.Malformed { .. } => .None }
 }
 
@@ -33,6 +37,7 @@ pub fn Core.frame_two(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed }
         c.detached(bphux.uint(body, 1), text_of(body, 2))
         return
     }
+    if kind == bphux.two.BLOCK_RESULT || kind == bphux.ERROR { if c.checked_two(kind, body)? || c.looked_two(kind, body)? { return } }
     // The older version was refused before; this server knows neither.
     if kind == bphux.ERROR && bphux.uint(body, 2) == VERSION_REFUSED { c.other_version = true; return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
@@ -74,6 +79,7 @@ priv fn Core.picture(mut c: Core, block: bphux.two.Key, kind: u8, body: [u8]) {
     if kind == bphux.two.OUTPUT {
         let id = c.client.panes[i].id.clone()
         for text in c.client.panes[i].scan.feed(bphux.field(body, 6) ?? b"") { c.program_copy(id, text) }
+        c.program_reads(i)
         if std.mem.replace(mut c.client.panes[i].replica.rang, false) { c.rang(i) }
     }
 }
@@ -102,9 +108,11 @@ pub fn Core.show_two(mut c: Core) {
         c.show_sessions(l, v)
         c.show_tabs(l, v)
         c.show_box(l, v)
+        c.show_elsewhere(l)
         c.show_panes(l, v)
     }
     c.two = .Some(move l)
+    c.count_elsewhere()
     c.list_unseen()
     c.end_box()
     c.land_two()
@@ -179,7 +187,9 @@ priv fn Core.show_panes(mut c: Core, l: bphux.two.Link, v: bphux.two.View) {
     let old = std.mem.take(mut c.client.panes)
     old.retain { p => here.any({ k => k.bytes() == p.key }) }
     c.client.panes = move old
-    c.marks.retain { m => c.client.panes.any { p => p.id == m.pane } }
+    let known: Vec<PaneId> = [p.id.clone() for p in c.client.panes]
+    for p in c.elsewhere.panes { known.push(p.id.clone()) }
+    c.marks.retain { m => known.contains(m.pane) }
     for k in here {
         let i = c.pane_of(k) ?? {
             c.client.panes.push(Pane { id: PaneId.local(number_of(v, k)), key: k.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
@@ -306,6 +316,7 @@ pub fn Core.select_two(mut c: Core, index: u64) {
 pub fn Core.act_two(mut c: Core, a: Action) -> bool {
     match a {
         .SendKey { key } => {
+            if c.role == bphux.VIEWER { if key.press is .Down { c.say(.Warning, "You only watch here, so nothing is typed") }; return true }
             if !(key.press is .Release) { c.scroll_to(.Bottom) }
             for p in c.typed_into() { c.key_two(p, key) }
         },
@@ -319,20 +330,21 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         .Reply { to, reply } => c.reply_two(to, reply),
         .TypeReply { to, custom, title } => c.type_reply(to, custom, title),
         .TypedReply { text } => c.typed_reply(text),
-        .Answer { pane, id, text: .None } => c.put_away_question(pane, id),
+        .Answer { pane, id, text } => match text { .Some(t) => c.answer_two(pane, id, t), .None => c.put_away_question(pane, id) },
         .SwitchSession { name } => { if name != c.client.session.name { c.go = .Some(.Name { name: name.clone() }) } },
         .SwitchHost { host, name } => { c.leave_for = .Some((host.clone(), name.clone())) },
         .NewSession { name } => { c.go = .Some(.Create { name: name.clone() }) },
-        // The two that are asked for by themselves need no word about it.
-        .ListFolder { .. } | .FindPaths { .. } => {},
         .CopyText { .. } | .Show { .. } | .Dismiss | .SetCopy { .. } | .LeaveCopy | .SetMode { .. } | .SetPending { .. } | .ToggleSidebar | .ToggleSync
         | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ReloadConfig | .TellTerminal { .. } | .WindowFocus { .. } | .Redraw | .Bound { .. }
         | .Say { .. } | .Scroll { .. } | .ScrollToTop | .ScrollToBottom | .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab
         | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => return false,
-        .Welcome | .ReportBug { .. } => return false,
+        .Welcome | .ReportBug { .. } | .ReadClipboard { .. } | .ListFolder { .. } | .FindPaths { .. } | .Browse { .. } => return false,
         // Recordings, plugins and the config file are this machine's, whatever server this is.
         .RunPhux { args, .. } if args.len() > 0 && (args[0] == "rec" || args[0] == "plugin" || args[0] == "config") => return false,
+        .Signal { signal } => c.signal_two(signal),
         .LockSize { locked } => c.lock_size_two(locked),
+        .TakeInput => c.take_keyboard_two(true),
+        .GiveInput => c.take_keyboard_two(false),
         .OpenPluginPane { plugin, pane } => c.open_plugin_pane_two(plugin, pane),
         .Unsupported { name } => c.say(.Warning, "${name} is not in this client for a 2.0 server yet"),
         _ => { if !c.change_two(a) { c.say(.Warning, "that is not in this client for a 2.0 server yet") } },
@@ -355,6 +367,27 @@ priv fn Core.last_two(c: Core) -> Option<PaneId> {
     let .Some(l) = c.two else { return .None }
     let .Some(v) = l.mirror.view else { return .None }
     c.id_of(l.own.last_block(v))
+}
+
+priv fn Core.signal_two(mut c: Core, s: Signal) {
+    let block = c.block_of(c.focused() ?? { return }) ?? { return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    let (word, ends) = match s {
+        .Interrupt => ("interrupt", false),
+        .Freeze => ("freeze", false),
+        .Resume => ("resume", false),
+        .Terminate => ("terminate", true),
+        .Kill => ("kill", true),
+    }
+    l.signal(mut c.out, c.seed, block, word, ends)
+    c.two = .Some(move l)
+}
+
+priv fn Core.take_keyboard_two(mut c: Core, taken: bool) {
+    let block = c.block_of(c.focused() ?? { return }) ?? { return }
+    let .Some(l) = std.mem.take(mut c.two) else { return }
+    l.take_keyboard(mut c.out, block, taken)
+    c.two = .Some(move l)
 }
 
 pub fn Core.zoom_two(mut c: Core) {

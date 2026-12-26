@@ -35,7 +35,7 @@ pub fn Serving.tend(mut s: Serving, mut jobs: Jobs, mut core: bphux.state.Core) 
     if !core.signing.settled && !s.offer(mut jobs, mut core) { return false }
     if !jobs.busy(s.tag) { core.agent_gone(); return false }
     for l in std.mem.take(mut core.signing.lines) {
-        let line = match l { .Request { id, message } => "request ${id} ${hex(message)}\n", .Answer { id, yes } => "${if yes { "yes" } else { "no" }} ${id}\n" }
+        let line = match l { .Request { id, message } => "request ${id} ${std.enc.hex_str(message)}\n", .Answer { id, yes } => "${if yes { "yes" } else { "no" }} ${id}\n" }
         jobs.tell(s.tag, line, false)
     }
     let seen = s.hear(jobs.hear(s.tag), mut core)
@@ -90,7 +90,7 @@ priv fn Serving.take(mut s: Serving, line: str, mut core: bphux.state.Core) -> b
     if words.len() < 3 { return false }
     let id = std.num.parse_u64(words[1]) ?? { return false }
     if words[0] == "ask" { core.asks_signature(id, line[words[0].len() + words[1].len() + 2..].clone()) }
-    else if words[0] == "reply" { if unhex(words[2]) is .Some(message) { core.agent_replied(id, message) } }
+    else if words[0] == "reply" { if (try std.enc.hex_decode_vec(words[2])) is .Ok(message) { core.agent_replied(id, message) } }
     true
 }
 
@@ -106,17 +106,4 @@ pub fn Serving.ended(mut s: Serving, d: Done, mut core: bphux.state.Core) {
     core.signing.settled = true
     core.agent_gone()
     s.cannot(failure(d, true), mut core)
-}
-
-priv fn hex(b: [u8]) -> str {
-    let out = std.bytes.Bytes.new()
-    for x in b { out.push_byte(std.enc.hex_digit_lower((x >> 4).to_u64())); out.push_byte(std.enc.hex_digit_lower((x & 15).to_u64())) }
-    std.text.from_utf8_lossy(out)
-}
-
-priv fn unhex(text: str) -> Option<Vec<u8>> {
-    if text.len() % 2 != 0 { return .None }
-    let out: Vec<u8> = []
-    for i in 0..text.len() / 2 { out.push(std.enc.hex_nibble(text.byte(i * 2))? << 4 | std.enc.hex_nibble(text.byte(i * 2 + 1))?) }
-    .Some(out)
 }

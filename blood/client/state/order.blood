@@ -11,7 +11,7 @@ pub const NO_PLACE: u64 = 0xFFFFFFFF
 /// The stored key of the session `id`, or empty when this connection has not heard it.
 pub fn Core.order_key(c: Core, id: u32) -> str {
     let .Some(i) = c.keys.find_index({ k => k.0 == id }) else { return "" }
-    key_text(c.keys[i].1)
+    bphux.key_text(c.keys[i].1)
 }
 
 /// Writes the order people dragged, and takes it here at once. Keys it does not name follow it.
@@ -53,7 +53,7 @@ pub fn Core.place_sessions(mut c: Core) {
         let id = s.id
         s.place = NO_PLACE
         let .Some(k) = c.keys.find_index({ k => k.0 == id }) else { continue }
-        let key = key_text(c.keys[k].1)
+        let key = bphux.key_text(c.keys[k].1)
         if c.order.find_index({ o => o == key }) is .Some(at) { s.place = at }
     }
 }

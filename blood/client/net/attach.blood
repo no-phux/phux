@@ -153,14 +153,14 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 target = move to
                 at_once = true
                 ui.typing.anew()
-                if two is .Some(l) { two = .Some(l.towards(named(target))) }
+                if two is .Some(_) { two = .Some(link_to(target, two)) }
             },
             .Other => {
                 refused += 1
                 if refused > 1 { return "the server speaks no version of phux's protocol that this client does" }
                 at_once = true
                 ui.typing.anew()
-                two = if two is .Some(_) { .None } else { .Some(bphux.two.Link.new(named(target))) }
+                two = if two is .Some(_) { .None } else { .Some(link_to(target, .None)) }
             },
             .Lost { why } => {
                 if !core.client.session.name.is_empty() { target = .Name { name: core.client.session.name.clone() } }
@@ -197,7 +197,7 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 .Over { why } => return why,
                 .Go { target: to } => {
                     target = move to
-                    if two is .Some(l) { two = .Some(l.towards(named(target))) }
+                    if two is .Some(_) { two = .Some(link_to(target, two)) }
                 },
                 .Lost { .. } | .Other => {},
             }

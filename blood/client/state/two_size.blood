@@ -2,6 +2,7 @@
 namespace bphux.state
 
 pub fn Core.lock_size_two(mut c: Core, locked: bool) {
+    if c.role == bphux.VIEWER { c.say(.Warning, "You only watch here, so the sizes stay as they are"); return }
     let .Some(l) = std.mem.take(mut c.two) else { return }
     l.lock_size(mut c.out, locked)
     c.two = .Some(move l)
