@@ -204,7 +204,7 @@ lead its session. `phux whoami` shows the result.
 | `setsid` or `sudo` with its parent still running | confirmed |
 | tmux, while a tmux client in the pane shows it | confirmed |
 | A daemon (its own session, parent gone), a detached tmux, most other multiplexers | not its pane |
-| A Linux sandbox or container with its own process ids | what the server says |
+| A sandbox: bubblewrap, Seatbelt, one with its own process ids | what the server says |
 | Any of these while the server does not answer | unknown |
 
 phux says why when the pane is not confirmed.
@@ -219,7 +219,15 @@ phux says why when the pane is not confirmed.
 Codex and Claude Code can run shell commands in a sandbox that hides the
 pane's processes. The server still sees the command, and confirms it. When it
 cannot (it is older than this check, or tmux is in between), the pane is
-trusted, and the doubt is printed and shown as `pane_doubt`.
+trusted, and the doubt is printed and shown as `pane_doubt`. A 2.0 server
+cannot when it runs in a container and the command does not, or when `/proc`
+hides the processes of others (`hidepid`). Such a command does not count as
+you: it can't answer what only a person may, or have a command run again that
+needs your yes.
+
+The sandbox has to let the command open phux's socket (`$PHUX_SOCKET`). One
+that does not makes every command fail with `transport`. phux puts no secret
+into a pane's environment, so there is none to pass on.
 
 To speak as a pane or a name anyway, pass `--as` or set
 `PHUX_AGENT_ADDRESS`; to act on a pane, name it (`@7`). An agent's background

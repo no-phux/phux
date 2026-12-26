@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bytes::BytesMut;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{BlockRef, FlavorRef};
+use phux_core::block::{BlockRef, Evidence, FlavorRef};
 use phux_core::{FreshKeys as _, SessionLifetime};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::ids::StreamId;
@@ -265,6 +265,15 @@ impl Guest {
             let host = server.known.host();
             if let Some(one) = server.clients.get_mut(&self.id) {
                 one.caller.block = Some(BlockRef { host, block });
+            }
+        });
+    }
+
+    /// The server can't tell which program it is.
+    pub(in crate::server2) fn is_unplaced(&self) {
+        self.host.with(|server, _| {
+            if let Some(one) = server.clients.get_mut(&self.id) {
+                one.caller.evidence = Evidence::Unconfirmed;
             }
         });
     }
