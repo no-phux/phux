@@ -17,7 +17,7 @@ use super::ops::Receipt;
 use super::party::Reach;
 use super::record::{Block, Home, Place, Why};
 use super::rule::{Broken, Record, Rule};
-use super::run::{Owed, PendingClose, PendingStop};
+use super::run::{CloseTarget, Owed, PendingClose, PendingStop};
 use super::session::{Session, Tab};
 use crate::activation::{SessionLifetime, Stamp};
 use crate::keys::{BlockKey, OperationId, Revision, RunId, SessionKey, TabKey};
@@ -367,6 +367,27 @@ impl Model {
         while let Some(parent) = all.get(at).copied() {
             all.extend(self.children_of(parent).filter(|child| seen.insert(*child)));
             at += 1;
+        }
+        all
+    }
+
+    /// Every block a close takes with it: what it names, what is in what it
+    /// names, and what is bound to any of those. Never what one of them
+    /// started.
+    #[must_use]
+    pub fn closed_by(&self, target: CloseTarget) -> Vec<BlockKey> {
+        let named: Vec<_> = match target {
+            CloseTarget::Block(key) => self.block(key).map(|block| block.key).into_iter().collect(),
+            CloseTarget::Tab(key) => self.tab(key).into_iter().flat_map(Tab::blocks).collect(),
+            CloseTarget::Session(key) => self.members_of(key).map(|(_, block)| block).collect(),
+        };
+        let (mut all, mut seen) = (Vec::new(), BTreeSet::new());
+        for key in named {
+            if seen.contains(&key) {
+                continue;
+            }
+            let bound = self.with_bound(key).into_iter();
+            all.extend(bound.filter(|key| seen.insert(*key)));
         }
         all
     }
