@@ -24,7 +24,7 @@ pub struct Start {
     /// directory.
     pub socket: Option<PathBuf>,
     /// What it does before anyone can reach it, with the options of new
-    /// blocks.
+    /// blocks. A server that has sessions from before does nothing.
     pub first: Option<(Op, Vec<Opaque>)>,
     /// Whether what ended with the server before is started again, unless
     /// its creator says that a person has to agree.
@@ -43,10 +43,12 @@ pub(super) async fn cold(
     address: &Address,
 ) -> Result<UnixListener, Error> {
     let terminals = Terminals::name();
+    let is_new = host.with(|server, _| server.registry.model().sessions().next().is_none());
     let is_there = || host.with(|server, _| server.registry.is_ready(&terminals));
     if !until(THERE_WITHIN, is_there).await {
         tracing::error!("the creator of terminals is not there");
-    } else if let Some((op, options)) = first
+    } else if is_new
+        && let Some((op, options)) = first
         && let Err(why) = host.with(|server, now| server.settle(&op, options, now))
     {
         tracing::warn!(%why, "what was to be there first is not");

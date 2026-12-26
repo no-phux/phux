@@ -123,7 +123,7 @@ fn it_starts_again_with_what_was_there() -> Tested {
     assert_eq!(blocks.len(), 1);
     here.stops()?;
     assert!(!here.socket().exists(), "nothing is left there");
-    here.does(&["server", "--ensure", "--no-seed"])?;
+    here.does(&["server", "--ensure"])?;
     assert_eq!(here.blocks()?, blocks);
     here.does(&["server", "restart"])?;
     assert_eq!(here.blocks()?, blocks);

@@ -8108,7 +8108,9 @@ Flags:
                                   [possible values: off, error, warn, info,
                                   debug, trace]
       --session <SESSION>         Name of the pre-seeded session. Matches what
-                                  `phux attach <name>` will request.
+                                  `phux attach <name>` will request. A 2.0
+                                  server seeds none when it has sessions
+                                  from before.
                                   (default: default)
       --listen <HOST:PORT>        Also accept WebSocket clients on this
                                   `HOST:PORT` (the UDS stays on). Needs
