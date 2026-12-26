@@ -5,10 +5,7 @@ use std::time::Instant;
 
 use tracing::trace;
 
-use super::{
-    AgentDetector, AgentReport, DetectOutcome, DetectedState, HOOK_IDENTITY_GRACE, regions,
-    startup_grace,
-};
+use super::{AgentDetector, AgentReport, DetectOutcome, DetectedState, regions, startup_grace};
 
 impl AgentDetector {
     /// One detector tick (test entry; see [`Self::tick_for_pane`]). `screen`
@@ -57,9 +54,7 @@ impl AgentDetector {
 
         // A hook that beat identity publishes once the process resolves,
         // but only within `HOOK_IDENTITY_GRACE`.
-        if let Some((state, reported_at)) = self.pending_hook.take()
-            && now.saturating_duration_since(reported_at) <= HOOK_IDENTITY_GRACE
-        {
+        if let Some(state) = self.take_pending_hook(now) {
             let report = AgentReport {
                 name: self.manifest_name(&kind),
                 kind,
@@ -125,6 +120,16 @@ impl AgentDetector {
                 )
             }
         };
+
+        // 3b. A screen that says nothing does not replace what a hook said.
+        if matched {
+            self.hook_holds = false;
+        }
+        if self.hook_holds {
+            self.pending_idle = None;
+            self.current = self.published.as_ref().map(|r| r.state);
+            return DetectOutcome::Quiet;
+        }
 
         // 4. Asymmetric hysteresis.
         let publishable = match derived {

@@ -14,11 +14,15 @@ use super::{
 impl AgentDetector {
     /// Inject hook evidence. The actor marks the grid dirty afterwards, so the
     /// next detector tick re-evaluates screen evidence and may supersede it.
+    /// If it `holds`, only a rule that matches does, and not a screen that says
+    /// nothing.
     pub(crate) fn report_hook_state(
         &mut self,
         state: DetectedState,
+        holds: bool,
         now: Instant,
     ) -> Option<AgentReport> {
+        self.hook_holds = holds && matches!(state, DetectedState::Blocked | DetectedState::Done);
         if !phux_agent_session::state::EvidenceSource::Hook.outranks(self.published_source) {
             // A live stream carries the same facts in order; keep the hook
             // pending for when the stream retracts.
@@ -40,6 +44,7 @@ impl AgentDetector {
         now: Instant,
     ) -> Option<AgentReport> {
         self.stream_state = state;
+        self.hook_holds = false;
         let Some(state) = state else {
             // Withdrawing a claim publishes nothing by itself.
             self.published_source = phux_agent_session::state::EvidenceSource::Screen;
@@ -89,12 +94,18 @@ impl AgentDetector {
             ports: Edge::default(),
             ports_unanswered: 0,
             pending_hook: None,
+            hook_holds: false,
             published_source: phux_agent_session::state::EvidenceSource::Screen,
             live_session: None,
             live_session_held: false,
             stream_state: None,
             identity: Box::new(KernelIdentity),
         }
+    }
+
+    /// What a hook said is over. Whether it still stood.
+    pub(crate) const fn let_go(&mut self) -> bool {
+        std::mem::replace(&mut self.hook_holds, false)
     }
 
     /// Forget what we last published because the store changed underneath

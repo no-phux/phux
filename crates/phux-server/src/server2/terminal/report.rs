@@ -57,7 +57,11 @@ pub(super) async fn answer(
             session.store(is_open, Ordering::Relaxed);
             AgentParentRequest::ReportStreamState { state, reply }
         }
-        (None, Some(state)) => AgentParentRequest::ReportState { state, reply },
+        (None, Some(state)) => AgentParentRequest::ReportState {
+            state,
+            holds: true,
+            reply,
+        },
         (None, None) => {
             return Err(Refused::new("a hook says working, needs_you or done").into());
         }

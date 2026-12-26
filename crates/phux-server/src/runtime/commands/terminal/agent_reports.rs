@@ -51,6 +51,7 @@ pub(crate) async fn handle_report_agent_state(
     } else {
         phux_agent_session::parent::AgentParentRequest::ReportState {
             state: reported,
+            holds: false,
             reply,
         }
     };

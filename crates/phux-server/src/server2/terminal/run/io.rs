@@ -3,14 +3,15 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use phux_agent_session::parent::{AgentParent, AgentParentRequest};
 use phux_core::block::Opaque;
 use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{
     CONVERSATION, END, GET_SCREEN, PORTS, REPORT, USUAL_HISTORY, read_older,
 };
 use phux_resource::creator::{
-    Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Gone, Input, InputVerdict, Local,
-    OpenView, Refused, Size, Stop, ViewFailed, ViewStart,
+    Answer, AnswerVerdict, BlockIo, Call, CallFailed, Carried, Gone, Input, InputAct, InputVerdict,
+    Local, OpenView, Refused, Size, Stop, ViewFailed, ViewStart,
 };
 use phux_terminal_api::actor::ResizeRequest;
 
@@ -27,7 +28,12 @@ impl BlockIo for Run {
         if self.is_over() {
             return Some(InputVerdict::NotTaken);
         }
-        self.typed.take(&input)
+        let is_person = matches!(input.act, InputAct::Typed | InputAct::Pasted);
+        let became = self.typed.take(&input);
+        if is_person && became.is_none() {
+            answered(self.agent.as_ref());
+        }
+        became
     }
 
     fn resize(&self, size: Size) -> Result<(), Refused> {
@@ -107,10 +113,14 @@ impl BlockIo for Run {
             return ready(AnswerVerdict::TooLate);
         }
         let (question, typed) = (self.question.clone(), self.typed.clone());
-        let terminal = self.terminal.clone();
+        let (terminal, agent) = (self.terminal.clone(), self.agent.clone());
         Box::pin(async move {
             let front = agent_in_front(&terminal).await;
-            lock(&question).answer(&answer, &typed, front)
+            let became = lock(&question).answer(&answer, &typed, front);
+            if became == AnswerVerdict::Taken {
+                answered(agent.as_ref());
+            }
+            became
         })
     }
 
@@ -173,5 +183,13 @@ impl BlockIo for Run {
             })?;
             Ok(ViewStart::Shared { cut, adapt: None })
         })
+    }
+}
+
+/// A person saw to it, so what a hook said before stands no more.
+fn answered(agent: Option<&AgentParent>) {
+    if let Some(agent) = agent {
+        // One that has no room is told by the next key.
+        let _ = agent.mailbox.try_send(AgentParentRequest::Answered);
     }
 }
