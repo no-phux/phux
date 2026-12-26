@@ -1,0 +1,94 @@
+/// A session that is dragged by its name to another place in the list of its computer.
+namespace desk.list
+
+/// `y` is where the pointer is in the window. Once `dropped`, all stays as it is until the order is the new one.
+pub struct Pull { pub line: desk.base.LineId, pub key: str, pub y: f32, pub dropped: bool = false }
+
+/// The rows of a session that can be moved: the first, and the one after the last.
+priv struct Group { first: u64, end: u64, line: desk.base.LineId, key: str }
+
+/// Where the rows of the dragged session are, and where they would land: at a line `at` so far down, in the place
+/// of the session `onto`. Both are measured from the top of the first row in view.
+pub struct Landing { pub from: f32, pub high: f32, pub to: Option<(f32, str)> }
+
+/// This near to an end of the list it scrolls.
+priv const NEAR: f32 = 24.0
+priv const EACH_MS: u64 = 60
+/// A server that has not moved it by then has refused to, and says why itself.
+priv const TAKES_MS: u64 = 1000
+
+priv fn groups(all: [Row], computer: str) -> Vec<Group> {
+    let out: Vec<Group> = []
+    let open = false
+    for i in 0..all.len() {
+        if all[i].depth > 1 { if open { out[out.len() - 1].end = i + 1 }; continue }
+        open = all[i].drag && all[i].computer == computer
+        if open { out.push(Group { first: i, end: i + 1, line: all[i].line, key: all[i].key.clone() ?? "" }) }
+    }
+    out
+}
+
+/// How far a row is below the first one in view, or above it.
+priv fn top_of(tall: [f32], start: u64, row: u64) -> f32 {
+    let y: f32 = 0.0
+    if row >= start { for h in tall[start..row] { y += h } } else { for h in tall[row..start] { y -= h } }
+    y
+}
+
+/// None when that session is gone.
+pub fn landing(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start: u64) -> Option<Landing> {
+    let .Some(p) = s.pull else { return .None }
+    let i = all.find_index({ r => r.drag && r.line == p.line && r.key == .Some(p.key.clone()) }) ?? { return .None }
+    let near = groups(all, all[i].computer)
+    let own = near.find_index({ g => g.first == i }) ?? { return .None }
+    // The lines between the sessions, the one above the first and the one below the last.
+    let lines: Vec<f32> = [top_of(tall, start, g.first) + space_above(all[g.first]) / 2.0 for g in near]
+    lines.push(top_of(tall, start, near[near.len() - 1].end) + APART / 2.0)
+    let down = p.y - tree_top(f)
+    let best: u64 = 0
+    for k in 0..lines.len() { if (lines[k] - down).abs() < (lines[best] - down).abs() { best = k } }
+    let from = top_of(tall, start, i) + space_above(all[i])
+    let to: Option<(f32, str)> = if best == own || best == own + 1 { .None } else { .Some((lines[best], near[if best > own { best - 1 } else { best }].key.clone())) }
+    .Some(Landing { from, high: top_of(tall, start, near[own].end) - from, to })
+}
+
+/// How far down in the window the first row in view begins.
+pub fn tree_top(f: desk.base.Facts) -> f32 { (if f.list is .Some(r) { r.y } else { 0.0 }) + TOP + head_h(f) + PAD }
+
+priv fn pull(mut s: State, f: desk.base.Facts, all: [Row], line: desk.base.LineId, key: str, drag: ui.DragEvent, mut out: desk.base.Out) {
+    match drag.kind {
+        // The one before it need not have got its place yet.
+        .Start => s.pull = .None,
+        .Move => {
+            if s.pull is .None && !desk.base.is_pulled(drag) { return }
+            let begins = s.pull is .None
+            s.pull = .Some(Pull { line, key: key.clone(), y: drag.y })
+            if begins { at_edge(mut s, f, all, mut out) }
+        },
+        .Cancel => s.pull = .None,
+        .End => {
+            if s.pull is .None {
+                // What can be dragged gets no click of its own, so a press that stayed there is one.
+                for r in all { if r.drag && r.line == line && r.key == .Some(key.clone()) && r.to is .Some(to) { update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out); return } }
+                return
+            }
+            let tall = heights(all, f.look.size)
+            s.pull = .Some(Pull { line, key: key.clone(), y: drag.y, dropped: true })
+            let there = landing(s, f, all, tall, start_of(s, f, tall, tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })))
+            if there is .Some(l) && l.to is .Some(to) {
+                out.asks.push(.MoveSession { line, key: key.clone(), onto: to.1.clone() })
+                out.asks.push(.After { area: "list", what: "dropped", ms: TAKES_MS })
+            } else { s.pull = .None }
+        },
+    }
+}
+
+/// While the pointer is held at an end of the list, the list goes on.
+priv fn at_edge(mut s: State, f: desk.base.Facts, all: [Row], mut out: desk.base.Out) {
+    let .Some(p) = s.pull else { return }
+    if p.dropped { return }
+    let down = p.y - tree_top(f)
+    let room = tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })
+    if down < NEAR { scroll(mut s, f, all, -1) } else if down > room - NEAR { scroll(mut s, f, all, 1) }
+    out.asks.push(.After { area: "list", what: "edge", ms: EACH_MS })
+}
