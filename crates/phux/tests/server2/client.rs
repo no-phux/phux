@@ -175,6 +175,9 @@ impl Client {
     fn keep(&mut self, message: &ToClient) {
         match message {
             ToClient::EventSent(event) => self.event(event),
+            ToClient::ViewOpened(view) => {
+                self.views.insert(view.stream, Screen::default());
+            }
             ToClient::CutBegin(cut) => {
                 let view = self.views.get_mut(&cut.stream).unwrap();
                 assert_eq!(cut.cut, view.cuts + 1);
@@ -200,7 +203,7 @@ impl Client {
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
             ToClient::Snapshot(newest) => self.newest.push_back(newest.clone()),
-            ToClient::ViewEnd(end) => self.views.entry(end.stream).or_default().end = Some(end.why),
+            ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
             ToClient::ViewRefused(refused) => self.refused.push(refused.clone()),
             _ => {}
         }
@@ -405,7 +408,6 @@ impl Client {
             panic!("that is no answer");
         };
         assert_eq!(answer.format, "terminal.vt/1");
-        self.views.insert(answer.stream, Screen::default());
         answer.stream
     }
 
