@@ -83,7 +83,8 @@ nothing.
   whose process exited successfully and whose result you read, without asking.
 - A named session (`phux new NAME`) persists, empty, after its last process
   exits until `phux rm` or `phux kill` deletes it. `phux relaunch` restarts a
-  stopped pane; `phux restore` relaunches what a server restart ended.
+  stopped pane; `phux restore` relaunches what a server restart ended. On a 2.0
+  server only a person can start a command again that is no shell or agent.
   `phux mv PANE SESSION` moves membership only.
 - A kill, signal, or detach your grant holds for approval waits for a human:
   `phux approvals` lists it, and you cannot approve your own.
