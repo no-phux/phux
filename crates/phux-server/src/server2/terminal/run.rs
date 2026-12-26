@@ -68,11 +68,11 @@ pub(super) struct Before {
 #[derive(Debug)]
 pub(super) struct Run {
     key: (BlockKey, RunId),
-    port: BlockPort,
+    pub(super) port: BlockPort,
     terminal: TerminalHandle,
     typed: typing::Queue,
     question: Arc<Mutex<Question>>,
-    told: Arc<Mutex<Told>>,
+    pub(super) told: Arc<Mutex<Told>>,
     calls: Calls,
     signals: Signals,
     /// Takes what is said of the agent in it.
@@ -298,7 +298,9 @@ impl Follow {
                 name = self.branch.next() => self.is_on(name),
                 () = self.own.next() => self.tell(lock(&self.run.told)),
                 () = owed => self.run.keep(),
-                due = self.says.due() => self.says.tell(due, &self.run.port),
+                due = self.says.due() => if self.says.tell(due, &self.run) {
+                    self.tell_detail(lock(&self.run.told));
+                },
                 want = self.wants.next(&self.run.told) => want.note(&mut lock(&self.run.told).last),
             }
         };
@@ -428,7 +430,7 @@ impl Follow {
         if let Some(ask) = asked {
             self.run.port.withdraw_ask(&ask);
         }
-        self.says.rest(&self.run.port);
+        self.says.rest(&self.run);
         self.run.keep();
         self.redraw(CutWhy::Final).await;
         let last = Left::of(&self.run.terminal).await;

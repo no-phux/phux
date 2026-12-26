@@ -1,11 +1,13 @@
 //! `phux watch` and `phux on`: what a script hears of a 2.0 server.
 
+use std::io::{BufRead as _, BufReader};
 use std::process::{Child, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 
 use serde_json::{Value, json};
 
 use crate::cli::{phux, phux_command, with};
-use crate::server::{Server, until};
+use crate::server::{SOON, Server, tell, until};
 
 fn starts(server: &Server, args: &[&str]) -> Child {
     phux_command(server.home.path(), &server.socket())
@@ -14,6 +16,57 @@ fn starts(server: &Server, args: &[&str]) -> Child {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap()
+}
+
+/// A `watch` that has begun, and what it prints.
+struct Watch {
+    child: Child,
+    lines: Receiver<Value>,
+}
+
+impl Watch {
+    /// It has begun once it has told of a question at `at`.
+    fn begins(server: &Server, args: &[&str], at: &str) -> Self {
+        let mut child = starts(server, args);
+        let out = BufReader::new(child.stdout.take().unwrap());
+        let (told, lines) = channel();
+        std::thread::spawn(move || {
+            for line in out.lines() {
+                let line = serde_json::from_str(&line.unwrap()).unwrap();
+                if told.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut n = 0;
+        until("it has begun", || {
+            n += 1;
+            phux(server, &["ask", "--id", "q", at, &format!("Go {n}?")]);
+            lines.try_recv().ok()
+        });
+        Self { child, lines }
+    }
+
+    /// Everything of these events, until it ends or `enough` have come.
+    fn all(&self, events: &[&str], enough: usize) -> Vec<Value> {
+        let mut found = Vec::new();
+        while found.len() < enough {
+            match self.lines.recv_timeout(SOON) {
+                Ok(line) if events.iter().any(|event| line["event"] == *event) => found.push(line),
+                Ok(_) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => panic!("never: {events:?}, but {found:?}"),
+            }
+        }
+        found
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        drop(self.child.kill());
+        drop(self.child.wait());
+    }
 }
 
 /// What it printed last. What happened before it listens does not count, so
@@ -98,35 +151,78 @@ fn no_command_goes_untold() {
     let server = Server::new();
     let shell = "read go; for code in 1 2 3 4 5; do printf '\\033]133;D;%s\\007' $code; done";
     let at = with(&server, "work", &["sh", "-c", shell]);
-    let mut child = starts(&server, &["watch", "--json", &at]);
-    // It has begun once it has told of a name.
-    let mut n = 0;
-    let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
-    let (told, first) = std::sync::mpsc::channel();
-    let reads = std::thread::spawn(move || {
-        use std::io::BufRead as _;
-        let mut lines = Vec::new();
-        let mut line = String::new();
-        while out.read_line(&mut line).unwrap() > 0 {
-            _ = told.send(());
-            lines.push(serde_json::from_str::<Value>(&line).unwrap());
-            line.clear();
-        }
-        lines
-    });
-    until("it has begun", || {
-        n += 1;
-        phux(&server, &["ask", "--id", "q", &at, &format!("Go {n}?")]);
-        first.try_recv().ok()
-    });
+    let mut watch = Watch::begins(&server, &["watch", "--json", &at], &at);
     phux(&server, &["send-keys", &at, "Enter"]);
-    assert!(child.wait().unwrap().success());
-    let lines = reads.join().unwrap();
-    let ended = lines
-        .iter()
-        .filter(|line| line["event"] == "command_finished");
+    let ended = watch.all(&["command_finished"], usize::MAX).into_iter();
+    assert!(watch.child.wait().unwrap().success());
     let codes: Vec<_> = ended.map(|line| line["exit_code"].clone()).collect();
     assert_eq!(codes, [1, 2, 3, 4, 5]);
+}
+
+/// The watch sleeps meanwhile, so all of it happens while nobody listens.
+#[test]
+fn what_ends_during_an_upgrade_is_told_once() {
+    let server = Server::new();
+    let shell = "while read code; do printf '\\033]133;D;%s\\007' $code; echo over-$code; done";
+    let shell = with(&server, "work", &["sh", "-c", shell]);
+    let ends = with(&server, "ends", &["sh", "-c", "read go; exit 4"]);
+    let code = |code: &str| {
+        phux(&server, &["send-keys", &shell, code, "Enter"]).ok();
+        let over = format!("over-{code}");
+        until("it is over", || {
+            let screen = phux(&server, &["snapshot", &shell]).out;
+            screen.contains(&over).then_some(())
+        });
+    };
+    let watch = Watch::begins(&server, &["watch", "--json", "--all"], &shell);
+    code("1");
+    watch.all(&["command_finished"], 1);
+    tell(&watch.child, libc::SIGSTOP);
+    phux(&server, &["upgrade"]).ok();
+    code("2");
+    phux(&server, &["ask", "--id", "new", &shell, "Still there?"]).ok();
+    until("it has ended", || {
+        let typed = phux(&server, &["send-keys", &ends, "Enter"]).code;
+        (typed != Some(0)).then_some(())
+    });
+    tell(&watch.child, libc::SIGCONT);
+    // Each session is told of by itself, in no order.
+    let events = ["asked", "command_finished", "exited"];
+    let mut told = watch.all(&events, events.len());
+    told.sort_by_key(|line| line["event"].to_string());
+    let [asked, finished, exited] = &told[..] else {
+        panic!("{told:?}");
+    };
+    assert_eq!(asked["question"], "Still there?", "{told:?}");
+    assert_eq!(finished["exit_code"], 2, "{told:?}");
+    assert_eq!(exited["terminal"], ends, "{told:?}");
+    assert_eq!(exited["exit_code"], 4, "{told:?}");
+    code("3");
+    let next = &watch.all(&events, 1)[0];
+    assert_eq!(next["exit_code"], 3, "{next}");
+}
+
+#[test]
+fn watch_goes_on_with_a_server_that_is_started_again() {
+    let mut server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let watch = Watch::begins(&server, &["watch", "--json", "--all"], &at);
+    server.restart();
+    with(&server, "more", &["cat"]);
+    let made = &watch.all(&["session_created"], 1)[0];
+    assert_eq!(made["name"], "more");
+}
+
+/// What it waits for can't come any more.
+#[test]
+fn a_watch_ends_with_its_block() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let args = ["watch", "--json", "--until", "bell", &at];
+    let mut watch = Watch::begins(&server, &args, &at);
+    phux(&server, &["kill", "--yes", &at]).ok();
+    assert_eq!(watch.all(&["pane_closed"], 1).len(), 1);
+    assert_eq!(watch.child.wait().unwrap().code(), Some(1));
 }
 
 #[test]
@@ -165,7 +261,8 @@ fn watch_hears_of_every_session() {
         if is_begun != Some(0) {
             // It may be gone before `new` has read of it.
             let name = format!("more-{n}");
-            phux(&server, &["new", "-s", &name, "--", "sh", "-c", "exit 4"]);
+            let args = ["new", "--json", "-s", &name, "--", "sh", "-c", "exit 4"];
+            phux(&server, &args);
         }
     });
     assert_eq!(heard["exit_code"], 4, "{heard}");
@@ -200,23 +297,10 @@ fn done_is_told_once() {
         says("done")
     );
     let at = with(&server, "work", &["sh", "-c", &shell]);
-    let mut child = starts(&server, &["watch", "--json", &at]);
-    let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
-    let mut first = String::new();
-    std::thread::scope(|scope| {
-        use std::io::BufRead as _;
-        let reads = scope.spawn(|| out.read_line(&mut first).unwrap());
-        let mut n = 0;
-        until("it has begun", || {
-            n += 1;
-            phux(&server, &["ask", "--id", "q", &at, &format!("Go {n}?")]);
-            reads.is_finished().then_some(())
-        });
-    });
+    let mut watch = Watch::begins(&server, &["watch", "--json", &at], &at);
     phux(&server, &["send-keys", &at, "Enter"]).ok();
-    let rest = std::io::read_to_string(out).unwrap();
-    assert!(child.wait().unwrap().success());
-    assert_eq!(rest.matches(r#""event":"done""#).count(), 1, "{rest}");
+    assert_eq!(watch.all(&["done"], usize::MAX).len(), 1);
+    assert!(watch.child.wait().unwrap().success());
 }
 
 /// It is the same block, wherever it is put.
