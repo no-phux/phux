@@ -60,8 +60,11 @@ pub fn Ui.load_lua(mut ui: Ui, now_ns: u64) needs { std.sys.Env, std.sys.Fs, std
 
 /// Something ran and did not end when the file was to be read again. What waits for the person may take its time.
 priv fn Ui.free_lua(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let stuck = match ui.lua.engine { .Some(e) => e.stuck(core.now_ns), .None => false }
-    if !stuck || !ui.lua.asks.all.is_empty() || ui.lua.float is .Some(_) { return }
+    let e = std.mem.take(mut ui.lua.engine) ?? { return }
+    if !ui.lua.asks.all.is_empty() || ui.lua.float is .Some(_) { e.waits(core.now_ns) }
+    let stuck = e.stuck(core.now_ns)
+    ui.lua.engine = .Some(e)
+    if !stuck { return }
     ui.jobs.stop(LUA_HOST)
     ui.lua.engine = .None
     ui.lua.late.clear()
