@@ -48,9 +48,8 @@ static bool is_second;
 static struct timespec since;
 static char *report;
 static char *build;
-/* What tells the next start that this one did not quit, and the process it is of. */
+/* What tells the next start that this one did not quit. */
 static char *left;
-static int owner;
 /* Where stderr goes, for the next start. */
 static int errors = -1;
 /* The process that may begin again, and not one that it forked. Its negative while it is on its way. */
@@ -150,7 +149,7 @@ static void crashed(int signal, siginfo_t *info, void *context) {
 
 /* The end of the session and the like are no crash. Nor is `exit` by a library, when the display is gone. */
 static void ended(void) {
-    if (owner == (int)getpid() && left[0] != 0) (void)unlink(left);
+    if (atomic_load(&whose) == (int)getpid() && left[0] != 0) (void)unlink(left);
 }
 
 static void told_to_end(int signal) {
@@ -194,8 +193,7 @@ int32_t phux_native_begin_again(const uint8_t *words, uint64_t len, uint32_t sec
     is_second = second != 0;
     if (clock_gettime(CLOCK_MONOTONIC, &since) != 0) is_second = false;
     errors = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 3);
-    owner = (int)getpid();
-    atomic_store(&whose, owner);
+    atomic_store(&whose, (int)getpid());
     struct sigaction act = {.sa_sigaction = crashed, .sa_flags = (int)(SA_SIGINFO | SA_ONSTACK | SA_NODEFER)};
     sigemptyset(&act.sa_mask);
     for (size_t i = 0; i < FATALS; i++) (void)sigaction(FATAL[i], &act, &bloods[i]);

@@ -178,6 +178,8 @@ pub fn main() -> u8 needs { Io } {
         std.sync.Channel.release(move jobs)
         std.sync.Channel.release(move done)
         }
+        // While the lock is still held, so that it is not the door of the next app.
+        alone.shut_door()
         native.quits()
         for l in mut a.lines { l.server.close() }
         edge.close()
