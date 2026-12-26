@@ -268,9 +268,9 @@ pub fn Core.fit_two(mut c: Core, spots: [Spot]) {
 }
 
 pub fn Core.key_two(mut c: Core, pane: PaneId, key: Key) {
-    if c.use_content(pane, .SendKey { key: key.clone() }) { return }
     let enter = key.code == bphux.KEY_ENTER && key.mods == 0 && key.press is .Down
-    if !(enter && c.enter_two(pane)) { c.put_two(pane, .Key { key: key.clone() }) }
+    if enter && c.enter_two(pane) || c.use_content(pane, .SendKey { key: key.clone() }) { return }
+    c.put_two(pane, .Key { key: key.clone() })
 }
 
 pub fn Core.put_two(mut c: Core, pane: PaneId, t: bphux.Typed) {

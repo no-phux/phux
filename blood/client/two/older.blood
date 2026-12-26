@@ -18,8 +18,8 @@ pub fn Link.older(mut l: Link, mut out: std.bytes.Bytes, block: Key, lines: u64)
             bphux.put_frame(mut out, VIEW_UP, body)
         },
         // The view went with the program. What it showed is still there.
-        .Over => l.open_view(mut out, i, up),
-        .None | .Asked { .. } => return false,
+        .Over if !l.looks[i].has_older => l.open_view(mut out, i, up),
+        .Over | .None | .Asked { .. } => return false,
     }
     true
 }
