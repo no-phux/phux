@@ -50,9 +50,11 @@ pub(crate) fn asked_at(socket: &Path) -> Option<String> {
 /// The computer behind `socket`, and how it is reached.
 #[cfg(feature = "blood-tui")]
 pub(in crate::commands::attach) fn behind(socket: &Path) -> Option<(String, &'static str)> {
-    let ways = WAYS.lock().unwrap_or_else(PoisonError::into_inner);
-    let way = ways.iter().find(|way| way.socket == socket)?;
-    Some((way.computer.clone(), way.through))
+    WAYS.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|way| way.socket == socket)
+        .map(|way| (way.computer.clone(), way.through))
 }
 
 /// Whether what `socket` leads to is on another computer.
