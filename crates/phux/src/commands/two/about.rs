@@ -9,7 +9,7 @@ use phux_protocol::v2::host::AWAKE;
 use serde_json::{Value, json};
 
 use super::aim::SessionLine;
-use super::{Done, Refusal, Two, old};
+use super::{Done, Two, old};
 use crate::commands::status::keep_awake_value;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
 use crate::human::{Table, key_values, name_cell};
