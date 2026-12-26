@@ -9058,6 +9058,10 @@
           "properties": {
             "block_rename": {
               "properties": {
+                "apart": {
+                  "description": "Add `-2` or the next free number when another block has the name.\nThe block keeps the name it has if that is one of these.",
+                  "type": "boolean"
+                },
                 "block": {
                   "$ref": "#/$defs/BlockKey",
                   "description": "The block."
