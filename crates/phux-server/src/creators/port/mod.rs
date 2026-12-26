@@ -309,6 +309,11 @@ impl Inner {
             }
             ToCreator::BlockInput { at, input } => self.input(at, input),
             ToCreator::BlockResize { at, size } => self.resize(at, size),
+            ToCreator::BlockWatched {
+                at,
+                output,
+                watched,
+            } => self.watched(at, output, watched),
             ToCreator::BlockRead(asked) | ToCreator::BlockCall(asked) => {
                 let request = asked.request;
                 let refused = || CallFailed::from(over());
