@@ -364,7 +364,6 @@ fn keys_lost_with_the_link_are_reported_and_not_sent_again() {
         // Whoever types on without a pause is told, and nothing of it arrives.
         let said = common::eventually(DEADLINE, || {
             client.send(b"echo un''paused\r");
-            std::thread::sleep(Duration::from_millis(100));
             client.painted().contains(lost)
         });
         assert!(said, "nothing is said:\n{}", client.painted());
