@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::client::Client;
 use super::host::Server;
-use crate::audit::{self, AuditActor, Entry, Kind, Outcome};
+use crate::audit::{self, AuditActor, Entry, Kind, Outcome, Transport};
 use crate::edge2::No;
 use crate::policy::principal_name;
 
@@ -138,8 +138,11 @@ impl Deed {
     }
 }
 
-/// A client came, or is gone.
+/// A client came, or is gone. One from outside has its [`Visit`](super::listeners::Visit).
 pub(super) fn record_connection(one: &Client, comes: bool) {
+    if one.actor.transport != Transport::Local {
+        return;
+    }
     let (kind, action) = if comes {
         (Kind::ConnectionOpen, "open")
     } else {
