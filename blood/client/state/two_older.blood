@@ -8,10 +8,9 @@ pub fn Core.settle_older(mut c: Core) {
         let p: view Pane = c.client.panes[i]
         if !p.replica.left_out || p.replica.asked_older || !c.wants_older(p) { continue }
         let .Some(k) = c.block_of(p.id) else { continue }
-        let .Some(l) = std.mem.take(mut c.two) else { return }
         // No more than a pane keeps.
-        let asked = l.older(mut c.out, k, bphux.HISTORY_ROWS)
-        c.two = .Some(move l)
+        let asked = false
+        c.on_link(k) { mut l, mut out => asked = l.older(mut out, k, bphux.HISTORY_ROWS) }
         c.client.panes[i].replica.asked_older = asked
     }
 }

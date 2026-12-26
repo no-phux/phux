@@ -24,6 +24,7 @@ import { escapeGaps } from "./outer-escape.ts";
 import { outerCheck } from "./outer.ts";
 import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
+import { twoTilesCheck } from "./live-two-tiles.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { packedTwoCheck } from "./packed-two.ts";
 import { sizeCheck } from "./size.ts";
@@ -106,7 +107,7 @@ export const commands: Record<string, Command> = {
         server: required(server, "PHUX2-SERVER"),
         rust: required(rust, "PHUX2-ATTACH"),
       };
-      for (const one of [twoCheck, twoFarCheck, luaTwoCheck]) {
+      for (const one of [twoCheck, twoFarCheck, twoTilesCheck, luaTwoCheck]) {
         await one(two, required(phux, "PHUX"), (line) => {
           console.log(line);
         });

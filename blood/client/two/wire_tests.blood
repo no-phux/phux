@@ -91,7 +91,7 @@ test "what a session is asked for with is as on the Rust side" {
         ask_session(mut out, 4, ONES)
         assert_like("SESSION_READ", out, SESSION_READ, [])
         let sub = std.bytes.Bytes.new()
-        subscribe(mut sub, 8, HOST, ONES, false)
+        subscribe(mut sub, 8, HOST, .Some(ONES), false)
         assert_like("SUBSCRIBE", sub, SUBSCRIBE, [4])
         let json = bphux.field(sub.view_of()[5..sub.len()], 4) ?? b""
         assert json == b"{\"host\":true,\"every_session\":false,\"sessions\":[{\"host\":\"vkvkvkvkvkvkvkvkvkvkvkvkvi\",\"session\":\"aeaqcaibaeaqcaibaeaqcaibae\"}],\"blocks\":[]}"

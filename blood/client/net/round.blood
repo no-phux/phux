@@ -1,0 +1,59 @@
+/// What one turn of the attached client's loop takes in.
+namespace bphux.net
+
+priv const T_FAR: u64 = 4
+
+/// How far the output of the pane that has the keyboard has come.
+priv fn heard(c: bphux.state.Client) -> Option<(bphux.state.PaneId, u64)> {
+    let id = c.focus()?
+    let p = c.pane(id)?
+    .Some((p.id.clone(), p.replica.seq))
+}
+
+/// Takes the window's size. Says whether it has another number of cells.
+pub fn Ui.fit_window(mut ui: Ui, s: std.sys.Winsize, mut core: bphux.state.Core) -> bool {
+    let resized = false
+    if s.cols > 0 && s.rows > 0 && (s.cols.to_u64() != core.client.cols || s.rows.to_u64() != core.client.rows) {
+        core.resize_window(s.cols.to_u64(), s.rows.to_u64())
+        resized = true
+        ui.dirty = true
+    }
+    // Another size of letters may leave the window as many cells as it had.
+    let cell = bphux.state.cell_of_window(s.cols.to_u64(), s.rows.to_u64(), s.x_pixels.to_u64(), s.y_pixels.to_u64())
+    if cell != core.cell { core.cell = cell; ui.dirty = true }
+    core.shows_pictures = ui.asked.pictures
+    resized
+}
+
+/// Takes in the whole frames the server sent.
+pub fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core) fails { std.Malformed } {
+    let before = heard(core.client)
+    let at: u64 = 0
+    while bphux.frame_len(rx, at)? is .Some(n) {
+        let kind = rx.view_of()[at + 4]
+        let body = rx.view_of()[at + 5..at + 4 + n]
+        if kind == bphux.HELLO_OK { ui.typing.greeted(body) }
+        if kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns) } else { core.apply(kind, body)? }
+        at += 4 + n
+    }
+    rx.consume(at)
+    if heard(core.client) != before { ui.pace.answered(core.now_ns) }
+    // The frame round it was drawn just before, and would hold it back.
+    if std.mem.take(mut core.appeared) { ui.pace.changed() }
+    ui.look_at(mut core)
+}
+
+/// Draws what came in, if any of it can be seen.
+priv fn Ui.look_at(mut ui: Ui, mut core: bphux.state.Core) {
+    if core.touched || core.printed { ui.dirty = true }
+    core.touched = false
+    core.printed = false
+}
+
+/// Serves the ways to other computers, and has the poll wait for those that are new.
+pub fn Ui.reach(mut ui: Ui, mut far: FarWays, mut core: bphux.state.Core, mut poll: std.sys.Poller) needs { std.os.Libc, std.sys.Poll } fails { std.sys.IoError } {
+    far.turn(mut core)
+    for fd in far.opened() { std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: T_FAR }, std.sys.Interest.of(.Readable))? }
+    ui.look_at(mut core)
+}
+
