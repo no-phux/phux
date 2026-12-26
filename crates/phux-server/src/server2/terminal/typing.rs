@@ -15,7 +15,9 @@ use phux_terminal_api::actor::{
     EncodedInputRequest, SetDefaultColorsRequest, TerminalHandle, Turn, WriteCompletion,
     WriteCompletionSink,
 };
-use phux_terminal_api::input::{InputError, InputPort, LaneEncoder, PreparedInput};
+use phux_terminal_api::input::{
+    DirectWrite, InputError, InputPort, LaneAhead, LaneEncoder, PreparedInput,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{COLORS, EVENT, EVENTS, LastColors, TYPED, lock};
@@ -34,6 +36,8 @@ struct Typed {
     /// When it came in. A size that was asked for later does not go first
     /// once the terminal has both.
     turn: Turn,
+    /// Until it is with the terminal's writer, no key is written past it.
+    ahead: Option<LaneAhead>,
     _room: Room,
 }
 
@@ -63,8 +67,12 @@ impl Drop for Room {
 
 /// Input that waits to be written, in the order it came. The terminal itself
 /// has room for few at a time, fewer than a person's keys in one burst.
+///
+/// A plain key that finds nothing before it does not wait: it is written here
+/// and now, which spares it two other threads.
 #[derive(Debug, Clone)]
 pub(super) struct Queue {
+    input: InputPort,
     typed: mpsc::UnboundedSender<Typed>,
     left: Arc<AtomicUsize>,
     /// When a person typed last.
@@ -72,11 +80,12 @@ pub(super) struct Queue {
 }
 
 impl Queue {
-    pub(super) fn new() -> (Self, Waiting) {
+    pub(super) fn new(input: InputPort) -> (Self, Waiting) {
         let (typed, waiting) = mpsc::unbounded_channel();
         let left = Arc::new(AtomicUsize::new(ROOM));
         let person = Arc::default();
         let queue = Self {
+            input,
             typed,
             left,
             person,
@@ -93,6 +102,14 @@ impl Queue {
         };
         if !self.is_quiet(input) {
             return Some(InputVerdict::NotTaken);
+        }
+        if let What::Event(key @ TerminalInput::Key(_)) = &what {
+            match self.input.try_inline(key) {
+                DirectWrite::Wrote => return Some(InputVerdict::Taken),
+                // It failed on the way, and the log says why.
+                DirectWrite::Handled => return Some(InputVerdict::Unknown),
+                DirectWrite::Busy => {}
+            }
         }
         let is_queued = self.put(what, input.body.len(), input.operation);
         (!is_queued).then_some(InputVerdict::NotTaken)
@@ -115,6 +132,7 @@ impl Queue {
             what,
             operation,
             turn: Turn::now(),
+            ahead: self.input.arm_lane(),
             _room: room,
         };
         self.typed.send(typed).is_ok()
@@ -128,6 +146,7 @@ impl Queue {
             what: What::Mark(written),
             operation: None,
             turn: Turn::now(),
+            ahead: None,
             _room: Room {
                 left: Arc::clone(&self.left),
                 bytes: 0,
@@ -256,7 +275,8 @@ pub(super) async fn write(
                 }));
                 // One that is not taken says so itself, or that nobody can
                 // tell.
-                drop(input.submit(request.with_credit(credit)));
+                let request = request.with_credit(credit).with_lane_ahead(typed.ahead);
+                drop(input.submit(request));
             }
         }
     }
@@ -295,15 +315,75 @@ fn verdict(became: WriteCompletion) -> InputVerdict {
 
 #[cfg(test)]
 mod tests {
-    use phux_resource::creator::{Input, InputAct, InputVerdict};
-    use phux_terminal_api::actor::Turn;
+    use std::sync::Arc;
 
-    use super::super::{TYPED, named};
+    use phux_protocol::v2::terminal::event_bytes;
+    use phux_resource::creator::{Body, Input, InputAct, InputVerdict};
+    use phux_terminal_api::TerminalInput;
+    use phux_terminal_api::actor::{EncodedInputRequest, InputCreditPool, Turn};
+    use phux_terminal_api::input::{
+        DetachedInput, DirectWrite, InputError, InputPort, LaneAhead, LaneEncoder, OrderedInput,
+    };
+    use tokio::sync::mpsc::error::TrySendError;
+
+    use super::super::{EVENT, TYPED, named, question};
     use super::Queue;
+
+    /// A terminal that takes a key at once while nothing is ahead of it.
+    #[derive(Debug, Default)]
+    struct Idle(Arc<()>);
+
+    impl OrderedInput for Idle {
+        fn encoder(&self) -> Result<Box<dyn LaneEncoder>, InputError> {
+            Err(InputError::Engine("it has none".to_owned()))
+        }
+        fn credits(&self) -> InputCreditPool {
+            InputCreditPool::default()
+        }
+        fn submit(
+            &self,
+            request: EncodedInputRequest,
+        ) -> Result<(), TrySendError<EncodedInputRequest>> {
+            Err(TrySendError::Closed(request))
+        }
+        fn arm_lane(&self) -> Option<LaneAhead> {
+            Some(LaneAhead::new(self.0.clone()))
+        }
+        fn try_inline(&self, _: &TerminalInput) -> DirectWrite {
+            match Arc::strong_count(&self.0) {
+                1 => DirectWrite::Wrote,
+                _ => DirectWrite::Busy,
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_is_written_at_once_and_never_past_what_is_queued() {
+        let (queue, mut waiting) = Queue::new(InputPort::new(Idle::default()));
+        let input = |format, body: Body| Input {
+            operation: None,
+            act: InputAct::Typed,
+            format: named(format),
+            body,
+            quiet_ms: None,
+        };
+        let key = || {
+            let enter = event_bytes(&question::entered());
+            input(EVENT, enter.into())
+        };
+        assert_eq!(queue.take(&key()), Some(InputVerdict::Taken));
+        assert_eq!(queue.take(&input(TYPED, "a".into())), None);
+        assert_eq!(queue.take(&key()), None);
+        // Both are with the writer now.
+        for _ in 0..2 {
+            assert!(waiting.0.try_recv().is_ok());
+        }
+        assert_eq!(queue.take(&key()), Some(InputVerdict::Taken));
+    }
 
     #[test]
     fn input_has_its_turn_from_when_it_came() {
-        let (queue, mut waiting) = Queue::new();
+        let (queue, mut waiting) = Queue::new(InputPort::new(DetachedInput::default()));
         let input = Input {
             operation: None,
             act: InputAct::Typed,
@@ -320,7 +400,7 @@ mod tests {
     /// A program can ask to wait for the person, who never waits.
     #[test]
     fn a_program_can_keep_out_of_what_is_being_typed() {
-        let (queue, _waiting) = Queue::new();
+        let (queue, _waiting) = Queue::new(InputPort::new(DetachedInput::default()));
         let input = |act, quiet_ms| Input {
             operation: None,
             act,
