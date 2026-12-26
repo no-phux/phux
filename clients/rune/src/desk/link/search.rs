@@ -3,7 +3,7 @@
 
 use phux_client_runtime::{Client, Target};
 
-use super::{Desk, Replacement, now};
+use super::{Desk, LEFTOVER, NoticeKind, Replacement, now};
 use crate::launch::Resolved;
 
 impl Desk {
@@ -103,6 +103,10 @@ impl Desk {
             Ok(socket) => {
                 self.connection.error = None;
                 self.reach(socket, moved);
+                // Moving forgets what the last server left to say.
+                if moved && found.leftover {
+                    self.link.moved = Some((NoticeKind::Tip, LEFTOVER.to_owned()));
+                }
             }
         }
     }

@@ -74,6 +74,7 @@ fn launch(socket: Option<&str>, phux: Option<&str>) -> Resolved {
         session: None,
         phux: phux.map(PathBuf::from),
         aimed: false,
+        leftover: false,
         pinned: socket.map(PathBuf::from),
         named_phux: phux.filter(|_| socket.is_some()).map(PathBuf::from),
         embedded: false,
@@ -105,7 +106,7 @@ fn ensure_passes_a_named_socket_to_every_call() {
         "#!/bin/sh\n[ \"$1\" = --socket ] || exit 9\nprintf '{\"socket\":\"%s\"}' \"$2\"\n",
     );
     let found = ensure_server(&phux, Some(Path::new("/tmp/named"))).expect("ensured");
-    assert_eq!(found, PathBuf::from("/tmp/named"));
+    assert_eq!(found, (PathBuf::from("/tmp/named"), false));
     assert!(ensure_server(&phux, None).is_err());
 }
 
@@ -125,11 +126,36 @@ fn ensure_asks_for_no_seed_and_falls_back_on_an_older_cli() {
         ),
     );
     let found = ensure_server(&phux, Some(Path::new("/tmp/s"))).expect("ensured");
-    assert_eq!(found, PathBuf::from("/tmp/s"));
+    assert_eq!(found, (PathBuf::from("/tmp/s"), false));
     let calls = std::fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = calls.lines().collect();
     assert_eq!(lines[0], "--socket /tmp/s server --ensure --no-seed");
     assert_eq!(lines[1], "--socket /tmp/s server --ensure");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What `phux status --json` of 2.0 says, with and without a 1.x server.
+#[cfg(unix)]
+#[test]
+fn a_1x_server_beside_a_2_0_one_is_taken_instead() {
+    let dir = std::env::temp_dir().join(format!("phux-rune-leftover-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let phux = dir.join("phux");
+    for (old, found) in [
+        (
+            r#"{"socket":"/run/phux.sock","pid":7,"panes":3,"sessions":1}"#,
+            "/run/phux.sock",
+        ),
+        ("null", "/run/phux2.sock"),
+    ] {
+        let said = format!(r#"{{"socket":"/run/phux2.sock","old_server":{old}}}"#);
+        crate::test_support::script(&phux, &format!("#!/bin/sh\necho '{said}'\n"));
+        let mut asked = launch(None, None);
+        asked.named_phux = Some(phux.clone());
+        let answer = asked.ensured();
+        assert_eq!(answer.socket, Ok(PathBuf::from(found)));
+        assert_eq!(answer.leftover, old != "null");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

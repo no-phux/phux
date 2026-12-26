@@ -16,6 +16,11 @@ pub(crate) const USAGE: &str =
 /// The line that installs the CLI, for the window that can't find one.
 pub(crate) const INSTALL: &str = "curl -fsSL https://phux.sh/install | sh";
 
+/// Installs the app that speaks 2.0, as docs/blood-desktop.md has it on its channel.
+pub(crate) const INSTALL_NEW_APP: &str = "curl -fsSL --retry 3 \
+     https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh \
+     | sh -s -- --app --channel blood";
+
 /// The script `INSTALL` downloads, as this build was made with.
 const INSTALLER: &str = include_str!("../../../scripts/install.sh");
 
@@ -124,6 +129,9 @@ pub struct Resolved {
     /// development, so it neither updates phux nor reopens a remembered
     /// machine.
     pub aimed: bool,
+    /// phux is 2.0 here, and `socket` is the 1.x server that still runs
+    /// beside it.
+    pub leftover: bool,
     /// The socket a flag or the environment named. `socket` holds the last
     /// answer, which may be a failure; this never stops being the address.
     pinned: Option<PathBuf>,
@@ -141,6 +149,7 @@ impl Resolved {
             session: None,
             phux: None,
             aimed: true,
+            leftover: false,
             pinned: None,
             named_phux: None,
             embedded: false,
@@ -167,7 +176,9 @@ impl Resolved {
         self.phux = phux.as_ref().ok().cloned();
         if self.can_ensure() {
             let pinned = self.pinned.as_deref();
-            self.socket = phux.and_then(|phux| ensure_server(&phux, pinned));
+            let found = phux.and_then(|phux| ensure_server(&phux, pinned));
+            self.leftover = matches!(found, Ok((_, true)));
+            self.socket = found.map(|(socket, _)| socket);
         }
         self
     }
@@ -180,6 +191,7 @@ impl Resolved {
             session,
             phux: None,
             aimed: true,
+            leftover: false,
             pinned: None,
             named_phux: None,
             embedded: true,
@@ -216,6 +228,7 @@ pub(crate) fn resolve(options: &Options) -> Resolved {
         session,
         phux: phux.ok(),
         aimed,
+        leftover: false,
         pinned,
         named_phux: options.phux.clone(),
         embedded: false,
@@ -340,7 +353,9 @@ pub(crate) fn run_for(phux: &Path, args: &[&str], timeout: Duration) -> Result<V
 }
 
 /// `socket` keeps a named server named; without it the CLI picks its own.
-fn ensure_server(phux: &Path, socket: Option<&Path>) -> Result<PathBuf, String> {
+/// A 2.0 server is none for this app: the 1.x one that still runs beside it
+/// is taken instead, and the answer says so.
+fn ensure_server(phux: &Path, socket: Option<&Path>) -> Result<(PathBuf, bool), String> {
     let at: Vec<&str> = match socket {
         Some(socket) => vec![
             "--socket",
@@ -360,9 +375,9 @@ fn ensure_server(phux: &Path, socket: Option<&Path>) -> Result<PathBuf, String> 
     }
     let status: serde_json::Value = serde_json::from_slice(&call(&["status", "--json"])?)
         .map_err(|error| format!("`phux status --json` printed no JSON: {error}"))?;
-    status["socket"]
-        .as_str()
-        .map(PathBuf::from)
+    let old = status["old_server"]["socket"].as_str();
+    old.or_else(|| status["socket"].as_str())
+        .map(|socket| (PathBuf::from(socket), old.is_some()))
         .ok_or_else(|| "no running phux server after `phux server --ensure`".to_owned())
 }
 

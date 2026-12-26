@@ -15,7 +15,7 @@ use super::{Paint, Size, badge, button, icons, keep_from_pane, tabs, tip};
 use crate::desk::link::Standing;
 use crate::desk::{Desk, Pending};
 use crate::keys::Shortcut;
-use crate::launch::INSTALL;
+use crate::launch::{INSTALL, INSTALL_NEW_APP};
 
 mod banner;
 mod confirm;
@@ -56,11 +56,16 @@ fn more(words: &str) -> String {
     }
 }
 
+/// The server speaks 2.0 or later, which no version of this app will.
+fn app_is_over(standing: &Standing) -> bool {
+    matches!(standing, Standing::Incompatible(words) if matches!(older_side(words), Older::Client(_)))
+}
+
 /// Whether this computer's updates can fix `standing`. The app can always
 /// catch up, but a server behind on another machine updates there.
 fn updates_can_fix(standing: &Standing, remote: bool) -> bool {
     match standing {
-        Standing::Incompatible(words) => !(remote && server_behind(words)),
+        Standing::Incompatible(words) => !(app_is_over(standing) || remote && server_behind(words)),
         _ => false,
     }
 }
@@ -108,6 +113,20 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
                 more(words)
             ),
         ),
+        Standing::Incompatible(_) if app_is_over(standing) => {
+            let there = if remote {
+                format!(" on {machine}")
+            } else {
+                String::new()
+            };
+            (
+                "Use the new Phux app",
+                format!(
+                    "This app is for phux 1.x. phux on {machine} is 2.0: use the new app.\n\
+                     To go back, run `phux update --rollback`{there}."
+                ),
+            )
+        }
         Standing::Incompatible(words) => (
             "Update Phux",
             format!(
@@ -173,21 +192,25 @@ fn progress(label: &'static str, t: &Tokens) -> El {
         .w(STATUS.progress_w)
 }
 
-/// The install line, to copy: a command, so in the mono face.
-fn install_line(t: &Tokens) -> El {
+/// An install line, to copy: a command, so in the mono face.
+fn install_line(command: &'static str, t: &Tokens) -> El {
     row()
+        .max_w(STATUS.placeholder_w)
         .gap(t.space.s2)
         .items_center()
         .child(
-            text(INSTALL)
+            text(command)
                 .font(t.ty.caption.family(MONO))
-                .color(t.roles.text.text.paint()),
+                .color(t.roles.text.text.paint())
+                .wrap()
+                .shrink()
+                .min_w(0.0),
         )
         .child(
             Button::new("Copy")
                 .variant(ButtonVariant::Outline)
                 .control_size(ControlSize::Small)
-                .on_press(|_: &mut Desk, tx: &mut rune::Tx| tx.copy(INSTALL.to_owned()))
+                .on_press(|_: &mut Desk, tx: &mut rune::Tx| tx.copy(command.to_owned()))
                 .build(&t.kit)
                 .key("placeholder-copy"),
         )
@@ -354,7 +377,11 @@ pub(super) fn placeholder(desk: &Desk, t: &Tokens) -> El {
     let acts = stage_actions(desk, &standing);
     let extra = match standing {
         Standing::Installing => Some(progress("Installing phux", t)),
-        Standing::NoCli(_) => Some(install_line(t)),
+        Standing::NoCli(_) => Some(install_line(INSTALL, t)),
+        // A phone has no shell, and no new app yet.
+        _ if desk.native.is_none() && app_is_over(&standing) => {
+            Some(install_line(INSTALL_NEW_APP, t))
+        }
         _ => None,
     };
     if desk.phone.is_some() {

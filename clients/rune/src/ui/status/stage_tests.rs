@@ -94,3 +94,35 @@ fn a_stages_buttons_stay_inside_the_narrowest_stage() {
         );
     }
 }
+
+/// What a 2.0 server answers this app, word for word.
+const NEWER_SERVER: &str = "incompatible protocol: client offered 1.4.0, server requires 2.x; \
+                            update phux there; a program started before an update keeps the old \
+                            version until it is started again";
+
+#[test]
+fn a_2_0_server_sends_people_to_the_new_app_and_not_to_an_update() {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.link.incompatible = Some(NEWER_SERVER.to_owned());
+    let standing = desk.standing();
+    assert!(!updates_can_fix(&standing, false) && !updates_can_fix(&standing, true));
+    let (title, detail) = said(&desk, &standing);
+    assert_eq!(title, "Use the new Phux app");
+    let here = crate::desk::link::here();
+    assert!(detail.contains(&format!("phux on {here} is 2.0: use the new app")));
+    assert!(detail.contains("`phux update --rollback`."), "{detail}");
+    let there = words(&standing, "mini", true).1;
+    assert!(
+        there.contains("`phux update --rollback` on mini."),
+        "{there}"
+    );
+    let size = (1100.0, 720.0);
+    let env = rune::Env::new(false, 1.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, env);
+    rt.frame(0.0);
+    let [x, _, w, _] = crate::test_support::drive::rect(&rt, "placeholder-copy");
+    assert!(x + w < size.0, "beside the line, which wraps: {x} + {w}");
+    assert!(rt.find("placeholder-retry").is_some(), "after a rollback");
+    assert!(rt.find("placeholder-update").is_none());
+}

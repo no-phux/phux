@@ -6,7 +6,7 @@ use phux_client_runtime::Client;
 use phux_client_runtime::control::Status;
 
 use super::standing::plainly;
-use super::{Banner, Desk, Standing, forgets, incompatible, sessions};
+use super::{Banner, Desk, LEFTOVER, Standing, forgets, incompatible, sessions};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -420,6 +420,21 @@ fn a_failed_search_keeps_the_last_known_server() {
     desk.adopt(failed);
     assert_eq!(desk.launch.socket, aimed);
     assert_eq!(desk.connection.error.as_deref(), Some("timed out"));
+}
+
+#[test]
+fn a_window_on_what_is_left_of_1x_says_so_once() {
+    let mut desk = desk();
+    let mut found = desk.launch.clone();
+    found.socket = Ok(PathBuf::from("/nowhere/left.sock"));
+    found.leftover = true;
+    desk.adopt(found.clone());
+    assert_eq!(desk.launch.socket, found.socket);
+    let said = desk.link.moved.take();
+    assert_eq!(said, Some((NoticeKind::Tip, LEFTOVER.to_owned())));
+    // It is looked for again after every loss.
+    desk.adopt(found);
+    assert_eq!(desk.link.moved, None);
 }
 
 #[test]

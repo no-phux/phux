@@ -129,11 +129,6 @@ fn a_hover_toolbar_shows_at_the_top_edge_and_hides_off_it() {
     assert!(!at(&mut rt, 400.0));
 }
 
-/// What a 2.0 server answers this app, word for word.
-const NEWER_SERVER: &str = "incompatible protocol: client offered 1.4.0, server requires 2.x; \
-                            update phux there; a program started before an update keeps the old \
-                            version until it is started again";
-
 #[test]
 fn a_remote_servers_update_happens_on_that_machine() {
     let behind = Standing::Incompatible("server requires 0.9.x; update the phux server".to_owned());
@@ -146,13 +141,11 @@ fn a_remote_servers_update_happens_on_that_machine() {
     );
     assert!(!words(&behind, "here", false).1.contains("`phux update`"));
     // The app is this computer's to update, wherever the server is.
-    for newer in [NEWER_SERVER, "update the phux app/client"] {
-        let ahead = Standing::Incompatible(newer.to_owned());
-        assert!(updates_can_fix(&ahead, true));
-        let (title, detail) = words(&ahead, "mini", true);
-        assert_eq!(title, "Update Phux");
-        assert!(detail.contains("sessions are safe"), "{detail}");
-    }
+    let ahead = Standing::Incompatible("update the phux app/client".to_owned());
+    assert!(updates_can_fix(&ahead, true));
+    let (title, detail) = words(&ahead, "mini", true);
+    assert_eq!(title, "Update Phux");
+    assert!(detail.contains("sessions are safe"), "{detail}");
 }
 
 /// A terminal named only by its address, as before a topology arrives.

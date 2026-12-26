@@ -42,6 +42,9 @@ const ENSURE_EVERY: Duration = Duration::from_secs(30);
 /// "upgrading" means its re-exec started, not that it finished.
 const HANDOFF_PATIENCE: Duration = Duration::from_secs(30);
 
+/// Said once in a window on the 1.x server beside a 2.0 one.
+const LEFTOVER: &str = "phux is 2.0 now; this window shows what still runs in 1.x.";
+
 /// How the runtime renders a refusal of this client's protocol major.
 const INCOMPATIBLE: &str = "VersionIncompatible";
 
@@ -104,9 +107,9 @@ pub struct Link {
     /// of the topology reread.
     pub(super) created_target: Option<phux_protocol::ids::ResourceId>,
     pub(super) uncertain_session: Option<SessionUncertainty>,
-    /// Why this window isn't on the machine it remembered, for after its
-    /// first terminal opens.
-    pub moved: Option<String>,
+    /// Why this window isn't on the machine it remembered, or on the newest
+    /// server, for after its first terminal opens.
+    pub moved: Option<(NoticeKind, String)>,
     /// Counts the servers this window has been on, so what was asked of one
     /// can tell it isn't on that one any more.
     pub(super) server: u64,
@@ -309,7 +312,8 @@ impl Desk {
         self.machines.current = None;
         self.want_glances();
         self.replace_connection(Replacement::Machine);
-        self.link.moved = Some(format!("{machine} isn't available, so this is {LOCAL}."));
+        let why = format!("{machine} isn't available, so this is {LOCAL}.");
+        self.link.moved = Some((NoticeKind::Error, why));
         self.dial_local();
     }
 
@@ -435,8 +439,8 @@ impl Desk {
     }
 
     pub(super) fn say_link_moved(&mut self) {
-        if let Some(text) = self.link.moved.take() {
-            self.say(NoticeKind::Error, text);
+        if let Some((kind, text)) = self.link.moved.take() {
+            self.say(kind, text);
         }
     }
 
