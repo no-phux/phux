@@ -19,9 +19,12 @@ pub(super) async fn run(mut two: Two, args: RestoreArgs) -> Done {
     if args.dry_run {
         return Err(not_yet("`--dry-run`"));
     }
-    let lines = match &args.session {
-        Some(name) => vec![two.known_session(name).await?],
-        None => two.link.host().await?.sessions,
+    let lines = if let Some(name) = &args.session {
+        vec![two.known_session(name).await?]
+    } else {
+        let mut host = two.link.host().await?;
+        host.sessions.retain(|line| line.host == host.host);
+        host.sessions
     };
     let mut tried = Vec::new();
     for line in &lines {
