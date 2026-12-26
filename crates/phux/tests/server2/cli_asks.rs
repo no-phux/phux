@@ -25,6 +25,12 @@ fn a_question_is_asked_and_stays_open() {
     let asked = phux(&server, &[&ask[..], &[&at, "Go?"]].concat()).json();
     assert_eq!(asked["event"], "asked");
     assert_eq!(asked["id"], "deploy");
+    // Published integrations refuse an answer without it.
+    assert!(
+        asked
+            .get("elapsed_seconds")
+            .is_some_and(serde_json::Value::is_null)
+    );
     assert_eq!(asked["terminal"], at);
     let listed = open_in(&server, &at);
     assert_eq!(listed["id"], "deploy");

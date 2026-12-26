@@ -65,6 +65,8 @@ pub(super) async fn run(mut two: Two, args: AskArgs) -> Done {
             "id": asked.id,
             "question": asked.question,
             "suggestions": asked.suggestions,
+            // Published integrations refuse an answer without it.
+            "elapsed_seconds": null,
         });
         // A server that keeps no answers says only that it was asked.
         let of = if said.bytes.is_empty() {
