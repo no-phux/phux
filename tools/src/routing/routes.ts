@@ -87,6 +87,8 @@ const ROUTES: Record<string, Surface[]> = {
   "tools/**": [],
   // Passive maintainer task exports/configuration are not product inputs.
   ".beads/**": [],
+  // Films about phux. Nothing builds or ships them.
+  "film/**": [],
   "tools/{main.ts,package.json}": ["web"],
   "tools/src/lib/**": ["web"],
   // The native, Rune and web-engine lanes provision through these commands.
