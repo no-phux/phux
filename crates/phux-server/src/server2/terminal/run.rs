@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
+use phux_core::process::Reads;
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::host::TEXT;
 use phux_protocol::v2::terminal::{Detail, GET_SCREEN, USUAL_HISTORY, read_older};
@@ -160,16 +161,11 @@ impl Run {
     }
 }
 
-/// Whether the program the terminal was started with is the one that reads what
-/// is typed, as the system has it now. When nobody can say, it may be.
-async fn is_child_in_front(terminal: &TerminalHandle) -> bool {
+/// Who reads what is typed, or `None` when nobody can say.
+async fn in_front(terminal: &TerminalHandle) -> Option<Box<Reads>> {
     let (reply, process) = oneshot::channel();
     let asked = terminal.process.send(ProcessFacetRequest { reply }).await;
-    let Some(process) = asked.ok().and(process.await.ok()) else {
-        return true;
-    };
-    let child = process.child.map(|child| child.pid);
-    child.is_some() && process.foreground.map(|front| front.pgid) == child
+    asked.ok().and(process.await.ok())?.reads
 }
 
 /// Passes on what one engine says.
@@ -443,8 +439,8 @@ impl BlockIo for Run {
             let (calls, question) = (self.calls.clone(), self.question.clone());
             let (port, terminal) = (self.port.clone(), self.terminal.clone());
             return Box::pin(async move {
-                let is_back = is_child_in_front(&terminal).await;
-                super::asks::answer(&calls, &question, &port, &call, is_back)
+                let front = in_front(&terminal).await;
+                super::asks::answer(&calls, &question, &port, &call, front.as_deref())
             });
         }
         if self.is_over() {
@@ -460,8 +456,8 @@ impl BlockIo for Run {
         let (question, typed) = (self.question.clone(), self.typed.clone());
         let terminal = self.terminal.clone();
         Box::pin(async move {
-            let is_back = is_child_in_front(&terminal).await;
-            lock(&question).answer(&answer, &typed, is_back)
+            let front = in_front(&terminal).await;
+            lock(&question).answer(&answer, &typed, front.as_deref())
         })
     }
 

@@ -7,14 +7,15 @@
 //! argv0 basename leaves the server.
 
 use phux_core::process::{
-    ExitOutcome, ForegroundProcess, ProcessExit, ProcessIdentity, TerminalProcessState,
+    ExitOutcome, ForegroundProcess, ProcessExit, ProcessIdentity, Reader, Reads,
+    TerminalProcessState,
 };
 
 use phux_resource::proc_query;
 
 use super::process::TerminalProcess;
 use super::{ProcessFacetRequest, PtyOwned, TerminalActor};
-use crate::agent_detect::identify::is_interactive_shell;
+use crate::agent_detect::identify::{is_interactive_shell, waits_for_commands};
 
 /// Facts about the PTY child captured once, right after it is spawned or
 /// adopted, when its pid certainly still names it.
@@ -54,14 +55,43 @@ impl TerminalActor {
         let mut facet = self.process.process_facet();
         let child = facet.child.as_ref().map(|child| child.pid);
         let front = facet.foreground.as_ref().map(|group| group.pgid);
+        let argv = front.and_then(proc_query::process_argv);
+        let keys = self.line_modes().is_some_and(|modes| !modes.line);
+        let is_first = child.is_some() && front == child;
         // An agent may be the pane's own child, and reads keys as a shell does.
-        facet.at_prompt = child.is_some()
-            && front == child
-            && front
-                .and_then(proc_query::process_argv)
-                .is_some_and(|argv| is_interactive_shell(&argv))
-            && self.line_modes().is_some_and(|modes| !modes.line);
+        facet.at_prompt = is_first && keys && argv.as_deref().is_some_and(is_interactive_shell);
+        facet.reads = front.map(|pgid| {
+            Box::new(Reads {
+                by: Reader {
+                    pgid,
+                    name: argv.as_deref().and_then(proc_query::argv0_name),
+                },
+                is_first,
+                is_shell: argv.as_deref().is_none_or(waits_for_commands),
+                keys,
+                edits: self.typed.edits.borrow().shell.clone(),
+            })
+        });
         facet
+    }
+
+    /// Somebody reads keys now. Remember it when it is a shell.
+    pub(super) fn note_who_edits(&self) {
+        let Some(pgid) = self.master_fd().and_then(proc_query::foreground_pgid) else {
+            return;
+        };
+        let mut seen = self.typed.edits.borrow_mut();
+        if seen.looked.replace(pgid) == Some(pgid) {
+            return;
+        }
+        let Some(argv) = proc_query::process_argv(pgid) else {
+            seen.looked = None;
+            return;
+        };
+        if waits_for_commands(&argv) {
+            let name = proc_query::argv0_name(&argv);
+            seen.shell = Some(Reader { pgid, name });
+        }
     }
 }
 
@@ -78,6 +108,7 @@ impl TerminalProcess {
             prompt: self.prompt.facet(),
             exit: self.exit.clone(),
             at_prompt: false,
+            reads: None,
         }
     }
 
