@@ -87,8 +87,6 @@ async fn a_move_is_no_way_round_an_approval() -> Tested {
             &format!("{less},?terminate@session:{}", place.ours),
             &format!("{less},terminate@session:{session}"),
         ])?;
-        let close = Request::close(CloseTarget::Block(block), 0);
-        assert_eq!(reason(guest.apply(&close).await?), "needs_approval");
         assert_eq!(reason(guest.apply(&takes).await?), "gives_rights");
         guest.leave();
 

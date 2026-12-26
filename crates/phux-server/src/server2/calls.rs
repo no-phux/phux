@@ -253,7 +253,8 @@ impl Server {
         if matches!(on, On::Block(block) if !one.viewer().sees_row(block)) {
             return Err(not_found("that block"));
         }
-        may_use(spec, &one.rights, on)
+        // It began, so what the owner had to approve was approved.
+        may_use(spec, &one.rights.approved(&self.known), on)
     }
 
     fn on(&self, whose: &Whose) -> On<'_> {

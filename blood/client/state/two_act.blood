@@ -58,6 +58,8 @@ pub fn Core.act_two(mut c: Core, a: Action) -> bool {
         .TellLua { .. } => return false,
         .RunPlugin { plugin, .. } if plugin == LUA => return false,
         // Recordings, plugins and the config file are this machine's, whatever server this is.
+        // What waits for a yes, phux asks that server.
+        .RunPhux { args, .. } if args.len() > 0 && (args[0] == "approvals" || args[0] == "approve" || args[0] == "deny") => return false,
         .RunPhux { args, .. } if args.len() > 0 && (args[0] == "rec" || args[0] == "plugin" || args[0] == "config") => return false,
         .Signal { signal } => c.signal_two(signal),
         .LockSize { locked } => c.lock_size_two(locked),
