@@ -24,7 +24,7 @@ use tempfile::TempDir;
 use crate::cli::{Said, phux_at, phux_command};
 use crate::client::{Client, rand_bytes, same};
 use crate::desk::cells;
-use crate::life::{command, made, session, shell, state};
+use crate::life::{command, made, session, state};
 use crate::person::configure;
 use crate::server::{built, tell, until};
 

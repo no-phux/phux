@@ -18,11 +18,9 @@ use phux_lua::{
 };
 use serde_json::Value;
 
-/// Lua 5.1's `print` writes to a buffered stdout, which is a log file here:
-/// lines would wait until the script exits. This one stamps each line with
-/// the UTC time, as rexd's log does, and writes it out at once.
+/// Stamps each line with the UTC time, as rexd's log does.
 const PRINT: &str = r##"
-local date, flush, select, tostring, write = os.date, io.flush, select, tostring, io.write
+local date, select, tostring, write = os.date, select, tostring, io.write
 function print(...)
   write(date("!%Y-%m-%dT%H:%M:%SZ "))
   for i = 1, select("#", ...) do
@@ -30,7 +28,6 @@ function print(...)
     write(tostring((select(i, ...))))
   end
   write("\n")
-  flush()
 end
 "##;
 
