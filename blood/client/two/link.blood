@@ -248,6 +248,8 @@ pub fn Link.refused(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8
     if request != 0 && request == l.arriving.reading { let _ = l.mirror.end(); return .Gone }
     if l.mirror.view is .Some(v) { l.own.answered(v, request, .None) }
     l.went_on(mut out, seed, request, .None)
+    // The server says it in its own terms, with all that it would have known.
+    if reason_in(body) == .Some("too_new") { why = "this phux server is older, and does not know that yet" }
     let lost = if l.not_started(request) { ". What was typed for it is left out" } else { "" }
     .Say { text: "That did not work: ${why}${lost}" }
 }

@@ -169,6 +169,10 @@ test "a session that is not there any more ends it, and any other refusal is sai
     bphux.put_field(mut other, 1, bphux.be(99, 4))
     bphux.put_field(mut other, 3, b"no room")
     assert l.hear(mut out, SEED, bphux.ERROR, other)? is .Say { text } && text.contains("no room")
+    let newer = std.bytes.Bytes.new()
+    bphux.put_field(mut newer, 3, b"this build does not know Op unknown variant")
+    bphux.put_field(mut newer, 4, b"{\"reason\":\"too_new\"}")
+    assert l.hear(mut out, SEED, bphux.ERROR, newer)? is .Say { text } && text.contains("is older") && !text.contains("variant")
     let gone = std.bytes.Bytes.new()
     bphux.put_field(mut gone, 1, bphux.be(l.arriving.reading.to_u64(), 4))
     assert l.hear(mut out, SEED, bphux.ERROR, gone)? is .Gone
