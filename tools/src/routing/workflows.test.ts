@@ -455,13 +455,12 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
   // rune-client.yml calls it for a tag without inputs: the release keeps iOS.
   expect(input).toMatchObject({ type: "boolean", default: true });
   // All required Apple iOS legs share the same selection, and none is advisory.
-  for (const id of ["ios-native", "ios-qualify", "ios-device"] as const) {
+  for (const id of ["ios-native", "ios-qualify"] as const) {
     expect(str(job(reusable, id)["if"])).toContain(
       "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
     );
     expect([id, job(reusable, id)["continue-on-error"]]).toEqual([id, undefined]);
   }
-  expect(str(job(reusable, "ios-device")["name"])).toBe("ios-device");
   expect(table(mac["concurrency"])["cancel-in-progress"]).toBe(
     table(CI["concurrency"])["cancel-in-progress"],
   );

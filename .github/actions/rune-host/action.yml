@@ -138,6 +138,10 @@ runs:
       if: inputs.phase == 'test' && inputs.shard == ''
       env:
         RUST_MIN_STACK: "8388608"
+        # A Mac lints what only it compiles, in the same build: clippy is then
+        # the compiler of our own crates, and a warning fails it.
+        RUSTC_WORKSPACE_WRAPPER: ${{ runner.os == 'macOS' && 'clippy-driver' || '' }}
+        CARGO_BUILD_WARNINGS: ${{ runner.os == 'macOS' && 'deny' || 'warn' }}
       shell: bash
       working-directory: clients/rune
       run: |
@@ -244,14 +248,15 @@ runs:
         ditto -x -k "$archive" "$RUNNER_TEMP/verify"
         xcrun stapler validate "$RUNNER_TEMP/verify/$(basename "$app")"
         spctl --assess --type execute --verbose=2 "$RUNNER_TEMP/verify/$(basename "$app")"
-    # The parallel simulator job builds the same native CLI. A pattern (not
-    # name) allows zero matches if desktop finishes first. Never wait for it.
+    # The parallel simulator job publishes this native CLI before its slow
+    # builds. A pattern (not name) allows zero matches if desktop gets here
+    # first. Never wait for the simulator app or its qualification bundle.
     - name: Find the same-run simulator server on macOS
       id: simulator-server
       if: inputs.qualify == 'true' && runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/')
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        pattern: ios-sim-qualify-bundle
+        pattern: ios-sim-server
         path: ${{ runner.temp }}/desktop-fixture
     # Last before upload, on the final bytes: a build that can't open its
     # window never reaches a client, whose updater only ever moves forward.
