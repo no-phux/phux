@@ -4,8 +4,8 @@ namespace bphux.two
 /// Where the keyboard is to go.
 @derive(Copy, Eq, Show)
 priv enum Wish {
-    /// To what this request makes.
-    Asked { request: u32 },
+    /// To what this request makes, or to `block`, which it brings here.
+    Asked { request: u32, block: Option<Key> },
     /// To this block once it is here. The session's view `by` has it, if it has it at all. `first`: it
     /// is the first of a new tab, and what is in front there gets it.
     Block { block: Key, by: Option<u64>, first: bool },
@@ -27,8 +27,8 @@ pub struct Moved {
 
 priv fn Moved.is_between(m: Moved, a: Key, b: Key) -> bool { (m.a == a && m.b == b) || (m.a == b && m.b == a) }
 
-/// What a request makes gets the keyboard, unless the person goes somewhere else first.
-pub fn Own.asked_focus(mut o: Own, request: u32) { o.wish = .Some(.Asked { request }) }
+/// What a request makes, or the block that it brings, gets the keyboard, unless the person goes somewhere else first.
+pub fn Own.asked_focus(mut o: Own, request: u32, block: Option<Key>) { o.wish = .Some(.Asked { request, block }) }
 
 /// A request moves the divider between these two for everyone. It is drawn where it was dragged until
 /// that is so, and back where it stood if refused.
@@ -40,9 +40,9 @@ pub fn Own.asked_divider(mut o: Own, request: u32, a: Key, b: Key) {
 pub fn Own.answered(mut o: Own, v: View, request: u32, done: Option<Applied>) {
     let by: Option<u64> = .None
     if done is .Some(d) { for x in d.views { if x.0 == v.session.key { by = .Some(x.1) } } }
-    if o.wish == .Some(Wish.Asked { request }) {
+    if o.wish is .Some(.Asked { request: mine, block: brings }) && mine == request {
         o.wish = .None
-        if done is .Some(d) { if d.block is .Some(block) { o.wish = .Some(.Block { block, by, first: d.made_tab }) } }
+        if done is .Some(d) { if (if d.block is .Some(_) { d.block } else { brings }) is .Some(block) { o.wish = .Some(.Block { block, by, first: d.made_tab }) } }
     }
     if done is .None { o.shut.retain { s => s.0 != request }; o.dividers.retain { m => m.asked != .Some(request) } }
     for d in mut o.dividers { if d.asked == .Some(request) { d.by = by; d.asked = .None } }
