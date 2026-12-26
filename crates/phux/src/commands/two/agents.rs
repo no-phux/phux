@@ -4,6 +4,7 @@
 //! report. Its name is the block's own, so `%NAME` finds it.
 
 use std::process::ExitCode;
+use std::time::Duration;
 
 use phux_agent_session::names::{free_name, is_its_kind};
 use phux_client::agent::detect::{
@@ -24,6 +25,10 @@ use super::agent_log::{is_session, session_in};
 use super::declared::Declared;
 use super::{Done, EXIT_USAGE, Refusal, Two, codes, without};
 use crate::commands::agent::action_flags::{ListFlags, SetFlags};
+
+/// How often another one that took the same name is given time to leave it.
+const LOOKS: u32 = 10;
+const BETWEEN: Duration = Duration::from_millis(20);
 
 /// Every pane with the agent in it, or with none: whoever looks for a pane to
 /// drive starts here.
@@ -112,6 +117,7 @@ async fn name_apart(
     had: Option<&str>,
 ) -> Result<String, Refusal> {
     let mut given = had.map(str::to_owned);
+    let mut looks = 0;
     loop {
         let all = all(two).await?;
         let own = all.iter().find(|one| one.key == key);
@@ -119,11 +125,19 @@ async fn name_apart(
         if held.is_some_and(|(_, name)| given.as_deref() != Some(name)) {
             return Ok(kind.to_owned());
         }
-        // Of two that took one name at once, the later one gives it up.
-        let gives_way = |other: &One| {
-            held.is_some_and(|(at, name)| other.alias > at && other.name.as_deref() == Some(name))
+        // Of two that took one name at once, the later pane gives it up, but
+        // not if it got the name before this one did and saw nobody else.
+        let is_same = |other: &&One| {
+            other.key != key && held.is_some_and(|(_, name)| other.name.as_deref() == Some(name))
         };
-        let others = all.iter().filter(|one| one.key != key && !gives_way(one));
+        let is_later = |other: &One| held.is_some_and(|(at, _)| other.alias > at);
+        let mut same = all.iter().filter(is_same).peekable();
+        if same.peek().is_some() && looks < LOOKS && same.all(is_later) {
+            looks += 1;
+            tokio::time::sleep(BETWEEN).await;
+            continue;
+        }
+        let others = all.iter().filter(|one| one.key != key);
         let held = held.map(|(_, name)| name);
         let name = free_name(kind, held, others.filter_map(|one| one.name.clone()));
         if held == Some(name.as_str()) {
@@ -131,6 +145,7 @@ async fn name_apart(
         }
         name_block(two, key, Some(&name)).await?;
         given = Some(name);
+        looks = 0;
     }
 }
 

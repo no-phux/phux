@@ -1,5 +1,6 @@
 //! `phux agent session`, `emit`, `log` and `set`, on a real 2.0 server.
 
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::io::{BufRead as _, BufReader};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -466,10 +467,21 @@ fn agents_of_one_kind_have_names_of_their_own() {
         })
     };
     let first = names();
-    let mut sorted: Vec<_> = first.iter().map(|name| name.as_str().unwrap()).collect();
-    sorted.sort_unstable();
-    assert_eq!(sorted, ["claude", "claude-2", "claude-3", "claude-4"]);
+    let own: BTreeSet<_> = first.iter().map(|name| name.as_str().unwrap()).collect();
+    assert_eq!(own.len(), 4, "{own:?}");
+    assert!(own.iter().all(|name| name.starts_with("claude")), "{own:?}");
     assert_eq!(names(), first, "each keeps its own");
+
+    // Another one has the name by now, and does not look again.
+    let [one, .., last] = &panes[..] else {
+        return;
+    };
+    let name = first[0].as_str().unwrap();
+    phux(&server, &["rename", last, name]).ok();
+    let set = ["agent", "set", one, "--name", "claude", "--kind", "claude"];
+    phux(&server, &set).ok();
+    let is_found = phux(&server, &["agent", "show", "--json", &format!("%{name}")]);
+    assert_eq!(is_found.json()["agents"][0]["pane"], **last);
 }
 
 /// What a person called a pane is his. The agent in it is still told.
