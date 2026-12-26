@@ -17,13 +17,16 @@ pub(crate) fn argv() -> &'static [OsString] {
 /// Without a word to read, [`ON_STDIN`] stays, which is no command: `phux`
 /// alone would open a session.
 fn given(argv: Vec<OsString>, from: impl BufRead) -> Vec<OsString> {
-    match argv.as_slice() {
-        [program, word] if word == ON_STDIN => {
-            let given = read_words(from).map(|words| [vec![program.clone()], words].concat());
-            given.unwrap_or(argv)
-        }
-        _ => argv,
+    let [program, word] = argv.as_slice() else {
+        return argv;
+    };
+    if word != ON_STDIN {
+        return argv;
     }
+    let Some(words) = read_words(from) else {
+        return argv;
+    };
+    std::iter::once(program.clone()).chain(words).collect()
 }
 
 fn read_words(from: impl BufRead) -> Option<Vec<OsString>> {
