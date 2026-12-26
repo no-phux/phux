@@ -75,6 +75,9 @@ pub fn View.row(v: View, key: Key) -> Option<view Row> {
     .Some(v.blocks[i])
 }
 
+/// Whether it can't be used now, though it may still run.
+pub fn View.is_down(v: View, key: Key) -> bool { if v.row(key) is .Some(r) { r.live.down is .Some(_) } else { false } }
+
 /// The tab that holds a block, in front of its stack or not.
 pub fn View.tab_of(v: View, key: Key) -> Option<Key> {
     let i = v.tabs.find_index({ t => t.layout.holds(key) })?
