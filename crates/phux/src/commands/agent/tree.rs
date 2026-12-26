@@ -26,7 +26,7 @@ use crate::commands::{json_err, parse_selector, resolve_target};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 mod app_run;
-mod click;
+pub(crate) mod click;
 mod doc;
 mod page;
 mod print;
@@ -35,7 +35,7 @@ mod surface_standing;
 
 pub(crate) use app_run::{AppAction, DisplayAction, run_app, run_display};
 pub(crate) use doc::{DocAction, run_doc};
-pub(crate) use page::{PageAction, run_page};
+pub(crate) use page::{PageAction, parse_key, run_page};
 pub(crate) use phux_producer::report;
 pub(crate) use print::print_document;
 pub(crate) use surface::SurfaceAction;

@@ -13,11 +13,10 @@ On a phux 2.0 server, run your program with:
 phux creator run -- ./your-program
 ```
 
-That joins its standard input and output to the server; its standard error
-stays with you. If the server goes away, your program's input ends, and it is
-started again when the server is back. Then it sends its proof, as
-[below](#come-back). When the server lets it go, or on Ctrl-C and TERM, both
-end.
+Its standard input and output go to the server, its errors to you.
+If the server goes away, its input ends, and it starts again when the server is
+back. Then it sends its proof, as [below](#come-back). When the server lets it
+go, or on Ctrl-C and TERM, both end.
 
 Keep the proof. Without it a creator starts anew and does not get its blocks
 back, and while it is away another program of yours can take its name.
@@ -670,7 +669,7 @@ export class Lines {
 | `block_start` | `block_started` or `block_failed` |
 | `review_start` | `start_review`, without starting anything |
 | `block_read`, `block_call` | `block_result` |
-| `block_input` | `input_taken`, if it has an `operation` |
+| `block_input` | `input_taken`, if it has an `operation`; [keys](./creator-tiles.md) |
 | `block_view` | `block_cut` |
 | `block_answer` | `answer_taken` |
 | `block_save` | `block_saved` |

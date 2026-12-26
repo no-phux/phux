@@ -69,6 +69,12 @@ pub struct DefaultsCfg {
     #[serde(rename = "browser-shim")]
     pub browser_shim: Option<bool>,
 
+    /// The browser that shows web pages in panes on this machine, and
+    /// arguments for it. Its first word is `chrome`, `chromium` or a path.
+    /// Unset, it is the Chrome or Chromium that is found. Nobody who opens a
+    /// page can say another. Read at each page's start.
+    pub browser: Option<Vec<String>>,
+
     /// Whether a Terminal spawned without `retain_secs` stays in the
     /// inventory, exited, after its process exits.
     #[serde(rename = "retain-on-exit")]
@@ -176,6 +182,7 @@ impl Default for DefaultsCfg {
             event_journal_bytes: DEFAULT_EVENT_JOURNAL_BYTES,
             shell_integration: false,
             browser_shim: None,
+            browser: None,
             retain_on_exit: false,
             retain_on_exit_secs: DEFAULT_RETAIN_ON_EXIT_SECS,
             retain_on_exit_max_secs: DEFAULT_RETAIN_ON_EXIT_MAX_SECS,

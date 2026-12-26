@@ -162,7 +162,7 @@ async fn serve_client(
     reader.let_in();
     let id = host.with(|server, _| {
         let caller = server.caller(pid);
-        server.join(&hello, &ConnectionGrant::owner(), caller, out.clone())
+        server.join(&hello, &grant_of(&hello), caller, out.clone())
     });
     let mut writer = tokio::task::spawn_local(write(host.clone(), id, to, written));
     let last = tokio::select! {
@@ -184,6 +184,18 @@ async fn serve_client(
     {
         tracing::debug!(client = id, "a client left before it had read everything");
     }
+}
+
+/// Whoever is at this socket is the owner, but for the guests of a test.
+#[cfg(any(test, feature = "testing"))]
+fn grant_of(hello: &Hello) -> ConnectionGrant {
+    let guest = crate::policy::testing::guest(&hello.client_name);
+    guest.unwrap_or_else(ConnectionGrant::owner)
+}
+
+#[cfg(not(any(test, feature = "testing")))]
+fn grant_of(_: &Hello) -> ConnectionGrant {
+    ConnectionGrant::owner()
 }
 
 /// What a connection may begin with.

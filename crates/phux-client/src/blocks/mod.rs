@@ -19,6 +19,7 @@
 
 mod archived;
 mod asker;
+mod document;
 mod launch;
 mod link;
 mod only;
@@ -30,6 +31,7 @@ mod upgrade;
 
 pub use archived::{archived, from_archive};
 pub use asker::{Asker, AskerError};
+pub use document::{COPY, LOOK, TREE};
 pub use launch::terminal;
 pub use link::{Link, LinkError};
 pub use only::{Candidate, NotOne, only_one};
