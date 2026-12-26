@@ -155,7 +155,7 @@ impl Host {
         let now = now_stamp();
         let done = step(&mut server, now);
         server.tell(now);
-        server.wait_to_close();
+        server.wait_for_due();
         // More than one door may be waiting. The wake loop has its own notify,
         // and is told only when it has something to retry.
         self.door_waits.notify_waiters();
