@@ -30,6 +30,8 @@ set -eu
 phux_bin=${PHUX_AGENT_PHUX_BIN:-${PHUX_BIN:-phux}}
 agent_name=${PHUX_AGENT_NAME:-}
 agent_kind=${PHUX_AGENT_KIND:-}
+# What the agent itself runs is not this wrapper.
+unset PHUX_AGENT_KIND
 agent_state=${AGENT_WRAP_STATE:-}
 agent_target=${AGENT_WRAP_TARGET:-}
 stream_single_turn=${AGENT_WRAP_STREAM_SINGLE_TURN:-0}
@@ -102,7 +104,8 @@ if [ -z "$agent_target" ]; then
 fi
 
 try_phux() {
-  "$phux_bin" "$@" >/dev/null 2>&1
+  # A 2.0 server keeps a name that a person gave when an agent clears the pane.
+  PHUX_AGENT_KIND=${agent_kind:-$agent_name} "$phux_bin" "$@" >/dev/null 2>&1
 }
 
 run_phux() {

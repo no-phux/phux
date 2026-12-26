@@ -50,11 +50,8 @@ export function ownsAgentDeclaration(observed: string | undefined, kind: string,
   if (observed === undefined) return false;
   try {
     const row = record(JSON.parse(observed), "$");
-    if (row.kind !== kind || row.session !== owner) return false;
-    const name = row.name;
-    if (typeof name !== "string") return false;
-    // phux disambiguates names with a numeric suffix, such as `pi-2`.
-    return name === kind || (name.startsWith(`${kind}-`) && /^\d+$/.test(name.slice(kind.length + 1)));
+    // Its name may be one that a person gave.
+    return row.kind === kind && row.session === owner;
   } catch {
     return false;
   }

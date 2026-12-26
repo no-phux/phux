@@ -1,7 +1,8 @@
 {
   "name": "phux",
-  "version": "0.1.0",
-  "description": "Read and reply to agent mail, find phux panes, and coordinate work.",
+  "version": "0.2.0",
+  "description": "Tell phux what Codex does and which conversation it has, read and reply to agent mail, and coordinate work.",
   "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
   "mcpServers": "./.mcp.json"
 }

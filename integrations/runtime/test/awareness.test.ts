@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { PhuxError } from "../src/errors.js";
 import { parseAgentStateList, type AgentPane } from "../src/schemas.js";
 import {
   PhuxContextAwareness,
@@ -80,6 +81,21 @@ test("emits one cache-friendly checkpoint, suppresses unchanged state, then emit
   assert.equal((changedBody.upsert as Array<{ state: string }>)[0]?.state, "idle");
   assert.equal(requests.every((request) => request.timeoutMs === 321), true);
   assert.equal(requests.every((request) => request.signal === signal), true);
+});
+
+test("a server that hangs holds up one prompt and not the next ones", async () => {
+  let asked = 0;
+  const awareness = new PhuxContextAwareness({
+    agentList: async () => {
+      asked += 1;
+      throw new PhuxError("timeout", "it took too long");
+    },
+  });
+  const first = await awareness.next("pi");
+  assert.match(first!.text, /unavailable.*it took too long/s);
+  assert.equal(await awareness.next("pi"), null);
+  assert.equal((await awareness.next("another"))!.text, first!.text);
+  assert.equal(asked, 1);
 });
 
 test("reports removals, forces post-compaction checkpoints, and isolates streams", async () => {

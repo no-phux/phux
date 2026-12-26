@@ -41,6 +41,8 @@ interface OwnedBinding {
   readonly owner: string;
 }
 
+const MAX_WAITING = 32;
+
 /**
  * Best-effort metadata reporter driven only by documented session status,
  * deletion, and plugin disposal signals.
@@ -56,6 +58,7 @@ export class OpenCodeLifecycle {
   private readonly stateRevisions = new Map<string, number>();
   private readonly deleteGenerations = new Map<string, number>();
   private tail: Promise<void> = Promise.resolve();
+  private waiting = 0;
   private disposed = false;
 
   constructor(options: OpenCodeLifecycleOptions) {
@@ -85,6 +88,24 @@ export class OpenCodeLifecycle {
       if (this.stateRevisions.get(sessionId) !== rev) return;
       if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.emit(sessionId, state === "working" ? "prompt" : "stop");
+    });
+  }
+
+  /**
+   * The person writes in this session, so the pane is for it now. Every other
+   * event looks the same for the session of a subagent, which never gets it.
+   * `isOwn` is asked in its turn, so nobody has to wait for the answer.
+   */
+  show(sessionId: string, isOwn: () => Promise<boolean>): Promise<void> {
+    if (this.disposed) return this.tail;
+    return this.enqueue(async () => {
+      if (!await isOwn()) return;
+      for (const other of new Set(this.openedPanes.values())) {
+        if (other === sessionId) continue;
+        await this.finishSession(other);
+        await this.clearSession(other);
+      }
+      await this.publish(sessionId);
     });
   }
 
@@ -124,7 +145,7 @@ export class OpenCodeLifecycle {
       await this.publish(sessionId);
       if ((this.deleteGenerations.get(sessionId) ?? 0) !== deleteGen) return;
       await this.emit(sessionId, type, data);
-    });
+    }, true);
   }
 
   deleteSession(sessionId: string): Promise<void> {
@@ -162,15 +183,23 @@ export class OpenCodeLifecycle {
         }
       }
     });
-    await this.tail;
+    // A server that hangs does not keep OpenCode from leaving.
+    let timer: ReturnType<typeof setTimeout>;
+    await Promise.race([this.tail, new Promise<void>((resolve) => { timer = setTimeout(resolve, this.timeoutMs); })]);
+    clearTimeout(timer!);
   }
 
   settled(): Promise<void> {
     return this.tail;
   }
 
-  private enqueue(operation: () => Promise<void>): Promise<void> {
-    this.tail = this.tail.then(operation).catch((error: unknown) => {
+  /** Nobody waits for the queue. Of what `mayGo`, only the last ones are told late. */
+  private enqueue(operation: () => Promise<void>, mayGo = false): Promise<void> {
+    this.waiting += 1;
+    this.tail = this.tail.then(async () => {
+      this.waiting -= 1;
+      if (!mayGo || this.waiting < MAX_WAITING) await operation();
+    }).catch((error: unknown) => {
       this.onError(error);
     });
     return this.tail;
@@ -218,7 +247,7 @@ export class OpenCodeLifecycle {
       source.kind === "agent_record" && ownsAgentDeclaration(source.observed, "opencode", binding.owner)));
     if (pane === undefined) return;
     // Clear the canonical pane selector `agent show` resolved.
-    await this.cli.agentClear(pane.terminal, this.execution());
+    await this.cli.agentClear(pane.terminal, { ...this.execution(), agentKind: "opencode" });
   }
 
   private execution(): Required<Pick<ExecutionOptions, "signal" | "timeoutMs">> {

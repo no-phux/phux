@@ -15,6 +15,7 @@ set -u
 
 phux=${PHUX_AGENT_PHUX_BIN:-phux}
 target="@$PHUX_TERMINAL_ID"
+export PHUX_AGENT_KIND=claude
 
 run_phux() {
   "$phux" "$@" >/dev/null 2>&1 || true
@@ -24,15 +25,28 @@ run_phux() {
 # `resource_kinds` under `features` when it does. Probed once per hook. The
 # same answer has a `pane_problem` when this process does not run in the pane
 # its environment names, as one that was detached from it does not: nothing
-# here is about that pane then. PHUX_TIMEOUT bounds that whole answer, so a
-# slow server costs one short wait here and not one per call: the hook has 5 s.
-export PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}"
+# here is about that pane then. PHUX_TIMEOUT bounds each answer, since
+# the hook has 5 s and the person waits for it.
+#
+# One that hangs is left alone for a minute by what comes with each prompt and
+# tool, here and in the mail's hook. The others ask it again.
+export PHUX_TIMEOUT="${PHUX_TIMEOUT:-1}"
+hangs=${CLAUDE_PLUGIN_DATA:+$CLAUDE_PLUGIN_DATA/hangs}
+case $1:$hangs in
+  working:?* | tool-*:?*) [ -z "$(find "$hangs" ! -mmin +1 2>/dev/null)" ] || exit 0 ;;
+esac
 streams=no
-status=$("$phux" status --json 2>/dev/null) || exit 0
+status=$("$phux" status --json 2>/dev/null)
+case $?:$hangs in
+  0:*) [ ! -e "$hangs" ] || rm -f "$hangs" ;;
+  # It did not answer in time.
+  4:?*) { mkdir -p "${hangs%/*}" && : > "$hangs"; } 2>/dev/null; exit 0 ;;
+  *) exit 0 ;;
+esac
 case $status in
   *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
 esac
-# A phux of another protocol major gets no reports: a command could mean
+# A phux of a protocol major above 2 gets no reports: a command could mean
 # something else there. One that does not name its protocol is not refused.
 major=
 case $status in
@@ -44,7 +58,7 @@ case $status in
     major=${major%%[!0-9]*}
     ;;
 esac
-if [ "${major:-1}" != 1 ]; then
+if [ "${major:-1}" != 1 ] && [ "$major" != 2 ]; then
   # Once per session in this pane, whichever hook finds out: phux may be
   # updated under a running Claude. Only one hook gets to make the directory.
   # Another server can have a pane of the same number.
@@ -54,10 +68,10 @@ if [ "${major:-1}" != 1 ]; then
     rmdir "$told" 2>/dev/null
   elif mkdir "$told" 2>/dev/null || [ "$1" = start ]; then
     # Claude shows a `systemMessage` to the person and not to the model.
-    if [ "$major" -gt 1 ]; then
-      printf '{"systemMessage":"The phux plugin needs updating: phux speaks protocol %s and this plugin speaks 1. Run `claude plugin update phux@phux`, then restart Claude."}\n' "$major"
+    if [ "$major" -gt 2 ]; then
+      printf '{"systemMessage":"The phux plugin needs updating: phux speaks protocol %s and this plugin speaks 1 and 2. Run `claude plugin update phux@phux`, then restart Claude."}\n' "$major"
     else
-      printf '{"systemMessage":"phux needs updating: it speaks protocol %s and this plugin speaks 1. Run `phux update`."}\n' "$major"
+      printf '{"systemMessage":"phux needs updating: it speaks protocol %s and this plugin speaks 1 and 2. Run `phux update`."}\n' "$major"
     fi
   fi
   exit 0
@@ -65,6 +79,8 @@ fi
 case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac
+# A 2.0 server lists no features: every one keeps the sessions of agents.
+[ "${major:-1}" != 2 ] || streams=yes
 
 # Payload fields as `phux agent hook-payload` prints them: one line of
 # shell-safe tokens, `-` when absent. A phux without the helper leaves
@@ -102,6 +118,34 @@ if [ ! -t 0 ] && payload=$(mktemp 2>/dev/null); then
   set -- "$1"
 fi
 
+# The session that this Claude opened in the pane. Another agent can have one there
+# too, as a `claude -p` that this one runs does: `$target` would not say which.
+own=
+case $hook_session in
+  - | */*) ;;
+  *) [ -z "${CLAUDE_PLUGIN_DATA:-}" ] || own="$CLAUDE_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-$PPID-$hook_session" ;;
+esac
+stream=
+[ -z "$own" ] || [ ! -s "$own" ] || read -r stream < "$own"
+stream=${stream:-$target}
+
+# What one that was killed here kept goes.
+forget_killed() {
+  [ -n "${CLAUDE_PLUGIN_DATA:-}" ] || return 0
+  for mark in "$CLAUDE_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-"*; do
+    [ -e "$mark" ] || continue
+    pid=${mark##*"pane-$PHUX_TERMINAL_ID-"}
+    pid=${pid%%[!0-9]*}
+    kill -0 "$pid" 2>/dev/null || rm -f "$mark" 2>/dev/null || rmdir "$mark" 2>/dev/null
+  done
+}
+
+# A 2.0 server keeps a name that a person gave the pane. That a hook names it, it
+# knows by a name that is the kind; that one clears it, by PHUX_AGENT_KIND.
+name_pane() {
+  run_phux agent set "$target" --name claude --kind claude
+}
+
 # One `agent emit`, its stdin from file $1 (empty: none). A graceful upgrade
 # refuses appends from its cut of the stream until the re-exec ("the server
 # is upgrading"), with nothing appended, so that refusal alone is resent for
@@ -111,7 +155,7 @@ emit_once() {
   shift
   tries=0
   while :; do
-    err=$("$phux" agent emit "$target" "$@" < "$input" 2>&1 >/dev/null) && return 0
+    err=$("$phux" agent emit "$stream" "$@" < "$input" 2>&1 >/dev/null) && return 0
     case $err in *'server is upgrading'*) ;; *) return 0 ;; esac
     tries=$((tries + 1))
     [ "$tries" -lt 10 ] || return 0
@@ -173,9 +217,12 @@ write_recap() {
 
 case "$1" in
   start)
-    run_phux agent set "$target" --name claude --kind claude
+    forget_killed
+    name_pane
     if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_source" != compact ]; then
-      run_phux agent session open "$target" --provider claude --native-id="$hook_session"
+      stream=$("$phux" agent session open "$target" --provider claude --native-id="$hook_session" 2>/dev/null) || stream=
+      stream=${stream:-$target}
+      [ -z "$own" ] || { mkdir -p "${own%/*}" && printf '%s\n' "$stream" > "$own"; } 2>/dev/null
       emit session_start
     fi
     emit_raw
@@ -214,6 +261,9 @@ case "$1" in
     run_phux ask "$target" "Claude needs attention"
     ;;
   done)
+    # Another one that was here for a while took the name along. On a 1.x server
+    # this would take a name away that a person gave.
+    [ "$major" != 2 ] || name_pane
     write_recap
     emit_transcript
     emit stop
@@ -226,7 +276,8 @@ case "$1" in
     else
       emit session_end
     fi
-    [ "$streams" = yes ] && run_phux agent session close "$target"
+    [ "$streams" = yes ] && run_phux agent session close "$stream"
+    [ -z "$own" ] || rm -f "$own"
     run_phux agent clear "$target"
     ;;
   *)

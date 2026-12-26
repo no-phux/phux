@@ -16,6 +16,12 @@ export type KnownResourceKind = typeof RESOURCE_KINDS[number];
 /** The kinds MCP `phux_documents` lists: trees, surfaces and typed documents. */
 export const DOCUMENT_KINDS = ["accessibility_tree", "pixel_surface", "document"] as const;
 
+/** The creators of 2.0 whose blocks are what 1.x has a kind for. */
+const BLOCK_KINDS: ReadonlyMap<string, KnownResourceKind> = new Map([
+  ["phux.terminal", "terminal"],
+  ["phux.agent", "agent_session"],
+]);
+
 export interface ResourceExit {
   readonly status: number | null;
   readonly signal: number | null;
@@ -144,6 +150,32 @@ function parseResource(value: unknown, path: string): ResourceEntry {
 export function parseResources(value: unknown, path = "$.resources"): ResourceEntry[] {
   if (!Array.isArray(value)) throw new SchemaValidationError(path, "an array");
   return value.map((item, index) => parseResource(item, `${path}[${index}]`));
+}
+
+/**
+ * Parse `phux ls --json` `blocks`, which a 2.0 server's inventory has instead,
+ * into the same rows. One that this caller may not see has no `at`, and no row.
+ */
+export function parseBlocks(value: unknown, path = "$.blocks"): ResourceEntry[] {
+  if (!Array.isArray(value)) throw new SchemaValidationError(path, "an array");
+  const rows = value.map((item, index) => record(item, `${path}[${index}]`));
+  const numbers = new Map(rows.map((row) => [row.id, row.at]));
+  return rows.flatMap((row, index) => row.at === null ? [] : [parseBlock(row, numbers, `${path}[${index}]`)]);
+}
+
+function parseBlock(row: RecordValue, numbers: ReadonlyMap<unknown, unknown>, path: string): ResourceEntry {
+  const id = selector(row.at, `${path}.at`);
+  const name = nullableString(row.name, `${path}.name`);
+  const place = row.place === null ? {} : record(row.place, `${path}.place`);
+  const shownWith = numbers.get(place.with);
+  const parent = typeof shownWith === "string" ? selector(shownWith, `${path}.place.with`) : null;
+  const creator = string(row.creator, `${path}.creator`);
+  const flavor = string(row.flavor, `${path}.flavor`);
+  const kind = BLOCK_KINDS.get(creator);
+  if (kind === undefined) return { id, kind: `${creator}/${flavor}`, name, parent, opaque: true };
+  const lifecycle = row.state === "ended" ? "exited" : string(row.state, `${path}.state`);
+  // Its outcome says no times, so it is not an exit as a 1.x server tells one.
+  return { id, kind, name, parent, lifecycle, exit: null, key: string(row.id, `${path}.id`) };
 }
 
 export function isDocumentKind(kind: string): kind is DocumentEntry["kind"] {

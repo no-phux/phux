@@ -56,8 +56,8 @@ test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle 
   assert.deepEqual(hooks.hooks.Notification.map(group => group.matcher), Object.keys(NOTIFICATION_ARMS));
 });
 
-test("SDK-owned Claude and Grok workers never publish through legacy hooks", async () => {
-  for (const provider of ["claude", "grok"]) {
+test("SDK-owned Claude, Grok and Codex workers never publish through legacy hooks", async () => {
+  for (const provider of ["claude", "grok", "codex"]) {
     const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
     const env = {
       PHUX_AGENT_REPORTING: "0",
@@ -121,7 +121,7 @@ test("a hook detached from its pane reports nothing about it", async () => {
     FAKE_FEATURES: '["resource_kinds"]', FAKE_FIELDS: "sess-1 Stop - - 0 - -",
     FAKE_STATUS: ', "pane_problem": "PHUX_TERMINAL_ID names pane @42, but it left"',
   };
-  for (const provider of ["claude", "grok"]) {
+  for (const provider of ["claude", "grok", "codex"]) {
     const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
     const runs = await driven(detached, ["start", "blocked", "clear"].map((arm) => [arm, "{}"]), hookScript);
     assert.deepEqual(runs, [["status --json"], ["status --json"], ["status --json"]]);
@@ -326,7 +326,8 @@ test("each pane's mail hook prints the one reply and nothing else; disabled or p
       [fileURLToPath(new URL(`../../${provider}/scripts/phux-mail.sh`, import.meta.url)), event],
       {
         env: { ...process.env, PHUX_AGENT_PHUX_BIN: fake, PHUX_TERMINAL_ID: "42", PHUX_TEST_LOG: log, FAKE_MAIL: reply, ...extra },
-        input: "{}",
+        // Those that stay silent do not read it, and writing to them would fail.
+        stdio: ["ignore", "pipe", "inherit"],
         encoding: "utf8",
       },
     );

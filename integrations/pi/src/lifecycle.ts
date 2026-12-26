@@ -42,7 +42,7 @@ export interface LifecycleCommandOptions {
 export interface PhuxLifecycleAdapter {
   agentShow(options: LifecycleCommandOptions & { readonly target: string }): Promise<AgentStateList>;
   agentSet(target: string, record: AgentRecord, options: LifecycleCommandOptions): Promise<AgentRecord>;
-  agentClear(target: string, options: LifecycleCommandOptions): Promise<void>;
+  agentClear(target: string, options: LifecycleCommandOptions & Pick<ExecutionOptions, "agentKind">): Promise<void>;
   agentSessionOpen?(target: string, options: AgentSessionOpenOptions): Promise<AgentSessionOpenResult>;
   agentEmit?(target: string, type: AgentEventType, options?: AgentEmitOptions): Promise<AgentEmitResult>;
   agentSessionClose?(target: string, options?: ExecutionOptions): Promise<AgentSessionCloseResult>;
@@ -345,7 +345,7 @@ export class PhuxLifecycle {
         candidate.window === binding.target.window);
       const source = pane?.sources.find((candidate) => candidate.kind === "agent_record");
       if (!ownsAgentDeclaration(source?.observed, "pi", binding.owner)) return true;
-      await this.runCommand((options) => this.cli.agentClear(binding.target.selector, options));
+      await this.runCommand((options) => this.cli.agentClear(binding.target.selector, { ...options, agentKind: "pi" }));
       return true;
     } catch (error) {
       // Lifecycle reporting must never make Pi startup, transitions, or exit fail.
