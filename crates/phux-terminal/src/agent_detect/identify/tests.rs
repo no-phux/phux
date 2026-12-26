@@ -1,4 +1,6 @@
-use super::{Occupancy, Occupant, foreground_occupancy, kind_from_argv, pane_occupant};
+use super::{
+    Occupancy, Occupant, foreground_occupancy, kind_from_argv, pane_occupant, waits_for_commands,
+};
 use crate::agent_detect::rules::{ManifestSpec, RuleSet};
 
 fn rules() -> RuleSet {
@@ -123,6 +125,30 @@ fn a_host_is_a_runtime_running_a_program_not_the_pane_shell() {
 
 fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// What is typed into one of these runs, or goes to a program.
+#[test]
+fn a_shell_with_no_command_of_its_own_waits_for_one() {
+    for shell in [
+        &["-dash"][..],
+        &["/bin/sh", "-i"],
+        &["busybox", "sh"],
+        &["bash", "--norc", "-o", "vi"],
+        &["fish", "--no-config"],
+    ] {
+        assert!(waits_for_commands(&argv(shell)), "{shell:?}");
+    }
+    for other in [
+        &[][..],
+        &["sh", "-c", "read a"],
+        &["dash", "deploy.sh"],
+        &["busybox", "vi"],
+        &["busybox"],
+        &["claude"],
+    ] {
+        assert!(!waits_for_commands(&argv(other)), "{other:?}");
+    }
 }
 
 fn kind(parts: &[&str]) -> Option<String> {

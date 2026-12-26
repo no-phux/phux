@@ -1,11 +1,14 @@
 //! The last command of a shell that marks its commands (`OSC 133`), read off
 //! the grid as the person typed it.
 
+use std::cell::RefCell;
+
 use libghostty_vt::Terminal as GhosttyTerminal;
 use libghostty_vt::grid_ref::TrackedGridRef;
 use libghostty_vt::point::{Coordinate, Point, Space};
 use libghostty_vt::screen::{CellSemanticContent, CellWide, Screen};
 
+use phux_core::process::Reader;
 use phux_resource::proc_query::{self, LineModes};
 use phux_terminal_api::agent_detect::Ran;
 
@@ -24,6 +27,16 @@ pub(super) struct Typed {
     input: Option<TrackedGridRef<'static>>,
     running: bool,
     ran: Ran,
+    pub(super) edits: RefCell<Edits>,
+}
+
+/// Which shell reads keys at its prompt.
+#[derive(Debug, Default)]
+pub(super) struct Edits {
+    /// The group that read keys last, so that each is looked at once.
+    pub(super) looked: Option<i32>,
+    /// The last of them that was a shell.
+    pub(super) shell: Option<Reader>,
 }
 
 impl Typed {
@@ -82,6 +95,9 @@ impl TerminalActor {
     /// say that nothing else does.
     pub(super) fn line_modes(&self) -> Option<LineModes> {
         let mut modes = self.master_fd().and_then(proc_query::line_modes)?;
+        if !modes.line {
+            self.note_who_edits();
+        }
         modes.line &= !self.is_at_prompt();
         Some(modes)
     }
