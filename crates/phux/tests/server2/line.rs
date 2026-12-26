@@ -407,3 +407,42 @@ fn what_it_can_not_do_yet_is_said() -> Tested {
     assert!(service.wait()?.success());
     Ok(())
 }
+
+/// The service that is installed for its socket starts one of 2.0, and an
+/// update leaves it the process that systemd watches.
+#[cfg(target_os = "linux")]
+#[test]
+fn its_service_starts_it_and_outlasts_an_update() -> Tested {
+    let here = Computer::new()?;
+    let unit = here.phux(&["service", "install", "--print"])?;
+    assert_eq!(unit.code, Some(0), "{unit:?}");
+    let says = |key: &'static str| {
+        unit.out
+            .lines()
+            .filter_map(move |line| line.strip_prefix(key))
+    };
+    let starts = says("ExecStart=").next().ok_or("no program")?;
+    let mut service = Command::new("/bin/sh");
+    let set = says("Environment=").filter_map(|set| set.trim_matches('"').split_once('='));
+    service
+        .env_clear()
+        .env("HOME", here.home.path())
+        .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
+        .envs(set)
+        .args(["-c", &format!("exec {starts}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut service = service.spawn()?;
+    until("a server", || UnixStream::connect(here.socket()).ok());
+
+    let status = || Ok::<_, Box<dyn Error>>(here.phux(&["status", "--json"])?.json());
+    assert_eq!(status()?["protocol"]["major"], 2);
+    here.does(&["new", "--json", "-s", "work", "--", "cat"])?;
+    let before = here.blocks()?;
+    here.does(&["upgrade"])?;
+    assert_eq!(status()?["pid"], service.id());
+    assert_eq!(here.blocks()?, before);
+    here.stops()?;
+    assert!(service.wait()?.success());
+    Ok(())
+}

@@ -93,11 +93,21 @@ impl Mcp {
         (failed, result["structuredContent"].take())
     }
 
-    /// What `tool` gives.
+    /// What `tool` gives, which is as the tool says it is: a client may refuse
+    /// anything else.
     #[track_caller]
     fn does(&mut self, tool: &str, arguments: &Value) -> Value {
         let (failed, document) = self.call(tool, arguments);
         assert!(!failed, "{tool} {arguments}: {document}");
+        let listed = self.tools.iter().find(|listed| listed["name"] == tool);
+        if let Some(says) = listed.unwrap().get("outputSchema") {
+            let wrong: Vec<_> = jsonschema::validator_for(says)
+                .unwrap()
+                .iter_errors(&document)
+                .map(|why| why.to_string())
+                .collect();
+            assert!(wrong.is_empty(), "{tool}: {wrong:?}: {document}");
+        }
         document
     }
 

@@ -56,6 +56,25 @@ fn a_program_that_counts_does_not_notice() -> Tested {
     Ok(())
 }
 
+/// A server that is updated for a year runs out of nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_leaves_no_file_open() -> Tested {
+    let server = Server::new();
+    with(&server, "work", &["cat"]);
+    upgrade(&server);
+    let pid = phux(&server, &["status", "--json"]).json()["pid"].to_string();
+    let open = || std::fs::read_dir(format!("/proc/{pid}/fd")).map(Iterator::count);
+    let before = open()?;
+    for _ in 0..5 {
+        upgrade(&server);
+    }
+    until("as few as before", || {
+        (open().ok()? <= before).then_some(())
+    });
+    Ok(())
+}
+
 /// What stood in the line is there, and the rest of it goes to the same
 /// program. So does what is typed while the server is being replaced.
 #[test]
