@@ -13,6 +13,7 @@
 //! MCP server would read it stale. Consumers read
 //! `docs/scripting.md#json-output-and-errors`.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use crate::attach::AttachError;
@@ -50,7 +51,7 @@ pub struct Refusal {
 #[derive(Debug, Clone, Default)]
 struct RefusalContext {
     recovery: Option<Recovery>,
-    cause_code: Option<&'static str>,
+    cause_code: Option<Cow<'static, str>>,
 }
 
 impl Refusal {
@@ -91,8 +92,8 @@ impl Refusal {
 
     /// Attach the underlying cause's code, emitted as `error.cause_code`.
     #[must_use]
-    pub fn with_cause_code(mut self, code: &'static str) -> Self {
-        self.context.get_or_insert_with(Box::default).cause_code = Some(code);
+    pub fn with_cause_code(mut self, code: impl Into<Cow<'static, str>>) -> Self {
+        self.context.get_or_insert_with(Box::default).cause_code = Some(code.into());
         self
     }
 }
@@ -122,7 +123,7 @@ impl<'a> ErrorLine<'a> {
                 message: &err.message,
                 auto_start_error: err.auto_start_error.as_deref(),
                 recovery: context.and_then(|context| context.recovery.as_ref()),
-                cause_code: context.and_then(|context| context.cause_code),
+                cause_code: context.and_then(|context| context.cause_code.as_deref()),
             },
             remedy: &err.remedy,
             exit_code,

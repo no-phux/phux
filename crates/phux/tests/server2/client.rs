@@ -14,15 +14,16 @@ use phux_client_core::blocks::{
 use phux_core::block::{BlockKey, HostKey};
 use phux_core::{OperationId, SessionKey};
 use phux_protocol::ids::StreamId;
-use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EndWhy, ToClient};
-use phux_protocol::v2::terminal::{SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes};
+use phux_protocol::v2::terminal::{Detail, Occupant};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+
+mod hands;
 
 use crate::server::{SOON, until};
 
@@ -71,6 +72,8 @@ pub struct Client {
     pub views: BTreeMap<StreamId, Screen>,
     /// What creators said of their own: the block, the name and the body.
     pub said: Vec<(BlockKey, String, wire::Opaque)>,
+    /// What was last told to run in each block.
+    pub occupants: BTreeMap<BlockKey, Occupant>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
     /// Bytes read so far.
@@ -81,6 +84,17 @@ pub struct Client {
 
 impl Client {
     pub fn new(socket: &Path) -> Self {
+        Self::greets(socket, ask::Hello::new("a test"))
+    }
+
+    /// One that says it only looks.
+    pub fn that_looks(socket: &Path) -> Self {
+        let mut hello = ask::Hello::new("a test");
+        hello.only_looks = Some(true);
+        Self::greets(socket, hello)
+    }
+
+    fn greets(socket: &Path, hello: ask::Hello) -> Self {
         // The file is there a moment before anyone listens.
         let stream = until("a server", || UnixStream::connect(socket).ok());
         stream.set_read_timeout(Some(SOON)).unwrap();
@@ -96,11 +110,12 @@ impl Client {
             changes: Vec::new(),
             views: BTreeMap::new(),
             said: Vec::new(),
+            occupants: BTreeMap::new(),
             refused: Vec::new(),
             read: 0,
             output: Vec::new(),
         };
-        client.send(ask::Hello::new("a test"));
+        client.send(hello);
         let ToClient::HelloOk(hello) = client.hear() else {
             panic!("no welcome");
         };
@@ -113,6 +128,13 @@ impl Client {
         let mut out = BytesMut::new();
         message.into().encode(&mut out).unwrap();
         self.stream.write_all(&out).unwrap();
+    }
+
+    /// Keep the writing side open, but refuse everything the server writes.
+    pub fn stop_reading(&self) {
+        self.stream
+            .shutdown(std::net::Shutdown::Read)
+            .expect("stop reading");
     }
 
     fn frame(&mut self) -> Bytes {
@@ -156,6 +178,9 @@ impl Client {
     fn keep(&mut self, message: &ToClient) {
         match message {
             ToClient::EventSent(event) => self.event(event),
+            ToClient::ViewOpened(view) => {
+                self.views.insert(view.stream, Screen::default());
+            }
             ToClient::CutBegin(cut) => {
                 let view = self.views.get_mut(&cut.stream).unwrap();
                 assert_eq!(cut.cut, view.cuts + 1);
@@ -196,6 +221,12 @@ impl Client {
         if let Some(wire::Change::Custom { block, name }) = event.event.change.known() {
             let body = event.body.clone().unwrap();
             self.said.push((same(block), name.clone(), body));
+        }
+        if let Some(wire::Change::Status { block, status }) = event.event.change.known()
+            && let Some(detail) = &status.detail
+            && let Some(occupant) = same::<Detail>(detail).occupant
+        {
+            self.occupants.insert(same(block), occupant);
         }
         self.changes
             .extend(change(event.event.change.known().unwrap()));
@@ -379,112 +410,7 @@ impl Client {
             panic!("that is no answer");
         };
         assert_eq!(answer.format, "terminal.vt/1");
-        self.views.insert(answer.stream, Screen::default());
         answer.stream
-    }
-
-    pub fn type_in(&mut self, stream: StreamId, text: &str) {
-        let bytes = Bytes::copy_from_slice(text.as_bytes());
-        self.put_in(stream, wire::Act::Typed, 0, bytes);
-    }
-
-    /// A key, a paste or the pointer, for the terminal to write as its
-    /// program wants it.
-    pub fn event_in(&mut self, stream: StreamId, event: &InputEvent) {
-        self.put_in(stream, act_of(event), 1, event_bytes(event));
-    }
-
-    fn put_in(&mut self, stream: StreamId, act: wire::Act, format: u16, bytes: Bytes) {
-        self.typed += 1;
-        let input = ask::Input {
-            stream,
-            seq: self.typed,
-            act,
-            format,
-            bytes: wire::Data(bytes),
-        };
-        self.send(input);
-    }
-
-    /// Say what it wants with a block's size.
-    pub fn claim(
-        &mut self,
-        block: BlockKey,
-        claim: ask::Hold,
-    ) -> Result<ToClient, wire::server::Failed> {
-        let block = wire::BlockRef {
-            host: same(&self.host),
-            block: same(&block),
-        };
-        self.ask(|request_id| {
-            let claim = ask::SizeClaim {
-                request_id,
-                caller: None,
-                block,
-                claim,
-                asked_by: None,
-            };
-            claim.into()
-        })
-    }
-
-    /// Ask to be the only one who types into a block, or give that up.
-    pub fn lease(
-        &mut self,
-        block: BlockKey,
-        claim: ask::Hold,
-        for_ms: Option<u32>,
-    ) -> Result<ToClient, wire::server::Failed> {
-        let block = wire::BlockRef {
-            host: same(&self.host),
-            block: same(&block),
-        };
-        self.ask(|request_id| {
-            let claim = ask::LeaseClaim {
-                request_id,
-                caller: None,
-                block,
-                claim,
-                for_ms,
-                asked_by: None,
-            };
-            claim.into()
-        })
-    }
-
-    /// Use one of the methods of a terminal that send signals.
-    pub fn signal(
-        &mut self,
-        block: BlockKey,
-        method: &str,
-        signal: Signal,
-        operation: OperationId,
-        confirm: bool,
-    ) -> Result<ToClient, wire::server::Failed> {
-        let block = wire::BlockRef {
-            host: same(&self.host),
-            block: same(&block),
-        };
-        let args = serde_json::to_vec(&SignalArgs { signal }).unwrap();
-        self.ask(|request_id| {
-            let call = ask::BlockCall {
-                request_id,
-                caller: None,
-                to: Box::new(ask::Target::Block(block)),
-                method: method.to_owned(),
-                args: wire::Opaque::new(SIGNAL_ARGS, args),
-                operation: same(&operation),
-                confirm: confirm.then_some(true),
-                within_ms: None,
-                asked_by: None,
-            };
-            call.into()
-        })
-    }
-
-    pub fn resize(&mut self, stream: StreamId, width: u32, height: u32) {
-        let size = cells((width, height));
-        self.send(ask::Resize { stream, size });
     }
 
     /// Hear until a view shows this.

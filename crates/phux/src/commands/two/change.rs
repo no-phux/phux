@@ -1,0 +1,275 @@
+//! What changes or ends a thing, on a 2.0 server: `rename`, `lock`, `kill`
+//! and `rm`.
+
+use std::process::ExitCode;
+use std::time::Duration;
+
+use nix::sys::signal::{Signal, kill as kill_process};
+use nix::unistd::Pid;
+use phux_client::blocks::{LinkError, same};
+use phux_client::kill::KillDocument;
+use phux_client::session::rename_document;
+use phux_client_core::blocks::{Request, SessionView};
+use phux_core::SessionKey;
+use phux_core::block::{BlockKey, CloseTarget, TabKey};
+use phux_protocol::v2 as wire;
+use phux_protocol::v2::words::Target;
+
+use super::aim::{SessionLine, read};
+use super::open::named;
+use super::{Done, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Two, codes};
+use crate::commands::confirm::confirmed_for;
+use crate::commands::kill::nothing_to_kill;
+use crate::commands::{DetachArgs, KillArgs, LockArgs, RenameArgs, RmArgs, UnlockArgs};
+use crate::output::quoted;
+
+/// What a target can mean where not only blocks are meant. The records of its
+/// session are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Thing {
+    Session(SessionKey),
+    Tab(TabKey),
+    Block(BlockKey),
+}
+
+impl Thing {
+    const fn close(self) -> CloseTarget {
+        match self {
+            Self::Session(session) => CloseTarget::Session(session),
+            Self::Tab(tab) => CloseTarget::Tab(tab),
+            Self::Block(block) => CloseTarget::Block(block),
+        }
+    }
+}
+
+impl Two {
+    /// What a target means. A name is a session's before it is a block's, as
+    /// everywhere.
+    async fn thing(&mut self, target: &str) -> Result<Thing, Refusal> {
+        let said = read(target)?;
+        if said.of.is_none() {
+            match &said.target {
+                Target::Named(name) => {
+                    if let Some(session) = self.session(name.as_str()).await? {
+                        return Ok(Thing::Session(self.watch(&session).await?));
+                    }
+                }
+                Target::Tab(session, tab) => {
+                    let session = self.known_session(session.as_str()).await?;
+                    return self
+                        .tab_called(&session, tab.as_str())
+                        .await
+                        .map(Thing::Tab);
+                }
+                _ => {}
+            }
+        }
+        self.block_in_view(target).await.map(Thing::Block)
+    }
+
+    /// The one block a target means, with the records of its session read.
+    pub(super) async fn block_in_view(&mut self, target: &str) -> Result<BlockKey, Refusal> {
+        let found = self.block(target).await?;
+        let session = same(&found.session).map_err(LinkError::from)?;
+        self.link.watch(session).await?;
+        Ok(same(&found.block.block).map_err(LinkError::from)?)
+    }
+
+    async fn tab_called(&mut self, of: &SessionLine, name: &str) -> Result<TabKey, Refusal> {
+        self.watch(of).await?;
+        let view = self.view()?;
+        let mut tabs = view.tabs().filter(|tab| tab.name.as_deref() == Some(name));
+        let refuse = |code, what: &str| {
+            let message = format!("{what} in {} called {}", of.session.name, quoted(name));
+            Refusal::new(code, message, "", EXIT_USAGE)
+        };
+        match (tabs.next(), tabs.next()) {
+            (Some(tab), None) => Ok(tab.key),
+            (Some(_), Some(_)) => Err(refuse(codes::AMBIGUOUS_TARGET, "there are several tabs")),
+            (None, _) => Err(refuse(codes::NO_SUCH_TARGET, "there is no tab")),
+        }
+    }
+
+    /// The records that were read last.
+    pub(super) fn view(&self) -> Result<&SessionView, Refusal> {
+        self.link.mirror().view().ok_or_else(|| {
+            Refusal::new(
+                codes::NO_SUCH_TARGET,
+                "it has just gone",
+                LIST,
+                EXIT_FAILURE,
+            )
+        })
+    }
+}
+
+pub(super) async fn rename(mut two: Two, args: RenameArgs) -> Done {
+    let name = args.new_name;
+    let request = match two.thing(&args.target).await? {
+        Thing::Session(session) => Request::rename_session(session, name.clone()),
+        Thing::Tab(tab) => Request::rename_tab(tab, Some(name.clone())),
+        Thing::Block(block) => Request::rename_block(block, Some(name.clone())),
+    };
+    two.link.done(&request).await?;
+    if two.json {
+        return Ok(crate::output::json(&rename_document(&args.target, &name)));
+    }
+    outln!("renamed {} to {}", quoted(&args.target), quoted(&name));
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(super) async fn lock(two: Two, args: LockArgs) -> Done {
+    set_locked(two, &args.target, true).await
+}
+
+pub(super) async fn unlock(two: Two, args: UnlockArgs) -> Done {
+    set_locked(two, &args.target, false).await
+}
+
+/// Lock a tab, by its name or by a block that is in it.
+async fn set_locked(mut two: Two, target: &str, locked: bool) -> Done {
+    let tab = match two.thing(target).await? {
+        Thing::Tab(tab) => Some(tab),
+        Thing::Block(block) => two.view()?.tab_of(block),
+        Thing::Session(_) => None,
+    };
+    let tab = tab.ok_or_else(|| {
+        let message = format!("{} is no tab, and in none", quoted(target));
+        let remedy = "name a tab as `SESSION:NAME`, or a block that is in it, such as `@7`";
+        Refusal::new(codes::NO_SUCH_TARGET, message, remedy, EXIT_USAGE)
+    })?;
+    two.link.done(&Request::lock_tab(tab, locked)).await?;
+    let verb = if locked { "lock" } else { "unlock" };
+    if two.json {
+        return Ok(crate::output::json(&serde_json::json!({
+            "schema_version": 1,
+            "operation": verb,
+            "target": target,
+            "key": tab.to_string(),
+        })));
+    }
+    outln!("{verb}ed {}", quoted(target));
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(super) async fn kill(mut two: Two, args: KillArgs) -> Done {
+    let json = two.json;
+    if args.server {
+        return stop_server(two).await;
+    }
+    let Some(target) = args.target else {
+        return Err(nothing_to_kill());
+    };
+    let operation = named(args.idempotency_key.as_deref())?;
+    let thing = match two.thing(&target).await {
+        Ok(thing) => thing,
+        // Gone, as it should be when this was asked before. When its name
+        // means something else by now, the server refuses the second use.
+        Err(why) => match two.done_before(operation).await? {
+            Some(done) if done.is_close == Some(true) => return Ok(killed(json, &target, None)),
+            _ => return Err(why),
+        },
+    };
+    let ends = two.view()?.takes_along(thing.close()).ends.len();
+    let several = if ends > 1 {
+        format!(" ({ends} blocks)")
+    } else {
+        String::new()
+    };
+    if let Err(code) = confirmed_for(json, args.yes, &format!("kill {target}{several}")) {
+        return Ok(code);
+    }
+    two.make(operation, &Request::close(thing.close(), 0))
+        .await?;
+    let members =
+        matches!(thing, Thing::Session(_)).then(|| u32::try_from(ends).unwrap_or(u32::MAX));
+    Ok(killed(json, &target, members))
+}
+
+fn killed(json: bool, target: &str, members: Option<u32>) -> ExitCode {
+    if json {
+        return crate::output::json(&KillDocument::new(target, members, members));
+    }
+    outln!("killed {target}");
+    ExitCode::SUCCESS
+}
+
+/// How long a server has to end its programs and go.
+const GOING: Duration = Duration::from_secs(10);
+
+/// End the server itself, which keeps what it knows for the next one. The
+/// process is the one at the other end of this connection.
+async fn stop_server(mut two: Two) -> Done {
+    let pid = two.link.server_pid().map(Pid::from_raw);
+    let ended = pid.is_some_and(|pid| kill_process(pid, Signal::SIGTERM).is_ok());
+    if !ended {
+        let message = "the server can't be ended from here: its process is not known, or another \
+                       user's";
+        return Err(Refusal::new(codes::CLI_ERROR, message, "", EXIT_FAILURE));
+    }
+    let gone = async { while two.link.next().await.is_ok() {} };
+    if tokio::time::timeout(GOING, gone).await.is_err() {
+        let message = format!("the server is still there after {}s", GOING.as_secs());
+        return Err(Refusal::new(codes::TIMED_OUT, message, "", EXIT_FAILURE));
+    }
+    ok!("server stopped");
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(super) async fn rm(mut two: Two, args: RmArgs) -> Done {
+    let json = two.json;
+    let target = &args.target;
+    let thing = two.thing(target).await?;
+    if let Err(code) = confirmed_for(json, args.yes, &format!("remove {target}")) {
+        return Ok(code);
+    }
+    let ends = two.view()?.takes_along(thing.close()).ends.len();
+    if matches!(thing, Thing::Session(_)) && ends > 0 {
+        let message = format!("there are still {ends} blocks in {}", quoted(target));
+        let remedy = "remove them first, or end all of it with `phux kill`";
+        let refusal = Refusal::new(codes::CLI_ERROR, message, remedy, EXIT_USAGE);
+        return Err(refusal);
+    }
+    two.link
+        .done(&Request::close_if_empty(thing.close()))
+        .await?;
+    if json {
+        return Ok(crate::output::json(&serde_json::json!({
+            "schema_version": 1,
+            "operation": "rm",
+            "target": target,
+        })));
+    }
+    outln!("removed {}", quoted(target));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Make the clients leave that show a session, or all that show any.
+pub(super) async fn detach(mut two: Two, args: DetachArgs) -> Done {
+    let session = match &args.session {
+        Some(name) => Some(two.known_session(name).await?.session.key),
+        None => None,
+    };
+    let host = two.link.host().await?;
+    let shows = |client: &&wire::Kept<wire::ClientLine>| {
+        client.session.is_some() && (session.is_none() || client.session == session)
+    };
+    let clients = host.clients.iter().filter(shows).count();
+    let whom = args.session.as_ref().map_or_else(
+        || "detach every client".to_owned(),
+        |name| format!("detach the clients of {name}"),
+    );
+    if let Err(code) = confirmed_for(two.json, args.yes, &whom) {
+        return Ok(code);
+    }
+    two.link.detach_others(session).await?;
+    if two.json {
+        return Ok(crate::output::json(&serde_json::json!({
+            "schema_version": 1,
+            "session": args.session,
+            "detached": clients,
+        })));
+    }
+    outln!("phux: detached {clients} client(s)");
+    Ok(ExitCode::SUCCESS)
+}

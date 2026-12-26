@@ -22,6 +22,17 @@ pub(crate) fn dispatch(
         Err(code) => return code,
     };
     let socket = far.as_ref().map(|far| far.socket().to_owned()).or(socket);
+    // The way to another computer is a 1.x server's still.
+    #[cfg(feature = "line2")]
+    let command = if far.is_some() {
+        command
+    } else {
+        match command.map(|command| commands::two::run(command, socket.as_deref())) {
+            Some(Ok(code)) => return code,
+            Some(Err(command)) => Some(*command),
+            None => None,
+        }
+    };
     run(command, socket, root_rec, root_remote)
 }
 
