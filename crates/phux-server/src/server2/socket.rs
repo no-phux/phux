@@ -327,7 +327,7 @@ impl super::host::Server {
             kind: grant.kind(),
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
-            shown: None,
+            shown: (None, None),
             streams: 0,
             out,
             gone: CancellationToken::new(),
