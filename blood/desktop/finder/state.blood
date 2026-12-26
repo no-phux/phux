@@ -265,19 +265,19 @@ priv fn middle(text: str, most: u64) -> str {
 }
 
 priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
-    let words = words_of(s.query)
+    let wanted = bphux.input.Wanted.new(s.query)
     let out: Vec<Row> = []
     let scored: Vec<(i64, u64)> = []
     for c in f.commands {
         let keys = f.keys_of(c.name)
         if keys.is_empty() { continue }
         let why = desk.base.why_not(f, c.needs)
-        let row = Row { title: c.title.clone(), detail: why.clone(), keys: keys.clone(), said: f.key_words(c.name), why, marks: marks_of(c.title, words), go: .Run { name: c.name.clone() } }
-        if words.is_empty() { out.push(move row); continue }
-        if score(words, c.title, "${keys} ${row.said} ${c.also}") is .Some(n) { scored.push((n, out.len())); out.push(move row) }
+        let row = Row { title: c.title.clone(), detail: why.clone(), keys: keys.clone(), said: f.key_words(c.name), why, marks: wanted.marks(c.title), go: .Run { name: c.name.clone() } }
+        if wanted.is_empty() { out.push(move row); continue }
+        if wanted.score(c.title, "${keys} ${row.said} ${c.also}") is .Some(n) { scored.push((n, out.len())); out.push(move row) }
     }
-    if words.is_empty() { return out }
-    order(mut scored)
+    if wanted.is_empty() { return out }
+    bphux.input.by_score(mut scored)
     let picked: Vec<Row> = []
     for (_, i) in scored { picked.push(out[i].clone()) }
     if picked.is_empty() { picked.push(Row { title: "Nothing matches", detail: "Try a command or a key", why: "none", go: .None }) }
@@ -288,7 +288,7 @@ priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
 priv const KEPT: u64 = 48
 
 priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
-    let words = words_of(s.query)
+    let wanted = bphux.input.Wanted.new(s.query)
     let rows: Vec<Row> = []
     let scored: Vec<(i64, u64)> = []
     for c in f.computers {
@@ -296,15 +296,15 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
         let detail = if c.up { "computer" } else { "not connected" }
         let go: Go = if c.sessions.is_empty() { .None } else { .Visit { computer: c.name.clone(), session: c.sessions[0].name.clone() } }
         let none = go is .None
-        add(mut rows, mut scored, words, move Row { title: name, detail: detail.clone(), why: if none { "no session there" } else { "" }, go })
+        add(mut rows, mut scored, mut wanted, move Row { title: name, detail: detail.clone(), why: if none { "no session there" } else { "" }, go })
         for session in c.sessions {
             let where = if c.name.is_empty() { "session" } else { c.name.clone() }
             let place = desk.base.Place { line: session.line, session: session.name.clone() }
-            add(mut rows, mut scored, words, move Row { title: session.name.clone(), detail: where, go: .Show { place } })
+            add(mut rows, mut scored, mut wanted, move Row { title: session.name.clone(), detail: where, go: .Show { place } })
             for t in session.tabs { for p in t.panes {
                 let where = if c.name.is_empty() { session.name.clone() } else { "${session.name} · ${c.name}" }
                 let place = desk.base.Place { line: session.line, session: session.name.clone(), pane: .Some(p.pane.pane.clone()) }
-                add(mut rows, mut scored, words, move Row { title: p.name.clone(), detail: where, go: .Show { place } })
+                add(mut rows, mut scored, mut wanted, move Row { title: p.name.clone(), detail: where, go: .Show { place } })
             } }
         }
     }
@@ -312,12 +312,16 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
         if !c.given.is_empty() { continue }
         let why = desk.base.why_not(f, c.needs)
         let detail = if why.is_empty() { c.from.clone() } else { why.clone() }
-        add(mut rows, mut scored, words, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
+        add(mut rows, mut scored, mut wanted, move Row { title: c.title.clone(), detail, keys: f.keys_of(c.name), said: f.key_words(c.name), also: c.also.clone(), why, go: .Run { name: c.name.clone() } })
     }
-    order(mut scored)
+    bphux.input.by_score(mut scored)
     let out: Vec<Row> = []
     let n = std.num.min(scored.len(), KEPT)
-    for i in 0..n { out.push(rows[scored[i].1].clone()) }
+    for i in 0..n {
+        let row = rows[scored[i].1].clone()
+        row.marks = wanted.marks(row.title)
+        out.push(move row)
+    }
     if scored.len() > KEPT { out.push(Row { title: "Keep typing", detail: "${scored.len() - KEPT} more", why: "more", go: .None }) }
     if addressed(f, s.query.trim()) is .Some(row) { out.insert(0, row.clone()) ?? {} }
     let past = history(f, s.query)
@@ -339,11 +343,10 @@ priv fn addressed(f: desk.base.Facts, text: str) -> Option<Row> {
     .Some(Row { title, detail, go: .Show { place } })
 }
 
-priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, words: [str], move row: Row) {
-    let n = score(words, row.title, "${row.detail} ${row.keys} ${row.said} ${row.also}") ?? { return }
-    let marks = marks_of(row.title, words)
+priv fn add(mut rows: Vec<Row>, mut scored: Vec<(i64, u64)>, mut wanted: bphux.input.Wanted, move row: Row) {
+    let n = wanted.score(row.title, "${row.detail} ${row.keys} ${row.said} ${row.also}") ?? { return }
     scored.push((n, rows.len()))
-    rows.push(Row { marks, ..row })
+    rows.push(row)
 }
 
 /// Whether the command means something for the pane that was clicked, or the one with the keyboard.

@@ -21,7 +21,7 @@ export const WORK = join(ROOT, "blood/.work/desk");
  * Blood's packages that are members, and what of them no desktop needs. All come from one commit: those
  * of the last release may not fit a newer standard library.
  */
-const PACKAGES = "abi ansi html http image md pty schedule tls toml ui vt"
+const PACKAGES = "abi ansi fuzzy html http image md pty schedule tls toml ui vt"
   .split(" ")
   .map((name) => `pkg/${name}`);
 const LEFT_OUT =
