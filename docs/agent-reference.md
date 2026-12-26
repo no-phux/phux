@@ -118,9 +118,9 @@ agent is ready.
 in the same directory and as its child; the palette's **Fork agent
 conversation** does the same for the focused pane. It works for agents whose
 integration declares `fork_args` (Claude Code, Codex, pi) and whose session id
-phux knows; otherwise it refuses and opens nothing. A phux 2.0 server has no
-forks yet. Claude Code and pi forks resume after a server restart; Codex forks
-do not, because Codex picks the new id and does not report it.
+phux knows, on 2.0 from its hooks; otherwise it refuses and opens nothing.
+Claude Code and pi forks resume after a server restart; Codex forks do not,
+because Codex picks the new id and does not report it.
 
 The pi plugin (and OpenCode, opt-in with `PHUX_CONTEXT_AWARENESS=1`) adds a
 fleet summary of other agents' names, folders and states to the
