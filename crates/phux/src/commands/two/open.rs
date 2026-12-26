@@ -15,8 +15,8 @@ use phux_protocol::v2 as wire;
 use phux_protocol::wire::frame::SessionLifetime as Asked;
 use serde::Serialize;
 
-use super::{Done, EXIT_FAILURE, Refusal, Two, codes, not_yet, without};
-use crate::commands::new::{requested_session_name, session_lifetime};
+use super::{Done, EXIT_FAILURE, Refusal, Two, codes, without};
+use crate::commands::new::{new_session_name, requested_session_name, session_lifetime};
 use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
 
 /// What `--json` answers for a block that was made. Its first fields are those
@@ -59,6 +59,12 @@ pub(super) fn named(key: Option<&str>) -> Result<Option<wire::OperationId>, Refu
 }
 
 impl Two {
+    async fn session_names(&mut self) -> Result<Vec<String>, Refusal> {
+        let host = self.link.host().await?;
+        let lines = host.sessions.iter();
+        Ok(lines.map(|line| line.session.name.clone()).collect())
+    }
+
     /// Ask for something new, as `operation` if it has a name.
     pub(super) async fn make(
         &mut self,
@@ -103,8 +109,9 @@ pub(super) async fn new(mut two: Two, args: NewArgs) -> Done {
         // It has said why.
         Err(code) => return Ok(code),
     };
-    let Some(name) = name else {
-        return Err(not_yet("a session without a name"));
+    let name = match name {
+        Some(name) => name,
+        None => new_session_name(&two.session_names().await?),
     };
     let shown = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     if !json && !shown {

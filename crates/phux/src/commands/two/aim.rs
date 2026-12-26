@@ -44,6 +44,37 @@ impl Two {
         Ok(one.clone())
     }
 
+    /// The one block a target means. Without one it is the block that has the
+    /// keyboard of the client that came last, else the only block there is.
+    pub(crate) async fn block_or_shown(
+        &mut self,
+        target: Option<&str>,
+    ) -> Result<wire::Match, Refusal> {
+        if let Some(target) = target {
+            return self.block(target).await;
+        }
+        let host = self.link.host().await?;
+        if let Some(shown) = last_shown(&host, None) {
+            return self.block(&format!("^{}", shown.block)).await;
+        }
+        let mut filled = host.sessions.iter().filter(|line| line.blocks > 0);
+        match (filled.next(), filled.next()) {
+            (Some(only), None) => self.block(&only.session.name).await,
+            (None, _) => Err(Refusal::new(
+                codes::NO_SUCH_TARGET,
+                "there is no block here",
+                "`phux new` makes a session",
+                EXIT_FAILURE,
+            )),
+            _ => Err(Refusal::new(
+                codes::AMBIGUOUS_TARGET,
+                "no client shows a block now, so say which you mean",
+                LIST,
+                EXIT_USAGE,
+            )),
+        }
+    }
+
     /// `self`, when this was typed in a block that the server knows of.
     pub(crate) async fn own_block(&mut self) -> Result<Option<wire::Match>, Refusal> {
         match self.link.asker() {
@@ -89,13 +120,7 @@ impl Two {
         session: &SessionLine,
     ) -> Result<wire::Match, Refusal> {
         let host = self.link.host().await?;
-        let shows = |client: &&wire::Kept<wire::ClientLine>| {
-            client.session == Some(session.session.key) && client.block.is_some()
-        };
-        // The greatest number is the last that came.
-        let clients = host.clients.iter().filter(shows);
-        let last = clients.max_by_key(|client| client.client.id);
-        let typed_in = last.and_then(|client| client.block);
+        let typed_in = last_shown(&host, Some(session.session.key));
         self.watch(session).await?;
         let mut all = Vec::new();
         for block in self
@@ -139,6 +164,17 @@ impl Two {
         view.block(key).ok_or_else(gone)?;
         Ok(row(view, key))
     }
+}
+
+/// The block that has the keyboard of the client that came last, of those
+/// that show this session or any.
+fn last_shown(host: &wire::HostView, session: Option<wire::SessionKey>) -> Option<wire::BlockRef> {
+    let shows = |client: &&wire::Kept<wire::ClientLine>| {
+        client.block.is_some() && (session.is_none() || client.session == session)
+    };
+    // The greatest number is the last that came.
+    let last = host.clients.iter().filter(shows);
+    last.max_by_key(|client| client.client.id)?.block
 }
 
 fn found(

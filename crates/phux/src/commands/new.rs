@@ -56,8 +56,8 @@ pub(crate) use create::{
 };
 pub(crate) use empty::ensure_local_unseeded_server;
 use empty::{run_new_empty_attached, run_new_empty_json};
-pub(crate) use naming::requested_session_name;
 pub(crate) use naming::{existing_session_names, unique_session_name};
+pub(crate) use naming::{new_session_name, requested_session_name};
 use naming::{report_invalid_session_name, resolve_session_name};
 
 /// `phux new` — create a *new* session and attach to it.

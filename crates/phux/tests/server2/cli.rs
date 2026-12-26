@@ -121,11 +121,9 @@ fn keys_go_in_and_the_screen_is_read() {
 fn a_program_is_known_by_the_block_it_runs_in() {
     let server = Server::new();
     let phux_path = env!("CARGO_BIN_EXE_phux");
-    let socket = server.socket();
     let script = format!(
-        "export PHUX_SOCKET={}; ( {phux_path} snapshot --json . > self 2>&1; \
-         {phux_path} spawn -- cat > opened 2>&1; echo over > done ) & wait; exec cat",
-        socket.display()
+        "( {phux_path} snapshot --json . > self 2>&1; \
+         {phux_path} spawn -- cat > opened 2>&1; echo over > done ) & wait; exec cat"
     );
     let _other = with(&server, "other", &["cat"]);
     with(&server, "work", &["/bin/sh", "-c", &script]);
@@ -183,4 +181,21 @@ fn asking_again_with_the_same_key_makes_nothing() {
     let again = phux(&server, &ask).json();
     assert_eq!(first["terminal_id"], again["terminal_id"]);
     assert_eq!(again["replayed"], true);
+}
+
+/// Without a target it is what a client shows, or the only block there is.
+#[test]
+fn a_verb_without_a_target_takes_what_is_shown() {
+    let server = Server::new();
+    let made = phux(&server, &["new", "--json"]).json();
+    let name = made["session"].as_str().unwrap().to_owned();
+    let at = with(&server, "other", &["sh", "-c", "echo other; exec cat"]);
+    let which = phux(&server, &["snapshot", "--json"]).refusal();
+    assert_eq!(which.0, "ambiguous_target");
+    phux(&server, &["kill", "--yes", &name]);
+    shows(&server, &at, "other");
+    let screen = phux(&server, &["snapshot"]);
+    assert!(screen.out.contains("other"), "{screen:?}");
+    let waited = phux(&server, &["wait", "--until", "other", "--timeout", "5s"]);
+    assert_eq!(waited.code, Some(0), "{waited:?}");
 }

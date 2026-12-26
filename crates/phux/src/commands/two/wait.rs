@@ -17,7 +17,7 @@ use phux_client::wait::{DEFAULT_POLL_INTERVAL, MatchScope, Screens, has_semantic
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{Detail, ScreenAsked};
 
-use super::{Done, Refusal, Two, not_yet};
+use super::{Done, Refusal, Two};
 use crate::commands::duration::DurationArg;
 use crate::commands::run::{patience, report, run_nonce};
 use crate::commands::wait::{
@@ -26,14 +26,13 @@ use crate::commands::wait::{
 use crate::commands::{RunArgs, WaitArgs};
 
 pub(super) async fn wait(mut two: Two, args: WaitArgs) -> Done {
-    let Some(target) = args.session.clone() else {
-        return Err(not_yet("`phux wait` without a target"));
-    };
     let deadline = Deadline::new(
         args.timeout
             .map(|time| Duration::from_secs(time.secs_ceil())),
     );
-    let found = two.block(&target).await?;
+    let target = args.session.clone();
+    let found = two.block_or_shown(target.as_deref()).await?;
+    let target = target.unwrap_or_else(|| format!("@{}", found.alias.0));
     let scope = MatchScope {
         tail: args.tail,
         output_only: args.output_only,

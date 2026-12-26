@@ -5,7 +5,7 @@ use phux_client::snapshot::ScreenState;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{COMMAND_JSON, GET_SCREEN, ScreenAsked};
 
-use super::{Done, Refusal, Two, not_yet, without};
+use super::{Done, Refusal, Two, without};
 use crate::commands::SnapshotArgs;
 use crate::commands::snapshot::{ReadOpts, asked, show};
 
@@ -15,10 +15,8 @@ pub(super) async fn run(mut two: Two, args: SnapshotArgs) -> Done {
         ("--since-agent", args.since.since_agent),
         ("--out", args.out.is_some()),
     ])?;
-    let Some(target) = args.session.clone() else {
-        return Err(not_yet("`phux snapshot` without a target"));
-    };
-    let found = two.block(&target).await?;
+    let target = args.session.clone();
+    let found = two.block_or_shown(target.as_deref()).await?;
     let read = ReadOpts::from(args);
     let (scrollback, format) = asked(&read);
     let screen = two
