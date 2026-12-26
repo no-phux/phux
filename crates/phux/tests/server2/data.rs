@@ -31,7 +31,7 @@ fn write(client: &mut Client, key: &str, value: Option<&[u8]>, expected: Option<
     assert!(wrote.is_ok(), "{wrote:?}");
 }
 
-fn read(client: &mut Client, key: &str, prefix: bool) -> Vec<DataValue> {
+pub fn read(client: &mut Client, key: &str, prefix: bool) -> Vec<DataValue> {
     let first = client.ask(|request_id| {
         FromClient::DataRead(DataRead {
             request_id,

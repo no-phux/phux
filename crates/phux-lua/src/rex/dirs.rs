@@ -16,7 +16,7 @@ const DEFAULT_LIMIT: usize = 2000;
 
 /// `list_dir`: the subdirectories of `path` (and its files with `files`),
 /// `~` and relative paths resolved against `cwd`, the terminal's directory.
-pub(super) fn list_dir(cwd: Option<&str>, args: &Args) -> Result<Value, ApiError> {
+pub(crate) fn list_dir(cwd: Option<&str>, args: &Args) -> Result<Value, ApiError> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let path = resolve(
         args::text(args, "path")?.unwrap_or(""),

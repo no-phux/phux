@@ -240,6 +240,17 @@ test "the sidebar lists the session used last on top when the config says so" {
     assert names_of(c) == ["new", "old", "never", "nor this"] && side_data(c).current == 1
 }
 
+test "a session with nothing in it says which key opens a tab" {
+    let s = Screen.new([], Outer {})
+    s.keys = [KeyRow { keys: "c", label: "New tab", group: "Tab" }]
+    let c = two_panes(60, 12)
+    c.tabs.clear()
+    let f = s.frame(c, NOON)
+    let said = std.text.join([f.row_text(y).clone() for y in 0..12], "\n")
+    assert said.contains("Empty session")
+    assert said.contains("${s.look.prefix} c      new tab")
+}
+
 /// The frame `draw` would show, for tests and snapshots.
 pub fn Screen.frame(mut s: Screen, c: bphux.state.Client, local_secs: i64) -> view Frame {
     s.compose(c, local_secs)

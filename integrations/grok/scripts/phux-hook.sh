@@ -32,7 +32,7 @@ status=$("$phux" status --json 2>/dev/null) || exit 0
 case $status in
   *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
 esac
-# A phux of another protocol major gets no reports: a command could mean
+# A phux of a protocol major above 2 gets no reports: a command could mean
 # something else there. One that does not name its protocol is not refused.
 major=
 case $status in
@@ -44,12 +44,14 @@ case $status in
     major=${major%%[!0-9]*}
     ;;
 esac
-if [ "${major:-1}" != 1 ]; then
+if [ "${major:-1}" != 1 ] && [ "$major" != 2 ]; then
   exit 0
 fi
 case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac
+# A 2.0 server lists no features: every one keeps the sessions of agents.
+[ "${major:-1}" != 2 ] || streams=yes
 
 # Payload fields as `phux agent hook-payload` prints them: one line of
 # shell-safe tokens, `-` when absent. A phux without the helper leaves

@@ -186,6 +186,8 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
         ("phux plugin enable demo", false),
         ("phux plugin disable demo", false),
         ("phux plugin remove demo", false),
+        ("phux share grants", true),
+        ("phux share ls notes", false),
         ("phux logs", true),
         ("phux completion zsh", true),
         ("phux ls", false),

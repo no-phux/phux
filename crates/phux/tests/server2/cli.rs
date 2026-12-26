@@ -17,6 +17,11 @@ pub struct Said {
 
 impl Said {
     #[track_caller]
+    pub fn ok(&self) {
+        assert_eq!(self.code, Some(0), "{self:?}");
+    }
+
+    #[track_caller]
     pub fn json(&self) -> Value {
         assert_eq!(self.code, Some(0), "{self:?}");
         serde_json::from_str(&self.out).unwrap()
@@ -77,6 +82,13 @@ pub fn shows(server: &Server, target: &str, text: &str) {
     });
 }
 
+/// A shell that phux knows as an agent, by the name of its program.
+pub fn claude(server: &Server) -> String {
+    let at = server.home.path().join("claude");
+    std::fs::copy("/bin/sh", &at).unwrap();
+    at.to_str().unwrap().to_owned()
+}
+
 #[test]
 fn what_is_opened_is_listed() {
     let server = Server::new();
@@ -119,7 +131,7 @@ fn keys_go_in_and_the_screen_is_read() {
     let at = with(&server, "work", &["cat"]);
     let sent = phux(&server, &["send-keys", "--json", "work", "a word", "Enter"]);
     let sent = sent.json();
-    assert_eq!((&sent["pane"], &sent["events"]), (&at.into(), &2.into()));
+    assert_eq!((&sent["pane"], &sent["events"]), (&at.into(), &7.into()));
     shows(&server, "work", "a word\na word");
     let screen = phux(&server, &["snapshot", "--json", "work"]).json();
     assert!(screen["lines"].is_array(), "{screen}");
@@ -216,4 +228,19 @@ fn a_verb_without_a_target_takes_what_is_shown() {
     assert!(screen.out.contains("other"), "{screen:?}");
     let waited = phux(&server, &["wait", "--until", "other", "--timeout", "5s"]);
     assert_eq!(waited.code, Some(0), "{waited:?}");
+}
+
+/// `PHUX_TERMINAL_ID`, by which a program and its hooks name their own pane.
+#[test]
+fn a_program_knows_its_own_block() {
+    let server = Server::new();
+    let at = with(
+        &server,
+        "work",
+        &["sh", "-c", "echo [@$PHUX_TERMINAL_ID]; cat"],
+    );
+    until("its own name", || {
+        let shown = phux(&server, &["snapshot", &at]).out;
+        shown.contains(&format!("[{at}]")).then_some(())
+    });
 }

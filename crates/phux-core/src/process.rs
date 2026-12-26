@@ -161,6 +161,28 @@ pub struct TerminalProcessState {
     /// Never on the wire.
     #[serde(skip)]
     pub at_prompt: bool,
+    /// The program in front, if it is an agent for sure. Never on the wire.
+    #[serde(skip)]
+    pub agent: Option<AgentInFront>,
+}
+
+/// An agent that has a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInFront {
+    /// Its process group.
+    pub pgid: i32,
+    /// When its process started, in a unit of the system's own.
+    pub started: u64,
+    /// It reads keys as they come, and not whole lines.
+    pub reads_keys: bool,
+}
+
+impl AgentInFront {
+    /// Whether both are one process.
+    #[must_use]
+    pub const fn is_same(self, other: Self) -> bool {
+        self.pgid == other.pgid && self.started == other.started
+    }
 }
 
 /// Most entries a [`PortsRecord`] carries: the lowest ports win, so a

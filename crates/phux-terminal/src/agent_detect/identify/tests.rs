@@ -1,4 +1,6 @@
-use super::{Occupancy, Occupant, foreground_occupancy, kind_from_argv, pane_occupant};
+use super::{
+    Occupancy, Occupant, foreground_occupancy, is_agent_for_sure, kind_from_argv, pane_occupant,
+};
 use crate::agent_detect::rules::{ManifestSpec, RuleSet};
 
 fn rules() -> RuleSet {
@@ -123,6 +125,35 @@ fn a_host_is_a_runtime_running_a_program_not_the_pane_shell() {
 
 fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// A shell or a console that found an agent's name somewhere runs what is
+/// typed.
+#[test]
+fn only_an_agent_for_sure_gets_an_answer_typed() {
+    for agent in [
+        &["claude", "--resume"][..],
+        &["/home/me/.local/bin/claude"],
+        &["node", "/usr/bin/claude"],
+        &["node", "--no-warnings", "/lib/claude/cli.js"],
+        &["sh", "/tmp/phux-agent-wrap.sh", "--", "claude"],
+    ] {
+        assert!(is_agent_for_sure(&argv(agent), &rules()), "{agent:?}");
+    }
+    for other in [
+        &[][..],
+        &["bash"],
+        &["-zsh"],
+        &["vim", "claude"],
+        &["ssh", "host", "claude"],
+        &["/opt/claude/bin/fish"],
+        &["/opt/claude/bin/dash"],
+        &["bash", "--rcfile", "/home/me/claude/rc.sh", "-i"],
+        &["python3", "-i", "/home/me/claude/tool.py"],
+        &["node", "--interactive", "/lib/claude/cli.js"],
+    ] {
+        assert!(!is_agent_for_sure(&argv(other), &rules()), "{other:?}");
+    }
 }
 
 fn kind(parts: &[&str]) -> Option<String> {

@@ -100,7 +100,7 @@ fn fire_exit_hook_after_kill(
 ) {
     let killed = state.with(|s| s.closed_before_exit(pane, activation));
     if let Some(wire_terminal_id) = killed.filter(|_| exit_hook_owed) {
-        crate::hooks::fire_hook(state, HookEvent::pane_exit(&wire_terminal_id, exit.status));
+        state.fire_hook(HookEvent::pane_exit(&wire_terminal_id, exit.status));
     }
 }
 
@@ -196,9 +196,9 @@ fn fire_retained_exit_hooks(
     app_hook: Option<HookEvent>,
     exit: ExitOutcome,
 ) {
-    crate::hooks::fire_hook(state, HookEvent::pane_exit(wire_terminal_id, exit.status));
+    state.fire_hook(HookEvent::pane_exit(wire_terminal_id, exit.status));
     if let Some(event) = app_hook {
-        crate::hooks::fire_hook(state, event);
+        state.fire_hook(event);
     }
 }
 
@@ -380,7 +380,7 @@ async fn announce_close(
     } = reap;
     // A retained pane already fired `pane-exit` when its process exited.
     if exit_hook_owed {
-        crate::hooks::fire_hook(state, HookEvent::pane_exit(&wire_terminal_id, exit.status));
+        state.fire_hook(HookEvent::pane_exit(&wire_terminal_id, exit.status));
     }
 
     // Children first: the order the tree came apart in.

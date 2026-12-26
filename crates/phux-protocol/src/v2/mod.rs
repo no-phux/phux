@@ -46,6 +46,7 @@
 //! `docs/spec/wire-schema-2.json` lists every message, field and record. It
 //! is generated from the declarations here.
 
+pub mod agent;
 mod ask;
 pub mod client;
 pub mod creator;

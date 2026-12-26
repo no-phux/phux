@@ -28,13 +28,13 @@ fn a_block_can_be_listed_shown_and_waited_on() {
     let resources = phux(&server, &["resource", "list", "--session", key]).json();
     let resources = resources.as_array().unwrap();
     assert!(resources.iter().any(|one| one["block"]["at"] == at));
-    assert_eq!(resources[0]["kind"], resources[0]["block"]["flavor"]);
+    assert_eq!(resources[0]["kind"], "terminal");
 
     let shown = phux(&server, &["resource", "show", "--json", &at]).json();
     assert_eq!(shown["resource"], at);
     assert_eq!(shown["block"]["at"], at);
     assert_eq!(shown["lifecycle"], "running");
-    assert_eq!(shown["kind"], shown["block"]["flavor"]);
+    assert_eq!(shown["kind"], "terminal");
 
     let methods = phux(&server, &["resource", "methods", "--json", &at]).json();
     let screen = methods["methods"]
@@ -93,7 +93,7 @@ fn a_block_can_be_listed_shown_and_waited_on() {
     let execution = phux(&server, &["resource", "execution", "--request-json", "{}"]);
     assert_ne!(execution.code, Some(0), "{execution:?}");
     assert!(
-        execution.err.contains("does not work"),
+        execution.err.contains("does not take"),
         "execution is refused, not ignored: {execution:?}"
     );
     let after = phux(

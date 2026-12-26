@@ -61,10 +61,10 @@ pub(crate) fn fire_client_detached(
     detached_from: Option<DetachedFrom>,
 ) {
     if let Some(from) = detached_from {
-        crate::hooks::fire_hook(
-            state,
-            HookEvent::client_detached(client_id, from.session_name.as_deref()),
-        );
+        state.fire_hook(HookEvent::client_detached(
+            client_id.0,
+            from.session_name.as_deref(),
+        ));
     }
 }
 

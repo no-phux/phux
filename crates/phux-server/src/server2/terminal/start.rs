@@ -131,7 +131,7 @@ impl Terminals {
         let saved = start.saved.as_ref();
         let near = start.hints.directory.clone();
         let shell = self.settings.now().shell;
-        let command = command(
+        let mut command = command(
             launch,
             (&shell, self.login),
             last::directory(saved),
@@ -139,6 +139,9 @@ impl Terminals {
             &self.socket,
             start.ssh_keys.as_deref(),
         );
+        if let Some(alias) = start.alias {
+            command.env("PHUX_TERMINAL_ID", alias.0.to_string());
+        }
         let directory = command.get_cwd().map(PathBuf::from);
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
         let source = EngineSource::Fresh {

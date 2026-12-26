@@ -4,12 +4,17 @@
 //! bytes, like any other's: they go in [`Opaque`](super::Opaque),
 //! [`ViewOpen`](super::client::ViewOpen) and [`Input`](super::client::Input).
 
+mod told;
+
+pub use told::{Asked, Ended, NoteLevel, Notify};
+
 use std::fmt;
 
 use bytes::{BufMut as _, Bytes, BytesMut};
 use serde::{Deserialize, Serialize};
 
 use super::client::Act;
+use super::{Activity, Open};
 use crate::caps::{TerminalColor, TerminalDefaultColors};
 use crate::input::InputEvent;
 use crate::wire::frame::{read_input_event, write_input_event};
@@ -60,14 +65,26 @@ pub const COLORS: &str = "terminal.colors/1";
 pub const NOTIFY: &str = "notify";
 /// How a [`Notify`] is written: JSON. The method and the event both use it.
 pub const NOTIFY_BODY: &str = "terminal.notify/1";
+/// The event of a shell that starts a command (OSC 133 C). Its body is empty.
+pub const COMMAND_STARTED: &str = "command_started";
+/// The event of a shell whose command is over (OSC 133 D). Its body is an
+/// [`Ended`], as [`COMMAND_BODY`].
+pub const COMMAND_FINISHED: &str = "command_finished";
+/// How an [`Ended`] is written: JSON.
+pub const COMMAND_BODY: &str = "terminal.command/1";
 /// The method that asks a person a question, as a program does with its title.
 /// It is asked an [`Asked`] as [`ASK_ARGS`]. Asking again under the same id
 /// while that question is open replaces it.
 pub const ASK: &str = "ask";
 /// How an [`Asked`] is written: JSON.
 pub const ASK_ARGS: &str = "terminal.ask/1";
-/// The event of a program that rings. The server makes it
-/// [`UnseenWhat::Bell`](super::UnseenWhat::Bell) and passes on nothing else.
+/// The method by which an integration's hook says what the agent in a terminal
+/// does. It is asked a [`Report`] as [`REPORT_ARGS`].
+pub const REPORT: &str = "report";
+/// How a [`Report`] is written: JSON.
+pub const REPORT_ARGS: &str = "terminal.report/1";
+/// The event of a program that rings, without a body. Beside it, the server
+/// keeps [`UnseenWhat::Bell`](super::UnseenWhat::Bell) until someone looks.
 pub const BELL: &str = "bell";
 /// The method that says what a terminal shows, as text. It is asked a
 /// [`ScreenAsked`] and answers a `ScreenState` of phux-core, both in
@@ -110,6 +127,9 @@ pub struct Detail {
     /// The agent in it, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// And by its kind, which stays when it is called something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_kind: Option<String>,
     /// What runs in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occupant: Option<Occupant>,
@@ -168,6 +188,14 @@ pub struct ScreenAsked {
     pub format: u8,
 }
 
+/// What an agent does, as the hook that its integration installed says it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    /// Working, waiting for a person, or done. Only the program and its screen
+    /// say that it is idle.
+    pub activity: Open<Activity>,
+}
+
 /// What to send a program, and what it started that is still in its process
 /// group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,30 +233,6 @@ pub enum Signal {
     Terminate,
     /// End it, for [`END`].
     Kill,
-}
-
-/// What a program wants a person to be told: plain text, one line each.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Notify {
-    /// At most 120 characters, and never none.
-    pub title: String,
-    /// At most 480 characters.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
-}
-
-/// What [`ASK`] is asked. The text is cleaned as a title question is: one
-/// plain line, and at most 16 suggestions that can be typed as one line.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Asked {
-    /// Names it within the run. 1 to 128 bytes, and no control character.
-    /// Asking again under this id while it is open replaces that question.
-    pub id: String,
-    /// The question.
-    pub question: String,
-    /// Suggested answers, in the order they are offered.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub suggestions: Vec<String>,
 }
 
 /// An event as [`EVENT`] has it. The body is the 1.x input event, with no
@@ -495,6 +499,7 @@ mod tests {
         let note = super::Notify {
             title: "built".to_owned(),
             body: Some("all of it".to_owned()),
+            level: None,
         };
         let text = serde_json::to_string(&note)?;
         assert_eq!(serde_json::from_str::<super::Notify>(&text)?, note);

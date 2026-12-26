@@ -39,7 +39,21 @@ fn inputs(server: Option<ServerInputs>, supervision: Supervision) -> Inputs {
         )),
         reachable: None,
         server,
+        is_two: false,
         supervision,
+    }
+}
+
+/// It answered, so no line says that nothing runs or how to start it.
+#[test]
+fn a_2_0_server_that_answers_is_not_called_missing() {
+    let inputs = Inputs {
+        is_two: true,
+        ..inputs(None, Supervision::Unsupervised)
+    };
+    for item in items(&inputs) {
+        assert!(!item.reason.contains(NO_SERVER), "{item:?}");
+        assert_ne!(item.fix_command.as_deref(), Some(START_SERVER));
     }
 }
 

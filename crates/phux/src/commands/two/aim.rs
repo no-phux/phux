@@ -39,7 +39,7 @@ impl Two {
         {
             return self.main_block(&said, &session).await;
         }
-        let found = self.link.resolve(&said).await?;
+        let found = self.resolve(&said).await?;
         let one = only_one(&said, &found).map_err(LinkError::NotOne)?;
         Ok(one.clone())
     }
@@ -55,7 +55,7 @@ impl Two {
             return self.block(target).await;
         }
         let own = self.own_block().await?.map(|own| own.session);
-        let host = self.link.host().await?;
+        let host = self.host().await?;
         if let Some(shown) = last_shown(&host, own) {
             return self.block(&format!("^{}", shown.block)).await;
         }
@@ -125,7 +125,7 @@ impl Two {
 
     /// The session with this name on this host.
     pub(crate) async fn session(&mut self, name: &str) -> Result<Option<SessionLine>, Refusal> {
-        let host = self.link.host().await?;
+        let host = self.host().await?;
         let mut lines = host.sessions.into_iter();
         Ok(lines.find(|line| line.host == host.host && line.session.name == name))
     }
@@ -138,11 +138,45 @@ impl Two {
         })
     }
 
+    /// The blocks these words mean. A server that is replaced meanwhile is
+    /// asked again.
+    async fn resolve(&mut self, said: &Phrase) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
+        match self.link.resolve(said).await {
+            Err(why) if why.is_lost() => {
+                self.again().await?;
+                Ok(self.link.resolve(said).await?)
+            }
+            found => Ok(found?),
+        }
+    }
+
+    /// What is on this host. A server that is replaced meanwhile is asked again.
+    pub(crate) async fn host(&mut self) -> Result<wire::HostView, Refusal> {
+        match self.link.host().await {
+            Err(why) if why.is_lost() => {
+                self.again().await?;
+                Ok(self.link.host().await?)
+            }
+            host => Ok(host?),
+        }
+    }
+
     /// Keep the records of a session, and read them.
     pub(crate) async fn watch(&mut self, session: &SessionLine) -> Result<SessionKey, Refusal> {
         let key = same(&session.session.key).map_err(LinkError::from)?;
-        self.link.watch(key).await?;
+        self.keep(key).await?;
         Ok(key)
+    }
+
+    /// Keep the records of the session with this key.
+    pub(super) async fn keep(&mut self, session: SessionKey) -> Result<(), Refusal> {
+        match self.link.watch(session).await {
+            Err(why) if why.is_lost() => {
+                self.again().await?;
+                Ok(self.link.watch(session).await?)
+            }
+            watched => Ok(watched?),
+        }
     }
 
     /// The block a session stands for.
@@ -151,7 +185,7 @@ impl Two {
         said: &Phrase,
         session: &SessionLine,
     ) -> Result<wire::Match, Refusal> {
-        let host = self.link.host().await?;
+        let host = self.host().await?;
         let typed_in = last_shown(&host, Some(session.session.key));
         self.watch(session).await?;
         let mut all = Vec::new();
@@ -161,6 +195,8 @@ impl Two {
             .view()
             .into_iter()
             .flat_map(SessionView::blocks)
+            // What has no view is never what a session stands for.
+            .filter(|block| block.facts.placeable)
         {
             all.push(found(self.link.block(block.key)?, block)?);
         }
@@ -204,7 +240,7 @@ impl Two {
         if !matches!(said.target, Target::Tag(_)) {
             return Ok(vec![self.block(target).await?]);
         }
-        let found = self.link.resolve(&said).await?;
+        let found = self.resolve(&said).await?;
         if found.is_empty() {
             let message = format!("nothing here is called `{target}`");
             return Err(Refusal::new(

@@ -46,7 +46,7 @@ blood-tui = []
 decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
 # The unfinished 2.0: `phux preview-upgrade`, `phux creator run`,
 # `phux2-server` and `phux2-attach`. Only the `blood` channel's releases have it.
-line2 = ["phux-server/line2", "phux-protocol/line2", "phux-client/line2", "phux-client-runtime/line2", "phux-tui/line2"]
+line2 = ["phux-server/line2", "phux-lua/line2", "phux-protocol/line2", "phux-client/line2", "phux-client-runtime/line2", "phux-tui/line2"]
 
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.
@@ -67,6 +67,7 @@ phux-terminal.workspace = true
 phux-terminal-api.workspace = true
 # `phux agent explain` evaluates detection manifests with no daemon running.
 phux-agent-rules.workspace = true
+phux-agent-session.workspace = true
 # Durable SDK owner; the daemon-managed guardian outlives native viewers.
 phux-agent-host.workspace = true
 phux-client.workspace = true

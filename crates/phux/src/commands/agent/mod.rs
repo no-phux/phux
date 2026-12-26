@@ -23,6 +23,8 @@ mod session;
 pub(crate) mod shim;
 mod start;
 pub(crate) mod tree;
+#[cfg(feature = "line2")]
+pub(crate) mod turn;
 mod wait;
 
 use std::path::{Path, PathBuf};

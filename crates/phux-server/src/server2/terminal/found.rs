@@ -28,12 +28,14 @@ pub(super) fn tell(detail: &mut Detail, found: AgentDetectEvent) -> Option<Activ
             detail.occupant.get_or_insert_default().icon = icon.as_deref().and_then(line);
         }
         AgentDetectEvent::State(report) => {
-            detail.agent = line(&report.name);
+            (detail.agent, detail.agent_kind) = (line(&report.name), line(&report.kind));
             return Some(activity(&report));
         }
-        AgentDetectEvent::Reidentified { name, .. } => detail.agent = line(&name),
+        AgentDetectEvent::Reidentified { kind, name } => {
+            (detail.agent, detail.agent_kind) = (line(&name), line(&kind));
+        }
         AgentDetectEvent::Retract => {
-            detail.agent = None;
+            (detail.agent, detail.agent_kind) = (None, None);
             return Some(Activity::Unknown);
         }
         AgentDetectEvent::AskSentinel(_)

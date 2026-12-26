@@ -9,6 +9,7 @@ use serde::Serialize;
 use super::aim::SessionLine;
 use super::{Done, LinkError, Two, not_yet, old, without};
 use crate::commands::LsArgs;
+use crate::commands::ls::home_relative;
 use crate::human::{Table, name_cell};
 
 /// Of `phux ls --json`. Up to 4 it is a 1.x server's
@@ -45,7 +46,7 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
         return Err(not_yet("`--all`"));
     }
     without(&[("--process", args.process)])?;
-    let host = two.link.host().await?;
+    let host = two.host().await?;
     let mut lines = host.sessions.clone();
     lines.retain(|line| line.host == host.host);
     lines.sort_by(|a, b| a.session.name.cmp(&b.session.name));
@@ -59,7 +60,7 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
         };
         host.clients.iter().filter(shows).count()
     };
-    let sessions: Vec<_> = lines
+    let mut sessions: Vec<_> = lines
         .iter()
         .map(|line| session_row(line, shown(line)))
         .collect::<Result<_, _>>()?;
@@ -85,6 +86,11 @@ pub(super) async fn run(mut two: Two, args: LsArgs) -> Done {
             sessions,
             blocks,
         }));
+    }
+    if args.session.is_none() {
+        // The intake is there before anyone made a session.
+        let intake = host.intake.to_string();
+        sessions.retain(|session| !session.empty || session.key != intake);
     }
     if args.quiet {
         print_names(args.session.is_some(), &sessions, &blocks);
@@ -140,13 +146,24 @@ fn print_tables(of_one: bool, sessions: &[SessionRow], blocks: &[BlockRow]) {
     if blocks.is_empty() {
         return;
     }
-    let mut table = Table::new(&["BLOCK", "STATE", "TITLE"]);
+    let mut table = Table::new(&["BLOCK", "STATE", "RUNS", "TITLE", "FOLDER"]);
     for block in blocks {
         let state = block.activity.unwrap_or(block.state);
+        // Its kind is no title, where what runs is there to see.
+        let is_kind = block.name.is_none() && Some(&block.title) == block.flavor.as_ref();
+        let title = if is_kind && block.program.is_some() {
+            ""
+        } else {
+            &block.title
+        };
+        let program = block.program.as_deref().map_or_default(name_cell);
+        let folder = block.directory.as_deref().map_or_default(home_relative);
         table.row([
             block.at.clone().unwrap_or_default(),
             state.replace('_', " "),
-            name_cell(&block.title),
+            program,
+            name_cell(title),
+            folder,
         ]);
     }
     table.print();

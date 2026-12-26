@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::io;
 use std::rc::Rc;
+use std::time::Duration;
 
 use bytes::{Buf as _, BytesMut};
 use phux_core::block::CreatorName;
@@ -10,6 +11,7 @@ use phux_resource::creator::{FromCreator, MAX_LINE_BYTES, RefusedCode, ToCore, T
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 use super::host::{Host, Server};
 use super::socket::{LAST_WITHIN, Reader};
@@ -17,6 +19,11 @@ use crate::creators::{ConnId, Line, Outgoing, Peer};
 
 /// Programs at the door, whether registered yet or not.
 const MAX_DOORS: usize = 32;
+
+/// How often a program may tell an event for long.
+const EVENT_EVERY: Duration = Duration::from_micros(2_500);
+/// How much of that it may tell at once: 400 events.
+const EVENTS_AT_ONCE: Duration = Duration::from_secs(1);
 
 /// Why a connection is turned away.
 struct Refusal {
@@ -42,14 +49,14 @@ pub(super) async fn full(to: OwnedWriteHalf) {
 }
 
 /// Serve one program. Its first byte is already in `reader`.
-pub(super) async fn serve(
-    host: Host,
-    reader: Reader,
-    to: OwnedWriteHalf,
-    deadline: tokio::time::Instant,
-) {
+pub(super) async fn serve(host: Host, reader: Reader, to: OwnedWriteHalf, deadline: Instant) {
     let (from, bytes) = reader.into_parts();
-    let mut lines = Lines { from, bytes, at: 0 };
+    let mut lines = Lines {
+        from,
+        bytes,
+        at: 0,
+        pace: Pace::new(),
+    };
     let (line, outgoing) = Line::new();
     let read_by = Rc::new(Cell::new(None));
     let reader = Some((host.clone(), read_by.clone()));
@@ -104,6 +111,8 @@ async fn listen(host: &Host, id: ConnId, lines: &mut Lines, writer: &mut JoinHan
                 if !hear(host, id, bytes).await {
                     return;
                 }
+                let events = host.with(|server, _| server.registry.events_of(id));
+                lines.pace.told(events);
             }
             Ok(Read::TooLong) => {
                 let refusal = too_long();
@@ -266,16 +275,52 @@ enum Read {
     End,
 }
 
+/// How fast a program's events are taken. Each goes to everybody who follows,
+/// and none is left out, so a program that tells too many has to wait: its
+/// line is read more slowly. What the server says to it is not held up.
+struct Pace {
+    events: u64,
+    /// When all it has told is due, at the pace it may keep.
+    due: Instant,
+}
+
+impl Pace {
+    fn new() -> Self {
+        Self {
+            events: 0,
+            due: Instant::now(),
+        }
+    }
+
+    /// It has told `events` since it connected.
+    fn told(&mut self, events: u64) {
+        let more = u32::try_from(events - self.events).unwrap_or(u32::MAX);
+        self.events = events;
+        self.due = self.due.max(Instant::now()) + EVENT_EVERY * more;
+    }
+
+    /// Wait until it may say more. It can be dropped and asked again.
+    async fn rest(&self) {
+        let ahead = self.due.saturating_duration_since(Instant::now());
+        let wait = ahead.saturating_sub(EVENTS_AT_ONCE);
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+    }
+}
+
 /// Lines of at most `MAX_LINE_BYTES`, plus the one byte that proves one longer.
 struct Lines {
     from: OwnedReadHalf,
     bytes: BytesMut,
     /// How far `bytes` has already been searched for a line end.
     at: usize,
+    pace: Pace,
 }
 
 impl Lines {
     async fn next(&mut self) -> io::Result<Read> {
+        self.pace.rest().await;
         loop {
             if let Some(end) = self.bytes[self.at..].iter().position(|byte| *byte == b'\n') {
                 let end = self.at + end;
@@ -307,7 +352,7 @@ mod tests {
     use bytes::BytesMut;
     use tokio::io::AsyncWriteExt as _;
 
-    use super::{Lines, Read};
+    use super::{Lines, Pace, Read};
 
     #[tokio::test]
     async fn what_was_searched_is_not_searched_again() -> std::io::Result<()> {
@@ -317,6 +362,7 @@ mod tests {
             from,
             bytes: BytesMut::new(),
             at: 0,
+            pace: Pace::new(),
         };
         for pieces in 1..=3 {
             writer.write_all(&[b'x'; 1024]).await?;
@@ -332,5 +378,30 @@ mod tests {
         };
         assert_eq!((line.len(), lines.at), (3 * 1024, 0));
         Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn events_are_taken_at_a_pace_after_a_burst() {
+        let mut pace = Pace::new();
+        let begun = tokio::time::Instant::now();
+        for events in 1..=400 {
+            pace.told(events);
+            pace.rest().await;
+        }
+        assert_eq!(begun.elapsed(), Duration::ZERO, "a burst passes");
+        for events in 401..=800 {
+            pace.told(events);
+            pace.rest().await;
+        }
+        assert!(begun.elapsed() >= Duration::from_secs(1), "the rest waits");
+        tokio::time::advance(Duration::from_secs(60)).await;
+        pace.told(1_200);
+        let rested = tokio::time::Instant::now();
+        pace.rest().await;
+        assert_eq!(
+            rested.elapsed(),
+            Duration::ZERO,
+            "and it gets its burst again"
+        );
     }
 }

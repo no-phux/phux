@@ -349,9 +349,38 @@ impl Link {
         self.call(to, method, args, confirm).await
     }
 
+    /// The same as an operation that has a name, so that it is not done twice
+    /// when it is asked again, also of the server that takes this one's place.
+    ///
+    /// # Errors
+    ///
+    /// [`LinkError`].
+    pub async fn call_block_as(
+        &mut self,
+        operation: wire::OperationId,
+        block: wire::BlockRef,
+        method: &str,
+        args: wire::Opaque,
+    ) -> Result<wire::Opaque, LinkError> {
+        let to = wire::Target::Block(block);
+        self.call_as(operation, to, method, args, false).await
+    }
+
     /// Have a block, a creator or the server's machine do something.
     pub(super) async fn call(
         &mut self,
+        to: wire::Target,
+        method: &str,
+        args: wire::Opaque,
+        confirm: bool,
+    ) -> Result<wire::Opaque, LinkError> {
+        let operation = wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes());
+        self.call_as(operation, to, method, args, confirm).await
+    }
+
+    async fn call_as(
+        &mut self,
+        operation: wire::OperationId,
         to: wire::Target,
         method: &str,
         args: wire::Opaque,
@@ -364,7 +393,7 @@ impl Link {
             to: Box::new(to),
             method: method.to_owned(),
             args,
-            operation: wire::OperationId::from_bytes(*uuid::Uuid::new_v4().as_bytes()),
+            operation,
             confirm: confirm.then_some(true),
             within_ms: None,
             asked_by: None,
@@ -490,7 +519,7 @@ impl Link {
     }
 
     /// Values kept for a plugin under `at`, one key or every key that starts
-    /// with it. No event is sent for a change; this is the read.
+    /// with it. A change is told as [`wire::Change::Data`], without the value.
     ///
     /// # Errors
     ///

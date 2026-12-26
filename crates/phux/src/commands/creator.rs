@@ -1,22 +1,27 @@
 //! `phux creator run`: a creator program behind the 2.0 JSON-line door.
 //!
 //! Only the separate greeting probe reads a message. The program's connection
-//! is copied in both directions without looking at any of its bytes.
+//! is copied in both directions as it is. Only the last that the server said is
+//! kept, to say why it let the program go.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
+use nix::sys::signal::killpg;
+use nix::unistd::Pid;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ErrorCode;
 use phux_protocol::wire::framing::split_frame;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
-use tokio::process::{Child, Command};
+use tokio::net::unix::OwnedReadHalf;
+use tokio::process::{Child, ChildStdin, Command};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::task::JoinHandle;
 
@@ -32,6 +37,8 @@ const LONGEST_RETRY: Duration = Duration::from_secs(5);
 /// After the program exits, how long its last bytes may take to leave the pipe.
 /// A grandchild may still hold the pipe open.
 const DRAIN_WITHIN: Duration = Duration::from_secs(2);
+/// How much of the last that a server said is kept.
+const KEPT: usize = 16 * 1024;
 
 pub(crate) fn run(args: CreatorArgs, socket: Option<PathBuf>) -> ExitCode {
     let CreatorAction::Run { program } = args.action;
@@ -58,6 +65,7 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
     // read the program's bytes: the same instance still answering means it let
     // this program go.
     let mut let_go = None;
+    let last = LastSaid::default();
     loop {
         let hello_within = if was_connected {
             HELLO_AGAIN
@@ -83,7 +91,10 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
             }
             match connect(socket, hello_within).await {
                 Ok(again) if again.server == seen => {
-                    error!("creator run: the server let this program go");
+                    let why = last
+                        .refusal()
+                        .map_or_else(String::new, |why| format!(": {why}"));
+                    error!("creator run: the server let this program go{why}");
                     return ExitCode::FAILURE;
                 }
                 Ok(again) => again,
@@ -111,7 +122,7 @@ async fn supervise(socket: &Path, program: &OsStr, args: &[OsString]) -> ExitCod
                 return ExitCode::FAILURE;
             }
         };
-        match run_program(child, door.stream, &mut ends).await {
+        match run_program(child, door.stream, &last, &mut ends).await {
             ProgramEnd::Exited(status) => return exit_status(status),
             // `Ends` already counted 128 + the signal.
             ProgramEnd::Signaled(code) => return signal_code(code),
@@ -151,6 +162,8 @@ fn start(program: &OsStr, args: &[OsString]) -> io::Result<Child> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
+        // Its own group, so that what it started ends with it.
+        .process_group(0)
         .spawn()
 }
 
@@ -253,17 +266,68 @@ enum ProgramEnd {
     Failed(io::Error),
 }
 
+/// The last bytes that a server sent.
+#[derive(Debug, Clone, Default)]
+struct LastSaid(Arc<Mutex<Vec<u8>>>);
+
+impl LastSaid {
+    fn kept(&self) -> MutexGuard<'_, Vec<u8>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn clear(&self) {
+        self.kept().clear();
+    }
+
+    fn add(&self, bytes: &[u8]) {
+        let mut kept = self.kept();
+        kept.extend_from_slice(bytes);
+        let over = kept.len().saturating_sub(KEPT);
+        kept.drain(..over);
+    }
+
+    /// Why the server refused, when that is the last it said.
+    fn refusal(&self) -> Option<String> {
+        #[derive(serde::Deserialize)]
+        struct Refused {
+            r#type: String,
+            why: Vec<String>,
+        }
+        let kept = self.kept().clone();
+        let line = kept.trim_ascii_end().rsplit(|byte| *byte == b'\n').next()?;
+        let said: Refused = serde_json::from_slice(line).ok()?;
+        (said.r#type == "creator_refused").then(|| said.why.join("; "))
+    }
+}
+
+async fn pass(mut from: OwnedReadHalf, mut to: ChildStdin, last: LastSaid) -> io::Result<u64> {
+    let mut bytes = vec![0; 64 * 1024];
+    let mut passed = 0;
+    loop {
+        let read = from.read(&mut bytes).await?;
+        if read == 0 {
+            return Ok(passed);
+        }
+        // Before the program has it: one that is gone reads nothing.
+        last.add(&bytes[..read]);
+        to.write_all(&bytes[..read]).await?;
+        passed += read as u64;
+    }
+}
+
 /// Carry bytes until the program or server ends, or a person asks to leave.
-async fn run_program(mut child: Child, stream: UnixStream, ends: &mut Ends) -> ProgramEnd {
+async fn run_program(
+    mut child: Child,
+    stream: UnixStream,
+    last: &LastSaid,
+    ends: &mut Ends,
+) -> ProgramEnd {
     let (from_server, to_server) = stream.into_split();
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         return ProgramEnd::Failed(io::Error::other("the program's pipes are missing"));
     };
-    let mut inbound = tokio::spawn(async move {
-        let mut from_server = from_server;
-        let mut stdin = stdin;
-        tokio::io::copy(&mut from_server, &mut stdin).await
-    });
+    last.clear();
+    let mut inbound = tokio::spawn(pass(from_server, stdin, last.clone()));
     let mut outbound = tokio::spawn(async move {
         let mut stdout = stdout;
         let mut to_server = to_server;
@@ -365,26 +429,22 @@ async fn stop_pumps(inbound: Pump, outbound: Pump, inbound_up: bool, outbound_up
 
 type Pump = JoinHandle<io::Result<u64>>;
 
-/// Close stdin with the pumps, then give the program both chances to end.
+/// Close stdin with the pumps, then give the program both chances to end: that
+/// and SIGTERM. What it started, as a shell does with a pipeline, ends with it.
 async fn stop_child(child: &mut Child) {
-    if wait_within(child, END_WITHIN).await {
+    let group = child.id().and_then(|pid| i32::try_from(pid).ok());
+    let tell = |signal| {
+        if let Some(group) = group {
+            let _ = killpg(Pid::from_raw(group), signal);
+        }
+    };
+    let ended = wait_within(child, END_WITHIN).await;
+    tell(nix::sys::signal::Signal::SIGTERM);
+    if ended || wait_within(child, TERM_WITHIN).await {
         return;
     }
-    signal_stop(child).await;
-}
-
-/// The first pause was already given. Ask it to end, then force it.
-async fn signal_stop(child: &mut Child) {
-    if let Some(pid) = child.id().and_then(|pid| i32::try_from(pid).ok()) {
-        let _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
-    }
-    if wait_within(child, TERM_WITHIN).await {
-        return;
-    }
-    drop(child.kill().await);
+    tell(nix::sys::signal::Signal::SIGKILL);
+    drop(child.wait().await);
 }
 
 async fn wait_within(child: &mut Child, within: Duration) -> bool {

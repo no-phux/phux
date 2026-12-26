@@ -123,6 +123,7 @@ pub(crate) mod process;
 pub(crate) mod program_resume;
 pub(crate) mod project;
 pub(crate) mod public_api;
+pub(crate) mod published;
 pub(crate) mod read_kind;
 pub(crate) mod rec;
 pub(crate) mod relay;
@@ -297,7 +298,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
         },
         Command::Workload(..) => Some("workload"),
         Command::Fleet(args) => args.socketless_verb(),
-        Command::Share(..) => Some("share"),
+        Command::Share(args) => args.socketless_verb(),
         Command::Completion(..) => Some("completion"),
         Command::Man(..) => Some("man"),
         Command::Mcp(..) => Some("mcp"),

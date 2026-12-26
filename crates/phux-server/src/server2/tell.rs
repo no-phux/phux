@@ -1,5 +1,7 @@
 //! What happened, told to every client in the order it did.
 
+use std::collections::BTreeSet;
+
 use phux_core::Stamp;
 use phux_core::block::{Block, BlockKey, CreatorName, Delta, Effect, Event, Opaque, RunState};
 use phux_protocol::v2 as wire;
@@ -8,6 +10,7 @@ use phux_resource::creator::Item;
 
 use super::client::Client;
 use super::host::Server;
+use super::plugins::Plugins;
 use super::rest::Heard;
 use super::rights::On;
 use super::terminal::{BELL, Terminals};
@@ -65,6 +68,9 @@ impl Server {
                 Err(why) => tracing::error!(%why, "a commit can't be told"),
             }
         }
+        if let Some(plugins) = &mut self.plugins {
+            plugins.hear(told.events(&self.live, &followed, &Plugins::viewer()));
+        }
         // Also one that a program took after it had said what it has.
         let put = commit
             .transition
@@ -108,11 +114,16 @@ impl Server {
     }
 
     /// Tell what changed beside the records.
-    pub(super) fn announce(&self, news: &edge2::News) {
+    pub(super) fn announce(&mut self, news: &edge2::News) {
         self.announce_to(news, |_| true);
+        if let Some(plugins) = &mut self.plugins {
+            let sent = news.events(&self.known, &self.live, &Plugins::viewer(), None);
+            plugins.hear(sent);
+        }
     }
 
-    fn announce_to(&self, news: &edge2::News, may: impl Fn(&Client) -> bool) {
+    /// Tell those who may hear it. No hook is on such a thing.
+    pub(super) fn announce_to(&self, news: &edge2::News, may: impl Fn(&Client) -> bool) {
         let clients = self.clients.values();
         for client in clients.filter(|client| client.listens() && may(client)) {
             match news.events(&self.known, &self.live, &client.viewer(), None) {
@@ -142,15 +153,15 @@ impl Server {
 
     /// A creator says something of its own, for those who may hear it.
     ///
-    /// That a terminal rang is something every list shows, so it is not told
-    /// as an event of its own.
+    /// That a terminal rang is something every list shows too, for as long as
+    /// nobody has looked.
     pub(super) fn reported(&mut self, block: BlockKey, name: &str, body: &Opaque, now: Stamp) {
         let of = self.known.block(block);
         let is_terminal = of.is_some_and(|block| block.made_by.creator == Terminals::name());
         if is_terminal && name == BELL {
             let what = wire::UnseenWhat::Bell;
             let news = self.live.happened(&self.known, block, what, now);
-            return self.announce(&news);
+            self.announce(&news);
         }
         let body = wire::Opaque::new(&body.format, body.bytes.clone());
         let news = self.live.custom(&self.known, block, name, body);
@@ -196,6 +207,24 @@ impl Server {
 
     fn down(&mut self, creator: &CreatorName, why: &str) {
         tracing::warn!(%creator, why, "a creator is gone");
+        for block in self.are_away(creator, why) {
+            self.end_views(block, None, EndWhy::CreatorAway);
+        }
+    }
+
+    /// Say of the blocks of every creator that is not there that they are away.
+    /// It is said once, when the server starts.
+    pub(super) fn say_who_is_away(&mut self) {
+        let creators = self.known.blocks().map(|block| &block.made_by.creator);
+        let creators: BTreeSet<_> = creators.cloned().collect();
+        for creator in creators {
+            if self.registry.declared_by(&creator).is_none() {
+                self.are_away(&creator, "it has not connected yet");
+            }
+        }
+    }
+
+    fn are_away(&mut self, creator: &CreatorName, why: &str) -> Vec<BlockKey> {
         let theirs = self.blocks_of(creator, false);
         let down = wire::Down {
             why: wire::DownWhy::CreatorAway.into(),
@@ -207,9 +236,7 @@ impl Server {
             .live
             .down(&self.known, theirs.iter().copied(), down.as_ref());
         self.announce(&news);
-        for block in theirs {
-            self.end_views(block, None, EndWhy::CreatorAway);
-        }
+        theirs
     }
 }
 

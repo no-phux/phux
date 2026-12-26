@@ -21,11 +21,13 @@ use phux_protocol::wire::info::SessionInfo;
 use serde_json::{Value, json};
 
 use crate::host::{ApiError, Args};
+use crate::rex::args;
+use crate::rex::launch::{self, Launch};
 
 use super::conn::{Ctx, find_block, find_session};
 use super::edits::{self, Side, split_between};
-use super::layout::{self, Launch, Spec};
-use super::{args, errors, ids, terminal, view};
+use super::layout::{self, Spec};
+use super::{errors, ids, terminal, view};
 
 /// What a created layout left behind.
 #[derive(Debug, Default)]
@@ -261,8 +263,8 @@ async fn window(
 /// `session.new_block`: a Terminal in the session but in no window.
 pub(super) async fn new_block(ctx: &mut Ctx, args: &Args) -> Result<Value, ApiError> {
     let found = ctx.session(args).await?;
-    layout::check_flavor(args.get("flavor"))?;
-    let mut launch = layout::parse_options(args.get("options"))?;
+    launch::check_flavor(args.get("flavor"))?;
+    let mut launch = launch::parse_options(args.get("options"))?;
     launch.label = args::optional(args, "label")?.map(str::to_owned);
     let id = create(ctx, key(&found.session)?, &launch, None).await?;
     let revision = ctx.revision(found.session.id).await?;

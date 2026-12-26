@@ -24,6 +24,8 @@ pub(crate) use all_hosts::{local_hostname, run_ls_all};
 use glance_rows::with_hosts;
 pub(crate) use lines::clients_cell;
 use lines::local_session_rows;
+#[cfg(feature = "line2")]
+pub(crate) use session_view::home_relative;
 
 use crate::human::{Row, Table};
 

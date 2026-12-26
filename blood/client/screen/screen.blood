@@ -83,7 +83,7 @@ pub fn Screen.compose(mut s: Screen, c: bphux.state.Client, local_secs: i64) {
     s.next.plain = plain(c) && !pictures
     s.next.sides = s.margins
     draw_tab(mut s.next, s.shown, t, c, tiling, a, s.look.dim_unfocused)
-    if c.tabs.is_empty() && c.connection is .Attached { draw_empty(mut s.next, t, a.content) }
+    if c.tabs.is_empty() && c.connection is .Attached { draw_empty(mut s.next, t, a.content, s.key_line("New tab", "New tab action", "new tab")) }
     if a.strip is .Some(r) { draw_side(mut s.next, t, s.look, side_data(c), r, tees(tiling, a, s.look.side)) }
     if a.bar is .Some(r) { draw_bar(mut s.next, s.look, c, r, local_secs) }
     if pictures {
@@ -117,11 +117,12 @@ priv fn tees(tiling: Tiling, a: Areas, side: Side) -> Vec<u64> {
     out
 }
 
-priv fn draw_empty(mut f: Frame, t: Theme, r: bphux.state.Rect) {
-    let lines = [("Empty session", t.bold(TEXT)), ("Open a new tab to start a terminal.", t.fg(DIM))]
-    if r.h < 2 { return }
-    let y = r.y + (r.h - 2) / 2
-    for i in 0..2 {
+/// `key` says how to open a tab here.
+priv fn draw_empty(mut f: Frame, t: Theme, r: bphux.state.Rect, key: str) {
+    let lines = [("Empty session", t.bold(TEXT)), ("Open a new tab to start a terminal.", t.fg(DIM)), (key.trim().clone(), t.fg(DIM))]
+    if r.h < lines.len() { return }
+    let y = r.y + (r.h - lines.len()) / 2
+    for i in 0..lines.len() {
         let text = clip(lines[i].0, r.w)
         let _ = f.write(r.x + (r.w - width(text)) / 2, y + i, r.x + r.w, text, lines[i].1)
     }

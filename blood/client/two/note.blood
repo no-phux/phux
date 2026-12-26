@@ -6,8 +6,9 @@ priv const NOTIFY_BODY: str = "terminal.notify/1"
 /// The server sends no more than 600 characters.
 priv const MOST_BODY: u64 = 8192
 
+/// One that is not `loud` is only for whoever looks at the window. What a terminal's own sequences say is loud.
 @derive(Eq, Show)
-pub struct Note { pub title: str, pub body: str = "" }
+pub struct Note { pub title: str, pub body: str = "", pub loud: bool = true }
 
 /// The note that an EVENT carries, and whose it is.
 priv fn note_in(body: [u8]) -> Option<(Key, Note)> {
@@ -26,5 +27,5 @@ priv fn read_note(event: [u8], sent: [u8]) -> Option<(Key, Note)> fails { std.js
     let .Some(x) = carried(std.json.Cursor.new(event).field("change")?, "custom")? else { return .None }
     if x.field("name")?.as_str()? != NOTIFY { return .None }
     let c = std.json.Cursor.new(sent[at..])
-    .Some((key_of(x, "block")?, Note { title: c.field("title")?.as_str()?, body: c.opt_str("body")? ?? "" }))
+    .Some((key_of(x, "block")?, Note { title: c.field("title")?.as_str()?, body: c.opt_str("body")? ?? "", loud: c.opt_str("level")? != .Some("info") }))
 }

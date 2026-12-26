@@ -205,6 +205,8 @@ a run within ten seconds of the last, and writes a missing snapshot, changed
 host/plan, or one at least five minutes old (read-time changes alone do not
 count). `--refresh` bypasses the ten-second check and forces a write;
 `phux.usage.refresh/v1` asks the next collection to check sources early once.
+On a 2.0 server both are [values](./lua.md#server-and-client-methods) named after the
+plugin: `com.phux.usage/v1` and `com.phux.usage.refresh/v1`.
 Vendor rate limits still apply.
 
 ## Where to look

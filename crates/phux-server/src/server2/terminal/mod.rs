@@ -18,8 +18,10 @@ mod clipboard;
 mod found;
 mod last;
 mod left;
+mod own;
 mod picture;
 mod question;
+mod report;
 mod run;
 mod says;
 mod screen;
@@ -49,8 +51,8 @@ use super::settings::Current;
 use run::Run;
 
 pub use phux_protocol::v2::terminal::{
-    BELL, COLORS, COMMAND, CREATOR, EVENT, EVENTS, FROZEN, NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN,
-    SHELL, TYPED, VT,
+    BELL, COLORS, COMMAND, COMMAND_FINISHED, COMMAND_STARTED, CREATOR, EVENT, EVENTS, FROZEN,
+    NOTIFY, NOTIFY_BODY, OPTIONS, SCREEN, SHELL, TYPED, VT,
 };
 
 /// See the [module](self).
@@ -165,10 +167,17 @@ impl Terminals {
             methods: [
                 signals::methods(),
                 asks::methods(),
-                vec![clipboard::method(), screen::method(), text::method()],
+                vec![
+                    clipboard::method(),
+                    report::method(),
+                    screen::method(),
+                    text::method(),
+                ],
             ]
             .concat(),
-            events: [BELL, NOTIFY].map(event).into(),
+            events: [BELL, NOTIFY, COMMAND_STARTED, COMMAND_FINISHED]
+                .map(event)
+                .into(),
             size: SizeUnit::Cells,
             uses_ssh_keys: true,
             // The same that conversion gives a 1.x terminal.

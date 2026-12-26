@@ -324,7 +324,7 @@ impl State {
     }
 
     pub(crate) fn sink(&self) -> EventSink {
-        EventSink(self.inbox_tx.clone())
+        EventSink::new(self.inbox_tx.clone())
     }
 }
 

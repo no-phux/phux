@@ -172,17 +172,17 @@ struct PreparedIo {
     null: File,
 }
 
-fn prepare_io(spec: &StartupSpec, state_dir: &Path) -> io::Result<PreparedIo> {
+fn prepare_io(spec: &StartupSpec, state_dir: &Path, plugins: &Path) -> io::Result<PreparedIo> {
     let log_path = startup_log::log_path(state_dir, &spec.plugin_id, &spec.startup_id);
     // SAFETY: `getpid` reads this process's pid.
     let server_pid = unsafe { libc::getpid() };
     let pidfile = startup_log::pid_path(state_dir, &spec.plugin_id, &spec.startup_id, server_pid);
-    let plugin_state = startup_log::state_dir(state_dir, &spec.plugin_id, &spec.startup_id);
+    let plugin_state = startup_log::state_dir(plugins, &spec.plugin_id, &spec.startup_id);
     if let Some(parent) = log_path.parent() {
         create_dir_private(parent)?;
     }
     create_dir_private(&plugin_state)?;
-    let canonical_state = phux_plugin::paths::plugin_state_dir(state_dir, &spec.plugin_id);
+    let canonical_state = phux_plugin::paths::plugin_state_dir(plugins, &spec.plugin_id);
     phux_plugin::paths::create_state_dir(&canonical_state)?;
     Ok(PreparedIo {
         pidfile,
@@ -193,11 +193,13 @@ fn prepare_io(spec: &StartupSpec, state_dir: &Path) -> io::Result<PreparedIo> {
     })
 }
 
-/// Fork `spec` as a process-group leader.
+/// Fork `spec` as a process-group leader. Its log and pidfile go under
+/// `state_dir`, and what it keeps itself under `plugins`.
 pub(super) fn spawn_child(
     spec: &StartupSpec,
     socket: &Path,
     state_dir: &Path,
+    plugins: &Path,
     exited: &Arc<Notify>,
 ) -> io::Result<GroupChild> {
     let Some(program) = spec.command.first() else {
@@ -212,7 +214,7 @@ pub(super) fn spawn_child(
         canonical_state,
         log,
         null,
-    } = prepare_io(spec, state_dir)?;
+    } = prepare_io(spec, state_dir, plugins)?;
     let log_fd = log.as_raw_fd();
     let null_fd = null.as_raw_fd();
 

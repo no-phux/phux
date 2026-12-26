@@ -20,6 +20,7 @@ use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
+use super::plugins::Plugins;
 use super::rest::Rest;
 use super::send::Sent;
 use super::settings::Current;
@@ -68,6 +69,8 @@ pub(super) struct Server {
     pub(super) answers: Answers,
     pub(super) sent: Sent,
     pub(super) approvals: Approvals,
+    /// None before they are started, and when nobody wants any.
+    pub(super) plugins: Option<Plugins>,
     pub(super) last_client: u32,
     pub(super) door: Door,
     /// When somebody said that it is to be ended and started again.
@@ -120,6 +123,7 @@ impl Host {
                 answers: Answers::new(judges_within),
                 sent: Sent::default(),
                 approvals: Approvals::default(),
+                plugins: None,
                 last_client: 0,
                 door,
                 returns: None,

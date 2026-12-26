@@ -127,6 +127,18 @@ fn an_old_revision_is_refused_with_the_one_it_has() -> Tested {
 }
 
 #[test]
+fn a_removed_key_never_has_an_old_revision_again() -> Tested {
+    let mut server = Server::new();
+    let store = &mut server.store;
+    let read = store.data_put("host", &[], "k", Some(b"first"), Some(0))?;
+    store.data_put("host", &[], "k", None, None)?;
+    store.data_put("host", &[], "k", Some(b"another's"), Some(0))?;
+    let late = store.data_put("host", &[], "k", Some(b"mine"), Some(read));
+    assert!(matches!(late, Err(DataRefuse::Stale { .. })), "{late:?}");
+    Ok(())
+}
+
+#[test]
 fn each_bound_is_refused() {
     let mut server = Server::new();
     let session = server.session("work", SessionLifetime::Persistent);

@@ -50,7 +50,7 @@ pub fn Core.note_two(mut c: Core, block: bphux.two.Key, n: bphux.two.Note) {
     let title = one_line(n.title)
     if title.is_empty() { return }
     let body = one_line(n.body)
-    c.notes.push(PaneNote { pane, title, body: if body.is_empty() { session } else { body } })
+    c.tell_note(move PaneNote { pane, title, body: if body.is_empty() { session } else { body }, loud: n.loud })
 }
 
 /// Runs `command` in a box over the panes, in `cwd` or where the focused pane is.
