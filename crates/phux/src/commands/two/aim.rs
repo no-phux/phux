@@ -39,7 +39,7 @@ impl Two {
         {
             return self.main_block(&said, &session).await;
         }
-        let found = self.link.resolve(&said).await?;
+        let found = self.resolve(&said).await?;
         let one = only_one(&said, &found).map_err(LinkError::NotOne)?;
         Ok(one.clone())
     }
@@ -104,6 +104,18 @@ impl Two {
             let message = format!("there is no session called `{name}`");
             Refusal::new(codes::NO_SUCH_TARGET, message, LIST, EXIT_FAILURE)
         })
+    }
+
+    /// The blocks these words mean. A server that is replaced meanwhile is
+    /// asked again.
+    async fn resolve(&mut self, said: &Phrase) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
+        match self.link.resolve(said).await {
+            Err(why) if why.is_lost() => {
+                self.again().await?;
+                Ok(self.link.resolve(said).await?)
+            }
+            found => Ok(found?),
+        }
     }
 
     /// Keep the records of a session, and read them.
@@ -172,7 +184,7 @@ impl Two {
         if !matches!(said.target, Target::Tag(_)) {
             return Ok(vec![self.block(target).await?]);
         }
-        let found = self.link.resolve(&said).await?;
+        let found = self.resolve(&said).await?;
         if found.is_empty() {
             let message = format!("nothing here is called `{target}`");
             return Err(Refusal::new(

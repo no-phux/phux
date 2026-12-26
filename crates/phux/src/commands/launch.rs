@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client::agent::document::V1;
@@ -17,13 +17,84 @@ use crate::commands::spawn::{
 use crate::commands::{SpawnSplit, json_err};
 use crate::output::quoted;
 
+/// What resolving a launch found. Making the pane is a later step, so a 2.0
+/// server can make the block the way `phux spawn` does.
+pub(crate) enum Ready {
+    /// Already answered: listed, printed, or refused.
+    Done(ExitCode),
+    /// An ACP agent. A 2.0 server has no place for one yet.
+    Native {
+        resolved: Box<ResolvedLaunch>,
+        session: Option<String>,
+        json: bool,
+    },
+    /// A terminal to make from the resolved template.
+    Terminal(Box<TerminalReady>),
+}
+
+/// A resolved terminal launch, before a pane is made.
+pub(crate) struct TerminalReady {
+    pub resolved: ResolvedLaunch,
+    prepared: Option<PreparedAgentSession>,
+    pub target: Option<String>,
+    pub split: SpawnSplit,
+    pub ratio: f32,
+    pub json: bool,
+}
+
+impl TerminalReady {
+    /// The command the pane runs: the template's, or the resumed one's.
+    pub(crate) fn argv(&self) -> &[String] {
+        self.prepared
+            .as_ref()
+            .map_or(&self.resolved.argv, |session| &session.argv)
+    }
+
+    /// Environment the resumed session needs. Empty when there is none.
+    pub(crate) fn env(&self) -> Vec<(String, String)> {
+        let sets = self.prepared.iter().flat_map(|session| &session.env);
+        sets.map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    }
+
+    /// Where the template runs.
+    pub(crate) fn cwd(&self) -> &Path {
+        &self.resolved.cwd
+    }
+
+    /// Provenance a relaunch needs, when the template names a session.
+    ///
+    /// # Errors
+    ///
+    /// The record does not encode.
+    pub(crate) fn restore(&self) -> Result<Option<Vec<u8>>, String> {
+        self.prepared
+            .as_ref()
+            .map(|session| session.record.encode())
+            .transpose()
+    }
+}
+
 mod native;
 
 /// `phux launch` — resolve a named agent integration
 /// template from an enabled plugin and spawn a pane running its `[launch]`
 /// command.
-pub(crate) fn run(
-    crate::commands::LaunchArgs {
+pub(crate) fn run(args: crate::commands::LaunchArgs, socket: Option<PathBuf>) -> ExitCode {
+    match prepare(args) {
+        Ready::Done(code) => code,
+        Ready::Native {
+            resolved,
+            session,
+            json,
+        } => native::spawn(&resolved, session.as_deref(), socket.as_deref(), json),
+        Ready::Terminal(ready) => spawn_ready(&ready, socket),
+    }
+}
+
+/// Resolve the template. Listing, printing and a bad name are already answered.
+pub(crate) fn prepare(args: crate::commands::LaunchArgs) -> Ready {
+    let crate::commands::LaunchArgs {
         integration,
         list,
         print,
@@ -35,114 +106,98 @@ pub(crate) fn run(
         ratio,
         cwd,
         extra,
-    }: crate::commands::LaunchArgs,
-    socket: Option<PathBuf>,
-) -> ExitCode {
+    } = args;
     let mode = if acp {
         LaunchMode::Native
     } else {
         LaunchMode::Terminal
     };
-    let session = session.as_deref();
     let json = json.json;
-    let extra = extra.as_slice();
     let config_path = config_loader::config_path();
     if list {
-        return run_list(&config_path, mode, json);
+        return Ready::Done(run_list(&config_path, mode, json));
     }
     if session.is_some() && mode == LaunchMode::Terminal {
-        return json_err::Refusal::new(
-            json_err::codes::USAGE_ERROR,
+        return Ready::Done(refused(
+            json,
             "--session works only with --acp",
             "to start it beside a pane instead: `phux launch INTEGRATION --target SESSION`",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(json);
+        ));
     }
     let Some(integration) = integration else {
-        return json_err::Refusal::new(
-            json_err::codes::USAGE_ERROR,
+        return Ready::Done(refused(
+            json,
             "launch requires an INTEGRATION name (or --list)",
             "`phux launch --list` names the integrations enabled plugins provide",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(json);
+        ));
     };
     let workspace_cwd = match cwd {
         Some(dir) => dir,
         None => match std::env::current_dir() {
             Ok(dir) => dir,
             Err(err) => {
-                return json_err::Refusal::new(
-                    json_err::codes::IO,
-                    format!("launch could not read the current directory: {err}"),
-                    "pass `-c DIR`, or run from a directory that still exists",
-                    crate::exit_codes::EXIT_FAILURE,
-                )
-                .emit(json);
+                return Ready::Done(
+                    json_err::Refusal::new(
+                        json_err::codes::IO,
+                        format!("launch could not read the current directory: {err}"),
+                        "pass `-c DIR`, or run from a directory that still exists",
+                        crate::exit_codes::EXIT_FAILURE,
+                    )
+                    .emit(json),
+                );
             }
         },
     };
-    let resolved = match phux_plugin::resolve_launch(
-        &config_path,
-        &integration,
-        extra,
-        &workspace_cwd,
-        mode,
-    ) {
-        Ok(resolved) => resolved,
-        Err(err) => return report_launch_error(json, &err),
-    };
+    let resolved =
+        match phux_plugin::resolve_launch(&config_path, &integration, &extra, &workspace_cwd, mode)
+        {
+            Ok(resolved) => resolved,
+            Err(err) => return Ready::Done(report_launch_error(json, &err)),
+        };
     if mode == LaunchMode::Native {
         if print {
-            return print_resolved(&resolved, &resolved.argv, json);
+            return Ready::Done(print_resolved(&resolved, &resolved.argv, json));
         }
-        return native::spawn(&resolved, session, socket.as_deref(), json);
+        return Ready::Native {
+            resolved: Box::new(resolved),
+            session,
+            json,
+        };
     }
     let prepared = match prepare_for_launch(&resolved) {
         Ok(prepared) => prepared,
         Err(err) => {
             error!("could not prepare agent session: {err}");
-            return ExitCode::FAILURE;
+            return Ready::Done(ExitCode::FAILURE);
         }
     };
-    let argv = prepared
-        .as_ref()
-        .map_or(&resolved.argv, |session| &session.argv);
-    if print {
-        return print_resolved(&resolved, argv, json);
-    }
-    spawn_resolved(
-        &resolved,
-        prepared.as_ref(),
-        socket,
-        json,
+    let ready = TerminalReady {
+        resolved,
+        prepared,
         target,
         split,
         ratio,
-    )
+        json,
+    };
+    if print {
+        return Ready::Done(print_resolved(&ready.resolved, ready.argv(), json));
+    }
+    Ready::Terminal(Box::new(ready))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn spawn_resolved(
-    resolved: &ResolvedLaunch,
-    prepared: Option<&PreparedAgentSession>,
-    socket: Option<PathBuf>,
-    json: bool,
-    target: Option<String>,
-    split: SpawnSplit,
-    ratio: f32,
-) -> ExitCode {
-    let argv = prepared.map_or(&resolved.argv, |session| &session.argv);
-    let env = prepared.map(|session| {
-        session
-            .env
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect()
-    });
-    let agent_session = match prepared.map(|session| session.record.encode()).transpose() {
-        Ok(record) => record,
+fn refused(json: bool, message: &str, remedy: &str) -> ExitCode {
+    json_err::Refusal::new(
+        json_err::codes::USAGE_ERROR,
+        message,
+        remedy,
+        crate::exit_codes::EXIT_USAGE,
+    )
+    .emit(json)
+}
+
+fn spawn_ready(ready: &TerminalReady, socket: Option<PathBuf>) -> ExitCode {
+    let restore = match ready.restore() {
+        Ok(restore) => restore,
         Err(err) => {
             error!("could not encode agent session provenance: {err}");
             return ExitCode::FAILURE;
@@ -151,42 +206,42 @@ fn spawn_resolved(
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let request_id = 1u32;
     // With no target it joins the pane it was started from.
-    let owner = match target {
-        Some(_) => None,
-        None => crate::environment::own_terminal_id_on(&socket_path)
-            .and_then(|own| owner_pane(&socket_path, own)),
+    let owner = if ready.target.is_some() {
+        None
+    } else {
+        crate::environment::own_terminal_id_on(&socket_path)
+            .and_then(|own| owner_pane(&socket_path, own))
     };
+    let argv = ready.argv().to_vec();
+    let env = ready.prepared.as_ref().map(|_| ready.env());
     let frame = spawn_resource_frame(
         request_id,
         argv.clone(),
-        resolved.cwd.display().to_string(),
+        ready.cwd().display().to_string(),
         env,
-        agent_session,
+        restore,
         owner,
     );
-    let result = match target {
+    let record = ready.prepared.as_ref().map(|session| &session.record);
+    let result = match ready.target.as_deref() {
         Some(target) => dispatch_spawn_placed(
             &socket_path,
             frame,
             request_id,
             "launch",
-            &target,
-            split,
-            ratio,
-            prepared.map(|session| &session.record),
-            json,
+            target,
+            ready.split,
+            ready.ratio,
+            record,
+            ready.json,
         ),
-        None => dispatch_spawn(
-            &socket_path,
-            &frame,
-            "launch",
-            prepared.map(|session| &session.record),
-            json,
-        ),
+        None => dispatch_spawn(&socket_path, &frame, "launch", record, ready.json),
     };
     match result {
-        Ok(SpawnResult::Ok(terminal_id)) => print_launched(resolved, argv, &terminal_id, json),
-        Ok(other) => report_spawn_failure(json, &other),
+        Ok(SpawnResult::Ok(terminal_id)) => {
+            print_launched(&ready.resolved, &argv, &terminal_id, ready.json)
+        }
+        Ok(other) => report_spawn_failure(ready.json, &other),
         Err(code) => code,
     }
 }
@@ -269,6 +324,17 @@ fn print_launched(
         phux_protocol::ids::ResourceId::Local { id }
         | phux_protocol::ids::ResourceId::Satellite { id, .. } => *id,
     };
+    report_launched(resolved, argv, &selector, id, json)
+}
+
+/// The same answer 1.x prints, for a pane this host just made.
+pub(crate) fn report_launched(
+    resolved: &ResolvedLaunch,
+    argv: &[String],
+    selector: &str,
+    id: u32,
+    json: bool,
+) -> ExitCode {
     if json {
         return crate::output::json(&LaunchedDocument {
             schema_version: V1,
