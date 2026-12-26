@@ -19,7 +19,7 @@ wait c2
 # The pane fills the window, and again when one comes back to it.
 run fill-window
 gone a2
-sh phux new -s other --json
+sh phux new -s other --json > "$HOME/new"
 wait ended 0
 run show-beside session=other
 wait other, text
