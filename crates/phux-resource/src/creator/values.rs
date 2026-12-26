@@ -67,8 +67,11 @@ pub const MAX_LABEL_BYTES: usize = 256;
 /// Most bytes in a directory a creator names.
 pub const MAX_DIRECTORY_BYTES: usize = 4096;
 
-/// Most bytes in [`Status::title`] and in [`Status::note`].
+/// Most bytes in each text of a [`Status`].
 pub const MAX_STATUS_TEXT_BYTES: usize = 256;
+
+/// Most bytes in [`Status::detail`], written as text.
+pub const MAX_DETAIL_BYTES: usize = 4096;
 
 /// The small common set every list can show. The newest replaces the last
 /// whole: what is left out is no longer so.
@@ -86,6 +89,9 @@ pub struct Status {
     pub progress: Option<Progress>,
     /// One plain line.
     pub note: Option<String>,
+    /// More about it, in words of the creator's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
 }
 
 impl Status {
@@ -95,8 +101,7 @@ impl Status {
     ///
     /// [`Refused`] for text that is too long or is not one plain line.
     pub fn check(&self) -> Result<(), Refused> {
-        let texts = [("title", &self.title), ("note", &self.note)];
-        for (name, text) in texts {
+        for (name, text) in [("title", &self.title), ("note", &self.note)] {
             let Some(text) = text else { continue };
             if text.len() > MAX_STATUS_TEXT_BYTES || text.chars().any(char::is_control) {
                 return Err(Refused::new(format!(
@@ -107,6 +112,11 @@ impl Status {
         let directory = self.directory.as_ref();
         if directory.is_some_and(|path| path.as_os_str().len() > MAX_DIRECTORY_BYTES) {
             return Err(Refused::new("the directory is too long"));
+        }
+        let detail = self.detail.as_ref().map(ToString::to_string);
+        if detail.is_some_and(|text| text.len() > MAX_DETAIL_BYTES) {
+            let why = format!("its detail is over {MAX_DETAIL_BYTES} bytes");
+            return Err(Refused::new(why));
         }
         Ok(())
     }

@@ -315,6 +315,13 @@ impl Flavor {
         self.events.iter().find(|event| event.name == *name)
     }
 
+    /// Whether a block of this flavor may ask a person something: one that
+    /// converses, or one that people type into, whose program may.
+    #[must_use]
+    pub const fn may_ask(&self) -> bool {
+        self.facts.converses || self.facts.controllable
+    }
+
     /// Whether anything drives a block of this flavor: input, or a method.
     #[must_use]
     pub fn is_driven(&self) -> bool {

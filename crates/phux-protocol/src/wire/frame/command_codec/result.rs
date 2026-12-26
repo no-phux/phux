@@ -123,11 +123,7 @@ pub(super) fn encode_command_value(value: &CommandValue, enc: &mut Encoder<'_>) 
         }
         CommandValue::FileChunk(chunk) => {
             enc.write_u8(COMMAND_VALUE_TAG_FILE_CHUNK);
-            enc.write_u64_be(chunk.size);
-            enc.write_bytes(&chunk.data);
-            enc.write_option(chunk.sha256.as_ref(), |e, digest| {
-                e.write_raw(digest);
-            });
+            write_file_chunk(chunk, enc);
         }
         CommandValue::OrganizationPage(page) => {
             enc.write_u8(crate::wire::frame::COMMAND_VALUE_TAG_ORGANIZATION_PAGE);
@@ -272,4 +268,13 @@ const fn endpoint_decode_error(error: crate::agent_endpoint::EndpointDecodeError
             }
         }
     }
+}
+
+/// Write one piece of a file, by itself in protocol 2.
+pub(crate) fn write_file_chunk(chunk: &FileChunk, enc: &mut Encoder<'_>) {
+    enc.write_u64_be(chunk.size);
+    enc.write_bytes(&chunk.data);
+    enc.write_option(chunk.sha256.as_ref(), |e, digest| {
+        e.write_raw(digest);
+    });
 }

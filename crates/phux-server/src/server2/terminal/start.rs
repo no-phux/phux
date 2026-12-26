@@ -1,13 +1,15 @@
 //! What a terminal is started with.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use phux_core::block::{BlockKey, FlavorName, Opaque, RunId};
 use phux_core::{LaunchSpec, LaunchStage, TerminalLaunch};
 use phux_resource::creator::{
     BlockPort, Refused, Review, Size, SizeUnit, Start, StartFailed, StartSummary, Started,
 };
-use phux_terminal_api::launch::{DEFAULT_TERM, LaunchCommand, apply_term, default_shell_command};
+use phux_terminal_api::launch::{
+    DEFAULT_TERM, LaunchCommand, apply_server_socket, apply_term, default_shell_command,
+};
 use phux_terminal_api::{EngineBuild, EngineReports, EngineSource, TerminalActorError};
 use tokio_util::sync::CancellationToken;
 
@@ -60,6 +62,7 @@ fn command(
     shell: &str,
     last: Option<PathBuf>,
     near: Option<PathBuf>,
+    socket: &Path,
 ) -> LaunchCommand {
     let mut argv = launch.argv.into_iter();
     let shell = || default_shell_command(shell, false);
@@ -70,7 +73,7 @@ fn command(
         command
     });
     // Where this server was started may be a pane of a 1.x phux. What runs
-    // here must not take that one for its own.
+    // here belongs to this one.
     let names: Vec<_> = command.environment().keys().cloned().collect();
     for name in names {
         // The one that is for the shell, from its integration just above.
@@ -78,6 +81,7 @@ fn command(
             command.env_remove(name);
         }
     }
+    apply_server_socket(&mut command, Some(socket));
     for (name, value) in launch.env {
         command.env(name, value);
     }
@@ -119,7 +123,13 @@ impl Terminals {
         let (cols, rows) = size.unwrap_or((COLS, ROWS));
         let saved = start.saved.as_ref();
         let near = start.hints.directory.clone();
-        let command = command(launch, &self.shell, last::directory(saved), near);
+        let command = command(
+            launch,
+            &self.shell,
+            last::directory(saved),
+            near,
+            &self.socket,
+        );
         let engine = self.engine.build(EngineBuild {
             cols,
             rows,
@@ -217,8 +227,9 @@ mod tests {
             "/bin/sh",
             None,
             Some("/tmp".into()),
+            "/run/this.sock".as_ref(),
         );
-        assert_eq!(made.get_env("PHUX_SOCKET"), None);
+        assert_eq!(made.get_env("PHUX_SOCKET"), Some("/run/this.sock".as_ref()));
         assert_eq!(made.get_env("PHUX_PANE"), Some("mine".as_ref()));
         assert_eq!(made.get_env("HOME"), Some("/home/me".as_ref()));
         assert_eq!(made.get_cwd(), Some(&"/tmp".into()));
@@ -232,7 +243,13 @@ mod tests {
                 cwd: Some("/tmp".into()),
                 ..TerminalLaunch::default()
             };
-            command(launch, "/opt/fish", last.map(Into::into), None)
+            command(
+                launch,
+                "/opt/fish",
+                last.map(Into::into),
+                None,
+                "/run/this.sock".as_ref(),
+            )
         };
         assert_eq!(*made(None).get_argv(), ["/opt/fish"]);
         assert_eq!(made(None).get_cwd(), Some(&"/tmp".into()));

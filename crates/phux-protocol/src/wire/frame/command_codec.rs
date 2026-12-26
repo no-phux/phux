@@ -45,6 +45,8 @@ pub(in crate::wire) use event_decode::decode_agent_event;
 use event_decode::decode_asked_event;
 pub(in crate::wire) use event_encode::encode_agent_event;
 use event_encode::{decode_approval_event, encode_asked_fields};
+#[cfg(feature = "line2")]
+pub(crate) use result::write_file_chunk;
 pub(in crate::wire) use result::{
     decode_command_result, decode_optional_i32, encode_command_result, encode_optional_i32,
 };

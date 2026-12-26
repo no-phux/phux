@@ -185,7 +185,7 @@ pub(in crate::wire) use command_codec::{
     encode_agent_event, encode_command, encode_command_result, encode_optional_i32,
 };
 #[cfg(feature = "line2")]
-pub(crate) use command_codec::{read_input_event, write_input_event};
+pub(crate) use command_codec::{read_input_event, write_file_chunk, write_input_event};
 pub(in crate::wire) use directory::{decode_directory_listing, decode_list_directory};
 
 #[cfg(test)]
