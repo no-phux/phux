@@ -10,6 +10,8 @@ pub struct Engine {
     /// Since when it is to read the file, and whether something ran before that: it does one thing at a time.
     priv loads: Option<u64> = .None,
     priv behind: bool = false,
+    /// When it last waited for the person, which is no fault of its own.
+    priv waited: u64 = 0,
 }
 
 /// How long keys wait for the file to be read, and a file for what ran before it.
@@ -39,7 +41,9 @@ pub fn Engine.reads_until(e: Engine, now_ns: u64) -> Option<u64> {
 }
 
 /// Whether something that does not end keeps it from the file.
-pub fn Engine.stuck(e: Engine, now_ns: u64) -> bool { e.behind && e.loads is .Some(t) && now_ns > t + READS_NS }
+pub fn Engine.stuck(e: Engine, now_ns: u64) -> bool { e.behind && e.loads is .Some(t) && now_ns > std.num.max(t, e.waited) + READS_NS }
+
+pub fn Engine.waits(mut e: Engine, now_ns: u64) { e.waited = now_ns }
 
 /// The lines it said since the last time.
 pub fn Engine.hear(mut e: Engine, mut jobs: Jobs) -> Vec<str> {
