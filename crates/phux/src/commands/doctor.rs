@@ -93,7 +93,11 @@ impl Check {
         }
     }
 
-    fn warn(name: &'static str, detail: impl Into<String>, hint: impl Into<String>) -> Self {
+    pub(crate) fn warn(
+        name: &'static str,
+        detail: impl Into<String>,
+        hint: impl Into<String>,
+    ) -> Self {
         Self {
             name,
             status: Status::Warn,
@@ -130,7 +134,6 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
         check_server(&socket_path),
     ];
     checks.extend(check_supervision(&socket_path));
-    // A 2.0 server is not asked these.
     let is_one = !is_line_two(&socket_path);
     checks.extend(check_behind(named.as_deref(), &socket_path));
     if is_one {
