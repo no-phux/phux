@@ -57,11 +57,29 @@ priv fn shared(s: State, f: desk.base.Facts, at: ui.Rect, x: desk.base.Share, mu
         let (words, ink) = how(f, x)
         desk.base.one_line("text", words, .Fill, face(f, ink), mut v)
     }
-    if s.page() is .Some(p) { body(p, f, room(f), x, mut v) }
+    let .Some(p) = s.page() else { return }
+    if p.reader.sought is .Some(q) {
+        v.scope("find", |move m: desk.base.Finding| -> Msg { .Read(.Finding(move m)) }, |mut v: ui.View<desk.base.Finding>| desk.base.find_bar(f, q.text, q.exact, p.reader.found(), .On, at.w, mut v))
+    }
+    body(p, f, x, mut v)
 }
 
-/// What is published, in any place of that size.
-pub fn body(p: Page, f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) { if x.picture { picture(f, room, x, mut v) } else { document(p, f, room, mut v) } }
+/// The whole of a pane that is no terminal.
+pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut v: ui.View<Msg>) {
+    v.col("tile", ui.Box.fixed(room.w, room.h)) { mut v =>
+        body(p, f, x, mut v)
+        if !has_words(x) { return }
+        v.spacer("rest", .Fill, .Fill)
+        v.row("state", row_box(FOOT, mut v)) { mut v =>
+            let (words, ink) = how(f, x)
+            desk.base.one_line("text", words, .Fill, face(f, ink), mut v)
+            if x.drives { button(f, "back", "Hand Back", "Let the agent go on with this page", .HandBack, mut v) }
+        }
+    }
+}
+
+/// What it shows, in its room.
+priv fn body(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) { if x.picture { picture(f, p.room, x, mut v) } else { document(p, f, mut v) } }
 
 priv fn State.reader(s: State) -> Option<view desk.paper.Reader> {
     let p = s.page()?
@@ -101,10 +119,10 @@ priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui
 /// A wheel that turns in steps goes as far at each as in a browser.
 priv fn turned(by: f32, precise: bool) -> f32 { if precise { by } else if by > 0.0 { 60.0 } else if by < 0.0 { -60.0 } else { 0.0 } }
 
-priv fn document(p: Page, f: desk.base.Facts, room: ui.Size, mut v: ui.View<Msg>) {
+priv fn document(p: Page, f: desk.base.Facts, mut v: ui.View<Msg>) {
     if !p.note.is_empty() { said(f, "note", p.note, f.look.quiet, mut v); return }
     if !p.known { said(f, "wait", "Reading…", f.look.quiet, mut v); return }
-    v.scope("text", |move m: desk.paper.Reading| -> Msg { .Read(move m) }, |mut v: ui.View<desk.paper.Reading>| desk.paper.draw(p.reader, f, room, mut v))
+    v.scope("text", |move m: desk.paper.Reading| -> Msg { .Read(move m) }, |mut v: ui.View<desk.paper.Reading>| desk.paper.draw(p.reader, f, p.room, mut v))
 }
 
 /// What a key does to a page. Those of the app stay the app's, and Escape is the page's only while it is used.

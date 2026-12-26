@@ -31,6 +31,8 @@ pub enum Msg {
     /// A link in the pane was clicked with Command or Control. `clear`: the person saw all of where it goes.
     Follow { on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool },
     Finding(desk.base.Finding),
+    /// In a pane that is no terminal.
+    Page { on: desk.base.PaneRef, does: desk.pages.Msg },
     /// Something was let go over it.
     Dropped { on: desk.base.PaneRef, text: str },
     /// A link of another program asks for a shell in that folder.
@@ -145,6 +147,8 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Menu { on, x, y } => menu(on, x, y, mut out),
         .Follow { on, target, clear } => follow(mut s, f, on, target, clear, mut out),
         .Finding(m) => finds(mut s, move m, mut out),
+        // The app gives it to `pages`, which keeps where the person is in it.
+        .Page { .. } => {},
         .Dropped { on, text } => paste(mut s, f, on, text, mut out),
         .Folder { path, session } => {
             s.folder = .Some((path, session))

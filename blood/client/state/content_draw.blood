@@ -18,6 +18,8 @@ pub fn Core.keep_room(mut c: Core, s: Spot) -> bool {
 
 /// Draws those anew that changed, or have another size.
 pub fn Core.draw_contents(mut c: Core) {
+    // The app draws them itself.
+    if c.kind is .App { return }
     for i in 0..c.client.panes.len() {
         if !c.client.panes[i].is_content { continue }
         let k = c.content_at(c.client.panes[i].id)

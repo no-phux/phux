@@ -17,7 +17,7 @@ pub fn App.catch_up(mut a: App, told: bool) -> bool {
         if a.arrange(w) { let _ = a.settle(); return true }
         // The panes are the same ones, and so are their names.
         for f in mut a.windows[w].facts.frames { for t in mut f.tiles { t.name = called[at].clone(); at += 1 } }
-        a.windows[w].facts.selection = selection_in(a.panes, a.windows[w].facts.frames)
+        a.windows[w].facts.selection = selection_in(a.panes, a.windows[w])
     }
     a.ask_branches()
     false
@@ -109,7 +109,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         w.facts.widgets = says.clone()
         w.facts.plugin_ask = .None
         w.facts.plugin_card = .None
-        w.facts.selection = selection_in(a.panes, w.facts.frames)
+        w.facts.selection = selection_in(a.panes, w)
     }
     if !a.windows.is_empty() {
         let front = a.windows.find_index({ w => w.facts.window.focused }) ?? 0
@@ -161,9 +161,14 @@ priv fn App.tend_waiting(mut a: App) -> bool {
     any
 }
 
-priv fn selection_in(panes: desk.pane.Panes, frames: [desk.base.Frame]) -> Option<desk.base.PaneRef> {
-    for f in frames { for t in f.tiles { if panes.selected(t.pane) { return .Some(t.pane.clone()) } } }
-    .None
+/// Two can have something selected when one is no terminal. The one with the keyboard is meant.
+priv fn selection_in(panes: desk.pane.Panes, w: Window) -> Option<desk.base.PaneRef> {
+    let first: Option<desk.base.PaneRef> = .None
+    for f in w.facts.frames { for t in f.tiles {
+        if !panes.selected(t.pane) && !w.areas.pages.selected(w.facts, t.pane) { continue }
+        if first is .None || w.facts.focus == .Some(t.pane.clone()) { first = .Some(t.pane.clone()) }
+    } }
+    first
 }
 
 /// Goes to the panes that had the keyboard when the app was last closed.
@@ -258,6 +263,7 @@ priv fn App.arrange(mut a: App, w: u64) -> bool {
             if a.panes.look_at(t.pane, mut a.lines[n].core.client.panes[k], typed, scale, a.now) { a.flowed = true }
         }
         if !frame.tiles.is_empty() { a.windows[w].frames[shown[i]].had = true }
+        a.windows[w].tell_found(mut frame)
         frames.push(move frame)
     }
     end_level(frames, mut dividers)
