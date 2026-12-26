@@ -194,11 +194,49 @@ test("shared service does not claim a pane without explicit server lifecycle opt
   }
 });
 
+/** Both halves are told of a prompt, and what a subagent gets is one too. */
+async function writesInTwo(prompt: (sessionID: string) => Promise<void>, busy: (sessionID: string) => Promise<void>) {
+  for (const sessionID of ["a", "sub-of-a", "b"]) {
+    await prompt(sessionID);
+    await busy(sessionID);
+  }
+  // Work that was left running in the first does not take the pane back.
+  await busy("a");
+}
+
+test("the pane is for the session that the person writes in, on 2.x", async () => {
+  process.env.PHUX_TERMINAL_ID = "7";
+  const calls = fakeCli();
+  const host = await setupHost();
+  try {
+    await writesInTwo(host.prompt, (sessionID) => host.event({ type: "session.status", data: { sessionID, status: { type: "busy" } } }));
+    expect(calls.sessions).toEqual(["open a", "close", "open b"]);
+  } finally {
+    await host.close();
+  }
+});
+
+test("the pane is for the session that the person writes in, on 1.x", async () => {
+  process.env.PHUX_TERMINAL_ID = "7";
+  const calls = fakeCli();
+  const client = { session: { get: async ({ path }: { path: { id: string } }) => ({ data: ofSession(path.id) }) } };
+  const hooks = await plugin.server({ client });
+  await writesInTwo(
+    (sessionID) => hooks["chat.message"]!({ sessionID }),
+    (sessionID) => hooks.event!({ event: { type: "session.status", properties: { sessionID, status: { type: "busy" } } } }),
+  );
+  await hooks.dispose!();
+  expect(calls.sessions).toEqual(["open a", "close", "open b", "close"]);
+});
+
+const ofSession = (sessionID: string) => sessionID.startsWith("sub-") ? { parentID: sessionID.slice(-1) } : {};
+
 function fakeCli() {
   let next = 10;
   const snapshots: string[] = [];
   const identities: unknown[][] = [];
   const sessionWrites: string[] = [];
+  const sessions: string[] = [];
   const tagged: string[] = [];
   const killed: string[] = [];
   const live: string[] = [];
@@ -218,18 +256,20 @@ function fakeCli() {
     return record;
   });
   spyOn(PhuxCli.prototype, "agentShow").mockResolvedValue({ schema_version: 1, agents: [] });
-  spyOn(PhuxCli.prototype, "agentSessionOpen").mockImplementation(async (target, options) => ({
-    schema_version: 1, resource: "@70", parent: target, provider: options.provider, native_id: options.nativeId ?? null,
-  }));
+  spyOn(PhuxCli.prototype, "agentSessionOpen").mockImplementation(async (target, options) => {
+    sessions.push(`open ${options.nativeId}`);
+    return { schema_version: 1, resource: "@70", parent: target, provider: options.provider, native_id: options.nativeId ?? null };
+  });
   spyOn(PhuxCli.prototype, "agentEmit").mockImplementation(async (target, type) => {
     sessionWrites.push(target);
     return { schema_version: 1, resource: target, type, seq: 1, ts_ms: 0 };
   });
   spyOn(PhuxCli.prototype, "agentSessionClose").mockImplementation(async (target) => {
     sessionWrites.push(target);
+    sessions.push("close");
     return { resource: target, closed: true };
   });
-  return { snapshots, identities, sessionWrites, tagged, killed, live };
+  return { snapshots, identities, sessionWrites, sessions, tagged, killed, live };
 }
 
 async function setupHost(serverLifecycle = true, extra: Record<string, unknown> = {}) {
@@ -246,6 +286,7 @@ async function setupHost(serverLifecycle = true, extra: Record<string, unknown> 
       hook: async (name: string, hook: (event: unknown) => Promise<void>) => { hooks[name] = hook; },
     },
     session: {
+      get: async ({ sessionID }: { sessionID: string }) => ofSession(sessionID),
       hook: async (name: string, hook: (event: unknown) => Promise<void>) => { sessionHooks[name] = hook; },
       instructions: { entry: { put: async (entry: (typeof entries)[number]) => { entries.push(entry); } } },
     },

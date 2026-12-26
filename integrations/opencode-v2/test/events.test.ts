@@ -43,6 +43,7 @@ describe("OpenCode 1.x plugin events", () => {
       type: "permission.asked",
       properties: { id: "per_1", sessionID: "ses", permission: "bash", patterns: ["ls -la"], metadata: {} },
     });
+    await applyV1Event(lifecycle, { type: "permission.replied", properties: { sessionID: "ses", requestID: "per_1", reply: "once" } });
     await applyV1Event(lifecycle, {
       type: "question.asked",
       properties: { id: "que_1", sessionID: "ses", questions: [{ question: "Which?", options: [{ label: "a" }, { label: "b" }] }] },
@@ -52,6 +53,7 @@ describe("OpenCode 1.x plugin events", () => {
     expect(lifecycle.calls).toEqual([
       ["observeState", "ses", "working"],
       ["ask", "ses", { kind: "permission", id: "per_1", question: "bash: ls -la" }],
+      ["observeState", "ses", "working"],
       ["ask", "ses", { kind: "question", id: "que_1", question: "Which?", suggestions: ["a", "b"] }],
       ["observeState", "ses", "idle"],
       ["deleteSession", "ses"],
