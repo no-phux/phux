@@ -223,12 +223,15 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     }
   };
 
-  /** What is copied goes to the terminal that the client runs in, so this one is read directly. */
+  /**
+   * What is copied goes to the terminal that the client runs in, so this one is read directly. It
+   * begins in the pane that had the keyboard last, and goes to the one beside it.
+   */
   const copies = async (): Promise<void> => {
     const { child, sent, end } = watch();
     try {
       await until("a second client", () => sent().includes("+ session") && sent().includes("left"));
-      for (const key of ["\x01[", "k", "0", "v", "$", "y"]) child.terminal?.write(key);
+      for (const key of ["\x01h", "\x01[", "k", "0", "v", "$", "y"]) child.terminal?.write(key);
       const copy = Buffer.from("left").toString("base64");
       await step("a selected line is copied", () => sent().includes(`\x1b]52;c;${copy}\x07`));
     } finally {
