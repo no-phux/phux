@@ -8,12 +8,12 @@ use phux_client::blocks::{LinkError, same};
 use phux_client_core::blocks::{Opening, Request};
 use phux_core::block::{Block, BlockKey, CloseTarget, PlaceAt, Side};
 use phux_protocol::v2 as wire;
-use phux_window::{ENDS_WITH, ENV, FORMAT, Options};
+use phux_window::{ENDS_WITH, ENV, FORMAT, Of, Options};
 use serde::Deserialize;
 use serde_json::json;
 
 use super::open::{Made, ToMake, make_terminal};
-use super::{Refusal, Two};
+use super::{EXIT_USAGE, Refusal, Two, codes};
 use crate::commands::attach::far;
 
 /// A program with windows, on a screen of its own.
@@ -33,6 +33,25 @@ pub(super) fn app(
         cwd: cwd.map(PathBuf::from).or_else(here),
         env: BTreeMap::new(),
     })
+}
+
+/// What somebody has in front of them at that computer.
+pub(super) fn shown(name: &str) -> Result<Opening, Refusal> {
+    let (kind, of) = name.split_once(':').unwrap_or((name, ""));
+    if kind == "screen" {
+        let of = (!of.is_empty()).then(|| of.to_owned());
+        return Ok(phux_window::screen(&Of { of })?);
+    }
+    if cfg!(target_os = "linux") && far::asked().is_none() {
+        return Err(Refusal::new(
+            codes::USAGE_ERROR,
+            "only a Mac can show one window that is open already",
+            "`--window screen` shows the whole screen, and `--app NAME` opens a program in a tile of its own",
+            EXIT_USAGE,
+        ));
+    }
+    let of = Some(name.to_owned());
+    Ok(phux_window::window(&Of { of })?)
 }
 
 /// How to be on a screen.

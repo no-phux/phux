@@ -15,7 +15,7 @@ use zbus::connection::Builder;
 use zbus::wire::{DynamicDeserialize, DynamicType};
 use zbus::{Connection, OwnedObjectPath, OwnedVariant, Result};
 
-use crate::sway::Window;
+use super::sway::Window;
 
 /// Something on the bus: who has it, and which of theirs it is.
 type At = (String, OwnedObjectPath);

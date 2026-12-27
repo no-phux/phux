@@ -1,12 +1,7 @@
 //! `phux agent page mirror|navigate|click|type|key|scroll|paste|copy`: a
 //! browser page as a tree and a surface, and input for it.
 
-use std::process::ExitCode;
-
-use phux_client::tree::DocumentKey;
-
-use crate::commands::{Refused, json_err};
-use crate::exit_codes::EXIT_USAGE;
+use crate::commands::Refused;
 
 /// `phux agent page mirror`: drive a browser page over the Chrome debugging protocol (CDP).
 #[derive(Debug, usage::Subcommands)]
@@ -75,12 +70,12 @@ pub(crate) enum PageAction {
         #[usage(long)]
         json: bool,
     },
-    /// Press one key in a mirrored page: Enter, Tab, Backspace, Escape, or an arrow
+    /// Press one key in a page or window, alone or with others held
     Key {
         /// The page's surface or tree.
         #[usage(complete = crate::commands::completers::targets)]
         target: String,
-        /// The key, e.g. `Enter` or `ArrowDown`.
+        /// The key, such as `Enter`, `ArrowDown`, `a` or `Control+Shift+Tab`.
         key: String,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
@@ -124,18 +119,4 @@ pub(crate) enum PageAction {
         #[usage(long)]
         json: bool,
     },
-}
-
-/// The key `name` names, or a usage error listing the keys.
-pub(crate) fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode> {
-    DocumentKey::parse(name).ok_or_else(|| {
-        let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
-        json_err::Refusal::new(
-            json_err::codes::USAGE_ERROR,
-            format!("unknown key {name}", name = crate::output::quoted(name)),
-            format!("name one of {}", keys.join(", ")),
-            EXIT_USAGE,
-        )
-        .emit(json)
-    })
 }

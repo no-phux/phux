@@ -89,10 +89,9 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts |
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
-| `phux-producer` | tree, surface, page, and document producers: AT-SPI, macOS Accessibility, `grim`/Wayland, DevTools. Nothing starts it today: it speaks to a 1.x server only |
 | `phux-page` | web pages as blocks of a 2.0 server, through the same door as anybody's [creator](./creators.md) |
 | `phux-tile` | what a program has that makes tiles of pictures: its connection as a creator, coming back after an upgrade, its folder, the newest picture |
-| `phux-window` | programs with windows as blocks of a 2.0 server, each on a screen of its own that nobody sits at |
+| `phux-window` | programs with windows as blocks of a 2.0 server: on Linux each on a screen of its own that nobody sits at, and what is on the screen of whoever sits there |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo; compiles to wasm |
 | `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |

@@ -29,14 +29,14 @@ pub const FRAMES: &str = "<!doctype html><title>frames</title><script>\
 pub const INNER: &str = "<script>setTimeout(() => parent.postMessage('web', '*'), 500)</script>";
 
 /// A server that devices are paired with, and one who makes pages beside it.
-struct Host {
+pub struct Host {
     _pages: Pages,
-    here: Computer,
+    pub here: Computer,
     server: Child,
     quic: SocketAddr,
     token: Vec<u8>,
     owner: Client,
-    session: SessionKey,
+    pub session: SessionKey,
 }
 
 impl Drop for Host {
@@ -48,7 +48,7 @@ impl Drop for Host {
 }
 
 impl Host {
-    fn new(browser: &[String]) -> Tested<Self> {
+    pub fn new(browser: &[String]) -> Tested<Self> {
         let here = Computer::new()?;
         let browser = json!(browser);
         let config = format!(
@@ -103,15 +103,19 @@ impl Host {
     }
 
     /// One who may arrange the session, and what else `more` says.
-    fn guest(&self, name: &str, more: &str) -> Client {
+    pub fn guest(&self, name: &str, more: &str) -> Client {
         let verbs = "inventory,observe,create,bind,organize";
         self.device(name, &[&format!("{verbs}@session:{}", self.session), more])
     }
 
     fn opens(&self, client: &mut Client, options: &Value) -> Result<BlockKey, String> {
-        let open = OpenTab::of(opening_with(options));
+        self.opens_as(client, opening_with(options))
+    }
+
+    pub fn opens_as(&self, client: &mut Client, what: Opening) -> Result<BlockKey, String> {
+        let open = OpenTab::of(what);
         let open = Request::open_tab(self.session, None, &open);
-        until("an answer of who makes pages", || {
+        until("an answer of who makes it", || {
             let operation = OperationId::from_bytes(rand_bytes());
             match client.apply(operation, &open) {
                 Ok(applied) => Some(Ok(made(&applied))),
@@ -156,7 +160,7 @@ fn carried(to: QuicDial) -> UnixStream {
 
 const PAGES: &str = "observe,create,input@page";
 
-fn is_refused<T: std::fmt::Debug, No: std::fmt::Debug>(what: &str, answer: &Result<T, No>) {
+pub fn is_refused<T: std::fmt::Debug, No: std::fmt::Debug>(what: &str, answer: &Result<T, No>) {
     let no = answer.as_ref().err().map(|no| format!("{no:?}"));
     assert!(
         no.is_some_and(|no| no.contains("not_allowed")),

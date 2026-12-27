@@ -31,7 +31,7 @@ use crate::server::{Server, built, until};
 
 pub mod ends;
 mod film;
-mod guest;
+pub mod guest;
 mod moves;
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
@@ -105,7 +105,7 @@ pub fn set_chrome(home: &Path) {
 }
 
 /// One that is nowhere.
-fn no_browser() -> Vec<String> {
+pub fn no_browser() -> Vec<String> {
     vec!["/no/such/browser".to_owned()]
 }
 
@@ -244,7 +244,12 @@ fn measure(picture: &[u8]) -> Option<(u32, u32)> {
     }
 }
 
-pub fn call(client: &mut Client, block: BlockKey, method: &str, args: &Value) -> Result<Value, Failed> {
+pub fn call(
+    client: &mut Client,
+    block: BlockKey,
+    method: &str,
+    args: &Value,
+) -> Result<Value, Failed> {
     let block = at(client, block);
     let answer = client.ask(|request_id| {
         let call = BlockCall {
@@ -267,6 +272,11 @@ pub fn call(client: &mut Client, block: BlockKey, method: &str, args: &Value) ->
 }
 
 pub fn read(client: &mut Client, block: BlockKey, method: &str) -> Vec<u8> {
+    let answer = reads(client, block, method);
+    answer.unwrap_or_else(|why| panic!("that is no answer: {why}"))
+}
+
+pub fn reads(client: &mut Client, block: BlockKey, method: &str) -> Result<Vec<u8>, String> {
     let block = at(client, block);
     let answer = client.ask(|request_id| {
         let read = BlockRead {
@@ -279,10 +289,10 @@ pub fn read(client: &mut Client, block: BlockKey, method: &str) -> Vec<u8> {
         };
         read.into()
     });
-    let Ok(ToClient::BlockResult(answer)) = answer else {
-        panic!("that is no answer: {answer:?}");
-    };
-    answer.result.bytes.to_vec()
+    match answer {
+        Ok(ToClient::BlockResult(answer)) => Ok(answer.result.bytes.to_vec()),
+        other => Err(format!("{other:?}")),
+    }
 }
 
 pub fn title(client: &Client, block: BlockKey) -> Option<String> {
@@ -299,7 +309,13 @@ pub fn says(client: &mut Client, block: BlockKey, what: &str) {
     client.until(what, |client| title(client, block).as_deref() == Some(what));
 }
 
-pub fn key(client: &mut Client, stream: StreamId, key: PhysicalKey, mods: ModSet, text: Option<&str>) {
+pub fn key(
+    client: &mut Client,
+    stream: StreamId,
+    key: PhysicalKey,
+    mods: ModSet,
+    text: Option<&str>,
+) {
     for action in [KeyAction::Press, KeyAction::Release] {
         let event = KeyEvent {
             action,

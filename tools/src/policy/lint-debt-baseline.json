@@ -131,12 +131,6 @@
     "expect": 150,
     "sleep": 19
   },
-  "phux-producer": {
-    "allow": 13,
-    "unwrap": 56,
-    "expect": 15,
-    "sleep": 0
-  },
   "phux-protocol": {
     "allow": 24,
     "unwrap": 147,

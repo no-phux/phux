@@ -4,6 +4,7 @@
 //! reads their files. But nothing there finds the way to their own screen: not
 //! by Wayland, X11, or the bus on which programs of one session know each other.
 
+use std::fmt::Write as _;
 use std::fs::{DirBuilder, File};
 use std::io::{Error, ErrorKind, Result};
 use std::os::unix::ffi::OsStrExt as _;
@@ -15,7 +16,7 @@ use std::time::Duration;
 use phux_tile::{Program, complaints, log};
 use tokio::process::Command;
 
-use crate::sway::Sway;
+use super::sway::Sway;
 
 /// Environment, by name.
 pub(crate) type Env = Vec<(String, String)>;
@@ -64,7 +65,9 @@ fn address(path: &Path) -> String {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'/' | b'.' => {
                 address.push(char::from(*byte));
             }
-            _ => address.push_str(&format!("%{byte:02x}")),
+            _ => {
+                let _ = write!(address, "%{byte:02x}");
+            }
         }
     }
     address

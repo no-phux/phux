@@ -16,14 +16,16 @@ use phux_core::block::BlockKey;
 use phux_protocol::input::key::{ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseButton};
 use phux_protocol::v2::client::ViewClose;
-use phux_window::Options;
+use phux_window::{Of, Options};
 use serde_json::json;
 
-use crate::cli::{phux, with};
+use crate::cli::{Said, phux, with};
 use crate::client::Client;
 use crate::life::{made, session};
+use crate::page::guest::{Host, is_refused};
 use crate::page::{
-    call, chrome, key, look, picture, picture_of, pixels, pointer, read, says, site, title,
+    call, chrome, key, look, no_browser, picture, picture_of, pixels, pointer, read, reads, says,
+    site, title,
 };
 use crate::server::{Server, built, until};
 
@@ -174,11 +176,15 @@ fn a_program_with_windows_is_a_tile_like_any_other() {
     client.send(ViewClose { stream: view });
 
     // Nobody looks, and it can be asked and driven.
+    let was = title(client, form);
+    call(client, form, "scroll", &json!({"dx": 40, "dy": 200})).unwrap();
+    client.until("it scrolls further", |client| title(client, form) != was);
     call(client, form, "key", &json!({"key": "Control+a"})).unwrap();
     // It does not say what is marked with a key.
     call(client, form, "key", &json!({"key": "Control+c"})).unwrap();
     until("what is copied", || {
-        let copied = call(client, form, "copy", &json!({})).ok()?;
+        let copied = reads(client, form, "copy").ok()?;
+        let copied: serde_json::Value = serde_json::from_slice(&copied).ok()?;
         (copied["text"] == "hé").then_some(())
     });
     call(client, form, "paste", &json!({"text": "Grüße"})).unwrap();
@@ -306,19 +312,75 @@ const OWNERS: [&str; 9] = [
     "XDG_ACTIVATION_TOKEN",
 ];
 
-fn maker_on_a_desk(home: &Path, socket: &Path) -> Maker {
+fn maker_on_a_desk(home: &Path, socket: &Path, desk: &[(String, String)]) -> Maker {
     let mut command = Command::new(built("phux"));
     command
         .env_clear()
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
         .env("PHUX_TERMINAL_ID", "of-the-owner")
-        .envs(OWNERS.map(|name| (name, "of-the-owner")))
+        .envs(desk.iter().cloned())
         .arg("--socket")
         .arg(socket)
         .args(["creator", "window"])
         .stdin(Stdio::null());
     Maker(command.spawn().unwrap())
+}
+
+fn is_taken(server: &Server) -> Option<()> {
+    let proof = server.dir().join("windows").join("proof");
+    proof.exists().then_some(())
+}
+
+fn shown(server: &Server, name: &str) -> Said {
+    let spawn = ["spawn", "--json", "--session", "work", "--window", name];
+    phux(server, &spawn)
+}
+
+/// The screen that somebody sits at, seen and used from another place. Here a
+/// screen of another server is that one.
+#[test]
+#[ignore = "needs sway and a browser, named by CHROME"]
+fn the_screen_of_whoever_sits_here_is_a_tile_too() {
+    let mut desk = Here::new();
+    let form = desk.form();
+    desk.types(form, "x");
+    let way: serde_json::Value =
+        serde_json::from_slice(&read(&mut desk.client, form, "env")).unwrap();
+    let way = way["env"].as_object().unwrap().iter();
+    let way: Vec<_> = way
+        .map(|(name, value)| (name.clone(), value.as_str().unwrap().to_owned()))
+        .collect();
+
+    let mut here = Here::new();
+    let home = here.server.home.path().to_owned();
+    let _maker = maker_on_a_desk(&home, &here.server.socket(), &way);
+    until("whoever makes them", || is_taken(&here.server));
+    let at = format!("@{}", shown(&here.server, "screen").json()["terminal_id"]);
+    phux(&here.server, &["agent", "page", "key", &at, "Control+a"]).ok();
+    phux(&here.server, &["agent", "page", "type", &at, "from afar"]).ok();
+    says(&mut desk.client, form, "from afar at 0");
+
+    here.join();
+    let screen = {
+        let view = here.client.mirror.view().unwrap();
+        let is_it = |block: &&phux_core::block::Block| {
+            block.made_by.creator.as_str() == phux_window::CREATOR
+        };
+        view.blocks().find(is_it).unwrap().key
+    };
+    // It is as large as it is there, whatever this tile's size is.
+    let view = look(&mut here.client, screen, "image/png", pixels(300, 200, 100));
+    picture_of(&mut here.client, view, (1280, 800));
+
+    let no = shown(&here.server, "screen:DP-9");
+    assert!(no.err.contains("HEADLESS-1"), "{no:?}");
+    assert_eq!(shown(&here.server, "Safari").code, Some(2));
+
+    // Closing the tile leaves the screen as it is.
+    phux(&here.server, &["kill", "--yes", &at]).ok();
+    call(&mut desk.client, form, "type", &json!({"text": "!"})).unwrap();
+    says(&mut desk.client, form, "from afar! at 0");
 }
 
 /// Not by Wayland or X11, nor by the bus, on which portals and the clipboard's
@@ -328,12 +390,12 @@ fn maker_on_a_desk(home: &Path, socket: &Path) -> Maker {
 fn a_program_finds_no_way_to_the_screen_of_whoever_sits_here() {
     let mut here = Here::new();
     let home = here.server.home.path().to_owned();
-    let _maker = maker_on_a_desk(&home, &here.server.socket());
+    let desk = OWNERS.map(|name| (name.to_owned(), "of-the-owner".to_owned()));
+    let _maker = maker_on_a_desk(&home, &here.server.socket(), &desk);
     let said = home.join("said");
     until("whoever makes them", || {
         // The server gave it one when it took it.
-        let proof = here.server.dir().join("windows").join("proof");
-        proof.exists().then_some(())
+        is_taken(&here.server)
     });
     let there = said.display();
     let script = format!(
@@ -461,4 +523,27 @@ fn a_terminal_can_have_a_screen() {
     ];
     let (why, _) = phux(&here.server, &both).refusal();
     assert_eq!(why, "unsupported_server");
+}
+
+/// What is on the screen of whoever sits there was not put into the session by
+/// anybody, so a share of the session does not reach it. A program on a screen
+/// of its own is like one in a terminal.
+#[test]
+fn a_share_of_the_session_is_not_one_of_the_screen() {
+    let host = Host::new(&no_browser()).unwrap();
+    let _maker = maker_on_a_desk(host.here.home.path(), &host.here.socket(), &[]);
+    let screen = || phux_window::screen(&Of::default()).unwrap();
+    let options = Options {
+        argv: sh("exit"),
+        ..Options::default()
+    };
+
+    let all = format!("*@session:{}", host.session);
+    let mut guest = host.guest("session", &all);
+    let app = phux_window::app(&options).unwrap();
+    host.opens_as(&mut guest, app).unwrap();
+    is_refused("open a screen", &host.opens_as(&mut guest, screen()));
+
+    let mut named = host.guest("screen", "observe,create,input@display");
+    host.opens_as(&mut named, screen()).unwrap();
 }

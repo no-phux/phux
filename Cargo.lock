@@ -3755,30 +3755,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "phux-producer"
-version = "0.192.4"
-dependencies = [
- "accessibility",
- "accessibility-sys",
- "base64 0.23.1",
- "core-foundation",
- "core-graphics",
- "futures-util",
- "jiff",
- "phux-client",
- "phux-config",
- "phux-protocol",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-tungstenite",
- "tracing",
- "zbus",
-]
-
-[[package]]
 name = "phux-protocol"
 version = "0.192.4"
 dependencies = [
@@ -3988,7 +3964,11 @@ dependencies = [
 name = "phux-window"
 version = "0.192.4"
 dependencies = [
+ "accessibility",
+ "accessibility-sys",
  "bytes",
+ "core-foundation",
+ "core-graphics",
  "phux-client",
  "phux-client-core",
  "phux-core",

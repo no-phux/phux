@@ -11,9 +11,9 @@ use std::time::Instant;
 use rustix::fs::{MemfdFlags, memfd_create};
 use tokio::io::Interest;
 use wayland_client::backend::WaylandError;
-use wayland_client::globals::{GlobalListContents, registry_queue_init};
+use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
 use wayland_client::protocol::wl_buffer::WlBuffer;
-use wayland_client::protocol::wl_output::WlOutput;
+use wayland_client::protocol::wl_output::{self, WlOutput};
 use wayland_client::protocol::wl_pointer::{Axis, AxisSource, ButtonState};
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_seat::WlSeat;
@@ -41,8 +41,8 @@ use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::Z
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1;
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1;
 
-use crate::keys::Act;
-use crate::picture::Shot;
+use super::keys::Act;
+use super::picture::Shot;
 
 /// What a text is called, the best first.
 const TEXT: [&str; 4] = [
@@ -89,12 +89,16 @@ struct Offer {
 #[derive(Debug)]
 struct State {
     shm: WlShm,
+    /// Its outputs, and what they are called.
+    outputs: Vec<(WlOutput, String)>,
     asked: Vec<Asked>,
     taken: VecDeque<Taken>,
     offers: Vec<Offer>,
     /// What Ctrl+C took, and what is only marked.
     copied: Option<ZwlrDataControlOfferV1>,
     marked: Option<ZwlrDataControlOfferV1>,
+    /// Whether something was marked after that was copied.
+    is_marked_last: bool,
 }
 
 /// The screen of `socket`.
@@ -116,41 +120,62 @@ fn lacks(why: impl std::fmt::Display) -> Error {
     Error::other(format!("this screen cannot be shown: {why}"))
 }
 
+/// Say hello, and learn what outputs there are. This waits for the answer.
+fn meets(link: UnixStream) -> Result<(Connection, GlobalList, EventQueue<State>, State)> {
+    let link = Connection::from_socket(link).map_err(lacks)?;
+    let (globals, mut queue) = registry_queue_init::<State>(&link).map_err(lacks)?;
+    let to = queue.handle();
+    let all = globals.contents().clone_list();
+    let outputs = all.iter().filter(|one| one.interface == "wl_output");
+    let mut state = State {
+        shm: globals.bind(&to, 1..=1, ()).map_err(lacks)?,
+        outputs: outputs
+            .map(|one| {
+                let version = one.version.min(4);
+                (
+                    globals.registry().bind(one.name, version, &to, ()),
+                    String::new(),
+                )
+            })
+            .collect(),
+        asked: Vec::new(),
+        taken: VecDeque::new(),
+        offers: Vec::new(),
+        copied: None,
+        marked: None,
+        is_marked_last: false,
+    };
+    queue.roundtrip(&mut state).map_err(lacks)?;
+    Ok((link, globals, queue, state))
+}
+
 impl Screen {
     /// Join the screen at `socket`, with a pointer and a keyboard. They stay on
-    /// it: a program drops keys while a keyboard comes and goes.
-    pub(crate) async fn join(socket: &Path, keymap: &str) -> Result<Self> {
+    /// it: a program drops keys while a keyboard comes and goes. It is seen as
+    /// the output of this name shows it, or else as the first does.
+    pub(crate) async fn join(socket: &Path, name: Option<&str>, keymap: &str) -> Result<Self> {
         let link = UnixStream::connect(socket)?;
         let ready = link.try_clone()?;
         ready.set_nonblocking(true)?;
-        let joined = tokio::task::spawn_blocking(move || {
-            let link = Connection::from_socket(link).map_err(lacks)?;
-            let (globals, queue) = registry_queue_init::<State>(&link).map_err(lacks)?;
-            Ok::<_, Error>((link, globals, queue))
-        });
-        let (link, globals, queue) = joined.await??;
+        let joined = tokio::task::spawn_blocking(move || meets(link));
+        let (link, globals, queue, state) = joined.await??;
         let to = queue.handle();
+        let output = state.output(name)?;
         let seat: WlSeat = globals.bind(&to, 1..=1, ()).map_err(lacks)?;
-        let pointers: ZwlrVirtualPointerManagerV1 = globals.bind(&to, 1..=1, ()).map_err(lacks)?;
+        let pointers: ZwlrVirtualPointerManagerV1 = globals.bind(&to, 2..=2, ()).map_err(lacks)?;
         let keyboards: ZwpVirtualKeyboardManagerV1 = globals.bind(&to, 1..=1, ()).map_err(lacks)?;
         let copies: ZwlrDataControlManagerV1 = globals.bind(&to, 2..=2, ()).map_err(lacks)?;
         let clipboard = copies.get_data_device(&seat, &to, ());
+        let on = Some(&output);
         let screen = Self {
-            state: State {
-                shm: globals.bind(&to, 1..=1, ()).map_err(lacks)?,
-                asked: Vec::new(),
-                taken: VecDeque::new(),
-                offers: Vec::new(),
-                copied: None,
-                marked: None,
-            },
+            state,
             ready: tokio::net::UnixStream::from_std(ready)?,
             began: Instant::now(),
-            output: globals.bind(&to, 1..=1, ()).map_err(lacks)?,
             shots: globals.bind(&to, 3..=3, ()).map_err(lacks)?,
-            pointer: pointers.create_virtual_pointer(Some(&seat), &to, ()),
+            pointer: pointers.create_virtual_pointer_with_output(Some(&seat), on, &to, ()),
             keyboard: keyboards.create_virtual_keyboard(&seat, &to, ()),
             clipboard: (copies, clipboard),
+            output,
             link,
             queue,
         };
@@ -247,20 +272,23 @@ impl Screen {
 
     /// Scroll by so many points, down and to the right.
     pub(crate) fn wheel(&self, dx: f64, dy: f64) -> Result<()> {
-        // As two fingers do it: a wheel turns by notches.
-        self.pointer.axis_source(AxisSource::Finger);
         for (axis, by) in [(Axis::VerticalScroll, dy), (Axis::HorizontalScroll, dx)] {
             if by != 0.0 {
+                // As two fingers do it: a wheel turns by notches.
                 self.pointer.axis(self.time(), axis, by);
+                self.turned_by(AxisSource::Finger);
+                self.pointer.axis_stop(self.time(), axis);
+                self.turned_by(AxisSource::Finger);
             }
         }
-        self.pointer.frame();
-        self.pointer.axis_source(AxisSource::Finger);
-        for axis in [Axis::VerticalScroll, Axis::HorizontalScroll] {
-            self.pointer.axis_stop(self.time(), axis);
-        }
-        self.pointer.frame();
         self.flush()
+    }
+
+    /// End one step of one axis. To sway, a source is that of the axis before
+    /// it, and it dies of a step with two sources.
+    fn turned_by(&self, source: AxisSource) {
+        self.pointer.axis_source(source);
+        self.pointer.frame();
     }
 
     /// Turn the wheel by one notch, down or to the right.
@@ -271,9 +299,8 @@ impl Screen {
             Axis::VerticalScroll
         };
         let far = NOTCH * f64::from(by);
-        self.pointer.axis_source(AxisSource::Wheel);
         self.pointer.axis_discrete(self.time(), axis, far, by);
-        self.pointer.frame();
+        self.turned_by(AxisSource::Wheel);
         self.flush()
     }
 
@@ -314,9 +341,15 @@ impl Screen {
         self.flush()
     }
 
-    /// Where the text comes out that is marked there, or that was copied last.
+    /// Where the text comes out that was marked or copied there last.
     pub(crate) fn copied(&self) -> Result<Option<File>> {
-        for of in [&self.state.marked, &self.state.copied] {
+        let (copied, marked) = (&self.state.copied, &self.state.marked);
+        let newest = if self.state.is_marked_last {
+            [marked, copied]
+        } else {
+            [copied, marked]
+        };
+        for of in newest {
             let there = of.as_ref().and_then(|of| {
                 let offer = self.state.offers.iter().find(|offer| offer.of == *of)?;
                 let mut kinds = TEXT.into_iter();
@@ -345,6 +378,17 @@ impl Asked {
 }
 
 impl State {
+    fn output(&self, name: Option<&str>) -> Result<WlOutput> {
+        let mut all = self.outputs.iter();
+        let found = all.find(|(_, called)| name.is_none_or(|name| name == called));
+        let found = found.map(|(output, _)| output.clone());
+        found.ok_or_else(|| {
+            let all = self.outputs.iter().map(|(_, called)| called.as_str());
+            let all = all.collect::<Vec<_>>().join(", ");
+            lacks(format!("it is not one of these: {all}"))
+        })
+    }
+
     /// Give sway a place to draw into.
     fn place(&self, frame: &ZwlrScreencopyFrameV1) -> Result<()> {
         let Some(asked) = self.asked.iter().find(|one| one.frame == *frame) else {
@@ -415,6 +459,24 @@ impl State {
     }
 }
 
+impl Dispatch<WlOutput, ()> for State {
+    fn event(
+        state: &mut Self,
+        output: &WlOutput,
+        event: wl_output::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Name { name } = event {
+            let mut all = state.outputs.iter_mut();
+            if let Some(one) = all.find(|(one, _)| one == output) {
+                one.1 = name;
+            }
+        }
+    }
+}
+
 impl Dispatch<ZwlrScreencopyFrameV1, ()> for State {
     fn event(
         state: &mut Self,
@@ -474,10 +536,12 @@ impl Dispatch<ZwlrDataControlDeviceV1, ()> for State {
                 state.offers.push(Offer { of: id, kinds });
             }
             Event::Selection { id } => {
+                state.is_marked_last &= id.is_none();
                 state.copied = id;
                 state.forget();
             }
             Event::PrimarySelection { id } => {
+                state.is_marked_last |= id.is_some();
                 state.marked = id;
                 state.forget();
             }
@@ -543,7 +607,6 @@ impl Dispatch<WlRegistry, GlobalListContents> for State {
 }
 
 delegate_noop!(State: ignore WlBuffer);
-delegate_noop!(State: ignore WlOutput);
 delegate_noop!(State: ignore WlSeat);
 delegate_noop!(State: ignore WlShm);
 delegate_noop!(State: WlShmPool);

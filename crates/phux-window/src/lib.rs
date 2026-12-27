@@ -2,19 +2,18 @@
 //!
 //! One program holds those of a server ([`run`]). To the server it is a creator
 //! like any other ([`phux_tile`] is its place there), and says what it makes
-//! ([`CREATOR`]). Each block is a screen of its own: a sway that draws into
-//! memory, with one program or whatever a terminal starts there. Nothing of it
-//! is on the screen of whoever sits at this computer.
+//! ([`CREATOR`]). An [`APP`] on Linux is a screen of its own: a sway that draws
+//! into memory, with one program or whatever a terminal starts there. Nothing of
+//! it is on the screen of whoever sits at this computer. A [`SCREEN`] is exactly
+//! that one, and a [`WINDOW`] is one that is on it. A Mac has no private
+//! screens, so there an [`APP`] is a program on the person's own.
 //!
-//! - `app`: one such screen, from its start to its end.
-//! - `private`: starting it, and what a program needs to be on it.
+//! - `run`: the program that holds them all.
+//! - `view`: what each of them is: a film, and hands on it.
 //! - `methods`: what can be asked of it by name.
-//! - `wayland`: being a client of a screen: its pictures, a pointer, a
-//!   keyboard, the clipboard.
-//! - `sway`: its size and its windows.
-//! - `tree`: what is in its windows, by role and name.
-//! - `keys`: keys, as such a keyboard has them.
-//! - `picture`: pixels as a picture.
+//! - `desk`: one on the screen of whoever sits here, and `notice`, which tells
+//!   them.
+//! - `linux` and `mac`: how each system does it.
 //! - `open`: having one made, from any other program.
 
 #![forbid(unsafe_code)]
@@ -24,23 +23,16 @@ mod declare;
 mod open;
 
 #[cfg(target_os = "linux")]
-mod app;
-#[cfg(target_os = "linux")]
-mod keys;
-#[cfg(target_os = "linux")]
-mod methods;
-#[cfg(target_os = "linux")]
-mod picture;
-#[cfg(target_os = "linux")]
-mod private;
-#[cfg(target_os = "linux")]
-mod sway;
-#[cfg(target_os = "linux")]
-mod tree;
-#[cfg(target_os = "linux")]
-mod wayland;
+mod linux;
+#[cfg(target_os = "macos")]
+mod mac;
 
-#[cfg(target_os = "linux")]
-pub use app::run;
-pub use declare::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, Options};
-pub use open::app;
+mod desk;
+mod methods;
+mod notice;
+mod run;
+mod view;
+
+pub use declare::{APP, CREATOR, ENDS_WITH, ENV, FORMAT, Of, Options, SCREEN, WINDOW};
+pub use open::{app, screen, window};
+pub use run::run;

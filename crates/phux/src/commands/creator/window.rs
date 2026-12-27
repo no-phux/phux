@@ -3,7 +3,6 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-#[cfg(target_os = "linux")]
 pub(super) fn run(runtime: &tokio::runtime::Runtime, socket: &Path) -> ExitCode {
     // As for pages, it goes on when the pane that one was opened from closes.
     let _ = rustix::process::setsid();
@@ -14,10 +13,4 @@ pub(super) fn run(runtime: &tokio::runtime::Runtime, socket: &Path) -> ExitCode 
             ExitCode::FAILURE
         }
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn run(_: &tokio::runtime::Runtime, _: &Path) -> ExitCode {
-    error!("creator window: only a computer with Linux has screens for programs");
-    ExitCode::FAILURE
 }

@@ -154,11 +154,10 @@ fn say_unused() {
 #[must_use]
 pub fn programs() -> Programs {
     let own = [
-        (phux_page::CREATOR, "page", true),
-        (phux_window::CREATOR, "window", cfg!(target_os = "linux")),
+        (phux_page::CREATOR, "page"),
+        (phux_window::CREATOR, "window"),
     ];
-    let there = own.into_iter().filter(|(.., is_here)| *is_here);
-    let named = there.filter_map(|(name, does, _)| {
+    let named = own.into_iter().filter_map(|(name, does)| {
         let args = vec!["creator".into(), does.into()];
         Some((name.parse().ok()?, args))
     });

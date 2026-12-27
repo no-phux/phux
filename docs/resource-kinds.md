@@ -94,11 +94,10 @@ after them.
 | --- | --- |
 | A document served over a pipe | [A creator](./creators.md) of your own |
 | The ready-made tiles of a folder and of notifications | |
-| `phux agent tree mirror`, `phux agent surface mirror`: another program's window or a whole screen | Web pages only |
-| `[[mirrors]]`, and picking a screen in an app | |
+| `phux agent tree mirror`, `phux agent surface mirror`: a window or a whole screen | [`phux spawn --window`](./private-displays.md#your-own-screen), and `phux agent tree` reads it |
+| `[[mirrors]]` | The tile comes back by itself with its session |
+| Picking a screen in an app | `phux spawn --window screen` |
 | `[[producers]]` | `phux creator run` in a pane. It connects again by itself, but nothing starts it |
-| `phux spawn --app NAME` without `--browser`, on a Mac | `phux spawn -- open -a NAME`; its window opens on your screen |
-| `phux agent display run -- COMMAND` | `phux spawn --display -- COMMAND` |
 | `phux spawn --satellite HOST` | `phux spawn --target HOST/@N` opens one beside a block there |
 
 ## Where it is in the code

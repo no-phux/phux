@@ -33,5 +33,14 @@ wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 zbus = { version = "6.2", default-features = false, features = ["tokio"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+accessibility = "0.2.0"
+accessibility-sys = "0.2.0"
+core-foundation = "0.10"
+# Safe calls that post input; `highsierra` has those that scroll, `elcapitan`
+# those to one program.
+core-graphics = { version = "0.24", features = ["elcapitan", "highsierra"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
+
 [dev-dependencies]
 tempfile.workspace = true

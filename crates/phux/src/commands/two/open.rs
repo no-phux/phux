@@ -314,6 +314,10 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
         let mut app = window::app(name, args.command, args.cwd)?;
         keeps(&mut app, keep);
         put(&mut two, app, operation, at).await?
+    } else if let Some(name) = &args.window {
+        let mut screen = window::shown(name)?;
+        keeps(&mut screen, keep);
+        put(&mut two, screen, operation, at).await?
     } else {
         let want = ToMake {
             argv: args.command,
@@ -370,13 +374,16 @@ fn page_at(browser: &str, url: &str, args: &[String]) -> Result<Opening, Refusal
 
 /// `phux agent app run chrome --browser URL`: the page is beside the block this
 /// was typed in, or beside `pane`, and stays when this ends.
-pub(super) async fn page(
+pub(super) async fn program(
     mut two: Two,
     pane: Option<&str>,
-    (browser, url): (&str, &str),
+    (name, url): (String, Option<String>),
     args: Vec<String>,
 ) -> Done {
-    let opening = page_at(browser, url, &args)?;
+    let opening = match url {
+        Some(url) => page_at(&name, &url, &args)?,
+        None => window::app(name, args, None)?,
+    };
     let at = beside(&mut two, pane.unwrap_or("."), SpawnSplit::Vertical, 0.5).await;
     let made = put(&mut two, opening, None, at).await?;
     Ok(say_made(&two, made))

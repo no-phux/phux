@@ -4,7 +4,9 @@ use phux_client::blocks::LinkError;
 use phux_client_core::blocks::Opening;
 use phux_core::block::{FlavorRef, Opaque};
 
-use crate::declare::{APP, CREATOR, FORMAT, Options};
+use serde::Serialize;
+
+use crate::declare::{APP, CREATOR, FORMAT, Of, Options, SCREEN, WINDOW};
 
 /// A screen of its own, as `options` say.
 ///
@@ -12,10 +14,32 @@ use crate::declare::{APP, CREATOR, FORMAT, Options};
 ///
 /// When they cannot be written.
 pub fn app(options: &Options) -> Result<Opening, LinkError> {
+    opens(APP, options)
+}
+
+/// The screen of whoever sits at that computer.
+///
+/// # Errors
+///
+/// When `of` cannot be written.
+pub fn screen(of: &Of) -> Result<Opening, LinkError> {
+    opens(SCREEN, of)
+}
+
+/// A window that a program of that computer shows already.
+///
+/// # Errors
+///
+/// When `of` cannot be written.
+pub fn window(of: &Of) -> Result<Opening, LinkError> {
+    opens(WINDOW, of)
+}
+
+fn opens(flavor: &str, options: &impl Serialize) -> Result<Opening, LinkError> {
     let broken = |why: &dyn std::fmt::Display| LinkError::Nonsense(why.to_string());
     let flavor = FlavorRef {
         creator: CREATOR.parse().map_err(|why| broken(&why))?,
-        flavor: APP.parse().map_err(|why| broken(&why))?,
+        flavor: flavor.parse().map_err(|why| broken(&why))?,
         from: None,
         base: None,
     };
