@@ -48,7 +48,7 @@ pub(in crate::ui) fn drawer(desk: &Desk, t: &Tokens) -> Option<El> {
             .py(s.s2)
             .gap(s.s3)
             .children(approvals.iter().map(|one| {
-                let card = crate::ui::inbox::approval_card(desk, one, false, t);
+                let card = crate::ui::inbox::approval_card(desk, one, t);
                 raised(format!("inbox-two-approval-{}", one.id), t).child(card)
             }))
             .children(items.iter().map(|item| self::item(desk, item, t)));

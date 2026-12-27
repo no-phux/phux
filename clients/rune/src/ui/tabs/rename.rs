@@ -33,65 +33,31 @@ fn rename_field(desk: &Desk, t: &Tokens) -> El {
         )
 }
 
-/// Renaming a tab or session: a short question, so the kit's fitted dialog.
-pub(in crate::ui) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
-    let t = ink;
-    let s = &t.space;
-    let title = match desk.connection.tabs.renaming.as_ref()? {
+const fn title(what: &Renaming) -> &'static str {
+    #[cfg(feature = "line2")]
+    use phux_core::block::CloseTarget;
+    match what {
         Renaming::Session(_) => "Rename session",
         Renaming::Tab(_) => "Rename tab",
-    };
-    // A phone has no Return or Esc to name, and takes a thumb.
-    if desk.phone.is_some() {
-        return Some(phone_rename(desk, title, t));
+        #[cfg(feature = "line2")]
+        Renaming::OnTwo(.., CloseTarget::Session(_)) => "Rename session",
+        #[cfg(feature = "line2")]
+        Renaming::OnTwo(.., CloseTarget::Tab(_)) => "Rename tab",
+        #[cfg(feature = "line2")]
+        Renaming::OnTwo(.., CloseTarget::Block(_)) => "Rename pane",
     }
-    // Each key draws as its keycap beside the word, as the confirmation
-    // sheet's do (`ui/status/confirm.rs`).
-    let save = save_button(Button::new("Save").shortcut("return").show_shortcut(), t);
-    let cancel = Button::new("Cancel")
-        .shortcut("escape")
-        .show_shortcut()
-        .variant(ButtonVariant::Outline)
-        .on_press(Desk::cancel_rename)
-        .build(&t.kit)
-        .key("rename-cancel")
-        .label("Cancel");
-    let caption = desk.rename_automatic().map(|_| {
-        text(crate::desk::RENAME_TAB_HINT)
-            .font(t.ty.caption)
-            .color(t.roles.text.dim.paint())
-            .wrap()
-            .key("rename-caption")
-    });
-    let foot = row()
-        .w_full()
-        .gap(s.s2)
-        .items_center()
-        .child(rune::el().grow(1.0))
-        .child(cancel)
-        .child(save);
-    let body = rune::col()
-        .w_full()
-        .px(s.s4)
-        .pb(s.s4)
-        .gap(s.s3)
-        .child(rename_field(desk, t))
-        .children(caption)
-        .child(foot);
-    let mut layer = Vec::new();
-    Dialog::new("rename", title)
-        .open(true)
-        .fit()
-        .width(TABS.rename_w)
-        .on_close(Desk::cancel_rename)
-        .child(body)
-        .build(&t.kit, &mut layer);
-    Some(rune::el().cover().children(layer))
+}
+
+/// Renaming what is chosen, while it is being renamed.
+pub(in crate::ui) fn rename_sheet(desk: &Desk, t: &Tokens) -> Option<El> {
+    let title = title(desk.connection.tabs.renaming.as_ref()?);
+    Some(phone_rename(desk, title, t))
 }
 
 /// Under a tab's name: what an empty one does. A session keeps a name.
 fn rename_hint(desk: &Desk, t: &Tokens) -> Option<El> {
-    matches!(desk.connection.tabs.renaming, Some(Renaming::Tab(_))).then(|| {
+    let can_be_empty = title(desk.connection.tabs.renaming.as_ref()?) != "Rename session";
+    can_be_empty.then(|| {
         rune::text(crate::desk::RENAME_TAB_HINT)
             .key("rename-hint")
             .font(t.ty.caption)

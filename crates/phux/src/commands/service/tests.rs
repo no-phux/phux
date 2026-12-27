@@ -5,8 +5,8 @@ use super::unit::tests::plan;
 use super::{
     HubEnsure, Manager, Reconcile, config_home_from, dry_run_text, ensure_hub_in_unit,
     ensure_hub_in_wrapper, home_dir_from, render_launchd_plist, render_unit, render_wrapper_script,
-    report_policy_reach_with, resolve_plan, rewrite_unit_binary, status_report, unit_socket,
-    unit_socket_override, unit_supervises,
+    resolve_plan, rewrite_unit_binary, status_report, unit_socket, unit_socket_override,
+    unit_supervises,
 };
 use std::path::Path;
 use std::path::PathBuf;
@@ -26,27 +26,6 @@ fn probe_output(raw: i32, stdout: &str, stderr: &str) -> std::process::Output {
 /// What `launchctl print` writes to stderr for a job that is not loaded.
 const LAUNCHCTL_NOT_FOUND_STDERR: &str =
     "Bad request.\nCould not find service \"com.phux.server\" in domain for user gui: 501\n";
-
-#[test]
-fn silent_systemd_policy_reconciliation_still_reloads_the_unit() {
-    let called = std::cell::Cell::new(false);
-    report_policy_reach_with(
-        Manager::Systemd,
-        std::path::Path::new("unused"),
-        false,
-        false,
-        |program, args| {
-            called.set(true);
-            assert_eq!(program, "systemctl");
-            assert_eq!(args, ["--user", "daemon-reload"]);
-            Ok(())
-        },
-    );
-    assert!(
-        called.get(),
-        "JSON mode must suppress output, not side effects"
-    );
-}
 
 /// The status report is phux's verdict plus the probe's stdout, never its
 /// stderr. An armed unit's not-found answer is the expected state,

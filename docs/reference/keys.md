@@ -67,7 +67,6 @@ A capital letter means Shift: <kbd>X</kbd> is <kbd>Shift</kbd>+<kbd>x</kbd>. Whe
 | <kbd>P</kbd> | Previous session | `previous-session` |
 | <kbd>)</kbd> | Last session | `last-session` |
 | <kbd>$</kbd> | Rename session… | `rename-session` |
-| <kbd>O</kbd> | Organize everything | `organize` |
 
 ## phux
 

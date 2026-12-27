@@ -116,7 +116,7 @@ pub(super) struct Run {
     /// The program is gone.
     over: AtomicBool,
     /// What it last looked like, once it is over.
-    last: Mutex<Option<Arc<Left>>>,
+    last: Arc<Mutex<Option<Arc<Left>>>>,
 }
 
 impl Run {
@@ -179,7 +179,7 @@ impl Run {
             token: engine.token.clone(),
             closed: AtomicBool::new(false),
             over: AtomicBool::new(false),
-            last: Mutex::new(None),
+            last: Arc::default(),
         });
         let follow = Follow {
             output: engine.handle.output.subscribe(),

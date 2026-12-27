@@ -33,7 +33,7 @@ priv fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: K
         if !carried_out(act) { continue }
         rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: move act })
     }
-    for r in move_rows(c, c.session.id) { rows.push(bphux.state.Choice { label: "${r.label} (${c.session.name})", ..r }) }
+    for r in move_rows(c, c.session.id) { rows.push(bphux.state.Choice { label: "${r.label} (${c.session.name})", ..r.clone() }) }
     for i in 0..c.tabs.len() { if i != c.active { rows.push(bphux.state.Choice { label: "Tab ${i}: ${bphux.screen.tab_name(c, c.tabs[i])}", detail: "", action: .SelectTab { index: i } }) } }
     for s in bphux.state.picker_order(c, true) { if s.id != c.session.id { rows.push(bphux.state.Choice { label: "Session: ${s.name}", detail: tab_count(s.tabs), action: .SwitchSession { name: s.name.clone() } }) } }
     for row in plugin_choices(c.plugins, map) { rows.push(row.clone()) }

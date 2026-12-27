@@ -113,11 +113,13 @@ jobs:
           name: web-page
           path: ${{ env.GHOSTTY_DIR }}/web
           if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: engine-${{ matrix.target }}
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
+          overwrite: true
 
   build:
     name: build ${{ matrix.target }}
@@ -381,6 +383,10 @@ jobs:
         run: |
           for _ in {1..60}; do
             if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name web-page --dir "$GHOSTTY_DIR/web"; then exit 0; fi
+            over="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '
+              .jobs[] | select(.name | endswith("engine aarch64-unknown-linux-gnu")) | .conclusion
+              | select(. == "failure" or . == "cancelled" or . == "timed_out")')" || over=""
+            if [ -n "$over" ]; then echo "::error::the job that makes the page: $over"; exit 1; fi
             sleep 20
           done
           echo "::error::no job of this run made the page"; exit 1

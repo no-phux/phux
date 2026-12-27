@@ -11,6 +11,7 @@ use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EventSent, HelloOk, HostViewed, SessionViewed, ToClient};
 
 use super::Records;
+use super::inner::Shown;
 use crate::blocks::link::LinkError;
 use crate::blocks::same::{changes, host_change, host_read, read, same};
 
@@ -35,7 +36,7 @@ pub(super) struct Hearing {
 enum Reading {
     /// It only listens from then on.
     Listens,
-    Host(Option<wire::HostView>),
+    Host(Option<Box<wire::HostView>>),
     Session(SessionKey, Option<Box<wire::SessionView>>),
 }
 
@@ -101,12 +102,12 @@ impl Hearing {
         subscribe.into()
     }
 
-    /// Follow the session that is shown and those that need somebody, and no
+    /// Follow the sessions that are shown and those that need somebody, and no
     /// other. Returns what is to be asked for.
     pub(super) fn follow(
         &mut self,
         records: &mut Records,
-        shown: Option<SessionKey>,
+        shown: Shown,
         number: Number<'_>,
     ) -> Result<Vec<FromClient>, LinkError> {
         let wanted = self.wanted(records, shown)?;
@@ -128,14 +129,14 @@ impl Hearing {
     fn wanted(
         &self,
         records: &Records,
-        shown: Option<SessionKey>,
+        shown: Shown,
     ) -> Result<Vec<(SessionKey, wire::SessionOn)>, LinkError> {
         let lines = records.host().map(|host| host.sessions());
         let lines = lines.unwrap_or_default();
         let mut wanted = Vec::new();
         for line in &lines {
             let key = line.session.key;
-            if line.needs_you > 0 || Some(key) == shown {
+            if line.needs_you > 0 || shown.contains(&Some(key)) {
                 let on = wire::SessionOn {
                     host: same(&line.host)?,
                     session: same(&key)?,
@@ -144,9 +145,8 @@ impl Hearing {
             }
         }
         // It may be new, or gone, and then the server says so.
-        if let Some(shown) = shown
-            && lines.iter().all(|line| line.session.key != shown)
-        {
+        let unknown = |key: &SessionKey| lines.iter().all(|line| line.session.key != *key);
+        for shown in shown.into_iter().flatten().filter(unknown) {
             let on = wire::SessionOn {
                 host: self.host,
                 session: same(&shown)?,
@@ -220,9 +220,9 @@ impl Hearing {
         };
         let (is_last, view) = (part.more != Some(true), *part.view);
         let whole = match whole.take() {
-            Some(before) if !is_last => return Ok(keep(whole, joined(before, view))),
-            None if !is_last => return Ok(keep(whole, view)),
-            Some(before) => joined(before, view),
+            Some(before) if !is_last => return Ok(keep(whole, Box::new(joined(*before, view)))),
+            None if !is_last => return Ok(keep(whole, Box::new(view))),
+            Some(before) => joined(*before, view),
             None => view,
         };
         self.reads.remove(&part.request_id);

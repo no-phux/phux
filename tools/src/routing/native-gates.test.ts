@@ -1,12 +1,7 @@
 // Exercise the actual admission/gate expressions, not a parallel policy model.
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { capture } from "../lib/process.ts";
-import { repoPath } from "../lib/repo.ts";
 import { str, table, type Table } from "../lib/value.ts";
 import {
-  action,
   concurrencyGroup,
   evaluate as evaluateIn,
   job,
@@ -20,11 +15,10 @@ import {
 import { Classifier } from "./classify.ts";
 import { runeMacosPlan } from "./rune-macos.ts";
 
-/** The expression context: a run with auto-release on, overridable per case. */
+/** The expression context: a run, overridable per case. */
 function context(github: Table, extra: Table): Table {
   return {
     github,
-    vars: { RUNE_AUTO_RELEASE: "true" },
     cancelled: () => false,
     ...extra,
   };
@@ -56,122 +50,8 @@ test("throwaway qualification CLIs skip interactive dev optimization", () => {
     CARGO_PROFILE_DEV_DEBUG: "0",
     CARGO_PROFILE_DEV_OPT_LEVEL: "0",
   });
-  for (const name of ["linux-x86_64", "linux-aarch64", "macos", "ios-native", "ios-qualify"]) {
+  for (const name of ["linux-checks", "ios-native", "ios-qualify"]) {
     expect(job(rune, name)["env"]).toBeUndefined();
-  }
-});
-
-test("desktop qualification reuses only the current checkout's simulator server", () => {
-  const host = steps(action("rune-host"));
-  const launch = host.find((step) => str(step["name"])?.startsWith("Launch the packaged app"));
-  const select = run(launch ?? {}).split('archive="$(find')[0];
-  const dir = mkdtempSync(repoPath("tools/.tmp-server-"));
-  try {
-    writeFileSync(join(dir, "phux"), "#!/bin/sh\nexit 0\n", { mode: 0o644 });
-    const choose = (fixture: string) =>
-      Bun.spawnSync(["bash", "-c", `cargo() { echo build; }\n${select}\necho "$phux"`], {
-        cwd: repoPath("."),
-        env: { ...process.env, FIXTURE: fixture },
-        stdout: "pipe",
-      })
-        .stdout.toString()
-        .trim();
-    const local = `build\n${repoPath("target/debug/phux")}`;
-    expect(choose("")).toBe(local);
-    expect(choose(dir)).toBe(local);
-    writeFileSync(join(dir, "phux.commit"), "stale\n");
-    expect(choose(dir)).toBe(local);
-    writeFileSync(join(dir, "phux.commit"), Bun.spawnSync(["git", "rev-parse", "HEAD"]).stdout);
-    expect(choose(dir)).toBe(join(dir, "phux"));
-    expect(Bun.spawnSync([join(dir, "phux")]).exitCode).toBe(0);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("macOS tests the final archive's TMD through the ignored library adapter before upload", () => {
-  const host = steps(action("rune-host"));
-  const launch = host.find((step) => str(step["name"])?.startsWith("Launch the packaged app"));
-  expect(launch?.["if"]).toBe("inputs.qualify == 'true'");
-  const script = run(launch ?? {});
-  expect(script.startsWith("set -euo pipefail\n")).toBe(true);
-  expect(script.indexOf("cargo xtask qualify")).toBeLessThan(
-    script.indexOf('if [[ "$(uname -s)" == Darwin ]]'),
-  );
-  for (const command of [
-    'evidence="$RUNNER_TEMP/qualification/tmd-adapter"',
-    'unpack="$RUNNER_TEMP/tmd-adapter-unpacked"',
-    'ditto -x -k "$archive" "$unpack"',
-    `app="$(find "$unpack" -maxdepth 1 -name 'Phux*.app' -print -quit)"`,
-    'export TMD_TEST_BIN="$app/Contents/MacOS/tmd"',
-    '--package phux-rune --lib --all-features "$filter"',
-    '-- --ignored --exact --nocapture 2>&1 | tee "$evidence/adapter.log"',
-    'grep -Fq "test $filter ... ok"',
-    "test result: ok\\. 1 passed; 0 failed;",
-    '"$evidence/context.log"',
-    '"$evidence/tmd-VERSION.txt"',
-    '"$evidence/sha256.txt"',
-  ]) {
-    expect(script).toContain(command);
-  }
-  expect(script).not.toContain("--release");
-  expect(script).not.toContain("cargo xtask bundle-tmd");
-  expect(host.indexOf(launch ?? {})).toBeLessThan(
-    host.findIndex((step) => uses(step).startsWith("actions/upload-artifact@")),
-  );
-});
-
-test("the adapter output guards reject zero tests and preserve Cargo failures in the log", () => {
-  const script = run(
-    steps(action("rune-host")).find((step) =>
-      str(step["name"])?.startsWith("Launch the packaged app"),
-    ) ?? {},
-  );
-  const guard = [
-    script.split("\n")[0],
-    script.slice(script.indexOf("filter=document_viewer"), script.lastIndexOf("\nfi")),
-  ].join("\n");
-  const directory = mkdtempSync(repoPath("tools/.tmp-tmd-adapter-"));
-  const bin = join(directory, "bin");
-  const filter = "document_viewer::tests::pinned_tmd_renders_markdown_through_the_actual_adapter";
-  const passed = `test ${filter} ... ok\ntest result: ok. 1 passed; 0 failed;`;
-  try {
-    mkdirSync(bin);
-    // Synthetic Cargo output only: never build Rust or launch a packaged app.
-    writeFileSync(
-      join(bin, "cargo"),
-      '#!/bin/sh\nprintf "%s\\n" "$TMD_FAKE_OUTPUT"\nprintf "fixture stderr\\n" >&2\nexit "$TMD_FAKE_STATUS"\n',
-      { mode: 0o755 },
-    );
-    for (const [output, status, expected] of [
-      [passed, "0", 0],
-      ["test result: ok. 0 passed; 0 failed;", "0", 1],
-      [`test ${filter} ... ok\ntest result: ok. 0 passed; 0 failed;`, "0", 1],
-      [passed.replace("1 passed", "2 passed"), "0", 1],
-      [passed.replace("0 failed", "1 failed"), "0", 1],
-      ["test another_test ... ok\ntest result: ok. 1 passed; 0 failed;", "0", 1],
-      [passed, "7", 7],
-      ["test result: FAILED. 0 passed; 1 failed;", "101", 101],
-    ] as const) {
-      const result = Bun.spawnSync(["bash", "-c", guard], {
-        cwd: repoPath("."),
-        env: {
-          ...process.env,
-          PATH: `${bin}:${process.env["PATH"] ?? ""}`,
-          evidence: directory,
-          TMD_FAKE_OUTPUT: output,
-          TMD_FAKE_STATUS: status,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      expect([output, result.exitCode]).toEqual([output, expected]);
-      const log = readFileSync(join(directory, "adapter.log"), "utf8");
-      expect(log).toContain(output);
-      expect(log).toContain("fixture stderr");
-    }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
   }
 });
 
@@ -190,8 +70,8 @@ test.each(["ci.yml", "rune-macos.yml"])(
       [group(file, newer), b],
     ]);
     expect(admitted.size).toBe(2);
-    expect(admitted.get(group(file, push))).toMatchObject({ macos: true, ios: true });
-    expect(admitted.get(group(file, newer))).toMatchObject({ macos: false, ios: false });
+    expect(admitted.get(group(file, push))).toMatchObject({ ios: true });
+    expect(admitted.get(group(file, newer))).toMatchObject({ ios: false });
     expect(evaluate(table(workflow(file)["concurrency"])["cancel-in-progress"], push)).toBe(false);
   },
 );
@@ -237,11 +117,6 @@ test("only rune-macos.yml publishes a check named rune-macos", () => {
     }
   }
   expect(found).toEqual([]);
-  for (const id of ["linux-x86_64", "linux-aarch64"] as const) {
-    const name = str(job(workflow("rune-build.yml"), id)["name"]);
-    expect(name?.includes("matrix.")).toBe(false);
-    expect(name).toBe(id);
-  }
 });
 
 test("rune-macos runs on its own events, never as a job of ci", () => {
@@ -249,10 +124,8 @@ test("rune-macos runs on its own events, never as a job of ci", () => {
   expect(Object.keys(table(mac["on"])).toSorted()).toEqual([
     "pull_request",
     "push",
-    "schedule",
     "workflow_dispatch",
   ]);
-  expect(table(mac["on"])["schedule"]).toEqual([{ cron: "47 11 * * *" }]);
   expect(Object.values(jobs(workflow("ci.yml"))).map(uses)).not.toContain(
     "./.github/workflows/rune-macos.yml",
   );
@@ -266,7 +139,7 @@ test("the cheap check builds nothing and shares no group with ci or a dispatch",
     event: { pull_request: { head: { repo: { full_name: "no-phux/phux" } } } },
   };
   const mac = workflow("rune-macos.yml");
-  const selected = { needs: { plan: { outputs: { macos: "true" } } } };
+  const selected = { needs: { plan: { outputs: { ios: "true" } } } };
   expect(evaluate(job(mac, "build")["if"], pr, selected)).toBe(false);
   expect(group("rune-macos.yml", pr)).not.toBe(group("ci.yml", pr));
   const prefixedFork = {
@@ -299,25 +172,6 @@ test("Apple qualification grants no signing, release or provisioning authority",
   const caller = job(mac, "build");
   expect(caller["secrets"]).toBeUndefined();
   expect(caller["permissions"]).toBeUndefined();
-  const fork = {
-    ...push,
-    event_name: "pull_request",
-    ref: "refs/pull/42/merge",
-    event: { pull_request: { head: { repo: { full_name: "fork/phux" } } } },
-  };
-  const signing = steps(action("rune-host")).filter((step) =>
-    run(step).includes("sign-macos-desktop.sh"),
-  );
-  expect(signing).toHaveLength(2);
-  for (const step of signing) {
-    expect(
-      evaluate(step["if"], fork, {
-        inputs: { qualify: "true" },
-        runner: { os: "macOS" },
-        startsWith: (value: string, prefix: string) => value.startsWith(prefix),
-      }),
-    ).toBe(false);
-  }
   const ios = ["ios-native", "ios-qualify"]
     .map((id) =>
       steps(job(workflow("rune-build.yml"), id))
@@ -343,7 +197,7 @@ test("the native aggregate cannot waive a selected build as skipped", () => {
       env: {
         ...process.env,
         RESULTS: JSON.stringify({
-          plan: { result: "success", outputs: { macos: selected } },
+          plan: { result: "success", outputs: { ios: selected } },
           build: { result: state },
         }),
       },
@@ -372,9 +226,6 @@ test("native completion reconciles drafts without running release-please a secon
   };
   expect(evaluate(job(release, "plan")["if"], completed)).toBe(true);
   expect(evaluate(job(release, "release-please")["if"], completed)).toBe(false);
-  const auto = workflow("rune-auto-release.yml");
-  expect(table(table(auto["on"])["workflow_run"])["workflows"]).toEqual(["ci", "rune-macos"]);
-  expect(evaluate(job(auto, "step")["if"], completed)).toBe(true);
   const ciCompleted = {
     ...completed,
     event: {
@@ -400,15 +251,5 @@ test("native completion reconciles drafts without running release-please a secon
     };
     expect(evaluate(job(release, "plan")["if"], untrusted)).toBe(false);
     expect(evaluate(job(release, "release-please")["if"], untrusted)).toBe(false);
-    expect(evaluate(job(auto, "step")["if"], untrusted)).toBe(false);
   }
-  // Both tag consumers use the same fail-closed gate.
-  expect(
-    steps(job(workflow("rune-client.yml"), "preflight"))
-      .map(run)
-      .join("\n"),
-  ).toContain("ci-green");
-  expect(capture(["git", "show", "HEAD:clients/rune/xtask/src/release/train.rs"])).toContain(
-    '"ci-green"',
-  );
 });

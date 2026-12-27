@@ -6,7 +6,7 @@
 # by the clock BLOOD does all of the rest, but only x86_64 while the push of its commit still has a run.
 #
 # That run also tries Blood's newest green commit (blood-tip.yml), which `roll` commits when every lane passes.
-# When `tip` fails, pin and result stay: a release must not wait for it. An issue tells.
+# When `tip` fails, the pin stays and none waits. An issue and a mark say so.
 name: blood
 # The next run looks for one about a whole commit.
 run-name: ${{ inputs.only && format('only {0}', inputs.only) || '' }}
@@ -166,11 +166,13 @@ jobs:
           name: engine-${{ matrix.target }}
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: endsWith(matrix.os, 'arm')
         with:
           name: web-page
           path: ${{ env.GHOSTTY_DIR }}/web
+          overwrite: true
 
   # For a candidate, which is the commit that lands.
   lint:
@@ -329,8 +331,6 @@ jobs:
       - *checkout
       - uses: ./.github/actions/rune-host
         with:
-          name: linux-x86_64
-          qualify: "false"
           phase: test
 
   passed:
@@ -476,6 +476,7 @@ jobs:
       actions: read
       contents: read
       issues: write
+      statuses: write
     uses: ./.github/workflows/blood-tip.yml
     secrets: *cachix
 

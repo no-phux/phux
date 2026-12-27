@@ -4,14 +4,14 @@ namespace desk.splits
 
 pub fn steps() -> Vec<desk.base.Command> {
     let out: Vec<desk.base.Command> = [
-        desk.base.Command { name: "next-pane", title: "Next Pane", group: .Pane, mac: "cmd-]", linux: "ctrl-shift-]", needs: .Split },
-        desk.base.Command { name: "previous-pane", title: "Previous Pane", group: .Pane, mac: "cmd-;", linux: "ctrl-shift-;", needs: .Split },
-        desk.base.Command { name: "next-tab", title: "Next Tab", group: .Session, mac: "cmd-shift-]", linux: "ctrl-shift-pagedown", does: "next-tab" },
-        desk.base.Command { name: "previous-tab", title: "Previous Tab", group: .Session, mac: "cmd-shift-[", linux: "ctrl-shift-pageup", does: "previous-tab" },
-        desk.base.Command { name: "next-session", title: "Next Session", group: .Session, mac: "cmd-down", linux: "ctrl-alt-pagedown" },
-        desk.base.Command { name: "previous-session", title: "Previous Session", group: .Session, mac: "cmd-up", linux: "ctrl-alt-pageup" },
-        desk.base.Command { name: "move-session-up", title: "Move Session Up", group: .Session, mac: "cmd-alt-shift-up", linux: "ctrl-alt-shift-pageup" },
-        desk.base.Command { name: "move-session-down", title: "Move Session Down", group: .Session, mac: "cmd-alt-shift-down", linux: "ctrl-alt-shift-pagedown" },
+        desk.base.Command { name: "next-pane", title: "Next Pane", group: .Pane, holds: true, mac: "cmd-]", linux: "ctrl-shift-]", needs: .Split },
+        desk.base.Command { name: "previous-pane", title: "Previous Pane", group: .Pane, holds: true, mac: "cmd-;", linux: "ctrl-shift-;", needs: .Split },
+        desk.base.Command { name: "next-tab", title: "Next Tab", group: .Session, holds: true, mac: "cmd-shift-]", linux: "ctrl-shift-pagedown", does: "next-tab" },
+        desk.base.Command { name: "previous-tab", title: "Previous Tab", group: .Session, holds: true, mac: "cmd-shift-[", linux: "ctrl-shift-pageup", does: "previous-tab" },
+        desk.base.Command { name: "next-session", title: "Next Session", group: .Session, holds: true, mac: "cmd-down", linux: "ctrl-alt-pagedown" },
+        desk.base.Command { name: "previous-session", title: "Previous Session", group: .Session, holds: true, mac: "cmd-up", linux: "ctrl-alt-pageup" },
+        desk.base.Command { name: "move-session-up", title: "Move Session Up", group: .Session, holds: true, mac: "cmd-alt-shift-up", linux: "ctrl-alt-shift-pageup" },
+        desk.base.Command { name: "move-session-down", title: "Move Session Down", group: .Session, holds: true, mac: "cmd-alt-shift-down", linux: "ctrl-alt-shift-pagedown" },
     ]
     for n in 1..10 { out.push(desk.base.Command { name: "tab-${n}", title: "Tab ${n}", group: .Session, mac: "cmd-${n}", linux: "alt-${n}", does: "select-tab index=${n - 1}" }) }
     out

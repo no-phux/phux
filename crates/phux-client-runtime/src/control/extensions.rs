@@ -17,7 +17,7 @@ use phux_protocol::wire::frame::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::{ControlPlane, Pending, PrivateUploadDestination};
+use super::{ControlPlane, Pending};
 
 mod types;
 mod uploads;
@@ -33,7 +33,6 @@ pub use types::{
 };
 
 struct PendingUpload {
-    destination: Option<PrivateUploadDestination>,
     /// The server incarnation whose numeric terminal id this upload names.
     origin_server: Option<Vec<u8>>,
     upload_id: FileUploadId,
@@ -75,16 +74,6 @@ impl ControlPlane {
 
     /// Queue a reconnect-safe chunked file upload.
     pub fn put_file(&mut self, terminal_id: ResourceId, extension: String, data: Vec<u8>) -> u64 {
-        self.queue_file_upload(terminal_id, extension, data, None)
-    }
-
-    pub(super) fn queue_file_upload(
-        &mut self,
-        terminal_id: ResourceId,
-        extension: String,
-        data: Vec<u8>,
-        destination: Option<PrivateUploadDestination>,
-    ) -> u64 {
         if u64::try_from(data.len()).map_or(true, |len| len > MAX_FILE_UPLOAD_SIZE) {
             return self.refuse_file_upload("file exceeds the 64 MiB upload limit");
         }
@@ -103,7 +92,6 @@ impl ControlPlane {
         self.extensions.uploads.insert(
             transfer_id,
             PendingUpload {
-                destination,
                 origin_server: self.server.as_ref().map(|server| server.id.clone()),
                 upload_id,
                 terminal_id,
@@ -157,16 +145,21 @@ impl ControlPlane {
             })
             .map(|(transfer_id, _)| *transfer_id)
             .collect::<Vec<_>>();
-        for transfer_id in &expired {
+        if expired.is_empty() {
+            return false;
+        }
+        for transfer_id in expired {
             self.finish_upload(
-                *transfer_id,
-                self.upload_failure_outcome(*transfer_id),
+                transfer_id,
+                self.upload_failure_outcome(transfer_id),
                 None,
                 None,
                 "the file-upload retry horizon expired",
             );
         }
-        !expired.is_empty()
+        // The next file waited on the one that gave up.
+        self.queue_next_upload();
+        true
     }
 
     /// Drain file-upload receipts. This queue is lossless.
@@ -375,7 +368,6 @@ impl ControlPlane {
     }
 
     pub(super) fn reset_extension_correlations(&mut self, message: &str) {
-        self.cancel_private_uploads();
         self.reset_checkouts(message);
         self.pending
             .retain(|_, pending| !matches!(pending, Pending::Call(_)));

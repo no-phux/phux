@@ -143,6 +143,7 @@ use crate::plugin_startup::{PluginStartupConfig, config_from};
 use crate::runtime::ServerEnv;
 use crate::ssh_agent::{self, Brokers as _};
 use crate::state::{OsKeys, now_stamp};
+use crate::telemetry::run_log_rotation_task;
 use crate::uplink::UplinkSource;
 use agents::Agents;
 use handover::{Before, Door, Upgrade};
@@ -566,6 +567,7 @@ pub fn until_signal(config: Config) -> Result<(), Error> {
             }
             stop.cancel();
         });
+        tokio::spawn(run_log_rotation_task());
         serve(config).await
     })
 }

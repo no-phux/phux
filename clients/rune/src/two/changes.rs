@@ -3,8 +3,8 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use phux_client::blocks::{Became, Once};
-use phux_client_core::blocks::{OpenTab, Request, title};
-use phux_core::block::{BlockKey, CloseTarget};
+use phux_client_core::blocks::{OpenTab, Request};
+use phux_core::block::{BlockKey, CloseTarget, PlaceAt, Side};
 use phux_core::resource::TerminalLaunch;
 use phux_core::{Attrs, OperationId, SessionKey, SessionLifetime};
 use phux_protocol::v2 as wire;
@@ -65,6 +65,38 @@ impl Two {
         let folder = is_here.then(|| self.folder()).flatten();
         for tab in shell(folder) {
             self.make(What::Make, Request::open_tab(session, None, &tab));
+        }
+    }
+
+    /// A tab with this program in the session on screen.
+    pub(crate) fn run_in_tab(&mut self, argv: Vec<String>) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        let launch = TerminalLaunch {
+            argv,
+            cwd: self.folder().map(Into::into),
+            ..TerminalLaunch::default()
+        };
+        for tab in terminal(launch) {
+            self.make(What::Make, Request::open_tab(session, None, &tab));
+        }
+    }
+
+    /// A shell beside a block, in the folder of that one.
+    pub(crate) fn split(&mut self, session: SessionKey, block: BlockKey, side: Side) {
+        let cwd = self.computer.records(|records| {
+            let live = records.session(session)?.live_of(block)?;
+            live.status.as_ref()?.directory.clone()
+        });
+        let launch = TerminalLaunch {
+            cwd: cwd.map(Into::into),
+            ..TerminalLaunch::default()
+        };
+        let share = None;
+        if let Ok(shell) = phux_client::blocks::terminal(launch) {
+            let at = PlaceAt::Beside { block, side, share };
+            self.make(What::Make, Request::open(&shell, at, None));
         }
     }
 
@@ -153,23 +185,6 @@ impl Two {
         self.wish = block;
         self.going = None;
         true
-    }
-
-    /// What a person calls it, while it is there.
-    pub(crate) fn name_of(&self, session: SessionKey, thing: CloseTarget) -> Option<String> {
-        self.computer.records(|records| {
-            if let CloseTarget::Session(session) = thing {
-                let mut lines = records.host()?.sessions().into_iter();
-                let line = lines.find(|line| line.session.key == session)?;
-                return Some(line.session.name.clone());
-            }
-            let view = records.session(session)?;
-            match thing {
-                CloseTarget::Block(block) => view.block(block).map(|_| title(view, block)),
-                CloseTarget::Tab(tab) => view.tab(tab).map(|_| self.own().tab_title(view, tab)),
-                CloseTarget::Session(_) => None,
-            }
-        })
     }
 
     fn free_name(&self) -> String {

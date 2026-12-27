@@ -183,7 +183,7 @@ e2e MODE="serial": worktree-claim && (worktree-verify "e2e")
     # A hosted runner has four cores, and most of these tests wait.
     if [[ "${NEXTEST_PROFILE:-}" == ci ]]; then scheduling=(--test-threads=2); fi
     if [[ "$1" == local ]]; then
-      scheduling=(--profile=local-e2e --test-threads=4)
+      scheduling=(--test-threads=4)
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
       "${scheduling[@]}" --retries=2 -E "$e2e_filter"
@@ -227,7 +227,7 @@ stress: worktree-claim
 [group('test')]
 [doc('Long soak of a 2.0 server.')]
 soak-two MINUTES="60": worktree-claim
-    SOAK_MINUTES={{MINUTES}} cargo test --locked --release -p phux \
+    SOAK_MINUTES={{MINUTES}} cargo test --locked --profile icount -p phux \
       --test server2 -- --ignored --exact soak::nothing_rises
 
 

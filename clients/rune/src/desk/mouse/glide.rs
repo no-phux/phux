@@ -36,7 +36,6 @@ pub(crate) struct Wheel {
 /// Where a view is in its history.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Place {
-    offset: u64,
     pub(super) at_tail: bool,
     /// The rows anything has scrolled it, net, toward newer rows. The
     /// offset alone cannot tell: older history that loads above the view
@@ -138,16 +137,17 @@ impl Desk {
             .is_some_and(|frame| !frame.buffer.fringe.is_empty())
     }
 
-    /// The first history row `terminal`'s viewport shows.
+    #[cfg(test)]
     pub(crate) fn history_offset(&self, terminal: &ResourceId) -> Option<u64> {
-        self.place(terminal).map(|place| place.offset)
+        let client = self.connection.client.as_ref()?;
+        let frame = client.acquire_view(self.view_of(terminal)?)?;
+        Some(frame.scrollbar.offset)
     }
 
     pub(super) fn place(&self, terminal: &ResourceId) -> Option<Place> {
         let client = self.connection.client.as_ref()?;
         let frame = client.acquire_view(self.view_of(terminal)?)?;
         Some(Place {
-            offset: frame.scrollbar.offset,
             at_tail: frame.scrollbar.at_tail(),
             scrolled: frame.scrolled,
         })

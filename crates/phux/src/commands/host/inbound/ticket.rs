@@ -26,7 +26,7 @@ pub(crate) enum TicketMode {
 impl TicketMode {
     pub(crate) fn from_flags(mail_only: bool, share_only: bool) -> Self {
         if share_only {
-            Self::Invalid(*super::no_shares())
+            Self::Invalid(super::no_shares())
         } else if mail_only {
             Self::MailOnly
         } else {

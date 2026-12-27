@@ -188,8 +188,13 @@ fn minting_and_revoking_a_share_grant_writes_an_audit_row() {
     let fx = fixture();
     let dir = tempfile::tempdir().unwrap();
     crate::audit::capture_for_test(dir.path(), crate::audit::ROTATE_BYTES);
-    let (_, registered) = enroll_share(&fx.paths, "read@share:album/img");
+    // Each look reads the file again.
+    let reloading = ReloadingWorkloadRegistry::load(fx.paths.registry.clone()).unwrap();
+    let look = |leaf: &CertificateDer<'_>| reloading.lookup_certificate(leaf.as_ref()).is_none();
+    let (leaf, registered) = enroll_share(&fx.paths, "read@share:album/img");
+    assert!(look(&leaf), "it is no key to a terminal");
     WorkloadRegistry::revoke(&fx.paths.registry, &registered.id).unwrap();
+    assert!(look(&leaf));
     crate::audit::release_test_capture();
 
     let records: Vec<crate::audit::AuditRecord> = crate::audit::read_records(dir.path())

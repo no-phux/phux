@@ -4,8 +4,6 @@
 //! While the server is away the ports here stay taken, and refuse. When it is
 //! back they work again, and the ones there are asked for anew.
 
-mod calls;
-mod carry;
 mod here;
 mod keys;
 
@@ -14,6 +12,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::blocks::Link;
+use phux_client::blocks::forward::{Calls, Failed, Here, to_here};
 use phux_client_runtime::control::forward::{LocalTarget, target_label};
 use phux_config::machine_policy::Feature;
 use phux_protocol::forward::{ForwardListener, ForwardSpec};
@@ -27,8 +26,6 @@ use crate::commands::attach::far::{given_up, last_try};
 use crate::commands::forward::{Plan, Spec};
 use crate::commands::forward_list::{closed_json, listed_json, print_table};
 use crate::commands::{ForwardAction, ForwardArgs};
-use calls::{Calls, Failed};
-use here::Here;
 
 /// How long to wait before the server is asked for again.
 const AGAIN: Duration = Duration::from_secs(1);
@@ -247,7 +244,12 @@ impl Forwards {
                 Some(News::Accepted { listener, id }) => {
                     let of = self.there.iter().find(|one| one.id == Some(listener));
                     if let Some(of) = of {
-                        tokio::spawn(carry::to_here(calls.clone(), id, of.to.clone()));
+                        let carried = to_here(calls.clone(), id, of.to.clone());
+                        tokio::spawn(async move {
+                            if let Err(why) = carried.await {
+                                warn!("{why}");
+                            }
+                        });
                     }
                 }
                 Some(News::Stopped { listener }) => self.was_stopped(listener),

@@ -36,22 +36,11 @@
 
 use phux_protocol::ids::{KEY_MIN_PREFIX, KEY_TEXT_LEN, ResourceId};
 
-#[cfg(doc)]
-use crate::org::OrgInventory;
-
-mod agent;
-mod miss;
 mod nearest;
 mod resolve;
 
-pub use agent::AgentResolveError;
-pub(crate) use agent::{AgentIndex, AgentTarget, resolve_agent, resolve_agent_for_input};
-pub use miss::Miss;
 pub use nearest::nearest;
 pub use resolve::format_terminal_id;
-pub(crate) use resolve::resolve;
-pub(crate) use resolve::resolve_label;
-pub(crate) use resolve::{Arrangements, ResolveContext, TagIndex, resolve_in, resolve_with_tags};
 
 /// A parsed selector. Resolution happens later against a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]

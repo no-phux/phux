@@ -20,7 +20,7 @@ impl Phone {
     }
 
     /// The one change that was asked for.
-    fn change(&self) -> (wire::OperationId, Op) {
+    pub(super) fn change(&self) -> (wire::OperationId, Op) {
         let (once, _) = self.scene.asked();
         let changes = once.into_iter().filter_map(|(operation, once)| match once {
             Once::Change(request) => Some((operation, Request::op(&request).clone())),

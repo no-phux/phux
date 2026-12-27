@@ -12,12 +12,17 @@ use crate::upgrade::{TWO, TWO_WITH_COPIES};
 pub const PREFLIGHT_PASSED: &str = "upgrade-blob-readable";
 
 /// Printed after it for a server that carries engines beside the pictures, in
-/// a file marked [`TWO`], and only for a program that says so. Servers since
-/// mark a file with engines [`TWO_WITH_COPIES`].
+/// a file marked `TWO`, and only for a program that says so. Servers since
+/// mark a file with engines `TWO_WITH_COPIES`.
 ///
 /// A build whose engine has another format must not print it: those servers
 /// don't fall back to pictures, and could never be upgraded to it.
 pub const READS_ENGINES: &str = "upgrade-engines-readable";
+
+/// Printed after it by a program that serves a socket of any name. One before
+/// it takes each but the usual one for that of a 1.x server, and would end
+/// everything in the server that it goes on from.
+pub const SERVES_ANY_NAME: &str = "upgrade-any-socket-name";
 
 /// Said by a build without a 1.x server of what a 1.x one wrote. That server
 /// goes on with its own program, and whoever updated hears no more of it than

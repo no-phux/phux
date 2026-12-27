@@ -504,3 +504,37 @@ fn relaunch_cannot_silently_enroll_a_different_key() {
     let message = error(fixture.lane.resume_identity(&super::valid_report()));
     assert!(message.contains("same saved device identity"));
 }
+
+/// The guest's own command is what proves the yes.
+#[test]
+fn hands_count_only_when_the_guest_heard_the_yes() {
+    let good = json!({"schema": 1, "tab": "made", "swipe": "went back", "copied": "HANDS"});
+    let hands = |written: Option<Value>, says_yes: bool| {
+        let mut fixture = running(move |argv, documents| {
+            if is(argv, &["simctl", "spawn", UDID, "notifyutil"]) {
+                if let Some(written) = &written {
+                    write(&documents.join("rune-hands.json"), written);
+                }
+                return Some(super::ok());
+            }
+            if argv.get(1).is_none_or(|verb| verb != "kill") {
+                return None;
+            }
+            assert!(documents.join("rune-hands.json").exists(), "it asks after");
+            write(&documents.join("rune-answer.json"), &json!({"schema": 1}));
+            Some(if says_yes { super::ok() } else { Reply::Fail })
+        });
+        fixture.lane.guest = Some(super::super::lane::Env::default());
+        let passed = fixture.lane.qualify_hands(42).is_ok();
+        assert_eq!(passed, fixture.out("ios-answer.png").exists());
+        passed
+    };
+    assert!(hands(Some(good.clone()), true));
+    assert!(!hands(Some(good.clone()), false));
+    assert!(!hands(None, true));
+    for field in ["tab", "swipe", "copied"] {
+        let mut less = good.clone();
+        less[field] = Value::Null;
+        assert!(!hands(Some(less), true), "{field}");
+    }
+}

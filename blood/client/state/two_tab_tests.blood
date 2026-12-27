@@ -47,7 +47,7 @@ test "what a program shows and nobody gave a place is in the list until it is on
 test "a tab may be chosen before it is here, and what is typed then is for it" {
     let c = hidden_one()?
     assert c.client.tabs.len() == 1 && c.hidden().len() == 1 && c.hidden()[0].0 == PaneId.local(3)
-    c.act(.ShowHidden)
+    c.act(.PaneToTab { pane: PaneId.local(3) })
     c.act(.SelectTab { index: 1 })
     c.act(typed_a())
     assert c.client.active == 0 && inputs(mut c) == 0
@@ -63,9 +63,21 @@ test "a pane that is brought back gets the keyboard" {
     assert c.client.active == 1 && c.client.tabs[1].focus == PaneId.local(3)
 }
 
-test "a tab chosen after that one counts" {
+test "hidden panes that are shown again get the keyboard, with what was typed meanwhile" {
     let c = hidden_one()?
     c.act(.ShowHidden)
+    c.act(typed_a())
+    let out = gone_out(mut c)
+    assert !out.any({ f => f.0 == bphux.two.INPUT })
+    let asked = out.find({ f => f.0 == bphux.two.APPLY }) ?? { assert false; return }
+    c.apply(bphux.two.APPLIED, frame([(1, (bphux.field(asked.1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"tabs\":[],\"blocks\":[],\"views\":[{\"session\":\"${S.text()}\",\"view\":6}]}"))]))?
+    hides(mut c, 6, false)?
+    assert c.client.active == 1 && c.client.tabs[1].focus == PaneId.local(3) && c.ahead is .None
+}
+
+test "a tab chosen after that one counts" {
+    let c = hidden_one()?
+    c.act(.PaneToTab { pane: PaneId.local(3) })
     c.act(.SelectTab { index: 1 })
     c.act(.SelectTab { index: 0 })
     c.act(typed_a())
@@ -76,7 +88,7 @@ test "a tab chosen after that one counts" {
 
 test "nobody is taken to a tab that came too late or that nobody asked for" {
     let late = hidden_one()?
-    late.act(.ShowHidden)
+    late.act(.PaneToTab { pane: PaneId.local(3) })
     late.act(.SelectTab { index: 1 })
     late.now_ns += 6_000_000_000
     hides(mut late, 6, false)?
@@ -93,7 +105,7 @@ test "nobody is taken to a tab that came too late or that nobody asked for" {
     assert c.client.active == 0
     // Two were never on their way.
     let far = hidden_one()?
-    far.act(.ShowHidden)
+    far.act(.PaneToTab { pane: PaneId.local(3) })
     far.act(.SelectTab { index: 2 })
     far.act(typed_a())
     assert inputs(mut far) == 1

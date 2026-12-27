@@ -1,5 +1,5 @@
-use std::io::{BufRead, Write};
-use std::process::{Command, ExitStatus, Stdio};
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
@@ -45,12 +45,14 @@ fn skill_is_the_compiled_source_and_help_discovers_it() {
     assert!(String::from_utf8_lossy(&help.stdout).contains("--schema"));
 }
 
+/// `--schema` says what every tool answers; the live list leaves that out for
+/// those that ask the server.
 #[test]
-fn schema_is_exactly_the_live_tools_list_catalog() {
+fn schema_is_the_live_list_with_every_answer() {
     let schema = run(&["--schema"]);
     assert!(schema.status.success());
     assert!(schema.stderr.is_empty());
-    let schema: Value = serde_json::from_slice(&schema.stdout).unwrap();
+    let mut schema: Value = serde_json::from_slice(&schema.stdout).unwrap();
 
     let mut child = mcp()
         .stdin(Stdio::piped())
@@ -68,7 +70,16 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
     assert!(served.status.success());
     assert!(served.stderr.is_empty());
     let response: Value = serde_json::from_slice(&served.stdout).unwrap();
-    assert_eq!(schema, response["result"]["tools"]);
+    let listed = response["result"]["tools"].as_array().unwrap();
+    for (tool, listed) in schema.as_array_mut().unwrap().iter_mut().zip(listed) {
+        let answer = tool.as_object_mut().unwrap().remove("outputSchema");
+        assert!(answer.is_some(), "{tool}");
+        if let Some(said) = listed.get("outputSchema") {
+            assert_eq!(answer.as_ref(), Some(said));
+            tool["outputSchema"] = said.clone();
+        }
+    }
+    assert_eq!(schema.as_array(), Some(listed));
 }
 
 /// The served catalog against a checked-in golden: tool order, schemas, and
@@ -79,8 +90,8 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
 /// is not part of the contract. Array order, including the tool order, is
 /// still compared.
 ///
-/// It is that of a 1.x server, which names what each tool answers: the types of
-/// the integrations are made from it. For 2.0 those are left out.
+/// It names what each tool answers, for the types of the integrations are made
+/// from it. `tools/list` leaves that out.
 #[test]
 fn schema_matches_the_catalog_golden() {
     let schema = mcp()
@@ -99,7 +110,7 @@ fn schema_matches_the_catalog_golden() {
     assert!(
         served == golden,
         "`phux mcp --schema` drifted from crates/phux-mcp/tests/golden/catalog.json; regenerate it with \
-         `PHUX_SOCKET=/nowhere/phux.sock cargo run -p phux -- mcp --schema | jq -c '.[]' > \
+         `cargo run -p phux -- mcp --schema | jq -c '.[]' > \
          crates/phux-mcp/tests/golden/catalog.json` only for an intended catalog change"
     );
 }
@@ -140,54 +151,7 @@ fn a_share_key_starts_nothing() {
     }
 }
 
-#[test]
-fn a_share_key_rejects_a_caller_supplied_socket() {
-    let (status, stdout, stderr) = mcp_rpc(
-        "sandbox-share-key",
-        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_ls","arguments":{"name":"notes","socket":"/tmp/not-the-owner-socket"}}}"#,
-    );
-    assert!(status.success(), "{stderr}");
-    assert_eq!(status.code(), Some(0), "{stderr}");
-    let response: Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(response["result"]["isError"], true);
-    let error = &response["result"]["structuredContent"]["error"];
-    assert_eq!(error["code"], "tool_error");
-    assert_eq!(
-        error["message"],
-        "a share key cannot set `socket`; share calls use this process's owner socket"
-    );
-    assert!(!stdout.contains("phux_kill"));
-}
-
 /// One JSON-RPC line, with stdin held open until the reply is read.
-fn mcp_rpc(share_key: &str, line: &str) -> (ExitStatus, String, String) {
-    let mut child = mcp()
-        .env("PHUX_SHARE_KEY", share_key)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn MCP");
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let mut stderr_pipe = child.stderr.take().unwrap();
-    let stderr_thread = std::thread::spawn(move || {
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut stderr_pipe, &mut text).unwrap();
-        text
-    });
-    stdin.write_all(line.as_bytes()).unwrap();
-    stdin.write_all(b"\n").unwrap();
-    stdin.flush().unwrap();
-    let mut response_line = String::new();
-    std::io::BufReader::new(stdout)
-        .read_line(&mut response_line)
-        .unwrap();
-    drop(stdin);
-    let status = child.wait().unwrap();
-    (status, response_line, stderr_thread.join().unwrap())
-}
-
 #[test]
 fn out_of_band_diagnostics_use_plain_labels_even_when_color_is_forced() {
     let output = mcp()

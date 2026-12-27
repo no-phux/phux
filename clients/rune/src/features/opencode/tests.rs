@@ -171,7 +171,6 @@ mod on {
 
     mod attach;
     mod auto;
-    mod discovery;
     mod e2e;
     mod fixture;
     mod launch;

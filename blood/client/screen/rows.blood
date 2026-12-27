@@ -26,7 +26,7 @@ pub fn Screen.few_rows(mut s: Screen, c: bphux.state.Client) -> Option<Few> {
         if tile.rect.w == 0 || tile.rect.h == 0 || !p.replica.drawable() { continue }
         let part = part_of(c, p, tile.rect)
         if !redraw(mut s.next, s.shown, p, part, mut few.rows) { return .None }
-        if focus == .Some(tile.pane) { s.next.cursor = cursor_in(p, part) }
+        if focus is .Some(on) && on == tile.pane { s.next.cursor = cursor_in(p, part) }
     }
     s.shape_cursor()
     for row in few.rows { if !few.ys.contains(row.y) { few.ys.push(row.y) } }

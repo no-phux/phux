@@ -92,6 +92,8 @@ pub struct Menu {
 pub enum Verb {
     Open,
     NewPane,
+    SplitRight,
+    SplitDown,
     Rename,
     Fold,
     Close,
@@ -109,6 +111,8 @@ impl Verb {
         match self {
             Self::Open => "open",
             Self::NewPane => "new-pane",
+            Self::SplitRight => "split-right",
+            Self::SplitDown => "split-down",
             Self::Rename => "rename",
             Self::Fold => "fold",
             Self::Close => "close",
@@ -119,6 +123,8 @@ impl Verb {
         [
             Self::Open,
             Self::NewPane,
+            Self::SplitRight,
+            Self::SplitDown,
             Self::Rename,
             Self::Fold,
             Self::Close,
@@ -407,6 +413,7 @@ impl Desk {
             Verb::Open => self.phone_session(&name),
             Verb::NewPane => self.phone_new_pane(id, None),
             Verb::Fold => self.toggle_session_fold(id),
+            Verb::SplitRight | Verb::SplitDown => {}
             Verb::Rename => {
                 if let Some(key) = key {
                     self.close_phone_navigation();
@@ -451,7 +458,7 @@ impl Desk {
                     self.show(id, session);
                 }
             }
-            Verb::Rename | Verb::Fold => {}
+            Verb::SplitRight | Verb::SplitDown | Verb::Rename | Verb::Fold => {}
         }
     }
 

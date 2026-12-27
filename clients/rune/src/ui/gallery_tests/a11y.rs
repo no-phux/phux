@@ -7,13 +7,12 @@ use super::{GALLERY, PHONE, Page, settle, window_on, window_with};
 use crate::desk::Desk;
 
 /// The window, then each surface the gallery opens over it.
-const PAGES: [Page; 7] = [
+const PAGES: [Page; 6] = [
     ("window", |_| {}),
     ("palette", Desk::toggle_palette),
     ("settings", |d| d.settings_open = true),
     ("inbox", Desk::toggle_inbox),
     ("machines", Desk::toggle_machines),
-    ("news", Desk::toggle_news),
     ("raw-relaunch", |d| {
         d.raw_relaunch.document =
             Some("{\"operation\":\"exact\",\"recipe\":{\"argv\":[\"claude\"]}}".into());

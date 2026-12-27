@@ -1,8 +1,7 @@
 //! The UIKit-owned layer and a main-thread Rune host. The Swift owner
 //! retains its layer until destroy, and a separately retained WakeBox
 //! outlives every worker callback, even when a connection is replaced.
-use std::cell::RefCell;
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
@@ -10,10 +9,11 @@ use phux_rune::mobile::{self, Input, Operation, State, rune};
 use rune::embed::LayerHost;
 use serde_json::json;
 
+use super::ffi::{attempt, last_error, parse_configuration, string, text};
+
 mod system;
 
 type Callback = extern "C" fn(*mut c_void);
-thread_local! { static ERROR: RefCell<String> = const { RefCell::new(String::new()) }; }
 
 struct Wake {
     context: usize,
@@ -90,48 +90,6 @@ pub unsafe extern "C" fn phux_rune_ios_pairing_import(invite: *const c_char) -> 
         let invite = unsafe { text(invite)? };
         string(mobile::parse_pairing_invite(invite)?)
     })
-}
-
-pub(super) fn attempt<T: Default>(f: impl FnOnce() -> Result<T, String>) -> T {
-    match catch_unwind(AssertUnwindSafe(f)) {
-        Ok(Ok(result)) => result,
-        result => {
-            let error = match result {
-                Ok(Err(error)) => error,
-                _ => "The native Phux operation failed.".into(),
-            };
-            ERROR.with_borrow_mut(|slot| *slot = error);
-            T::default()
-        }
-    }
-}
-
-/// Both the serde reports and Rune's accessibility tree display as JSON.
-pub(super) fn string(value: impl std::fmt::Display) -> Result<*mut c_char, String> {
-    CString::new(value.to_string())
-        .map(CString::into_raw)
-        .map_err(|e| e.to_string())
-}
-
-pub(super) unsafe fn text<'a>(pointer: *const c_char) -> Result<&'a str, String> {
-    if pointer.is_null() {
-        return Err("Missing native string.".into());
-    }
-    // SAFETY: Bridge.h requires a borrowed NUL-terminated string for this call.
-    let bytes = unsafe { CStr::from_ptr(pointer) }.to_bytes();
-    if bytes.len() > 1024 * 1024 {
-        return Err("Native input exceeds 1 MiB.".into());
-    }
-    std::str::from_utf8(bytes).map_err(|_| "Native input is not UTF-8.".into())
-}
-
-pub(super) unsafe fn parse_configuration(
-    pointer: *const c_char,
-) -> Result<mobile::Configuration, String> {
-    // Do not echo serde diagnostics: an unknown field name or invalid value
-    // may contain the user's ticket or token.
-    serde_json::from_str(unsafe { text(pointer)? })
-        .map_err(|_| "Invalid native host configuration.".into())
 }
 
 unsafe fn host<'a>(pointer: *mut c_void) -> Result<&'a mut Host, String> {
@@ -568,7 +526,7 @@ pub unsafe extern "C" fn phux_rune_ios_tree(pointer: *mut c_void) -> *mut c_char
 
 #[unsafe(no_mangle)]
 pub extern "C" fn phux_rune_ios_error() -> *mut c_char {
-    attempt(|| string(json!({"error": ERROR.with_borrow(Clone::clone)})))
+    attempt(|| string(json!({"error": last_error()})))
 }
 
 #[unsafe(no_mangle)]

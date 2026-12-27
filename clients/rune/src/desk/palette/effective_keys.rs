@@ -1,7 +1,7 @@
 //! The window's effective bindings, never process-global default labels.
 use crate::desk::Desk;
 use crate::keys::Shortcut;
-use crate::palette::{Item, Mode, Target};
+use crate::palette::{Item, Target};
 
 impl Desk {
     const fn offers_command(&self, action: Shortcut) -> bool {
@@ -16,27 +16,9 @@ impl Desk {
             if let Target::Action(action) = item.target
                 && keyed
             {
-                item.detail = if self.palette_mode == Mode::Essentials {
-                    self.features.keys.hints(action)
-                } else {
-                    self.features.keys.hint(action)
-                };
+                item.detail = self.features.keys.hint(action);
             }
         }
-        items
-    }
-
-    pub(super) fn shortcut_catalog(&self) -> Vec<Item> {
-        let mut items: Vec<_> = crate::keys::COMMANDS
-            .iter()
-            .filter(|c| self.offers_command(c.action))
-            .map(|c| crate::palette::action_item(c, self.features.keys.hints(c.action)))
-            .collect();
-        items.retain(|item| !item.detail.is_empty());
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        items.extend(self.plugins.actions.items(&self.features.keys).filter(|item| {
-            matches!(&item.target, Target::Extension(action, _) if !self.features.keys.plugin_hint(&action.plugin, &action.id).is_empty())
-        }));
         items
     }
 }

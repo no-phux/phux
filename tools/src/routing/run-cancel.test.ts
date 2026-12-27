@@ -12,8 +12,6 @@ test("tag, release, and workflow_run runs are not cancelled", () => {
     "next.yml",
     "phux-auto-release.yml",
     "release.yml",
-    "rune-auto-release.yml",
-    "rune-client.yml",
   ]) {
     expect(held).toContain(name);
   }
@@ -52,7 +50,6 @@ function releaseRun(name: string): boolean {
   const named =
     base === "release" ||
     base === "next" ||
-    base === "rune-client" ||
     base === "lts" ||
     base === "agent-integration-release" ||
     base.includes("auto-release");

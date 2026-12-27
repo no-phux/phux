@@ -62,7 +62,7 @@ impl Scene {
 
     /// [`Self::organized`] split, over `terminals` terminals: room for an
     /// arrangement whose tabs hold more than the split's two.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "opencode-view"))]
     pub(crate) fn organized_over(terminals: u32, say: impl Fn(&str) -> String) -> Self {
         Self::on(Replica::durable(120, 40, terminals), say, true)
     }

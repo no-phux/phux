@@ -320,6 +320,7 @@ pub fn paint(mut was: Frame, mut now: Frame, fresh: bool, mut out: std.bytes.Byt
 }
 
 /// The same for these rows alone, when the others are as they were.
+/// `now.still` is of an older frame then, so the pen must not skip by it: that would leave out changes.
 pub fn paint_rows(was: Frame, now: Frame, ys: [u64], mut out: std.bytes.Bytes) {
     let start = out.len()
     out.push_str(OPENS)

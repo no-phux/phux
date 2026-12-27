@@ -42,13 +42,14 @@ priv fn tabs(f: desk.base.Facts, rows: [str], current: str, terminal: bool, mut 
             let style = desk.base.row_ground(f, here)
             v.row(group, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(style) }) { mut v =>
                 v.on_click(.Section { first })
-                v.describe(if here { ui.SELECTED } else { 0 }, title)
+                v.describe(if here { ui.SELECTED } else { 0 }, "")
+                v.describe_label(title)
                 let ink = if here { f.look.text } else { f.look.quiet }
                 v.text("name", title, v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_MEDIUM), ..desk.base.words(size, ink) }))
             }
         }
     }
-    v.describe(0, if terminal { "Terminal settings" } else { "Settings navigation" })
+    v.describe_label(if terminal { "Terminal settings" } else { "Settings navigation" })
 }
 
 priv fn size_keys(f: desk.base.Facts, usual: str) -> str {
@@ -62,7 +63,8 @@ priv fn setting(f: desk.base.Facts, name: str, value: str, i: u64, here: bool, m
     let ground = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, here) }
     v.row("setting${i}", ui.Box { w: .Fill, h: .Fixed { pt: SETTING_H }, align: .Center, gap: desk.base.PAD, style: v.style(ground) }) { mut v =>
         v.on_click(.Pick { row: i })
-        v.describe(0, "${title}, ${value}")
+        v.describe(0, value)
+        v.describe_label(title)
         v.col("label", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
             desk.base.one_line("name", title, .Fill, ui.Style { font: ui.Font.sized(desk.base.BODY, ui.FACE_MEDIUM), ..desk.base.words(desk.base.BODY, f.look.text) }, mut v)
             desk.base.one_line("help", if name == "size" { size_keys(f, help) } else { help }, .Fill, desk.base.words(desk.base.SMALL, f.look.quiet), mut v)
@@ -86,7 +88,8 @@ priv fn material_tiles(f: desk.base.Facts, value: str, row: u64, mut v: ui.View<
             let width = if compact { 62.0 } else { 106.0 }
             v.row(title, ui.Box { w: .Fixed { pt: width }, h: .Fill, align: .Center, justify: .Center, gap: 6.0, style: v.style(tile) }) { mut v =>
                 v.on_click(.Adjust { row, by: if glass { 1 } else { -1 } })
-                v.describe(if selected { ui.SELECTED } else { 0 }, "${title} pane material")
+                v.describe(if selected { ui.SELECTED } else { 0 }, "")
+                v.describe_label("${title} pane material")
                 if !compact { miniature(glass, mut v) }
                 let face = if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }
                 v.text("title", title, v.style(ui.Style { font: ui.Font.sized(desk.base.SMALL, face), ..desk.base.words(desk.base.SMALL, f.look.text) }))
@@ -123,10 +126,10 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
     let ink = desk.base.words(desk.base.SMALL, f.look.text)
     if stepper(name) {
         desk.base.button(f, "less", "−", .Calm, mut v, .Adjust { row: i, by: -1 })
-        v.describe(0, "Decrease ${label(name)}")
+        v.describe_label("Decrease ${label(name)}")
         v.text("value", value, v.style(ink))
         desk.base.button(f, "more", "+", .Calm, mut v, .Adjust { row: i, by: 1 })
-        v.describe(0, "Increase ${label(name)}")
+        v.describe_label("Increase ${label(name)}")
         return
     }
     if switched(name) {

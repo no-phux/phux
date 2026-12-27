@@ -108,12 +108,23 @@ fn a_new_session_refused_inside_a_block_is_not_made() {
     let server = Server::new();
     let phux_path = built("phux").into_string().unwrap();
     // What the tests build has no client, which it would say first.
-    let script = format!("PHUX_BLOOD_TUI=x {phux_path} new inner; echo code $?; exec cat");
+    let new = format!("PHUX_BLOOD_TUI=x {phux_path} new");
+    let script = format!(
+        "{new} inner; echo code $?; PHUX_ALLOW_NESTED=1 {new} wanted; echo then $?; exec cat"
+    );
     let at = with(&server, "work", &["/bin/sh", "-c", &script]);
     shows(&server, &at, "code 2");
+    // Its client is the `x` that is none.
+    shows(&server, &at, "then 1");
     let sessions = phux(&server, &["ls", "--json"]).json()["sessions"].clone();
-    let mut sessions = sessions.as_array().unwrap().iter();
-    assert!(sessions.all(|one| one["name"] != "inner"));
+    let has = |name: &str| {
+        sessions
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|one| one["name"] == name)
+    };
+    assert!(!has("inner") && has("wanted"), "{sessions}");
 }
 
 /// The far end of every ssh connection carries bytes and asks nothing, so a

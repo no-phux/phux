@@ -284,13 +284,12 @@ fn complete(desk: &mut Desk, enter: bool, tx: &mut Tx) -> bool {
 }
 
 /// Tab completes on either shell. Phone Return belongs to the multiline editor.
-fn completion_key(desk: &Desk, ev: &KeyEvent, tx: &Tx) -> bool {
+fn completion_key(ev: &KeyEvent) -> bool {
     let m = ev.mods;
     if m.ctrl || m.alt || m.cmd {
         return false;
     }
     ev.key == Key::Tab
-        || (ev.key == Key::Enter && !m.shift && desk.phone.is_none() && !tx.key_repeat())
 }
 
 /// Handle navigation, completion, and dismissal keys while the `/` popover is open.
@@ -304,7 +303,7 @@ pub(in crate::features::opencode) fn on_key(desk: &mut Desk, ev: &KeyEvent, tx: 
         Key::Up => step(desk, false),
         Key::Text(t) if ev.mods.ctrl && t == "n" => step(desk, true),
         Key::Text(t) if ev.mods.ctrl && t == "p" => step(desk, false),
-        _ if completion_key(desk, ev, tx) => return complete(desk, ev.key == Key::Enter, tx),
+        _ if completion_key(ev) => return complete(desk, ev.key == Key::Enter, tx),
         _ => return false,
     }
     true

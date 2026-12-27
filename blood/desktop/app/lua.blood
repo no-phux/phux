@@ -91,18 +91,19 @@ priv fn App.tell_lua(mut a: App, computer: str, text: str) {
     a.effects.push(.Lua { computer: computer.clone(), text: text.clone() })
 }
 
-/// Its actions, and a command for each key that does more than run one. Only the first are in the finder.
+/// Its actions, and a command for each key that does more than run one. Only the first are in the finder. What they do
+/// is not known, so a held key goes on.
 pub fn Lua.commands(l: Lua) -> Vec<desk.base.Command> {
     let out: Vec<desk.base.Command> = []
     for x in l.actions {
         let key = ""
         for k in l.keys { if k.1 == x.0 { key = chord_of(k.0) } }
-        out.push(desk.base.Command { name: "${ACTION}${x.0}", title: x.1.clone(), group: .Plugin, mac: key.clone(), linux: key, from: "Lua" })
+        out.push(desk.base.Command { name: "${ACTION}${x.0}", title: x.1.clone(), group: .Plugin, holds: true, mac: key.clone(), linux: key, from: "Lua" })
     }
     for k in l.keys {
         if l.actions.any({ x => x.0 == k.1 }) { continue }
         let key = chord_of(k.0)
-        out.push(desk.base.Command { name: "${KEY}${k.0}", title: "Lua: ${k.0}", group: .Plugin, given: "key", mac: key.clone(), linux: key, from: "Lua" })
+        out.push(desk.base.Command { name: "${KEY}${k.0}", title: "Lua: ${k.0}", group: .Plugin, holds: true, given: "key", mac: key.clone(), linux: key, from: "Lua" })
     }
     out
 }

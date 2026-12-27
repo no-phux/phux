@@ -24,21 +24,8 @@ const FIRST: [Shortcut; 12] = [
     Shortcut::ScrollToBottom,
 ];
 
-/// What needs a desktop's window, sidebar, updater or keyboard.
-const DESKTOP: [Shortcut; 12] = [
-    Shortcut::Popup,
-    Shortcut::ToggleSidebar,
-    Shortcut::ToggleFullScreen,
-    Shortcut::KeyboardShortcuts,
-    Shortcut::EssentialShortcuts,
-    Shortcut::GetStarted,
-    Shortcut::ManagePermissions,
-    Shortcut::CheckForUpdates,
-    Shortcut::InstallUpdate,
-    Shortcut::InsertPath,
-    Shortcut::Screenshot,
-    Shortcut::PairPhone,
-];
+/// What needs a desktop's window, sidebar or keyboard.
+const DESKTOP: [Shortcut; 2] = [Shortcut::InsertPath, Shortcut::Screenshot];
 
 /// A command's name on a phone, in the palette and in Pane actions alike:
 /// its sentence-case label. A native phone pairs with one computer at a
@@ -65,6 +52,19 @@ fn action(command: &Command, native: bool, kind: &'static str) -> Item {
 /// terminals and sessions still show above the fold on a small phone.
 const SUGGESTED: usize = 4;
 
+/// The rows of these commands: those that are suggested, and the others.
+pub(crate) fn commands(list: &[Shortcut], native: bool) -> (Vec<Item>, Vec<Item>) {
+    let (first, rest) = list.split_at(SUGGESTED.min(list.len()));
+    let rows = |list: &[Shortcut], kind| {
+        let known = list.iter().filter_map(|shortcut| command(*shortcut));
+        known.map(|command| action(command, native, kind)).collect()
+    };
+    (
+        rows(first, super::sections::SUGGESTED_KIND),
+        rows(rest, "action"),
+    )
+}
+
 /// A phone's empty-query order: its first few commands (suggested),
 /// panes, sessions, the rest of its first commands and then the
 /// remaining ones, `extra` (the desk's own rows), then themes.
@@ -75,18 +75,10 @@ pub(crate) fn items(
     native: bool,
     extra: Vec<Item>,
 ) -> Vec<Item> {
-    let first = || FIRST.iter().filter_map(|shortcut| command(*shortcut));
-    let mut out: Vec<Item> = first()
-        .take(SUGGESTED)
-        .map(|command| action(command, native, super::sections::SUGGESTED_KIND))
-        .collect();
+    let (mut out, more) = commands(&FIRST, native);
     out.extend(destinations(shown.iter(), |r| r.session.clone()));
     out.extend(session_items(topology, order));
-    out.extend(
-        first()
-            .skip(SUGGESTED)
-            .map(|command| action(command, native, "action")),
-    );
+    out.extend(more);
     let rest = COMMANDS.iter().filter(|command| {
         command.listed && !FIRST.contains(&command.action) && !DESKTOP.contains(&command.action)
     });

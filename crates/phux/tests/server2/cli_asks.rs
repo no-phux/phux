@@ -270,6 +270,43 @@ fn agents_are_listed_and_named() {
     assert_eq!(shown["agents"][0]["address"], "%critic");
 }
 
+/// Whoever waits for an answer waits for a person, whatever block it is, until
+/// it is answered or goes on.
+#[test]
+fn who_asks_is_blocked() {
+    let server = Server::new();
+    let state = |at: &str| {
+        let shown = phux(&server, &["agent", "show", "--json", at]).json();
+        shown["agents"][0]["state"].clone()
+    };
+    let is = |at: &str, word: &str| until(word, || (state(at) == word).then_some(()));
+    let blocked = || {
+        let list = ["agent", "list", "--state", "blocked", "--json"];
+        let listed = phux(&server, &list).json();
+        listed["agents"].as_array().map(Vec::len)
+    };
+    let asks = |at: &str| phux(&server, &["ask", "--id", "go", at, "Go?"]).ok();
+
+    let plain = with(&server, "work", &["cat"]);
+    phux(&server, &["agent", "set", &plain, "--name", "critic"]).ok();
+    assert_eq!((state(&plain), blocked()), ("unknown".into(), Some(0)));
+    asks(&plain);
+    assert_eq!((state(&plain), blocked()), ("blocked".into(), Some(1)));
+    answer(&server, &plain, "go", "yes").ok();
+    is(&plain, "unknown");
+
+    let agent = [&claude(&server), "-c", "stty -icanon; cat"];
+    let agent = with(&server, "other", &agent);
+    is(&agent, "idle");
+    asks(&agent);
+    assert_eq!((state(&agent), blocked()), ("blocked".into(), Some(1)));
+    phux(&server, &["upgrade", "--json"]).ok();
+    is(&agent, "blocked");
+    phux(&server, &["agent", "report-state", &agent, "working"]).ok();
+    is(&agent, "working");
+    assert_eq!(blocked(), Some(0));
+}
+
 /// `phux pick` in a block shows its choice to whoever looks. It is made there:
 /// nothing is typed for a program that is no agent.
 #[test]

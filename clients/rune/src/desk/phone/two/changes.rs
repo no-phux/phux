@@ -1,12 +1,13 @@
 //! Making and closing on a computer over protocol 2.
 
 use phux_core::SessionKey;
-use phux_core::block::CloseTarget;
+use phux_core::block::{CloseTarget, Side};
 use phux_core::session_name::check_session_name;
+use phux_protocol::v2::HostKey;
 
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Verb;
-use crate::desk::{Desk, NoticeKind};
+use crate::desk::{Desk, NoticeKind, Renaming};
 use crate::two::Turn;
 use crate::two::changes::Closed;
 
@@ -19,8 +20,13 @@ impl Desk {
     pub(crate) fn open_session_in_two(&mut self) {
         let query = self.phone.as_ref().map(|phone| phone.query.text.trim());
         let name = query.unwrap_or_default().to_owned();
+        self.make_session_in_two(&name);
+    }
+
+    /// Go to the session of that name, or make it. No name: one that is free.
+    pub(super) fn make_session_in_two(&mut self, name: &str) {
         if !name.is_empty()
-            && let Err(why) = check_session_name(&name)
+            && let Err(why) = check_session_name(name)
         {
             return self.say(NoticeKind::Error, why.to_string());
         }
@@ -30,7 +36,7 @@ impl Desk {
             .and_then(Phone::two_mut)
             .filter(|on| !on.two.is_making())
         {
-            on.two.open_session(&name);
+            on.two.open_session(name);
         }
     }
 
@@ -51,7 +57,7 @@ impl Desk {
         name.is_some()
     }
 
-    /// A choice from the menu of a session, a tab or a block.
+    /// A choice from the menu of a session, a tab or a block, or a command.
     pub(crate) fn verb_on_two(&mut self, session: SessionKey, thing: CloseTarget, verb: Verb) {
         match (verb, thing) {
             (Verb::Open, CloseTarget::Block(block)) => {
@@ -61,7 +67,51 @@ impl Desk {
             (Verb::Open, _) => self.open_session_of_two(session),
             (Verb::NewPane, _) => self.open_tab_in_two(session),
             (Verb::Close, _) => self.close_in_two(session, thing),
-            (Verb::Rename | Verb::Fold, _) => {}
+            (Verb::Rename, _) => {
+                self.close_phone_navigation();
+                self.rename_in_two(session, thing);
+            }
+            (Verb::SplitRight, _) => self.split_in_two(session, thing, Side::Right),
+            (Verb::SplitDown, _) => self.split_in_two(session, thing, Side::Below),
+            (Verb::Fold, _) => {}
+        }
+    }
+
+    /// A shell beside a block. The phone goes there, as to a new tab.
+    fn split_in_two(&mut self, session: SessionKey, thing: CloseTarget, side: Side) {
+        let on = self.phone.as_mut().and_then(Phone::two_mut);
+        if let CloseTarget::Block(block) = thing
+            && let Some(on) = on.filter(|on| !on.two.is_making())
+        {
+            on.two.split(session, block, side);
+        }
+    }
+
+    /// Ask for a new name.
+    fn rename_in_two(&mut self, session: SessionKey, thing: CloseTarget) {
+        let Some(two) = self.two() else { return };
+        if let Some(host) = two.host() {
+            let given = two.given_name(session, thing);
+            self.open_rename(Renaming::OnTwo(host, session, thing), given);
+        }
+    }
+
+    /// The new name goes to the computer that it was asked for, wherever the
+    /// person is by now.
+    pub(in crate::desk) fn renamed_in_two(
+        &mut self,
+        host: HostKey,
+        thing: CloseTarget,
+        name: &str,
+    ) {
+        let slot = self.phone.as_mut().map(|phone| &mut phone.two);
+        let two = slot.and_then(|slot| slot.computers().find(|two| two.host() == Some(host)));
+        match two {
+            Some(two) => two.rename(thing, name),
+            None => self.say(
+                NoticeKind::Error,
+                "Not renamed: that computer is not connected",
+            ),
         }
     }
 

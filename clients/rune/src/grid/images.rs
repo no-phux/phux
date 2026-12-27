@@ -154,8 +154,7 @@ mod tests {
     /// The pixel at `cell` of the pane, in device pixels, as RGBA.
     fn pixel_at(direct: &str, cell: (f32, f32)) -> [u8; 4] {
         let (_, mut rt) = input_fixture_showing(direct);
-        rt.frame(0.0);
-        rt.frame(1.0 / 60.0);
+        crate::test_support::drive::settle(&mut rt);
         let gpu = crate::test_support::gpu();
         let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
         let size = (num::sat_u32(SIZE.0 * SCALE), num::sat_u32(SIZE.1 * SCALE));

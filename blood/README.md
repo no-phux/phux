@@ -58,7 +58,7 @@ release, `roll-blood` and the workflow leave the pin where it is.
 `bun tools/main.ts install-blood DIRECTORY` takes the compiler that the `blood` workflow built; `gh`
 has to be signed in. While a run is still building it, the command waits, for half an hour at most.
 Without any it stops, unless `PHUX_BUILD_BLOOD=1` tells it to build the compiler,
-which can take over an hour. To try another commit, push its pin to
+three minutes on 32 cores and longer on fewer. To try another commit, push its pin to
 a branch of this repository and start the workflow there: the compiler is ready in about ten minutes.
 
 The desktop app changes Blood's `ui`: `desktop/patches/` holds the changes, and `bun tools/main.ts desk-patches`
