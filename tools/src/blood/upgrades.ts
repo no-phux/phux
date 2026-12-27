@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { oldPhux } from "../dev/old-phux.ts";
 import { Failure } from "../lib/command.ts";
 import { list, table } from "../lib/value.ts";
 import { Home, run, until } from "./packed.ts";
@@ -74,13 +75,15 @@ function sameLines(what: string, got: readonly string[], wanted: readonly string
 
 /**
  * Upgrades the 2.0 server of an installation, as `phux update` does once the new program is in its place. The 1.x
- * server beside it goes on with the program it has, and the new one still leads to it.
+ * server beside it, of the last release that had one, goes on with the program it has, and the new one still leads
+ * to it.
  */
 export async function allCheck(
   older: string,
   newer: string,
   say: (line: string) => void,
 ): Promise<void> {
+  const last = oldPhux();
   const home = new Home(mkdtempSync(join(tmpdir(), "ba.")));
   const folder = join(home.folder, "run/phux");
   const at = (socket: string) => ({ ...home.env, PHUX_SOCKET: join(folder, socket) });
@@ -106,9 +109,10 @@ export async function allCheck(
     copyFileSync(older, join(home.folder, "other/phux"));
     const path = `${join(home.folder, "other")}:/usr/bin:/bin`;
     await run(["/bin/sh", "-c", "phux server >/dev/null 2>&1 &"], { ...there, PATH: path });
-    place(home, older, "older");
     home.configure();
     for (const [line, socket] of servers) {
+      if (line === "1.x") place(home, last, "last");
+      else place(home, older, "older");
       await run([home.phux, "new", "--json", "-s", session(line), "--", "/bin/cat"], at(socket));
     }
     await until(
