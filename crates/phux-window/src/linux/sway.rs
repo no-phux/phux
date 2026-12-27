@@ -53,8 +53,8 @@ impl Sway {
         let head = [length.to_ne_bytes(), kind.to_ne_bytes()].concat();
         to.write_all(&[MAGIC, &head, what.as_bytes()].concat())
             .await?;
-        let had = Vec::new();
-        Ok(Link { to, had })
+        let came = Vec::new();
+        Ok(Link { to, came })
     }
 
     /// Be `size` large.
@@ -110,28 +110,28 @@ impl Changes {
 struct Link {
     to: UnixStream,
     /// What came and was not heard yet.
-    had: Vec<u8>,
+    came: Vec<u8>,
 }
 
 impl Link {
     /// Wait for what sway says next. Being left half way loses nothing.
     async fn hear(&mut self) -> Result<Value> {
         loop {
-            if let Some(end) = whole(&self.had)? {
-                let said = serde_json::from_slice(&self.had[HEAD..end])?;
-                self.had.drain(..end);
+            if let Some(end) = whole(&self.came)? {
+                let said = serde_json::from_slice(&self.came[HEAD..end])?;
+                self.came.drain(..end);
                 return Ok(said);
             }
-            if self.to.read_buf(&mut self.had).await? == 0 {
+            if self.to.read_buf(&mut self.came).await? == 0 {
                 return Err(ErrorKind::UnexpectedEof.into());
             }
         }
     }
 }
 
-/// Where the first message in `had` ends, once all of it is there.
-fn whole(had: &[u8]) -> Result<Option<usize>> {
-    let Some(head) = had.first_chunk::<HEAD>() else {
+/// Where the first message in `came` ends, once all of it is there.
+fn whole(came: &[u8]) -> Result<Option<usize>> {
+    let Some(head) = came.first_chunk::<HEAD>() else {
         return Ok(None);
     };
     let (magic, rest) = head.split_at(MAGIC.len());
@@ -139,7 +139,7 @@ fn whole(had: &[u8]) -> Result<Option<usize>> {
     let length = length.and_then(|length| usize::try_from(length).ok());
     let length = length.filter(|length| magic == MAGIC && *length <= MOST);
     let end = HEAD + length.ok_or(ErrorKind::InvalidData)?;
-    Ok((had.len() >= end).then_some(end))
+    Ok((came.len() >= end).then_some(end))
 }
 
 fn collect(node: &Value, all: &mut Vec<Window>) {

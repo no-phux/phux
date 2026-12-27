@@ -66,8 +66,8 @@ pub(crate) struct View {
     pictures: mpsc::UnboundedReceiver<Drawn>,
     /// Who waits for a picture of now.
     looks: Vec<u64>,
-    /// They were given none yet, and it is to be tried again.
-    looks_again: bool,
+    /// When to try again, if there was none for them.
+    looks_at: Option<Instant>,
 }
 
 pub(crate) async fn until(due: Option<Instant>) {
@@ -103,7 +103,7 @@ impl View {
             draws,
             pictures,
             looks: Vec::new(),
-            looks_again: false,
+            looks_at: None,
         })
     }
 
@@ -175,20 +175,22 @@ impl View {
     }
 
     fn due(&self) -> Option<Instant> {
-        let at = self.next_at();
-        ((self.wants() || self.looks_again) && at > Instant::now()).then_some(at)
+        let film = self.wants().then(|| self.next_at());
+        let now = Instant::now();
+        let both = film.into_iter().chain(self.looks_at);
+        both.filter(|at| *at > now).min()
     }
 
     /// Have the next picture of the film taken: at once when somebody new
     /// looks, and else as soon as something changes.
     fn films(&mut self) -> Result<()> {
-        let is_due = self.next_at() <= Instant::now();
-        if is_due && std::mem::take(&mut self.looks_again) {
+        let is_due = |at: Instant| at <= Instant::now();
+        if self.looks_at.take_if(|at| is_due(*at)).is_some() {
             self.screen.shoot(Why::Look, false)?;
         }
         if !self.outlet.is_watched() {
             self.screen.cut()
-        } else if is_due && self.wants() {
+        } else if self.wants() && is_due(self.next_at()) {
             let is_new = std::mem::take(&mut self.is_new);
             let cut = if is_new { self.screen.cut() } else { Ok(()) };
             cut.and_then(|()| self.screen.shoot(Why::Film, !is_new))
@@ -201,13 +203,14 @@ impl View {
         let Some(shot) = shot else {
             // It had another size by then, or shows nothing.
             self.is_new |= why == Why::Film;
-            self.looks_again |= why == Why::Look;
             self.shot = Instant::now();
             let since = *self.dark.get_or_insert(self.shot);
             if since.elapsed() >= GIVES_UP {
                 let asked = std::mem::take(&mut self.looks);
                 self.answers(asked, &Err(Error::other("it shows nothing now")));
-                self.looks_again = false;
+            }
+            if !self.looks.is_empty() {
+                self.looks_at = Some(self.next_at());
             }
             return;
         };
