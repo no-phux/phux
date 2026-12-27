@@ -19,11 +19,11 @@ use crate::ui::tokens::Tokens;
 
 #[cfg(test)]
 mod tests;
-mod view;
+pub(crate) mod view;
 
 /// Entries kept per agent session, oldest dropped first.
 // ponytail: a flat cap; page older entries from the server if a phone wants them.
-const KEEP: usize = 512;
+pub(crate) const KEEP: usize = 512;
 
 pub(crate) struct Hooks;
 
@@ -38,14 +38,26 @@ impl super::Feature for Hooks {
     }
 
     fn pane(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-        Some(view::conversation(desk, id, shown(desk, id)?, t))
+        Some(view::conversation(
+            desk,
+            &format!("chat-{id}"),
+            shown(desk, id)?,
+            t,
+        ))
     }
 
     fn titlebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
         desk.phone.as_ref()?;
         let id = desk.shown_resource()?;
         log(desk, id)?;
-        Some(view::switch(desk, id, t))
+        let on = desk.features.chat.on.contains(id);
+        let id = id.clone();
+        Some(view::switch(
+            desk,
+            on,
+            move |d| d.features.chat.toggle(&id),
+            t,
+        ))
     }
 }
 
@@ -108,14 +120,7 @@ impl Chat {
                 if replace {
                     log.entries.clear();
                 }
-                for entry in entries {
-                    match log.entries.iter_mut().find(|e| e.id == entry.id) {
-                        Some(earlier) => *earlier = entry,
-                        None => log.entries.push(entry),
-                    }
-                }
-                let over = log.entries.len().saturating_sub(KEEP);
-                log.entries.drain(..over);
+                keep(&mut log.entries, entries);
                 true
             }
             Event::AgentSessionClosed { terminal_id, .. } => {
@@ -145,6 +150,21 @@ impl Chat {
             self.open.insert(first.to_owned());
         }
     }
+}
+
+/// Take newer entries: one whose id is there replaces that one.
+pub(crate) fn keep(
+    kept: &mut Vec<TranscriptEntry>,
+    entries: impl IntoIterator<Item = TranscriptEntry>,
+) {
+    for entry in entries {
+        match kept.iter_mut().find(|earlier| earlier.id == entry.id) {
+            Some(earlier) => *earlier = entry,
+            None => kept.push(entry),
+        }
+    }
+    let over = kept.len().saturating_sub(KEEP);
+    kept.drain(..over);
 }
 
 /// `terminal`'s entries while the phone reads it as a conversation.

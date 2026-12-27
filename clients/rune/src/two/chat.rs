@@ -6,12 +6,12 @@ use std::collections::BTreeSet;
 
 use phux_client::blocks::State;
 use phux_client_core::blocks::SessionView;
-use phux_client_core::session::agent_stream::AgentEventRecord;
+use phux_client_core::session::agent_stream::{AgentEventRecord, parse_records};
 use phux_client_core::session::agent_transcript::TranscriptEntry;
 use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::Change;
-use phux_protocol::v2::agent::{CREATOR, Detail, PAGE, Page, READ, READ_ARGS, RECORDED, Read};
+use phux_protocol::v2::agent::{CREATOR, Detail, Page, READ, READ_ARGS, RECORDED, Read};
 use phux_protocol::v2::server::ToClient;
 
 use super::{Two, block_key, block_ref};
@@ -50,6 +50,11 @@ fn session_in(view: &SessionView, block: BlockKey) -> Option<BlockKey> {
     newest.map(|session| session.key)
 }
 
+/// One record, as the server keeps it.
+fn record_in(bytes: &[u8]) -> Option<AgentEventRecord> {
+    parse_records(bytes).ok()?.pop()
+}
+
 impl Two {
     /// Follow the agent of the block on the screen.
     pub(super) fn follow_chat(&mut self) {
@@ -72,7 +77,9 @@ impl Two {
             return;
         };
         let after = self.chat.last;
-        let tail = after.is_none().then_some(chat::KEEP as u64);
+        let tail = after
+            .is_none()
+            .then(|| chat::KEEP.try_into().unwrap_or(u64::MAX));
         let read = serde_json::to_vec(&Read { after, tail }).unwrap_or_default();
         let to = wire::Target::Block(block_ref(welcome.host, of));
         self.chat.has_more = false;
@@ -87,10 +94,7 @@ impl Two {
             ToClient::EventSent(event) => self.hear_record(event),
             ToClient::BlockResult(answer) if self.chat.asked == Some(answer.request_id) => {
                 self.chat.asked = None;
-                let page = &answer.result;
-                if page.format == PAGE
-                    && let Ok(page) = serde_json::from_slice::<Page>(&page.bytes)
-                {
+                if let Ok(page) = serde_json::from_slice::<Page>(&answer.result.bytes) {
                     self.take_page(page);
                 }
                 true
@@ -109,7 +113,7 @@ impl Two {
         let last = self.chat.last.max(Some(page.before));
         self.chat.last = last;
         for record in page.records {
-            if let Ok(record) = serde_json::from_value(record) {
+            if let Some(record) = record_in(record.to_string().as_bytes()) {
                 self.chat.take(&record);
             }
         }
@@ -124,8 +128,7 @@ impl Two {
         let known = event.event.change.known();
         let record = match known {
             Some(Change::Custom { block, name }) if is_ours(block) && name == RECORDED => {
-                let body = event.body.as_ref();
-                body.and_then(|body| serde_json::from_slice::<AgentEventRecord>(&body.bytes).ok())
+                event.body.as_ref().and_then(|body| record_in(&body.bytes))
             }
             Some(Change::Missed) => None,
             _ => return false,
@@ -166,10 +169,5 @@ impl Chat {
     fn take(&mut self, record: &AgentEventRecord) {
         self.last = self.last.max(Some(record.seq));
         chat::keep(&mut self.entries, record.transcript_entry());
-    }
-
-    /// The connection is another: ask again for what came meanwhile.
-    pub(super) const fn forget_asked(&mut self) {
-        self.asked = None;
     }
 }

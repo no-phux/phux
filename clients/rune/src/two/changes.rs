@@ -94,7 +94,7 @@ impl Two {
             ..TerminalLaunch::default()
         };
         let share = None;
-        for shell in phux_client::blocks::terminal(launch) {
+        if let Ok(shell) = phux_client::blocks::terminal(launch) {
             let at = PlaceAt::Beside { block, side, share };
             self.make(What::Make, Request::open(&shell, at, None));
         }

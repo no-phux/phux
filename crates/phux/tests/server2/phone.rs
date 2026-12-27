@@ -2,6 +2,7 @@
 //! is on.
 
 mod between;
+mod chat;
 mod leads;
 mod limits;
 mod names;

@@ -21,6 +21,7 @@ use phux_protocol::v2::server::ToClient;
 
 pub(crate) mod approvals;
 pub(crate) mod changes;
+mod chat;
 mod files;
 pub(crate) mod find;
 pub(crate) mod given;
@@ -34,6 +35,7 @@ mod talk;
 
 use approvals::Approvals;
 use changes::{Closed, Going};
+use chat::Chat;
 use given::What;
 use inbox::Answers;
 use linked::Linked;
@@ -61,6 +63,7 @@ pub(crate) struct Two {
     pub(crate) linked: Linked,
     pages: Pages,
     peek: Peek,
+    chat: Chat,
     /// One that this one leads to is on the screen.
     rests: bool,
     /// What was given and is not known to be done.
@@ -118,6 +121,7 @@ impl Two {
             linked: Linked::default(),
             pages: Pages::default(),
             peek: Peek::default(),
+            chat: Chat::default(),
             rests: false,
             owed: BTreeMap::new(),
             files: VecDeque::new(),
@@ -168,6 +172,7 @@ impl Two {
                 self.came += 1;
                 self.said = None;
                 self.peek.forget();
+                self.read_chat();
                 self.leave_view();
                 self.push_file_again();
                 self.listen_for_approvals(None);
@@ -202,6 +207,7 @@ impl Two {
             || self.hear_linked(message)
             || self.hear_pages(message)
             || self.hear_peek(message)
+            || self.hear_chat(message)
         {
             return;
         }
@@ -239,6 +245,7 @@ impl Two {
             own.focused(view)
         });
         turn.moved |= self.go_to(block);
+        self.follow_chat();
         self.answers.keep(&self.computer);
         self.tell_showing();
     }
