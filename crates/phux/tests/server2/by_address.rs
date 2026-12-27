@@ -3,6 +3,7 @@
 use std::error::Error;
 
 use crate::box_there::adds_up;
+use crate::client::{Client, same};
 use crate::common::PtyAttach;
 use crate::line::Computer;
 use crate::phone::Paired;
@@ -74,6 +75,14 @@ fn what_is_left_after_a_block_ended_has_all_the_room() -> Tested {
 #[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn tabs_that_were_made_there_stay() -> Tested {
     let mut paired = starts()?;
+    let mut observer = Client::new(&paired.here.socket());
+    let host = observer.host_view();
+    let work = host
+        .sessions
+        .iter()
+        .find(|s| s.session.name == "work")
+        .ok_or("no work")?;
+    observer.watch(same(&work.session.key));
     let tabs = |count: usize| {
         until("the tabs", || {
             let said = paired.here.phux(&["ls", "--json", "work"]).ok()?;
@@ -90,9 +99,15 @@ fn tabs_that_were_made_there_stay() -> Tested {
         person.send(b"\x01c");
         tabs(count);
         person.send(format!("\x01,{name}\r").as_bytes());
-        person.await_painted(&[name], SOON);
+        // A repaint can reuse the last letters of the previous title. Wait
+        // for the server to resolve the name, then check both on a fresh draw.
+        observer.until("the named tab", |client| {
+            let view = client.mirror.view().unwrap();
+            view.tabs().any(|tab| tab.name.as_deref() == Some(name))
+        });
     }
     let before = tabs(3);
+    drop(observer);
     person.send(b"\x01d");
     assert!(person.wait_exit(SOON).success(), "{}", person.painted());
     let mut person = shows(&paired)?;
