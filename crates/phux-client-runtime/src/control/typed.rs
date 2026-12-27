@@ -111,8 +111,7 @@ impl ControlPlane {
         self.typed.dropped.as_ref().map(|(stream, _)| stream.token)
     }
 
-    /// Queue a frame, assigning typed positions at drain after private
-    /// destinations are revalidated.
+    /// Queue a frame, assigning typed positions at drain.
     pub fn queue_frame(&mut self, frame: &FrameKind) {
         let bytes = encode(frame);
         let Some(terminal) = typed_terminal(frame) else {
@@ -148,13 +147,6 @@ impl ControlPlane {
         }
         self.typed.early += 1;
         typed.bytes
-    }
-
-    pub(super) const fn sent_private_paste(&mut self) {
-        match &mut self.typed.live {
-            Some(stream) => stream.sent += 1,
-            None => self.typed.early += 1,
-        }
     }
 
     /// A presentation can clear the head's fence without queuing a wire frame.
