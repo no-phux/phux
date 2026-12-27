@@ -5,7 +5,7 @@ namespace desk.pages
 /// Rows of it that are shown, those that wait first. `waits` is how many wait, and `before` what the row of the cursor
 /// has before it. `marks` is what an input method still puts together, or what is selected: a row, what it has before
 /// that, and the part itself. `from` is the byte that each row begins with.
-pub struct Typing { rows: Vec<str> = [], from: Vec<u64> = [], waits: u64 = 0, row: u64 = 0, before: str = "", marks: Vec<(u64, str, str)> = [] }
+pub struct Typing { whole: str = "", rows: Vec<str> = [], from: Vec<u64> = [], waits: u64 = 0, row: u64 = 0, before: str = "", marks: Vec<(u64, str, str)> = [] }
 
 /// More rows than this are not shown at a time, nor more than half of the tile.
 priv const MOST_ROWS: u64 = 8
@@ -39,7 +39,7 @@ pub fn typing(f: desk.base.Facts, x: desk.base.Share, wide: f32, high: f32) -> O
     let first = std.num.min(out.rows.len().saturating_sub(most), row)
     let end = std.num.min(first + most, out.rows.len())
     let marks = [(m.0 - first, m.1.clone(), m.2.clone()) for m in out.marks if m.0 >= first && m.0 < end]
-    .Some(Typing { rows: out.rows[first..end].to_vec(), from: out.from[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, before: out.before, marks })
+    .Some(Typing { whole, rows: out.rows[first..end].to_vec(), from: out.from[first..end].to_vec(), waits: waits.saturating_sub(first), row: row - first, before: out.before, marks })
 }
 
 /// Where the next letter comes on the line of a tile, in the window. None where there is no such line.
@@ -63,7 +63,7 @@ pub fn line(t: Typing, f: desk.base.Facts, x: desk.base.Share, wide: f32, points
     v.col("line", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: t.high(f) }, style: v.style(ui.Style { pad: ui.Insets { left: from, top: AROUND, right: wide - to, bottom: AROUND } }) }) { mut v =>
         let field = ui.Style { pad: ui.Insets.xy(PAD, ABOVE), ..desk.base.field_look(f, here, f.look.text) }
         v.stack("both", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            told(x, f, here, mut v)
+            told(x, f, here, t.whole, mut v)
             v.col("field", ui.Box { w: .Fill, h: .Fill, style: v.style(field) }) { mut v => for i in 0..t.rows.len() { row(t, i, f, here, x.composing.is_empty(), mut v) } }
         }
     }
@@ -93,13 +93,14 @@ priv fn row(t: Typing, i: u64, f: desk.base.Facts, here: bool, selects: bool, mu
 /// The field of `ui` has one row and draws itself. It is below ours without ink, since it is what tells a screen
 /// reader of the text, the cursor and what is selected. Blood's own `View.editor` has many rows,
 /// but `ui.app` hands on no edit of it (anomalyco/blood#2249).
-priv fn told(x: desk.base.Share, f: desk.base.Facts, here: bool, mut v: ui.View<Msg>) {
+priv fn told(x: desk.base.Share, f: desk.base.Facts, here: bool, whole: str, mut v: ui.View<Msg>) {
     let l: view bphux.input.Line = x.line ?? { return }
     let field = ui.TextField {}
     field.set(l.text)
     field.select(l.from, l.at)
     v.text_field("message", HINT, field, ui.FieldSpec { w: .Fill, h: .Fill, style: v.style(desk.base.words(desk.paper.prose(f), ui.Color.clear())) }) { move change => .Edit { change: move change } }
-    if here { v.describe(ui.FOCUSED, l.text) }
+    // Announce the visible composition without committing it to the editable draft.
+    if here { v.describe(ui.FOCUSED, whole) }
 }
 
 /// What `ui` says was done in it.
