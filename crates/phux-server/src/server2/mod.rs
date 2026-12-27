@@ -150,7 +150,6 @@ use host::Host;
 use keep::Stored;
 use links::Links;
 use listeners::{Guests, Outside};
-use makers::Makers;
 use place::Address;
 use plugins::Beside;
 use rest::Rest;
@@ -310,6 +309,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     });
     let start = config.start;
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
+    makers::lives_at(&host, address.path(), config.programs);
     offer_agent(&host, address.path(), &config.stop);
     let file = before.as_ref().map(Before::file);
     let own = address.path().to_owned();
@@ -352,8 +352,6 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| {
         server.records = policy.workload_registry();
         server.links = Some(links);
-        address.path().clone_into(&mut server.at);
-        server.makers = Makers::new(config.programs);
     });
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = start.alone_for {

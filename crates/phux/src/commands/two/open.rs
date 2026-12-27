@@ -3,12 +3,13 @@
 use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use phux_client::blocks::{BlockRow, LinkError, same, terminal};
 use phux_client::project_identity::discover;
 use phux_client::spawn::parse_idempotency_key;
 use phux_client_core::blocks::{OpenTab, Opening, Request};
-use phux_core::block::{BlockKey, OnEnd, Open, Outcome, PlaceAt};
+use phux_core::block::{BlockKey, OnEnd, Open, Outcome, PlaceAt, RunState};
 use phux_core::resource::TerminalLaunch;
 use phux_core::session::Attrs;
 use phux_core::{SessionKey, SessionLifetime};
@@ -23,6 +24,9 @@ use crate::commands::new::{
     check_name, name_taken, new_session_name, requested_session_name, session_lifetime,
 };
 use crate::commands::{NewArgs, SpawnArgs, SpawnSplit};
+
+/// How long somebody waits to hear that a program could not be started.
+const STARTS_WITHIN: Duration = Duration::from_secs(10);
 
 /// What `--json` answers for a block that was made. Its first fields are those
 /// of a 1.x server.
@@ -136,10 +140,31 @@ impl Two {
         })
     }
 
-    /// The JSON of a block that was made, unless its program did not start.
+    /// Whether the program of a block has yet to say that it runs.
+    fn starts(&self, block: BlockKey) -> bool {
+        let block = self.link.mirror().view().and_then(|view| view.block(block));
+        let run = block.and_then(|block| block.run.as_ref());
+        run.is_some_and(|run| run.state == RunState::Starting)
+    }
+
+    /// The JSON of a block that was made, unless its program did not start. A
+    /// browser takes a moment to say so.
     async fn started(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
-        let row = self.row(found).await?;
+        let mut row = self.row(found).await?;
         let key: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
+        if self.starts(key) {
+            let runs = async {
+                while self.starts(key) {
+                    self.link.next().await?;
+                }
+                Ok::<_, LinkError>(())
+            };
+            // What takes longer still is there, and says itself that it starts.
+            if let Ok(over) = tokio::time::timeout(STARTS_WITHIN, runs).await {
+                over?;
+            }
+            row = self.row(found).await?;
+        }
         let block = self.link.mirror().view().and_then(|view| view.block(key));
         let outcome = block.and_then(|block| block.run.as_ref()?.outcome.as_ref());
         let Some(Open::Known(Outcome::NotStarted { stage, errno })) = outcome else {

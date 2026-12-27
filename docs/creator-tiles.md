@@ -40,7 +40,7 @@ the server does when somebody opens a page there or runs one again, from
 whichever computer. It ends by itself a minute
 after its last page was closed, and the browser of a page ends with that page. A
 browser that stops answering is ended after half a minute. Pages end with the
-server, and go on through `phux upgrade`.
+server, are opened again by the next one as shells are, and go on through `phux upgrade`.
 
 Which browser it is, and with which arguments, only the settings on the
 computer of the pages say. Without them it is the Chrome or Chromium that is

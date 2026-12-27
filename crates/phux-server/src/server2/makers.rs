@@ -5,16 +5,18 @@
 //! program of somebody else makes needs that program: nobody here knows how it
 //! is started, and the answer says so.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::process::Stdio;
+use std::path::Path;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use phux_config::instance::running_executable;
 use phux_core::block::{CreatorName, Op, Refusal};
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::wire::frame::ErrorCode;
-use tokio::process::{Child, Command};
+use rustix::process::{Pid, WaitOptions, waitpid};
+use tokio::signal::unix::{SignalKind, signal};
 
 use super::asks::Head;
 use super::calls::MOST_CALLS;
@@ -33,16 +35,24 @@ const COMES_WITHIN: Duration = Duration::from_secs(10);
 pub(super) struct Makers {
     programs: Programs,
     /// Those started here that have not ended.
-    started: BTreeSet<CreatorName>,
+    started: BTreeMap<CreatorName, u32>,
 }
 
 impl Makers {
     pub(super) const fn new(programs: Programs) -> Self {
         Self {
             programs,
-            started: BTreeSet::new(),
+            started: BTreeMap::new(),
         }
     }
+}
+
+/// Whom it starts finds it there.
+pub(super) fn lives_at(host: &Host, socket: &Path, programs: Programs) {
+    host.with(|server, _| {
+        socket.clone_into(&mut server.at);
+        server.makers = Makers::new(programs);
+    });
 }
 
 impl Host {
@@ -55,7 +65,7 @@ impl Host {
         while !is_ours && !self.with(|server, _| is_ready(server)) {
             is_ours = self.with(|server, _| server.start_maker(creator))?;
             let is_decided =
-                |server: &Server| is_ready(server) || !server.makers.started.contains(creator);
+                |server: &Server| is_ready(server) || !server.makers.started.contains_key(creator);
             if !self.until(COMES_WITHIN, is_decided).await {
                 return Err(format!("{creator} was started and does not answer"));
             }
@@ -73,7 +83,7 @@ impl Server {
     fn start_maker(&mut self, creator: &CreatorName) -> Result<bool, String> {
         let args = self.makers.programs.get(creator);
         let args = args.ok_or_else(|| Refusal::CreatorAway(creator.clone()).to_string())?;
-        if self.makers.started.contains(creator) {
+        if self.makers.started.contains_key(creator) {
             return Ok(false);
         }
         let child = running_executable().and_then(|program| {
@@ -86,11 +96,23 @@ impl Server {
                 .spawn()
         });
         let child = child.map_err(|why| format!("{creator} can't be started: {why}"))?;
-        self.makers.started.insert(creator.clone());
-        if let Some(host) = self.host() {
-            tokio::task::spawn_local(ends(host, creator.clone(), child));
-        }
+        self.started(creator.clone(), child.id());
         Ok(true)
+    }
+
+    /// Those that this process is the parent of, for the one that takes its
+    /// place.
+    pub(super) fn makers_there(&self) -> Vec<(CreatorName, u32)> {
+        let there = self.makers.started.iter();
+        there.map(|(name, pid)| (name.clone(), *pid)).collect()
+    }
+
+    /// This process is the parent of `creator` and hears when it ends.
+    pub(super) fn started(&mut self, creator: CreatorName, pid: u32) {
+        self.makers.started.insert(creator.clone(), pid);
+        if let Some(host) = self.host() {
+            tokio::task::spawn_local(ends(host, creator, pid));
+        }
     }
 
     /// Who is to be started for `message`, if `no` only says that they are
@@ -161,12 +183,16 @@ impl Server {
     }
 }
 
-/// Wait for its end: it ends by itself, once it has nothing left to do.
-async fn ends(host: Host, creator: CreatorName, mut child: Child) {
-    match child.wait().await {
-        Ok(ended) if ended.success() => {}
-        Ok(ended) => tracing::warn!(%creator, %ended, "what the server started for it ended"),
-        Err(why) => tracing::warn!(%creator, %why, "what the server started for it is lost"),
+/// Wait for its end: it ends by itself, once it has nothing left to do. By its
+/// number, for the process before may have started it.
+async fn ends(host: Host, creator: CreatorName, pid: u32) {
+    let id = i32::try_from(pid).ok().and_then(Pid::from_raw);
+    let ended = signal(SignalKind::child());
+    if let Some((id, mut ended)) = id.zip(ended.ok()) {
+        while matches!(waitpid(Some(id), WaitOptions::NOHANG), Ok(None)) {
+            ended.recv().await;
+        }
     }
+    tracing::info!(%creator, pid, "what the server started ended");
     host.with(|server, _| server.makers.started.remove(&creator));
 }

@@ -222,12 +222,11 @@ impl Server {
 
 /// See [`again::stopped`]: what came along begins like what ended.
 /// Without `is_wanted` nothing is to begin by itself.
-pub(super) async fn begin(host: Host, over: Over, mut left: Left, is_wanted: bool) {
-    let mut ended = std::mem::take(&mut left.ended);
+pub(super) async fn begin(host: Host, over: Over, left: Left, is_wanted: bool) {
+    let mut ended = Vec::new();
     if is_wanted {
+        ended = again::with_a_server(&host);
         ended.extend(host.with(|server, _| server.came_along()));
-    } else {
-        ended.clear();
     }
     again::stopped(&host, over, &ended).await;
     join(follow(&host), left.late(&host, is_wanted)).await;
