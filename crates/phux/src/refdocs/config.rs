@@ -449,6 +449,18 @@ pub(crate) fn page() -> Page {
         let _ = writeln!(body, "| `{key}` | {value} |");
     }
 
+    body.push_str(
+        "\n## What a 2.0 server does nothing with\n\n\
+         A phux 2.0 server and its terminal UI load these and do nothing with them. \
+         `phux config check`, `phux config set` and the server's log name those that \
+         you set.\n\n\
+         | Key | Instead |\n\
+         |---|---|\n",
+    );
+    for unused in phux_config::unused::UNUSED {
+        let _ = writeln!(body, "| `{}` | {} |", unused.key, unused.instead);
+    }
+
     debug_assert!(
         !DEFAULT_CONFIG_TOML.contains("```"),
         "default.toml must not break out of the fenced block"
