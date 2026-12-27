@@ -41,7 +41,7 @@ test "shift selects, what is typed takes its place, and one step brings it back"
 }
 
 test "a word is taken without the signs beside it, and a letter is what one sees" {
-    let l = Line.of("say hello, 👩‍👩‍👧 e\u{301}!", 0)
+    let l = Line.of("say hello, \u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467} e\u{301}!", 0)
     for (at, want) in [(5u64, "hello"), (9u64, ","), (3u64, " "), (99u64, "!")] { l.does(.Word { at }); std.test.assert_eq("at $at", l.selected(), want) }
     let n: u64 = 0
     l.does(.Move { unit: .Line, right: false, extend: false })
@@ -49,7 +49,7 @@ test "a word is taken without the signs beside it, and a letter is what one sees
     assert n == 15
     l.does(.Delete { unit: .Letter, right: false })
     l.does(.Delete { unit: .Letter, right: false })
-    assert l.text == "say hello, 👩‍👩‍👧 "
+    assert l.text == "say hello, \u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467} "
 }
 
 test "a huge paste is not kept a hundred times" {
