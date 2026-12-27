@@ -251,7 +251,7 @@ it. `phux spawn --app` is the short form.
 Usage: phux agent app <SUBCOMMAND>
 
 Commands:
-  run   Launch an application and mirror it into this pane until it quits
+  run   Open an application as a tile beside this pane
   help  Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -265,25 +265,23 @@ Global flags:
 ## `phux agent app run`
 
 ```text
-Launch an application and mirror it into this pane until it quits
+Open an application as a tile beside this pane
 
-Killing the pane quits the app. `phux spawn --app` runs this in a new pane.
+As `phux spawn --app`. Killing the tile quits the application.
 
 Usage: phux agent app run [FLAGS] <NAME> [ARGS]…
 
 Arguments:
-  <NAME>   The application: its name on macOS (`TextEdit`), a command or a
-           `.desktop` id on Linux; with `--browser`, the browser (`chrome`,
-           `chromium`, or a path).
+  <NAME>   The application: its name on macOS (`TextEdit`), a command on Linux;
+           with `--browser`, the browser (`chrome`, `chromium`, or a path).
   [ARGS]…  Arguments for the application; they follow `--`.
 
 Flags:
-      --browser [URL]  Launch the browser NAME with a fresh profile and a
-                       debugging port, open URL (default `about:blank`), and
-                       mirror the page.
+      --browser [URL]  Open the web page at URL (default `about:blank`) in the
+                       browser NAME, with a fresh profile.
       --dry-run        Print what would be launched and exit, launching nothing.
-      --pane <PANE>    The pane the documents bind to; this process's own pane
-                       when absent.
+      --pane <PANE>    The pane it opens beside; this process's own pane when
+                       absent.
   -h, --help           Print help
 
 Global flags:
@@ -558,8 +556,7 @@ Commands:
   copy      Print the host clipboard's text, read by a mirrored page's or
             screen's producer
   drag      Drag across a mirrored page or screen with the left button
-  key       Press one key in a mirrored page: Enter, Tab, Backspace, Escape, or
-            an arrow
+  key       Press one key in a page or window, alone or with others held
   navigate  Load a URL in a mirrored page
   paste     Paste text into a mirrored page or screen
   scroll    Scroll a mirrored page or screen by a delta in surface image pixels
@@ -642,13 +639,13 @@ Global flags:
 ## `phux agent page key`
 
 ```text
-Press one key in a mirrored page: Enter, Tab, Backspace, Escape, or an arrow
+Press one key in a page or window, alone or with others held
 
 Usage: phux agent page key [--json] <TARGET> <KEY>
 
 Arguments:
   <TARGET>  The page's surface or tree.
-  <KEY>     The key, e.g. `Enter` or `ArrowDown`.
+  <KEY>     The key, such as `Enter`, `ArrowDown`, `a` or `Control+Shift+Tab`.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).
@@ -6832,21 +6829,22 @@ Flags:
       --parent <PANE>            The pane the new one is a child of, folded
                                  under it in lists; `none` for no parent.
                                  Default: the pane this runs in.
-      --app <NAME>               Run an application in the new pane instead of a
-                                 command, mirrored into documents under the pane
-                                 and quit when the pane is killed (as `phux
-                                 agent app run NAME`). With `--satellite`, on
-                                 that machine.
-      --browser [URL]            With `--app`, launch that browser on URL
-                                 (default `about:blank`) with a fresh profile
-                                 and mirror the page.
-      --headless                 With `--app`, keep it off your screen: a
-                                 browser draws nothing on screen; on Linux any
-                                 other app gets its own headless display.
-      --display                  Give the pane a private display (Linux): GUI
-                                 apps its command starts open on a headless sway
-                                 mirrored from the pane, not on your screen. The
-                                 display starts only when an app connects.
+      --app <NAME>               Open a program with windows as a tile; its
+                                 arguments follow `--`. On Linux it has a screen
+                                 of its own, on a Mac it is also on yours.
+      --window <WINDOW>          Show and use what is on the screen of that
+                                 computer already: `screen`, `screen:DP-1` for
+                                 one of several, or on a Mac a window, as
+                                 `Notes` or `Notes:Shopping`. A notice there
+                                 says so while it is used.
+      --browser [URL]            With `--app`, open the web page at URL (default
+                                 `about:blank`) in that browser, with a fresh
+                                 profile.
+      --headless                 With `--app`, keep it off your screen. On Linux
+                                 it always is.
+      --display                  Put a screen of its own beside the new terminal
+                                 (Linux): programs that are started in it open
+                                 their windows there, not on your screen.
       --json                     Print JSON instead of text (`phux help json`).
   -h, --help                     Print help
 

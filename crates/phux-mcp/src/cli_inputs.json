@@ -907,7 +907,8 @@
       "satellite": {},
       "session": {},
       "split": {},
-      "target": {}
+      "target": {},
+      "window": {}
     }
   },
   "status": {

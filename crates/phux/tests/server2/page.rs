@@ -585,7 +585,7 @@ fn the_command_line_has_pages_by_the_same_words() {
                 .contains("textbox")
                 .then_some(())
         });
-        assert_eq!(phux(&server, &["kill", &other]).code, Some(0));
+        assert_eq!(phux(&server, &["kill", "--yes", &other]).code, Some(0));
         over.join().unwrap()
     });
     assert!(over.err.contains("the tree closed"), "{over:?}");

@@ -463,7 +463,7 @@ export const MCP_INPUTS = {
       "type": "string"
     },
     "display": {
-      "description": "Linux: give the pane a private display. GUI apps its command starts open on a headless sway mirrored from the pane (a surface with control `display`), not on the person's screen; it starts only when an app connects and ends with the pane.",
+      "description": "Linux: put a screen of its own beside the new terminal. Programs that are started in the terminal open their windows there, not on the person's screen.",
       "type": "boolean"
     },
     "idempotency_key": {

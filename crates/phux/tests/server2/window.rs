@@ -198,6 +198,10 @@ fn a_program_with_windows_is_a_tile_like_any_other() {
     says(&mut here.client, form, &was);
     assert_eq!(phux(&here.server, &["upgrade", "--json"]).code, Some(0));
     here.join();
+    here.client.until("its program is back", |client| {
+        let live = client.mirror.view().and_then(|view| view.live_of(form));
+        live.is_some_and(|live| live.down.is_none())
+    });
     call(&mut here.client, form, "type", &json!({"text": "!"})).unwrap();
     here.client.until("it goes on", |client| {
         title(client, form).is_some_and(|title| title.starts_with("Grüße! at"))
