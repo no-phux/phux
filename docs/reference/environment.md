@@ -15,7 +15,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_SOCKET` | Server socket. `--socket` wins. The `default` profile uses $XDG_RUNTIME_DIR/phux/phux2.sock; when XDG_RUNTIME_DIR is unset, /run/user/<uid>/phux/phux2.sock if that directory exists, else /tmp/phux-$USER/phux2.sock. |
 | `PHUX_PROFILE` | Selects the default socket and state directories, keeping sessions and logs separate. If blank or unset, debug builds and binaries under Cargo's target/ use `dev`; others use `default`. Run `phux doctor` to see the active profile. |
 | `PHUX_TIMEOUT` | Seconds to wait for the server to answer the handshake and each request (default 10; `0` waits forever). On expiry the verb exits 4; a value that is not a number exits 2. Streams (attach, watch, forward) are bounded only until their handshake. |
-| `PHUX_CHAT_RECORD` | Private record selected by `phux chat run` (absolute path). Scopes mail only, never path claims or terminal authority. A bad record fails closed; no fallback to another store. |
+| `PHUX_CHAT_RECORD` | Private record of a chat, set by `phux chat run` of phux 1.x (absolute path). Chats are not in phux 2.0 yet: `phux mail` refuses while it is set, so that nothing is sent elsewhere. |
 | `PHUX_WS_ADDR` | Also accept WebSocket clients on HOST:PORT. Equivalent to `phux server --listen`, which overrides it. |
 | `PHUX_WS_SECURE` | Force TLS and token auth on a loopback --listen address, to exercise the remote path locally. |
 | `PHUX_WS_ALLOWED_ORIGINS` | Browser origins a plaintext loopback --listen address admits beyond loopback pages: comma-separated exact origins, or `*` behind a proxy that checks origins itself. A machine policy's websocket-origins replaces it. |
@@ -82,7 +82,7 @@ Settings of the packages under `integrations/`, which run the `phux` CLI.
 
 ### Read by the MCP server
 
-The launcher sets this for a share-only MCP process. A nonblank UTF-8 value limits its tools to share tools and operation status; an empty, blank or non-UTF-8 value refuses startup. It does not authenticate the caller or scope share access: calls still use the owner Unix socket.
+Set for a process that is to have the tools of one share and no others. Shares are not in phux 2.0 yet, so `phux mcp` does not start with it.
 
 `PHUX_SHARE_KEY`
 
@@ -96,7 +96,7 @@ One phux process sets these for another: an upgrade handoff, a service manager's
 
 Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_BLOOD_TUI` names the terminal UI to run in place of phux's own. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it; `PHUX_WT_ADDR` is retired with the WebTransport listener and ignored with a warning.
 
-`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_BLOOD_TUI`, `PHUX_BRIDGE_WRITE_TIMEOUT_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_MISSION_PROJECTOR_DELAY_MS`, `PHUX_MISSION_SUBSCRIBE_AFTER`, `PHUX_NO_PANE_SCOPE`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`, `PHUX_WT_ADDR`
+`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_BLOOD_TUI`, `PHUX_BRIDGE_WRITE_TIMEOUT_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_INPUT_GRACE_MS`, `PHUX_NO_PANE_SCOPE`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`, `PHUX_WT_ADDR`
 
 ### Read by the installer
 

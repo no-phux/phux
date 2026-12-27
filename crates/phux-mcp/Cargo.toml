@@ -30,11 +30,8 @@ serde.workspace = true
 serde_json.workspace = true
 # `io-std` for async stdin/stdout on the current-thread runtime.
 tokio = { workspace = true, features = ["io-std"] }
-uuid.workspace = true
 
 [dev-dependencies]
-# The scripted server, kept out of the shipped adapter.
-phux-client = { workspace = true, features = ["testkit"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 # Reuse the workspace CLI's locked validator to pin input/output contracts.

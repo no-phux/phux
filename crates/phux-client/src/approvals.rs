@@ -101,7 +101,7 @@ const LIST_ID: u32 = 1;
 ///
 /// # Errors
 /// The target could not be reached.
-pub async fn connect(
+pub(crate) async fn connect(
     dial: &crate::attach::connection::Dial,
     client_name: String,
     credential_details: bool,
@@ -113,7 +113,7 @@ pub async fn connect(
 
 /// Why listing or deciding failed.
 #[derive(Debug, thiserror::Error)]
-pub enum ApprovalError {
+pub(crate) enum ApprovalError {
     /// The server refused the request.
     #[error("{0}")]
     Refused(Refusal),
@@ -146,7 +146,10 @@ async fn read_record(
 ///
 /// # Errors
 /// Denied Global observation, malformed record, or transport failure.
-pub async fn get(conn: &mut Connection, id: ApprovalId) -> Result<Option<Approval>, ApprovalError> {
+pub(crate) async fn get(
+    conn: &mut Connection,
+    id: ApprovalId,
+) -> Result<Option<Approval>, ApprovalError> {
     read_record(conn, LIST_ID, id.record_key()).await
 }
 
@@ -157,7 +160,7 @@ pub async fn get(conn: &mut Connection, id: ApprovalId) -> Result<Option<Approva
 /// [`ApprovalError::Refused`] when the server refused
 /// the decision (no such pending approval, or the held verbs not un-held
 /// on its subject); a transport failure otherwise.
-pub async fn decide(
+pub(crate) async fn decide(
     conn: &mut Connection,
     id: ApprovalId,
     decision: Decision,

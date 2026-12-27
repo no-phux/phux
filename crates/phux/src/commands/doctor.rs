@@ -20,6 +20,7 @@ mod checklist;
 mod credentials;
 pub(crate) mod other_host;
 mod permissions;
+mod plugins;
 mod policy;
 mod remote;
 mod remote_cert;
@@ -35,6 +36,7 @@ use agents::{check_agent_shim, check_skill};
 use audit::check_audit;
 use credentials::{check_client_certs, check_token_store, check_workload_authority};
 use permissions::check_permissions;
+use plugins::check_plugins;
 use policy::{check_machine_policy, respect_policy};
 use remote::{check_remote_listeners, check_remote_reachable, check_remote_replies};
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
@@ -142,6 +144,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     checks.extend([
         check_agent_shim(),
         check_skill(),
+        check_plugins(),
         check_remote_cert(),
         check_token_store(),
         check_workload_authority(),

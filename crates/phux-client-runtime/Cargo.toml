@@ -20,9 +20,6 @@ default = ["engine"]
 # control-plane lanes buildable and testable with no Zig toolchain, the way
 # phux-mobile's headless `wire` lane does.
 engine = ["dep:libghostty-vt", "dep:phux-design", "dep:phux-vt", "phux-client-core/native-engine"]
-# Test-only hooks a consumer's tests need to drive session and publication
-# state without a network, the way phux-dial's `testing` feature exposes its fixtures.
-testing = []
 # Direct device-to-device connections dialed by iroh endpoint id
 # (`iroh://ID` hosts). The CLI and Rune, phones included, turn it on.
 iroh = ["phux-dial/iroh", "dep:iroh"]

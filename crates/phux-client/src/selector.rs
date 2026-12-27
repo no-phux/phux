@@ -44,9 +44,9 @@ mod miss;
 mod nearest;
 mod resolve;
 
-pub use agent::AgentResolveError;
+pub(crate) use agent::AgentResolveError;
 pub(crate) use agent::{AgentIndex, AgentTarget, resolve_agent, resolve_agent_for_input};
-pub use miss::Miss;
+pub(crate) use miss::Miss;
 pub use nearest::nearest;
 pub use resolve::format_terminal_id;
 pub(crate) use resolve::resolve;

@@ -4,7 +4,7 @@ use phux_config::UplinkLink;
 
 /// The link `phux host join` will record, or why the flag cannot redeem this
 /// code.
-pub(super) fn requested_link(
+pub(super) const fn requested_link(
     code_link: UplinkLink,
     mail_only: bool,
 ) -> Result<UplinkLink, &'static str> {

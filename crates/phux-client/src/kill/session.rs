@@ -16,7 +16,7 @@ use super::selection::{KillError, KillIdentity, Selected};
 /// [`KillError::Miss`] when the session is gone,
 /// [`KillError::Refused`] for any other refusal, [`KillError::Org`] for a
 /// transport failure.
-pub async fn kill_session(
+pub(crate) async fn kill_session(
     conn: &mut Connection,
     session: SessionKey,
     label: &str,

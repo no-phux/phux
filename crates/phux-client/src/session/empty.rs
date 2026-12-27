@@ -8,7 +8,7 @@ use super::create::CreateSessionError;
 
 /// What creating an empty, keep-empty session (ADR-0105) answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CreateEmptyOutcome {
+pub(crate) enum CreateEmptyOutcome {
     /// The empty session was created.
     Created,
     /// The server answered the create with an error.
@@ -26,7 +26,7 @@ pub enum CreateEmptyOutcome {
 ///
 /// Transport/decode failures, or an organization request that failed
 /// outright.
-pub async fn create_empty_session_with_attrs(
+pub(crate) async fn create_empty_session_with_attrs(
     conn: &mut Connection,
     name: &str,
     attrs: &[(String, String)],
@@ -61,7 +61,7 @@ pub async fn create_empty_session_with_attrs(
 ///
 /// The record is absent, has no matching directory, or its organization
 /// request, shell launch, or arrangement write fails.
-pub async fn check_session_directory(
+pub(crate) async fn check_session_directory(
     socket: &Path,
     name: &str,
     root: &Path,

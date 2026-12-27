@@ -99,7 +99,6 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-terminal` | Terminal kind: PTY, libghostty actor, replay, input encoding, agent detection |
 | `phux-terminal-api` | engine-independent Terminal contracts and ports |
 | `phux-server` | the daemon; links no VT library and no PTY |
-| `phux-agent-host` | guardian process for native agent sessions over ACP |
 | `phux-mcp` | `phux mcp`: MCP over stdio |
 | `phux-old-server` | starts a released 1.x server for the 1.x client's tests; dev-only |
 | `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |

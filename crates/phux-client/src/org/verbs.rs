@@ -34,7 +34,7 @@ pub(crate) async fn remove_resource(
 /// # Errors
 ///
 /// `NOT_EMPTY` while it has members; transport failures.
-pub async fn delete_session(
+pub(crate) async fn delete_session(
     conn: &mut Connection,
     session: SessionKey,
 ) -> Result<Committed, OrgError> {
@@ -50,7 +50,7 @@ pub async fn delete_session(
 ///
 /// `INVALID_ARGUMENT` for a blank,
 /// over-long or control-character label; transport failures.
-pub async fn set_session_project(
+pub(crate) async fn set_session_project(
     conn: &mut Connection,
     session: SessionKey,
     project: Option<&str>,
@@ -73,7 +73,7 @@ pub async fn set_session_project(
 ///
 /// A refusal (an unknown session, a deferred create with no `launch`);
 /// transport failures.
-pub async fn create_resource(
+pub(crate) async fn create_resource(
     conn: &mut Connection,
     session: SessionKey,
     kind: ResourceKind,
@@ -109,7 +109,7 @@ pub async fn create_resource(
 ///
 /// [`OrgError::NotFound`] when the session has no arrangement; a refusal
 /// for a document naming a non-member; transport failures.
-pub async fn replace_session_arrangement(
+pub(crate) async fn replace_session_arrangement(
     conn: &mut Connection,
     session: SessionKey,
     document: &ArrangementDoc,

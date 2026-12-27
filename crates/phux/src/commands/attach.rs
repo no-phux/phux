@@ -57,53 +57,6 @@ pub(crate) fn missing_session_without_tty(
     (!is_there).then(|| crate::commands::two::no_session(name).emit(false))
 }
 
-/// The override for [`nested_attach_guard`]: set non-empty to attach a TUI to
-/// the server whose pane it is running in anyway.
-pub(crate) const ALLOW_NESTED_ENV: &str = "PHUX_ALLOW_NESTED";
-
-/// Refuse to attach an interactive client to the very server whose pane this
-/// process is running in. That client would render itself inside itself:
-/// every frame it draws is pane output it then has to draw again. A pane
-/// carries `PHUX_TERMINAL_ID` and `PHUX_SOCKET` (set at spawn); attaching to
-/// another server, a registered host, or a QUIC endpoint never trips this.
-pub(crate) fn nested_attach_guard(socket_path: &Path) -> Result<(), ExitCode> {
-    let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    if !is_nested_attach(
-        socket_path,
-        env("PHUX_TERMINAL_ID").is_some(),
-        env("PHUX_SOCKET").as_deref().map(Path::new),
-        env(ALLOW_NESTED_ENV).is_some(),
-    ) {
-        return Ok(());
-    }
-    error!(
-        "refusing to attach from inside one of this server's own panes \
-         (the client would draw itself inside itself)."
-    );
-    hint!(
-        "Switch sessions with the session picker (`C-a s`), or set \
-         {ALLOW_NESTED_ENV}=1 if nesting is intentional."
-    );
-    Err(ExitCode::from(2))
-}
-
-/// [`nested_attach_guard`]'s decision with the environment injected.
-fn is_nested_attach(
-    socket_path: &Path,
-    in_pane: bool,
-    pane_socket: Option<&Path>,
-    allow_nested: bool,
-) -> bool {
-    if !in_pane || allow_nested {
-        return false;
-    }
-    let Some(pane_socket) = pane_socket else {
-        return false;
-    };
-    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    canonical(pane_socket) == canonical(socket_path)
-}
-
 /// Export the `--rec` capture and report it, once the TUI is down. Runs even
 /// when the attach ended badly: the bytes up to the failure are playable.
 pub(crate) fn finalize_recording(rec: Option<&RecordSpec>) {

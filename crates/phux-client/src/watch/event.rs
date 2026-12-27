@@ -6,7 +6,7 @@ use phux_protocol::wire::frame::{AgentEvent, EventStamp};
 /// One streamed agent event plus the Terminal it concerns (`None` for a
 /// server-scoped event).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WatchEvent {
+pub(crate) struct WatchEvent {
     /// The Terminal the event concerns, or `None` if server-scoped.
     pub terminal: Option<ResourceId>,
     /// The event payload.

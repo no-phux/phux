@@ -10,9 +10,6 @@ use crate::commands::Refused;
 
 #[derive(Debug, usage::Subcommands)]
 pub(crate) enum AgentAction {
-    /// Internal durable SDK guardian, bootstrapped by the native spawn transaction.
-    #[usage(hide)]
-    Host,
     /// Send a typed SDK intent to the exact `AgentSession` and activation
     ///
     /// This never pastes, sends keys, takes another viewer's lease, or

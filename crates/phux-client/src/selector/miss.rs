@@ -12,7 +12,7 @@ const OFFERED: usize = 3;
 
 /// A target that named nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Miss {
+pub(crate) struct Miss {
     /// Which part of the target is not there, and what is nearest to it.
     /// `None` when that is not known.
     pub why: Option<String>,
@@ -24,7 +24,11 @@ pub struct Miss {
 impl Miss {
     /// Look up in `snapshot` what `selector` got wrong.
     #[must_use]
-    pub fn new(selector: &Selector, snapshot: &SessionSnapshot, degradation: Degradation) -> Self {
+    pub(crate) fn new(
+        selector: &Selector,
+        snapshot: &SessionSnapshot,
+        degradation: Degradation,
+    ) -> Self {
         let why = degradation
             .is_complete()
             .then(|| why(selector, snapshot))

@@ -11,7 +11,7 @@ use crate::attach::connection::Connection;
 use crate::state::Degradation;
 
 mod durable;
-pub use durable::show_key_level_on;
+pub(crate) use durable::show_key_level_on;
 
 /// `schema_version` of the `resource show --json` document.
 pub const SHOW_SCHEMA_VERSION: u32 = 1;
@@ -22,7 +22,7 @@ pub const SHOW_SCHEMA_VERSION: u32 = 1;
 /// # Errors
 ///
 /// A transport failure.
-pub async fn terminal_process(
+pub(crate) async fn terminal_process(
     conn: &mut Connection,
     resource: &ResourceId,
     notices: &mut Vec<String>,
