@@ -4,7 +4,7 @@
 use phux_client_core::blocks::{Activity, State, card, rows};
 use phux_core::block::Open;
 
-use super::{INBOX, Inputs, Presence, ROWS, Row, headline};
+use super::{INBOX, Inputs, Presence, ROWS, Row, approval_row, headline};
 use crate::desk::Desk;
 use crate::two::Two;
 use crate::two::inbox::waiting;
@@ -15,7 +15,7 @@ impl Desk {
     fn write_live_to_two(&mut self) {
         let host = self.machines.current.clone();
         let host = host.unwrap_or_else(|| "phux".to_owned());
-        let Some(came) = self.two().map(Two::came) else {
+        let Some(came) = self.paired_two().map(Two::came) else {
             return;
         };
         let Some(live) = self.native.as_ref().and_then(|n| n.live.as_ref()) else {
@@ -35,11 +35,11 @@ impl Desk {
 
     /// The presence, when it may have moved since the host last took it.
     pub(super) fn take_presence_of_two(&mut self) -> Option<Presence> {
-        if !self.two().is_some_and(Two::is_here) {
+        if !self.paired_two().is_some_and(Two::is_here) {
             return None;
         }
         self.write_live_to_two();
-        let two = self.two()?;
+        let two = self.paired_two()?;
         let inputs = Inputs {
             marks: two.read(),
             listed: 0,
@@ -66,8 +66,8 @@ fn presence(two: &Two, host: String) -> Presence {
         blocks.filter(|card| card.state == works).count()
     });
     let waits = usize::try_from(two.needs_you()).unwrap_or(usize::MAX);
-    let rows = waiting(&two.computer).into_iter().take(ROWS);
-    let rows = rows.map(|item| Row {
+    let approvals = two.approvals.list().iter().map(approval_row);
+    let asks = waiting(&two.computer).into_iter().map(|item| Row {
         title: item.who,
         detail: item.place,
         state: "needs_you",
@@ -78,6 +78,6 @@ fn presence(two: &Two, host: String) -> Presence {
         working,
         headline: headline(waits, working),
         host,
-        rows: rows.collect(),
+        rows: approvals.chain(asks).take(ROWS).collect(),
     }
 }

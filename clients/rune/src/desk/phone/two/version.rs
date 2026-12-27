@@ -15,7 +15,7 @@ use crate::desk::phone::Phone;
 use crate::two::Two;
 
 /// What this app calls itself, on either version.
-const NAME: &str = "phux-rune";
+pub(super) const NAME: &str = "phux-rune";
 
 /// Where the computers are kept whose older sessions the person chose.
 const OLDER: &str = "older_sessions";
@@ -26,11 +26,11 @@ impl Desk {
         if self.phone.is_none() {
             return false;
         }
-        if let Some(on) = self.phone.as_ref().and_then(Phone::two)
-            && on.target.as_ref() == Some(target)
-        {
+        if let Some(on) = self.paired(target) {
             on.two.computer.look();
-            return on.aside.is_none();
+            let shown = self.on_two();
+            shown.inspect(|on| on.two.computer.look());
+            return shown.is_some();
         }
         let Some(waker) = self.waker.clone() else {
             return false;
@@ -54,6 +54,14 @@ impl Desk {
         self.leave_two();
         self.put_two(Box::new(on));
         !is_older
+    }
+
+    /// What there is of the computer at `target`, also behind one that it has
+    /// linked.
+    fn paired(&self, target: &Target) -> Option<&OnPhone> {
+        let slot = &self.phone.as_ref()?.two;
+        let on = slot.behind.as_deref().or(self.phone.as_ref()?.two());
+        on.filter(|on| on.target.as_ref() == Some(target))
     }
 
     /// Step aside for the view of 1.x when only that server is there, and
@@ -128,7 +136,13 @@ impl Desk {
     /// The app is in front again, or on another network. `false`: there is
     /// nothing on protocol 2 to look after.
     pub(in crate::desk) fn resume_two(&self) -> bool {
-        let Some(on) = self.phone.as_ref().and_then(Phone::two) else {
+        let Some(phone) = &self.phone else {
+            return false;
+        };
+        if let Some(behind) = &phone.two.behind {
+            behind.two.computer.moved();
+        }
+        let Some(on) = phone.two() else {
             return false;
         };
         on.two.computer.moved();

@@ -1,13 +1,13 @@
 //! macOS only: which program the live server runs from, against the
-//! `phux Server` bundle, and the privacy grants it holds (`PRIVACY_STATUS`).
+//! `phux Server` bundle, and the privacy grants it holds.
 
 use std::path::Path;
 
-use phux_client::org::OrgError;
 use phux_config::server_bundle;
 
 use super::Check;
-use crate::commands::cli_runtime;
+use crate::commands::json_err::codes;
+use crate::commands::server::permissions::held;
 
 /// The `server-bundle` and `permissions` checks; none off macOS, and none
 /// when the server is unreachable (the `server` check says so).
@@ -15,10 +15,7 @@ pub(super) fn check_permissions(socket_path: &Path) -> Vec<Check> {
     if !cfg!(target_os = "macos") {
         return Vec::new();
     }
-    let Ok(rt) = cli_runtime() else {
-        return Vec::new();
-    };
-    match rt.block_on(phux_client::privacy::privacy_status(socket_path)) {
+    match held(socket_path) {
         Ok(report) => {
             let bundle = server_bundle::root()
                 .filter(|root| server_bundle::current_executable(root).is_file());
@@ -27,11 +24,9 @@ pub(super) fn check_permissions(socket_path: &Path) -> Vec<Check> {
                 permissions_check(&report),
             ]
         }
-        Err(OrgError::Unsupported) => vec![Check::warn(
-            "permissions",
-            "the running server predates PRIVACY_STATUS",
-            "`phux upgrade` hands it to the installed binary without losing sessions",
-        )],
+        Err(why) if why.err.code == codes::SERVER_TOO_OLD => {
+            vec![Check::warn("permissions", why.err.message, why.err.remedy)]
+        }
         Err(_) => Vec::new(),
     }
 }

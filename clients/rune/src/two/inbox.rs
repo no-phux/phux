@@ -1,6 +1,9 @@
 //! What waits for the person, and the answers they are giving.
 
+pub(crate) mod form;
+
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use phux_client::blocks::{Became, Computer, Once, same};
 use phux_client_core::blocks::{Ask, AskForm, AskReply, SessionView, questions, rows, title};
@@ -29,13 +32,44 @@ pub(crate) struct AskKey {
     pub(crate) ask: String,
 }
 
+/// Where a part of an answer goes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Spot {
+    /// The item of [`AskForm::Several`]; that of a single question is "".
+    item: String,
+    /// The field, where the question is a form.
+    field: Option<String>,
+}
+
+impl Spot {
+    pub(crate) fn item(id: &str) -> Self {
+        let item = id.to_owned();
+        Self { item, field: None }
+    }
+
+    pub(crate) fn field(&self, id: &str) -> Self {
+        Self {
+            item: self.item.clone(),
+            field: Some(id.to_owned()),
+        }
+    }
+}
+
+/// How it is named in what is drawn.
+impl fmt::Display for Spot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.item)?;
+        let field = self.field.as_ref();
+        field.map_or(Ok(()), |field| write!(f, "/{field}"))
+    }
+}
+
 /// An answer that a person is giving.
 #[derive(Debug, Default)]
 pub(crate) struct Draft {
     /// The revision that its choices are of.
     revision: u64,
-    /// By the item of [`AskForm::Several`]; that of a single question is "".
-    parts: BTreeMap<String, Part>,
+    parts: BTreeMap<Spot, Part>,
     /// It is on its way under this name.
     sent: Option<wire::OperationId>,
 }
@@ -109,22 +143,30 @@ impl Draft {
         self.sent.is_some()
     }
 
-    pub(crate) fn part(&self, item: &str) -> Option<&Part> {
-        self.parts.get(item)
+    pub(crate) fn part(&self, spot: &Spot) -> Option<&Part> {
+        self.parts.get(spot)
     }
 
     /// What was filled in, as an answer to `form`. `None` while something is
     /// missing.
     fn reply(&self, form: &AskForm) -> Option<AskReply> {
         let AskForm::Several { items } = form else {
-            return self.part("")?.reply(form);
+            return self.reply_at(&Spot::default(), form);
         };
         let one = |item: &phux_client_core::blocks::AskItem| {
-            let reply = self.part(&item.id)?.reply(item.form.known()?)?;
+            let reply = self.reply_at(&Spot::item(&item.id), item.form.known()?)?;
             Some((item.id.clone(), reply))
         };
         let all: Option<BTreeMap<_, _>> = items.iter().map(one).collect();
         all.map(AskReply::Several)
+    }
+
+    fn reply_at(&self, spot: &Spot, form: &AskForm) -> Option<AskReply> {
+        let AskForm::Fields { schema } = form else {
+            return self.part(spot)?.reply(form);
+        };
+        let values = form::reply(schema, |id| self.part(&spot.field(id)));
+        values.map(AskReply::Fields)
     }
 }
 
@@ -153,7 +195,11 @@ impl Part {
 pub(crate) fn can_answer(ask: &Ask) -> bool {
     let simple = |form: &Open<AskForm>| {
         let form = form.known();
-        form.is_some_and(|form| !matches!(form, AskForm::Several { .. } | AskForm::Fields { .. }))
+        form.is_some_and(|form| match form {
+            AskForm::Several { .. } => false,
+            AskForm::Fields { schema } => form::entries(schema).is_some(),
+            _ => true,
+        })
     };
     let form = match &ask.form {
         Open::Known(AskForm::Several { items }) => items.iter().all(|item| simple(&item.form)),
@@ -191,13 +237,13 @@ impl Answers {
     }
 
     /// The text of one part, to edit.
-    pub(crate) fn text_mut(&mut self, key: &AskKey, item: &str) -> &mut TextEdit {
-        &mut self.part_mut(key, item).text
+    pub(crate) fn text_mut(&mut self, key: &AskKey, spot: &Spot) -> &mut TextEdit {
+        &mut self.part_mut(key, spot).text
     }
 
-    fn part_mut(&mut self, key: &AskKey, item: &str) -> &mut Part {
+    fn part_mut(&mut self, key: &AskKey, spot: &Spot) -> &mut Part {
         let draft = self.drafts.entry(key.clone()).or_default();
-        draft.parts.entry(item.to_owned()).or_default()
+        draft.parts.entry(spot.clone()).or_default()
     }
 
     /// Pick an option, or take it back when several may be picked.
@@ -205,11 +251,11 @@ impl Answers {
         &mut self,
         key: &AskKey,
         revision: u64,
-        item: &str,
+        spot: &Spot,
         (option, many): (&str, bool),
     ) {
         self.drafts.entry(key.clone()).or_default().revision = revision;
-        let chosen = &mut self.part_mut(key, item).chosen;
+        let chosen = &mut self.part_mut(key, spot).chosen;
         if many && chosen.remove(option) {
             return;
         }

@@ -130,6 +130,13 @@ pub enum Once {
         /// The answer.
         reply: wire::Reply,
     },
+    /// Decide what waits for the owner's yes.
+    Decide {
+        /// The [`Approval::id`](phux_protocol::approvals::Approval::id).
+        id: String,
+        /// Whether it may be done, once.
+        approve: bool,
+    },
 }
 
 /// How to try.
@@ -256,6 +263,23 @@ impl Computer {
     /// none, and it is not kept for the next.
     pub fn say(&self, message: impl Into<FromClient>) -> bool {
         self.inner.say(message.into())
+    }
+
+    /// Read something on the connection that is there now. A server refuses to
+    /// have that called, and what does more than read has to be. The answer
+    /// comes as with [`Self::call`].
+    #[must_use]
+    pub fn read(&self, to: wire::Target, method: &str, args: wire::Opaque) -> Option<u32> {
+        let request_id = self.number();
+        let read = ask::BlockRead {
+            request_id,
+            caller: None,
+            to: Box::new(to),
+            method: method.to_owned(),
+            args,
+            asked_by: None,
+        };
+        self.say(read).then_some(request_id)
     }
 
     /// Ask something on the connection that is there now, with nothing to

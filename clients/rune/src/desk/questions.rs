@@ -57,7 +57,7 @@ impl Draft {
             }
             _ => {}
         }
-        let options = response::form_options(question);
+        let options = response::form_options(fields);
         if question.kind == "form" {
             let properties = fields.get("properties").and_then(Value::as_object);
             for id in properties.into_iter().flat_map(|p| p.keys()) {

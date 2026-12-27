@@ -21,16 +21,40 @@ enum SendAdmission {
     CheckPane,
 }
 
+/// What a draft is for.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Owner {
-    namespace: u64,
-    server: Vec<u8>,
-    terminal: ResourceId,
+pub enum Owner {
+    Terminal {
+        namespace: u64,
+        server: Vec<u8>,
+        terminal: ResourceId,
+    },
+    /// A block over protocol 2, whichever run of it takes the draft then.
+    #[cfg(feature = "line2")]
+    Block(phux_protocol::v2::BlockRef),
 }
 
 impl Owner {
-    pub(crate) const fn terminal(&self) -> &ResourceId {
-        &self.terminal
+    pub(crate) fn terminal(&self) -> Option<&ResourceId> {
+        self.on_server().map(|(_, terminal)| terminal)
+    }
+
+    /// The server of 1.x, and its terminal.
+    #[cfg_attr(
+        not(feature = "line2"),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "with 2.0 a draft may be for a block"
+        )
+    )]
+    const fn on_server(&self) -> Option<(&Vec<u8>, &ResourceId)> {
+        match self {
+            Self::Terminal {
+                server, terminal, ..
+            } => Some((server, terminal)),
+            #[cfg(feature = "line2")]
+            Self::Block(_) => None,
+        }
     }
 }
 
@@ -71,11 +95,28 @@ impl Draft {
 pub struct Composer {
     active: Option<Owner>,
     drafts: HashMap<Owner, Draft>,
+    /// How many drafts went to computers over protocol 2.
+    #[cfg(feature = "line2")]
+    pub(super) sent: u64,
 }
 
 impl Composer {
     pub(crate) fn draft_mut(&mut self, owner: &Owner) -> Option<&mut Draft> {
         self.drafts.get_mut(owner)
+    }
+
+    /// The draft that is being written for `block`. It stays that one while the
+    /// person looks at another block.
+    #[cfg(feature = "line2")]
+    pub(super) fn open_draft_for(
+        &mut self,
+        block: phux_protocol::v2::BlockRef,
+    ) -> Option<&mut Draft> {
+        let owner = Owner::Block(block);
+        if self.active.as_ref() != Some(&owner) {
+            return None;
+        }
+        self.drafts.get_mut(&owner)
     }
 
     /// `owner`'s draft, begun empty if it had none.
@@ -98,6 +139,10 @@ impl Desk {
 
     pub(crate) fn composer_terminal_owner(&self) -> Option<Owner> {
         self.native.as_ref()?;
+        #[cfg(feature = "line2")]
+        if self.shows_two() {
+            return Some(Owner::Block(self.place_of_two()?.block()));
+        }
         let shown = self.connection.shown.as_ref()?;
         if shown.view.is_none()
             || self.is_document(&shown.resource)
@@ -105,7 +150,7 @@ impl Desk {
         {
             return None;
         }
-        Some(Owner {
+        Some(Owner::Terminal {
             namespace: self.connection.namespace(),
             server: self.connection.view_server.clone()?,
             terminal: shown.resource.clone(),
@@ -199,24 +244,18 @@ impl Desk {
             return;
         }
         let text = draft.edit.text.clone();
+        #[cfg(feature = "line2")]
+        if let Owner::Block(block) = owner {
+            if let Some(id) = self.send_draft_to_two(*block, &text) {
+                self.draft_is_sent(owner, id, text, true);
+            }
+            return;
+        }
         match self.enqueue_composer(owner, &text, confirmed) {
             SendAdmission::Accepted {
                 delivery: id,
                 ready_before_submit,
-            } => {
-                if let Some(draft) = self
-                    .phone
-                    .as_mut()
-                    .and_then(|p| p.composer.draft_mut(owner))
-                {
-                    draft.sending = Some(Submission {
-                        id,
-                        text,
-                        ready_before_submit,
-                    });
-                    draft.delivery = None;
-                }
-            }
+            } => self.draft_is_sent(owner, id, text, ready_before_submit),
             SendAdmission::ConnectionChanged => self.say(
                 NoticeKind::Error,
                 "Connection changed. Your draft was kept.",
@@ -228,25 +267,38 @@ impl Desk {
         }
     }
 
+    fn draft_is_sent(&mut self, owner: &Owner, id: u64, text: String, ready_before_submit: bool) {
+        let phone = self.phone.as_mut();
+        if let Some(draft) = phone.and_then(|p| p.composer.draft_mut(owner)) {
+            draft.sending = Some(Submission {
+                id,
+                text,
+                ready_before_submit,
+            });
+            draft.delivery = None;
+        }
+    }
+
     fn enqueue_composer(&self, owner: &Owner, text: &str, confirmed: bool) -> SendAdmission {
-        let Some(client) = self.connection.client.as_ref() else {
+        let client = self.connection.client.as_ref();
+        let Some((client, (server, terminal))) = client.zip(owner.on_server()) else {
             return SendAdmission::ConnectionChanged;
         };
         let admission = client.with_control(|control| {
             if control.connection_epoch() != self.connection.view_epoch
-                || control.server().map(|server| &server.id) != Some(&owner.server)
+                || control.server().map(|server| &server.id) != Some(server)
                 || crate::desk::input::redialing(control)
             {
                 return SendAdmission::ConnectionChanged;
             }
-            if control.delivery_fenced(&owner.terminal) {
+            if control.delivery_fenced(terminal) {
                 return SendAdmission::CheckPane;
             }
-            let ready_before_submit = control.input_ready(&owner.terminal);
+            let ready_before_submit = control.input_ready(terminal);
             let delivery = if confirmed && ready_before_submit {
-                control.apply_line(&owner.terminal, text)
+                control.apply_line(terminal, text)
             } else {
-                control.apply_composed_line(&owner.terminal, text)
+                control.apply_composed_line(terminal, text)
             };
             SendAdmission::Accepted {
                 delivery,
@@ -267,16 +319,40 @@ impl Desk {
         code: Option<u16>,
         message: &str,
     ) -> bool {
-        let namespace = self.connection.namespace();
-        let Some((_, draft)) = self.phone.as_mut().and_then(|phone| {
-            phone.composer.drafts.iter_mut().find(|(owner, draft)| {
-                owner.namespace == namespace
-                    && draft
-                        .sending
-                        .as_ref()
-                        .is_some_and(|submission| submission.id == delivery)
-            })
-        }) else {
+        let here = self.connection.namespace();
+        let is_ours = |owner: &Owner| matches!(owner, Owner::Terminal { namespace, .. } if *namespace == here);
+        if !self.settle_draft(delivery, is_ours, outcome, code) {
+            return false;
+        }
+        match outcome {
+            DeliveryOutcome::Delivered => {}
+            DeliveryOutcome::Refused => self.say(
+                NoticeKind::Error,
+                format!("Draft kept. Send refused: {message}"),
+            ),
+            DeliveryOutcome::Unknown => self.say(
+                NoticeKind::Error,
+                "Draft kept. Check the pane before sending again.",
+            ),
+        }
+        true
+    }
+
+    /// The draft that was sent as `delivery` by one of the owners that
+    /// `is_ours` is settled: gone when it arrived and nothing was added to it
+    /// since, else kept. False when there is none.
+    pub(super) fn settle_draft(
+        &mut self,
+        delivery: u64,
+        is_ours: impl Fn(&Owner) -> bool,
+        outcome: DeliveryOutcome,
+        code: Option<u16>,
+    ) -> bool {
+        let is_it = |draft: &Draft| draft.sending.as_ref().is_some_and(|one| one.id == delivery);
+        let drafts = self.phone.iter_mut();
+        let mut drafts = drafts.flat_map(|phone| phone.composer.drafts.iter_mut());
+        let found = drafts.find(|(owner, draft)| is_ours(owner) && is_it(draft));
+        let Some((_, draft)) = found else {
             return false;
         };
         let Some(submission) = draft.sending.take() else {
@@ -292,24 +368,10 @@ impl Desk {
             code,
             ready_before_submit: submission.ready_before_submit,
         });
-        match outcome {
-            DeliveryOutcome::Delivered => {
-                if same_text && !composing {
-                    let focused = draft.edit.focused;
-                    draft.edit = TextEdit::new("");
-                    draft.edit.focused = focused;
-                }
-            }
-            DeliveryOutcome::Refused => {
-                self.say(
-                    NoticeKind::Error,
-                    format!("Draft kept. Send refused: {message}"),
-                );
-            }
-            DeliveryOutcome::Unknown => self.say(
-                NoticeKind::Error,
-                "Draft kept. Check the pane before sending again.",
-            ),
+        if outcome == DeliveryOutcome::Delivered && same_text && !composing {
+            let focused = draft.edit.focused;
+            draft.edit = TextEdit::new("");
+            draft.edit.focused = focused;
         }
         true
     }

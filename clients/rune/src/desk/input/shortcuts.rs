@@ -24,7 +24,7 @@ impl Desk {
             return;
         }
         let tab = self.shown_tab();
-        let find_open = self.connection.find.is_some();
+        let find_open = self.is_finding();
         match action {
             Shortcut::Copy => self.copy(tx),
             Shortcut::SelectAll => self.select_all(tx),

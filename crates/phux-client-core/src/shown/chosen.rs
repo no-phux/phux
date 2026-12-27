@@ -45,7 +45,7 @@ impl Picture {
         Ok(is_some)
     }
 
-    fn at_letter(&self, (x, y): Letter) -> Result<GridRef<'_>, Error> {
+    pub(super) fn at_letter(&self, (x, y): Letter) -> Result<GridRef<'_>, Error> {
         self.terminal().grid_ref(Point::Screen(Coordinate { x, y }))
     }
 

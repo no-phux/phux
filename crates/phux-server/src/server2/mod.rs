@@ -436,6 +436,9 @@ fn offer_agent(host: &Host, socket: &Path, stop: &CancellationToken) {
 
 /// The server with what is on record, before anything happens in it.
 fn host(config: &Config, door: Door) -> Result<Host, Error> {
+    if let Some(again) = &config.again {
+        again.remember_permissions();
+    }
     let path = place::prepare(&config.dir)?;
     let now = now_stamp();
     let opened = open(&path, place::is_usual(&config.dir), now)?;

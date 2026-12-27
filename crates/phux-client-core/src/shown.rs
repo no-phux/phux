@@ -29,9 +29,11 @@ use crate::engine::ghostty::{TerminalTheme, apply_terminal_theme};
 
 mod chosen;
 mod copied;
+mod found;
 mod picture;
 
 pub use chosen::Letter;
+pub use found::Match;
 pub use picture::Picture;
 
 /// Most input kept for a view that is not open yet.
@@ -496,6 +498,12 @@ impl Shown {
         is_at_top.then(|| self.want_older(then)).flatten()
     }
 
+    /// Ask for the lines that are older than what is here, to search in them.
+    /// `None` when there are none, or they are on their way.
+    pub fn ask_for_older(&mut self) -> Option<ViewUp> {
+        self.want_older(Then::Stay)
+    }
+
     /// What was read in is at its end: go on with what the block shows now.
     fn drop_back(&mut self) {
         if let Some((back, now)) = self.back.take().zip(self.now.as_mut()) {
@@ -513,6 +521,12 @@ impl Shown {
         self.older = Some(then);
         let bytes = Data(older_bytes(0));
         Some(ViewUp { stream, bytes })
+    }
+
+    /// Whether older lines are on their way.
+    #[must_use]
+    pub const fn waits_for_older(&self) -> bool {
+        self.older.is_some()
     }
 
     /// Back to what it shows now. Whether it was elsewhere.

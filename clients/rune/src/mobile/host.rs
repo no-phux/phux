@@ -195,7 +195,12 @@ pub fn open_link(rt: &mut rune::Runtime<State>, url: &str) -> bool {
         if !inbox {
             state.close_inbox();
             state.open_system_link(url);
-        } else if !state.inbox.open {
+            return tx.instant();
+        }
+        // It counts what waits on the computer that this phone is paired with.
+        #[cfg(feature = "line2")]
+        state.back_to_paired();
+        if !state.inbox.open {
             state.close_phone_navigation();
             state.toggle_inbox();
         }

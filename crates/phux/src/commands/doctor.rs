@@ -137,9 +137,9 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     checks.extend(check_behind(named.as_deref(), &socket_path));
     if !is_line_two(&socket_path) {
         checks.extend(check_server_health(&socket_path));
-        checks.extend(check_permissions(&socket_path));
         checks.push(plugins::check(&socket_path));
     }
+    checks.extend(check_permissions(&socket_path));
     checks.extend([
         check_agent_shim(),
         check_skill(),

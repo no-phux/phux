@@ -56,8 +56,16 @@ pub(super) fn ground(desk: &Desk) -> Option<Color> {
     Some(grid::background(frame))
 }
 
-/// What stands between the bars.
+/// The page between the bars, which a finger carries to the tab beside.
 pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
+    let page = col().w_full().h_full().child(standing(desk, p)?);
+    let key = desk.page_key();
+    let phone = desk.phone.as_ref()?;
+    Some(crate::ui::spatial::paged(desk, phone, &key, page, p))
+}
+
+/// What stands on it.
+fn standing(desk: &Desk, p: &Look) -> Option<El> {
     let on = desk.on_two()?;
     let pad = crate::ui::PHONE_PAD;
     let room = el()
@@ -73,14 +81,14 @@ pub(super) fn stage(desk: &Desk, p: &Look) -> Option<El> {
         });
     // What was on it stays readable above the refusal.
     if let (Some(pane), Link::Refused(why)) = (&on.two.pane, on.two.computer.state()) {
-        let below = refused(&on.two.name, &why, p).w_full().py(p.space.s4);
+        let below = refused(desk, &on.two.name, &why, p).w_full().py(p.space.s4);
         let both = col().w_full().grow(1.0).min_h(0.0);
         return Some(both.child(shown(desk, on, pane, room, p)).child(below));
     }
     Some(match (&on.two.pane, on.two.session()) {
         (Some(pane), _) => shown(desk, on, pane, room, p),
-        (None, Some(_)) => room.child(waits(empty(&on.two), None, p)),
-        (None, None) => room.child(no_session(&on.two, p)),
+        (None, Some(_)) => sideways(room.child(waits(empty(&on.two), None, p))),
+        (None, None) => room.child(no_session(desk, &on.two, p)),
     })
 }
 
@@ -95,25 +103,28 @@ fn empty(two: &Two) -> String {
 
 /// Before there is a session: how far the computer is, in its own words
 /// where it has any.
-fn no_session(two: &Two, p: &Look) -> El {
+fn no_session(desk: &Desk, two: &Two, p: &Look) -> El {
     let name = &two.name;
     match two.computer.state() {
         Link::Looking { why } => waits(format!("{} {name}…", two.looking()), why, p),
-        Link::Refused(why) => middle(refused(name, &why, p)),
+        Link::Refused(why) => middle(refused(desk, name, &why, p)),
         Link::Here(_) | Link::Old => waits(format!("Nothing runs on {name}"), None, p),
     }
 }
 
 /// A computer that takes this phone no more, and what helps.
-fn refused(name: &str, why: &str, p: &Look) -> El {
+fn refused(desk: &Desk, name: &str, why: &str, p: &Look) -> El {
     let title = format!("{name} refused");
     let words = crate::ui::empty_state(None, title, Some(why.to_owned()), &p.phone, p);
-    let pair = button("phone-two-pair", "Pair again", ButtonVariant::Submit, p)
-        .on_press(Desk::toggle_machines);
+    // A linked one is let in by the computer that leads to it.
+    let pair = (!desk.shows_linked()).then(|| {
+        button("phone-two-pair", "Pair again", ButtonVariant::Submit, p)
+            .on_press(Desk::toggle_machines)
+    });
     let again = button("phone-two-look", "Try again", ButtonVariant::Outline, p)
         .on_press(|d: &mut Desk| look_again(d));
     let both = col().items_center().gap(p.space.s3);
-    both.child(words.role("status")).child(pair).child(again)
+    both.child(words.role("status")).children(pair).child(again)
 }
 
 fn look_again(desk: &Desk) {
@@ -150,10 +161,17 @@ fn shown(desk: &Desk, on: &OnPhone, pane: &Pane, room: El, p: &Look) -> El {
             .min_h(0.0)
             .child(room)
             .child(facts(&card, pane, false, p)),
-        Some(card) => room.center().child(facts(&card, pane, true, p)),
+        Some(card) => sideways(room.center().child(facts(&card, pane, true, p))),
         None if has_picture => room.children(fit_button(desk, on, pane, p)),
-        None => room.child(waits("Opening…".to_owned(), None, p)),
+        None => sideways(room.child(waits("Opening…".to_owned(), None, p))),
     }
+}
+
+/// A page without a picture, which a finger carries to the one beside as it
+/// does a picture.
+fn sideways(page: El) -> El {
+    page.touch_drag_axis(true)
+        .on_drag(|d: &mut Desk, drag, tx| d.touch_two([drag.x, drag.y], drag, tx))
 }
 
 /// The picture, where the person moved it to. A finger on it is
@@ -192,9 +210,14 @@ fn picture(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
         .children(ime(desk, frame, typing, p));
     let stretched = el().w_full().h_full().child(layer);
     let stretched = match &desk.phone {
-        Some(phone) => stretched.live_offset(phone.follow.overscroll.smooth(p.motion.page.enter)),
+        Some(phone) => {
+            let pull = phone.follow.overscroll.smooth(p.motion.page.enter);
+            let zoom = crate::ui::spatial::pinched(phone, p).w_full().h_full();
+            zoom.child(stretched.live_offset(pull))
+        }
         None => stretched,
     };
+    let canvas = el().key("phone-canvas").w_full().h_full().child(stretched);
     Some(
         el().key("phone-two-stage")
             .w_full()
@@ -205,7 +228,7 @@ fn picture(desk: &Desk, on: &OnPhone, pane: &Pane, p: &Look) -> Option<El> {
             .on_drag(move |d: &mut Desk, drag, tx| {
                 d.touch_two([drag.x - pad, drag.y - pad], drag, tx);
             })
-            .child(stretched),
+            .child(canvas),
     )
 }
 

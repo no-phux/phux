@@ -4,23 +4,25 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use phux_client::blocks::{Became, Computer, StandIn, State, Welcome};
+use phux_client::blocks::{Became, Computer, StandIn, State, Welcome, same};
 use phux_client_core::blocks::{
     Activity, AnswerBy, Ask, AskForm, AskOption, BlockRead, HostRead, Live, Read, SessionLine,
     Status,
 };
 use phux_core::block::{
-    BlockKey, Caller, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef, Given,
-    HostKey, Model, NewBlock, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side, StartNow, apply,
+    BlockKey, Caller, CloseTarget, Command, CreatorGeneration, EndsWith, Facts, Filled, FlavorRef,
+    Given, HostKey, Model, NewBlock, OnEnd, Op, Open, PlaceAt, Reach, Registered, Side, StartNow,
+    apply,
 };
 use phux_core::{
     Actor, Attrs, InstanceId, OperationId, SequentialKeys, SessionKey, SessionLifetime, Stamp,
 };
+use phux_protocol::approvals::Approval;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
-use phux_protocol::v2::host::{REPLY, reply_bytes};
+use phux_protocol::v2::host::{ApprovalsAnswer, JSON, REPLY, reply_bytes};
 use phux_protocol::v2::server::{
-    BlockResult, CutBegin, CutChunk, CutReady, Failed, Failure, ViewOpened,
+    BlockResult, CutBegin, CutChunk, CutReady, Failed, Failure, Output, ViewOpened,
 };
 use phux_protocol::wire::frame::{
     CommandResult, CommandValue, ErrorCode, FileUploadAck, FrameKind,
@@ -42,6 +44,8 @@ pub(crate) struct Scene {
     keys: SequentialKeys,
     clock: u64,
     streams: u64,
+    /// The size of the last view.
+    size: Option<wire::Size>,
     pub(crate) work: SessionKey,
     pub(crate) shell: BlockKey,
     pub(crate) agent: BlockKey,
@@ -70,6 +74,7 @@ impl Scene {
             keys: SequentialKeys::new(*b"phonekey"),
             clock: 1000,
             streams: 0,
+            size: None,
             work: none,
             shell: nothing,
             agent: nothing,
@@ -161,6 +166,17 @@ impl Scene {
         });
     }
 
+    /// It is closed, for good.
+    pub(crate) fn closes(&mut self, block: BlockKey) {
+        self.apply(Op::Close {
+            target: CloseTarget::Block(block),
+            undo_for_ms: 0,
+            only_if_empty: false,
+            force: true,
+        });
+        self.tell();
+    }
+
     fn apply(&mut self, op: Op) -> phux_core::block::Reply {
         self.clock += 1;
         let generation = CreatorGeneration(3);
@@ -250,8 +266,8 @@ impl Scene {
         self.stand_in.became(operation, how);
     }
 
-    pub(crate) fn tell(&self) {
-        let sessions = self.model.sessions().map(|session| {
+    fn lines(&self) -> Vec<SessionLine> {
+        let lines = self.model.sessions().map(|session| {
             let blocks = self.blocks(session.key);
             SessionLine {
                 host: HOST,
@@ -262,13 +278,17 @@ impl Scene {
                 shown_at: (self.visited && session.key == self.work).then_some(Stamp(9)),
             }
         });
+        lines.collect()
+    }
+
+    pub(crate) fn tell(&self) {
         self.stand_in.host(HostRead {
             host: HOST,
             server: InstanceId::from_bytes([1; 16]),
             name: "studio".to_owned(),
             intake: self.model.intake(),
             live: self.clock,
-            sessions: sessions.collect(),
+            sessions: self.lines(),
             hosts: Vec::new(),
             clients: Vec::new(),
         });
@@ -304,6 +324,30 @@ impl Scene {
     /// Answer the views that were asked for since, each with `screen` as what
     /// its program wrote. What else was asked.
     pub(crate) fn shows(&mut self, screen: &str, size: Option<(u32, u32)>) -> Asked {
+        self.opens(screen, size, None)
+    }
+
+    /// The same, but the server has older lines than those.
+    pub(crate) fn shows_newest(&mut self, screen: &str) -> Asked {
+        self.opens(screen, None, Some(true))
+    }
+
+    /// What the last view shows is drawn anew, with every line there is.
+    pub(crate) fn draws_again(&self, screen: &str) {
+        self.draws(stream(self.streams), self.size.clone(), screen, None);
+    }
+
+    /// The program of the last view writes.
+    pub(crate) fn writes(&self, text: &str) {
+        self.stand_in.says(Output {
+            stream: stream(self.streams),
+            cut: 1,
+            seq: 1,
+            bytes: wire::Data(text.as_bytes().to_vec().into()),
+        });
+    }
+
+    fn opens(&mut self, screen: &str, size: Option<(u32, u32)>, leaves_out: Option<bool>) -> Asked {
         let (once, said) = self.asked();
         let mut rest = Vec::new();
         for message in said {
@@ -334,23 +378,34 @@ impl Scene {
                 ],
                 log: None,
             });
-            self.stand_in.says(CutBegin {
-                stream,
-                cut: 1,
-                after: 0,
-                size: Some(at),
-                format: wire::terminal::VT.into(),
-                leaves_out: None,
-            });
-            self.stand_in.says(CutChunk {
-                stream,
-                cut: 1,
-                index: 0,
-                bytes: wire::Data(screen.as_bytes().to_vec().into()),
-            });
-            self.stand_in.says(CutReady { stream, cut: 1 });
+            self.draws(stream, Some(at.clone()), screen, leaves_out);
+            self.size = Some(at);
         }
         (once, rest)
+    }
+
+    fn draws(
+        &self,
+        stream: phux_protocol::ids::StreamId,
+        size: Option<wire::Size>,
+        screen: &str,
+        leaves_out: Option<bool>,
+    ) {
+        self.stand_in.says(CutBegin {
+            stream,
+            cut: 1,
+            after: 0,
+            size,
+            format: wire::terminal::VT.into(),
+            leaves_out,
+        });
+        self.stand_in.says(CutChunk {
+            stream,
+            cut: 1,
+            index: 0,
+            bytes: wire::Data(screen.as_bytes().to_vec().into()),
+        });
+        self.stand_in.says(CutReady { stream, cut: 1 });
     }
 
     /// The answer to a piece of a file: the next byte, and where all of it is.
@@ -368,10 +423,65 @@ impl Scene {
         });
     }
 
+    /// What waits for the owner's yes, as the answer to the request.
+    pub(crate) fn holds(&self, request_id: u32, seen: u64, approvals: Vec<Approval>) {
+        self.answers(request_id, &ApprovalsAnswer { seen, approvals });
+    }
+
+    fn answers(&self, request_id: u32, answer: &impl serde::Serialize) {
+        self.stand_in.says(BlockResult {
+            request_id,
+            operation: None,
+            result: wire::Opaque::new(JSON, serde_json::to_vec(answer).unwrap()),
+        });
+    }
+
+    /// What it has linked: one that has what this one has, and one away.
+    pub(crate) fn has_linked(&self, request_id: u32) {
+        let line = |line: SessionLine| {
+            wire::Kept::from(wire::SessionLine {
+                host: same(&line.host).unwrap(),
+                session: same(&line.session).unwrap(),
+                blocks: line.blocks,
+                needs_you: line.needs_you,
+                unseen: line.unseen,
+                shown_at: None,
+            })
+        };
+        let view = wire::HostView {
+            host: wire::HostKey::from_bytes([0xbb; 16]),
+            server: wire::InstanceId::from_bytes([2; 16]),
+            name: "mini".to_owned(),
+            intake: same(&self.model.intake()).unwrap(),
+            live: 1,
+            sessions: self.lines().into_iter().map(line).collect(),
+            hosts: Vec::new(),
+            clients: Vec::new(),
+            owed: Vec::new(),
+            stops: Vec::new(),
+            extra: wire::Extra::new(),
+        };
+        let mini = wire::host::Computer {
+            name: "mini".to_owned(),
+            view: Some(view),
+            why: None,
+        };
+        let away = wire::host::Computer {
+            name: "rack".to_owned(),
+            view: None,
+            why: Some("it did not answer within 3 s".to_owned()),
+        };
+        self.answers(request_id, &[mini, away]);
+    }
+
     pub(crate) fn refuses(&self, request_id: u32, message: &str) {
+        self.fails(request_id, ErrorCode::PermissionDenied, message);
+    }
+
+    pub(crate) fn fails(&self, request_id: u32, code: ErrorCode, message: &str) {
         self.stand_in.says(Failed {
             request_id: Some(request_id),
-            code: ErrorCode::PermissionDenied,
+            code,
             message: message.to_owned(),
             refusal: None,
             outcome: Some(Failure::Refused),

@@ -470,8 +470,8 @@ impl Desk {
     /// when one the cards show has moved. Wakes on the clock's whole second,
     /// so however many polls ask, they ask for the one wake.
     pub(super) fn tick_inbox(&mut self, tx: &mut Tx) -> bool {
-        let clocks: Vec<String> = if self.inbox.open {
-            self.inbox_items().iter().filter_map(Item::clock).collect()
+        let clocks = if self.inbox.open {
+            self.inbox_clocks()
         } else {
             Vec::new()
         };
@@ -482,6 +482,14 @@ impl Desk {
         let moved = clocks != self.inbox.clocks;
         self.inbox.clocks = clocks;
         moved
+    }
+
+    fn inbox_clocks(&self) -> Vec<String> {
+        #[cfg(feature = "line2")]
+        if let Some(two) = self.two() {
+            return two.approvals.list().iter().map(inbox::expiry).collect();
+        }
+        self.inbox_items().iter().filter_map(Item::clock).collect()
     }
 }
 

@@ -12,12 +12,12 @@ use super::super::{Look, floating_round, icons, surface, touchable};
 use super::mark_of;
 use crate::activity::Mark;
 use crate::desk::Desk;
-use crate::desk::phone::Phone;
 use crate::ui::state_marks::{face, loudest, tells};
 use crate::ui::tokens::layout::PHONE;
 use crate::ui::tokens::{Paint, Voice};
 
-/// Back, the place, and the Inbox with a dot while something waits.
+/// Back, the place, find while there is a picture, and the Inbox with a dot
+/// while something waits.
 pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
     let two = desk.two()?;
     let s = &p.space;
@@ -58,8 +58,31 @@ pub(in crate::ui::phone) fn top_bar(desk: &Desk, p: &Look) -> Option<El> {
             .window_drag()
             .child(back)
             .child(place(desk, p))
+            .children(find(desk, p))
             .child(inbox),
     )
+}
+
+/// Looks for words in what the block showed. A second tap has it away.
+fn find(desk: &Desk, p: &Look) -> Option<El> {
+    desk.two()?.pane.as_ref()?.seen()?;
+    let look = floating_round(
+        desk,
+        "phone-find-open",
+        "Find",
+        &icons::SEARCH,
+        "magnifyingglass",
+        None,
+        p,
+    );
+    Some(look.on_press(|d: &mut Desk, tx: &mut rune::Tx| {
+        if d.is_finding() {
+            d.close_find();
+            tx.blur();
+        } else {
+            d.open_find();
+        }
+    }))
 }
 
 /// What is on screen, over its session and the computer.
@@ -104,11 +127,8 @@ fn words(desk: &Desk) -> (String, String) {
         Link::Refused(_) => Some(format!("Not let in · {name}")),
         Link::Here(_) | Link::Old => None,
     };
-    let here = two.look(|view, own| {
-        let block = own.focused(view)?;
-        Some((title(view, block), view.session().name.clone()))
-    });
-    match (here.flatten(), away) {
+    let session = two.look(|view, _| view.session().name.clone());
+    match (two.title().zip(session), away) {
         (Some((title, _)), Some(away)) => (title, away),
         (Some((title, session)), None) => (title, format!("{session} · {name}")),
         // The stage says how far it is.
@@ -142,14 +162,7 @@ pub(in crate::ui::phone) fn tabs(desk: &Desk, p: &Look) -> Option<El> {
         .into_iter()
         .map(|(tab, chip)| match blocks.take_if(|_| chip.active) {
             Some(blocks) => group(chip, session, blocks, p),
-            None => pill(chip, p, move |d: &mut Desk| {
-                let turn = d
-                    .phone
-                    .as_mut()
-                    .and_then(Phone::two_mut)
-                    .map(|on| on.two.show_tab(tab));
-                d.took_turn(turn.unwrap_or_default());
-            }),
+            None => pill(chip, p, move |d: &mut Desk| d.go_to_tab_on_two(tab)),
         });
     let chips: Vec<_> = chips.collect();
     let s = &p.space;
