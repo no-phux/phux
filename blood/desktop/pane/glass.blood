@@ -277,7 +277,6 @@ pub fn Panes.look_at(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.
     let private = pane.password || pane.is_content
     let changed = p.all[i].view.focused != focused || p.all[i].private != private
     p.all[i].private = private
-    // Before new colours make it forget what was seen.
     p.all[i].search_again(pane.replica.screen, pane.replica.seq, now_ns)
     if paint(mut pane.replica.screen.palette, p.palette) { p.all[i].seen = .None }
     p.all[i].view.focused = focused
