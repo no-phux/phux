@@ -29,7 +29,7 @@ use super::copies::restore;
 use super::host::{Host, Server};
 use super::old::names;
 use super::place::{STORE, dir_of, is_usual};
-use crate::autosave::write_atomic;
+use crate::atomic::write_atomic;
 use crate::migrate::preview::{Failure, standing};
 use crate::migrate::{self, Along, Arrived, Newer, Pane, arrive};
 use crate::org_store::store_in;
@@ -52,7 +52,7 @@ const LOOK: Duration = Duration::from_secs(5);
 const STILL_THERE: &str =
     "It still runs in the old phux server, so starting it here runs it twice.";
 
-/// See the [module](self). It is kept beside the store.
+/// What came along. It is kept beside the store.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Came {

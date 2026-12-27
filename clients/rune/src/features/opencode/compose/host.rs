@@ -5,9 +5,9 @@ use opencode_kit::client::{Ticket, TicketKind, Write};
 use opencode_kit::model::{Attachment, Pending};
 use opencode_kit::prompt::Prompt;
 use opencode_pickers::PickerHost;
-use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
 use session_view::TimelineHost;
-use session_view::composer::{self, ComposerHost, attach_button};
+use session_view::composer::{self, ComposerHost};
 use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
 
@@ -154,7 +154,7 @@ impl ComposerHost for Desk {
     }
 
     fn composer_border_underlay(&self) -> bool {
-        self.phone.is_none()
+        false
     }
 
     fn composer_placeholder(&self) -> String {
@@ -167,24 +167,7 @@ impl ComposerHost for Desk {
 
     /// `+`, then the agent, model and effort the next prompt runs with.
     fn composer_toolbar_items(&self, p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
-        if self.phone.is_some() {
-            return phone_actions(self, p);
-        }
-        let mut items = vec![attach_button::<Self>(p)];
-        // A standalone timeline has no parent grid to measure.
-        let width = self
-            .shown_resource()
-            .and_then(|id| self.pane_area(self.layout_owner(id)))
-            .map_or(self.window_w, |[width, _]| width);
-        if width < 440.0 {
-            let height = phux_design::tokens::SPACE.row_h;
-            items.push(super::super::view::compact_choices(self, p, height));
-            items.extend(opencode_pickers::view::speed_trigger(self, p, false));
-        } else {
-            items.extend(opencode_pickers::view::triggers(self, p));
-            items.push(spacer().key("room").min_w(0.0));
-        }
-        items
+        phone_actions(self, p)
     }
 
     fn composer_attachments(&self) -> &[Attachment] {
@@ -205,49 +188,6 @@ impl ComposerHost for Desk {
 
     fn composer_paste_attachment(&mut self, attachment: Attachment) -> bool {
         attach::paste(self, attachment)
-    }
-
-    fn composer_paste_files(&mut self, files: &[std::path::PathBuf]) -> bool {
-        attach::paths(self, files)
-    }
-
-    fn composer_pick_attachment(&mut self, tx: &mut Tx) {
-        let Some(front) = writable_front(self).cloned() else {
-            return;
-        };
-        let Some(session) = self.features.opencode.active.clone() else {
-            return;
-        };
-        let Some(conn_gen) = self.features.opencode.live.conn_generation(&front) else {
-            return;
-        };
-        let machine = self.features.opencode.machine.clone();
-        let server = self.server_identity();
-        let client = self
-            .connection
-            .client
-            .as_ref()
-            .map(std::sync::Arc::downgrade);
-        let options = FileDialogOptions {
-            title: "Attach files".to_owned(),
-            ..FileDialogOptions::default()
-        };
-        tx.open_files(options, move |d: &mut Self, chosen, _| {
-            let same_client = match (&client, &d.connection.client) {
-                (Some(orig), Some(cur)) => std::ptr::eq(orig.as_ptr(), std::sync::Arc::as_ptr(cur)),
-                _ => false,
-            };
-            if same_client
-                && d.server_identity() == server
-                && d.features.opencode.machine == machine
-                && writable_front(d) == Some(&front)
-                && d.features.opencode.active.as_deref() == Some(session.as_str())
-                && d.features.opencode.live.conn_generation(&front) == Some(conn_gen)
-                && let Ok(Some(paths)) = chosen
-            {
-                attach::paths(d, &paths);
-            }
-        });
     }
 
     fn composer_before_editor(&self, p: &Pal) -> Option<El> {
@@ -331,18 +271,7 @@ impl ComposerHost for Desk {
             tx.blur();
             return true;
         }
-        if self.phone.is_none()
-            && let Some(up) = composer::history::arrow_up(ev)
-            && let Some(session) = self.features.opencode.active.clone()
-        {
-            let oc = &mut self.features.opencode;
-            let edit = oc.compose.drafts.entry(session.clone()).or_default();
-            if oc.compose.attached.history.step(edit, &session, false, up) {
-                self.composer_on_change(tx);
-                return true;
-            }
-        }
-        if self.phone.is_some() && ev.key == Key::Enter {
+        if ev.key == Key::Enter {
             let edit = <Self as ComposerHost>::composer_edit_mut(self);
             if !edit.is_composing() {
                 edit.insert("\n");
@@ -354,7 +283,7 @@ impl ComposerHost for Desk {
     }
 
     fn composer_docked_actions(&self) -> bool {
-        self.phone.is_some()
+        true
     }
 
     fn composer_face(&self, p: &Pal) -> Option<Vec<El>> {

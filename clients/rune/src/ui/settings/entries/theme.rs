@@ -4,7 +4,7 @@ use super::{Category, Desk, El, Row, Spec, Tokens, always, never, theme_name};
 pub(super) const THEME: Spec = Spec {
     category: Category::Appearance,
     title: "Theme",
-    detail,
+    detail: |_| "Tap a theme to keep it. Cancel restores the previous theme.",
     aliases: "colors colours appearance palette",
     shown: always,
     managed: never,
@@ -13,14 +13,6 @@ pub(super) const THEME: Spec = Spec {
         view,
     },
 };
-
-const fn detail(desk: &Desk) -> &'static str {
-    if desk.phone.is_some() {
-        "Tap a theme to keep it. Cancel restores the previous theme."
-    } else {
-        "System, built-in and local themes. Preview live, Return to keep, Escape to restore."
-    }
-}
 
 /// Back from the theme chooser returns the keyboard to the row that opened it.
 fn view(spec: &Spec, desk: &Desk, t: &Tokens) -> El {

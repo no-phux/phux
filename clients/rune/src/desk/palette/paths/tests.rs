@@ -147,10 +147,9 @@ fn live_picker(rows: &[(&str, bool)], pending: u32) -> (Arc<Client>, Runtime<Des
 }
 
 /// What the window pasted, as text.
-fn pasted(rt: &Runtime<Desk>, client: &Client) -> Vec<String> {
+fn pasted(client: &Client) -> Vec<String> {
     use phux_protocol::input::InputEvent;
     use phux_protocol::wire::frame::Command;
-    rt.state.flush();
     let events = (crate::test_support::sent(client).into_iter()).flat_map(|frame| match frame {
         FrameKind::InputPaste { event, .. } => vec![InputEvent::Paste(event)],
         FrameKind::Command {
@@ -175,12 +174,12 @@ fn return_while_a_query_is_pending_takes_its_answers_first_row() {
     rt.update(|d, _| d.palette_query.replace_text("Cargo.toml"));
     rt.update(|d, tx| d.palette_run(None, tx));
     assert!(
-        pasted(&rt, &client).is_empty(),
+        pasted(&client).is_empty(),
         "nothing goes in before the answer"
     );
     assert!(rt.state.palette_open, "the picker waits for it");
     rt.update(|d, tx| d.answer_paths(answer(7, &["/work/Cargo.toml"]), tx));
-    assert_eq!(pasted(&rt, &client), ["Cargo.toml"]);
+    assert_eq!(pasted(&client), ["Cargo.toml"]);
     assert!(!rt.state.palette_open);
 }
 
@@ -191,18 +190,22 @@ fn return_never_inserts_a_path_beyond_the_drawn_list() {
     paths[ROWS - 1].0 = "/work/visible";
     paths[ROWS].0 = "/work/hidden";
     let (client, mut rt) = live_picker(&paths, 0);
-    rt.update(|d, _| d.palette_picked = ROWS);
+    rt.update(|d, _| {
+        d.palette_query.replace_text("den");
+        d.palette_picked = ROWS;
+    });
     rt.frame(0.0);
     let key = crate::ui::element_keys::palette_row(ROWS - 1);
     assert!(crate::ui::element(&rt, &key).item_selected);
     rt.update(|d, tx| d.palette_run(None, tx));
-    assert_eq!(pasted(&rt, &client), ["visible"]);
+    assert_eq!(pasted(&client), ["visible"]);
 }
 
 /// Return with no query pending runs the picked row straight away.
 #[test]
 fn return_over_an_answered_query_runs_at_once() {
     let (client, mut rt) = live_picker(&[("/work/a.rs", false)], 0);
+    rt.update(|d, _| d.palette_query.replace_text("a.rs"));
     rt.update(|d, tx| d.palette_run(None, tx));
-    assert_eq!(pasted(&rt, &client), ["a.rs"]);
+    assert_eq!(pasted(&client), ["a.rs"]);
 }

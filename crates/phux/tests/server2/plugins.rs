@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use phux_protocol::v2::client::Showing;
 use serde_json::{Value, json};
 
-use crate::cli::{phux, with};
+use crate::cli::{claude, phux, with};
 use crate::client::Client;
 use crate::person::configure;
 use crate::server::{Server, runs, until};
@@ -372,5 +372,34 @@ fn doctor_names_a_plugin_that_is_broken() -> Tested {
     let (status, detail) = says().ok_or("no check")?;
     assert_eq!(status, "fail", "{detail}");
     assert!(detail.contains("source/phux-plugin.toml"), "{detail}");
+    Ok(())
+}
+
+/// What a plugin declares of an agent counts until one runs and says itself
+/// what it does.
+#[test]
+fn an_agent_that_runs_goes_over_what_its_plugin_declares() -> Tested {
+    let home = tempfile::tempdir()?;
+    let manifest = home.path().join("phux-plugin.toml");
+    let declared = "id = 'test.agents'\nname = 'Agents'\nversion = '0.1.0'\n\
+                    min_phux_version = '0.0.2'\n\
+                    [[agents]]\nid = 'claude'\nlabel = 'Claude'\nstate = 'idle'\n";
+    std::fs::write(&manifest, declared)?;
+    let of = format!("[[plugins]]\nmanifest = '{}'\n", manifest.display());
+    configure(home.path(), &of)?;
+    let server = Server::at(home);
+    let says = || phux(&server, &["config", "agents", "--json"]).json()["agents"][0].clone();
+    let before = says();
+    assert_eq!(before["source"], "manifest", "{before}");
+
+    let at = with(&server, "work", &[&claude(&server), "-c", "cat"]);
+    phux(&server, &["ask", "--json", &at, "Go?"]).json();
+    phux(&server, &["agent", "report-state", &at, "working"]).ok();
+    let live = until("it works", || {
+        Some(says()).filter(|agent| agent["state"] == "working")
+    });
+    assert_eq!(live["source"], "runtime", "{live}");
+    assert_eq!(live["runtime"]["asked"], true, "{live}");
+    assert_eq!(live["runtime"]["terminal"], at.as_str(), "{live}");
     Ok(())
 }

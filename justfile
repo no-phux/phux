@@ -8,7 +8,7 @@
 #   just/setup.just     doctor, toolchain, native smoke
 #   just/build.just     developer builds
 #   just/blood.just    the terminal client in Blood
-#   just/rune.just      the Rune desktop client, a workspace of its own
+#   just/rune.just      the phone client, a workspace of its own
 #   just/perf.just      local observability
 #   just/release.just   packaging
 # Keep product recipes out of this file; the classifier treats it as cheap.

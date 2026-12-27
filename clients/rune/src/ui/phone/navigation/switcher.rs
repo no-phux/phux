@@ -10,11 +10,11 @@
 //! session lies on, while the one it replaces fades where it is.
 use std::sync::Arc;
 
-use phux_client_runtime::control::SessionDescriptor;
 use rune::{El, col, el, memo, row, text};
 
 use super::{Desk, Look, Paint, Voice, icons};
 use crate::desk::phone::previews::{LOADING_DELAY, Picture, Preview};
+use crate::desk::phone::switcher::Previewed;
 use crate::grid;
 use crate::ui::phone::{
     close_button, glyph, hosted, inline_button, round_target, sheet, surface, touchable,
@@ -43,7 +43,7 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
     let close = close_button(desk, "phone-switcher-close", "Close switcher", p)
         .on_press(Desk::close_phone_navigation);
     let header = sheet::header(sheet::title("Switch session", p), [all, close], p);
-    let body = match desk.switcher_selection() {
+    let body = match desk.previewed() {
         Some((session, index, count)) => col()
             .grow(1.0)
             .min_h(0.0)
@@ -54,10 +54,10 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
                     .w_full()
                     .grow(1.0)
                     .min_h(0.0)
-                    .child(card(desk, session, p)),
+                    .child(card(desk, &session, p)),
             ))
             .children(tabs(desk, p))
-            .child(pager(desk, session, index, count, p)),
+            .child(pager(desk, &session, index, count, p)),
         None => col()
             .w_full()
             .grow(1.0)
@@ -90,13 +90,13 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
 
 /// The previewed session's page: its card and caption, keyed by session
 /// and carried together by the slide.
-fn card(desk: &Desk, session: &SessionDescriptor, p: &Look) -> El {
+fn card(desk: &Desk, session: &Previewed, p: &Look) -> El {
     let Some(page) = desk.phone.as_ref().and_then(|p| p.switcher.as_ref()) else {
         return el();
     };
     let s = &p.space;
     let r = &p.roles;
-    let current = desk.phone_current_session().as_deref() == Some(session.name.as_str());
+    let current = desk.switcher_on_current();
     let ink = desk.grid_ink(p);
     let picture = desk.switcher_picture();
     let ground = match &picture {
@@ -327,7 +327,7 @@ fn mini(desk: &Desk, preview: &Preview, width: f32, ink: grid::Ink) -> El {
         .child(el().grow(1.0))
 }
 
-fn pager(desk: &Desk, session: &SessionDescriptor, index: usize, count: usize, p: &Look) -> El {
+fn pager(desk: &Desk, session: &Previewed, index: usize, count: usize, p: &Look) -> El {
     let r = &p.roles;
     let s = &p.space;
     let name = session.name.as_str();
@@ -388,11 +388,13 @@ fn pager(desk: &Desk, session: &SessionDescriptor, index: usize, count: usize, p
         index + 1 < count,
         p,
     );
+    // Over protocol 2 the list of sessions has the computers.
+    let computer = (!desk.shows_two()).then(|| super::super::bars::computer(desk, p));
     col()
         .w_full()
         .gap(s.s2)
         .items_center()
-        .child(super::super::bars::computer(desk, p))
+        .children(computer)
         .child(surface(
             row()
                 .w_full()

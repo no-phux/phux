@@ -18,9 +18,7 @@ import { aggregate, parseResults } from "./aggregate.ts";
 import { LANES } from "./plan.ts";
 import { job, run, steps, workflow } from "../policy/workflows.ts";
 
-const outputs = Object.fromEntries(
-  [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
-);
+const outputs = Object.fromEntries([...LANES, "release_qualify"].map((key) => [key, "false"]));
 const passing = {
   plan: { result: "success", outputs },
   lint: { result: "skipped" },

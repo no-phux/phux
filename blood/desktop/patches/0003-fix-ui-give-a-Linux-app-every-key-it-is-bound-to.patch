@@ -6,7 +6,7 @@ Subject: [PATCH] fix(ui): give a Linux app every key it is bound to
 Ctrl+Q and the full screen keys where the app taps the window, and a chord by its key without Shift.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 17ce7c3063f66f091ee9d30ef4bf979e22e08bb9..cdb7eb51c85875f9537f370b09b589e9013e52be 100644
+index 945aa03af9a86febb3b1d4f8e5d2d41613407714..13289fbf0c93318f74454bdb87554c7ceb8b0571 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -599,6 +599,18 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
@@ -41,7 +41,7 @@ index 17ce7c3063f66f091ee9d30ef4bf979e22e08bb9..cdb7eb51c85875f9537f370b09b589e9
          push(s, (HostEvent){ .kind = EV_QUIT, .t_ns = ts });
 -    } else if ((sym == XKB_KEY_F11 && mods == 0u) || ((mods & (MOD_PRIMARY | MOD_SUPER)) == (MOD_PRIMARY | MOD_SUPER) && (sym == XKB_KEY_f || sym == XKB_KEY_F))) {
 +    } else if (owns && ((sym == XKB_KEY_F11 && mods == 0u) || ((mods & (MOD_PRIMARY | MOD_SUPER)) == (MOD_PRIMARY | MOD_SUPER) && (sym == XKB_KEY_f || sym == XKB_KEY_F)))) {
-         (void)toggle_fullscreen(s);
+         if (!is_repeat) (void)toggle_fullscreen(s);
      } else if (named != 0) {
          push(s, (HostEvent){ .kind = EV_KEY, .mods = ev_mods, .a = named, .t_ns = ts });
 @@ -699,7 +712,7 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint

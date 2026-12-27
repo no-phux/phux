@@ -28,11 +28,6 @@ impl Desk {
             return None;
         }
         self.features.typing.typed = started;
-        self.features.typing.shown = false;
-        let delay = self.features.keys.sequences().delay_ms;
-        let due = tx.clock() + std::time::Duration::from_millis(delay).as_secs_f64();
-        self.features.typing.due = due;
-        tx.wake_at(due);
         Some(true)
     }
 
@@ -87,17 +82,6 @@ impl Desk {
             Target::ExitMode => self.features.typing.mode = None,
             Target::Nothing => {}
         }
-    }
-
-    /// The which-key panel comes up once its delay has passed with the
-    /// sequence still waiting. True when it just did.
-    pub(crate) fn which_key_due(&mut self, clock: f64) -> bool {
-        let typing = &mut self.features.typing;
-        if typing.typed.is_empty() || typing.shown || clock < typing.due {
-            return false;
-        }
-        typing.shown = true;
-        true
     }
 }
 

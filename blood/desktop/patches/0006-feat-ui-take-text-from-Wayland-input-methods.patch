@@ -20,7 +20,7 @@ index b0e230b9c0aad7cb700baea02dd14f83ad2c962c..26b565c54dcff8f4420e11c45b5d05b3
  - WGSL storage carries no f16: each `f16x4` is `vec2<u32>` read by `unpack2x16float`; `meta` is `info` (reserved word).
  - App-specific desktop host pieces (icons, SVG, dictionary, media, notifications, tabs, file watching, daemon socket) stay in each app's own host layer.
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 2093902ad22ed84c29689e7f2e094a9a9e59c22c..817cd08f40b1a8714b3f0b2c63c9916e0fe2ce1b 100644
+index ff522405b019bee05d55702a05f2502272660ffd..a1fb9ba149cdbe6ca6c6877ce827b70c99b36647 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -168,6 +168,10 @@ typedef struct LinuxShell {

@@ -18,12 +18,7 @@ mod native_review;
 use crate::test_support::SCALE;
 
 /// Each window: its size and whether it is the phone form.
-const WINDOWS: [((f32, f32), bool); 4] = [
-    ((1100.0, 720.0), false),
-    ((640.0, 360.0), false),
-    ((393.0, 852.0), true),
-    ((320.0, 568.0), true),
-];
+const WINDOWS: [((f32, f32), bool); 2] = [((393.0, 852.0), true), ((320.0, 568.0), true)];
 
 /// Each state the palette is painted in.
 const STATES: [&str; 5] = ["empty", "typed", "no-match", "themes", "sessions"];
@@ -89,10 +84,8 @@ fn ui_cycle_palette() {
         ("sessions", Mode::Sessions, "palette-row-0", "website, done"),
     ];
     assert_eq!(STATES, cases.map(|(name, ..)| name));
-    for (size, phone) in [WINDOWS[0], WINDOWS[2]] {
+    for (size, phone) in WINDOWS {
         let mut rt = window_on(size, true, None, Locale::En, phone);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.set_system_reduced_motion(true);
         for (state, mode, key, label) in cases {
             rt.update(|d, tx| {
@@ -117,7 +110,7 @@ fn ui_cycle_palette() {
                     .unwrap_or_else(|| panic!("{state}, phone={phone}: missing {id}"))
             };
             let first = live("palette-row-0");
-            assert_eq!(first.item_selected, !phone || state != "empty", "{state}");
+            assert_eq!(first.item_selected, state != "empty", "{state}");
             assert_eq!(
                 live(key).label.as_deref(),
                 Some(label),
@@ -127,8 +120,6 @@ fn ui_cycle_palette() {
                 crate::test_support::ui_cycle::creation_rows(frame, "deploy staging");
             }
         }
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        assert_eq!(rt.state.plugins.actions.loading.is_some(), !phone);
     }
 }
 
@@ -211,16 +202,6 @@ fn the_palette_keeps_one_column_grid() {
                     near(centre(mark), centre(glyph)),
                     "{tag}: mark {i} {mark:?} under the glyph {glyph:?}"
                 );
-            }
-            if !phone {
-                // A short window's panel drops a share of its height, a
-                // tall one its usual drop.
-                let extents = crate::ui::tokens::layout::OVERLAY;
-                let top = (extents.palette_top)
-                    .min(size.1 * extents.palette_top_share)
-                    .max(extents.palette_top_min);
-                let panel = rect("palette");
-                assert!(near(panel[1], top), "{tag}: {panel:?} not at {top}");
             }
         }
     }
@@ -320,34 +301,5 @@ fn the_phone_search_line_centres_on_its_magnifier() {
                 );
             }
         }
-    }
-}
-
-/// However many headings the list holds, the desktop list ends through
-/// the middle of a row, so half a row says more lies below.
-#[test]
-fn the_desktop_list_ends_through_half_a_row() {
-    for state in ["empty", "typed", "themes"] {
-        let rt = palette_window((1100.0, 720.0), false, true, state, false);
-        let list = rt.presented("palette-scroll").expect("list").0;
-        let bottom = list[1] + list[3];
-        if state == "empty" {
-            // All suggestions fit. The half-row cue belongs only to lists
-            // with more results below the viewport.
-            let index = rt.state.palette_rows().len() - 1;
-            let row = rt.presented(&format!("palette-row-{index}")).unwrap().0;
-            assert!(row[1] + row[3] <= bottom);
-            continue;
-        }
-        let cut = (0..crate::palette::ROWS)
-            .filter_map(|i| rt.presented(&format!("palette-row-{i}")))
-            .map(|(r, ..)| r)
-            .find(|r| r[1] < bottom && r[1] + r[3] > bottom)
-            .unwrap_or_else(|| panic!("{state}: no row under the edge at {bottom}"));
-        let shown = (bottom - cut[1]) / cut[3];
-        assert!(
-            (0.4..=0.6).contains(&shown),
-            "{state}: {shown} of {cut:?} shows above {bottom}"
-        );
     }
 }

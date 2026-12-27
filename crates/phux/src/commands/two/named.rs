@@ -9,7 +9,7 @@ use super::aim::read;
 use super::{Refusal, Two, codes, connect, no_session};
 
 /// Ask the server on `socket`.
-async fn ask(socket: &Path) -> Result<Two, Refusal> {
+pub(super) async fn ask(socket: &Path) -> Result<Two, Refusal> {
     Ok(Two {
         link: connect(socket).await?,
         json: false,

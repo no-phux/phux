@@ -34,7 +34,6 @@ impl World {
     fn new(after: u32) -> Self {
         let replica = Replica::home_only(80, 24, 4, 2);
         let mut desk = replica.window();
-        desk.settings.tab_bar = phux_config_core::rune::TabBar::Hidden;
         desk.show(&id(1), "budget");
         let rt = test_support::app(desk, test_support::SIZE, 1.0);
         let mut world = Self {
@@ -105,19 +104,10 @@ impl World {
         panic!("{target} never showed");
     }
 
-    /// What names the current session: the sidebar header's `current`,
-    /// the drawn title bar caption, the window title and the keyboard's
-    /// pane, each as the session it names.
-    fn names(&self) -> [String; 4] {
+    /// What names the current session: the one selected, the
+    /// window title and the keyboard's pane, each as the session it names.
+    fn names(&self) -> [String; 3] {
         let desk = &self.rt.state;
-        let caption = self
-            .rt
-            .elements()
-            .iter()
-            .filter(|e| e.path.contains("titlebar-lane"))
-            .filter_map(|e| e.text.clone())
-            .find(|text| text == "budget" || text == "s2")
-            .unwrap_or_default();
         let title = desk.window_title().rsplit(" — ").next().unwrap_or_default();
         let keyboard = desk.keyboard().map(|(id, _)| id.clone());
         let topology = desk.connection.topology.as_ref().expect("a topology");
@@ -127,14 +117,13 @@ impl World {
             .map_or_default(|session| session.name.clone());
         [
             desk.selected_session_name().unwrap_or_default(),
-            caption,
             title.to_owned(),
             keyboard,
         ]
     }
 }
 
-fn all(name: &str) -> [String; 4] {
+fn all(name: &str) -> [String; 3] {
     std::array::from_fn(|_| name.to_owned())
 }
 
@@ -253,43 +242,6 @@ fn a_session_the_pointer_rests_on_is_ready_when_it_is_picked() {
 }
 
 #[test]
-fn the_row_selects_at_the_click_and_goes_back_when_the_switch_fails() {
-    // The server never answers.
-    let mut world = World::new(u32::MAX / 2);
-    world.show(2, "s2");
-    assert_eq!(world.rt.state.selection_target(), Some(&id(2)));
-    let parity = world.rt.state.selection_parity();
-    world.frames(2);
-    world.clock += 10.0;
-    world.frames(2);
-    let desk = &world.rt.state;
-    assert_eq!(desk.selection_target(), Some(&id(1)), "back where it is");
-    assert_ne!(desk.selection_parity(), parity, "fading back, not sliding");
-    assert!(desk.switch_failed_for(&id(2)), "the row says so");
-    let client = desk.connection.client.as_ref().expect("a client");
-    assert_eq!(client.selected_session(), Some(1), "new panes go here");
-}
-
-#[test]
-fn a_new_pane_while_connecting_says_so() {
-    let replica = Replica::home_only(80, 24, 2, 1);
-    let mut desk = replica.window();
-    desk.connection.status = phux_client_runtime::control::Status::Connecting;
-    assert!(!desk.can_create(), "the footer draws its buttons dimmed");
-    desk.new_terminal();
-    assert_eq!(
-        test_support::notice(&desk),
-        crate::desk::sessions::CONNECTING
-    );
-    desk.dismiss_notices(|_| true);
-    desk.new_session();
-    assert_eq!(
-        test_support::notice(&desk),
-        crate::desk::sessions::CONNECTING
-    );
-}
-
-#[test]
 fn composed_text_during_a_switch_waits_with_the_keys() {
     let mut world = World::new(LATE);
     world.show(2, "s2");
@@ -337,28 +289,6 @@ fn a_paste_or_a_drop_during_a_switch_reaches_no_pane() {
 }
 
 #[test]
-fn the_opening_spinner_never_blinks() {
-    // Just past the wait that shows it: it would show for two frames.
-    let mut world = World::new(24);
-    world.show(2, "s2");
-    let spinning = |w: &World| {
-        w.rt.elements()
-            .iter()
-            .any(|e| e.path.contains("row-opening"))
-    };
-    let mut frames = Vec::new();
-    for _ in 0..120 {
-        world.frame();
-        frames.push(spinning(&world));
-    }
-    assert_eq!(world.shown(), Some(id(2)), "landed");
-    let first = frames.iter().position(|s| *s).expect("the spinner showed");
-    let shown = frames[first..].iter().take_while(|s| **s).count();
-    assert!(shown >= 41, "on for {shown} frames, not a blink");
-    assert!(!frames.last().copied().unwrap_or(true), "and then gone");
-}
-
-#[test]
 fn a_prefetch_resizes_nothing_until_its_session_is_picked() {
     let mut world = World::new(4);
     world.rt.update(|desk, _| desk.prefetch_session("s2"));
@@ -378,54 +308,6 @@ fn a_prefetch_resizes_nothing_until_its_session_is_picked() {
     );
     let client = world.rt.state.connection.client.clone().expect("a client");
     assert!(!client.with_control(|c| c.is_prefetched(&id(2))));
-}
-
-#[test]
-fn a_prefetch_nobody_picks_ends() {
-    let mut world = World::new(4);
-    world
-        .rt
-        .update(|desk, tx| desk.hover_session("s2", true, tx));
-    world.frames(24);
-    assert_eq!(world.rt.state.prefetched(), Some(&id(2)), "rested on");
-    let client = world.rt.state.connection.client.clone().expect("a client");
-    assert!(client.with_control(|c| c.is_prefetched(&id(2))));
-    world
-        .rt
-        .update(|desk, tx| desk.hover_session("s2", false, tx));
-    world.clock += 1.5;
-    world.frames(2);
-    assert_eq!(world.rt.state.prefetched(), None, "the pointer left");
-    assert!(!client.with_control(|c| c.is_prefetched(&id(2))));
-    assert_eq!(world.shown(), Some(id(1)));
-}
-
-#[test]
-fn a_new_title_in_the_same_session_is_new_text_in_place() {
-    let mut world = World::new(4);
-    world.replica.feed("\x1b]2;vim\x07");
-    world.frames(30);
-    let caption = |w: &World| -> Vec<String> {
-        w.rt.elements()
-            .iter()
-            .filter(|e| e.path.contains("titlebar-place"))
-            .filter_map(|e| e.text.clone())
-            .collect()
-    };
-    assert_eq!(caption(&world), ["budget", "vim"]);
-    // A program retitling itself, as an agent's spinner does.
-    for title in ["top", "htop", "top"] {
-        world.replica.feed(&format!("\x1b]2;{title}\x07"));
-        for _ in 0..4 {
-            world.frame();
-            let words = caption(&world);
-            assert!(
-                words.len() <= 2,
-                "one session name, one title, never two of either: {words:?}"
-            );
-        }
-        assert_eq!(caption(&world), ["budget", title]);
-    }
 }
 
 mod buffered_probe {

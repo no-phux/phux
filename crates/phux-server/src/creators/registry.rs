@@ -491,6 +491,5 @@ pub(super) const fn is_open(state: RunState) -> bool {
 
 /// The declared flavor a block stands on.
 pub(super) fn base_of(block: &Block) -> &phux_core::block::FlavorName {
-    let made_by = &block.made_by;
-    made_by.base.as_ref().unwrap_or(&made_by.flavor)
+    block.made_by.stands_on()
 }

@@ -1,7 +1,7 @@
 //! The sheets that rest on the bottom edge go the way the others do.
 use super::*;
 
-/// The sheets that rest on the bottom edge (Machines, What's new, rename)
+/// The sheets that rest on the bottom edge (Machines, rename)
 /// lower on a swipe down from their header as their close does, never
 /// from their field, and the opening press lands no input in the
 /// terminal.
@@ -11,8 +11,7 @@ fn bottom_sheets_lower_on_a_downward_swipe_as_their_close_does() {
     use crate::desk::phone::dismiss::Bottom;
     let (client, mut rt) = detailed();
     rt.set_system_reduced_motion(true);
-    let opens: [(Bottom, Open); 3] = [
-        (Bottom::News, Desk::toggle_news),
+    let opens: [(Bottom, Open); 2] = [
         (Bottom::Machines, |d| {
             // Never spawn an installed CLI in a unit test.
             d.machines.phux = None;
@@ -89,25 +88,29 @@ fn a_bottom_sheets_scrim_lifts_with_its_swipe() {
     use crate::desk::phone::dismiss::Bottom;
     let (_, mut rt) = detailed();
     rt.update(|d, tx| {
-        d.toggle_news();
+        // Never spawn an installed CLI in a unit test.
+        d.machines.phux = None;
+        d.toggle_machines();
         tx.instant();
     });
     run_frames(&mut rt, 60);
-    let dim = "news-scrim-dim";
+    let dim = "machines-scrim-dim";
     let whole = crate::ui::element(&rt, dim).opacity;
-    let panel = crate::ui::element(&rt, Bottom::News.key()).rect;
+    let panel = crate::ui::element(&rt, Bottom::Machines.key()).rect;
     let header = [panel[0] + panel[2] / 3.0, panel[1] + 24.0];
+    // Short of the 30% that closes it.
+    let step = panel[3] * 0.04;
     finger(&mut rt, Started, header, 1.0);
     for k in 1..=6_u8 {
-        let at = [header[0], header[1] + 20.0 * f32::from(k)];
+        let at = [header[0], header[1] + step * f32::from(k)];
         finger(&mut rt, Moved, at, 1.0 + 0.05 * f64::from(k));
     }
     settle_ticks(&mut rt);
     let lifted = crate::ui::element(&rt, dim).opacity;
     assert!(lifted < whole * 0.95, "{lifted} lifts from {whole}");
-    finger(&mut rt, Ended, [header[0], header[1] + 120.0], 2.0);
+    finger(&mut rt, Ended, [header[0], header[1] + step * 6.0], 2.0);
     run_frames(&mut rt, 90);
     let back = crate::ui::element(&rt, dim).opacity;
     assert!((back - whole).abs() < 0.01, "{back} is whole again");
-    assert_eq!(rt.state.swipe_away(), Some(Away::Bottom(Bottom::News)));
+    assert_eq!(rt.state.swipe_away(), Some(Away::Bottom(Bottom::Machines)));
 }

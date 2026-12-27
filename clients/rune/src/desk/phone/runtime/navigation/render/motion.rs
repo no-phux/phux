@@ -42,7 +42,7 @@ fn machines(d: &mut Desk) {
     d.toggle_machines();
 }
 
-const CHANGES: [Change; 17] = [
+const CHANGES: [Change; 16] = [
     Change {
         name: "sessions-open",
         before: nothing,
@@ -174,18 +174,10 @@ const CHANGES: [Change; 17] = [
         way: DOWN,
         enters: true,
     },
-    Change {
-        name: "news-open",
-        before: nothing,
-        apply: Desk::toggle_news,
-        page: "news",
-        way: DOWN,
-        enters: true,
-    },
 ];
 
 /// Everything a page is drawn as, whichever is on screen.
-const PAGES: [&str; 18] = [
+const PAGES: [&str; 17] = [
     TERMINAL,
     "phone-navigation-layer",
     "phone-actions-layer",
@@ -199,7 +191,6 @@ const PAGES: [&str; 18] = [
     "settings-content-appearance",
     "rename",
     "machines",
-    "news",
     "find-bar",
     "phone-find",
     "phone-switcher-card",

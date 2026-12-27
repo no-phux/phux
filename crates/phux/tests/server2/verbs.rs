@@ -323,24 +323,23 @@ fn the_server_says_what_it_is_and_ends_when_asked() {
 #[test]
 fn what_1x_alone_has_is_refused_with_the_way_back_to_it() {
     let server = Server::new();
-    for line in [
-        "fleet keygen --key k",
-        "chat invite --help-me",
-        "share ls notes",
-        "organize --undo",
-        "credentials serve --name op",
-        "perf",
-        "agent doc open @1",
-        "agent display xterm",
-        "host ticket box --share-only",
-    ] {
-        let args: Vec<&str> = line.split(' ').chain(["--json"]).collect();
+    // The same list says what `--help` leaves out.
+    for line in include_str!("../../src/tests/refused.txt").lines() {
+        // It wants a code first: `run_join_refuses_share_only_before_a_full_code_is_redeemed`.
+        if line == "phux host join --share-only" {
+            continue;
+        }
+        let args: Vec<&str> = line.split(' ').skip(1).chain(["box", "--json"]).collect();
         let said = phux(&server, &args);
         assert_eq!(said.refusal().0, "unsupported_server", "{line}: {said:?}");
-        assert!(
-            said.err.contains("is not in phux 2.0 yet"),
-            "{line}: {said:?}"
-        );
+        let named = line.strip_prefix("phux host ticket ").unwrap_or(line);
+        let sentence = format!("`{named}` is not in phux 2.0 yet");
+        assert!(said.err.contains(&sentence), "{line}: {said:?}");
+        assert!(said.err.contains("phux channel stable"), "{line}: {said:?}");
+    }
+    for line in ["agent app run xterm", "agent tree follow @1"] {
+        let args: Vec<&str> = line.split(' ').chain(["--json"]).collect();
+        let said = phux(&server, &args);
         assert!(said.err.contains("phux channel stable"), "{line}: {said:?}");
     }
 }

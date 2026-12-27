@@ -12,9 +12,9 @@ click Find
 wait Commands
 click Settings
 wait Motion smoothing
-click button, Terminal
+click Terminal, button
 wait Text size
-click button, Input
+click Input, button
 wait Scrollback
 # A press on its title does nothing, and one beside it closes it.
 click 500 113

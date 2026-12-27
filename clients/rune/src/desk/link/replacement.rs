@@ -4,7 +4,6 @@ use crate::activity::Activities;
 use crate::desk::fleet::Fleet;
 use crate::desk::galaxy::Galaxy;
 use crate::desk::inbox::Inbox;
-use crate::desk::onboarding::Onboarding;
 use crate::desk::phone::navigation::Offset;
 use crate::desk::settings::SettingsUi;
 
@@ -44,12 +43,8 @@ impl Desk {
         self.phone_interrupted();
         self.release_capture();
         self.end_drag();
-        self.cancel_quick_move("the main window's connection was replaced");
         self.release_connection_views();
         self.retire_session_creation();
-        // While the old client can still be asked: the new one cannot end
-        // a session it has not heard of.
-        self.drop_bare();
         let next = self.connection.successor();
         let mut old = std::mem::replace(&mut self.connection, next);
         self.link.stage.held = held;
@@ -69,12 +64,6 @@ impl Desk {
         self.generation += 1;
     }
 
-    /// A window that has heard this server before: no first-run tour.
-    #[cfg(test)]
-    pub(crate) const fn heard_before(&mut self) {
-        self.link.heard = true;
-    }
-
     /// A client dialed as `connect` dials one, its theme installed: the
     /// motion gate's server is a fixture it attaches itself.
     #[cfg(test)]
@@ -91,7 +80,7 @@ impl Desk {
     }
 
     /// Move to `machine` as the machines sheet does, onto `client`.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "opencode-view"))]
     pub(crate) fn switch_undialed(
         &mut self,
         machine: &str,
@@ -104,9 +93,6 @@ impl Desk {
 
     fn reset_connection_interactions(&mut self, policy: Replacement) {
         use crate::desk::phone::navigation::Page;
-        if let Some(panel) = self.quick.as_mut() {
-            panel.forget_move();
-        }
         if let Some(phone) = &mut self.phone {
             phone.reconcile(None, None);
             phone.picker = false;
@@ -150,9 +136,6 @@ impl Desk {
         // A picked star can be a handle from the retired namespace.
         self.galaxy = Galaxy::default();
         self.fleet = Fleet::default();
-        // Migration panes and outstanding CLI results cannot be inherited by
-        // a new runtime namespace. Saved onboarding progress is unaffected.
-        self.onboarding = Onboarding::default();
     }
 
     fn leave_machine_ui(&mut self) {

@@ -27,10 +27,6 @@ impl Desk {
             self.settings_ui.closed_at = Some(self.clock);
         }
         self.settings_open = false;
-        // One Escape closes the desktop's, search and all: it reopens whole.
-        if self.phone.is_none() {
-            self.settings_ui.query.clear();
-        }
         self.settings_ui.query.focused = false;
         self.settings_ui.back_from_themes = false;
     }
@@ -64,9 +60,6 @@ impl Desk {
         if self.settings_ui.category != Some(category) {
             self.retire_phone_dismissal();
         }
-        if category == Category::RemoteHosts && self.phone.is_none() {
-            self.list_devices();
-        }
         self.settings_ui.category = Some(category);
         self.settings_ui.query.clear();
         self.settings_ui.query.focused = false;
@@ -74,7 +67,7 @@ impl Desk {
 
     pub fn settings_back(&mut self) {
         self.retire_phone_dismissal();
-        if self.phone.is_some() && self.settings_ui.category.is_some() {
+        if self.settings_ui.category.is_some() {
             self.settings_ui.restore_list = Some(self.settings_ui.list_scroll.get());
         }
         self.settings_ui.category = None;
@@ -82,14 +75,12 @@ impl Desk {
         self.settings_ui.query.focused = false;
     }
 
-    /// The scroller Settings shows: each category's own (the desktop's
-    /// opens on Appearance), so a switch crossfades to a page that starts
-    /// at its top; a phone's top level keeps the list's.
+    /// The scroller Settings shows: each category's own, so a switch
+    /// crossfades to a page that starts at its top, and the list's.
     pub const fn settings_scroller(&self) -> &'static str {
-        match (self.settings_ui.category, self.phone.is_some()) {
-            (Some(category), _) => category.scroller(),
-            (None, true) => "settings-content",
-            (None, false) => Category::Appearance.scroller(),
+        match self.settings_ui.category {
+            Some(category) => category.scroller(),
+            None => "settings-content",
         }
     }
 

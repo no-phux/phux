@@ -16,42 +16,6 @@ pub(super) fn allow() -> Vec<AllowRow> {
     vec![
         AllowRow::new(
             "jerk",
-            "split-[]/pane-",
-            "panes/",
-            "a pane resizing on the quicker stage spring (`motion::stage`) \
-             takes more of its steps past the jerk step than the house's \
-             already do; it lands on the frame count the spring sets, \
-             without overshoot (`panes/title-arrives`' split among them)",
-        )
-        .max(58),
-        AllowRow::new(
-            "jerk",
-            "/inbox",
-            "inbox/open-close",
-            "the Inbox drawer slides out on the quicker drawer spring: its \
-             last steps speed up past the house's pace before it is gone",
-        )
-        .max(1),
-        AllowRow::new(
-            "fade-snap",
-            "",
-            "palette/|confirm/|rename/|popup/|machines/|help/",
-            "a modal's panel is solid within the first share of its pop \
-             spring (`ui::motion::solid_soon`), so the terminal never reads \
-             through its words; on the quicker spring that share is a frame \
-             shorter",
-        )
-        .max(8),
-        AllowRow::new(
-            "jerk",
-            "palette-scrim/#1/palette",
-            "machines/",
-            "the palette's height eases to the rows each key leaves; on the \
-             quicker select spring the next key retargets it further along",
-        )
-        .max(1),
-        AllowRow::new(
-            "jerk",
             "",
             "phone/inbox-tap|phone/palette-swipe-down",
             "a phone page its control opens or closes starts from rest on \

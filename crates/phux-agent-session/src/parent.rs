@@ -52,6 +52,10 @@ pub enum AgentParentRequest {
     /// Someone typed there or answered: a hook report that holds is over. No
     /// reply.
     Answered,
+    /// A program typed there or someone clicked, which may have been the
+    /// answer: from now on a title that calls the agent busy ends a hook's
+    /// `Blocked`. No reply.
+    MaybeAnswered,
     /// Append hook-reported state as a synthesized record on the live
     /// `AgentSession` child; used only when one exists.
     SynthesizeStateRecord {

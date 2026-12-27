@@ -172,36 +172,6 @@ fn histogram_in(counts: Counts, ty: &Type, t: &Tokens) -> El {
     )
 }
 
-/// A folded session's one quiet cue: a dot in the loudest waiting state's
-/// tone, spoken as the whole count (`2 need you, 1 failed`). `None` when
-/// nothing inside asks for you.
-pub(in crate::ui) fn attention_dot(counts: Counts, t: &Tokens) -> Option<El> {
-    let (state, _) = counts.rungs().into_iter().find(|(_, n)| *n > 0)?;
-    let said = (counts.rungs().into_iter())
-        .filter(|(_, n)| *n > 0)
-        .map(|(state, n)| {
-            phux_design::plural(plural_key(state), u64::try_from(n).unwrap_or(u64::MAX))
-                .unwrap_or_else(|| n.to_string())
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let size = dot_size(t);
-    // Keyed by its state, the dot crossfades as the loudest state changes.
-    let dot = rune::el()
-        .key(format!("{state:?}"))
-        .size(size, size)
-        .radius(size / 2.0)
-        .fill(t.status.state(state).tone.ink);
-    let holder = rune::el()
-        .key("session-attention-dot")
-        .size(size, size)
-        .label(said)
-        .child(super::motion::status_mark(dot, state, t));
-    // The dot comes and goes with its fold (a session folding over what
-    // waits inside), so it fades; a change of state crossfades inside it.
-    Some(holder.transition(super::motion::fade_on(t.motion.select, t)))
-}
-
 /// How many need you, as a heading counts them: the needs-you rung alone,
 /// in `ty`, the type its heading is set in. The sidebar's headings, the
 /// palette's Needs you section and the phone's headings all count

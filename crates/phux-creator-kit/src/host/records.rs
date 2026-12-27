@@ -398,6 +398,5 @@ pub(super) fn base_of(block: &Block) -> (FlavorName, Option<Contributed>) {
         flavor: made_by.flavor.clone(),
         from,
     });
-    let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
-    (base.clone(), contributed)
+    (made_by.stands_on().clone(), contributed)
 }

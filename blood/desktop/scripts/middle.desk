@@ -1,4 +1,4 @@
-# A middle click pastes what was selected last, and leaves what was copied alone.
+# A middle click pastes what was selected last, and leaves what was copied alone. A program gets every button.
 focus
 size 1000 640
 wait $
@@ -34,3 +34,7 @@ key enter
 wait mouse-on
 middle cell 4 20
 wait [<1;
+back cell 4 20
+wait [<128;
+forward cell 4 20
+wait [<129;

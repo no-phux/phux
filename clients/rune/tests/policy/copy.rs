@@ -12,13 +12,11 @@
 //! - Protocol and implementation jargon (`incarnation`, `receipt`,
 //!   `settle`, ...) and raw `snake_case` codes: tell the story plainly.
 //! - "terminal" for a pane, outside the names that mean the screen you type
-//!   into (Find in Terminal, the Terminal settings, the quick terminal).
+//!   into (Find in Terminal, the Terminal settings).
 //! - "machine" for a host: another computer running phux is a host.
 //! - "No Results" in title case: the empty state is "No results".
 //!
-//! Each failure is named by file and line. Plugin diagnostics are exempt:
-//! they speak to extension authors in Extension Diagnostics, in the
-//! manifest's own terms.
+//! Each failure is named by file and line.
 
 use std::path::Path;
 
@@ -55,9 +53,6 @@ const NEW: &[&str] = &["Act", "Button", "Dialog"];
 /// Struct fields whose string value a person reads.
 const FIELDS: &[&str] = &["title", "detail"];
 
-/// Extension-author diagnostics, in the plugin manifest's own words.
-const EXEMPT: &[&str] = &["src/features/plugins/", "src/desk/plugin_actions/"];
-
 /// Words from the protocol and the implementation, not the person's model.
 const JARGON: &[&str] = &[
     "incarnation",
@@ -75,14 +70,13 @@ const JARGON: &[&str] = &[
 ];
 
 /// Where "terminal" names the screen you type into, not a pane: the
-/// settings category, the find and screenshot commands, the quick terminal,
+/// settings category, the find and screenshot commands,
 /// the terminal UI (phux's TUI), and the phone's way back to the screen.
 const TERMINAL_NAMES: &[&str] = &[
     "find in terminal",
     "screenshot to terminal",
     "just the terminal ui",
     "terminal ui",
-    "quick terminal",
     "back to terminal",
     "message terminal",
     "terminal message",
@@ -394,7 +388,7 @@ fn problems(root: &Path) -> Vec<String> {
             rel.strip_prefix(module.as_str())
                 .is_some_and(|rest| rest == ".rs" || rest.starts_with('/'))
         };
-        is_test(rel) || tests.iter().any(in_test) || EXEMPT.iter().any(|p| rel.starts_with(p))
+        is_test(rel) || tests.iter().any(in_test)
     };
     let mut problems = Vec::new();
     for (rel, text) in &files {
@@ -440,7 +434,6 @@ fn each_fault_is_found() {
 fn names_holes_and_code_spans_pass() {
     for copy in [
         "Find in Terminal",
-        "Quick terminal shortcut",
         "Back to terminal",
         "Close {pane}? Anything running in it ends.",
         "Run `phux update` on {host_name}.",

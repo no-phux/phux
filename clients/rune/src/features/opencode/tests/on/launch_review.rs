@@ -110,8 +110,6 @@ fn provider_search_resumes_existing_work_and_new_stays_explicit() {
         let replica = server();
         listed_at(&replica, LONG_CWD);
         let mut rt = window(&replica, phone, true, None);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| {
             d.toggle_palette();
             d.palette_mode = mode;
@@ -160,8 +158,6 @@ fn opencode_launch_visual_review_frames() {
         listed_at(&replica, cwd);
         let phone = shell == "phone";
         let mut rt = window(&replica, phone, dark, None);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let _catalog = crate::test_support::ui_cycle::hold_plugin_catalog(&mut rt.state);
         rt.update(|d, _| {
             d.toggle_palette();
             d.palette_query = TextEdit::new("opencode");

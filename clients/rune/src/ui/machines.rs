@@ -1,4 +1,4 @@
-//! The machines sheet, and the sidebar control that opens it.
+//! The machines sheet.
 //!
 //! Machine rows are OWN rows on tokens (kit `List` is label-only);
 //! their actions are kit buttons; the colour swatches are a radio group.
@@ -25,75 +25,21 @@ use offer::offer;
 #[cfg(test)]
 mod tests;
 
-pub(super) fn switch(desk: &Desk, p: &Tokens) -> El {
-    switch_at("machine-switch", desk, p)
-}
-
-/// The host switch under `key`: the folded title bar draws one while the
-/// sidebar's, slid away, keeps its own.
-pub(super) fn switch_at(key: &'static str, desk: &Desk, p: &Tokens) -> El {
-    let t = p;
-    let s = &t.space;
-    pressable(key, t)
-        .min_h(s.pointer_min)
-        .px(s.s1)
-        .gap(s.s2)
-        .radius(t.radius.sm)
-        .min_w(0.0)
-        .items_center()
-        .focusable(true)
-        .label(format!("Host: {}", desk.machines.label()))
-        .on_press(|d: &mut Desk| d.toggle_machines())
-        .child(el().w(s.s6).center().child(host_color::dot(
-            desk.machines.label(),
-            super::state_marks::dot_size(t),
-            t.roles.layer.sidebar.paint(),
-        )))
-        .child(
-            text(desk.machines.label().to_owned())
-                .key("machine-switch-name")
-                .font(t.ty.label.semibold().host(desk.machines.label()))
-                .color(t.roles.text.text.paint())
-                .truncate()
-                .a11y_hidden(),
-        )
-        .help("Choose a host")
-}
-
-/// A small action in a row: a kit ghost button, in the Tab order; on a
-/// phone a whole touch target (§1.6).
-fn chip(
-    label: &'static str,
-    key: String,
-    phone: bool,
-    t: &Tokens,
-    press: impl Fn(&mut Desk) + 'static,
-) -> El {
-    button(
-        key,
-        label,
-        ButtonVariant::Ghost,
-        Size::SMALL.touch(phone),
-        t,
-    )
-    .on_press(press)
+/// A small action in a row: a kit ghost button, in the Tab order and a
+/// whole touch target (§1.6).
+fn chip(label: &'static str, key: String, t: &Tokens, press: impl Fn(&mut Desk) + 'static) -> El {
+    button(key, label, ButtonVariant::Ghost, Size::SMALL.touch(true), t).on_press(press)
 }
 
 /// A destructive action: the kit danger button, a chip's size.
-fn danger(
-    label: &'static str,
-    key: String,
-    phone: bool,
-    t: &Tokens,
-    press: impl Fn(&mut Desk) + 'static,
-) -> El {
-    button(key, label, t.danger_button(), Size::SMALL.touch(phone), t).on_press(press)
+fn danger(label: &'static str, key: String, t: &Tokens, press: impl Fn(&mut Desk) + 'static) -> El {
+    button(key, label, t.danger_button(), Size::SMALL.touch(true), t).on_press(press)
 }
 
 /// Opens or closes the machine's What works here.
-fn works(machine: Option<String>, phone: bool, t: &Tokens) -> El {
+fn works(machine: Option<String>, t: &Tokens) -> El {
     let key = format!("machine-works-{}", machine.as_deref().unwrap_or(LOCAL));
-    chip("What works", key, phone, t, move |d: &mut Desk| {
+    chip("What works", key, t, move |d: &mut Desk| {
         d.toggle_checklist(machine.clone());
     })
 }
@@ -119,7 +65,6 @@ fn current_state(desk: &Desk, t: &Tokens) -> Vec<El> {
     marks.push(chip(
         "Retry",
         "machine-retry".to_owned(),
-        desk.phone.is_some(),
         t,
         Desk::reconnect,
     ));
@@ -128,31 +73,22 @@ fn current_state(desk: &Desk, t: &Tokens) -> Vec<El> {
 
 /// A registered machine's removal, asked once.
 fn removal(name: &str, desk: &Desk, t: &Tokens) -> Vec<El> {
-    let phone = desk.phone.is_some();
     if desk.machines.removing.as_deref() != Some(name) {
         let held = name.to_owned();
         let ask = move |d: &mut Desk| d.ask_remove(Some(held.clone()));
-        return vec![chip(
-            "Remove",
-            format!("machine-remove-{name}"),
-            phone,
-            t,
-            ask,
-        )];
+        return vec![chip("Remove", format!("machine-remove-{name}"), t, ask)];
     }
     let held = name.to_owned();
     vec![
         danger(
             "Remove for good",
             format!("machine-remove-yes-{name}"),
-            phone,
             t,
             move |d: &mut Desk| d.remove_machine(held.clone()),
         ),
         chip(
             "Keep",
             format!("machine-remove-no-{name}"),
-            phone,
             t,
             |d: &mut Desk| d.ask_remove(None),
         ),
@@ -160,13 +96,9 @@ fn removal(name: &str, desk: &Desk, t: &Tokens) -> Vec<El> {
 }
 
 /// The row's colour, pressed to show the swatches.
-fn color_button(name: &str, phone: bool, t: &Tokens) -> El {
+fn color_button(name: &str, t: &Tokens) -> El {
     let held = name.to_owned();
-    let side = if phone {
-        t.space.touch_min
-    } else {
-        t.space.pointer_min
-    };
+    let side = t.space.touch_min;
     pressable(format!("machine-color-{name}"), t)
         .size(side, side)
         .radius(t.radius.full)
@@ -200,21 +132,12 @@ fn picker(name: &str, desk: &Desk, t: &Tokens) -> Option<El> {
         .flex_wrap()
         .role("radiogroup")
         .label(format!("Colour for {name}"));
-    group = if desk.phone.is_some() {
-        // Align the choices' touch targets with the host's colour control,
-        // not the desktop's nested text column.
-        group.px(Rhythm::list(true).metrics(t).pl)
-    } else {
-        group.pl(GEOMETRY.nested)
-    };
+    // Align the choices' touch targets with the host's colour control.
+    group = group.px(Rhythm::list(true).metrics(t).pl);
     // A scaled swatch must fit inside its own touch target, not its neighbours'.
-    let side = if desk.phone.is_some() {
-        grown(t.ty.caption, s.icon_gap)
-            .max(s.touch_min)
-            .max(t.icon.size.md + s.s2)
-    } else {
-        s.pointer_min
-    };
+    let side = grown(t.ty.caption, s.icon_gap)
+        .max(s.touch_min)
+        .max(t.icon.size.md + s.s2);
     for (i, (id, hex)) in PALETTE.iter().enumerate() {
         let held = name.to_owned();
         let on = picked && *hex == rgb;
@@ -276,20 +199,19 @@ fn picker(name: &str, desk: &Desk, t: &Tokens) -> Option<El> {
 /// own machine, drawn selected. Recovery and management actions need
 /// another line on a narrow phone, not a smaller label or a target
 /// clipped beyond the sheet.
-fn row_shell(key: String, name: &str, current: bool, phone: bool) -> ListRow {
-    let row = ListRow::new(key, name, Rhythm::list(phone))
+fn row_shell(key: String, name: &str, current: bool) -> ListRow {
+    let row = ListRow::new(key, name, Rhythm::list(true))
         .machine()
         .selected(current);
-    if phone { row.wrapping() } else { row }
+    row.wrapping()
 }
 
 fn local_machine(desk: &Desk, t: &Tokens) -> El {
     let current = desk.machines.current.is_none();
-    let phone = desk.phone.is_some();
-    let row = row_shell(format!("machine-{LOCAL}"), LOCAL, current, phone)
+    let row = row_shell(format!("machine-{LOCAL}"), LOCAL, current)
         .on_press(|d: &mut Desk| d.switch_machine(None))
-        .leading(color_button(LOCAL, phone, t))
-        .trailing(works(None, phone, t));
+        .leading(color_button(LOCAL, t))
+        .trailing(works(None, t));
     trailing_all(
         row,
         current
@@ -315,8 +237,7 @@ fn machine(host: &Host, desk: &Desk, t: &Tokens) -> El {
             .font(t.ty.caption)
             .color(t.roles.text.dim.paint())
     };
-    let phone = desk.phone.is_some();
-    let shell = row_shell(format!("machine-{host_name}"), &host_name, current, phone);
+    let shell = row_shell(format!("machine-{host_name}"), &host_name, current);
     // A paused machine is not dialed, so its row opens nothing.
     let shell = if paused {
         shell
@@ -324,17 +245,13 @@ fn machine(host: &Host, desk: &Desk, t: &Tokens) -> El {
         shell.on_press(move |d: &mut Desk| d.switch_machine(Some(held.clone())))
     };
     let shell = shell
-        .leading(color_button(&host_name, phone, t))
+        .leading(color_button(&host_name, t))
         .trailing(host.ssh_only.then(|| detail("over ssh")))
         .trailing(paused.then(|| detail("paused")))
-        .trailing(
-            (current || !paused && !host.ssh_only)
-                .then(|| works(Some(host_name.clone()), phone, t)),
-        )
+        .trailing((current || !paused && !host.ssh_only).then(|| works(Some(host_name.clone()), t)))
         .trailing(chip(
             if paused { "Resume" } else { "Pause" },
             format!("machine-pause-{host_name}"),
-            phone,
             t,
             move |d: &mut Desk| d.pause_machine(pausing.clone(), !paused),
         ));
@@ -348,11 +265,11 @@ fn machine(host: &Host, desk: &Desk, t: &Tokens) -> El {
     trailing_all(shell, removal(&host_name, desk, t)).build(t)
 }
 
-fn peer(peer: &Peer, phone: bool, t: &Tokens) -> El {
+fn peer(peer: &Peer, t: &Tokens) -> El {
     let held = peer.clone();
     let key = format!("peer-{}", peer.name);
     // Offline, it has nothing to press: the disabled row.
-    let shell = row_shell(key, &peer.name, false, phone)
+    let shell = row_shell(key, &peer.name, false)
         .on_press(move |d: &mut Desk| d.add_peer(&held))
         .disabled(!peer.online);
     let (word, ink) = if peer.online {
@@ -382,15 +299,10 @@ fn ssh_host(alias: &str, desk: &Desk, t: &Tokens) -> El {
             .font(t.ty.caption)
             .color(r.accent.accent_text.paint()),
     };
-    row_shell(
-        format!("ssh-host-{alias}"),
-        alias,
-        false,
-        desk.phone.is_some(),
-    )
-    .on_press(move |d: &mut Desk| d.add_ssh_host(&held))
-    .trailing(word)
-    .build(t)
+    row_shell(format!("ssh-host-{alias}"), alias, false)
+        .on_press(move |d: &mut Desk| d.add_ssh_host(&held))
+        .trailing(word)
+        .build(t)
 }
 
 fn setup_action(desk: &Desk, t: &Tokens) -> El {
@@ -399,7 +311,7 @@ fn setup_action(desk: &Desk, t: &Tokens) -> El {
         "machine-add",
         "Set up",
         ButtonVariant::Submit,
-        Size::LARGE.touch(desk.phone.is_some()),
+        Size::LARGE.touch(true),
     )
     .disabled(!ready)
     .build(t);
@@ -418,7 +330,6 @@ fn setup_action(desk: &Desk, t: &Tokens) -> El {
 /// The address field, and the step's one primary action.
 fn field(desk: &Desk, t: &Tokens) -> El {
     let r = &t.roles;
-    let phone = desk.phone.is_some();
     let font = t.ty.body.machine();
     let input = text_input(&desk.machines.field, font)
         .key("machine-field")
@@ -431,11 +342,11 @@ fn field(desk: &Desk, t: &Tokens) -> El {
         .on_submit(|d: &mut Desk, _| d.add_typed_machine());
     let field = Field {
         fill: Some(r.layer.ground.paint()),
-        touch: phone,
+        touch: true,
         enabled: true,
     };
     let input = field.shell(t).grow(1.0).child(field.fit(input, font, t));
-    if phone && t.large_text() {
+    if t.large_text() {
         // Keep the address readable at accessibility sizes instead of
         // giving it only the space left beside the setup action.
         return col()
@@ -496,7 +407,7 @@ fn host_group(name: Option<&str>, host: El, desk: &Desk, t: &Tokens) -> El {
         .child(host)
         .children(picker(here, desk, t))
         .children(checklist::checklist(name, desk, t));
-    if desk.phone.is_some() && desk.machines.picking.as_deref() == Some(here) {
+    if desk.machines.picking.as_deref() == Some(here) {
         group
             .radius(t.radius.sm)
             .border(t.space.hairline, t.roles.border.base.paint())
@@ -526,18 +437,17 @@ pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
             t,
         ));
     }
-    let phone = desk.phone.is_some();
     let head = |title| {
         col()
             .w_full()
             .pt(s.s3)
             .pb(s.s1)
-            .child(heading(Level::Section, title, phone, t))
+            .child(heading(Level::Section, title, true, t))
     };
     if !list.peers.is_empty() {
         body = body.child(head("On your tailnet"));
         for tailnet in &list.peers {
-            body = body.child(self::peer(tailnet, desk.phone.is_some(), t));
+            body = body.child(self::peer(tailnet, t));
         }
     }
     let config: Vec<_> = list.unregistered_ssh().collect();

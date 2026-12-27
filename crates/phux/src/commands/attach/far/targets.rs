@@ -278,9 +278,8 @@ mod tests {
         // What else is completed: a host, a theme, a project.
         let other = |path: &str, words: &[&str]| {
             path.starts_with("phux theme")
-                || words
-                    .iter()
-                    .any(|word| ["host", "project"].contains(&word.to_ascii_lowercase().as_str()))
+                || path.starts_with("phux project") && !path.ends_with("link")
+                || words.iter().any(|word| word.eq_ignore_ascii_case("host"))
         };
         let mut verbs = Vec::new();
         crate::help_inventory::completers::walk(crate::Cli::spec().root, "phux", &mut verbs);

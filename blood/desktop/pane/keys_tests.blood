@@ -1,0 +1,16 @@
+namespace desk.pane
+
+priv fn press(f: desk.base.Facts, n: u8, repeat: bool) -> ui.Reply<Msg> {
+    key(f, ui.InputEvent { kind: .Key { key: .F { n }, repeat }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0), mods: ui.Mods {}, time_ns: 0 })
+}
+
+test "a held key repeats in the program, and full screen goes on or off once" {
+    let f = facts(tile_of())
+    f.commands = desk.app.all_commands()
+    f.keys = [(desk.base.Chord { key: .F { n: 11 } }, "full-screen"), (desk.base.Chord { key: .F { n: 6 } }, "next-pane")]
+    assert press(f, 11, false) is .Pass && press(f, 11, true) is .Take
+    assert press(f, 6, true) is .Pass
+    // Bound to something else, it is the program's.
+    f.keys.clear()
+    assert press(f, 11, true) is .Send(.Key { key }) && key.press is .Repeat
+}

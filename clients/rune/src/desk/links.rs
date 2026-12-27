@@ -15,18 +15,12 @@ use super::{Desk, NoticeKind};
 use crate::links::{self, Link};
 
 #[derive(Default, Debug)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent facts about the pointer, not states of one machine"
-)]
 pub struct Pointer {
     /// The link ⌘ is over, and its pane.
     pub hover: Option<(ResourceId, Link)>,
     /// Where the pointer last moved over a pane, for a ⌘ press that comes
     /// without motion.
     last: Option<(ResourceId, f32, f32)>,
-    /// A ⌘-press opened a link; its drag and release go nowhere else.
-    opened: bool,
     /// A phone finger came down on a link: its pane, the link, and where.
     tap: Option<(ResourceId, String, f32, f32)>,
     /// ⌘ as the last pointer or modifier event left it.
@@ -40,38 +34,20 @@ pub struct Pointer {
     pub(super) held: Option<Held>,
     /// The context menu, while open, at its window point.
     pub menu: Option<PointerPress>,
-    /// The folded strip's session menu is open.
-    pub session_menu: bool,
     /// Whose the open menu is: the pane's, a tab's or a session's.
     pub menu_for: super::MenuFor,
-    /// The open menu's submenu (a tab's Move to Session) is open.
-    pub submenu: bool,
     /// The pane menu's Copy has a selection to take, as read when the menu
     /// opened: reading it copies the selection out, too much for a frame.
     pub selection: bool,
     /// The window's size in points, as the open menu last measured it.
     pub window: [f32; 2],
-    /// The Quick Look preview ⌘Y opened, while it may still be up.
-    pub(super) quick_look: Option<std::process::Child>,
-    /// The pointer is at the top edge, so a hover-reveal toolbar shows.
-    pub toolbar: bool,
 }
 
 impl Desk {
     pub(super) fn link_at(&self, terminal: &ResourceId, x: f32, y: f32) -> Option<Link> {
         let (frame, col, row) = self.cell_at(terminal, x, y)?;
         let link = links::at(&frame, col, row);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let link = link.or_else(|| self.handled_word(&frame, col, row));
         link.or_else(|| self.file_at(terminal, &frame, col, row))
-    }
-
-    /// The word under the cell, when a configured `[[links]]` handler takes
-    /// it: a handler opts its pattern in, on any machine's pane.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn handled_word(&self, frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
-        let word = links::word_at(frame, col, row)?;
-        self.link_handler(&word.url).is_some().then_some(word)
     }
 
     /// An existing file the output names, as compilers, agents and `ls`
@@ -117,13 +93,6 @@ impl Desk {
     pub(super) fn pane_cwd(&self, terminal: &ResourceId) -> Option<String> {
         let topology = self.connection.topology.as_ref()?;
         topology.pane(terminal)?.cwd.clone()
-    }
-
-    /// The cell the pointer last moved over: its pane, frame and cell.
-    pub(super) fn pointed(&self) -> Option<(ResourceId, Arc<GridFrame>, u16, u16)> {
-        let (terminal, x, y) = self.pointer.last.clone()?;
-        let (frame, col, row) = self.cell_at(&terminal, x, y)?;
-        Some((terminal, frame, col, row))
     }
 
     fn cell_at(&self, terminal: &ResourceId, x: f32, y: f32) -> Option<(Arc<GridFrame>, u16, u16)> {
@@ -176,26 +145,8 @@ impl Desk {
         }
     }
 
-    /// ⌘ is down or up. Pressing it reloads the `[[links]]` handlers.
-    // ponytail: a click in the few milliseconds the reload takes uses the
-    // handlers from before; load at connect if that ever bites.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn set_cmd(&mut self, cmd: bool) {
-        if cmd && !self.pointer.cmd && self.phone.is_none() {
-            self.refresh_plugin_actions();
-        }
-        self.pointer.cmd = cmd;
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     const fn set_cmd(&mut self, cmd: bool) {
         self.pointer.cmd = cmd;
-    }
-
-    /// Handlers changed: find the link under a held ⌘ again.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(super) fn rehover(&mut self) {
-        self.modifiers_changed(self.pointer.cmd);
     }
 
     /// A pane's output moved under a held ⌘: find the link again.
@@ -273,10 +224,6 @@ impl Desk {
     }
 
     fn open_link(&mut self, terminal: &ResourceId, url: &str, tx: &mut Tx) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if self.run_link_handler(terminal, url) {
-            return;
-        }
         if let Some(why) = links::refusal(url, self.remote(terminal)) {
             self.say(NoticeKind::Error, why);
             return;
@@ -287,6 +234,11 @@ impl Desk {
             self.forward_then(terminal, &open, tx);
             return;
         }
+        self.open_here(url, tx);
+    }
+
+    /// Hand a link to the system.
+    pub(in crate::desk) fn open_here(&mut self, url: &str, tx: &mut Tx) {
         let opened = match tx.open_url(url) {
             Err(rune::OpenUrlError::UnsupportedScheme(_)) => {
                 self.open_other(url).map_err(|error| error.to_string())
@@ -298,40 +250,25 @@ impl Desk {
         }
     }
 
-    /// A ⌘-press on a link opens it. True: this gesture is the link's.
+    /// A finger on a link: landing records it, lifting still on it opens
+    /// it. True: this gesture was the link's.
     pub fn press_link(
         &mut self,
         terminal: &ResourceId,
         phase: Phase,
         x: f32,
         y: f32,
-        cmd: bool,
         tx: &mut Tx,
     ) -> bool {
-        if phase != Phase::Down {
-            if let Some(url) = self.tapped(terminal, phase, x, y) {
-                self.open_link(terminal, &url, tx);
-                return true;
-            }
-            let opened = self.pointer.opened;
-            if phase == Phase::Up {
-                self.pointer.opened = false;
-            }
-            return opened;
-        }
-        // A new press; a release lost to another app ends the old one.
-        self.pointer.opened = false;
-        self.pointer.tap = None;
-        if self.phone.is_some() && !cmd {
+        if phase == Phase::Down {
             let link = self.link_at(terminal, x, y);
             self.pointer.tap = link.map(|link| (terminal.clone(), link.url, x, y));
             return false;
         }
-        let Some(link) = cmd.then(|| self.link_at(terminal, x, y)).flatten() else {
+        let Some(url) = self.tapped(terminal, phase, x, y) else {
             return false;
         };
-        self.open_link(terminal, &link.url, tx);
-        self.pointer.opened = true;
+        self.open_link(terminal, &url, tx);
         true
     }
 }

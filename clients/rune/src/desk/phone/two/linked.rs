@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_client::blocks::{Computer, State, Tries};
+use phux_client::blocks::{Computer, Tries};
 use phux_client_runtime::Target;
 use phux_core::SessionKey;
 use rune::Tx;
@@ -20,15 +20,9 @@ use crate::two::{Turn, Two};
 const WITHIN: Duration = Duration::from_secs(15);
 
 impl OnPhone {
-    /// The way to a computer that this one has linked. Where a 1.x server
-    /// has the port, the newer one is beside it.
+    /// The way to a computer that this one has linked..
     fn way_to(&self, computer: &str) -> Option<Target> {
-        let target = self.target.clone()?;
-        let beside = match self.two.computer.state() {
-            State::Here(welcome) if welcome.old_too => target.beside_old(),
-            _ => None,
-        };
-        Some(beside.unwrap_or(target).behind(computer.to_owned()))
+        Some(self.way()?.behind(computer.to_owned()))
     }
 }
 

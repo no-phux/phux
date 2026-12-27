@@ -9,7 +9,6 @@ use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 
 // The `phux resource` verbs: resumable exit wait, inspection, methods.
 pub mod document;
-pub mod execution;
 pub mod methods;
 pub mod show;
 pub mod wait;
@@ -33,18 +32,6 @@ pub(crate) const fn kind_name(kind: ResourceKind) -> &'static str {
     kind.as_str()
 }
 
-/// Whether `info` is a Terminal-kind resource — a pane.
-#[must_use]
-pub(crate) fn is_terminal(info: &ResourceInfo) -> bool {
-    info.kind == ResourceKind::Terminal
-}
-
-/// Whether `info` is an `AgentSession` resource.
-#[must_use]
-pub(crate) fn is_agent_session(info: &ResourceInfo) -> bool {
-    info.kind == ResourceKind::AgentSession
-}
-
 /// The resource `id` names, of any kind.
 #[must_use]
 pub(crate) fn find<'a>(snapshot: &'a SessionSnapshot, id: &ResourceId) -> Option<&'a ResourceInfo> {
@@ -60,19 +47,6 @@ pub(crate) fn find<'a>(snapshot: &'a SessionSnapshot, id: &ResourceId) -> Option
 #[must_use]
 pub(crate) fn session_of(snapshot: &SessionSnapshot, id: &ResourceId) -> Option<SessionId> {
     session_of_info(snapshot, find(snapshot, id)?)
-}
-
-/// Whether the snapshot's server reports each resource's session.
-///
-/// Some local resource carries the `RESOURCE_SESSION` facet (ADR-0161 §7).
-/// Such a server's legacy windows are synthesized, one per non-empty
-/// session, so a client reads nothing from them.
-#[must_use]
-pub(crate) fn reports_sessions(snapshot: &SessionSnapshot) -> bool {
-    snapshot
-        .resources
-        .iter()
-        .any(|info| info.id.is_local() && info.session.is_some())
 }
 
 /// [`session_of`] for a resource already in hand. A satellite resource's
@@ -91,111 +65,4 @@ pub(crate) fn session_of_info(
             .find(|window| window.id == info.window_id)
             .map(|window| window.session_id)
     })
-}
-
-/// Every resource of any kind that belongs to `session`, in snapshot order.
-pub(crate) fn in_session(
-    snapshot: &SessionSnapshot,
-    session: SessionId,
-) -> impl Iterator<Item = &ResourceInfo> {
-    snapshot
-        .resources
-        .iter()
-        .filter(move |info| session_of_info(snapshot, info) == Some(session))
-}
-
-/// Every Terminal-kind resource that belongs to `session`, in snapshot order.
-pub(crate) fn terminals_in(
-    snapshot: &SessionSnapshot,
-    session: SessionId,
-) -> impl Iterator<Item = &ResourceInfo> {
-    in_session(snapshot, session).filter(|info| is_terminal(info))
-}
-
-/// Every Terminal-kind resource, in snapshot order.
-pub(crate) fn terminals(snapshot: &SessionSnapshot) -> impl Iterator<Item = &ResourceInfo> {
-    snapshot.resources.iter().filter(|info| is_terminal(info))
-}
-
-/// Every live `AgentSession` child of `parent`, in snapshot order.
-pub(crate) fn children_of<'a>(
-    snapshot: &'a SessionSnapshot,
-    parent: &'a ResourceId,
-) -> impl Iterator<Item = &'a ResourceInfo> + 'a {
-    snapshot
-        .resources
-        .iter()
-        .filter(move |info| is_agent_session(info) && info.parent.as_ref() == Some(parent))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use phux_protocol::ids::{SessionId, WindowId};
-
-    fn snapshot() -> SessionSnapshot {
-        let window = WindowId::new(1);
-        SessionSnapshot::new(SessionId::new(1), window, ResourceId::local(7)).with_resources(vec![
-            ResourceInfo::new(ResourceId::local(7), window, 80, 24),
-            ResourceInfo::new(ResourceId::local(8), window, 80, 24),
-            ResourceInfo::new(ResourceId::local(9), window, 0, 0)
-                .with_kind(ResourceKind::AgentSession)
-                .with_parent(Some(ResourceId::local(7))),
-            ResourceInfo::new(ResourceId::local(10), window, 0, 0)
-                .with_kind(ResourceKind::AgentSession)
-                .with_parent(Some(ResourceId::local(8))),
-            ResourceInfo::new(ResourceId::local(11), window, 0, 0)
-                .with_kind(ResourceKind::AgentSession)
-                .with_parent(Some(ResourceId::local(8))),
-        ])
-    }
-
-    #[test]
-    fn kinds_split_panes_from_children() {
-        let snap = snapshot();
-        let panes: Vec<_> = terminals(&snap).map(|info| info.id.clone()).collect();
-        assert_eq!(panes, [ResourceId::local(7), ResourceId::local(8)]);
-        let children: Vec<_> = children_of(&snap, &ResourceId::local(8))
-            .map(|info| info.id.clone())
-            .collect();
-        assert_eq!(children, [ResourceId::local(10), ResourceId::local(11)]);
-        assert_eq!(kind_name(ResourceKind::Terminal), "terminal");
-        assert_eq!(kind_name(ResourceKind::AgentSession), "agent_session");
-        assert_eq!(
-            kind_name(ResourceKind::AccessibilityTree),
-            "accessibility_tree"
-        );
-        assert_eq!(kind_name(ResourceKind::PixelSurface), "pixel_surface");
-        assert_eq!(kind_name(ResourceKind::Unknown { tag: 255 }), "unknown");
-    }
-
-    /// The `session` facet wins; a server that predates it is joined through
-    /// its legacy window.
-    #[test]
-    fn session_of_prefers_the_session_facet_and_falls_back_to_the_window() {
-        use phux_protocol::wire::info::WindowInfo;
-        let window = WindowId::new(4);
-        let snap = SessionSnapshot::new(SessionId::new(1), window, ResourceId::local(1))
-            .with_windows(vec![WindowInfo::new(window, SessionId::new(2), "window-0")])
-            .with_resources(vec![
-                ResourceInfo::new(ResourceId::local(1), window, 80, 24)
-                    .with_session(Some(SessionId::new(3))),
-                ResourceInfo::new(ResourceId::local(2), window, 80, 24),
-                ResourceInfo::new(ResourceId::local(5), WindowId::new(99), 80, 24),
-            ]);
-        assert_eq!(
-            session_of(&snap, &ResourceId::local(1)),
-            Some(SessionId::new(3))
-        );
-        assert_eq!(
-            session_of(&snap, &ResourceId::local(2)),
-            Some(SessionId::new(2))
-        );
-        assert_eq!(session_of(&snap, &ResourceId::local(5)), None);
-        assert_eq!(session_of(&snap, &ResourceId::local(6)), None);
-        let in_two: Vec<_> = terminals_in(&snap, SessionId::new(2))
-            .map(|info| info.id.clone())
-            .collect();
-        assert_eq!(in_two, [ResourceId::local(2)]);
-    }
 }

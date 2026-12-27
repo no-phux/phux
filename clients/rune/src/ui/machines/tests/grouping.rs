@@ -3,8 +3,7 @@ use super::*;
 use crate::test_support::drive::inside;
 
 const REMOTE: &str = "studio — builds and reviews";
-const FORMS: [(&str, (u32, u32), u32); 6] = [
-    ("desktop", (1100, 720), 1),
+const FORMS: [(&str, (u32, u32), u32); 5] = [
     ("phone", (393, 852), 1),
     ("small", (320, 568), 1),
     ("phone", (393, 852), 2),

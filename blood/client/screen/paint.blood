@@ -298,9 +298,7 @@ priv fn push_row(mut out: std.bytes.Bytes, was: Frame, now: Frame, y: u64, mut p
 pub fn paint(mut was: Frame, mut now: Frame, fresh: bool, mut out: std.bytes.Bytes) {
     let blank = fresh || was.cols != now.cols || was.rows != now.rows
     let start = out.len()
-    // One transaction, so a terminal that knows about them never shows half a frame.
-    out.push_str("\x1b[?2026h\x1b[?25l")
-    let body = out.len()
+    out.push_str(OPENS)
     let pen = Pen {}
     if blank {
         out.push_str("\x1b[0m\x1b[2J")
@@ -318,7 +316,25 @@ pub fn paint(mut was: Frame, mut now: Frame, fresh: bool, mut out: std.bytes.Byt
         }
         for y in 0..now.rows { push_row(mut out, was, now, y, mut pen) }
     }
-    if out.len() == body {
+    shut(was, now, start, pen, mut out)
+}
+
+/// The same for these rows alone, when the others are as they were.
+/// `now.still` is of an older frame then, so the pen must not skip by it: that would leave out changes.
+pub fn paint_rows(was: Frame, now: Frame, ys: [u64], mut out: std.bytes.Bytes) {
+    let start = out.len()
+    out.push_str(OPENS)
+    let pen = Pen {}
+    for y in ys { push_row(mut out, was, now, y, mut pen) }
+    shut(was, now, start, pen, mut out)
+}
+
+/// One transaction, so a terminal that knows about them never shows half a frame.
+priv const OPENS: str = "\x1b[?2026h\x1b[?25l"
+
+/// Puts the cursor where it belongs and ends what `OPENS` began at `start`, or takes that back when nothing was written.
+priv fn shut(was: Frame, now: Frame, start: u64, pen: Pen, mut out: std.bytes.Bytes) {
+    if out.len() == start + OPENS.len() {
         out.truncate(start)
         if was.cursor == now.cursor { return }
         push_cursor(mut out, now.cursor)

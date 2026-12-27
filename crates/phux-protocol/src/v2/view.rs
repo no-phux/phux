@@ -31,6 +31,11 @@ pub struct HostView {
     pub name: String,
     /// The session that takes in what names no other.
     pub intake: SessionKey,
+    /// The name of the session for whoever names none, when the config there
+    /// names one. It may not be there yet: a `SESSION_ENSURE` without a name makes
+    /// it. Absent: the one shown last. Only the answer to `HOST_READ` says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opens: Option<String>,
     /// Rises with every change to anything here.
     pub live: u64,
     /// Every session, those of linked hosts included.

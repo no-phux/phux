@@ -4,6 +4,7 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use phux_client_runtime::control::{ControlOptions, Event, Status, forward};
@@ -49,17 +50,23 @@ pub(super) async fn connected(socket: &Path, name: &str) -> Client {
     client
 }
 
-/// A port nothing here listens on, as the system just handed it out. Another
-/// call may get the same one: [`free_ports`] gives several.
+/// A port nothing here listens on, another one with each call.
 pub(super) fn free_port() -> u16 {
     let [port] = free_ports();
     port
 }
 
-/// Different ports nothing here listens on: each is held until all are chosen.
+/// Different ports nothing here listens on: each is held until all are chosen. They lie below those
+/// that a system gives to whoever asks for any port, so nobody gets one between here and its use.
 pub(super) fn free_ports<const N: usize>() -> [u16; N] {
-    let held = [(); N].map(|()| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
-    held.map(|listener| listener.local_addr().unwrap().port())
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    // Tests that run beside each other have process ids beside each other.
+    let first = 20_000 + u16::try_from(std::process::id() % 600).unwrap() * 20;
+    let mut free = std::iter::from_fn(|| Some(first + NEXT.fetch_add(1, Ordering::Relaxed)))
+        .take(2_000)
+        .filter_map(|port| Some((std::net::TcpListener::bind(("127.0.0.1", port)).ok()?, port)));
+    let held = [(); N].map(|()| free.next().expect("a free port"));
+    held.map(|(_, port)| port)
 }
 
 /// Forward a port that no forward here has yet, on its own number: the port,

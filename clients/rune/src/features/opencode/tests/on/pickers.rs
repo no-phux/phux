@@ -103,49 +103,6 @@ fn the_pickers_show_what_the_session_runs_with_from_its_servers_catalog() {
     assert!(words.contains("Build"), "{words}");
     assert!(words.contains("Sonnet"), "{words}");
     assert!(rt.find("agent").is_some() && rt.find("model").is_some());
-    assert!(rt.find("add").is_some(), "the attach button");
-}
-
-#[test]
-fn narrow_desktop_choices_visual_review_frames() {
-    let mut offered = catalog();
-    let name = "Sonnet Extended Context for Production Engineering";
-    offered.models.as_mut().unwrap()[0]["name"] = json!(name);
-    let (_replica, mut rt, lanes) = with_catalog(true, offered);
-    press(&mut rt, "prompt");
-    type_text(&mut rt, "plan it");
-    let wide = rt.viewport();
-    let narrow = (320.0, 640.0);
-    rt.set_viewport(narrow, crate::test_support::SCALE);
-    settle(&mut rt);
-    let mut edge = 0.0;
-    for key in ["add", "agent", "model", "effort", "submit"] {
-        let button = crate::ui::element(&rt, key);
-        let [x, _, w, h] = button.visible;
-        assert!(x >= edge && w >= 28.0 && h >= 28.0, "{button:?}");
-        edge = x + w;
-    }
-    let model = crate::ui::element(&rt, "model");
-    assert_eq!(model.label, Some(format!("Model: {name}")));
-    snap(
-        &mut rt,
-        "opencode-pickers-narrow",
-        "Long model in a narrow desktop composer",
-    );
-    press(&mut rt, "agent");
-    press(&mut rt, "option-plan");
-    rt.set_viewport(wide, crate::test_support::SCALE);
-    settle(&mut rt);
-    assert!(rt.find("model-name").is_some(), "full desktop model chip");
-    assert!(texts(&rt).contains("Plan"));
-    rt.set_viewport(narrow, crate::test_support::SCALE);
-    settle(&mut rt);
-    assert_eq!(crate::ui::element(&rt, "model").label, model.label);
-    assert_eq!(rt.state.composer_edit().text, "plan it");
-    press(&mut rt, "submit");
-    let sent = lanes.taken();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(prompt_of(&sent[0]).agent.as_deref(), Some("plan"));
 }
 
 #[test]
@@ -213,7 +170,7 @@ fn a_pick_rides_on_the_next_prompt_and_goes_once_the_server_runs_it() {
 
     press(&mut rt, "prompt");
     type_text(&mut rt, "plan it");
-    key(&mut rt, Key::Enter, Mods::default());
+    press(&mut rt, "opencode-phone-send");
     let writes = lanes.taken();
     let prompt = prompt_of(&writes[0]);
     assert_eq!(prompt.agent.as_deref(), Some("plan"));

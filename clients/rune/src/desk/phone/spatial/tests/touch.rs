@@ -430,10 +430,6 @@ fn a_drag_from_the_grids_trailing_edge_scrolls_history_past_the_rail() {
         after > back,
         "a finger moving up from the edge shows newer rows: {back} -> {after}"
     );
-    assert!(
-        rt.state.connection.pointer.rail.is_none(),
-        "a touch does not widen the rail"
-    );
     no_input(&client);
 }
 
@@ -461,6 +457,23 @@ fn a_holds_lift_offers_paste_there_even_over_blank_cells() {
         (mx - x).abs() < 1.0 && (my - y).abs() < 20.0,
         "at the lift: {mx},{my}"
     );
+}
+
+#[test]
+fn the_find_field_leaves_a_hold_its_paste() {
+    let (_client, mut rt) = fixture(true);
+    rt.state.native = Some(crate::mobile::Platform::test());
+    rt.update(|d, _| d.open_find());
+    poll(&mut rt);
+    assert_eq!(rt.state.modal(), Some(Modal::FindField));
+    let (x, y) = in_grid(&rt);
+    touch(&mut rt, Started, x, y);
+    poll_at(&mut rt, 1.0);
+    poll_at(&mut rt, 1.4);
+    touch(&mut rt, Ended, x, y);
+    let requests = crate::mobile::take_requests(&mut rt);
+    assert!(requests["paste_menu"].is_array(), "{requests}");
+    assert_eq!(requests["covered"], false, "the terminal is in plain view");
 }
 
 #[test]

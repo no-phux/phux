@@ -77,39 +77,9 @@ fn completions_still_carry_socket() {
 fn no_unregistered_hidden_cli_surface() {
     use std::collections::BTreeSet;
 
-    /// What only a server of phux 1.x does: each parses, so that it can say so.
-    const REFUSED: &[&str] = &[
-        "phux agent display",
-        "phux agent doc",
-        "phux agent page mirror",
-        "phux agent question-receipt",
-        "phux agent respond-question",
-        "phux agent surface follow",
-        "phux agent surface mirror",
-        "phux agent surface open",
-        "phux agent surface publish",
-        "phux agent surface standing",
-        "phux agent surface targets",
-        "phux agent tree mirror",
-        "phux agent tree open",
-        "phux agent tree publish",
-        "phux api",
-        "phux chat",
-        "phux credentials",
-        "phux fleet",
-        "phux host join --share-only",
-        "phux host ticket --share-only",
-        "phux notify-mode",
-        "phux organize",
-        "phux pane",
-        "phux perf",
-        "phux process",
-        "phux resource execution",
-        "phux share",
-        "phux terminal",
-        "phux update --close-agent-sessions",
-        "phux upgrade --close-agent-sessions",
-    ];
+    /// What only phux 1.x does: each parses, so that it can say so. That each
+    /// does is in `server2::verbs`.
+    const REFUSED: &str = include_str!("refused.txt");
     /// Internal machine, maintainer, and compatibility commands.
     const INTERNAL: &[&str] = &[
         // The refdocs generator: machine-only since it
@@ -165,6 +135,9 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent stats",
         // The Claude Code and Codex `SessionStart` hook `phux skill setup` installs.
         "phux skill session-start",
+        // A 1.x server had agent sessions to close. Taken, and does nothing.
+        "phux update --close-agent-sessions",
+        "phux upgrade --close-agent-sessions",
         // For who comes from 1.x, whose last build names it.
         "phux preview-upgrade",
         // A creator's own words, for programs.
@@ -197,9 +170,9 @@ fn no_unregistered_hidden_cli_surface() {
 
     let mut tree_rows = BTreeSet::new();
     walk(Cli::spec().root, "phux", &mut tree_rows);
-    for internal in INTERNAL.iter().chain(REFUSED) {
+    for internal in INTERNAL.iter().copied().chain(REFUSED.lines()) {
         assert!(
-            tree_rows.remove(*internal),
+            tree_rows.remove(internal),
             "{internal} is allowlisted as internal but no longer hidden \
                  in the tree; prune the allowlist"
         );

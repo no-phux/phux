@@ -30,6 +30,7 @@ test "a letter is typed, and with Control it is a key" {
     assert posted(steps_of("key a")[0]) == (ui.engine.EV_TEXT, 0, 97, 97)
     assert posted(steps_of("key ctrl-shift-d")[0]) == (ui.engine.EV_KEY, 3, 100, 0)
     assert posted(steps_of("key enter")[0]) == (ui.engine.EV_KEY, 0, 13, 0)
+    assert posted(steps_of("held key f11")[0]) == (ui.engine.EV_KEY, ui.engine.MOD_REPEAT, ui.engine.HOST_KEY_F1 + 10, 0)
     assert posted(steps_of("type é")[0]) == (ui.engine.EV_TEXT, 0, 0, 0xe9)
 }
 
