@@ -57,13 +57,7 @@ priv fn symbol(mut p: ui.canvas.Ctx, name: str, filled: bool, pen: ui.canvas.Str
             if name == "split-right" { stroke(mut p, pen, 8.0, 2.5, 8.0, 13.5) }
             else { stroke(mut p, pen, 1.5, 8.0, 14.5, 8.0) }
         },
-        "move-to-window" => {
-            outline(mut p, pen, 5.5, 1.5, 14.5, 10.5)
-            stroke(mut p, pen, 5.5, 5.5, 1.5, 5.5)
-            stroke(mut p, pen, 1.5, 5.5, 1.5, 14.5)
-            stroke(mut p, pen, 1.5, 14.5, 10.5, 14.5)
-            stroke(mut p, pen, 10.5, 14.5, 10.5, 10.5)
-        },
+        "move-to-window" => desk.base.pop_icon(mut p, pen),
         "pop-back" => {
             outline(mut p, pen, 1.5, 5.5, 10.5, 14.5)
             diagonal(mut p, pen, 6.0, 10.0)

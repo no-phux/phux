@@ -183,6 +183,31 @@ test "hover close addresses the pane under the pointer and leaves a split headin
     }
 }
 
+test "working and finished leave the same name width and keep rename aligned" {
+    let f = attached_rows()
+    let r = rows(f)[3].clone()
+    r.text = "a long program name · checkout"
+    for width in [120.0f32, 220.0] {
+        let at = ui.Rect.new(0.0, 0.0, width, 600.0)
+        f.list = .Some(at)
+        let (left, _) = field_at(State {}, f, at, 3, r.depth)
+        for mark in [desk.base.Mark.Working, desk.base.Mark.Finished] {
+            r.mark = mark
+            let v = ui.View.new<Msg>(64, width - 2.0 * PAD, desk.base.ROW)
+            let id = v.scope_id().child("in")
+            words(f, r, 3, mut v)
+            let laid = ui.engine.Laid.new(64)
+            ui.engine.place(v.decl, width - 2.0 * PAD, desk.base.ROW, Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, mut laid)
+            let name = v.decl.id.find_index({ x => x == id.child("name") }) ?? v.decl.len()
+            let state = v.decl.id.find_index({ x => x == id.child("state") }) ?? v.decl.len()
+            assert name < v.decl.len() && state < v.decl.len()
+            assert laid.target[name].x + PAD == left
+            assert laid.target[state].w == 12.0
+            assert laid.target[name].w == width - left - GAP - 12.0 - 2.0 * PAD
+        }
+    }
+}
+
 test "each split adds one back card until the icon is full" {
     let f = facts()
     for n in [1u64, 2, 3, 4, 5, 200] {

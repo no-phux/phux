@@ -3,7 +3,7 @@ namespace desk.list
 priv const TARGET: f32 = 28.0
 
 @derive(Copy)
-priv enum Icon { Command, Plus, Stack, Globe, Filter, Pop }
+priv enum Icon { Command, Plus, Stack, Globe, Filter, Pop, Close }
 
 /// The button owns the name, keyboard focus and hover. The drawing has no hit area.
 priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active: bool, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
@@ -11,10 +11,10 @@ priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active:
         let ground = if active { f.look.picked } else { ui.Color.clear() }
         let style = ui.Style { radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(f.look.under), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap }
         v.button_box("press", name, .Fill, .Fill, v.style(style), move msg)
-        let pad = ui.Insets.xy((wide - 18.0) / 2.0, (TARGET - 18.0) / 2.0)
+        let side: f32 = if icon is .Pop | .Close { 16.0 } else { 18.0 }
         let color = if active || v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
-        v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad }) }) { mut v =>
-            v.canvas_static("icon", ui.Size { w: 18.0, h: 18.0 }) { mut p => symbol(icon, color, mut p) }
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.canvas_static("icon", ui.Size { w: side, h: side }) { mut p => symbol(icon, color, mut p) }
         }
     }
 }
@@ -33,6 +33,10 @@ priv fn symbol(icon: Icon, color: ui.Color, mut p: ui.canvas.Ctx) {
     match icon {
         .Command => loops(mut p, pen),
         .Pop => desk.base.pop_icon(mut p, pen),
+        .Close => {
+            stroke(mut p, pen, 3.5, 3.5, 12.5, 12.5)
+            stroke(mut p, pen, 3.5, 12.5, 12.5, 3.5)
+        },
         .Filter => {
             p.arc(ui.canvas.Pt.new(9.0, 9.0), 7.0, 0.0, 6.284, pen)
             for i in 0..3u64 {
