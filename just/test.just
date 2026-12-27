@@ -19,7 +19,7 @@ AUTO_SPAWN_BACKSTOP := "PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE=600"
 # shard of an archive run, so CI splits the pool across runners.
 [group('test')]
 [doc('Run the workspace unit test pool via nextest.')]
-test: worktree-claim && (worktree-verify "test")
+test: worktree-claim old-phux && (worktree-verify "test")
     #!/usr/bin/env bash
     set -euo pipefail
     archive="${PHUX_TEST_ARCHIVE:-}"
@@ -76,7 +76,7 @@ test: worktree-claim && (worktree-verify "test")
 # workspace selection: `just test-report -p phux-server`.
 [group('test')]
 [doc('Run every unit test to the end and report only unexplained failures.')]
-test-report *ARGS: worktree-claim && (worktree-verify "test-report")
+test-report *ARGS: worktree-claim old-phux && (worktree-verify "test-report")
     PHUX_TEST_FEATURES='{{TEST_FEATURES}}' bun tools/main.ts test-report {{ARGS}}
 
 
@@ -311,7 +311,7 @@ plugin-demo: worktree-claim
 
 # Stable-cargo test for environments without nextest.
 [group('test')]
-test-cargo: worktree-claim
+test-cargo: worktree-claim old-phux
     {{AUTO_SPAWN_BACKSTOP}} cargo test --workspace
 
 

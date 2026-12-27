@@ -3,22 +3,27 @@
 
 use super::*;
 
-fn screens_entered() -> u64 {
-    super::flood_probe::pump_counters()
-        .into_iter()
-        .find_map(|(name, value)| (name == "pump.screens").then_some(value))
+/// How often the server went over to screens, by its own count.
+fn screens_entered(server: &OldServer) -> u64 {
+    let report: serde_json::Value =
+        serde_json::from_str(&server.phux(&["perf", "--json"])).expect("a perf report");
+    let metrics = report["metrics"].as_array().expect("its metrics");
+    metrics
+        .iter()
+        .find(|metric| metric["name"] == "pump.screens")
+        .and_then(|metric| metric["value"].as_u64())
         .unwrap_or(0)
 }
 
 #[test]
 fn a_flood_shows_screens_then_returns_to_the_exact_native_screen() {
     run_local(async move {
-        let live = SpawnedServer::builder().session("main").pty().start();
+        let live = OldServer::start();
         let mut lagging = options();
         lagging.control.lag_screens = true;
         let client = Runtime::connect(Target::uds(&live.socket), lagging).expect("connect");
         wait_for_status(&client, Status::Attached).await;
-        let entered = screens_entered();
+        let entered = screens_entered(&live);
         let script = "sleep 1; seq 1 200000; echo flood-done; sleep 60".to_owned();
         let request_id = client.with_control(|control| {
             control.spawn_terminal(SpawnRequest {
@@ -55,7 +60,7 @@ fn a_flood_shows_screens_then_returns_to_the_exact_native_screen() {
         })
         .await;
         assert!(
-            screens_entered() > entered,
+            screens_entered(&live) > entered,
             "the flood never switched to screens"
         );
         // Past the quiet period the native generation replaces the screens,

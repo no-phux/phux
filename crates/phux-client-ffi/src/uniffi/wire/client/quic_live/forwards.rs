@@ -71,9 +71,8 @@ fn registered(server: &QuicServer, local: u16) {
         .enable_all()
         .build()
         .unwrap();
-    let socket = server.dir.path().join("phux.sock");
     let observer = phux_client_runtime::Runtime::connect(
-        phux_client_runtime::Target::uds(&socket),
+        phux_client_runtime::Target::uds(&server.old.socket),
         phux_client_runtime::ClientOptions::default(),
     )
     .unwrap();
@@ -101,8 +100,7 @@ fn eventually(what: &str, done: impl Fn() -> bool) {
 /// A phone attached over QUIC, naming its server `mini`, with `listener`.
 fn attached(listener: Arc<dyn WireListener>) -> (QuicServer, Arc<RemoteClient>) {
     let server = QuicServer::start();
-    let leaf = phux_server::transport::tls::cert_fingerprint(&server.cert()).expect("leaf");
-    let remote = RemoteClient::new(format!("quic://{}", server.addr), 80, 24, Some(leaf), None);
+    let remote = server.phone();
     remote.set_machine_name(Some("mini".into()));
     remote.set_listener(listener);
     remote.connect().expect("connect");
