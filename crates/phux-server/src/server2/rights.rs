@@ -73,6 +73,11 @@ impl Allowed {
         }
     }
 
+    /// Whether it has all of these, or would once the owner said yes.
+    const fn reaches(self, verbs: Verbs) -> bool {
+        verbs.without(self.verbs).without(self.held).is_empty()
+    }
+
     /// Refuse who lacks one of these. `what` it is for, in words.
     pub(super) fn check(self, verbs: Verbs, what: &str) -> Result<(), No> {
         let lacks = verbs.without(self.verbs);
@@ -330,6 +335,13 @@ impl Rights {
     /// Refuse who lacks what a creator says something takes.
     pub(super) fn check(&self, need: &Need, on: On<'_>, what: &str) -> Result<(), No> {
         self.scope.on(on, need.class).check(need.verbs, what)
+    }
+
+    /// Whether it may open what takes this, in any session.
+    pub(super) fn opens(&self, model: &Model, need: &Need) -> bool {
+        let sessions = model.sessions().map(|session| On::Session(session.key));
+        let mut places = sessions.chain([On::Host]);
+        places.any(|on| self.scope.on(on, need.class).reaches(need.verbs))
     }
 
     /// What it may do with a record, as core asks.

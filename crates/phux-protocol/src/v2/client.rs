@@ -144,6 +144,7 @@ messages! {
             asked_by: AskedBy = 15,
         }
         /// Asks what a flavor name means on the host that will run it.
+        /// A guest hears only of what made a block they see, and of what they may open.
         FlavorsRead = 0x5C "FLAVORS_READ" => "FLAVORS" {
             /// Echoed in the answer.
             request_id: u32 = 1,
@@ -159,6 +160,7 @@ messages! {
             asked_by: AskedBy = 15,
         }
         /// Reads what can make blocks.
+        /// A guest hears only of what made a block they see, and of what they may open.
         CreatorsRead = 0x5D "CREATORS_READ" => "CREATORS" {
             /// Echoed in the answer.
             request_id: u32 = 1,
