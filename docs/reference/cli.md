@@ -4369,6 +4369,7 @@ Usage: phux mission [FLAGS] [SUBCOMMAND]
 
 Commands:
   add     Add a task and print its number
+  board   Open the board as a block that every client shows
   done    Say that a task is done, and prove it
   drop    Take a task off the list without doing it
   import  Bring the tasks that phux 1.x kept on this computer
@@ -4421,6 +4422,30 @@ Global flags:
       --color <WHEN>       Colour: auto (default), always, never
   -s, --session <SESSION>  Its session. Default: this one, or the only one
       --json               Print JSON instead of text (`phux help json`).
+```
+
+## `phux mission board`
+
+```text
+Open the board as a block that every client shows
+
+It stands beside this one when this is typed in the mission's session, else in a
+new tab there. It shows the mission of the session that it is in. A person takes
+a task there, starts an agent on it, and says that it is done.
+
+Usage: phux mission board [--with <INTEGRATION>]
+
+Flags:
+      --with <INTEGRATION>  Integration that its Start button launches (from
+                            `phux launch --list`). Default: the only one there
+                            is.
+  -h, --help                Print help
+
+Global flags:
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
+  -s, --session <SESSION>   Its session. Default: this one, or the only one
+      --json                Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux mission done`

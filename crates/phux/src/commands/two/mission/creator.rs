@@ -469,9 +469,8 @@ impl Room {
         let program = phux_config::instance::running_executable();
         let mut run = tokio::process::Command::new(program.map_err(|why| failed(why.to_string()))?);
         run.env("PHUX_SOCKET", &self.socket)
-            .args(["mission", "--json"])
-            .arg(format!("--session={}", mission.session))
-            .args([START, &number.to_string()]);
+            .args(["mission", START, &number.to_string(), "--json"])
+            .arg(format!("--session={}", mission.session));
         if let Some(folder) = &self.options.folder {
             run.arg("--cwd").arg(folder);
         }

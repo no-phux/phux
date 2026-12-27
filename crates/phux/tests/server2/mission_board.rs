@@ -25,7 +25,7 @@ struct Board {
 
 impl Board {
     fn open(server: &Server, args: &[&str]) -> Tested<Self> {
-        let open = ["mission", "-s", "work", "--json", "board"];
+        let open = ["mission", "board", "-s", "work", "--json"];
         let made = phux(server, &[&open, args].concat()).json();
         assert_eq!(made["block"]["creator"], "phux.mission", "{made}");
         assert_eq!(made["session"], "work", "{made}");
