@@ -20,7 +20,4 @@ own pane. See [coding agents](https://github.com/no-phux/phux/blob/main/docs/age
 Tool and argument names match the phux MCP server's (`phux_ls`,
 `phux_agent_list`, `phux_new`, `timeout_secs`, `retain_secs`). Earlier names
 `phux_list`, `phux_panes`, `phux_create`, `timeout_seconds`, and `retain_seconds`
-still work, marked deprecated. With this integration installed,
-`phux chat run NAME -- omp` also receives mail outside a pane: the CLI validates
-`PHUX_CHAT_RECORD` and selects its inbox without changing the generic address
-or claim holder.
+still work, marked deprecated.

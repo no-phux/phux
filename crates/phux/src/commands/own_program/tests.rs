@@ -36,7 +36,7 @@ attach work
 audit verify
 bootstrap
 channel
-chat status x
+chat read x
 claim list
 clipboard copy
 completion zsh
@@ -67,7 +67,7 @@ mail read
 man
 mcp
 migrate
-mission list
+mission
 mv @1 @2
 new work
 notify hello

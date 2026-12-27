@@ -42,6 +42,20 @@ const MOST_READ: usize = 256 * 1024;
 pub(super) struct Read {
     revision: Revision,
     review: Review,
+    /// Whether it is what the block was made with ([`super::starters`]).
+    as_made: bool,
+}
+
+impl Read {
+    /// Whether that would still run, for all that is known of keys.
+    fn holds(&self, server: &Server, block: BlockKey) -> bool {
+        self.as_made || !server.registry.around().begins_as_made(block)
+    }
+}
+
+fn read_again() -> No {
+    let why = "what it would run was not read, or may have changed since: read it again";
+    No::new(ErrorCode::PreconditionFailed, "not_reviewed", why)
 }
 
 /// A request to start a block again that came without the options.
@@ -80,23 +94,21 @@ fn is_over(block: &Block) -> bool {
 }
 
 /// Ask its creator what a block would run now.
-async fn ask(host: &Host, block: BlockKey) -> Result<(Revision, Review), Refused> {
+async fn ask(host: &Host, block: BlockKey) -> Result<Read, Refused> {
     let late = |_| Refused::new("its creator did not say in time what would run");
     ask_soon(host, block).await.map_err(late)?
 }
 
 /// The same, or that its creator says nothing.
-async fn ask_soon(
-    host: &Host,
-    block: BlockKey,
-) -> Result<Result<(Revision, Review), Refused>, Elapsed> {
+async fn ask_soon(host: &Host, block: BlockKey) -> Result<Result<Read, Refused>, Elapsed> {
     let asked = host.with(|server, _| {
         let of = server.registry.model().block(block);
         let revision = of.map(|of| of.revision);
         let revision = revision.ok_or_else(|| Refused::new("it has just gone"))?;
-        Ok((revision, server.registry.review_block(block)?))
+        let as_made = server.registry.around().begins_as_made(block);
+        Ok((revision, as_made, server.registry.review_block(block)?))
     });
-    let (revision, says) = match asked {
+    let (revision, as_made, says) = match asked {
         Ok(asked) => asked,
         Err(why) => return Ok(Err(why)),
     };
@@ -104,7 +116,11 @@ async fn ask_soon(
     let review = said.unwrap_or_else(|_| Err(Refused::new("its creator went away")));
     Ok(review.map(|mut review| {
         host.with(|server, _| server.leave_to_person(block, &mut review));
-        (revision, review)
+        Read {
+            revision,
+            review,
+            as_made,
+        }
     }))
 }
 
@@ -120,7 +136,8 @@ pub(super) async fn read(
         let one = server.clients.get(&client);
         let row = one.and_then(|one| server.known_to(one, block));
         let row = row.ok_or_else(|| not_found("that block"))?;
-        if is_over(row) {
+        // Until it ends that may still change, but not while a key starts it.
+        if is_over(row) || server.registry.around().begins_as_made(block) {
             Ok((one.is_some_and(is_the_owner), row.made_by.creator.clone()))
         } else {
             let why = "it is still running";
@@ -129,7 +146,8 @@ pub(super) async fn read(
     });
     let (may_agree, creator) = may.map_err(|no| Refused::new(no.message))?;
     host.come(&creator).await.map_err(Refused::new)?;
-    let (revision, review) = ask(host, block).await?;
+    let read = ask(host, block).await?;
+    let review = &read.review;
     let said = &review.summary;
     let texts = said.argv.iter().chain(&said.env_names).chain(&said.note);
     let texts = texts.map(String::len);
@@ -145,10 +163,10 @@ pub(super) async fn read(
         note: said.note.clone(),
         needs_owner: review.needs_owner,
         may_agree,
-        revision: wire::Revision(revision.0),
+        revision: wire::Revision(read.revision.0),
         options_digest: digest(&review.options),
     };
-    host.with(|server, _| server.read.insert(block, Read { revision, review }));
+    host.with(|server, _| server.read.insert(block, read));
     Ok(answer)
 }
 
@@ -156,12 +174,20 @@ pub(super) async fn read(
 /// computer or may do so. What runs on another device of theirs can't be told
 /// from them.
 pub(super) fn is_the_owner(one: &Client) -> bool {
-    let is_outside = one.caller.block.is_none() && one.caller.evidence == Evidence::Issued;
-    one.rights.is_owners() && is_outside && one.kind == PrincipalKind::Human
+    one.rights.is_owners() && is_outside(one) && one.kind == PrincipalKind::Human
+}
+
+fn is_outside(one: &Client) -> bool {
+    one.caller.block.is_none() && one.caller.evidence == Evidence::Issued
+}
+
+/// Whether the owner said yes before, to whoever has this key.
+fn has_the_key(one: &Client, block: &Block) -> bool {
+    one.rights.is_key_to(block.key) && is_outside(one)
 }
 
 fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
-    if !review.needs_owner || is_the_owner(one) {
+    if !review.needs_owner || is_the_owner(one) || has_the_key(one, block) {
         return Ok(());
     }
     let at = block.alias.0;
@@ -176,7 +202,7 @@ fn may_start(one: &Client, block: &Block, review: &Review) -> Answer {
 
 impl Server {
     /// The block, if this client may know of it.
-    fn known_to(&self, one: &Client, block: BlockKey) -> Option<&Block> {
+    pub(super) fn known_to(&self, one: &Client, block: BlockKey) -> Option<&Block> {
         let row = self.known.block(block)?;
         one.viewer().sees_row(row).then_some(row)
     }
@@ -198,11 +224,8 @@ impl Server {
         if let Some(wanted) = again.digest {
             let read = self.read.get(&again.block);
             let read = read.filter(|read| digest(&read.review.options) == wanted);
-            let read = read.ok_or_else(|| {
-                let why =
-                    "what it would run was not read, or may have changed since: read it again";
-                No::new(ErrorCode::PreconditionFailed, "not_reviewed", why)
-            })?;
+            let read = read.filter(|read| read.holds(self, again.block));
+            let read = read.ok_or_else(read_again)?;
             may_start(one, row, &read.review)?;
             let options = &read.review.options;
             ask.options = Some(vec![wire::Opaque::new(
@@ -241,7 +264,7 @@ impl Server {
         client: u32,
         ask: Apply,
         (block, may_all): (BlockKey, bool),
-        said: Result<(Revision, Review), Refused>,
+        said: Result<Read, Refused>,
         now: Stamp,
     ) {
         let Some(one) = self.clients.get_mut(&client) else {
@@ -267,11 +290,16 @@ impl Server {
         client: u32,
         ask: Apply,
         block: BlockKey,
-        said: Result<(Revision, Review), Refused>,
+        said: Result<Read, Refused>,
         now: Stamp,
     ) -> Answer {
-        let (_, review) =
+        let read =
             said.map_err(|why| No::new(ErrorCode::PreconditionFailed, "not_reviewed", why.why))?;
+        // A key may have been given while its creator was asked.
+        if !read.holds(self, block) {
+            return Err(read_again());
+        }
+        let review = read.review;
         let Some(one) = self.clients.get(&client) else {
             return Ok(());
         };
@@ -367,10 +395,11 @@ async fn stopped_of(host: &Host, creator: CreatorName, blocks: Vec<Ended>, ended
         }
         let goes_on = ended.contains(&(block, run));
         match ask_soon(host, block).await {
-            Ok(Ok((seen, review))) if review.needs_owner || !goes_on => {
-                host.with(|server, now| server.name_stopped((block, seen), review.summary, now));
+            Ok(Ok(read)) if read.review.needs_owner || !goes_on => {
+                let seen = (block, read.revision);
+                host.with(|server, now| server.name_stopped(seen, read.review.summary, now));
             }
-            Ok(Ok((expected, review))) => by_itself(host, block, expected, review.options),
+            Ok(Ok(read)) => by_itself(host, block, read.revision, read.review.options),
             Ok(Err(why)) => {
                 tracing::info!(%block, why = why.why, "a block stays as it ended");
             }

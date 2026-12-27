@@ -200,8 +200,7 @@ interface ConversationMailHost<SettledEvent extends string> {
 }
 
 /**
- * Admit addressed mail as a follow-up that can start an idle turn. An explicit
- * chat record selects the inbox through the CLI without changing its claim identity.
+ * Admit addressed mail as a follow-up that can start an idle turn.
  */
 export function registerConversationMail<SettledEvent extends string>(
   host: ConversationMailHost<SettledEvent>,
@@ -210,7 +209,7 @@ export function registerConversationMail<SettledEvent extends string>(
   executable?: string,
 ): MailInbox | null {
   const { env } = options;
-  const addressed = [env.PHUX_TERMINAL_ID, env.PHUX_AGENT_ADDRESS, env.PHUX_CHAT_RECORD]
+  const addressed = [env.PHUX_TERMINAL_ID, env.PHUX_AGENT_ADDRESS]
     .some((value) => value !== undefined && value.trim() !== "");
   const cli = { env, ...(executable === undefined ? {} : { executable }) };
   let session: ConversationMailContext["sessionManager"] | undefined;

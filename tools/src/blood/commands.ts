@@ -21,6 +21,7 @@ import { showsCheck } from "./live-shows.ts";
 import { talkCheck } from "./live-talk.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
 import { twoCheck } from "./live-two.ts";
+import { twoChatCheck } from "./live-two-chat.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { twoTilesCheck } from "./live-two-tiles.ts";
 import { echoCheck, echoGate, parseSide } from "./echo.ts";
@@ -103,7 +104,7 @@ export const commands: Record<string, Command> = {
         client: required(client, "CLIENT"),
         server: required(server, "PHUX2-SERVER"),
       };
-      for (const one of [twoCheck, twoFarCheck, twoTilesCheck, luaTwoCheck]) {
+      for (const one of [twoCheck, twoFarCheck, twoTilesCheck, twoChatCheck, luaTwoCheck]) {
         await one(two, required(phux, "PHUX"), (line) => {
           console.log(line);
         });

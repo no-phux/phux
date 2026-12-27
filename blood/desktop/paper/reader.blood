@@ -29,6 +29,8 @@ pub struct Reader {
     pub marked: Option<Span> = .None,
     /// Where the mouse went down and has not come up.
     priv begun: Option<u64> = .None,
+    /// Who is at its end stays there when more comes, as in a conversation.
+    pub follows: bool = false,
     /// What the last key did, until the next one.
     pub said: str = "",
 }
@@ -56,9 +58,11 @@ pub enum Reading {
 
 /// A newer one of the same document stays where the person reads.
 pub fn Reader.set(mut r: Reader, f: desk.base.Facts, room: ui.Size, raw: str, markdown: bool) {
+    let ends = r.ends() || r.follows && r.paper.rows.is_empty()
     r.raw = raw.clone()
     r.markdown = markdown
     r.lay(f, room)
+    if ends { r.go(r.paper.rows.len()) }
 }
 
 priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
@@ -71,12 +75,16 @@ priv fn Reader.lay(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
 
 /// Breaks the lines for that room. The line at the top stays there.
 pub fn Reader.fit(mut r: Reader, f: desk.base.Facts, room: ui.Size) {
+    let ends = r.ends()
     let line = if r.top < r.paper.rows.len() { r.paper.rows[r.top].line } else { 0 }
     let cell = ui.Size { w: std.num.max(f.cell.w, 1.0), h: std.num.max(f.cell.h, 1.0) }
     r.fits = std.num.max((room.h / cell.h).to_u64(), 1)
     if r.paper.fit((std.num.max(room.w - 2.0 * EDGE, 0.0) / cell.w).to_u64()) && line > 0 { r.top = r.paper.row_of(line) }
-    r.go(r.top)
+    r.go(if ends { r.paper.rows.len() } else { r.top })
 }
+
+/// One that is not laid out yet has no rows, and so no end.
+priv fn Reader.ends(r: Reader) -> bool { r.follows && !r.paper.rows.is_empty() && r.top + r.fits >= r.paper.rows.len() }
 
 pub fn Reader.is_markdown(r: Reader) -> bool { r.markdown }
 

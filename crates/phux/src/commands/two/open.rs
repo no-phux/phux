@@ -326,7 +326,7 @@ pub(super) async fn spawn(mut two: Two, args: SpawnArgs) -> Done {
     Ok(say_made(&two, made))
 }
 
-fn say_made(two: &Two, made: Made) -> ExitCode {
+pub(super) fn say_made(two: &Two, made: Made) -> ExitCode {
     if two.json {
         return crate::output::json(&made);
     }
@@ -389,7 +389,7 @@ const fn keeps(block: &mut Opening, keep: bool) {
     }
 }
 
-async fn put(
+pub(super) async fn put(
     two: &mut Two,
     block: Opening,
     operation: Option<wire::OperationId>,

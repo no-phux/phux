@@ -43,5 +43,6 @@ pub fn App.types_at(a: App, win: u32) -> Option<ui.Rect> {
     let f: view desk.base.Facts = a.windows[w].facts
     if !f.over.is_empty() { return .None }
     let on = f.focus.clone() ?? { return .None }
-    if f.tile(on) is .Some(t) { .Some(a.panes.cursor_at(t)) } else { .None }
+    let t = f.tile(on) ?? { return .None }
+    .Some(desk.pages.types_at(f, t) ?? a.panes.cursor_at(t))
 }

@@ -10,7 +10,11 @@ use super::*;
 use crate::server2::again;
 
 /// One of `creator` that greets like this, and has ended.
-async fn ended(place: &Place, creator: &str, greeting: &str) -> Tested<BlockKey> {
+pub(in crate::server2) async fn ended(
+    place: &Place,
+    creator: &str,
+    greeting: &str,
+) -> Tested<BlockKey> {
     let mut opening = opening(creator)?;
     opening.options = Echo::options(greeting);
     opening.block.on_end = OnEnd::Keep;
@@ -19,7 +23,7 @@ async fn ended(place: &Place, creator: &str, greeting: &str) -> Tested<BlockKey>
     Ok(block)
 }
 
-async fn stop(place: &Place, block: BlockKey) -> Tested {
+pub(in crate::server2) async fn stop(place: &Place, block: BlockKey) -> Tested {
     let stops = Request::stop(block, run_of(place, block).ok_or("no run")?, true);
     let mut owner = place.join(&ConnectionGrant::owner());
     owner.apply(&stops).await?.map_err(|no| no.message)?;
@@ -27,11 +31,15 @@ async fn stop(place: &Place, block: BlockKey) -> Tested {
     Ok(())
 }
 
-fn runs_again(place: &Place, block: BlockKey) -> Tested<Request> {
+pub(in crate::server2) fn runs_again(place: &Place, block: BlockKey) -> Tested<Request> {
     runs_with(place, block, None)
 }
 
-fn runs_with(place: &Place, block: BlockKey, options: Option<Opaque>) -> Tested<Request> {
+pub(in crate::server2) fn runs_with(
+    place: &Place,
+    block: BlockKey,
+    options: Option<Opaque>,
+) -> Tested<Request> {
     let seen = place.host.with(|server, _| {
         let row = server.known.block(block);
         row.map(|row| row.revision)
@@ -48,7 +56,7 @@ fn with_run(place: &Place, block: BlockKey) -> Tested<again::Ended> {
     Ok((block, Some(run_of(place, block).ok_or("no run")?)))
 }
 
-async fn until(place: &Place, block: BlockKey, state: RunState) {
+pub(in crate::server2) async fn until(place: &Place, block: BlockKey, state: RunState) {
     while state_of(place, block) != Some(state) {
         tokio::task::yield_now().await;
     }
@@ -59,7 +67,7 @@ fn state_of(place: &Place, block: BlockKey) -> Option<RunState> {
     place.host.with(|server, _| state(server))
 }
 
-fn run_of(place: &Place, block: BlockKey) -> Option<RunId> {
+pub(in crate::server2) fn run_of(place: &Place, block: BlockKey) -> Option<RunId> {
     let run = |server: &Server| Some(server.known.block(block)?.run.as_ref()?.id);
     place.host.with(|server, _| run(server))
 }

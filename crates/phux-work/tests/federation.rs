@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use phux_work::federation::Gateway;
 use phux_work::{
-    ClaimFilter, ClaimOutcome, Client, Endpoint, Error, Exchange, ListFilter, OperationId,
-    ReadMail, SendMail, TakeClaim, WaitMail, run_keeper,
+    ClaimFilter, ClaimOutcome, Client, Endpoint, Error, Exchange, OperationId, ReadMail, SendMail,
+    TakeClaim, WaitMail, run_keeper,
 };
 
 /// The satellite's link to its hub, in process.
@@ -199,14 +199,10 @@ fn a_wait_through_the_gateway_takes_hub_mail() {
 #[test]
 fn only_mail_and_claims_cross() {
     let net = Federation::new();
-    let refused = net.satellite("min-api").list(ListFilter {
-        repo: None,
-        archived: false,
-    });
-    assert!(
-        matches!(refused, Err(Error::InvalidText { .. })),
-        "{refused:?}"
-    );
+    let gateway = Gateway::new(net.hub.clone(), "min-api").unwrap();
+    let request = r#"{"build":"any","request":{"op":"list","repo":null,"archived":false}}"#;
+    let refused = gateway.answer(request, None);
+    assert!(refused.contains("bad_request"), "{refused}");
     assert!(Gateway::new(net.hub.clone(), "hub").is_err());
     assert!(Gateway::new(net.hub, "a b").is_err());
 }
