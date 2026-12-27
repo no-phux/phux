@@ -44,6 +44,8 @@ impl Host {
                 .env("XDG_STATE_HOME", &self.state)
                 .env("XDG_RUNTIME_DIR", self.runtime.path())
                 .env("PHUX_PROFILE", PROFILE)
+                // Of 1.x. server2::shared_home has the same for 2.0.
+                .env("PHUX_SOCKET", self.socket())
                 .env("PHUX_TEST_MACHINE_ID", self.machine)
                 .env(key, value),
         )

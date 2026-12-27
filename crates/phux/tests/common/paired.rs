@@ -69,9 +69,17 @@ pub fn output_with_stdin(mut command: std::process::Command, stdin: &[u8]) -> Ou
     child.wait_with_output().expect("wait for phux")
 }
 
-/// [`enroll`] one that may do everything everywhere.
+/// [`enroll`] a person's own device, as `phux host add` does.
 pub fn enroll_client(files: &Path, phux: impl Fn(&[&str], &[u8]) -> Output) -> Enrolled {
-    enroll(files, "e2e-client", &["*@global"], phux)
+    enroll(files, "e2e-client", &["*@global"], |args, stdin| {
+        let is_key = args.contains(&"add-key");
+        let human: &[&str] = if is_key {
+            &["--principal", "human"]
+        } else {
+            &[]
+        };
+        phux(&[args, human].concat(), stdin)
+    })
 }
 
 /// Create the workload CA if missing and enroll a fresh client key of `name`

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use phux_client::attach::connection::Connection;
+use phux_client_runtime::Target;
 use phux_dial::TlsClientIdentity;
 
 // Default QUIC port for an enrolled server, the one
@@ -280,26 +280,23 @@ pub(crate) fn probe_within(
 ) -> Result<(), String> {
     let rt = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime: {err}"))?;
-    let plan = super::super::attach::native::plan_quic_dial(
-        &rt,
-        target,
-        super::super::attach::native::RemoteCredentials {
-            name: None,
-            token: Some(token.to_owned()),
-            cert_fingerprint: cert_fingerprint.map(str::to_owned),
-            authority: authority.clone(),
-            identity,
-        },
-        None,
-    )
-    .map_err(|refusal| refusal.to_string())?;
+    let identity = identity
+        .map_or_else(phux_dial::tls::client_identity_from_env, Ok)
+        .map_err(|why| why.to_string())?;
+    let server = Target {
+        token: Some(token.to_owned()),
+        cert_fingerprint: cert_fingerprint.map(str::to_owned),
+        authority: authority.clone(),
+        client_identity: identity,
+        ..Target::quic(target)
+    };
     rt.block_on(async {
-        match tokio::time::timeout(deadline, Connection::connect_dial(&plan.dial)).await {
-            Ok(Ok(_connection)) => {
+        match tokio::time::timeout(deadline, Box::pin(answers(&server))).await {
+            Ok(Ok(())) => {
                 super::unanswered::record(target, true);
                 Ok(())
             }
-            Ok(Err(err)) => Err(err.to_string()),
+            Ok(Err(why)) => Err(why),
             Err(_) => {
                 super::unanswered::record(target, false);
                 Err(format!(
@@ -309,6 +306,20 @@ pub(crate) fn probe_within(
             }
         }
     })
+}
+
+/// Whether the server there lets this computer in.
+#[cfg(feature = "line2")]
+async fn answers(server: &Target) -> Result<(), String> {
+    let answers = phux_client::blocks::Link::answers(server, "phux").await;
+    answers.map_err(|why| why.to_string())
+}
+
+#[cfg(not(feature = "line2"))]
+async fn answers(server: &Target) -> Result<(), String> {
+    let dial = server.plan().await?;
+    let connected = phux_client::attach::connection::Connection::connect_dial(&dial).await;
+    connected.map(drop).map_err(|why| why.to_string())
 }
 
 /// The default QUIC port, exposed for the CLI's `default_value_t`.

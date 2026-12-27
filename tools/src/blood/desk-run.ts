@@ -20,7 +20,7 @@ import { Failure, required, UsageError } from "../lib/command.ts";
 import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import { desk } from "./desk.ts";
-import { lateBy, latePhux, lateServer } from "./late.ts";
+import { lateBy, lateServer, wrapPhux } from "./late.ts";
 import { Server } from "./rig.ts";
 
 /** The app must be done by then, or it hangs. Each wait of a script has a limit of its own. */
@@ -65,7 +65,7 @@ async function lacking(phux: string, script: string): Promise<string> {
 export function elsewhere(
   text: string,
   system: string = process.platform,
-  server: keyof typeof SOCKETS = "1.x",
+  server: keyof typeof SOCKETS = "2.0",
 ): string {
   const [, only = system, why = ""] = /^# only (linux|darwin|1\.x|2\.0): (\S.*)$/m.exec(text) ?? [];
   return only === system || only === server ? "" : `only for ${only}: ${why}`;
@@ -169,13 +169,13 @@ async function drive(
   const bin = join(folder, "bin");
   mkdirSync(bin, { recursive: true });
   const late = lateBy(process.env["DESK_LATE"]);
-  if (late > 0) latePhux(phux, folder, bin, late);
+  const client = process.env["BPHUX"];
+  if (late > 0 || client !== undefined) wrapPhux(phux, folder, bin, late, client);
   else symlinkSync(phux, join(bin, "phux"));
   writeFileSync(join(folder, "home", "ask"), ASKS[options.line], { mode: 0o755 });
   // Only this server's environment: one of the person's own is never reached.
   const env: Record<string, string> = {
     ...server.env,
-    PATH: `${bin}:${server.env["PATH"] ?? ""}`,
     DESK: program,
     REPO: ROOT,
     SOCK: SOCKETS[options.line],
@@ -370,7 +370,7 @@ export async function deskRun(args: readonly string[]): Promise<number> {
   if (!Number.isInteger(jobs) || jobs < 1) throw new UsageError(`--jobs cannot be ${values.jobs}`);
   const allowed = allowedSkips(values["may-skip"]);
   const phux = ownPhux();
-  const line = process.env["DESK_LINE"] ?? "1.x";
+  const line = process.env["DESK_LINE"] ?? "2.0";
   if (line !== "1.x" && line !== "2.0") throw new UsageError(`DESK_LINE cannot be ${line}`);
   const given = process.env["DESK"];
   const program = resolve(given ?? join(ROOT, "blood/.work/desk/desk"));

@@ -12,7 +12,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 
 | Variable | Meaning |
 |---|---|
-| `PHUX_SOCKET` | Server socket. `--socket` wins. The `default` profile uses $XDG_RUNTIME_DIR/phux/phux.sock; when XDG_RUNTIME_DIR is unset, /run/user/<uid>/phux/phux.sock if that directory exists, else /tmp/phux-$USER/phux.sock. |
+| `PHUX_SOCKET` | Server socket. `--socket` wins. The `default` profile uses $XDG_RUNTIME_DIR/phux/phux2.sock; when XDG_RUNTIME_DIR is unset, /run/user/<uid>/phux/phux2.sock if that directory exists, else /tmp/phux-$USER/phux2.sock. |
 | `PHUX_PROFILE` | Selects the default socket and state directories, keeping sessions and logs separate. If blank or unset, debug builds and binaries under Cargo's target/ use `dev`; others use `default`. Run `phux doctor` to see the active profile. |
 | `PHUX_TIMEOUT` | Seconds to wait for the server to answer the handshake and each request (default 10; `0` waits forever). On expiry the verb exits 4; a value that is not a number exits 2. Streams (attach, watch, forward) are bounded only until their handshake. |
 | `PHUX_CHAT_RECORD` | Private record selected by `phux chat run` (absolute path). Scopes mail only, never path claims or terminal authority. A bad record fails closed; no fallback to another store. |

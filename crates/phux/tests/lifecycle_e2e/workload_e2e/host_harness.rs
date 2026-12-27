@@ -21,7 +21,7 @@ impl FarHost {
     fn env(&self) -> Vec<(&'static str, PathBuf)> {
         let mut env = hermetic_env(&self.root);
         env.push(("HOME", self.root.clone()));
-        env.push(("PHUX_SOCKET", self.root.join("s.sock")));
+        env.push(("PHUX_SOCKET", self.root.join(TWO)));
         env
     }
 
@@ -50,7 +50,7 @@ impl FarHost {
             .stderr(stderr)
             .spawn()
             .expect("spawn far server");
-        let server = Server::from_child(child, self.root.join("s.sock"));
+        let server = Server::from_child(child, self.root.join(TWO));
         let start = Instant::now();
         while !self.server_log().contains("QUIC listening") {
             assert!(

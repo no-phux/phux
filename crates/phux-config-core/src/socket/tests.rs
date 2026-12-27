@@ -146,7 +146,9 @@ fn the_spawn_lock_is_a_sibling_of_the_socket() {
     let lock = spawn_lock_path(&socket);
     assert_eq!(lock.parent(), socket.parent());
     assert_ne!(lock, socket, "the lock must not be the socket itself");
-    assert_eq!(lock.file_name().unwrap(), "spawn.lock");
+    let of_one = spawn_lock_path(&socket.with_file_name(LINE_ONE_SOCKET));
+    assert_eq!(of_one.file_name().unwrap(), "spawn.lock");
+    assert_ne!(lock, of_one, "both servers may start at once");
 }
 
 #[test]

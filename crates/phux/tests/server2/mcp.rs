@@ -374,3 +374,34 @@ fn a_page_is_used_by_its_tools() {
     let never = json!({ "target": page, "until": "no such words", "timeout_secs": 1 });
     assert_eq!(mcp.does("phux_tree_wait", &never)["outcome"], "timed_out");
 }
+
+/// An agent opens its helpers beside itself, whatever is in front elsewhere.
+#[test]
+fn what_an_agent_opens_is_in_its_own_session() {
+    let server = Server::new();
+    let there = server.home.path().join("there");
+    std::fs::create_dir(&there).unwrap();
+    let there = there.canonicalize().unwrap();
+    let there = there.to_str().unwrap();
+    let new = ["new", "--json", "-s", "one", "-c", there, "--", "/bin/sh"];
+    let own = format!("@{}", cli::phux(&server, &new).json()["terminal_id"]);
+    cli::with(&server, "two", &["cat"]);
+    let hello = json!({ "protocolVersion": "2025-06-18" });
+    let spawn = json!({ "name": "phux_spawn", "arguments": { "command": ["cat"] } });
+    let asks = [("initialize", hello), ("tools/call", spawn)].map(|(method, params)| {
+        json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string()
+    });
+    std::fs::write(server.home.path().join("asks"), asks.join("\n") + "\n").unwrap();
+    let line = format!("cat ~/asks - | {} mcp", built("phux").display());
+    cli::phux(&server, &["send-keys", &own, &line, "Enter"]).ok();
+    let opened = until("another block there", || {
+        let listed = cli::phux(&server, &["ls", "--json", "one"]).json();
+        let blocks = listed["blocks"].as_array()?.clone();
+        let own = blocks.iter().find(|block| block["at"] == *own)?["id"].clone();
+        let other = blocks.into_iter().find(|block| block["id"] != own)?;
+        Some((own, other))
+    });
+    let (own, other) = opened;
+    assert_eq!(other["started_by"]["block"]["block"], own, "{other}");
+    assert_eq!(other["directory"], there, "{other}");
+}

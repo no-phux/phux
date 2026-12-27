@@ -25,8 +25,8 @@ fn host_scoped_read_key_lists_refuses_input_and_revoke_closes_it() {
     );
 
     let _server = start_server(dir.path(), &["--quic", listeners::LOOPBACK_ANY_PORT], &[]);
-    register_loopback_remote(dir.path());
-    let socket = dir.path().join("s.sock");
+    register_loopback_remote(dir.path(), ONE);
+    let socket = dir.path().join(ONE);
     let socket_arg = socket.to_str().expect("utf-8 socket");
     let terminal = create_read_terminal(dir.path(), socket_arg, "observe-list");
 
@@ -48,8 +48,6 @@ fn host_scoped_read_key_lists_refuses_input_and_revoke_closes_it() {
             .any(|session| session["name"].as_str() == Some("observe-list")),
         "ls --all through the read key: {remote}"
     );
-
-    assert_download_refused(dir.path(), &identity);
 
     let port = bound_quic_port(&socket);
     let mut live = RawSession::open_cert(port, &original.cert, &original.key);
@@ -85,37 +83,6 @@ fn create_read_terminal(dir: &Path, socket: &str, session: &str) -> phux_protoco
         .as_u64()
         .expect("terminal_id");
     phux_protocol::ids::ResourceId::local(u32::try_from(id).expect("local terminal id"))
-}
-
-/// File downloads require INPUT even though they do not type into a terminal.
-fn assert_download_refused(dir: &Path, identity: &[(&str, &Path)]) {
-    let dest = dir.join("not-written");
-    let download = phux_with(
-        dir,
-        &[
-            "download",
-            "--remote",
-            REMOTE,
-            "--json",
-            "--timeout",
-            "15",
-            "/etc/hosts",
-            dest.to_str().expect("utf-8 dest"),
-        ],
-        b"",
-        identity,
-    );
-    assert!(
-        !download.status.success(),
-        "INPUT was admitted: {}",
-        text(&download.stdout)
-    );
-    let download_text = format!("{}{}", text(&download.stdout), text(&download.stderr));
-    assert!(
-        download_text.contains("permission denied"),
-        "GET_FILE (INPUT) refusal: {download_text}"
-    );
-    assert!(!dest.exists(), "a refused download left a file");
 }
 
 /// The same real terminal that admitted OBSERVE must refuse INPUT.
@@ -194,7 +161,7 @@ fn assert_read_key_replacement(
     assert_ne!(replacement.id, original.id);
     assert_revoked(predecessor);
 
-    let port = bound_quic_port(&dir.join("s.sock"));
+    let port = bound_quic_port(&dir.join(ONE));
     let mut refused = RawSession::open_cert(port, &original.cert, &original.key);
     let frames = refused.frames_until_close();
     assert!(

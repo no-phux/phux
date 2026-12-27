@@ -94,6 +94,8 @@ phux-producer = { path = "crates/phux-producer" }
 phux-frozen = { path = "crates/phux-frozen" }
 # Dev-only scaffolding, compiled once for the server integration tests.
 phux-server-testkit = { path = "crates/phux-server-testkit" }
+# Dev-only: a released 1.x server for the tests of the 1.x client.
+phux-old-server = { path = "crates/phux-old-server" }
 # Dev-only frame builders for client-side tests; wasm-safe.
 phux-wire-fixtures = { path = "crates/phux-wire-fixtures" }
 

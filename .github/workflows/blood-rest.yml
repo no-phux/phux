@@ -1,0 +1,89 @@
+# What ci.yml tries on main and no other job of blood.yml does. PARTS says which of it a change needs
+# (tools/src/blood/lanes.ts).
+name: blood-rest
+
+on:
+  workflow_call:
+    inputs:
+      parts:
+        type: string
+        required: true
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  # The Swift and Kotlin library with the features it ships with.
+  ffi:
+    name: phone library
+    if: contains(inputs.parts, 'ffi')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &linked
+        uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+          compiler: "false"
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-lane: uniffi
+          build-cache: deps
+      - run: nix develop -c just binding-uniffi-test
+
+  integrations:
+    name: agent integrations
+    if: contains(inputs.parts, 'integrations')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-jdix
+      # The versions are ci.yml's, which says why.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+      - uses: ./.github/actions/setup-bun
+      - run: npm install --global npm@12.2.1
+      - run: jdix x --no-build .#just -- just agent-integrations-check
+
+  # The machine of somebody new: rustup, the pinned Zig, no Nix, no cache.
+  native:
+    name: native setup
+    if: contains(inputs.parts, 'native')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - *checkout
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config mold curl xz-utils python3-venv
+      - uses: ./.github/actions/setup-bun
+      - run: bun test ./src/dev/setup.test.ts
+        working-directory: tools
+      - run: |
+          bun tools/main.ts setup-rust native
+          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+      - run: bun tools/main.ts native-smoke
+      - name: Neovim 0.12.6
+        run: |
+          curl -fsSL https://github.com/neovim/neovim/releases/download/v0.12.6/nvim-linux-x86_64.tar.gz -o "$RUNNER_TEMP/nvim.tar.gz"
+          echo "474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87  $RUNNER_TEMP/nvim.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+      # A phux built from source holds no terminal client, so the test is given this run's.
+      - *linked
+      - run: PHUX_BLOOD_TUI="$GHOSTTY_DIR/bin/bphux" bash plugins/nvim/tests/check.sh "${CARGO_TARGET_DIR:-target}/debug/phux"

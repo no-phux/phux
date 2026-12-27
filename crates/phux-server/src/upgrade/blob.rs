@@ -23,7 +23,7 @@ use crate::org_store::v1::as_row;
 mod native;
 pub(crate) use native::{NativeBinding, NativeOperation, NativePublication};
 mod preflight;
-pub use preflight::{PREFLIGHT_PASSED, READS_ENGINES, preflight};
+pub use preflight::{NO_LINE_ONE, PREFLIGHT_PASSED, READS_ENGINES, preflight};
 mod server;
 pub use server::{DelegationBlob, HeldCloseBlob, MetadataBlob};
 mod v1;

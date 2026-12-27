@@ -26,6 +26,7 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         }
         Command::Ls(LsArgs { remote, .. })
         | Command::Whoami(WhoamiArgs { remote, .. })
+        | Command::Version(VersionArgs { remote, .. })
         | Command::New(NewArgs { remote, .. })
         | Command::Kill(KillArgs { remote, .. })
         | Command::Rename(RenameArgs { remote, .. })

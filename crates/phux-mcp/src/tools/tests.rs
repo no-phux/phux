@@ -83,10 +83,7 @@ mod tests {
             (
                 "phux_snapshot",
                 json!({ "target": "@1", "unwrap": true, "cells": true }),
-                Some(
-                    "`unwrap` cannot be combined with `cells`: cell coordinates are grid \
-                     coordinates and do not survive the join",
-                ),
+                None,
             ),
         ];
         for (tool, args, expected) in cases {

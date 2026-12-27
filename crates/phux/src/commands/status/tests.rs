@@ -1,3 +1,4 @@
+use crate::commands::json_err::no_server_error;
 use std::path::{Path, PathBuf};
 
 use phux_client::attach::AttachError;
@@ -218,7 +219,9 @@ fn unknown_pid_and_since_render_as_unknown() {
 #[test]
 fn not_running_document_is_pinned() {
     let refused = AttachError::Io(std::io::Error::from(std::io::ErrorKind::ConnectionRefused));
-    let doc = not_running_document(&refused, Path::new("/tmp/phux-test.sock"));
+    let socket = Path::new("/tmp/phux-test.sock");
+    let refused = no_server_error(&refused, socket, "status");
+    let doc = not_running_document(refused, socket);
     let remedy = doc["remedy"].as_str().unwrap();
     assert!(remedy.contains("`phux server --ensure`") && remedy.contains("phux doctor"));
     assert_eq!(

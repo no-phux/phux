@@ -341,7 +341,7 @@ test("UniFFI qualification skips only known unrelated crate inputs", () => {
     [["crates/phux-client-ffi/src/lib.rs"], true],
     [["crates/phux-client-ffi/examples/rig_seed.rs"], true],
     [["crates/phux-core/src/lib.rs"], true],
-    [["crates/phux-server/src/lib.rs"], true],
+    [["crates/phux-server/src/lib.rs"], false],
     [["crates/phux-testkit/src/lib.rs"], true],
     [["crates/phux-dial/src/lib.rs"], true],
     [["crates/phux-mcp/src/lib.rs"], false],
