@@ -146,7 +146,7 @@
   "phux-resource": {
     "allow": 9,
     "unwrap": 7,
-    "expect": 47,
+    "expect": 43,
     "sleep": 1
   },
   "phux-server": {
@@ -168,10 +168,10 @@
     "sleep": 0
   },
   "phux-terminal": {
-    "allow": 41,
-    "unwrap": 287,
-    "expect": 831,
-    "sleep": 23
+    "allow": 21,
+    "unwrap": 157,
+    "expect": 411,
+    "sleep": 16
   },
   "phux-usage": {
     "allow": 0,

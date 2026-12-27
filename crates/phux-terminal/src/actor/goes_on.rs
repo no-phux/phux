@@ -7,7 +7,9 @@ use phux_terminal_api::handoff::{EngineCopy, EngineState, StoredEngine};
 use phux_vt::snapshot::{EncodedSnapshot, SnapshotCaptureLimits};
 
 use super::{TerminalActor, TerminalActorError, canonical::CanonicalTerminal, warn};
-use crate::native_state::CONTINUATION_LIMIT;
+
+/// So much of a sequence that was cut goes over with the rest.
+const CONTINUATION_LIMIT: usize = 64 * 1024 * 1024;
 
 /// What every engine is given beside its size, however it came to be.
 pub(super) fn prepare(

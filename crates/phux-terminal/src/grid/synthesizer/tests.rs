@@ -17,10 +17,10 @@ fn render_grid(t: &GhosttyTerminal<'_>) -> Vec<String> {
     synth.screen_state(t, 0).expect("screen_state").lines
 }
 
-pub(super) mod blanks;
-mod incremental;
+mod blanks;
 mod kitty;
 mod modes;
+mod pool;
 mod rendered;
 mod screen_state;
 mod scrollback;

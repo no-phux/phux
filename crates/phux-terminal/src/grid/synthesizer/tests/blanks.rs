@@ -4,8 +4,7 @@
 
 use libghostty_vt::{screen::CellContentTag, style::StyleColor};
 
-use super::super::differential_tests::{GEOMETRIES, Rng, random_vt};
-use super::super::snapshot::loses_wraps;
+use super::super::random_vt::{GEOMETRIES, Rng, random_vt};
 use super::*;
 
 /// One cell: its glyph (none when empty) and its style.
@@ -73,23 +72,6 @@ fn as_seen(mut rows: Vec<Vec<Drawn>>) -> Vec<Vec<Drawn>> {
 
 fn seen(t: &GhosttyTerminal<'_>) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
     Ok(as_seen(drawn(t)?))
-}
-
-/// What a person sees on the screen alone. The free column before a wide glyph has the glyph's colours.
-/// It is left out below a view that is scrolled back, where that glyph is out of sight, and in
-/// libghostty, where it keeps the colours of the first glyph that wrapped there.
-pub(in crate::grid::synthesizer) fn seen_on_screen(
-    t: &GhosttyTerminal<'_>,
-) -> Result<Vec<Vec<Drawn>>, SynthesisError> {
-    let mut rows = as_seen(rows_at(t, Point::Viewport, usize::from(t.rows()?))?);
-    let (x, bottom) = (t.cols()? - 1, u32::from(t.rows()?) - 1);
-    for (y, row) in (0..).zip(&mut rows) {
-        let edge = t.grid_ref(Point::Viewport(PointCoordinate { x, y }))?;
-        if edge.cell()?.wide()? == CellWide::SpacerHead && (y == bottom || loses_wraps()) {
-            row.pop();
-        }
-    }
-    Ok(rows)
 }
 
 fn text(rows: &[Vec<Drawn>]) -> Vec<String> {
@@ -181,13 +163,7 @@ fn a_restored_grid_resizes_as_the_original() -> Result<(), SynthesisError> {
 fn written_spaces_come_back_as_spaces_and_empty_cells_as_empty() -> Result<(), SynthesisError> {
     let mut source = fresh(8, 3);
     source.vt_write(b"ab  \r\n\r\nc");
-    let mut by_diff = fresh(8, 3);
-    let diff = SnapshotSynthesizer::new()?
-        .synthesize_against_reference(&source, &mut ConsumerReference::new())?;
-    by_diff.vt_write(&diff.bytes);
-    for (way, copy) in [("snapshot", restored(&source)?), ("diff", by_diff)] {
-        assert_eq!(text(&drawn(&copy)?), ["ab  ", "", "c"], "{way}");
-    }
+    assert_eq!(text(&drawn(&restored(&source)?)?), ["ab  ", "", "c"]);
     Ok(())
 }
 

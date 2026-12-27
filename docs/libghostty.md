@@ -26,21 +26,16 @@ checks that the Cargo lock's libghostty-rs rev resolves to the commit in
 archives, and checks Zig compatibility. Build options are in
 [development](./development.md#libghostty-vt).
 
-## Snapshot compatibility
+## Snapshots
 
-Native attach ships libghostty snapshots. Codec id `5` is the libghostty-vt
-1.x `GHOSTSNP` v1 snapshot (including Kitty images); id `4` is the pre-1.0
-form, whose decoder cannot read 1.x image records. Current engines advertise
-only `5`; peers without a shared codec negotiate synthesized VT. The 1.x C ABI
-does not promise stable snapshot bytes.
+A client that attaches gets the screen, and as much history as it asks for, as
+VT text. Any engine reads that, whatever its version.
 
-- Capture is synchronous and scales with retained state. One snapshot retains
-  at most 64 MiB with separate limits on records, history units, rows, and
-  generations; exceeding one fails capture before READY (never silently drops
-  history). The cap bounds retained output, not process memory.
-- History is encoded eagerly and delivered on demand after READY. Pages share
-  one immutable allocation, so later pruning, clearing, or reset cannot change
-  captured bytes.
+An upgrade carries a terminal over whole, as a libghostty `GHOSTSNP` snapshot
+with the history and Kitty images. The new server shows the screen at once and
+takes the history in a part at a time. Its C ABI does not promise stable bytes,
+so the new engine reads the snapshots before the old server goes. If it can't,
+the terminals are carried as VT text.
 
 ## What phux adds
 

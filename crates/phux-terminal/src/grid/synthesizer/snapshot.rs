@@ -1,7 +1,7 @@
 use super::{
     BoundedSnapshotBytes, CellWide, Extras, Format, GhosttyTerminal, GridRef, Point,
     PointCoordinate, Selection, SnapshotSynthesizer, SynthesisError, emit_screen_mode,
-    history_window_start, kitty_replay, write_cup,
+    history_window_start, kitty_replay,
 };
 use std::{io::Write as _, sync::OnceLock};
 
@@ -21,13 +21,13 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             return Ok(Vec::new());
         }
         let mut out = BoundedSnapshotBytes::new(max_bytes);
-        let last = paint_rows(terminal, Point::History, (0, start), total, &mut out)?;
+        let last = paint_rows(terminal, Point::History, (start, total), &mut out)?;
         write_scrollback_scroll_off(&mut out, total - start, viewport_rows, last)?;
         Ok(out.into_inner())
     }
 }
 
-/// Write rows as styled VT, from column `x` of row `start` up to row `end`,
+/// Write rows as styled VT, from row `start` up to row `end`,
 /// and say how the last one ends. Replayed from a blank cell on, it draws them:
 /// CRLF joins the rows, printing on past the edge marks a soft wrap, and empty
 /// cells are stepped over. As spaces they would be text to the replica, and a
@@ -35,8 +35,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
 pub(super) fn paint_rows(
     terminal: &GhosttyTerminal<'_>,
     space: fn(PointCoordinate) -> Point,
-    (x, start): (u16, usize),
-    end: usize,
+    (start, end): (usize, usize),
     out: &mut BoundedSnapshotBytes,
 ) -> Result<RowEnd, SynthesisError> {
     let edge = terminal.cols()? - 1;
@@ -50,16 +49,14 @@ pub(super) fn paint_rows(
     if row_end == RowEnd::WrapsEarly && edge > 0 {
         last = at(edge - 1, end - 1)?;
     }
-    let mut from = (x, start);
+    let mut from = start;
     if loses_wraps() {
         for y in start..end - 1 {
             let tail = at(edge, y)?;
             let (cell, wraps) = (tail.cell()?, tail.row()?.is_wrapped()?);
             let end = RowEnd::of(wraps, cell.wide()?);
             let to = edge.saturating_sub(u16::from(end == RowEnd::WrapsEarly));
-            if from.0 <= to {
-                format_rows(terminal, (at(from.0, y)?, at(to, y)?), 1, out)?;
-            }
+            format_rows(terminal, (at(0, y)?, at(to, y)?), 1, out)?;
             let next = at(0, y + 1)?.cell()?;
             let full = if end == RowEnd::WrapsEarly {
                 let _ = write!(out.bytes, "\x1b[{}G", edge + 1);
@@ -78,10 +75,10 @@ pub(super) fn paint_rows(
                 out.bytes.extend_from_slice(b" \r\x1b[1K");
             }
             out.check()?;
-            from = (0, y + 1);
+            from = y + 1;
         }
     }
-    format_rows(terminal, (at(from.0, from.1)?, last), end - from.1, out)?;
+    format_rows(terminal, (at(0, from)?, last), end - from, out)?;
     Ok(row_end)
 }
 
@@ -99,9 +96,7 @@ fn format_rows(
         .set_trim(false)?
         .set_unwrap(true)?
         .set_extras(Extras::NONE)?;
-    // A row's buffer comes back for its next tick, with room for what it took before.
-    let spare = out.bytes.capacity() - out.bytes.len();
-    let guess = spare.max(rows * usize::from(terminal.cols()?));
+    let guess = rows * usize::from(terminal.cols()?);
     out.append_with(guess, |buffer| formatter.format_buf(buffer))
 }
 
@@ -122,43 +117,6 @@ pub(super) fn loses_wraps() -> bool {
         Ok(!top.row()?.is_wrapped()?)
     };
     *LOSES.get_or_init(|| probe().unwrap_or(false))
-}
-
-/// Write one viewport row into `body`, which a diff places after `CUP` to the
-/// row's first column and a pen reset, over whatever the client has there. It
-/// starts from a fresh pen, so its bytes compare across ticks.
-///
-/// Erasing a row also clears its soft-wrap bit, and only printing over its
-/// edge sets it: a row below a wrapped one first replays that row's last
-/// glyph, and its own first one goes on over the edge. So a diff with a row
-/// that wraps has the row below it too.
-pub(super) fn paint_viewport_row(
-    terminal: &GhosttyTerminal<'_>,
-    y: u16,
-    (above_wraps, wraps): (bool, bool),
-    body: &mut Vec<u8>,
-) -> Result<(), SynthesisError> {
-    let mut out = BoundedSnapshotBytes::new(usize::MAX);
-    out.bytes = std::mem::take(body);
-    out.bytes.clear();
-    let row = usize::from(y);
-    let edge = terminal.cols()? - 1;
-    // Either erases the whole row. They differ, so that a row that no longer wraps is sent again.
-    out.bytes
-        .extend_from_slice(if wraps { &b"\x1b[2K"[..] } else { b"\x1b[K" });
-    let mut from = (0, row);
-    if above_wraps && let Some(above) = y.checked_sub(1) {
-        let last = Point::Viewport(PointCoordinate {
-            x: edge,
-            y: u32::from(above),
-        });
-        let tail = terminal.grid_ref(last)?.cell()?.wide()? == CellWide::SpacerTail;
-        from = (edge - u16::from(tail), row - 1);
-        write_cup(&mut out.bytes, above, from.0);
-    }
-    paint_rows(terminal, Point::Viewport, from, row + 1, &mut out)?;
-    *body = out.bytes;
-    Ok(())
 }
 
 /// How a row ends.

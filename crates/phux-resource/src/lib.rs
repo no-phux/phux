@@ -1,36 +1,27 @@
 //! The kind-neutral resource substrate.
 //!
 //! Every resource has the same backing-agnostic surface: an ordered output
-//! stream with a checked `u64` sequence, a semantic event sink
-//! ([`event_sink`]), and a lifecycle.
+//! stream with a checked `u64` sequence, and a lifecycle.
 //! [`ResourceCore`] owns it engine-side; [`ResourceHandle`] is the
 //! `Send + Clone` channel set the host holds.
 //!
 //! Per-kind channels are the facet: an opaque [`ResourceFacet`] the host
 //! stores without knowing its type, reached only through
 //! [`ResourceHandle::facet`], the single source of [`WrongResourceKind`].
-//! An app owns its facet type, so this crate names no kind's internals: what
-//! the host asks of every kind is [`ResourceOps`], and a surface only some
-//! kinds offer is a [companion](ResourceHandle::companion), such as those in
-//! [`companions`].
+//! An app owns its facet type, so this crate names no kind's internals, and a
+//! surface only some kinds offer is a [companion](ResourceHandle::companion).
 //! In every engine, `!Send` state stays in one `spawn_local` task.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;
-use phux_protocol::ClientId;
-use phux_protocol::wire::frame::{ControlAction, FrameKind};
 use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 
-pub mod companions;
 pub mod creator;
 pub mod cwd_query;
-pub mod event_sink;
 pub mod handoff_env;
-pub mod mailbox;
 pub mod proc_query;
-pub mod replication;
 
 pub use phux_core::resource::ResourceKind;
 
@@ -44,11 +35,6 @@ pub fn now_unix_ms() -> u64 {
             u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
         })
 }
-
-/// Debounce for the post-resize resync: a window drag fires many resizes,
-/// and one snapshot at the settled size replaces per-step snapshots that
-/// would land on mismatched mirrors.
-pub const RESIZE_RESYNC_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Default capacity of the per-resource output broadcast.
 pub const DEFAULT_OUTPUT_BROADCAST: usize = 256;
@@ -65,114 +51,21 @@ pub fn output_broadcast_capacity() -> usize {
 
 // ---- output stream ----------------------------------------------------------
 
-/// Continuity reason carried with an engine-generated full resync.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResyncReason {
-    /// Authoritative geometry changed.
-    Resize,
-    /// A bounded output subscriber observed a sequence gap.
-    OutboundGap,
-    /// The backing exited; this is the final state, queued before
-    /// `RESOURCE_CLOSED`.
-    Exit,
-}
-
-/// One output pump on a resource: its owning client and wire stream, the same
-/// pair control frames are routed by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ResyncTarget {
-    /// Server-local client id of the pump's consumer.
-    pub owner: u64,
-    /// Stream the pump publishes its generations on.
-    pub stream_id: phux_protocol::ids::StreamId,
-    /// The generation being replaced. Owner and stream alone can collide
-    /// across pump kinds, so this keeps a resync from reviving two pumps.
-    pub bootstrap_id: phux_protocol::ids::BootstrapId,
-}
-
-/// Which pumps a [`ResourceOutput::Resync`] is for. A reflow owes everyone; a
-/// pump that fell behind is resynced alone so the others keep their
-/// generation (resyncs are expensive).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ResyncAudience {
-    /// Every subscriber replaces its generation.
-    Everyone,
-    /// Only these pumps (several when they asked in one debounce window).
-    Only(std::sync::Arc<[ResyncTarget]>),
-}
-
-impl ResyncAudience {
-    /// Is `target` one of the pumps this resync is for?
-    #[must_use]
-    pub fn includes(&self, target: ResyncTarget) -> bool {
-        match self {
-            Self::Everyone => true,
-            Self::Only(targets) => targets.contains(&target),
-        }
-    }
-}
-
-/// Payload of the per-resource output broadcast.
-///
-/// Each attach pump maps `Live` to `RESOURCE_OUTPUT`, `Resync` to the kind's
-/// replacement snapshot (the client mirror adopts the carried dims before
-/// repainting, which raw output could never do), and `Control` to an ordered
-/// control frame for the matching owner.
+/// What a resource says to everyone who follows it, in order.
 #[derive(Clone, Debug)]
 pub enum ResourceOutput {
-    /// Live output chunk forwarded as `RESOURCE_OUTPUT`.
+    /// Bytes as the program wrote them.
     Live {
         /// Resource-global, strictly increasing raw output sequence.
         seq: u64,
         /// Verbatim output bytes for this sequence.
         bytes: Bytes,
-        /// When the producer read these bytes; a pump dequeuing long after
-        /// has fallen behind in time.
+        /// When the producer read these bytes.
         at: std::time::Instant,
     },
-    /// A full replacement of the stream's state and the dims the client
-    /// mirror must adopt.
-    Resync {
-        /// Width in cells the client mirror resizes to.
-        cols: u16,
-        /// Height in cells the client mirror resizes to.
-        rows: u16,
-        /// Why the prior generation can no longer continue.
-        reason: ResyncReason,
-        /// Which pumps must replace their generation; the rest ignore it.
-        audience: ResyncAudience,
-        /// Resource-global raw sequence included by the replacement cut.
-        base_seq: u64,
-        /// The replacement bytes, including any reset preamble.
-        bytes: Bytes,
-    },
-    /// Ordered native control, sharing the sequence with [`Self::Live`] so a
-    /// pump sees all prior output before invalidating a generation.
-    Control {
-        /// Server-local pump owner; other subscribers ignore this control.
-        owner: u64,
-        /// Fully-owned tombstone/control frame for the matching pump.
-        frame: FrameKind,
-    },
+    /// It has another size, and what is shown was laid out anew.
+    Resized,
 }
-
-// ---- input lease ------------------------------------------------------------
-
-/// A change to a resource's input lease. The lease lives with the
-/// host; the engine broadcasts it because it owns the lifecycle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LeaseChange {
-    /// The client now holding the lease, or `None` if released to `Open`.
-    pub input_holder: Option<ClientId>,
-    /// `Acquired` / `Seized` / `Released` / `Expired`.
-    pub action: ControlAction,
-    /// The acting client; `None` for a server-side release (TTL or
-    /// revocation).
-    pub actor: Option<ClientId>,
-}
-
-/// A mailbox send the host may await after releasing its state lock.
-pub type Delivery = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
 
 // ---- handle -----------------------------------------------------------------
 
@@ -189,18 +82,9 @@ pub struct WrongResourceKind {
 
 /// The kind-specific channel set of one resource. The app that serves
 /// [`Self::KIND`] owns the type; the host stores it opaquely.
-pub trait ResourceFacet: ResourceOps + std::any::Any {
+pub trait ResourceFacet: std::any::Any + Send + Sync {
     /// The kind whose channels this facet carries.
     const KIND: ResourceKind;
-}
-
-/// What the host asks of any resource without knowing its kind. Every kind
-/// answers each one: there is no default to inherit by omission. What only
-/// some kinds answer is a [companion](ResourceHandle::companion).
-pub trait ResourceOps: Send + Sync + std::fmt::Debug {
-    /// The backing exited and the resource is retained: report
-    /// it, stop any background work, refuse input.
-    fn retire(&self) -> Delivery;
 }
 
 /// `Send + Clone` handle to one resource's engine. Every field
@@ -209,12 +93,10 @@ pub trait ResourceOps: Send + Sync + std::fmt::Debug {
 pub struct ResourceHandle {
     /// Which engine is behind this handle.
     pub kind: ResourceKind,
-    /// Output broadcast: live chunks, resyncs, and ordered control.
+    /// What it says.
     pub output: broadcast::Sender<ResourceOutput>,
     /// The kind-specific channels. Reach them through [`Self::facet`].
     facet: std::sync::Arc<dyn std::any::Any + Send + Sync>,
-    /// The same facet, as the operations every kind answers.
-    ops: std::sync::Arc<dyn ResourceOps>,
     /// Surfaces beyond the facet, newest first (see [`Self::companion`]).
     companions: std::sync::Arc<[Companion]>,
 }
@@ -226,12 +108,10 @@ impl ResourceHandle {
     /// A handle for a resource of `F::KIND`, carrying `facet`.
     #[must_use]
     pub fn new<F: ResourceFacet>(output: broadcast::Sender<ResourceOutput>, facet: F) -> Self {
-        let facet = std::sync::Arc::new(facet);
         Self {
             kind: F::KIND,
             output,
-            ops: facet.clone(),
-            facet,
+            facet: std::sync::Arc::new(facet),
             companions: std::sync::Arc::from([]),
         }
     }
@@ -255,12 +135,6 @@ impl ResourceHandle {
         self.companions
             .iter()
             .find_map(|companion| companion.downcast_ref::<C>())
-    }
-
-    /// The operations every kind answers.
-    #[must_use]
-    pub fn ops(&self) -> &dyn ResourceOps {
-        self.ops.as_ref()
     }
 
     /// This resource's facet of type `F`.

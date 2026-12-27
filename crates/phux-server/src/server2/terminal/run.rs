@@ -8,12 +8,11 @@ use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
 use phux_protocol::v2::terminal::{Detail, USUAL_HISTORY};
 use phux_protocol::wire::frame::{AgentEvent, ReportedAgentState, ResourceLifecycle};
+use phux_resource::ResourceOutput;
 use phux_resource::creator::{
     Activity, AskId, BlockPort, Call, CallFailed, CutWhy, MAX_DIRECTORY_BYTES, Started, Status,
     StreamWriter,
 };
-use phux_resource::event_sink::EventSource;
-use phux_resource::{ResourceOutput, ResyncReason};
 use phux_terminal_api::EngineBundle;
 use phux_terminal_api::actor::{TerminalHandle, TerminalResource as _};
 use phux_terminal_api::agent_detect::{AgentDetectEvent, is_ask_title};
@@ -260,7 +259,7 @@ impl Run {
 struct Follow {
     output: broadcast::Receiver<ResourceOutput>,
     exit: Option<oneshot::Receiver<ExitOutcome>>,
-    events: EventSource,
+    events: mpsc::Receiver<AgentEvent>,
     /// What the engine finds out about the program, while it does.
     found: Option<mpsc::Receiver<AgentDetectEvent>>,
     branch: Branch,
@@ -363,17 +362,16 @@ impl Follow {
                 biased;
                 said = self.output.recv() => match said {
                     Ok(ResourceOutput::Live { seq, bytes, .. }) => self.live(seq, bytes).await,
-                    Ok(ResourceOutput::Resync { reason: ResyncReason::Resize, .. }) => {
+                    Ok(ResourceOutput::Resized) => {
                         self.redraw(CutWhy::Resized).await;
                     }
-                    Ok(_) => {}
                     Err(broadcast::error::RecvError::Lagged(_)) => {
                         self.redraw(CutWhy::Restarted).await;
                     }
                     Err(broadcast::error::RecvError::Closed) => break None,
                 },
                 outcome = exited => break outcome,
-                Some(said) = self.events.recv() => self.event(said.event),
+                Some(said) = self.events.recv() => self.event(said),
                 found = next(&mut self.found) => self.found(found).await,
                 name = self.branch.next() => self.is_on(name),
                 () = self.own.next() => self.says_itself().await,
@@ -519,8 +517,8 @@ impl Follow {
     /// The program is gone. Its last picture stays as long as its block does,
     /// and everything else goes.
     async fn end(mut self, outcome: Option<ExitOutcome>) {
-        while let Some(said) = self.events.try_recv() {
-            self.event(said.event);
+        while let Ok(said) = self.events.try_recv() {
+            self.event(said);
         }
         self.thawed();
         let asked = lock(&self.run.question).close();

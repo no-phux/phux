@@ -183,8 +183,8 @@ test("the unit plan narrows to the integration test a diff touches", () => {
     false,
   ]);
   // A gated target names its required features.
-  expect(plan(["crates/phux-terminal/tests/perf_bursty_output.rs"])[1]).toBe(
-    "phux-terminal:perf_bursty_output:stress",
+  expect(plan(["crates/phux-dial/tests/relay_contract.rs"])[1]).toBe(
+    "phux-dial:relay_contract:relay+testing",
   );
   expect(plan(["crates/phux/tests/download_e2e.rs"])).toEqual([
     "narrow",

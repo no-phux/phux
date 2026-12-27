@@ -44,7 +44,6 @@ pub(crate) mod secure_file;
 pub(crate) mod ssh_agent;
 pub mod state;
 pub mod telemetry;
-pub use phux_resource::mailbox;
 
 /// The substrate every kind shares.
 pub use phux_resource as resource;

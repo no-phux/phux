@@ -2,7 +2,7 @@ use std::cell::{Ref, RefMut};
 
 use crate::actor::canonical::CanonicalTerminal;
 
-use super::{EncodedInputRequest, SnapshotBytes, TerminalActor, TerminalInput, debug, trace, warn};
+use super::{EncodedInputRequest, SnapshotBytes, TerminalActor, TerminalInput, debug, warn};
 
 impl TerminalActor {
     /// The terminal, for whoever reads more than what is seen.
@@ -76,7 +76,7 @@ impl TerminalActor {
             .map(|since| since.ok_or(crate::grid::SynthesisError::NoAgentStart))
             .transpose()?;
         let scrollback = since_agent.map_or(scrollback, |since| since.history(scrollback));
-        // Exclusive: the projection walks the tick's pooled render state.
+        // Exclusive: the projection walks the pooled render state.
         let mut synth = self.synth.borrow_mut();
         let mut screen = synth.screen_state_with_scrollback(terminal, pane, scrollback, cells)?;
         if let Some(since) = since_agent {
@@ -110,8 +110,6 @@ impl TerminalActor {
     pub(in crate::actor) fn publish_input_snapshot(&self) {
         let canonical = self.terminal.borrow();
         let Some(terminal) = canonical.try_terminal() else {
-            // On loan to a capture; the resync after its return covers it.
-            trace!("input snapshot skipped: canonical terminal is on loan");
             return;
         };
         self.process.publish_input_snapshot(terminal, self.cell_px);
@@ -126,9 +124,7 @@ impl TerminalActor {
     ) -> Result<Option<Vec<u8>>, libghostty_vt::Error> {
         let canonical = self.terminal.borrow();
         let Some(terminal) = canonical.try_terminal() else {
-            // Encoding reads terminal modes, so drop while on loan; the gated
-            // input arms keep this off the production path.
-            trace!("input dropped: canonical terminal is on loan to a capture");
+            warn!("input dropped: there is no terminal");
             return Ok(None);
         };
         self.process.encode_input(input, terminal, self.cell_px)

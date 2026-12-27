@@ -73,8 +73,8 @@ fn kitty_bootstrap_uses_initial_and_pixel_only_geometry() {
     }
 }
 
-/// More geometry updates than the bounded mailbox can hold still apply
-/// the final grid and PTY size before the attach snapshot is captured.
+/// Any number of sizes that wait: the last is there, in the grid and the
+/// PTY, before a snapshot is taken.
 #[tokio::test(flavor = "current_thread")]
 async fn saturated_geometry_applies_final_size_before_snapshot() {
     on_local!(async {
@@ -95,8 +95,6 @@ async fn saturated_geometry_applies_final_size_before_snapshot() {
                     cols,
                     rows: 30,
                     cell_px: None,
-                    resync_clients: false,
-                    ..request
                 })
                 .expect("geometry cannot fill the mailbox");
         }
@@ -106,8 +104,6 @@ async fn saturated_geometry_applies_final_size_before_snapshot() {
                 cols: 137,
                 rows: 53,
                 cell_px: None,
-                resync_clients: false,
-                ..request
             })
             .expect("final geometry");
         let (reply, snapshot) = tokio::sync::oneshot::channel();
@@ -131,60 +127,14 @@ async fn saturated_geometry_applies_final_size_before_snapshot() {
             .expect("snapshot");
         assert_eq!((snapshot.cols, snapshot.rows), (137, 53));
         assert_eq!(winsize(&master), (137, 53, 1233, 954));
-        let resync = tokio::time::timeout(ACTOR_EXIT_DEADLINE, out.recv())
-            .await
-            .expect("resync deadline")
-            .expect("resync");
+        let resized = tokio::time::timeout(ACTOR_EXIT_DEADLINE, out.recv()).await;
         assert!(
-            matches!(
-                resync,
-                ResourceOutput::Resync {
-                    cols: 137,
-                    rows: 53,
-                    reason: ResyncReason::Resize,
-                    audience: ResyncAudience::Everyone,
-                    ..
-                }
-            ),
-            "an attach-time update cannot erase an owed live resync: {resync:?}"
+            matches!(resized, Ok(Ok(ResourceOutput::Resized))),
+            "a snapshot does not take from the others what they are owed"
         );
         stop(&token, join).await;
     })
     .await;
-}
-
-#[test]
-fn geometry_pressure_preserves_targeted_recovery_and_closed_delivery() {
-    let (tx, mut rx) = ResizeSender::channel(1);
-    let target = ResyncTarget {
-        owner: 7,
-        stream_id: phux_protocol::ids::StreamId::new(3).unwrap(),
-        bootstrap_id: phux_protocol::ids::BootstrapId::new(2).unwrap(),
-    };
-    let recovery = ResizeRequest {
-        resync_only: true,
-        resync_for: Some(target),
-        ..grid_resize(0, 0)
-    };
-    tx.try_send(recovery).expect("fill recovery queue");
-    assert!(matches!(
-        tx.try_send(recovery),
-        Err(mpsc::error::TrySendError::Full(_))
-    ));
-    for cols in 1..=512 {
-        tx.try_send(grid_resize(cols, 30))
-            .expect("recovery pressure cannot drop geometry");
-    }
-    let final_size = rx.try_recv().expect("latest geometry");
-    assert_eq!((final_size.cols, final_size.rows), (512, 30));
-    let owed = rx.try_recv().expect("targeted recovery survives");
-    assert!(owed.resync_only);
-    assert_eq!(owed.resync_for, Some(target));
-    drop(rx);
-    assert!(matches!(
-        tx.try_send(final_size),
-        Err(mpsc::error::TrySendError::Closed(_))
-    ));
 }
 
 #[test]
@@ -198,16 +148,14 @@ fn failed_engine_resize_does_not_settle_or_publish_the_requested_geometry() {
         cell_px: Some((9, 18)),
         ..grid_resize(100, 40)
     };
+    bundle.actor.service_resize_request(request);
     assert!(
-        bundle.actor.apply_resize_request(request).is_empty(),
-        "a refused engine resize cannot publish replacement geometry"
+        bundle.actor.resized_at.is_none(),
+        "nobody draws anew for a size that the engine refused"
     );
     *bundle.actor.terminal.get_mut() = saved;
-    assert_eq!(
-        bundle.actor.apply_resize_request(request).len(),
-        1,
-        "a successful retry owes the replacement that failure refused"
-    );
+    bundle.actor.service_resize_request(request);
+    assert!(bundle.actor.resized_at.is_some());
     let snapshot = bundle
         .actor
         .synthesize_with_scrollback(None)

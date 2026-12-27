@@ -1,7 +1,7 @@
 use super::{CursorVisualStyle, GhosttyTerminal, MOUSE_MODES, Mode, Snapshot, SynthesisError};
 use std::io::Write as _;
 
-/// Epilogue shared by snapshots and diffs: SGR reset, cursor position,
+/// The end of a snapshot: SGR reset, cursor position,
 /// visibility, style, and the load-bearing mode bits.
 ///
 /// Known, self-healing gaps kept on purpose: the client pen may differ from
@@ -83,47 +83,10 @@ pub(super) fn emit_screen_mode(
 }
 
 /// 1-based CUP (`CSI <r+1>;<c+1> H`). Inputs are zero-based.
-pub(super) fn write_cup(out: &mut Vec<u8>, row: u16, col: u16) {
+fn write_cup(out: &mut Vec<u8>, row: u16, col: u16) {
     let r = row.saturating_add(1);
     let c = col.saturating_add(1);
     let _ = write!(out, "\x1b[{r};{c}H");
-}
-
-/// Encoded length of [`write_cup`]'s `ESC [ r ; c H`.
-pub(super) fn cup_len(row: u16, col: u16) -> usize {
-    let digits = |n: u16| n.checked_ilog10().map_or(1, |log| log as usize + 1);
-    4 + digits(row.saturating_add(1)) + digits(col.saturating_add(1))
-}
-
-/// SGR reset opening every emitted diff row, so a row body (which starts
-/// from a fresh pen) lands on a clean pen.
-const ROW_PEN_RESET: &[u8] = b"\x1b[0m";
-
-/// Assemble one diff: `toggle`, then each `changed` row of `bodies` as
-/// `CUP + pen reset + body`, then the cursor/mode `epilogue` (always
-/// re-emitted: painting rows moved the cursor). The buffer is sized exactly
-/// up front, so it never regrows and becomes `Bytes` without a copy.
-pub(super) fn assemble_diff(
-    toggle: &[u8],
-    changed: &[u16],
-    bodies: &[Vec<u8>],
-    epilogue: &[u8],
-) -> Vec<u8> {
-    let rows_len: usize = changed
-        .iter()
-        .map(|&ri| cup_len(ri, 0) + ROW_PEN_RESET.len() + bodies[usize::from(ri)].len())
-        .sum();
-    let len = toggle.len() + rows_len + epilogue.len();
-    let mut out = Vec::with_capacity(len);
-    out.extend_from_slice(toggle);
-    for &ri in changed {
-        write_cup(&mut out, ri, 0);
-        out.extend_from_slice(ROW_PEN_RESET);
-        out.extend_from_slice(&bodies[usize::from(ri)]);
-    }
-    out.extend_from_slice(epilogue);
-    debug_assert_eq!(out.len(), len, "diff length was exact");
-    out
 }
 
 fn emit_cursor_style(out: &mut Vec<u8>, style: CursorVisualStyle, blinking: bool) {

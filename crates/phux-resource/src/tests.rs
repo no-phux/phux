@@ -7,23 +7,11 @@ impl ResourceFacet for StubFacet {
     const KIND: ResourceKind = ResourceKind::Terminal;
 }
 
-impl ResourceOps for StubFacet {
-    fn retire(&self) -> Delivery {
-        Box::pin(std::future::ready(()))
-    }
-}
-
 #[derive(Debug)]
 struct OtherFacet;
 
 impl ResourceFacet for OtherFacet {
     const KIND: ResourceKind = ResourceKind::AgentSession;
-}
-
-impl ResourceOps for OtherFacet {
-    fn retire(&self) -> Delivery {
-        Box::pin(std::future::ready(()))
-    }
 }
 
 fn stub_handle() -> ResourceHandle {

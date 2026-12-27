@@ -9,8 +9,6 @@ pub mod handoff;
 pub mod input;
 pub mod launch;
 pub mod mailbox;
-pub mod native_state;
 pub mod terminfo;
 pub use factory::*;
 pub use mailbox::{ControlRequest, TerminalInput};
-pub use phux_resource::mailbox::Outbound;

@@ -7,7 +7,6 @@ use std::sync::Arc;
 use phux_core::OperationId;
 use phux_core::Stamp;
 use phux_core::block::Opaque;
-use phux_protocol::ClientId;
 use phux_protocol::input::paste::ClipboardData;
 use phux_protocol::kinds::Verb;
 use phux_protocol::v2::terminal::{CLIPBOARD, END, SENT, SIGNAL, SIGNAL_ARGS, Signal, SignalArgs};
@@ -148,14 +147,7 @@ fn delivered() -> Opaque {
 
 async fn send(terminal: &TerminalHandle, signal: TerminalSignal) -> Result<()> {
     let (reply, answer) = oneshot::channel();
-    let request = ControlRequest::Signal {
-        signal,
-        // These are of 1.x, and nobody reads them here.
-        input_holder: None,
-        by: ClientId::new(0),
-        operation_id: None,
-        reply,
-    };
+    let request = ControlRequest::Signal { signal, reply };
     let gone = |_| Refused::new("its program is gone");
     terminal.control.send(request).await.map_err(gone)?;
     match answer.await {

@@ -107,7 +107,7 @@ pub struct EngineBundle {
     pub run: std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>,
     pub exit_notify: Option<oneshot::Receiver<phux_core::ExitOutcome>>,
     pub proc: Option<phux_core::ProcIdentity>,
-    pub events: phux_resource::event_sink::EventSource,
+    pub events: mpsc::Receiver<phux_protocol::wire::frame::AgentEvent>,
     pub agent_state: Option<mpsc::Receiver<AgentDetectEvent>>,
     pub program_status: watch::Receiver<Vec<ProgramStatusRecord>>,
     /// The OSC 7501 `resume=` token: server-only, so not in a record.
@@ -134,10 +134,8 @@ pub trait TerminalEngineFactory: std::fmt::Debug + Send + Sync {
     ///
     /// Why not.
     fn reads(&self, whole: crate::handoff::StoredEngine) -> Result<(), TerminalActorError>;
-    fn bootstrap_capabilities(&self) -> phux_protocol::caps::BootstrapCapabilities;
     fn metrics(&self) -> &'static [phux_perf::Metric];
     fn host_metrics(&self) -> Option<HostMetrics>;
-    fn presentation(&self) -> Presentation;
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -146,36 +144,6 @@ pub struct HostMetrics {
     pub input_credit_wait: &'static phux_perf::Histogram,
     pub input_credit_timeouts: &'static phux_perf::Counter,
     pub agent_publish: &'static phux_perf::Histogram,
-}
-
-/// Engine-owned capability adaptation, usable on any host thread.
-#[derive(Debug, Clone, Copy)]
-pub struct Presentation {
-    pub adapt_bytes: fn(&bytes::Bytes, phux_protocol::ClientCapabilities) -> bytes::Bytes,
-    pub source_ceiling: fn(usize, phux_protocol::ClientCapabilities) -> usize,
-    pub adapt_snapshot: fn(
-        crate::grid::SnapshotBytes,
-        phux_protocol::ClientCapabilities,
-        usize,
-    ) -> Result<AdaptedBootstrap, ()>,
-}
-#[cfg(any(test, feature = "test-support"))]
-impl Presentation {
-    #[must_use]
-    pub const fn detached() -> Self {
-        Self {
-            adapt_bytes: |bytes, _| bytes.clone(),
-            source_ceiling: |_, _| 0,
-            adapt_snapshot: |_, _, _| Err(()),
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct AdaptedBootstrap {
-    pub payloads: Vec<bytes::Bytes>,
-    pub retained_bytes: usize,
-    pub peak_bytes: usize,
 }
 
 #[cfg(test)]

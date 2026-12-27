@@ -4,12 +4,11 @@
 use super::hangup::HangupPolicy;
 use super::process_facet::ChildFacts;
 use super::{
-    CancellationToken, CanonicalTerminal, Cell, CommandBuilder, ConsumerAckRequest,
-    ConsumerAttachRequest, ConsumerDetachRequest, DEFAULT_CELL_PX, DEFAULT_INPUT_MAILBOX,
-    DEFAULT_SCROLLBACK, EncodedInputRequest, GhosttyTerminal, InputEncoderSnapshot,
-    NativeRequestReceivers, PerTerminalFocusEncoder, PerTerminalKeyEncoder,
-    PerTerminalMouseEncoder, PerTerminalPasteEncoder, PtyEvent, PtyOwned, PtySource, Rc, RefCell,
-    ResourceCore, ResourceKind, ResourceLifecycle, SizeReportSize, SnapshotSynthesizer,
+    CancellationToken, CanonicalTerminal, Cell, CommandBuilder, DEFAULT_CELL_PX,
+    DEFAULT_INPUT_MAILBOX, DEFAULT_SCROLLBACK, EncodedInputRequest, GhosttyTerminal,
+    InputEncoderSnapshot, PerTerminalFocusEncoder, PerTerminalKeyEncoder, PerTerminalMouseEncoder,
+    PerTerminalPasteEncoder, PtyEvent, PtyOwned, PtySource, Rc, RefCell, ResourceCore,
+    ResourceHandle, ResourceKind, ResourceLifecycle, SizeReportSize, SnapshotSynthesizer,
     TerminalActor, TerminalActorBundle, TerminalActorError, TerminalHandle, adopt_pty, effects,
     mpsc, spawn_pty, watch,
 };
@@ -165,16 +164,6 @@ impl TerminalActor {
         let (encoded_input_tx, encoded_input_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (input_snapshot_tx, input_snapshot_rx) = watch::channel(initial_input_snapshot);
         let (snapshot_tx, snapshot_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (native_bootstrap_tx, native_bootstrap_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (native_publication_tx, native_publication_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (native_history_tx, native_history_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (native_release_tx, native_release_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let native_requests = NativeRequestReceivers {
-            bootstrap: native_bootstrap_rx,
-            publication: native_publication_rx,
-            history: native_history_rx,
-            release: native_release_rx,
-        };
         let (set_default_colors_tx, set_default_colors_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (screen_tx, screen_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (text_tx, text_rx) = mpsc::channel(1);
@@ -182,15 +171,8 @@ impl TerminalActor {
         let (control_tx, control_rx) = mpsc::channel(super::CONTROL_MAILBOX);
         let (agent_parent_tx, agent_parent_rx) =
             mpsc::channel(phux_agent_session::parent::AGENT_PARENT_MAILBOX);
-        let (pwd_tx, pwd_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (process_tx, process_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (resize_tx, resize_rx) = super::ResizeSender::channel(DEFAULT_INPUT_MAILBOX);
-        let (consumer_attach_tx, consumer_attach_rx) =
-            mpsc::channel::<ConsumerAttachRequest>(DEFAULT_INPUT_MAILBOX);
-        let (consumer_detach_tx, consumer_detach_rx) =
-            mpsc::channel::<ConsumerDetachRequest>(DEFAULT_INPUT_MAILBOX);
-        let (consumer_ack_tx, consumer_ack_rx) =
-            mpsc::channel::<ConsumerAckRequest>(DEFAULT_INPUT_MAILBOX);
+        let (resize_tx, resize_rx) = super::ResizeSender::channel();
         let bundle_token = token.clone();
         let (core, core_channels) = ResourceCore::new(
             ResourceKind::Terminal,
@@ -222,8 +204,6 @@ impl TerminalActor {
             terminal: RefCell::new(CanonicalTerminal::Plain(Some(terminal))),
             copied: Cell::new(false),
             synth: RefCell::new(synth),
-            // Initial content may exist; start dirty so the first tick emits.
-            terminal_dirty_since_tick: true,
             core,
             process: super::process::TerminalProcess {
                 key_enc: RefCell::new(key_enc),
@@ -242,13 +222,10 @@ impl TerminalActor {
                 resize_pending: false,
                 prompt: effects::PromptTracker::default(),
                 child_start_ms: child_facts.start_ms,
-                released_child_pid: None,
                 exit: None,
                 lifecycle: ResourceLifecycle::Running,
             },
             snapshot_rx,
-            native_requests,
-            publication: super::publication::PublicationOwner::default(),
             set_default_colors_rx,
             screen_rx,
             text_rx,
@@ -257,12 +234,9 @@ impl TerminalActor {
             unfinished: super::unfinished::Unfinished::default(),
             control_rx,
             agent_parent_rx,
-            pwd_rx,
             process_rx,
             resize_rx,
-            consumer_attach_rx,
-            consumer_detach_rx,
-            consumer_ack_rx,
+            resized_at: None,
             pty_burst: Vec::new(),
             event_sink: None,
             last_title: String::new(),
@@ -298,12 +272,6 @@ impl TerminalActor {
             size_report,
         };
         let facet = TerminalHandle {
-            presentation: phux_terminal_api::TerminalEngineFactory::presentation(
-                &crate::TerminalEngine,
-            ),
-            consumer_attach: consumer_attach_tx,
-            consumer_detach: consumer_detach_tx,
-            consumer_ack: consumer_ack_tx,
             upgrade: upgrade_tx,
             control: control_tx,
             input: input_tx,
@@ -316,21 +284,16 @@ impl TerminalActor {
                     fast: fast_pty.as_ref().map(std::sync::Arc::downgrade),
                 },
             ),
-            native_bootstrap: native_bootstrap_tx,
-            native_publication: native_publication_tx,
-            native_history: native_history_tx,
-            native_release: native_release_tx,
             snapshot: snapshot_tx,
             set_default_colors: set_default_colors_tx,
             screen: screen_tx,
             text: text_tx,
-            pwd: pwd_tx,
             process: process_tx,
             resize: resize_tx,
             cols,
             rows,
         };
-        let handle = facet.into_resource(core_channels.output).with_companion(
+        let handle = ResourceHandle::new(core_channels.output, facet).with_companion(
             phux_agent_session::parent::AgentParent {
                 mailbox: agent_parent_tx,
             },

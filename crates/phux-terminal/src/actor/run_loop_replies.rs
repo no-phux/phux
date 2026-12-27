@@ -1,7 +1,7 @@
 use phux_terminal_api::handoff::{EngineCopy, TakeBack, Wants};
 
 use super::{
-    ProcessHandoff, PwdRequest, ScreenReply, ScreenRequest, SetDefaultColorsRequest, SnapshotBytes,
+    ProcessHandoff, ScreenReply, ScreenRequest, SetDefaultColorsRequest, SnapshotBytes,
     SnapshotRequest, SynthesisError, TerminalActor, TextRequest, warn,
 };
 
@@ -30,8 +30,7 @@ impl TerminalActor {
     }
 
     /// Install a client's reported default palette, then acknowledge.
-    pub(super) fn install_client_default_colors(&self, req: SetDefaultColorsRequest) {
-        // The run loop takes no request while a capture holds the terminal.
+    pub(in crate::actor) fn install_client_default_colors(&self, req: SetDefaultColorsRequest) {
         let result = self
             .changing()
             .try_terminal_mut()
@@ -183,18 +182,5 @@ impl TerminalActor {
             unfinished: self.unfinished.bytes().to_vec(),
             hold,
         }
-    }
-
-    /// Answer with the PTY child's live cwd, or `None` (no PTY, no pid, or
-    /// the query failed).
-    pub(super) fn reply_pane_cwd(&self, req: PwdRequest) {
-        let cwd = self
-            .process
-            .pty
-            .as_ref()
-            .and_then(|p| p.child.process_id())
-            .and_then(phux_resource::cwd_query::process_cwd)
-            .map(|p| p.to_string_lossy().into_owned());
-        let _ = req.reply.send(cwd);
     }
 }

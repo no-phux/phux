@@ -16,7 +16,7 @@ pub enum CaptureError {
     LimitExceeded,
     #[error("snapshot allocation failed")]
     OutOfMemory,
-    #[error("canonical terminal is on loan to a snapshot capture")]
+    #[error("there is no terminal")]
     TerminalUnavailable,
     #[error("rendered capture would be {required} bytes, over the {budget}-byte budget")]
     RenderBudgetExceeded { required: usize, budget: usize },

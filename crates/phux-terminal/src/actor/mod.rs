@@ -9,16 +9,12 @@
 //! a pane that is producing output gets its own reader until it goes quiet.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 
 use bytes::Bytes;
 use libghostty_vt::Terminal as GhosttyTerminal;
 use libghostty_vt::report::SizeReportSize;
-use phux_protocol::ClientId;
-use phux_protocol::wire::frame::{
-    AgentEvent, ControlAction, FrameKind, ResourceLifecycle, TerminalSignal,
-};
+use phux_protocol::wire::frame::{AgentEvent, ControlAction, ResourceLifecycle, TerminalSignal};
 use portable_pty::{CommandBuilder, PtySize};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -26,13 +22,12 @@ use tracing::{debug, error, trace, warn};
 
 use crate::TerminalInput;
 use crate::agent_detect::{AgentDetectEvent, AgentDetector, DetectOutcome};
-use crate::grid::{ConsumerReference, SnapshotBytes, SnapshotSynthesizer};
+use crate::grid::{SnapshotBytes, SnapshotSynthesizer};
 use crate::input::paste::PasteOutcome;
 use crate::input::{
     InputEncoderSnapshot, PerTerminalFocusEncoder, PerTerminalKeyEncoder, PerTerminalMouseEncoder,
     PerTerminalPasteEncoder,
 };
-use phux_resource::mailbox::Outbound;
 use phux_resource::{ResourceCore, ResourceHandle, ResourceKind};
 
 /// Depth of the supervisory control mailbox.
@@ -42,7 +37,6 @@ mod agent_start;
 mod ask_marker;
 mod canonical;
 mod construct;
-mod consumers;
 mod echo;
 mod effects;
 mod events;
@@ -53,7 +47,6 @@ mod hangup;
 mod io;
 mod keep;
 mod leave;
-mod native;
 mod osc_scan;
 mod pack;
 #[cfg(target_os = "linux")]
@@ -66,20 +59,22 @@ pub mod program_status;
 mod pty_adopt;
 #[cfg(any(test, feature = "test-support"))]
 mod pty_fixture;
-mod publication;
 pub mod requests;
 mod resume;
 mod run_loop;
 pub mod spawn;
-mod sync;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod tests_colors;
+#[cfg(test)]
+mod tests_detector;
+#[cfg(test)]
+mod tests_idle;
 #[cfg(test)]
 mod tests_lifecycle;
 #[cfg(test)]
 mod tests_resize;
-#[cfg(test)]
-mod tests_state_sync;
 mod typed;
 #[cfg(any(test, feature = "test-support"))]
 pub mod typing_fixture;
@@ -90,14 +85,9 @@ pub(crate) use ask_marker::plain_title;
 use canonical::*;
 use hangup::HangupPolicy;
 
-pub use phux_resource::RESIZE_RESYNC_DEBOUNCE;
-pub use phux_resource::replication::{
-    DEFAULT_TICK_INTERVAL, MIN_TICK_INTERVAL, TICK_RESET_DEADBAND,
-};
 pub use phux_terminal_api::input::{DirectWrite, LaneAhead};
 pub use requests::*;
 pub use spawn::*;
-use sync::ConsumerSyncState;
 
 /// Line half of [`DEFAULT_SCROLLBACK`]: a tmux-style mid-range value.
 const DEFAULT_MAX_SCROLLBACK: u32 = 10_000;
@@ -114,11 +104,6 @@ const DEFAULT_SCROLLBACK: phux_config_core::limits::ScrollbackLimits =
 /// `TIOCGWINSZ` and `CSI 14 t` never report `0x0` (pixel probes such as
 /// `kitten icat` refuse that).
 const DEFAULT_CELL_PX: (u16, u16) = (8, 16);
-
-/// Maximum native history cuts retained per terminal (a hard memory bound;
-/// the release contract exercises eight clients).
-const MAX_NATIVE_HISTORY_CLIENTS: usize = 8;
-const MAX_NATIVE_REPLAY_BYTES: usize = 4 * 1024 * 1024;
 
 /// Max ready PTY chunks coalesced into one `vt_write` + broadcast per pump
 /// wakeup, so an unbroken stream cannot monopolize the loop.
@@ -159,11 +144,15 @@ const PANE_KILL_POLL: std::time::Duration = std::time::Duration::from_millis(20)
 /// has no `SIGCHLD` handler), and a late bridge thread is detached until its
 /// descriptor closes.
 const PANE_KILL_REAP_BUDGET: std::time::Duration = std::time::Duration::from_millis(500);
-const NATIVE_HISTORY_TTL: std::time::Duration = std::time::Duration::from_secs(30);
-/// How long a history cursor sits untouched before a viewer that finds the
-/// pane full may expire it early to take its slot.
-const NATIVE_EVICT_IDLE: std::time::Duration = std::time::Duration::from_secs(2);
-const NATIVE_CAPTURE_LIFETIME: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// From the last of many sizes to [`ResourceOutput::Resized`]: a window drag
+/// asks for one with every step, and only the last is worth drawing.
+const RESIZE_SETTLES: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// How long a pane says nothing before its output counts as settled: from one
+/// to two of these.
+const IDLE_POLL: std::time::Duration = std::time::Duration::from_millis(30);
+
 /// The Terminal engine: one per-pane actor.
 ///
 /// Owns the `Terminal`, the PTY, the input encoders, and a [`ResourceCore`], serving [`ResourceHandle`]
@@ -178,17 +167,11 @@ pub struct TerminalActor {
     /// Nothing changed in it since it was copied for an upgrade.
     copied: Cell<bool>,
     synth: RefCell<SnapshotSynthesizer<'static>>,
-    /// Set on every canonical mutation, cleared by each `tick_emit`; lets an
-    /// idle pane skip the per-consumer walk. Self-owned because libghostty's
-    /// dirty bits are consumed by any `RenderState::update`.
-    terminal_dirty_since_tick: bool,
     /// Backing-agnostic half: output sequence and broadcast, event fan-out,
     /// lifecycle, control mailbox.
     core: ResourceCore,
     process: process::TerminalProcess,
     snapshot_rx: mpsc::Receiver<SnapshotRequest>,
-    native_requests: NativeRequestReceivers,
-    publication: publication::PublicationOwner,
     set_default_colors_rx: mpsc::Receiver<SetDefaultColorsRequest>,
     screen_rx: mpsc::Receiver<ScreenRequest>,
     text_rx: mpsc::Receiver<TextRequest>,
@@ -199,20 +182,16 @@ pub struct TerminalActor {
     control_rx: mpsc::Receiver<ControlRequest>,
     /// Requests addressed to the agent running here.
     agent_parent_rx: mpsc::Receiver<phux_agent_session::parent::AgentParentRequest>,
-    pwd_rx: mpsc::Receiver<PwdRequest>,
     process_rx: mpsc::Receiver<ProcessFacetRequest>,
     resize_rx: ResizeReceiver,
-    consumer_attach_rx: mpsc::Receiver<ConsumerAttachRequest>,
-    consumer_detach_rx: mpsc::Receiver<ConsumerDetachRequest>,
-    /// Per-consumer `FRAME_ACK` channel.
-    consumer_ack_rx: mpsc::Receiver<ConsumerAckRequest>,
+    /// When everyone hears of the new size, if one is owed.
+    resized_at: Option<tokio::time::Instant>,
     /// Chunks drained behind the first one of a PTY burst, reused across
     /// bursts so coalescing sizes its one join allocation exactly.
     pty_burst: Vec<Bytes>,
     /// Sink for agent events sourced from the PTY stream, set by
-    /// the runtime's spawn path and drained into the event journal.
-    /// Non-blocking: a full sink drops and counts, for a `source_gap`.
-    event_sink: Option<phux_resource::event_sink::EventSink>,
+    /// whoever starts the actor. Non-blocking: a full sink drops.
+    event_sink: Option<mpsc::Sender<AgentEvent>>,
     /// Last OSC 0/2 title, for `title_changed`. Refreshed on every chunk even
     /// if unwatched: the detector reads it.
     last_title: String,
@@ -244,8 +223,7 @@ pub struct TerminalActor {
     /// "Does this pane own a live `AgentSession` child?",
     /// handed to the detector when [`Self::run`] builds it.
     live_session_probe: Option<phux_terminal_api::agent_detect::LiveSessionProbe>,
-    /// Grid-mutation flag for the detector's slower tick; distinct from
-    /// `terminal_dirty_since_tick`, which `tick_emit` clears far more often.
+    /// Something changed since the detector last read the screen.
     agent_dirty_since_detect: bool,
     /// The detector has sampled the pane since its first output. A list
     /// names a new pane by what runs in it, so the occupant is read with
@@ -265,14 +243,13 @@ pub struct TerminalActor {
     ask_retry_owed: bool,
     /// In an output burst: `dirty` emitted, no `idle` yet.
     in_output_burst: bool,
-    /// PTY output arrived since the last idle check (independent of the
-    /// state-sync mutation flag).
+    /// PTY output arrived since the last idle check.
     output_since_idle_tick: bool,
     /// Last known cwd, for `CwdChanged`. Seeded from the child at build,
     /// re-queried at OSC 133 prompts and on output idle.
     last_known_cwd: RefCell<String>,
     /// Whether the cwd has been announced; the first observation always
-    /// emits, so late consumers learn the starting directory.
+    /// emits, so the starting directory is learned.
     cwd_announced: Cell<bool>,
     /// Shell-integration effects the engine's callbacks queued during the
     /// current write, drained in stream order after it.
