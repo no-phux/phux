@@ -35,6 +35,10 @@ impl From<MayArg> for May {
 #[derive(Debug)]
 pub(super) struct Whom {
     invite: Invite,
+    /// Whether what they type is said, and never run.
+    is_chat: bool,
+    /// Whether nobody asks from inside of a block.
+    is_outside: bool,
     socket: PathBuf,
     /// Read once the link is made. From then on nobody else changes it.
     starts: OnceCell<Reviewed>,
@@ -47,7 +51,12 @@ pub(super) fn invite(
     name: Option<String>,
     socket: &Path,
 ) -> Result<Whom, ExitCode> {
-    let (block, called) = two::guests_block(only, may == MayArg::Start, socket)?;
+    let two::Invited {
+        block,
+        called,
+        is_chat,
+        is_outside,
+    } = two::guests_block(only, may == MayArg::Start, socket)?;
     Ok(Whom {
         invite: Invite {
             host: block.host,
@@ -56,9 +65,38 @@ pub(super) fn invite(
             may: may.into(),
             name,
         },
+        is_chat,
+        is_outside,
         socket: socket.to_owned(),
         starts: OnceCell::new(),
     })
+}
+
+impl Whom {
+    pub(super) const fn invite(&self) -> &Invite {
+        &self.invite
+    }
+
+    /// Have the owner say yes to a link with which whoever has it, and no more
+    /// than that, runs commands as they do. A program in a block can't say it.
+    pub(super) fn may_type(&self, yes: bool, json: bool) -> Result<(), ExitCode> {
+        if self.invite.may != May::Type || self.is_chat {
+            return Ok(());
+        }
+        let called = &self.invite.called;
+        if !self.is_outside {
+            let why = format!(
+                "whoever has such a link types into {called} as you, and only a person may say \
+                 so: run this in a terminal that is not in phux"
+            );
+            return Err(super::paired_mode::refuse(json, &why));
+        }
+        let action = format!(
+            "make a link with which whoever has it types into {called} and runs commands there as \
+             you"
+        );
+        crate::commands::confirm::confirmed_for(json, yes, &action)
+    }
 }
 
 /// How long a key that starts things lasts, if nobody says. It is used by

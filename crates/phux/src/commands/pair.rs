@@ -24,6 +24,7 @@ mod connector;
 mod door;
 #[cfg(test)]
 mod endpoint_tests;
+mod browser;
 mod guest;
 mod iroh_door;
 mod link_name;

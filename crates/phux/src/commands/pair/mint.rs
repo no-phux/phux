@@ -68,6 +68,8 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
         only,
         may,
         as_name,
+        browser,
+        yes,
     } = args;
     let enroll = enroll || confirm || only.is_some();
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
@@ -84,6 +86,17 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
         Ok(guest) => guest,
         Err(code) => return code,
     };
+    if let Some(whom) = guest.as_ref().filter(|_| browser) {
+        return super::browser::run(&super::browser::Asked {
+            whom,
+            socket: &socket,
+            tokens: &tokens.unwrap_or_else(tokens_path),
+            host: host.as_ref(),
+            expires,
+            yes,
+            json,
+        });
+    }
     let door = match (relay_route, iroh) {
         (Some(route), _) => Door::Relay {
             route: RelayRoute { route, relay },

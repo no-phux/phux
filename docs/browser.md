@@ -34,6 +34,9 @@ A [machine policy](./machine-policy.md) that sets `websocket-origins` turns `phu
 A share link opens the same page, which then only looks: the server takes no typing from it. The secret stands behind the `#` of
 the link. A browser does not send that part to phux.sh, and the page takes it out of the address before it does anything else.
 
+An invitation (`phux chat invite plan Ana --browser`, `phux pair --only plan --browser`) opens once, in one tab, and shows
+one block. What they may do there: [Guests in a browser](./security.md#guests-in-a-browser).
+
 A browser connects only to a computer whose certificate it trusts. The one that phux makes for itself is not enough: put the
 server behind a name with a certificate, such as the one that Tailscale gives.
 

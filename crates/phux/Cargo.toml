@@ -134,6 +134,8 @@ tempfile.workspace = true
 libc = "0.2"
 # The `phux workload` e2e generates a client key and CSR as an outside workload would.
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+# A guest's browser, which has TLS and no certificate.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
 # Validates documents against the published JSON Schemas; the default features pull an HTTP resolver this schema does not use.
 jsonschema = { version = "0.60", default-features = false }
 # Writes the store of phux 1.x that `phux mission import` reads.

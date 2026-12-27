@@ -131,6 +131,20 @@ into it. They get nothing else of this computer. Without `--may` they only look.
 - `phux pair ls` lists them, and `phux pair revoke t-ID` ends one at once. All
   of a block end when it is closed for good.
 
+Somebody who has no phux gets a link for a browser:
+
+```sh
+phux pair --only plan --as Ana --browser --host box.tail12.ts.net:443
+```
+
+- It opens once, within ten minutes, in one tab. They can come back in that tab for a
+  day at most, or as long as `--expires` says.
+- With `--may type` whoever has the link runs commands as you, so phux asks you first
+  (`--yes` says it beforehand). In a phux pane it makes no such link. Into a chat they
+  only write, so there it does not ask.
+- On a computer that an organization manages they only look
+  ([Guests in a browser](./security.md#guests-in-a-browser)).
+
 A phux 2.0 from before guests, as after `phux update --rollback`, still lets in who
 has paired, and neither lists them in `phux pair ls` nor ends them with their
 block. `phux workload list` shows them there and `phux workload revoke` ends them.

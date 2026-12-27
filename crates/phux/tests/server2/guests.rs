@@ -18,7 +18,7 @@ pub struct Host {
     pub here: Computer,
     pub server: Child,
     quic: String,
-    web: String,
+    pub web: String,
 }
 
 impl Drop for Host {
