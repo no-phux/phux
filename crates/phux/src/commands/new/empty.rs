@@ -6,9 +6,7 @@ use std::process::ExitCode;
 use phux_protocol::wire::frame::{Committed, SessionLifetime};
 
 use crate::commands::server_target::ServerTarget;
-use crate::commands::{
-    attach::report_attach_end, attach::run_attach_once, server::ensure_server_unseeded,
-};
+use crate::commands::{attach::attach, server::ensure_server_unseeded};
 
 use super::create::{committed_session_error, report_org_create_error};
 use super::naming::resolve_session_name;
@@ -47,11 +45,8 @@ pub(super) fn run_new_empty_attached(
         Err(code) => return code,
     };
     let dial = target.dial();
-    match rt.block_on(run_attach_once(&dial, session_target)) {
-        Ok(attach_end) => {
-            report_attach_end(attach_end);
-            ExitCode::SUCCESS
-        }
+    match rt.block_on(attach(&dial, &session_target, None, None)) {
+        Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             warn!("session '{name}' was created; inspect `phux ls` before retrying the attach");
             target.report_attach_failure(&err, &name);

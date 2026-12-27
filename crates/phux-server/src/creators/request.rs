@@ -139,7 +139,7 @@ pub(super) fn options_of(applied: &Applied, options: &[Opaque]) -> BTreeMap<Bloc
 }
 
 /// Every new block in a request, in the order it lists them.
-pub(super) fn new_blocks(op: &Op) -> Vec<&NewBlock> {
+pub(crate) fn new_blocks(op: &Op) -> Vec<&NewBlock> {
     match op {
         Op::Open { block, .. } => vec![block],
         Op::TabOpen { tab, .. } => blocks_of(tab).collect(),

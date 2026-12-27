@@ -4,7 +4,7 @@
 use phux_client::blocks::State as Link;
 use phux_client_core::blocks::{Own, Row, SessionLine, SessionView, card, questions, rows, title};
 use phux_core::SessionKey;
-use phux_core::block::{BlockKey, TabKey};
+use phux_core::block::{BlockKey, CloseTarget, TabKey};
 use rune::{El, col, row, text};
 
 use super::{Desk, Look, card as surface, control, grid, icons, note};
@@ -16,6 +16,10 @@ use crate::two::Two;
 use crate::two::inbox::Waiting;
 use crate::ui::phone::two::mark_of;
 use crate::ui::tokens::{Paint, Voice};
+
+mod changes;
+pub(super) use changes::{footer, menu};
+use changes::{holds, with_actions};
 
 /// One line of the page.
 struct Line {
@@ -144,7 +148,7 @@ fn section(
     if !matched && blocks.is_empty() {
         return None;
     }
-    let mut lines = vec![head(line, far, current, p)];
+    let mut lines = vec![head(desk, line, far, current, p)];
     let names: Vec<_> = blocks
         .iter()
         .map(|(_, line, _)| line.title.clone())
@@ -155,13 +159,14 @@ fn section(
         let heads = tab_before != Some(at.tab) && !names.contains(&tab);
         tab_before = Some(at.tab);
         let row = line_row(&line, p, opens(key, at.block));
+        let row = holds(row, &line.key, key, CloseTarget::Block(at.block));
         let heading = heads.then(|| tab_line(&tab, at.tab, p));
         lines.push(col().w_full().children(heading).child(row));
     }
     Some(surface(lines, p).key(format!("phone-two-session-{key}")))
 }
 
-fn head(line: &SessionLine, far: Option<&str>, current: bool, p: &Look) -> El {
+fn head(desk: &Desk, line: &SessionLine, far: Option<&str>, current: bool, p: &Look) -> El {
     let count = u64::from(line.blocks);
     let count = phux_design::plural("count.panes", count).unwrap_or_default();
     let detail = far.map_or(count, |far| format!("on {far}: open it there"));
@@ -183,11 +188,10 @@ fn head(line: &SessionLine, far: Option<&str>, current: bool, p: &Look) -> El {
         },
     };
     let row = line_row(&head, p, move |d: &mut Desk| d.open_session_of_two(key));
-    if far.is_some() || current {
-        row.disabled(far.is_some())
-    } else {
-        row
+    if far.is_some() {
+        return row.disabled(true);
     }
+    with_actions(desk, row, line, current, p)
 }
 
 fn tab_line(name: &str, tab: Option<TabKey>, p: &Look) -> El {
@@ -326,6 +330,8 @@ fn line_row(line: &Line, p: &Look, press: impl Fn(&mut Desk) + Clone + 'static) 
 pub(super) fn other_version(desk: &Desk, p: &Look) -> Option<El> {
     let on = desk.phone.as_ref().and_then(Phone::two)?;
     let (label, detail) = match (on.aside, on.two.computer.state()) {
+        // There is no newer one just now.
+        (Some(_), Link::Old) => return None,
         (Some(Aside::Chosen), _) => ("Back to phux 2", "The newer server on this computer"),
         (None, Link::Here(welcome)) if welcome.old_too => (
             "Older sessions",
@@ -374,15 +380,12 @@ pub(super) fn other_version(desk: &Desk, p: &Look) -> Option<El> {
 impl Desk {
     /// Go to a session of the computer on screen, with the page still open:
     /// what is in it comes under its name.
-    fn open_session_of_two(&mut self, session: SessionKey) {
-        if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
-            on.two.show_session(session);
-        }
+    pub(crate) fn open_session_of_two(&mut self, session: SessionKey) {
         let turn = self
             .phone
             .as_mut()
             .and_then(Phone::two_mut)
-            .map(|on| on.two.settled());
+            .map(|on| on.two.pick_session(session));
         self.took_turn(turn.unwrap_or_default());
     }
 

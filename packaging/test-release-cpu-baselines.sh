@@ -60,7 +60,7 @@ GIT_DIR="$(git rev-parse --absolute-git-dir)"
 for channel in stable next; do
   output="$(export GIT_DIR PHUX_BUILD_CHANNEL="$channel" PHUX_BUILD_SHA=HEAD
     build x86_64-unknown-linux-gnu)"
-  if grep -Eq 'blood-tui|line2|phux2|all-features' <<<"$output"; then
+  if grep -Eq 'line2|phux2|all-features' <<<"$output"; then
     phux_error "$channel is built with what only the blood channel has"
     exit 1
   fi
@@ -72,7 +72,7 @@ printf '#!/bin/sh\n' > "$tmp/bin/readelf"
 chmod +x "$tmp/bin/readelf"
 output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
   build aarch64-unknown-linux-gnu)"
-grep -Fq -- '--bin phux --features phux/blood-tui,phux/line2' <<<"$output"
+grep -Fq -- '--bin phux --features phux/line2' <<<"$output"
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
   exit 1

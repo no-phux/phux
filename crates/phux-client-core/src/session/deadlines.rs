@@ -3,9 +3,8 @@
 //! keep naming a generation that is not current.
 //!
 //! A host whose connection can fall silent calls
-//! [`SessionKernel::expire_bootstrap_staging`] (or
-//! [`SessionKernel::expire_bootstrap_staging_now`]) from a timer, and from
-//! its first call owns the checks. Until then an update checks them, as
+//! [`SessionKernel::expire_bootstrap_staging`] from a timer, and from its
+//! first call owns the checks. Until then an update checks them, as
 //! long as frames keep arriving: it reads the clock only while a deadline
 //! is pending and scans the lanes only once the earliest one is due.
 
@@ -31,15 +30,6 @@ impl<E: EngineAdapter> SessionKernel<E> {
     /// the same monotonic millisecond source passed to [`Self::update_at`].
     pub fn expire_bootstrap_staging(&mut self, now_ms: u64, effects: &mut EffectBuffer) -> usize {
         self.inject_now(now_ms);
-        self.host_ticks = true;
-        effects.clear();
-        self.sweep_deadlines(self.monotonic_now_ms(), None, effects)
-    }
-
-    /// [`Self::expire_bootstrap_staging`] on the kernel's own clock, for a
-    /// native host that drives [`Self::update`] without timestamps.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn expire_bootstrap_staging_now(&mut self, effects: &mut EffectBuffer) -> usize {
         self.host_ticks = true;
         effects.clear();
         self.sweep_deadlines(self.monotonic_now_ms(), None, effects)

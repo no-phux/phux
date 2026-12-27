@@ -66,6 +66,14 @@ pub fn session(client: &mut Client, name: &str) -> SessionKey {
     session
 }
 
+/// "work" with one tab, whose shell is the same for everyone who runs this.
+pub fn with_sh(server: &Server) -> Client {
+    let mut client = Client::new(&server.socket());
+    let key = session(&mut client, "work");
+    client.done(&Request::open_tab(key, None, &OpenTab::of(sh())));
+    client
+}
+
 pub fn state(client: &Client, block: BlockKey) -> Option<RunState> {
     let block = client.mirror.view()?.block(block)?;
     Some(block.run.as_ref()?.state)

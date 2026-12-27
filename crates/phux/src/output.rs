@@ -330,9 +330,6 @@ fn print_diagnostic(severity: Severity, message: &str, hints: &[impl AsRef<str>]
     // Held lines printed after a `--json` success stay unstyled.
     let color = !machine::holding() && color_enabled(io::stderr().is_terminal());
     let line = human_line(severity, format_args!("{message}"), color);
-    // A `switch-host` successor that has not attached yet is still on the
-    // previous process's alt screen; the message belongs on the shell's.
-    phux_tui::attach::leave_inherited_alt_screen();
     let _ = writeln!(io::stderr().lock(), "{line}");
     for remedy in hints {
         print_hint(remedy.as_ref());
@@ -350,7 +347,6 @@ pub(crate) fn hint(args: fmt::Arguments<'_>) {
 }
 
 fn print_hint(text: &str) {
-    phux_tui::attach::leave_inherited_alt_screen();
     let mut stderr = io::stderr().lock();
     for line in text.lines() {
         let line = line.trim_start();

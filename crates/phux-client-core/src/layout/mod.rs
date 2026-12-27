@@ -1,8 +1,7 @@
 //! Client-side mirror of the binary split-tree pane layout.
 //!
 //! The tree is [`LayoutNode`], a consumer convention rather than a wire type;
-//! the operations are free functions over it. Tiling lives in [`crate::multi_pane::pane_rects`],
-//! the same walk paint uses. An [`ArrangementDoc`] persists as the session's
+//! the operations are free functions over it. An [`ArrangementDoc`] persists as the session's
 //! arrangement record ([`wire`]). Focus fields are non-authoritative.
 
 use std::borrow::Cow;
@@ -80,16 +79,6 @@ impl NodePath {
                 })
                 .collect(),
         )
-    }
-
-    /// Push a step onto the path (descend one level).
-    pub(crate) fn push(&mut self, step: NodeStep) {
-        self.0.push(step);
-    }
-
-    /// Pop the last step (ascend one level).
-    pub(crate) fn pop(&mut self) -> Option<NodeStep> {
-        self.0.pop()
     }
 }
 

@@ -117,10 +117,6 @@ pub static TABLE: &[Metric] = &[
     Metric::gauge("proc.sched_interactive", Unit::Count, &SCHED_INTERACTIVE),
 ];
 
-/// Rate limit for the stdout-drop warning.
-pub static STDOUT_DROP_WARN: phux_perf::Throttle =
-    phux_perf::Throttle::new(std::time::Duration::from_secs(10));
-
 /// Uptime epoch and the rusage reading taken with it, so the process section
 /// covers the same span as the uptime (see the server's `perf::started`).
 fn started() -> &'static (Instant, Option<phux_perf::ProcessStats>) {

@@ -628,8 +628,8 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
 
   registerPhuxTool(pi, {
     name: "phux_rendered_snapshot",
-    description: "Capture the client's composited multi-pane frame at bounded dimensions. This canonical CLI mode attaches headlessly and may resize its client view.",
-    promptSnippet: "Inspect the composited shared-terminal client view",
+    description: "Read a whole phux session in one picture of bounded dimensions: its panes and the lines between them. No pane is resized. Needs a phux 2.0 server.",
+    promptSnippet: "Look at a whole shared session at once",
     parameters: PhuxRenderedSnapshotParams,
     async execute(_id, params, signal) {
       const frame = await cli.renderedSnapshot({

@@ -1,10 +1,9 @@
 //! The generated actions reference: every dispatcher action with its
 //! parameters, description, and palette placement, in `ACTION_NAMES` order
-//! from phux-tui's action registry `ACTIONS` (a phux-tui test pins the two
-//! to the same names).
+//! from [`ACTIONS`] (a test pins the two to the same names).
 
+use crate::actions::{ACTIONS, Palette, find};
 use phux_config::vocab::{ACTION_NAMES, action_synonyms};
-use phux_tui::attach::action_registry::{ACTIONS, Palette, find};
 
 use super::Page;
 
@@ -34,7 +33,7 @@ pub(crate) fn page() -> Page {
          | Action | Palette | Parameters | Description |\n\
          |---|---|---|---|\n",
     );
-    // A name with no row is unreachable: the registry test in phux-tui
+    // A name with no row is unreachable: the test of the registry
     // fails first.
     for spec in ACTION_NAMES.iter().filter_map(|name| find(name)) {
         let placement = spec

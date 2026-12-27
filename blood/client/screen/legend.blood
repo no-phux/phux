@@ -1,5 +1,4 @@
-/// The keys that can follow the prefix, in columns by what they act on, as
-/// `crates/phux-tui/src/render/overlay/which_key.rs` lays them out.
+/// The keys that can follow the prefix, in columns by what they act on.
 namespace bphux.screen
 
 priv const COLUMN_GAP: u64 = 4

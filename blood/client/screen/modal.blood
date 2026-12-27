@@ -1,5 +1,4 @@
-/// A rounded box with a title, and what stands at its lower edge, as
-/// `crates/phux-tui/src/render/overlay/widgets.rs` draws it.
+/// A rounded box with a title, and what stands at its lower edge.
 namespace bphux.screen
 
 priv fn sheet(t: Theme, slot: u64) -> vt.Style { vt.Style { fg: t.slots[slot], bg: t.slots[SURFACE], ..vt.Style.default() } }

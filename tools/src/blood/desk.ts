@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
-import { parseBloodPin } from "../dev/blood.ts";
+import { compiler, parseBloodPin } from "../dev/blood.ts";
 import { sh } from "../dev/shell.ts";
 import { applyPatches, closedAtBlood, patchFiles, sparePatches } from "./desk-patches.ts";
 import { trimStore } from "./desk-store.ts";
@@ -190,7 +190,9 @@ export function exclusively<T>(act: () => T, patience = Infinity): T {
 
 /** Puts the workspace together. */
 export function workspace(): void {
-  if (!existsSync(compilerPath())) throw new Failure(`no compiler at ${compilerPath()}; set BLOOD`);
+  if (process.env["BLOOD"] === undefined) compiler(cacheDirectory());
+  else if (!existsSync(compilerPath()))
+    throw new Failure(`BLOOD: no compiler at ${compilerPath()}`);
   const commit = pinned();
   mkdirSync(WORK, { recursive: true });
   trimStore(join(WORK, "desktop"));

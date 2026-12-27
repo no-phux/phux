@@ -1,5 +1,5 @@
-/// What covers the panes: the key list, menus, questions and pane numbers. The looks are
-/// `crates/phux-tui/src/render/overlay`'s; boxes stand in the middle of the panes' own area.
+/// What covers the panes: the key list, menus, questions and pane numbers. Boxes stand
+/// in the middle of the panes' own area.
 namespace bphux.screen
 
 priv fn draw_overlay(mut f: Frame, look: Look, keys: Vec<KeyRow>, c: bphux.state.Client, tiling: Tiling, area: bphux.state.Rect, least: u64, o: bphux.state.Overlay) {

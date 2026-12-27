@@ -6,8 +6,8 @@
 
 use crate::Action;
 
-/// Canonical names of every action the TUI dispatcher handles. phux-tui's
-/// action registry declares each exactly once (test-pinned).
+/// Canonical names of every action of the terminal UI. What each does is in
+/// `crates/phux/src/actions.rs`, which declares each exactly once (test-pinned).
 pub const ACTION_NAMES: &[&str] = &[
     "approvals",
     "approval-review",

@@ -1,5 +1,4 @@
-/// When the person is told of an agent or a note in a pane they may not see: the rules of
-/// `crates/phux-tui/src/attach/notify`. How they are told is in `deliver.blood`.
+/// When the person is told of an agent or a note in a pane they may not see. How they are told is in `deliver.blood`.
 namespace bphux.net
 
 /// News waits this long, so that what comes with it is told with it and what passes is not told.

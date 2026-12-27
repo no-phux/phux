@@ -9,7 +9,7 @@ use phux_client_runtime::connection::{NO_SERVER, OLD_SERVER};
 
 use super::{computer_of, linked};
 use crate::commands::attach::bridge::Ending;
-use crate::commands::attach::reconnect::ReconnectOutcome;
+use crate::commands::attach::lost::Lost;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::remote;
 #[cfg(feature = "line2")]
@@ -26,8 +26,8 @@ const WHY_TAKES: Duration = Duration::from_millis(500);
 /// [`failed`] or [`given_up`].
 pub(super) fn lost(computer: &str, ending: Ending) {
     let why = match ending {
-        Ending::NeverAttached(why) | Ending::Over(ReconnectOutcome::Refused(why)) => in_words(&why),
-        Ending::Over(ReconnectOutcome::HostKey(why) | ReconnectOutcome::SignIn(why)) => why,
+        Ending::NeverAttached(why) | Ending::Over(Lost::Refused(why)) => in_words(&why),
+        Ending::Over(Lost::HostKey(why) | Lost::SignIn(why)) => why,
         // Only who waits by a clock or a socket file has the others.
         Ending::Over(_) => return,
     };

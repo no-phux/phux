@@ -1,5 +1,5 @@
-/// What a person is told on their first attach and when they first come back. The record is the
-/// Rust client's own (`crates/phux-tui/src/attach/onboarding.rs`), so nobody is told twice. Any
+/// What a person is told on their first attach and when they first come back. The record is
+/// older than this client, so nobody is told twice. Any
 /// trouble with it means silence.
 namespace bphux.net
 
@@ -57,7 +57,11 @@ priv fn segment(raw: str, dots: bool) -> str {
 priv fn stage_of(path: str) -> Option<str> needs { std.sys.Fs } {
     let there = std.sys.Fs.exists(path) ?? { return .None }
     if !there { return .Some("") }
-    let v = std.json.decode<std.json.Value>(std.sys.Fs.read_text(path) ?? { return .None }) ?? { return .None }
+    stage_in(std.sys.Fs.read_text(path) ?? { return .None })
+}
+
+priv fn stage_in(text: str) -> Option<str> {
+    let v = std.json.decode<std.json.Value>(text) ?? { return .None }
     let version = match v.get_view("version") { .Some(n) => n.as_i64() ?? 0, .None => 0 }
     if version != 1 { return .None }
     let stage = match v.get_view("stage") { .Some(s) => s.as_str() ?? "", .None => "" }
@@ -75,8 +79,10 @@ priv fn write_state(dir: str, name: str, text: str) -> bool needs { std.sys.Fs }
 }
 
 /// What to say on this attach.
-priv fn moment(dir: str) -> Moment needs { std.sys.Fs } {
-    let stage = stage_of("${dir}/onboarding.json") ?? { return .None }
+priv fn moment(dir: str) -> Moment needs { std.sys.Fs } { moment_at(stage_of("${dir}/onboarding.json")) }
+
+priv fn moment_at(kept: Option<str>) -> Moment {
+    let stage = kept ?? { return .None }
     if stage.is_empty() || stage == "intro-pending" { .First }
     else if stage == "detached-once" || stage == "return-pending" { .Return }
     else { .None }

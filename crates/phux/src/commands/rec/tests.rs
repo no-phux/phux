@@ -1,4 +1,4 @@
-use super::capture::{composite_cells, into_timeline};
+use super::capture::into_timeline;
 use super::output::{RecOutcome, human_bytes, parse_resize, rec_json};
 use super::{cast_version, checked_speed, idle_limit, mark::mark_json};
 use phux_client::record::HeadlessRecording;
@@ -111,17 +111,6 @@ fn speed_marked_accepts_an_integer_factor_above_one() {
     assert!(checked_speed(Some(0.5), false).is_err());
     assert!(checked_speed(Some(101.0), false).is_err());
     assert!(checked_speed(Some(f64::NAN), false).is_err());
-}
-
-#[test]
-fn composite_size_defaults_to_1080p_cells() {
-    assert_eq!(composite_cells(None, false).expect("default"), (240, 67));
-    assert_eq!(
-        composite_cells(Some("1920x1080"), false).expect("explicit"),
-        (240, 67)
-    );
-    assert!(composite_cells(Some("0x1080"), false).is_err());
-    assert!(composite_cells(Some("wide"), false).is_err());
 }
 
 #[test]

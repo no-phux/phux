@@ -6,9 +6,9 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::ViewOpen;
 use phux_protocol::v2::server::{EndWhy, ToClient};
-use phux_tui::attach::driver::blocks::Film;
 
-use super::{EXIT_FAILURE, Refusal, Two, codes};
+use super::film::Film;
+use super::{Refusal, Two};
 
 /// All of what an output shows at one time. The format says what the bytes
 /// are.
@@ -142,7 +142,7 @@ impl Two {
         })
     }
 
-    /// A whole session, drawn as a client of this size would.
+    /// A whole session, on a screen of this size.
     pub(super) async fn film(
         mut self,
         target: Option<&str>,
@@ -152,12 +152,6 @@ impl Two {
         let session = same(&session).map_err(LinkError::from)?;
         let at = at.map(|at| same(&at.block)).transpose();
         let at = at.map_err(LinkError::from)?;
-        let film = Film::open(self.link, &self.socket, session, at, size).await;
-        film.map_err(|why| undrawn(&why))
+        Film::open(self.link, session, at, size).await
     }
-}
-
-/// Why a session is not drawn.
-pub(super) fn undrawn(why: &phux_client::attach::AttachError) -> Refusal {
-    Refusal::new(codes::CLI_ERROR, why.to_string(), "", EXIT_FAILURE)
 }

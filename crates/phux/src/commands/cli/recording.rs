@@ -12,9 +12,9 @@ use usage::Args;
             Exports an asciinema cast, an animated GIF, or an APNG. \
             TARGET is a selector (default: the focused pane). Recording one pane neither \
             attaches the session nor resizes the pane.\n\n\
-            --composited records the whole session the way `phux --rec` does (tiled panes, \
-            dividers, status bar, sidebar) into a virtual viewport of --size pixels \
-            (default 1920x1080, 240x67 cells); real panes keep their size.\n\n\
+            --composited records a whole session in one picture, its panes and the lines \
+            between them, of --size pixels (default 1920x1080, 240x67 cells); real panes \
+            keep their size. It needs a 2.0 server.\n\n\
             The format follows the output extension (.cast, .gif, .png, .apng) unless \
             --format is given. --from re-renders an existing recording. `phux rec mark \
             LABEL` posts a marker to every recording in progress.",
@@ -27,8 +27,8 @@ pub(crate) struct RecArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<RecAction>,
 
-    /// Pane selector, or the session to composite. Defaults to the
-    /// focused pane, or the attached session with --composited.
+    /// Pane selector, or a session with --composited. Defaults to the
+    /// focused pane, or the session you were in last.
     #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) target: Option<String>,
 
@@ -87,12 +87,12 @@ pub(crate) struct RecArgs {
     )]
     pub(crate) cast_version: u8,
 
-    /// Record the session composite at a virtual viewport. Attaches with
-    /// a zero size vote and never resizes real panes.
+    /// Record a whole session in one picture. No pane is resized. Needs a
+    /// 2.0 server.
     #[usage(long, conflicts("--from"))]
     pub(crate) composited: bool,
 
-    /// Pixel size of the virtual viewport, `WIDTHxHEIGHT`. `1920x1080` is
+    /// Pixel size of that picture, `WIDTHxHEIGHT`. `1920x1080` is
     /// the default. The cast grid is that size floored to an 8x16 cell.
     #[usage(long, value_name = "WIDTHxHEIGHT", requires("--composited"))]
     pub(crate) size: Option<String>,

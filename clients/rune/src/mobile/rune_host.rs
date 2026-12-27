@@ -86,7 +86,7 @@ fn paste(desk: &mut State, tx: &mut Tx) -> bool {
     if !std::mem::take(&mut native.paste_requested) {
         return false;
     }
-    let Some(id) = native.attaching.front().map(|asked| asked.id) else {
+    let Some(id) = desk.attaching_now() else {
         desk.say(NoticeKind::Error, "Paste expired; nothing was pasted.");
         return true;
     };
@@ -114,7 +114,7 @@ fn attach(desk: &mut State, tx: &mut Tx) -> bool {
     if !std::mem::take(&mut native.attach_requested) {
         return false;
     }
-    let Some(id) = native.attaching.front().map(|asked| asked.id) else {
+    let Some(id) = desk.attaching_now() else {
         return false;
     };
     let options = FileDialogOptions {

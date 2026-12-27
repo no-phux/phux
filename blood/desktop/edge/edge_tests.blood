@@ -53,13 +53,28 @@ test "a connection that is left is drawn as gone, though nothing else happens" {
         let a = desk.app.App.new(false)
         let _ = std.mem.take(mut a.effects)
         a.lines.push(desk.line.Line.with(7, "gone", "", .Last, bphux.state.Core.new(80, 24, [1, 2])))
-        let _ = a.settle()
-        let _ = a.settle()
-        assert !a.catch_up(true)
+        let _ = a.lines[0].turn()
+        assert !a.lines[0].turn()
         a.effects.push(.Leave { n: 7 })
         let e = Edge.new("", true)
         let _ = e.turn(mut a, 0)
         Edge.close(move e)
-        assert a.lines[0].server.left && a.catch_up(true)
+        assert a.lines[0].server.left && a.lines[0].turn()
+    } } }
+}
+
+test "a way that cannot be started is drawn as lost, though nothing else happens" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let a = desk.app.App.new(false)
+        let _ = std.mem.take(mut a.effects)
+        a.lines.push(desk.line.Line.open(7, "box", "/tmp/x.sock", .Last))
+        let _ = a.lines[0].turn()
+        assert a.lines[0].server.calls is .Some(_)
+        let e = Edge.new("", true)
+        e.phux = "/nowhere/phux"
+        let _ = e.turn(mut a, 0)
+        Edge.close(move e)
+        assert a.lines[0].server.stands is .Lost && a.lines[0].turn()
+        a.lines[0].server.close()
     } } }
 }

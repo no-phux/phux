@@ -3,7 +3,7 @@
 
 use phux_client::blocks::{Became, Once, State};
 use phux_client_core::blocks::{Activity, AskForm, AskOption};
-use phux_protocol::v2::client::FromClient;
+use phux_protocol::v2::client::{FromClient, Hold};
 use phux_protocol::v2::host::AWAY;
 use rune::{Runtime, TouchPhase};
 
@@ -17,7 +17,9 @@ const BUILD: &str = "\x1b[2J\x1b[H\x1b[32m$\x1b[0m cargo build --release\r\n   \
     Compiling phux v2.0.0\r\n    \x1b[1;32mFinished\x1b[0m release in 41.2s\r\n\
     \x1b[32m$\x1b[0m ";
 
+mod changes;
 mod given;
+mod version;
 
 struct Phone {
     rt: Runtime<Desk>,
@@ -292,6 +294,31 @@ fn a_fling_goes_on_in_a_program_that_takes_the_pointer() {
 }
 
 #[test]
+fn a_finger_that_rests_chooses_words_and_copies_them() {
+    let mut phone = Phone::showing("cargo build --locked");
+    let (x, y) = phone
+        .rt
+        .presented("phone-two-stage")
+        .map(|(at, _)| (at[0] + 60.0, at[1] + 16.0))
+        .unwrap();
+    phone.clock += 1.0;
+    phone.rt.touch(1, TouchPhase::Started, x, y, phone.clock);
+    phone.turn();
+    let copied = |phone: &mut Phone| {
+        phone
+            .rt
+            .copy_request
+            .take()
+            .map(|copy| copy.content().text().to_owned())
+    };
+    assert_eq!(copied(&mut phone), None, "not before it lifts");
+    phone.rt.touch(1, TouchPhase::Ended, x, y, phone.clock);
+    phone.turn();
+    assert_eq!(copied(&mut phone).as_deref(), Some("build"));
+    assert_eq!(crate::test_support::notice(&phone.rt.state), "Copied");
+}
+
+#[test]
 fn another_computers_size_is_kept_until_it_is_asked_for() {
     let mut phone = Phone::new();
     phone.scene.comes();
@@ -508,4 +535,36 @@ fn the_report_is_of_the_screen_that_is_shown() {
     let refused = crate::mobile::report(&phone.rt, 1, "Finished");
     assert_eq!(refused["connected"], false);
     assert_eq!(refused["error"], "not today");
+}
+
+/// This phone has the size, and then the connection breaks. Whether it takes
+/// it again. `width`: another one that somebody at a desk took meanwhile.
+fn takes_the_size_again(width: Option<(u32, u32)>) -> bool {
+    let mut phone = Phone::new();
+    phone.scene.comes();
+    phone.turn();
+    phone.turn();
+    phone.scene.shows(BUILD, width);
+    phone.turn();
+    phone.does(|desk| {
+        let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
+        on.two.claim_size(true);
+    });
+    drop(phone.scene.asked());
+    phone.scene.goes(State::Looking { why: None });
+    phone.turn();
+    phone.scene.comes();
+    phone.turn();
+    phone.turn();
+    phone.scene.shows(BUILD, None);
+    phone.turn();
+    let (_, said) = phone.scene.asked();
+    let takes = |message: &FromClient| matches!(message, FromClient::SizeClaim(claim) if claim.claim == Hold::Take);
+    said.iter().any(takes)
+}
+
+#[test]
+fn a_size_is_taken_again_after_a_break_unless_somebody_took_it() {
+    assert!(takes_the_size_again(None));
+    assert!(!takes_the_size_again(Some((140, 40))));
 }

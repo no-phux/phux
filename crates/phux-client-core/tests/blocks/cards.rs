@@ -213,13 +213,17 @@ fn every_state_says_what_still_works() {
     assert_eq!(show(ended.clone()), ("ended with code 2".to_owned(), again));
     let mut read = host.read(session).unwrap();
     read.blocks[0].block = ended;
-    read.blocks[0].live.down = Some(Down {
-        why: DownWhy::NotInstalled.into(),
-        note: None,
-        again: None,
-    });
-    let nobody_to_ask = card(&SessionView::new(read), shell);
-    assert_eq!(nobody_to_ask.actions, always);
+    let mut without = |why: DownWhy| {
+        read.blocks[0].live.down = Some(Down {
+            why: why.into(),
+            note: None,
+            again: None,
+        });
+        card(&SessionView::new(read.clone()), shell).actions
+    };
+    assert_eq!(without(DownWhy::NotInstalled), always);
+    // The server starts it.
+    assert_eq!(without(DownWhy::CreatorAway)[0], RunAgain);
     (old.run, old.facts.controllable) = (None, false);
     old.facts.can_run_again = false;
     old.home = Home::Unmatched {

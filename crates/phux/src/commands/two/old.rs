@@ -4,9 +4,7 @@
 use std::io::IsTerminal as _;
 use std::path::Path;
 
-#[cfg(feature = "blood-tui")]
-use phux_config::socket::LINE_ONE_SOCKET;
-use phux_config::socket::{default_socket_path, is_line_two};
+use phux_config::socket::{LINE_ONE_SOCKET, default_socket_path, is_line_two};
 use phux_server::migrate::Along;
 use phux_server::server2::{Came, Old};
 use serde_json::{Value, json};
@@ -67,7 +65,6 @@ pub(super) fn say(socket: &Path) {
 
 /// The same for the screen of an attach, which covers what was said before it.
 /// Once for each such server; one that can't be named by its process is not.
-#[cfg(feature = "blood-tui")]
 pub(super) fn card(socket: &Path) -> Option<String> {
     let pid = server_pid(&socket.with_file_name(LINE_ONE_SOCKET))?.to_string();
     let told = phux_config::instance::state_dir().join("told-of-old");
@@ -81,7 +78,6 @@ pub(super) fn card(socket: &Path) -> Option<String> {
 }
 
 /// The first line is its title.
-#[cfg(feature = "blood-tui")]
 fn on_card(old: &Old, came: Option<&Came>) -> String {
     let came = came.map_or_else(String::new, |came| {
         format!("\nTheir names, tabs and folders {}.", outcome(came))
@@ -252,7 +248,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(feature = "blood-tui")]
     #[test]
     fn a_card_has_what_came_and_the_commands_to_copy() -> serde_json::Result<()> {
         let mut old = old(Some((30, 4)));

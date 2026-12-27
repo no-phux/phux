@@ -126,18 +126,10 @@ fn attach_opened(
         Ok(target) => target,
         Err(err) => return report_committed(json, name, receipt, &err),
     };
-    let result = rt.block_on(attach::attach_with_reconnect(
-        &server.dial(),
-        Some(Box::new(conn)),
-        selected,
-        None,
-        None,
-    ));
+    drop(conn);
+    let result = rt.block_on(attach::attach(&server.dial(), &selected, None, None));
     let exit = match result {
-        Ok(end) => {
-            attach::report_attach_end(end);
-            ExitCode::SUCCESS
-        }
+        Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!("session '{name}' was ensured, but attach failed: {err}");
             hint!("Inspect `phux ls`; do not create another session to recover this attach.");

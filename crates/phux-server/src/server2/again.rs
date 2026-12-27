@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use phux_core::actor::PrincipalKind;
-use phux_core::block::{Block, BlockKey, CreatorName, Evidence, Op, Opaque, RunId};
+use phux_core::block::{Block, BlockKey, CreatorName, Evidence, Op, Opaque, Outcome, RunId};
 use phux_core::{Revision, Stamp};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Apply;
@@ -121,13 +121,14 @@ pub(super) async fn read(
         let row = one.and_then(|one| server.known_to(one, block));
         let row = row.ok_or_else(|| not_found("that block"))?;
         if is_over(row) {
-            Ok(one.is_some_and(is_the_owner))
+            Ok((one.is_some_and(is_the_owner), row.made_by.creator.clone()))
         } else {
             let why = "it is still running";
             Err(No::new(ErrorCode::PreconditionFailed, "still_running", why))
         }
     });
-    let may_agree = may.map_err(|no| Refused::new(no.message))?;
+    let (may_agree, creator) = may.map_err(|no| Refused::new(no.message))?;
+    host.come(&creator).await.map_err(Refused::new)?;
     let (revision, review) = ask(host, block).await?;
     let said = &review.summary;
     let texts = said.argv.iter().chain(&said.env_names).chain(&said.note);
@@ -306,6 +307,19 @@ pub(super) fn over(host: &Host) -> Over {
     over
 }
 
+/// What ended with a server, of any kind: nobody saw how, and nobody had asked
+/// it to stop. It may be an earlier server than the last one, if nothing was to
+/// begin by itself then.
+pub(super) fn with_a_server(host: &Host) -> Vec<Ended> {
+    let ended = |block: &Block| {
+        let run = block.run.as_deref()?;
+        let outcome = run.outcome.as_ref()?;
+        let is_so = *outcome == Outcome::Unobserved.into() && run.stop.is_none();
+        (is_so && block.facts.can_run_again).then_some((block.key, Some(run.id)))
+    };
+    host.with(|server, _| server.known.blocks().filter_map(ended).collect())
+}
+
 fn run_of(block: &Block) -> Option<RunId> {
     block.run.as_ref().map(|run| run.id)
 }
@@ -339,6 +353,12 @@ pub(super) async fn late(host: &Host, block: BlockKey, run: RunId) {
 /// The same for the blocks of one creator. One that does not answer is asked
 /// once.
 async fn stopped_of(host: &Host, creator: CreatorName, blocks: Vec<Ended>, ended: &[Ended]) {
+    if blocks.iter().any(|block| ended.contains(block))
+        && let Err(why) = host.come_or_wait(&creator).await
+    {
+        tracing::info!(%creator, why, "its blocks stay as they ended");
+        return;
+    }
     for (block, run) in blocks {
         // Somebody may have started it meanwhile, and it may have ended again.
         let is_as_it_was = |row: &Block| run_of(row) == run;

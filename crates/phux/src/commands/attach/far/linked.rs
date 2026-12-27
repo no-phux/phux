@@ -34,7 +34,7 @@ pub(crate) const fn linked(_computer: &str) -> Option<Target> {
     None
 }
 
-#[cfg(all(feature = "blood-tui", not(feature = "line2")))]
+#[cfg(not(feature = "line2"))]
 pub(crate) const fn all_linked() -> Vec<String> {
     Vec::new()
 }

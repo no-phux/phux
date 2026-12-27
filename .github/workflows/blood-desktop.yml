@@ -3,6 +3,11 @@ name: blood-desktop
 
 on:
   workflow_call:
+    inputs:
+      part:
+        description: tests or scripts. Only the scripts need phux, in the archive of the calling run.
+        required: true
+        type: string
     secrets:
       CACHIX_AUTH_TOKEN:
         required: false
@@ -20,11 +25,7 @@ jobs:
   # linter for all of our Blood. `scripts` drive the app itself, without a window, each against a server of
   # its own.
   app:
-    name: app, ${{ matrix.part }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [tests, scripts]
+    name: app, ${{ inputs.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
@@ -37,37 +38,40 @@ jobs:
           github-token: ${{ github.token }}
       - uses: ./.github/actions/desk-libs
       - uses: ./.github/actions/setup-rust-lane
+        if: inputs.part != 'tests'
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           build-cache: none
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.part != 'tests'
         with:
           name: phux-tests-${{ runner.arch }}
           path: ${{ runner.temp }}
       - name: Put phux on the PATH
+        if: inputs.part != 'tests'
         run: |
           # It was linked in the shell that this fetches.
           nix develop -c true
           tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - name: Lint our Blood
-        if: matrix.part == 'tests'
+        if: inputs.part == 'tests'
         run: bun tools/main.ts blood-lint
       - name: The app's tests
-        if: "!cancelled() && matrix.part == 'tests'"
+        if: "!cancelled() && inputs.part == 'tests'"
         run: bun tools/main.ts desk test . --all-reaching
       - name: Build pdev
-        if: "!cancelled() && matrix.part == 'tests'"
+        if: "!cancelled() && inputs.part == 'tests'"
         working-directory: blood/dev
         run: |
           "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
       - name: What a window and a key allocate
-        if: "!cancelled() && matrix.part == 'tests'"
+        if: "!cancelled() && inputs.part == 'tests'"
         run: |
           "$RUNNER_TEMP/pdev" bench blood/desktop
       # What the window kit lacks, in C, also on a machine without libdbus.
       - name: The app's own C
-        if: "!cancelled() && matrix.part == 'tests'"
+        if: "!cancelled() && inputs.part == 'tests'"
         run: |
           bun tools/main.ts desk check native
           bun tools/main.ts desk test native/app_tests.blood
@@ -91,14 +95,14 @@ jobs:
             ../crash.c tests/crash_linux_tests.c -o "$RUNNER_TEMP/crash"
           (cd "$RUNNER_TEMP" && ASAN_OPTIONS=handle_segv=0 ./crash)
       - name: The client's state and its connections
-        if: "!cancelled() && matrix.part == 'tests'"
+        if: "!cancelled() && inputs.part == 'tests'"
         working-directory: blood/client
         run: |
           "$BLOOD" pkg fetch
           "$BLOOD" test state
           "$BLOOD" test net
       - name: Run the scripts
-        if: matrix.part != 'tests'
+        if: inputs.part != 'tests'
         run: |
           export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk
           bun tools/main.ts desk build desk.main -o "$DESK"
@@ -107,7 +111,7 @@ jobs:
           bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/desktop" blood/desktop/scripts/*.desk | tee "$RUNNER_TEMP/said"
           tail -n 1 "$RUNNER_TEMP/said" >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/keep-evidence
-        if: always() && matrix.part != 'tests'
+        if: always() && inputs.part != 'tests'
         with:
           name: desktop-scripts
           path: ${{ runner.temp }}/desktop

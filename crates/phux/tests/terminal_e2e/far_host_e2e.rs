@@ -290,10 +290,6 @@ pub(crate) fn tmp() -> tempfile::TempDir {
         .expect("temporary directory")
 }
 
-pub(crate) fn with_blood() -> bool {
-    std::env::var_os("PHUX_TEST_BLOOD_TUI").is_some()
-}
-
 pub(crate) fn left_in(tmp: &Path) -> usize {
     std::fs::read_dir(tmp).expect("read directory").count()
 }
@@ -358,16 +354,13 @@ fn keys_lost_with_the_link_are_reported_and_not_sent_again() {
     let sent = common::eventually(DEADLINE, || link.swallowed() > before);
     assert!(sent, "never sent the keys:\n{}", client.painted());
     link.cut();
-    // The built-in client does not say that they are lost.
-    if with_blood() {
-        let lost = "Keys typed as the link dropped didn't reach the pane.";
-        // Whoever types on without a pause is told, and nothing of it arrives.
-        let said = common::eventually(DEADLINE, || {
-            client.send(b"echo un''paused\r");
-            client.painted().contains(lost)
-        });
-        assert!(said, "nothing is said:\n{}", client.painted());
-    }
+    let lost = "Keys typed as the link dropped didn't reach the pane.";
+    // Whoever types on without a pause is told, and nothing of it arrives.
+    let said = common::eventually(DEADLINE, || {
+        client.send(b"echo un''paused\r");
+        client.painted().contains(lost)
+    });
+    assert!(said, "nothing is said:\n{}", client.painted());
     far.types_again(&mut client, "after");
     let screen = far.screen();
     assert!(!screen.contains("l''ost"), "sent again: {screen}");
@@ -487,11 +480,10 @@ fn an_attach_works_after_one_that_was_killed() {
     let (link, tmp) = (Link::to(far.addr), tmp());
     let client = far.attached(&link, tmp.path());
     client.signal(libc::SIGKILL);
-    // The Blood client is a process of its own, and ends with its launcher.
-    // The built-in one is that process, and leaves the terminal as it was.
+    // The client is a process of its own, and ends with its launcher.
     // macOS takes the terminal from everyone when the process that led its
     // session dies, which is the launcher here and the shell elsewhere.
-    if with_blood() && !cfg!(target_os = "macos") {
+    if !cfg!(target_os = "macos") {
         common::await_value(
             "the terminal to be given back",
             DEADLINE,

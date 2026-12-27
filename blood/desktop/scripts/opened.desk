@@ -21,9 +21,13 @@ open /usr/bin/env
 type echo in-$PWD-$((1+2)); cat
 key enter
 wait in-/usr/bin-3
-sh phux new -s other --json
+sh phux new -s other --json -- sh -c 'echo hello $((40+2)); exec sh'
 wait ended 0
 open phux://session/other
+wait hello 42
+# An app that a link starts goes there, though its server comes up only after it.
+sh printf 'focus\nwait hello 42\n' > "$HOME/started.desk"; mkdir -p "$HOME/later"; export PHUX_SOCKET="$HOME/later/$SOCK"; (sleep 0.5; phux new -s far --json -- sh -c 'echo hello $((40+2)); exec sh') > /dev/null 2>&1 & "$DESK" --script "$HOME/started.desk" phux://session/far && echo started-$((1+1))
+wait started-2
 type echo in-$((3+4)); cat
 key enter
 wait in-7

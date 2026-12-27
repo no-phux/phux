@@ -16,10 +16,6 @@ pub(super) struct Way {
     pub(super) computer: String,
     pub(super) takes: Takes,
     /// How it is reached: `ssh`, `quic` and the like.
-    #[cfg_attr(
-        not(feature = "blood-tui"),
-        expect(dead_code, reason = "only the Blood UI shows it")
-    )]
     pub(super) through: &'static str,
     /// A server was started there for it.
     #[cfg_attr(
@@ -71,7 +67,6 @@ pub(crate) fn asked_at(socket: &Path) -> Option<String> {
 }
 
 /// The computer behind `socket`, and how it is reached.
-#[cfg(feature = "blood-tui")]
 pub(in crate::commands::attach) fn behind(socket: &Path) -> Option<(String, &'static str)> {
     WAYS.lock()
         .unwrap_or_else(PoisonError::into_inner)

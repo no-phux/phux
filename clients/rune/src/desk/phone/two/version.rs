@@ -17,6 +17,9 @@ use crate::two::Two;
 /// What this app calls itself, on either version.
 const NAME: &str = "phux-rune";
 
+/// Where the computers are kept whose older sessions the person chose.
+const OLDER: &str = "older_sessions";
+
 impl Desk {
     /// Look for protocol 2 at `target`. `false`: the view of 1.x connects.
     pub(in crate::desk) fn meet_two(&mut self, target: &Target) -> bool {
@@ -37,8 +40,10 @@ impl Desk {
         let Ok(computer) = computer else {
             return false;
         };
-        let two = Two::new(computer, self.machines.label().to_owned());
-        let mut on = OnPhone::new(two);
+        let name = self.machines.label().to_owned();
+        let is_older = self.older_sessions().contains(&name);
+        let mut on = OnPhone::new(Two::new(computer, name));
+        on.aside = is_older.then_some(Aside::Chosen);
         on.target = Some(target.clone());
         if let Some(native) = &mut self.native {
             native.presence = None;
@@ -48,7 +53,7 @@ impl Desk {
         }
         self.leave_two();
         self.put_two(Box::new(on));
-        true
+        !is_older
     }
 
     /// Step aside for the view of 1.x when only that server is there, and
@@ -67,14 +72,41 @@ impl Desk {
             (State::Old, Some(Aside::OnlyOld)) if now != was && now != Status::Attached => {
                 on.two.computer.look();
             }
+            // The older server they chose is not there any more.
+            (State::Here(welcome), Some(Aside::Chosen))
+                if !welcome.old_too && now.is_terminal() =>
+            {
+                self.show_new();
+            }
             _ => {}
         }
+    }
+
+    /// The computers whose older sessions the person chose.
+    pub(crate) fn older_sessions(&self) -> Vec<String> {
+        self.prefs.get(OLDER).unwrap_or_default()
+    }
+
+    /// Keep what the person chose for this computer, for when the app starts
+    /// again.
+    fn keep_choice(&mut self, is_older: bool) {
+        let name = self.machines.label().to_owned();
+        let mut names = self.older_sessions();
+        if names.contains(&name) == is_older {
+            return;
+        }
+        names.retain(|other| *other != name);
+        names.extend(is_older.then_some(name));
+        let _ = self.prefs.set(OLDER, &names);
     }
 
     /// Show the 1.x server of this computer.
     pub(crate) fn show_old(&mut self, why: Aside) {
         // What was asked is about blocks that go off the screen.
         self.retire_pending();
+        if why == Aside::Chosen {
+            self.keep_choice(true);
+        }
         let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) else {
             return;
         };
@@ -86,6 +118,7 @@ impl Desk {
 
     /// Show protocol 2 again.
     pub(crate) fn show_new(&mut self) {
+        self.keep_choice(false);
         if let Some(on) = self.phone.as_mut().and_then(Phone::two_mut) {
             on.aside = None;
         }

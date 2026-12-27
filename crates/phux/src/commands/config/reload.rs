@@ -6,12 +6,38 @@ use std::process::ExitCode;
 
 use phux_config::loader as config_loader;
 
-/// Why an attached TUI would refuse to reload `path`, judged by the same
-/// strict build it runs (layered loader, status-bar widgets, and every
-/// binding), so the CLI never reports "config OK" for a file the clients
-/// then reject.
+/// What `phux config check` and `phux lua check` have against `path` and the
+/// Lua file beside it: such a file is not handed to anybody.
 fn reload_refusal(path: &Path) -> Option<String> {
-    phux_tui::settings::TuiSettings::load_strict(path).err()
+    let text = match std::fs::read_to_string(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Some(format!("cannot read {}: {err}", path.display())),
+        Ok(text) => text,
+    };
+    let mut findings = match phux_config::check::check(&text, path) {
+        Ok(report) => report.findings,
+        Err(err) => return Some(err.to_string()),
+    };
+    findings.retain(|finding| finding.severity == phux_config::Severity::Error);
+    if !findings.is_empty() {
+        return Some(super::finding_summary(&findings));
+    }
+    lua_refusal(path)
+}
+
+/// Why the Lua file of the `config.toml` at `config` does not load, if it has
+/// one that does not.
+fn lua_refusal(config: &Path) -> Option<String> {
+    let cfg = match config_loader::load_from(config) {
+        Ok(cfg) => cfg,
+        Err(err) => return Some(err.to_string()),
+    };
+    let path = cfg.lua.init_path(config.parent()?)?;
+    let loaded = phux_lua::worker::inspect_for_report(&path, true);
+    let mut faults = loaded.diagnostics.iter();
+    let fault = faults.find(|fault| fault.level == phux_lua::Level::Error);
+    let why = loaded.error.or_else(|| fault.map(ToString::to_string))?;
+    Some(format!("{}: {why}", path.display()))
 }
 
 /// `phux config reload`: validate the config locally (a broken file fails
@@ -19,7 +45,7 @@ fn reload_refusal(path: &Path) -> Option<String> {
 /// with a fresh nonce; each client re-reads its own file, and a server that
 /// can say so reports whether it applied its own re-read.
 pub(super) fn run_config_reload(socket: Option<PathBuf>, json: bool) -> ExitCode {
-    // 1. Validate locally with the build the clients run on reload.
+    // 1. Validate locally.
     let config_path = config_loader::config_path();
     if let Some(err) = reload_refusal(&config_path) {
         error!("config invalid, not signalling reload: {err}");
@@ -224,11 +250,9 @@ fn reload_outcome(value: Option<&[u8]>, nonce: &str) -> Result<Reloaded, ReloadR
 
 #[cfg(test)]
 mod tests {
-    /// `config reload` judges the file the way the attached clients will: a
-    /// binding to a misspelled action parses fine but is refused on reload,
-    /// so the CLI must refuse it too instead of printing "config OK".
+    /// A binding to a misspelled action parses, and Lua is a file of its own.
     #[test]
-    fn reload_refusal_matches_the_clients_strict_build() {
+    fn a_config_that_a_check_faults_is_not_signalled() {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("config.toml");
 
@@ -243,6 +267,10 @@ mod tests {
         std::fs::write(&path, "[keybindings.prefix-table]\nc = \"new-window\"\n")
             .expect("write config");
         assert_eq!(super::reload_refusal(&path), None);
+
+        std::fs::write(dir.path().join("init.lua"), "error('no')").expect("write init.lua");
+        let refusal = super::reload_refusal(&path).expect("broken Lua refused");
+        assert!(refusal.contains("no"), "{refusal}");
     }
 
     /// The lines claim what the server said it did, and no more.

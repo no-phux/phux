@@ -107,7 +107,8 @@ fn a_program_that_does_not_read_holds_up_nobody() {
 fn a_new_session_refused_inside_a_block_is_not_made() {
     let server = Server::new();
     let phux_path = built("phux").into_string().unwrap();
-    let script = format!("{phux_path} new inner; echo code $?; exec cat");
+    // What the tests build has no client, which it would say first.
+    let script = format!("PHUX_BLOOD_TUI=x {phux_path} new inner; echo code $?; exec cat");
     let at = with(&server, "work", &["/bin/sh", "-c", &script]);
     shows(&server, &at, "code 2");
     let sessions = phux(&server, &["ls", "--json"]).json()["sessions"].clone();

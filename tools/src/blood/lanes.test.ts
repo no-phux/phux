@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
-import { greens, lanes, only, PARTIAL } from "./lanes.ts";
+import { greens, isQuick, lanes, only, PARTIAL } from "./lanes.ts";
 
 const chosen = (paths: string[] | undefined, released = false): string =>
   Object.entries(lanes(paths, released))
@@ -80,6 +80,33 @@ test("a pushed commit is green when the run of its push is, whatever the clock's
   // A lane's branch, and what `roll` commits, have no run of a push.
   expect(greens([clock, run("push", "failure", y)])).toEqual([x]);
   expect(greens([{ ...clock, displayTitle: "only client" }])).toEqual([]);
+});
+
+test("the app alone is out before the whole list is over, unless a push came to a red end", () => {
+  const [base, later] = ["a".repeat(40), "b".repeat(40)];
+  const run = (headSha: string, conclusion: string, event = "push"): object => ({
+    event,
+    conclusion,
+    headSha,
+  });
+  const green = run(base, "success");
+  const app = ["blood/desktop/app/app.blood", "blood/desktop/README.md", "docs/install.md"];
+  expect(isQuick(app, [green], base)).toBe(true);
+  // The list of the push before may still run.
+  expect(isQuick(app, [run(later, ""), green], base)).toBe(true);
+  expect(isQuick(app, [run(later, "failure"), green], base)).toBe(false);
+  expect(isQuick(app, [run(later, "cancelled"), green], base)).toBe(false);
+  // The clock tries more than a push does.
+  expect(isQuick(app, [run(later, "failure", "workflow_dispatch"), green], base)).toBe(true);
+  expect(isQuick(app, [green, run(later, "failure")], base)).toBe(true);
+  for (const other of [
+    "blood/client/src/app.blood",
+    "blood/desktop/patches/0001-a.patch",
+    "packaging/blood-desktop/build.sh",
+    "tools/src/blood/desk.ts",
+    ".github/workflows/blood.yml",
+  ])
+    expect(isQuick([...app, other], [green], base)).toBe(false);
 });
 
 test("a release needs the engine whatever changed", () => {

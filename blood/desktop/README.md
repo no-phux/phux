@@ -118,6 +118,37 @@ Run `bun tools/main.ts design-gen` and `bun tools/main.ts design-gen --check` af
 
 Draw with `f.look` and `f.look.finish`. Keep hit areas, keyboard behavior and accessibility independent of style.
 
+## Polish it live
+
+```sh
+bun tools/main.ts desk live                  # against a server and a home of its own, which end with it
+bun tools/main.ts desk live --own            # against your own server, with your settings
+```
+
+This builds the app and opens it as `Phux Live` beside the installed one. Save a file in `blood/desktop` or
+`blood/client`: the app is built and starts again with the same windows. When the build fails, the compiler says why
+and the app stays. Quit the app, or press ctrl-c, to end it. The first time takes minutes: it fetches the pinned
+compiler. `--socket PATH` is any other server. The server's phux is `PHUX`, else `target/debug/phux`, else the installed
+one. The code is not optimized, so judge speed and long motion with `--release`, which builds slower.
+
+To look at one state as a picture, write the way to it as a script and open what it wrote. A new script needs no more:
+
+```sh
+cat >blood/desktop/scripts/find-empty.desk <<'END'
+focus
+click Find
+wait Commands
+type nothing has this name
+wait Nothing matches
+shot find-empty.png
+END
+DESK_LINE=2.0 PHUX=$(command -v phux) bun tools/main.ts desk run --out /tmp/looks blood/desktop/scripts/find-empty.desk
+```
+
+The picture is in `/tmp/looks/find-empty`. A `wait` says what must be there, and fails without it. CI runs every
+file in `scripts/`, on Linux and on a Mac, and keeps the pictures of each run. The steps are listed below.
+Before you push: `desk check`, `desk test .` and the scripts of what you touched.
+
 ## Check and look
 
 From the root of the repo. The first build takes some minutes, later ones seconds.
@@ -159,6 +190,11 @@ never the one on `PATH`. `--jobs 8` runs eight scripts at a time. Several script
 In a `sh` step `$REPO` is this repo. A script that needs a command says so, `# needs COMMAND`, and is skipped when that phux lacks it. The last lines name
 each script that was skipped or failed, with the reason, and count. In CI a skip fails, unless
 `--may-skip NAME=REASON` is in the workflow.
+`DESK_LATE=300` makes the machine slow: each `phux` starts so many milliseconds late, and the app hears the server so late.
+Run a new script with it too. Red only then means one of two things. The app drops what a person asked while it still waited
+for something: mend the app. Or the script goes on before the picture shows what it uses next: wait for that. A longer
+wait mends neither. `old-server`, `said`, `second` and `stopped` are red with it for nothing, as they need the server
+itself and not a way to it, and `older` is, as it has too much to fetch.
 `--config FILE` is more for that server's config, and `NAME.toml` beside `NAME.desk` is taken by itself. Never start the app by hand without
 `PHUX_SOCKET` set to such a server: it would attach to your own.
 
