@@ -7,9 +7,12 @@ use std::sync::mpsc::channel;
 
 use phux_client::blocks::Tries;
 use phux_client::blocks::forward::{Ports, Said};
+use phux_client::ports::PortsRecord;
 use phux_client_runtime::local_forward::Port;
 use phux_protocol::forward::ForwardListener;
+use phux_protocol::v2 as wire;
 use phux_protocol::v2::forward::LIST;
+use phux_protocol::v2::terminal::{PORTS, PORTS_JSON};
 
 use super::{Paired, Phone, Tested};
 use crate::server::{SOON, until};
@@ -92,6 +95,23 @@ fn a_page_of_the_computer_opens_on_the_phone() -> Tested {
             TcpStream::connect(here).is_err().then_some(())
         });
     }
+    paired.here.stops()?;
+    let mut server = paired.server;
+    server.wait()?;
+    Ok(())
+}
+
+/// A phone may ask a block which ports its programs listen on.
+#[test]
+fn a_block_says_what_listens_in_it() -> Tested {
+    let paired = Paired::new()?;
+    let mut phone = Phone::new(paired.target(&format!("quic://{}", paired.quic))?)?;
+    let session = phone.shows();
+    let block = phone.opens(session)?.block;
+    let nothing = wire::Opaque::new(PORTS_JSON, "");
+    let to = wire::Target::Block(block);
+    let listens: PortsRecord = phone.reads_of(to, PORTS, nothing)?;
+    assert!(listens.ports.is_empty());
     paired.here.stops()?;
     let mut server = paired.server;
     server.wait()?;

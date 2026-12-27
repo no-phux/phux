@@ -4,6 +4,8 @@ use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use phux_client::blocks::Tries;
+use phux_client::blocks::forward::Ports;
 use phux_client_runtime::Target;
 use rune::TouchPhase;
 
@@ -74,9 +76,10 @@ fn a_page_of_the_computer_gets_a_port_here_and_stays_in_the_app() {
     let (wakes, waits) = channel();
     phone.rt.update(|desk, _| {
         desk.native = Some(Platform::test());
-        desk.listen(Arc::new(move || wakes.send(()).unwrap_or_default()));
         let on = desk.phone.as_mut().unwrap().two_mut().unwrap();
-        on.target = Some(Target::ws("ws://127.0.0.1:1"));
+        let wake = Arc::new(move || wakes.send(()).unwrap_or_default());
+        let nowhere = Target::ws("ws://127.0.0.1:1");
+        on.ports = Ports::new(nowhere, "phone", Tries::default(), wake).ok();
     });
     phone.tap_letter(12.0, 0.0);
     let desk = &mut phone.rt.state;

@@ -433,7 +433,7 @@ impl Scene {
         self.answers(request_id, &ApprovalsAnswer { seen, approvals });
     }
 
-    fn answers(&self, request_id: u32, answer: &impl serde::Serialize) {
+    pub(crate) fn answers(&self, request_id: u32, answer: &impl serde::Serialize) {
         self.stand_in.says(BlockResult {
             request_id,
             operation: None,

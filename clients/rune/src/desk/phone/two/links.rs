@@ -68,7 +68,7 @@ impl Desk {
     }
 
     /// Open a page of the computer, or a sign-in that comes back to it.
-    fn open_page_of_two(&mut self, open: &Open, tx: &mut Tx) {
+    pub(super) fn open_page_of_two(&mut self, open: &Open, tx: &mut Tx) {
         let url = self.ports_of_two().and_then(|(name, ports)| {
             let local = ports.open(open.port(), open.wanted());
             local
@@ -99,6 +99,16 @@ impl Desk {
         }
         let ports = on.ports.as_ref().ok_or_else(gone)?;
         Ok((&on.two.name, ports))
+    }
+
+    /// End a port that is had here.
+    pub(super) fn stop_port_of_two(&mut self, local: std::net::SocketAddr) {
+        let on = self.phone.as_ref().and_then(Phone::two);
+        let ports = on.and_then(|on| on.ports.as_ref());
+        if ports.is_some_and(|ports| ports.close(local)) {
+            let words = format!("Stopped forwarding localhost:{}", local.port());
+            self.say(NoticeKind::Info, words);
+        }
     }
 
     /// Say what became of the ports of the computers this phone holds.

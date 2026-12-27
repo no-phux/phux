@@ -28,6 +28,8 @@ pub(crate) use reopen::UNDO;
 #[cfg(test)]
 pub(crate) use reopen::{GRACE, TAB_CLOSED};
 mod scripted;
+#[cfg(feature = "line2")]
+pub(super) use scripted::shell_then_stay;
 mod strip;
 mod zoom;
 

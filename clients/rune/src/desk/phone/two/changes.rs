@@ -19,8 +19,13 @@ impl Desk {
     pub(crate) fn open_session_in_two(&mut self) {
         let query = self.phone.as_ref().map(|phone| phone.query.text.trim());
         let name = query.unwrap_or_default().to_owned();
+        self.make_session_in_two(&name);
+    }
+
+    /// Go to the session of that name, or make it. No name: one that is free.
+    pub(super) fn make_session_in_two(&mut self, name: &str) {
         if !name.is_empty()
-            && let Err(why) = check_session_name(&name)
+            && let Err(why) = check_session_name(name)
         {
             return self.say(NoticeKind::Error, why.to_string());
         }
@@ -30,7 +35,7 @@ impl Desk {
             .and_then(Phone::two_mut)
             .filter(|on| !on.two.is_making())
         {
-            on.two.open_session(&name);
+            on.two.open_session(name);
         }
     }
 

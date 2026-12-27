@@ -68,6 +68,21 @@ impl Two {
         }
     }
 
+    /// A tab with this program in the session on screen.
+    pub(crate) fn run_in_tab(&mut self, argv: Vec<String>) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        let launch = TerminalLaunch {
+            argv,
+            cwd: self.folder().map(Into::into),
+            ..TerminalLaunch::default()
+        };
+        for tab in terminal(launch) {
+            self.make(What::Make, Request::open_tab(session, None, &tab));
+        }
+    }
+
     pub(super) fn make(&mut self, what: What, request: Request) {
         let operation = self.once(what, Once::Change(request));
         self.going = Some(Going::Asked(operation));

@@ -191,7 +191,16 @@ impl Phone {
     /// What the host answers to a read.
     fn reads<T: serde::de::DeserializeOwned>(&mut self, method: &str) -> serde_json::Result<T> {
         let ask = wire::Opaque::new(JSON, "{}");
-        let asked = self.computer.read(wire::Target::Host, method, ask);
+        self.reads_of(wire::Target::Host, method, ask)
+    }
+
+    fn reads_of<T: serde::de::DeserializeOwned>(
+        &mut self,
+        to: wire::Target,
+        method: &str,
+        ask: wire::Opaque,
+    ) -> serde_json::Result<T> {
+        let asked = self.computer.read(to, method, ask);
         let bytes = self.hears(method, |news| match news {
             News::Said(said) => match &**said {
                 ToClient::BlockResult(answer) if Some(answer.request_id) == asked => {

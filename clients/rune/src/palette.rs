@@ -66,6 +66,12 @@ pub enum Target {
     StopForwards,
     /// Forward this port from the pane's machine, for a page that calls it.
     ForwardPort(ResourceId, u16),
+    /// A session of a computer over protocol 2, or a block in it.
+    #[cfg(feature = "line2")]
+    OnTwo(phux_core::SessionKey, Option<phux_core::block::BlockKey>),
+    /// A page that a program there serves on this port.
+    #[cfg(feature = "line2")]
+    Page(u16),
     /// A feature's own row, by the id its `Feature::palette` gave it.
     Feature(String),
     /// A Settings row, by its title: a switch flips, anything else opens

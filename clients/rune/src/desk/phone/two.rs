@@ -31,6 +31,7 @@ mod approvals;
 mod beside;
 mod changes;
 mod choosing;
+mod commands;
 mod composer;
 mod files;
 mod find;

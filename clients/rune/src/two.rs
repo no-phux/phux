@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use phux_client::blocks::{Became, Computer, News, Once, State};
-use phux_client_core::blocks::{HostView, Own, Request, SessionView, title};
+use phux_client_core::blocks::{HostView, Own, Request, SessionLine, SessionView, title};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, TabKey};
 use phux_protocol::v2 as wire;
@@ -27,6 +27,7 @@ pub(crate) mod given;
 pub(crate) mod inbox;
 mod linked;
 pub(crate) mod pane;
+mod ports;
 mod talk;
 
 use approvals::Approvals;
@@ -35,6 +36,7 @@ use given::What;
 use inbox::Answers;
 use linked::Linked;
 use pane::Pane;
+use ports::Pages;
 
 /// One computer over protocol 2, and what this phone shows of it.
 #[derive(Debug)]
@@ -54,6 +56,7 @@ pub(crate) struct Two {
     pub(crate) answers: Answers,
     pub(crate) approvals: Approvals,
     pub(crate) linked: Linked,
+    pages: Pages,
     /// One that this one leads to is on the screen.
     rests: bool,
     /// What was given and is not known to be done.
@@ -109,6 +112,7 @@ impl Two {
             answers: Answers::default(),
             approvals: Approvals::default(),
             linked: Linked::default(),
+            pages: Pages::default(),
             rests: false,
             owed: BTreeMap::new(),
             files: VecDeque::new(),
@@ -188,7 +192,7 @@ impl Two {
         if taken {
             return;
         }
-        if self.hear_approvals(message) || self.hear_linked(message) {
+        if self.hear_approvals(message) || self.hear_linked(message) || self.hear_pages(message) {
             return;
         }
         if self.hear_file(message, place, &mut turn.refused) {
@@ -540,8 +544,15 @@ impl Two {
 
 /// Whether a session is one of this host. Those of linked ones are in its
 /// lists too, and only a link to them reaches their blocks.
-pub(crate) fn is_here(host: &HostView, line: &phux_client_core::blocks::SessionLine) -> bool {
+pub(crate) fn is_here(host: &HostView, line: &SessionLine) -> bool {
     line.host == host.host()
+}
+
+/// Whether a list of sessions has it. Where new things land that name no
+/// session is not worth a line while it is empty.
+pub(crate) fn is_listed(host: &HostView, line: &SessionLine) -> bool {
+    let is_empty = line.blocks == 0 && line.session.key == host.intake();
+    is_here(host, line) && !is_empty
 }
 
 pub(crate) const fn block_key(block: BlockKey) -> wire::BlockKey {

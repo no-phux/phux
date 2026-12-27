@@ -23,6 +23,10 @@ impl Desk {
         if self.refuse_too_old(action) {
             return;
         }
+        #[cfg(feature = "line2")]
+        if self.command_on_two(action) {
+            return;
+        }
         let tab = self.shown_tab();
         let find_open = self.is_finding();
         match action {

@@ -37,10 +37,8 @@ phux 2.0:
   a swipe sideways goes through them, with a small map of where they lie.
 - Split a pane, or rename a session or a tab. New sessions and tabs can be
   made, and sessions, tabs and panes closed.
-- Open the command menu from the key bar.
 - See previews of the panes in the switcher.
 - Read an agent's session as a chat. Its terminal shows as usual.
-- See the ports that are forwarded, and stop them.
 
 Talk to Phux starts an agent on a paired 2.0 computer, or on one it has
 linked. What you said waits half a minute for the computer. If the agent

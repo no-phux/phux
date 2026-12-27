@@ -53,7 +53,7 @@ impl Two {
         tabs.unwrap_or_default()
     }
 
-    fn tab_beside(&self, step: isize) -> Option<Beside> {
+    pub(super) fn tab_beside(&self, step: isize) -> Option<Beside> {
         let tab = self.tab()?;
         let tabs = self.tabs();
         let at = tabs.iter().position(|other| *other == tab)?;
