@@ -1,10 +1,7 @@
 //! A screen in rectangles.
 
 use phux_client_core::blocks::{Area, Measure, Screen, Spot, Tiles};
-use phux_client_core::layout::{LayoutNode as Tree1, Rect, SplitDir};
-use phux_client_core::multi_pane::pane_rects_in;
 use phux_core::block::{Axis, BlockKey, LayoutNode, Share};
-use phux_protocol::ResourceId;
 use proptest::prelude::*;
 
 fn key(n: u32) -> BlockKey {
@@ -13,8 +10,7 @@ fn key(n: u32) -> BlockKey {
     BlockKey::from_bytes(bytes)
 }
 
-/// The same random layout as this module and as 1.x have it.
-fn layouts() -> impl Strategy<Value = (LayoutNode<Spot>, Tree1)> {
+fn layouts() -> impl Strategy<Value = LayoutNode<Spot>> {
     let leaf = Just(LayoutNode::Leaf(()));
     let shape = leaf.prop_recursive(5, 24, 2, |inner| {
         (any::<bool>(), 1..Share::WHOLE, inner.clone(), inner).prop_map(|(row, part, a, b)| {
@@ -24,11 +20,11 @@ fn layouts() -> impl Strategy<Value = (LayoutNode<Spot>, Tree1)> {
     });
     shape.prop_map(|shape| {
         let mut next = 0;
-        both(&shape, &mut next)
+        numbered(&shape, &mut next)
     })
 }
 
-fn both(node: &LayoutNode<()>, next: &mut u32) -> (LayoutNode<Spot>, Tree1) {
+fn numbered(node: &LayoutNode<()>, next: &mut u32) -> LayoutNode<Spot> {
     let split = match node {
         LayoutNode::Leaf(()) => {
             *next += 1;
@@ -38,28 +34,13 @@ fn both(node: &LayoutNode<()>, next: &mut u32) -> (LayoutNode<Spot>, Tree1) {
                 strip: vec![key(*next)],
                 guests: Vec::new(),
             };
-            return (
-                LayoutNode::Leaf(spot),
-                Tree1::Leaf(ResourceId::local(*next)),
-            );
+            return LayoutNode::Leaf(spot);
         }
         LayoutNode::Split(split) => split,
     };
-    let (first, left) = both(&split.first, next);
-    let (second, right) = both(&split.second, next);
-    let dir = match split.axis {
-        Axis::Row => SplitDir::Horizontal,
-        Axis::Column => SplitDir::Vertical,
-    };
-    let ratio = f32::from(split.share.get()) / f32::from(Share::WHOLE);
-    let tree = Tree1::Split {
-        dir,
-        ratio,
-        left: Box::new(left),
-        right: Box::new(right),
-    };
-    let new = LayoutNode::split(split.axis, split.share, first, second);
-    (new, tree)
+    let first = numbered(&split.first, next);
+    let second = numbered(&split.second, next);
+    LayoutNode::split(split.axis, split.share, first, second)
 }
 
 const fn screen(layout: LayoutNode<Spot>) -> Screen {
@@ -90,7 +71,7 @@ fn fills(tiles: &Tiles, area: Area) {
 proptest! {
     #[test]
     fn rectangles_fill_the_area_exactly(
-        (layout, _) in layouts(),
+        layout in layouts(),
         (x, y, width, height) in (0..9_u32, 0..9_u32, 0..90_u32, 0..60_u32),
         gap in 0..4_u32,
     ) {
@@ -99,26 +80,6 @@ proptest! {
             let tiles = screen(layout.clone()).tile(area, measure);
             prop_assert_eq!(tiles.spots.len(), layout.leaves().len());
             fills(&tiles, area);
-        }
-    }
-
-    #[test]
-    fn cells_are_cut_as_1x_cuts_them(
-        (layout, tree) in layouts(),
-        (width, height) in (1..240_u16, 1..100_u16),
-    ) {
-        let area = Area { x: 3, y: 1, width: width.into(), height: height.into() };
-        let tiles = screen(layout).tile(area, Measure::CELLS);
-        let old = pane_rects_in(&tree, Rect { x: 3, y: 1, w: width, h: height });
-        for (n, tile) in (1..).zip(&tiles.spots) {
-            let rect = old[&ResourceId::local(n)];
-            let same = [rect.x, rect.y, rect.w, rect.h].map(u32::from);
-            let new = tile.area;
-            // A share that is no `f32` may land on the other side of a half.
-            let close = [new.x, new.y, new.width, new.height].into_iter().zip(same);
-            for (ours, theirs) in close {
-                prop_assert!(ours.abs_diff(theirs) <= 1, "{:?} {:?}", new, rect);
-            }
         }
     }
 

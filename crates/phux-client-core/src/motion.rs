@@ -100,20 +100,6 @@ pub fn word_object(cells: &[u32], col: u16, around: bool) -> (u16, u16) {
     )
 }
 
-/// Vi's `ip` (`around` false) or `ap` at `row`: the run of non-blank rows
-/// (or of blank ones) holding it, and for `ap` the blank rows after it.
-#[must_use]
-pub fn paragraph_object(rows: &[Vec<u32>], row: usize, around: bool) -> (usize, usize) {
-    let classes: Vec<u8> = rows
-        .iter()
-        .map(|cells| u8::from(cells.iter().any(|&cell| class(cell) != 0)))
-        .collect();
-    if row >= classes.len() {
-        return (row, row);
-    }
-    object(&classes, row, around)
-}
-
 /// The run of one class holding `at`; `around` adds the blank (class 0) run
 /// after it, or before it when the one after only reaches the edge. On a
 /// blank run, `around` adds the run after it instead.
@@ -139,53 +125,6 @@ fn object(classes: &[u8], at: usize, around: bool) -> (usize, usize) {
         (Some(last), before) if last + 1 < n || before.is_none() => (start, last),
         (_, Some(first)) => (first, end),
         _ => (start, end),
-    }
-}
-
-/// Vi's `%`: from the first bracket at or after `col` on `row`, the cell of
-/// its partner among `rows`, nesting counted; `None` without either.
-#[must_use]
-pub fn matching_bracket(rows: &[Vec<u32>], row: usize, col: usize) -> Option<(usize, usize)> {
-    const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
-    let (col, forward, open, close) =
-        rows.get(row)?
-            .iter()
-            .enumerate()
-            .skip(col)
-            .find_map(|(c, &cell)| {
-                PAIRS.iter().find_map(|&(open, close)| {
-                    let (open, close) = (u32::from(open), u32::from(close));
-                    if cell == open {
-                        Some((c, true, open, close))
-                    } else if cell == close {
-                        Some((c, false, close, open))
-                    } else {
-                        None
-                    }
-                })
-            })?;
-    let cells = rows
-        .iter()
-        .enumerate()
-        .flat_map(|(r, cells)| cells.iter().enumerate().map(move |(c, &cell)| (r, c, cell)));
-    let mut depth = 0_usize;
-    let mut step = |(r, c, cell): (usize, usize, u32)| {
-        if cell == open {
-            depth += 1;
-        } else if cell == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some((r, c));
-            }
-        }
-        None
-    };
-    let flat: Vec<_> = cells.collect();
-    let at = flat.iter().position(|&(r, c, _)| (r, c) == (row, col))?;
-    if forward {
-        flat[at..].iter().copied().find_map(&mut step)
-    } else {
-        flat[..=at].iter().rev().copied().find_map(&mut step)
     }
 }
 
@@ -251,35 +190,5 @@ mod tests {
         assert_eq!(word_object(&row, 0, true), (0, 4));
         let tail = cells("ab cd   ");
         assert_eq!(word_object(&tail, 3, true), (2, 4));
-    }
-
-    #[test]
-    fn paragraph_objects_are_runs_of_non_blank_rows() {
-        let rows: Vec<Vec<u32>> = ["one", "two", "", "   ", "three", ""]
-            .iter()
-            .map(|row| cells(row))
-            .collect();
-        assert_eq!(paragraph_object(&rows, 1, false), (0, 1));
-        assert_eq!(paragraph_object(&rows, 0, true), (0, 3));
-        assert_eq!(paragraph_object(&rows, 2, false), (2, 3));
-        // The blank row after the last paragraph only reaches the edge, so ap
-        // takes the blanks before it.
-        assert_eq!(paragraph_object(&rows, 4, true), (2, 4));
-    }
-
-    #[test]
-    fn matching_bracket_counts_nesting_across_rows() {
-        let rows: Vec<Vec<u32>> = ["fn f(a) {", "  if (b[0]) {}", "}"]
-            .iter()
-            .map(|row| cells(row))
-            .collect();
-        // From before the bracket, the first one on the row is used.
-        assert_eq!(matching_bracket(&rows, 0, 0), Some((0, 6)));
-        assert_eq!(matching_bracket(&rows, 0, 8), Some((2, 0)));
-        assert_eq!(matching_bracket(&rows, 2, 0), Some((0, 8)));
-        assert_eq!(matching_bracket(&rows, 1, 5), Some((1, 10)));
-        assert_eq!(matching_bracket(&rows, 1, 13), Some((1, 12)));
-        assert_eq!(matching_bracket(&rows, 1, 14), None);
-        assert_eq!(matching_bracket(&rows[..2], 0, 8), None);
     }
 }

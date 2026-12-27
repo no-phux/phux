@@ -37,7 +37,8 @@ impl Link {
     }
 }
 
-fn upload_ack(answer: &wire::Opaque) -> Result<FileUploadAck, LinkError> {
+/// What an answer to `PUT` says.
+pub(super) fn upload_ack(answer: &wire::Opaque) -> Result<FileUploadAck, LinkError> {
     if answer.format.as_str() != REPLY {
         return Err(LinkError::Nonsense(format!("{PUT} answers in {REPLY}")));
     }

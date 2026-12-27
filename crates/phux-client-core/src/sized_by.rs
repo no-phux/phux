@@ -71,13 +71,6 @@ impl SizedBy {
     pub fn summary(&self) -> String {
         format!("Sized by {}", self.owner_label())
     }
-
-    /// `"Sized by NAME's phone · Lock view size takes it back"`, for a
-    /// text-only margin such as the TUI letterbox.
-    #[must_use]
-    pub fn letterbox_note(&self) -> String {
-        format!("{} · Lock view size takes it back", self.summary())
-    }
 }
 
 fn device_word(platform: &str) -> &str {
@@ -114,10 +107,6 @@ mod tests {
         };
         assert!(!phone.is_own(own));
         assert_eq!(phone.summary(), "Sized by phux-rune's phone");
-        assert_eq!(
-            phone.letterbox_note(),
-            "Sized by phux-rune's phone · Lock view size takes it back"
-        );
 
         assert_eq!(
             SizedBy::parse(br#"{"client":7,"platform":"macos"}"#)
@@ -135,7 +124,7 @@ mod tests {
         );
 
         let Some(mine) =
-            SizedBy::parse(br#"{"client":3,"client_name":"phux-tui","platform":"macos"}"#)
+            SizedBy::parse(br#"{"client":3,"client_name":"bphux/0.1.0","platform":"macos"}"#)
         else {
             panic!("own client record should parse");
         };

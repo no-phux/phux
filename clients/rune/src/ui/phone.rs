@@ -325,7 +325,8 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
             .min_h(0.0)
             .min_w(0.0)
             .child(returning(shown, desk))
-            .children(notices(desk, p));
+            // An open page has its own copy, over it.
+            .children(desk.phone_page().is_none().then(|| notices(desk, p)).into_iter().flatten());
     }
     let question = question(desk, p);
     let terminal = returning(panes::view(desk, p, cx), desk);

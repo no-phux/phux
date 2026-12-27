@@ -1,20 +1,15 @@
-//! Which terminal UI an attach uses. A build of the `blood` channel carries the
-//! Blood client in its own executable, so that an update or a rollback replaces
-//! both as one, and uses it unless the person chose the Rust UI.
+//! Which client an attach runs. A release carries it in its own executable, so
+//! that an update or a rollback replaces both as one.
 
-use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 
 use super::CLIENT_ENV;
 
-/// `rust` or `blood`: the terminal UI of this process, whatever the settings say.
-pub(super) const UI_ENV: &str = "PHUX_UI";
-
-/// The Blood client to attach with.
-pub(in crate::commands::attach) enum Client {
-    /// Named by [`CLIENT_ENV`]. It runs or the attach fails.
+/// The client to attach with.
+pub(super) enum Client {
+    /// Named by [`CLIENT_ENV`].
     Named(PathBuf),
-    /// This build's own. The Rust UI takes over when it cannot run.
+    /// This build's own.
     Own(PathBuf),
 }
 
@@ -34,51 +29,44 @@ impl Client {
     }
 }
 
-/// The client to attach with, or none for the Rust UI. Says so when the client
-/// this build carries should have been used and cannot run.
-pub(in crate::commands::attach) async fn chosen() -> Option<Client> {
+fn named() -> Option<PathBuf> {
     let named = std::env::var_os(CLIENT_ENV).filter(|path| !path.is_empty());
-    if let Some(path) = named {
-        return Some(Client::Named(path.into()));
+    named.map(PathBuf::from)
+}
+
+/// Whether there is one at all: a build from source carries none.
+pub(in crate::commands::attach) fn is_here() -> bool {
+    !CARRIED.is_empty() || named().is_some()
+}
+
+/// The client to attach with, or why the one this build carries cannot run.
+pub(super) async fn chosen() -> Result<Client, String> {
+    if let Some(path) = named() {
+        return Ok(Client::Named(path));
     }
-    // Without a terminal there is nothing to choose, and the Rust UI says so.
-    if CARRIED.is_empty() || !std::io::stdin().is_terminal() {
-        return None;
-    }
-    if !wanted(std::env::var(UI_ENV).ok().as_deref(), setting) {
-        return None;
-    }
-    let directory = phux_config::instance::state_dir().join("blood-ui");
     // Signing changes it after the build, so the compiler must not know what is in it.
-    let ready = match own::Carried::read(std::hint::black_box(CARRIED)) {
-        Some(carried) => own::ready(&directory, &carried).await,
-        None => Err("this build does not hold it whole".to_owned()),
-    };
-    match ready {
-        Ok(path) => Some(Client::Own(path)),
-        Err(why) => {
-            warn!("the Blood UI cannot start ({why}); using the Rust UI");
-            None
+    let carried = own::Carried::read(std::hint::black_box(CARRIED))
+        .ok_or_else(|| "this build does not hold it whole".to_owned())?;
+    let kept = phux_config::instance::state_dir().join("blood-ui");
+    match own::ready(&kept, &carried).await {
+        Ok(path) => Ok(Client::Own(path)),
+        // Home is read-only, say, or nothing in it may be run.
+        Err(why) => match runtime_dir() {
+            Some(directory) => own::ready(&directory.join("blood-ui"), &carried).await,
+            None => Err(String::new()),
         }
+        .map(Client::Own)
+        .map_err(|_| why),
     }
 }
 
-/// `labs.blood-ui`. A config that cannot be read is reported elsewhere.
-fn setting() -> bool {
-    let id = phux_config::labs::BLOOD_UI;
-    phux_config::loader::load().map_or(true, |config| config.labs.get(id).unwrap_or(true))
-}
-
-fn wanted(asked: Option<&str>, setting: impl FnOnce() -> bool) -> bool {
-    match asked {
-        Some("rust") => false,
-        Some("blood") => true,
-        None | Some("") => setting(),
-        Some(other) => {
-            warn!("{UI_ENV} is `rust` or `blood`, not `{other}`; ignoring it");
-            setting()
-        }
-    }
+/// Where this user's sockets are, if it is there: in `/tmp` the name could be
+/// another's.
+fn runtime_dir() -> Option<PathBuf> {
+    let directory = phux_config::instance::runtime_dir();
+    phux_config::instance::runtime_dirs()
+        .contains(&directory)
+        .then_some(directory)
 }
 
 #[cfg(blood_client)]
@@ -309,25 +297,6 @@ mod own {
             let nowhere = ready(&file, &RUNS).await;
             assert!(nowhere.is_err_and(|why| why.starts_with("writing ")));
             Ok(())
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::wanted;
-
-    #[test]
-    fn the_variable_goes_before_the_setting() {
-        for (asked, setting, blood) in [
-            (None, true, true),
-            (None, false, false),
-            (Some(""), false, false),
-            (Some("rust"), true, false),
-            (Some("blood"), false, true),
-            (Some("go"), true, true),
-        ] {
-            assert_eq!(wanted(asked, || setting), blood, "{asked:?} {setting}");
         }
     }
 }

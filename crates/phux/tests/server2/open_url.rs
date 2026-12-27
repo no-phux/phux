@@ -5,7 +5,7 @@ use phux_protocol::v2::client::Hello;
 
 use crate::cli::{phux, shows};
 use crate::client::Client;
-use crate::desk::with_sh;
+use crate::life::with_sh;
 use crate::server::{Server, built};
 
 /// Whoever asks learns whether the person agreed, and nothing is typed.

@@ -5,7 +5,7 @@ namespace bphux.state
 pub struct Popup { pub pane: PaneId, pub title: str, pub hold: bool = true }
 
 /// The cells of the box and of the terminal inside its border: four fifths of `area`, but at least
-/// 24 by 8 where there is room. The numbers are `crates/phux-tui/src/attach/floating.rs`'s.
+/// 24 by 8 where there is room.
 pub fn popup_box(area: Rect) -> (Rect, Rect) {
     let w = std.num.min(std.num.max(area.w * 4 / 5, 24), area.w)
     let h = std.num.min(std.num.max(area.h * 4 / 5, 8), area.h)

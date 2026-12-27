@@ -1,11 +1,19 @@
 //! Where a phone keeps the computer that it shows over protocol 2, and those
 //! that it left while they owed something.
 
+use std::time::Duration;
+
+use rune::Tx;
+
 use super::OnPhone;
-use crate::desk::Desk;
 use crate::desk::phone::Phone;
-use crate::two::Turn;
+use crate::desk::{Desk, NoticeKind};
 use crate::two::given::Given;
+use crate::two::{Turn, Two};
+
+/// How often to look whether one that was left is done with: its files and its
+/// Undo end by the clock, of which nothing else says anything.
+const LOOKS: Duration = Duration::from_secs(1);
 
 /// See the [module](self).
 #[derive(Debug, Default)]
@@ -41,29 +49,56 @@ impl Desk {
         on.is_some_and(|on| on.two.goes_away(device, to))
     }
 
-    /// Go to another computer. This one stays while it owes something.
+    /// Go to another computer. This one is kept while it owes something, or a
+    /// close on it can be taken back ([`Self::poll_left`]).
     pub(crate) fn leave_two(&mut self) {
-        let owed = self.take_two().and_then(|on| on.two.leave());
+        let left = self.take_two().map(|on| on.two.leave());
         if let Some(phone) = &mut self.phone {
-            phone.two.given.left.extend(owed);
+            phone.two.given.left.extend(left);
         }
     }
 
     /// Say what became of the things that were given to computers that are
     /// not on the screen any more.
-    pub(super) fn poll_left(&mut self) -> bool {
+    pub(super) fn poll_left(&mut self, tx: &mut Tx) -> bool {
+        let clock = self.clock;
         let Some(phone) = &mut self.phone else {
             return false;
         };
-        let mut refused = Vec::new();
-        phone.two.given.left.retain_mut(|two| {
-            refused.extend(two.poll_left());
-            two.owes()
-        });
-        self.took_turn(Turn {
-            changed: !refused.is_empty(),
-            refused,
-            ..Turn::default()
-        })
+        let given = &mut phone.two.given;
+        let mut all = Turn::default();
+        for two in &mut given.left {
+            let turn = two.poll_left();
+            all.changed |= turn.changed;
+            all.refused.extend(turn.refused);
+            all.closed = turn.closed.or(all.closed);
+        }
+        let changed = self.took_turn(all);
+        let Some(phone) = &mut self.phone else {
+            return changed;
+        };
+        let given = &mut phone.two.given;
+        let undo = given.undo.filter(|(_, until)| clock < *until);
+        let is_kept = |two: &Two| two.owes() || undo.is_some_and(|(undo, _)| two.closed_it(undo));
+        given.left.retain(is_kept);
+        if !given.left.is_empty() {
+            tx.wake_after(LOOKS);
+        }
+        changed
+    }
+
+    /// Take back the last close, on whichever computer it was.
+    pub(super) fn undo_in_two(&mut self) {
+        let Some(phone) = &mut self.phone else { return };
+        let slot = &mut phone.two;
+        let Some((undo, _)) = slot.given.undo.take() else {
+            return;
+        };
+        let on = slot.on.iter_mut().map(|on| &mut on.two);
+        let mut all = on.chain(&mut slot.given.left);
+        if !all.any(|two| two.take_back(undo)) {
+            let words = "Not undone: that computer is not connected";
+            self.say(NoticeKind::Error, words);
+        }
     }
 }

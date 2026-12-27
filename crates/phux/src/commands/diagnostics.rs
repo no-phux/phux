@@ -124,7 +124,7 @@ pub(crate) fn print_attach_error(err: &AttachError, socket_path: &Path, session:
 /// cause), so they stay single-line. `Disconnected` gets its own arm:
 /// the server vanished mid-session, so the remedy is its
 /// log and doctor, not this client's. The fallthrough —
-/// `Protocol`/`Terminal`/`Ghostty`/… — is where the sentence alone was a
+/// `Protocol` and others — is where the sentence alone was a
 /// dead end: those failures leave their reason in this
 /// client's own log, and a `Protocol` error in particular usually means the
 /// binaries disagree, so the remedy block names the client log, `phux
@@ -155,9 +155,6 @@ pub(super) fn attach_error_lines(
             lines.extend(json_err::socket_denied_remedy(io_err, socket_path));
             lines.push("run `phux doctor` for a health check".to_owned());
             lines
-        }
-        AttachError::NotATty => {
-            vec!["attach requires an interactive terminal (stdin is not a TTY).".to_owned()]
         }
         // A mid-session disconnect outside the reconnect window (e.g. `phux
         // new`'s attach tail): the reason lives in the server log.

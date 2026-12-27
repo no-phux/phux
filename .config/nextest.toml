@@ -235,8 +235,8 @@ threads-required = 'num-test-threads'
 #   at /tmp/phux-stup-<pid>-0.sock to answer timed out after 10s
 #
 # It has passed every verify since (7 runs, 2-6s) and 50/50 stress
-# iterations on 825611665, 30 of them beside a 100-iteration phux-tui
-# stress run. The server logs from the failing runs are gone, so the cause
+# iterations on 825611665, 30 of them beside a 100-iteration
+# stress run of another crate. The server logs from the failing runs are gone, so the cause
 # is not known. A retry passes a load-starved upgrade and reports it as
 # FLAKY, so it stays visible. A hang that comes back fails all three tries,
 # so this cannot hide a real regression.

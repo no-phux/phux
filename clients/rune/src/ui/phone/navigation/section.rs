@@ -244,14 +244,14 @@ fn header_actions(desk: &Desk, heading: &Heading<'_>, header: El, disclosure: El
                 .w_full()
                 .justify_end()
                 .children(add)
-                .child(more(id, heading.name, p))
+                .child(more_of(id, heading.name, p))
                 .child(disclosure),
         );
     }
     header_row
         .child(header.grow(1.0).min_w(0.0))
         .children(add)
-        .child(more(id, heading.name, p))
+        .child(more_of(id, heading.name, p))
         .child(disclosure)
 }
 
@@ -302,11 +302,16 @@ fn new_pane(desk: &Desk, id: u32, name: &str, p: &Look) -> El {
 
 /// The session's menu in plain sight: the verbs a hold on its header
 /// opens (Open, New pane, Fold, Rename, Close session), one tap away.
-fn more(id: u32, name: &str, p: &Look) -> El {
+fn more_of(id: u32, name: &str, p: &Look) -> El {
     let key = format!("phone-session-more-{id}");
-    let row = key.clone();
-    control(&key, &format!("More for {name}"), p, move |d, tx| {
-        d.open_phone_more(Held::Session(id), row.clone(), tx);
+    more(&key, name, Held::Session(id), p)
+}
+
+/// A button that opens the menu of `held`.
+pub(super) fn more(key: &str, name: &str, held: Held, p: &Look) -> El {
+    let row = key.to_owned();
+    control(key, &format!("More for {name}"), p, move |d, tx| {
+        d.open_phone_more(held.clone(), row.clone(), tx);
     })
     .px(0.0)
     .center()

@@ -1,12 +1,9 @@
 //! `phux upload` on a 2.0 server. The file is for the machine, so its target
 //! only has to be there, whatever kind it is.
 
-use bytes::Bytes;
-use phux_client::blocks::LinkError;
+use phux_client::blocks::{LinkError, Upload};
 use phux_client::upload::{UploadError, UploadOutcome, UploadReceipt, infer_extension, load_file};
 use phux_protocol::ids::ResourceId;
-use phux_protocol::v2::host::{MAX_PUT, Put};
-use sha2::{Digest, Sha256};
 use tokio::time::{Instant, timeout_at};
 
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes, connect};
@@ -23,17 +20,9 @@ pub(super) async fn run(mut two: Two, args: UploadArgs) -> Done {
     let extension = extension.unwrap_or_else(|| infer_extension(&args.file));
     let data = timeout_at(deadline, load_file(args.file)).await;
     let data = data.unwrap_or(Err(UploadError::Deadline));
-    let data: Bytes = data
-        .map_err(|why| not_begun(&why.to_string(), EXIT_FAILURE))?
-        .into();
-    let sha256 = Sha256::digest(&data).into();
-    let upload = Upload {
-        id: *uuid::Uuid::new_v4().as_bytes(),
-        extension,
-        sha256,
-        data,
-    };
-    let sent = timeout_at(deadline, upload.send(&mut two)).await;
+    let data = data.map_err(|why| not_begun(&why.to_string(), EXIT_FAILURE))?;
+    let upload = Upload::new(extension, data.into());
+    let sent = timeout_at(deadline, send(upload, &mut two)).await;
     let sent = sent.unwrap_or_else(|_| Err(LinkError::Nonsense("it took too long".to_owned())));
     let (outcome, path, code, message) = match sent {
         Ok(path) => (UploadOutcome::Completed, Some(path), None, String::new()),
@@ -59,48 +48,21 @@ fn not_begun(message: &str, status: u8) -> Refusal {
     Refusal::new(codes::TRANSPORT, message, "nothing was sent", status)
 }
 
-struct Upload {
-    id: [u8; 16],
-    extension: String,
-    data: Bytes,
-    sha256: [u8; 32],
-}
-
-impl Upload {
-    /// Send all of it, and where it is there. A connection that breaks is made
-    /// again once; the server knows the piece that it has already.
-    async fn send(&self, two: &mut Two) -> Result<String, LinkError> {
-        let mut at = 0;
-        let mut is_new = false;
-        loop {
-            let ack = match two.link.put_file(&self.piece(at)).await {
-                Err(why) if why.is_lost() && !is_new => {
-                    is_new = true;
-                    two.link = connect(&two.socket).await.map_err(|_| why)?;
-                    continue;
-                }
-                ack => ack?,
-            };
-            let next = usize::try_from(ack.next_offset).unwrap_or(usize::MAX);
-            match ack.path {
-                Some(path) if next == self.data.len() => return Ok(path),
-                None if (at + 1..self.data.len()).contains(&next) => at = next,
-                _ => {
-                    let why = "the server's answer does not fit what was sent";
-                    return Err(LinkError::Nonsense(why.to_owned()));
-                }
+/// Send all of it, and where it is there. A connection that breaks is made
+/// again once.
+async fn send(mut upload: Upload, two: &mut Two) -> Result<String, LinkError> {
+    let mut is_new = false;
+    loop {
+        let ack = match two.link.put_file(&upload.piece()).await {
+            Err(why) if why.is_lost() && !is_new => {
+                is_new = true;
+                two.link = connect(&two.socket).await.map_err(|_| why)?;
+                continue;
             }
-        }
-    }
-
-    fn piece(&self, at: usize) -> Put {
-        let end = self.data.len().min(at + MAX_PUT);
-        Put {
-            upload_id: self.id,
-            offset: at as u64,
-            extension: self.extension.clone(),
-            data: self.data.slice(at..end),
-            sha256: (end == self.data.len()).then_some(self.sha256),
+            ack => ack?,
+        };
+        if let Some(path) = upload.went(ack)? {
+            return Ok(path);
         }
     }
 }

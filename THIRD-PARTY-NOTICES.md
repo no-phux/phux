@@ -80,19 +80,6 @@ Source: https://www.cambus.net/spleen-monospaced-bitmap-fonts/
 
 ---
 
-## phux-crash (Apache-2.0)
-
-`crates/phux-crash` is a trimmed derivative of `xai-crash-handler` in xAI's
-`grok-build` repository, keeping only the fatal-signal terminal restore.
-
-    Copyright 2023-2026 SpaceXAI
-    Licensed under the Apache License, Version 2.0
-
-The crate's own LICENSE and NOTICE travel with it. Local modifications
-are listed in that crate's Cargo.toml header.
-
----
-
 ## Blood (MIT)
 
 phux's terminal engine (`blood/engine`) is written in Blood. It links Blood's

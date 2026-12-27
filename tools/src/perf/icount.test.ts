@@ -109,7 +109,6 @@ test("hot paths mark perfIcountNeeded and docs do not", () => {
     [["benchmarks/icount-baseline.json"], true],
     [["tools/src/perf/icount.ts"], true],
     [["docs/performance.md"], false],
-    [["crates/phux-tui/src/lib.rs"], false],
   ];
   for (const [paths, want] of cases) {
     expect([paths, classifier.classify(paths).perfIcountNeeded]).toEqual([paths, want]);

@@ -5,9 +5,9 @@
 use std::fmt::Write as _;
 
 use phux_config::{Action, Config};
-use phux_tui::render::overlay::which_key::legend;
 
 use super::Page;
+use crate::actions::legend::legend;
 
 /// Actions the popup collapses into one row of four directional keys.
 const DIRECTIONAL: [&str; 2] = ["focus-direction", "resize-pane"];

@@ -37,12 +37,12 @@ function desktop(options = {}) {
   return { host, requests, selections, errors, timers };
 }
 
-test("opens one native terminal in the routed session without a custom panel", async () => {
+test("begins a session of phux in a tab of the routed conversation", async () => {
   expect(manifest.capabilities).toEqual(["terminal"]);
   const { host, requests, selections } = desktop();
   await host.command.run();
   expect(requests).toEqual([{
-    command: "phux", args: ["native", "create", "-s", "opencode", "-c", directory],
+    command: "phux", args: ["new", "-c", directory],
     directory, cwd: directory, title: "Phux",
   }]);
   expect(selections).toEqual([
@@ -74,7 +74,7 @@ test("exact attach respects socket and does not steal focus after navigation", a
   host.id = "ses_two";
   host.listed = true;
   timers.shift()!();
-  expect(requests[0].args).toEqual(["--socket", "/tmp/a b", "native", "attach", "@7"]);
+  expect(requests[0].args).toEqual(["--socket", "/tmp/a b", "attach", "@7"]);
   expect(requests[0].command).toBe("/bin/phux");
   expect(selections).toEqual([]);
 });
@@ -87,7 +87,7 @@ test("remote, read-only, invalid and failed requests never select a fallback", a
   host.writable = false;
   await host.command.run();
   host.writable = true;
-  for (const target of ["@7 --shell", "@0", "@4294967296"]) await host.command.run(target);
+  for (const target of ["@7 --shell", "--viewer", "work\nshop"]) await host.command.run(target);
   expect(requests).toHaveLength(0);
   host.ok = false;
   await host.command.run();

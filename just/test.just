@@ -86,7 +86,7 @@ test-report *ARGS: worktree-claim && (worktree-verify "test-report")
 # `line2` compiles the unfinished 2.0 code in beside 1.x, so its tests run too.
 # It may change nothing else, and only the `blood` channel ships it
 # (tools/src/policy/line2.test.ts).
-TEST_FEATURES := "--features phux-server/measure,phux-server/line2,phux/line2,phux/blood-tui,phux-client/line2,phux-protocol/line2,phux-wire-fixtures/line2"
+TEST_FEATURES := "--features phux-server/measure,phux-server/line2,phux/line2,phux-client/line2,phux-protocol/line2,phux-wire-fixtures/line2"
 
 
 # Compile every target `just test` and `just e2e` run into one nextest archive
@@ -129,7 +129,8 @@ test-archive: worktree-claim
 
 
 # Every other ignored test of 2.0, so that a new one is run too. The one about a
-# film needs ffmpeg. Without a browser, or without a test, this fails.
+# film needs ffmpeg, and those of no_server and box_there need the terminal
+# client (`blood-tui-check`). Without a browser, or without a test, this fails.
 [group('test')]
 [doc('Web pages on a 2.0 server, in the browser that CHROME names.')]
 page-tests: worktree-claim && (worktree-verify "page-tests")
@@ -146,10 +147,11 @@ page-tests: worktree-claim && (worktree-verify "page-tests")
       source=(--archive-file "$PHUX_TEST_ARCHIVE" --workspace-remap "{{justfile_directory()}}")
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
-      --test-threads=1 --no-fail-fast -E 'binary(=server2) - test(/^(page::film|soak)::/)'
+      --test-threads=1 --no-fail-fast -E 'binary(=server2) - test(/^(page::film|soak|no_server|box_there)::/)'
 
 
-# Fast e2e + perf gates (every PR). #[ignore]d out of `just test`; serial +
+# Fast e2e + perf gates (every PR), without the tests that need a terminal
+# client: `just blood-tui-check` runs those. #[ignore]d out of `just test`; serial +
 # retries because these spin a real server+PTY. Keep --workspace so the
 # feature union matches `test` (a `-p` selection recompiles tokio). Filterset
 # names binaries; tools/src/policy/e2e-lanes.test.ts (in `just guards`) fails if an ignored *_e2e.rs is in

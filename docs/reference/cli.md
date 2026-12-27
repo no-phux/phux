@@ -54,7 +54,6 @@ Tabs and panes:
   unlock        Unlock a tab so it can be closed again
   git           Read the Git checkout a pane is in
   open-url      Ask to open a link on your own machine
-  native        Show one pane in a native terminal window
   clipboard     Copy to or paste from your own clipboard
   reopen        Bring back the pane, tab or session closed last
   pane          Name a pane so a person or another agent can reach it
@@ -5587,74 +5586,6 @@ Examples:
     $ phux mv --split vertical @7 work:0.1
 ```
 
-## `phux native`
-
-```text
-Show one pane in a native terminal window
-
-The pane lives on the server; Ctrl-] detaches and the process keeps running.
-
-Usage: phux native <SUBCOMMAND>
-
-Commands:
-  attach  Reattach one exact local pane; never picks the focused one
-  create  Create a pane in a shared persistent session and show it
-  help    Print this message or the help of the given subcommand(s)
-
-Flags:
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
-
-Examples:
-    $ phux native create -- htop
-
-    $ phux native attach @7
-```
-
-## `phux native attach`
-
-```text
-Reattach one exact local pane; never picks the focused one
-
-Usage: phux native attach <TARGET>
-
-Arguments:
-  <TARGET>  Exact terminal address, as printed by `phux ls omarchy` (for example
-            @3).
-
-Flags:
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
-```
-
-## `phux native create`
-
-```text
-Create a pane in a shared persistent session and show it
-
-Usage: phux native create [-s --session <SESSION>] [-c --cwd <CWD>] [COMMAND]…
-
-Arguments:
-  [COMMAND]…  Program and arguments; omitted selects the server's shell.
-
-Flags:
-  -s, --session <SESSION>  Shared session, created persistently if missing.
-                           (default: omarchy)
-  -c, --cwd <CWD>          Working directory (defaults to this client's current
-                           directory).
-  -h, --help               Print help
-
-Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
-```
-
 ## `phux new`
 
 ```text
@@ -7267,9 +7198,9 @@ Exports an asciinema cast, an animated GIF, or an APNG. TARGET is a selector
 (default: the focused pane). Recording one pane neither attaches the session nor
 resizes the pane.
 
---composited records the whole session the way `phux --rec` does (tiled panes,
-dividers, status bar, sidebar) into a virtual viewport of --size pixels (default
-1920x1080, 240x67 cells); real panes keep their size.
+--composited records a whole session in one picture, its panes and the lines
+between them, of --size pixels (default 1920x1080, 240x67 cells); real panes
+keep their size. It needs a 2.0 server.
 
 The format follows the output extension (.cast, .gif, .png, .apng) unless
 --format is given. --from re-renders an existing recording. `phux rec mark
@@ -7282,8 +7213,8 @@ Commands:
   help  Print this message or the help of the given subcommand(s)
 
 Arguments:
-  [TARGET]  Pane selector, or the session to composite. Defaults to the focused
-            pane, or the attached session with --composited.
+  [TARGET]  Pane selector, or a session with --composited. Defaults to the
+            focused pane, or the session you were in last.
 
 Flags:
   -o, --out <PATH>             Output path. The extension picks the format
@@ -7307,12 +7238,11 @@ Flags:
       --cast-version <N>       asciicast format version to write (2 is the
                                interoperable default).
                                (default: 2)
-      --composited             Record the session composite at a virtual
-                               viewport. Attaches with a zero size vote and
-                               never resizes real panes.
-      --size <WIDTHxHEIGHT>    Pixel size of the virtual viewport,
-                               `WIDTHxHEIGHT`. `1920x1080` is the default. The
-                               cast grid is that size floored to an 8x16 cell.
+      --composited             Record a whole session in one picture. No pane is
+                               resized. Needs a 2.0 server.
+      --size <WIDTHxHEIGHT>    Pixel size of that picture, `WIDTHxHEIGHT`.
+                               `1920x1080` is the default. The cast grid is that
+                               size floored to an 8x16 cell.
       --speed-marked <FACTOR>  Play each marked span this many times faster when
                                rendering a GIF or APNG. Greater than 1 and at
                                most 100. The .cast is unchanged.
@@ -9202,10 +9132,10 @@ Flags:
                         registered: all of it, or what `--scrollback` or
                         `--tail` bounds. Refused when no agent is registered in
                         the pane.
-      --rendered        Emit the client's composited multi-pane view (layout,
-                        dividers, status bar) as dense structured cells. Unlike
-                        the default read this attaches, without resizing;
-                        `--cols` / `--rows` size the composite.
+      --rendered        Read a whole session in one picture, its panes and the
+                        lines between them, as dense structured cells. `--cols`
+                        / `--rows` size the picture; no pane is resized. Needs a
+                        2.0 server.
       --format <FMT>    `text` is the default. `html` (inline-styled markup) and
                         `vt` (re-playable escape sequences) render through the
                         server's formatter, verbatim to stdout; `--json` emits
@@ -9215,10 +9145,9 @@ Flags:
                         `phux agent surface|doc snapshot --out` does; a pixel
                         surface needs it. A terminal refuses it: its screen
                         prints on stdout.
-      --cols <COLS>     Composited viewport width for `--rendered` (no TTY to
-                        measure).
+      --cols <COLS>     Width of the picture for `--rendered`.
                         (default: 80)
-      --rows <ROWS>     Composited viewport height for `--rendered`.
+      --rows <ROWS>     Height of the picture for `--rendered`.
                         (default: 24)
   -h, --help            Print help
 

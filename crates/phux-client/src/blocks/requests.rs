@@ -1,6 +1,9 @@
 //! What a command asks a [`Link`]: a question, and the answer to it.
 
 mod files;
+mod upload;
+
+pub use upload::Upload;
 
 use phux_protocol::approvals::Approval;
 use phux_protocol::ids::ApprovalId;

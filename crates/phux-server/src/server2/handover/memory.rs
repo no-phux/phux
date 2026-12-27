@@ -4,6 +4,7 @@
 
 use phux_config::KeepAwake;
 use phux_core::Stamp;
+use phux_core::block::CreatorName;
 use serde::{Deserialize, Serialize};
 
 use super::file::Typed;
@@ -26,6 +27,8 @@ pub(super) struct Memory {
     leases: Vec<Held>,
     /// What a client chose instead of what the configuration says.
     awake: Option<KeepAwake>,
+    /// Creators that the server started, whose parent it stays.
+    makers: Vec<(CreatorName, u32)>,
 }
 
 impl Server {
@@ -44,6 +47,7 @@ impl Server {
             judged: self.answers.all().collect(),
             leases: self.leases.for_a_while().collect(),
             awake: self.awake.asked,
+            makers: self.makers_there(),
         }
     }
 
@@ -52,6 +56,9 @@ impl Server {
         self.sent.remember(memory.sent);
         self.answers.remember(memory.judged);
         self.awake.asked = memory.awake;
+        for (creator, pid) in memory.makers {
+            self.started(creator, pid);
+        }
         for held in memory.leases {
             self.hold_again(held, now);
         }

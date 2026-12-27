@@ -56,7 +56,7 @@ Paths below are relative to `crates/<crate>/src/` unless qualified.
 | `phux-server/hooks/dispatch.rs` `fire` uses bounded `try_send`; `state/events.rs` `journal_gap_frame` signals lost history. `phux-lua/phux/events.rs` `watch` follows live events. | Use hooks to wake observers. Recover from an authorized snapshot and sequenced changes. A dropped hook must never lose a suspension. |
 | `phux-lua/api/calls.rs` `install_calls` and `caps.rs` `check_call` mediate calls. General typing or execution grants are too broad for triage. | Add explicit read, rank and scoped action checks; deny unknown methods. |
 | `phux-protocol/api/operations.rs` names `question.list`; `phux-work/wire.rs` `Envelope` is private, build-tagged and line-limited to 1 MiB. `phux-mcp/stdio.rs` handles JSON-RPC `tools/call`. | Extend keeper requests and bump `BUILD` on semantic change. Bound pages by encoded bytes. Expose one typed dispatcher to CLI and RPC. Keep private envelopes private. |
-| `phux/commands/approvals.rs` `run_decision` and `phux-tui/attach/input_dispatch/approvals.rs` `picker`, `reviewed_decision` provide separate approval flows. `phux/commands/attach/local.rs` `attach_local` can exit on detach. | Reuse reviewed confirmation in a filtered view. For local drill-down use `phux-tui/attach/driver/native.rs` `run` with a verified terminal; return to the list on detach. |
+| `phux/commands/approvals.rs` `run_decision` and `blood/client/input/dialogs.blood` provide separate approval flows. | Reuse reviewed confirmation in a filtered view. |
 | `clients/rune/src/inbox.rs` `items` prepends approvals to ranked waits; `next_jump` favors newest within rank. `question` can lose hook text on late join. `clients/rune/src/desk/inbox.rs` `listed_items`, `answer`, `decide`, `answer_delivered` merge separate paths; `clients/rune/src/desk/inbox/dismiss.rs` `dismiss_item` hides locally. | Replace the merge and independent jump order with the authorized list. Preserve delivery feedback. Keep local hiding separate from shared defer. Late join reads current structured text or shows an observation with no answer action. |
 
 At cutover, reconcile current sources before serving the first snapshot. Use a
@@ -243,9 +243,8 @@ and test line deltas separately; this RFC changes zero executable lines.
 2. Feed the same ask through mail, hooks and provider state. Assert one row,
    untouched leases, no new authority and identical snapshots across clients.
    Repeat with two asks, a replaced pane, a revoked grant and a journal gap.
-3. Exercise keyboard triage on a disposable paired PTY: review, steer, requeue,
-   drill, detach, approve, defer, undo and reach Inbox Zero. Verify the source
-   receipt and a second window after restart. Test unavailable hosts separately.
+3. From two clients: review, steer, requeue, approve, defer, undo and reach
+   Inbox Zero. Verify the source receipt and the second client after restart. Test unavailable hosts separately.
 4. Start disabled, enable, suspend, disable, use native mail and approvals,
    then re-enable. Verify no cartridge callbacks, writes, grants or hidden
    listeners while disabled and no duplicate effects on recovery.

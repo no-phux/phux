@@ -27,9 +27,11 @@ use crate::blocks::SessionView;
 use crate::engine::ClipboardText;
 use crate::engine::ghostty::{TerminalTheme, apply_terminal_theme};
 
+mod chosen;
 mod copied;
 mod picture;
 
+pub use chosen::Letter;
 pub use picture::Picture;
 
 /// Most input kept for a view that is not open yet.
@@ -481,11 +483,6 @@ impl Shown {
         self.go(lines < 0, Then::Stay, |seen| seen.scroll(lines))
     }
 
-    /// Go to its oldest line, as [`Self::scroll`] does.
-    pub fn scroll_to_top(&mut self) -> Option<ViewUp> {
-        self.go(true, Then::Top, Picture::top)
-    }
-
     fn go(&mut self, is_up: bool, then: Then, go: impl FnOnce(&mut Picture)) -> Option<ViewUp> {
         let seen = self.back.as_mut().or(self.now.as_mut())?;
         go(seen);
@@ -497,12 +494,6 @@ impl Shown {
             self.older = Some(Then::Top);
         }
         is_at_top.then(|| self.want_older(then)).flatten()
-    }
-
-    /// Ask for the lines that are older than what is here, to search in them.
-    /// `None` when there are none, or they are on their way.
-    pub fn ask_for_older(&mut self) -> Option<ViewUp> {
-        self.want_older(Then::Stay)
     }
 
     /// What was read in is at its end: go on with what the block shows now.
@@ -522,12 +513,6 @@ impl Shown {
         self.older = Some(then);
         let bytes = Data(older_bytes(0));
         Some(ViewUp { stream, bytes })
-    }
-
-    /// Whether older lines are on their way.
-    #[must_use]
-    pub const fn waits_for_older(&self) -> bool {
-        self.older.is_some()
     }
 
     /// Back to what it shows now. Whether it was elsewhere.
