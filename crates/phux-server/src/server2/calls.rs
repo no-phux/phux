@@ -414,6 +414,7 @@ mod tests {
             host::FILE,
             host::PUT,
             host::SSH_NEXT,
+            host::AUDIT,
             host::PERMISSIONS,
             host::RELOAD,
             host::REVIEW,

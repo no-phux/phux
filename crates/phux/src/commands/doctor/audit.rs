@@ -26,23 +26,13 @@ pub(super) fn check_audit(socket_path: &std::path::Path) -> Check {
     }
 }
 
-/// The running server's `audit.write_failures` counter, if it answers.
+/// What the running server says, if it does.
 fn audit_write_failures(socket_path: &std::path::Path) -> Option<u64> {
     if !socket_path.exists() {
         return None;
     }
-    let report = cli_runtime().ok()?.block_on(async {
-        let mut conn = phux_client::attach::connection::Connection::connect(socket_path)
-            .await
-            .ok()?;
-        phux_client::state::get_perf_on(&mut conn, false).await.ok()
-    })?;
-    report
-        .metrics
-        .iter()
-        .find(|metric| metric.name == "audit.write_failures")
-        .and_then(|metric| match metric.value {
-            phux_perf::MetricValue::Counter(count) => Some(count),
-            _ => None,
-        })
+    let runtime = cli_runtime().ok()?;
+    runtime
+        .block_on(crate::commands::two::audit_failures(socket_path))
+        .ok()
 }

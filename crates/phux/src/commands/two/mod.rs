@@ -66,6 +66,7 @@ pub(crate) mod worktree;
 pub(crate) use refusals::only_in_one;
 use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
+pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
 pub(crate) use doctor::doctor;
 pub(crate) use migrate::migrate;
@@ -98,7 +99,7 @@ use crate::commands::{
 };
 use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
 
-pub(crate) use doctor::{checklist_of, permissions};
+pub(crate) use doctor::{audit_failures, checklist_of, permissions};
 pub(crate) use enter::{attach_there, begin_there};
 
 /// A verb's connection to a 2.0 server, and how it answers.
