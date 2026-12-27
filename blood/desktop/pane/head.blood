@@ -46,9 +46,8 @@ priv fn head(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, over: bo
     v.row("strip", ui.Box.fixed(end, t.head.h)) { mut v =>
         let show = here || over || v.hover_within(v.scope_id())
         let live = !x.opening && x.notice is .None && f.focus is .Some(_)
-        // Keep a drag handle, and the buttons whole. Drop the split pair first, then maximize and close.
-        let taken = lasting_take(f, t)
-        let spare = end - if taken > 0.0 { taken + 80.0 } else { 54.0 }
+        // Keep a drag handle. Drop the split pair first, then maximize and close.
+        let spare = end - if t.over is .Some(_) { 200.0 } else { 54.0 }
         let fits: f32 = if !live || spare < TOOL { 0.0 } else if spare >= TOOL * 5.0 { 5.0 } else if spare >= TOOL * 3.0 { 3.0 } else { 1.0 }
         // A button of the head keeps the room of the tools beside it. It never moves under the pointer, and when it
         // goes no tool takes its place, where the second press of a double click would hit it.
