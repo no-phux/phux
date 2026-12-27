@@ -60,7 +60,7 @@ priv fn paper(m: Content, p: Pane) -> Option<bphux.paper.Sheet> {
     let text = std.text.from_utf8_lossy(m.bytes)
     // More rows than a pane keeps would push the first ones out.
     let most = bphux.HISTORY_ROWS - p.rows
-    if m.format.lower().starts_with("text/markdown") && text.len() <= MOST_TEXT { return .Some(bphux.paper.Doc.of(text, .Block).in_cells(p.cols, most, p.chosen)) }
+    if bphux.paper.By.format(m.format) is .Some(by) && text.len() <= MOST_TEXT { return .Some(bphux.paper.Doc.of(text, by).in_cells(p.cols, most, p.chosen)) }
     .Some(bphux.paper.Sheet.of(as_written(text, p.cols, most)))
 }
 

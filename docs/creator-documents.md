@@ -11,8 +11,12 @@ desktop app and in the terminal client, so send GitHub's Markdown: headings,
 lists, tasks, tables, quotes and code. A picture is a link, and HTML is shown
 as it is written.
 
-Three kinds of links do more. A client that doesn't know them still shows their
-words.
+Three kinds of links do more, if the creator says that the words are all its
+own: with the format `text/markdown;by=creator`. Declare both formats, this one
+first, and name in each output the one that it is in. In plain `text/markdown`
+they are only words. Send that when you show a file or anything else that a
+guest or a program may have written. A client that doesn't know these links still
+shows their words.
 
 | Write | It is |
 | --- | --- |
@@ -30,7 +34,7 @@ follow one with Enter.
 
 ## What others wrote
 
-In a quote (`>`) no word is coloured, no button is made and no block is linked,
+Also in a document of your own, in a quote (`>`) no word is coloured, no button is made and no block is linked,
 so put there what somebody else wrote, with `>` before each of its lines.
 Anywhere else, put a backslash before `[ ] | * _ < > # ~`, backquotes and
 backslashes, and take out line breaks. Otherwise the title of a task could be a

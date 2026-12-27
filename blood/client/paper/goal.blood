@@ -2,9 +2,18 @@
 /// what it means, the way to another block, and what its own block can be asked to do.
 namespace bphux.paper
 
-/// Who wrote it. A file has no block that could do something.
+/// Who wrote it. Only the words of a block's creator can act: a block may also show a file that a guest or a program wrote.
 @derive(Copy, Eq)
-pub enum By { File, Block }
+pub enum By { File, Creator, Other }
+
+/// The format of what a creator says is all its own words.
+pub const OWN: str = "text/markdown;by=creator"
+
+/// Who wrote what a block shows in that format. None when it is no document.
+pub fn By.format(format: str) -> Option<By> {
+    let name = format.lower()
+    if name == OWN { .Some(.Creator) } else if name == "text/markdown" || name.starts_with("text/markdown;") { .Some(.Other) } else { .None }
+}
 
 @derive(Eq, Show)
 pub enum Goal {
@@ -53,10 +62,10 @@ priv fn deed(link: str) -> Option<(str, str)> {
     .Some((method, std.json.encode(args)))
 }
 
-/// How a link is shown: the ink of its words, and whether it leads anywhere. What somebody else wrote stands in a quote,
-/// and there no word is coloured, no button made and no block named.
+/// How a link is shown: the ink of its words, and whether it leads anywhere. In a quote stands what somebody else wrote.
 priv fn shown_as(link: str, by: By, quoted: bool) -> (Option<Ink>, bool) {
-    if link.starts_with(AS) { return (if quoted { .None } else { meaning(link) }, false) }
-    if link.starts_with(DO) { let does = by is .Block && !quoted && deed(link) is .Some(_); return (if does { .Some(.Button) } else { .None }, does) }
-    (.None, !(quoted && goal_of(link) is .Place { .. }))
+    let own = by is .Creator && !quoted
+    if link.starts_with(AS) { return (if own { meaning(link) } else { .None }, false) }
+    if link.starts_with(DO) { let does = own && deed(link) is .Some(_); return (if does { .Some(.Button) } else { .None }, does) }
+    (.None, own || by is .File && !quoted || !(goal_of(link) is .Place { .. }))
 }

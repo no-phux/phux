@@ -3,8 +3,8 @@ namespace bphux.state
 priv fn keyed(mut c: Core, code: u32) { c.act(.SendKey { key: Key { code } }); c.settle() }
 
 test "Tab goes through the ways out of a document and Enter follows, without typing there" {
-    let c = shows_content("text/markdown")?
-    newest(mut c, "text/markdown", 1, b"# Top\n\n[@2](phux://pane/@2) [gone](phux://pane/@99) [Do it](phux:do/take?task=3) [top](#top) [out](https://a.b/c)\n")?
+    let c = shows_content(bphux.paper.OWN)?
+    newest(mut c, bphux.paper.OWN, 1, b"# Top\n\n[@2](phux://pane/@2) [gone](phux://pane/@99) [Do it](phux:do/take?task=3) [top](#top) [out](https://a.b/c)\n")?
     let i = c.pane_at(PaneId.local(1)) ?? 9
     assert c.client.panes[i].ways.len() == 5
     let _ = gone_out(mut c)

@@ -131,7 +131,7 @@ priv fn size(w: u64, h: u64, cell: (u64, u64), unit: str) -> std.bytes.Bytes {
 }
 
 /// What a client can show, what it shows best first. A terminal comes in one of them alone.
-priv const FORMATS: [str; 9] = [VT, "image/jpeg", "image/png", "image/webp", "image/gif", "text/markdown", "text/plain", "text/html", "application/json"]
+priv const FORMATS: [str; 10] = [VT, "image/jpeg", "image/png", "image/webp", "image/gif", bphux.paper.OWN, "text/markdown", "text/plain", "text/html", "application/json"]
 /// The only pictures that a terminal takes.
 priv const PNG: str = "image/png"
 

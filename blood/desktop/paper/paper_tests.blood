@@ -2,7 +2,7 @@ namespace desk.paper
 
 /// What is seen: a line for each row, its parts at their places. A letter that nobody measured is 10 points wide.
 priv fn seen(source: str, cols: u64) -> Vec<str> {
-    let p = Paper.of(source, .Block)
+    let p = Paper.of(source, .Creator)
     let _ = p.fit(facts(), cols.to_f32() * 10.0 + 20.0)
     [shown(p, r) for r in p.rows]
 }
@@ -41,14 +41,14 @@ test "a link in a document leads to a file beside it, or is asked about" {
     assert file_of("mailto:me@a.example", "/home/me/x.md") is .None
     assert file_of("javascript:alert(1)", "/home/me/x.md") is .None
     assert file_of("//a.example/x", "/home/me/x.md") is .None
-    let p = Paper.of("# One\n\n[down](#two-more)\n\n## Two more\n", .Block)
+    let p = Paper.of("# One\n\n[down](#two-more)\n\n## Two more\n", .Creator)
     let _ = p.fit(facts(), 420.0)
     assert p.doc.links == ["#two-more"]
     assert p.row_named("two-more") == .Some(4)
 }
 
 test "a line of the source is found in the drawn document" {
-    let p = Paper.of("# One\n\nfirst\n\n```\na\nb\n```\n", .Block)
+    let p = Paper.of("# One\n\nfirst\n\n```\na\nb\n```\n", .Creator)
     let _ = p.fit(facts(), 420.0)
     assert p.rows[p.row_of(7)].line == 7
     assert p.text_of(p.parts[p.rows[p.row_of(7)].from]) == "b"
@@ -63,7 +63,7 @@ test "a document that is huge or nested without end is laid out all the same" {
     let long = ""
     while long.len() < 1000000 { long.push("word ") }
     for source in [quotes, stars, lists, long] {
-        let p = Paper.of(source, .Block)
+        let p = Paper.of(source, .Creator)
         let _ = p.fit(facts(), 220.0)
         for r in p.rows { for i in r.from..r.to { assert p.parts[i].at < 240.0 } }
     }
