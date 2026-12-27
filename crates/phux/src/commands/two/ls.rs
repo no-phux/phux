@@ -142,7 +142,7 @@ pub(crate) async fn targets(socket: &Path) -> Result<Vec<(String, String)>, Refu
         .map(|session| (session.name, "session".to_owned()))
         .collect();
     let blocks = blocks_in(&mut two, &lines).await?.into_iter();
-    found.extend(blocks.filter_map(|block| Some((block.at?, block.title))));
+    found.extend(blocks.filter_map(|block| Some((block.at?, printable(&block.title)))));
     Ok(found)
 }
 

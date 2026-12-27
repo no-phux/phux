@@ -263,25 +263,19 @@ async fn reach(socket: &Path) -> Result<Option<Link>, Refusal> {
     if !is_way && !is_line_two(socket) {
         return Ok(None);
     }
-    let why = match connect(socket).await {
-        Ok(link) => return Ok(Some(link)),
-        Err(why) => why,
-    };
-    if !is_way {
-        return Err(why);
+    match connect(socket).await {
+        Ok(link) => Ok(Some(link)),
+        // The verb says what is wrong with the way. A 1.x server here has the
+        // verbs for one there.
+        Err(why)
+            if is_way
+                && (why.err.code != codes::UNSUPPORTED_SERVER
+                    || !is_line_two(&default_socket_path())) =>
+        {
+            Ok(None)
+        }
+        Err(why) => Err(why),
     }
-    if !is_line_two(&default_socket_path()) {
-        // A 1.x server here has the verbs for one there.
-        return Ok(None);
-    }
-    if why.err.code == codes::UNSUPPORTED_SERVER {
-        return Err(why);
-    }
-    if super::attach::far::is_old(socket).await {
-        return Err(old::there(super::attach::far::asked_at(socket).as_deref()));
-    }
-    // The verb says what is wrong with the way.
-    Ok(None)
 }
 
 /// A server that is replaced just then hangs up, and the next one answers.
@@ -301,8 +295,11 @@ impl Two {
     async fn next_server(&self) -> Option<Link> {
         let reach = async {
             loop {
-                if let Ok(link) = connect(&self.socket).await {
-                    return link;
+                // Not `connect`, which asks whether it is a 1.x one: it was not.
+                let within = answers_within();
+                let met = tokio::time::timeout(within, greeted(&self.socket)).await;
+                if let Ok(Ok(link)) = met {
+                    return link.answers_within(within);
                 }
                 tokio::time::sleep(LOOK_AGAIN).await;
             }
@@ -333,11 +330,13 @@ pub(crate) async fn connect(socket: &Path) -> Result<Link, Refusal> {
 }
 
 async fn connect_within(socket: &Path, within: Duration) -> Result<Link, Refusal> {
-    judged(
-        socket,
-        within,
-        tokio::time::timeout(within, greeted(socket)).await,
-    )
+    let met = match tokio::time::timeout(within, greeted(socket)).await {
+        Ok(Err(why)) if why.is_lost() && super::attach::far::is_old(socket).await => {
+            Ok(Err(LinkError::Old))
+        }
+        met => met,
+    };
+    judged(socket, within, met)
 }
 
 /// What a person is told when a server was not met.

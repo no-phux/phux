@@ -15,12 +15,8 @@ use std::process::ExitCode;
 use std::sync::{OnceLock, mpsc};
 use std::thread::JoinHandle;
 
-#[cfg(feature = "line2")]
-use phux_client::attach::connection;
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
-#[cfg(feature = "line2")]
-use phux_client_runtime::dial::DIAL_TIMEOUT;
 use phux_client_runtime::{Target, Transport, session::Session};
 use phux_config::socket::{default_socket_path, is_line_two};
 use phux_dial::TlsClientIdentity;
@@ -37,6 +33,8 @@ mod ends;
 mod failed;
 mod here;
 mod linked;
+#[cfg(feature = "line2")]
+mod old;
 mod targets;
 mod ways;
 
@@ -52,6 +50,8 @@ pub(super) use failed::{none_runs, tried};
 use here::is_number;
 pub(super) use linked::all_linked;
 pub(crate) use linked::linked;
+#[cfg(feature = "line2")]
+pub(crate) use old::is_old;
 #[cfg(feature = "line2")]
 pub(crate) use ways::has_started;
 pub(crate) use ways::{Takes, asked, asked_at, is_way};
@@ -188,19 +188,6 @@ async fn dial(computer: &str, no_server: NoServer) -> Result<Bridge, Refusal> {
     // Not asked, as in an attach: a verb asks [`is_old`] once it hears nothing.
     let is_two = is_line_two(&default_socket_path());
     Bridge::open(&dial, first, is_two).map_err(|why| failed(computer, &why.into()))
-}
-
-/// Whether the server on the computer behind the way at `socket` is a 1.x one.
-/// For when it hung up, which over QUIC is all that is heard of its refusal.
-#[cfg(feature = "line2")]
-pub(crate) async fn is_old(socket: &Path) -> bool {
-    let Some(Ok(there)) = asked_at(socket).map(|computer| target(&computer)) else {
-        return false;
-    };
-    match there.plan().await {
-        Ok(dial) => connection::is_old(&dial, "phux", DIAL_TIMEOUT).await,
-        Err(_) => false,
-    }
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.
