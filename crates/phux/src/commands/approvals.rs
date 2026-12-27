@@ -111,8 +111,11 @@ pub(super) fn print_decided(json: bool, approval: ApprovalId, decision: Decision
             approval: &document.id,
         });
     }
-    let verb = decision.as_str();
-    outln!("phux: {}d {approval}", verb.trim_end_matches('e'));
+    let done = match decision {
+        Decision::Approve => "approved",
+        Decision::Deny => "denied",
+    };
+    outln!("phux: {done} {approval}");
     ExitCode::SUCCESS
 }
 
