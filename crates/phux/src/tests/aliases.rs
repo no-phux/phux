@@ -94,7 +94,6 @@ fn no_unregistered_hidden_cli_surface() {
         "phux agent tree open",
         "phux agent tree publish",
         "phux api",
-        "phux chat",
         "phux credentials",
         "phux fleet",
         "phux host join --share-only",

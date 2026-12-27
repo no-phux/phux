@@ -43,6 +43,7 @@ pub(crate) mod attach_cli;
 pub(crate) mod audit;
 pub(crate) mod bootstrap;
 pub(crate) mod channel;
+pub(crate) mod chat;
 pub(crate) mod clipboard;
 pub(crate) mod completers;
 pub(crate) mod completion;
@@ -248,6 +249,9 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
         Command::RuntimeInfo(..) => Some("runtime-info"),
         Command::Report(..) => Some("report"),
         Command::GenReferenceDocs(..) => Some("gen-reference-docs"),
+        Command::Chat(ChatArgs {
+            action: chat::ChatAction::Join { .. },
+        }) => Some("chat join"),
         Command::Claim(..) => Some("claim"),
         Command::Mail(MailArgs { action }) => match action {
             coord::MailAction::Send { .. } => Some("mail send"),

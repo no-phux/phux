@@ -11,12 +11,12 @@ use crate::line::Computer;
 use crate::paired;
 use crate::server::until;
 
-type Tested<T = ()> = Result<T, Box<dyn Error>>;
+pub type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// A server that others can pair with, and its own two sessions.
-struct Host {
-    here: Computer,
-    server: Child,
+pub struct Host {
+    pub here: Computer,
+    pub server: Child,
     quic: String,
     web: String,
 }
@@ -30,7 +30,7 @@ impl Drop for Host {
 }
 
 impl Host {
-    fn new() -> Tested<Self> {
+    pub fn new() -> Tested<Self> {
         let here = Computer::new()?;
         paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
         here.does(&["workload", "authority", "--init"])?;
@@ -67,8 +67,13 @@ impl Host {
     }
 
     /// End it, and start one in its place.
-    fn starts_again(&mut self) -> Tested {
+    pub fn starts_again(&mut self) -> Tested {
         self.here.stops()?;
+        self.follows()
+    }
+
+    /// Start one where the last has ended, or was killed.
+    pub fn follows(&mut self) -> Tested {
         self.server.wait()?;
         self.server = Self::serves(&self.here, &self.quic, &self.web)?;
         Ok(())
@@ -78,17 +83,21 @@ impl Host {
         Some(self.guest(id).ok()?["status"].as_str()?.to_owned())
     }
 
-    fn invites(&self, args: &[&str]) -> Value {
-        let args = [&["pair", "--json", "--only"][..], args].concat();
+    pub fn invites(&self, args: &[&str]) -> Value {
+        self.asks_for_a_link(&[&["pair", "--json", "--only"][..], args].concat())
+    }
+
+    /// What a verb answers that makes a link.
+    pub fn asks_for_a_link(&self, args: &[&str]) -> Value {
         until("a door to pair with", || {
-            let said = self.here.phux(&args).ok()?;
+            let said = self.here.phux(args).ok()?;
             (said.code == Some(0)).then(|| said.json())
         })
     }
 
     /// The link that a person is given. On an address of this computer alone
     /// phux makes none.
-    fn link(&self, pair: &Value) -> Tested<String> {
+    pub fn link(&self, pair: &Value) -> Tested<String> {
         let text = |key: &str| {
             pair[key]
                 .as_str()

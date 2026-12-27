@@ -93,6 +93,7 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         // Returned above, before process-global setup.
         Command::Mcp(..) => ExitCode::FAILURE,
         Command::Skill(args) => skill::dispatch(args.action, args.scope, socket),
+        Command::Chat(args) => commands::chat::run(args, socket),
         Command::Mail(args) => commands::coord::mail(args),
         Command::Claim(args) => commands::coord::claim(args),
         Command::Worktree(args) => commands::worktree::run(args, socket),

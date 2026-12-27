@@ -31,6 +31,7 @@ mod building;
 mod busy;
 mod came;
 mod care;
+mod chats;
 mod cli;
 mod cli_asks;
 mod cli_watch;

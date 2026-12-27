@@ -4,6 +4,7 @@ use super::Asks;
 use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
 use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
+use crate::commands::chat::ChatAction as Chat;
 use crate::commands::{
     Command as C, ForwardAction, GitAction, ResourceAction, SlotAction, TagAction,
 };
@@ -57,6 +58,14 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
             TagAction::Ls { target, json }
             | TagAction::Add { target, json, .. }
             | TagAction::Rm { target, json, .. } => (Some(target), json.json),
+        },
+        C::Chat(args) => match &mut args.action {
+            Chat::Send { chat, json, .. } => (Some(chat), json.json),
+            Chat::Read(args) => (Some(&mut args.chat), args.json.json),
+            Chat::Add { chat, agent, json } | Chat::Remove { chat, agent, json } => {
+                return (vec![chat, agent], json.json);
+            }
+            Chat::New { .. } | Chat::Invite { .. } | Chat::Join { .. } => (None, false),
         },
         C::Agent(args) => of_agent(&mut args.action),
         _ => (None, false),
@@ -156,6 +165,7 @@ pub(super) const fn asks(command: &C) -> Asks {
     let reads = match command {
         C::Snapshot(_) | C::Wait(_) | C::Watch(_) | C::On(_) | C::Rec(_) | C::Git(_) => true,
         C::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
+        C::Chat(args) => matches!(args.action, Chat::Read(_)),
         C::Resource(args) => matches!(
             args.action,
             ResourceAction::Show { .. }
@@ -188,6 +198,7 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         "this starts an agent with the programs, settings and conversations of this computer";
     const SHOWS: &str = "this shows a screen, an app or files of this computer";
     const SESSION: &str = "this takes the name of a session of this computer";
+    const LETS_IN: &str = "only the computer that has a chat lets others into it";
     let (target, why, json) = match command {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
@@ -197,6 +208,10 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
             STARTS,
             args.json.json,
         ),
+        C::Chat(args) => match &args.action {
+            Chat::Invite { chat, json, .. } => (Some(chat), LETS_IN, json.json),
+            _ => return None,
+        },
         C::Agent(args) => match &args.action {
             Agent::Start { flags, .. } => (Some(&flags.target), STARTS, flags.json),
             Agent::Fork { target, json, .. } => (Some(target), STARTS, *json),
@@ -232,6 +247,8 @@ mod tests {
             ("rename box/work new", vec!["box/work"]),
             ("resource show box/@1", vec!["box/@1"]),
             ("agent tree snapshot box/@1", vec!["box/@1"]),
+            ("chat send box/plan -m hi", vec!["box/plan"]),
+            ("chat add box/plan box/@1", vec!["box/@1", "box/plan"]),
             ("ls", vec![]),
         ] {
             let mut command = parsed(line);
@@ -325,7 +342,13 @@ mod tests {
 
     #[test]
     fn a_verb_changes_something_unless_it_is_known_to_read() {
-        for line in ["snapshot a", "git status a", "tag ls a", "agent show a"] {
+        for line in [
+            "snapshot a",
+            "git status a",
+            "tag ls a",
+            "agent show a",
+            "chat read a",
+        ] {
             assert!(asks(&parsed(line)) == Asks::Read, "{line}");
         }
         for line in [
@@ -335,6 +358,7 @@ mod tests {
             "spawn --target a",
             "rename a b",
             "rm a",
+            "chat send a -m hi",
         ] {
             assert!(asks(&parsed(line)) == Asks::Change, "{line}");
         }
@@ -347,6 +371,7 @@ mod tests {
             "agent fork box/@1",
             "play tape.cast box/@1",
             "detach box/@1",
+            "chat invite box/@1 Ana",
         ] {
             let command = parsed(line);
             let (target, why, _) = only_here(&command).unwrap_or_default();

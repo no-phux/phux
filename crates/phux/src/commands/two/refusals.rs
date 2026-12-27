@@ -66,7 +66,6 @@ pub(super) fn without(flags: &[(&str, bool, &str)]) -> Result<(), Refusal> {
 /// A whole command that is not done on a 2.0 server yet.
 pub(super) fn no_command(command: &Command) -> Refusal {
     let gone = match command {
-        Command::Chat(_) => Some(("chat", "`phux mail --help` is for agents on this computer")),
         Command::Fleet(_) => Some(("fleet", "")),
         Command::Mission(_) => Some(("mission", "")),
         Command::Project(_) => Some((

@@ -3316,6 +3316,7 @@ dependencies = [
  "libghostty-vt",
  "nix 0.31.3",
  "phux-agent-rules",
+ "phux-chat",
  "phux-client",
  "phux-client-core",
  "phux-client-runtime",
