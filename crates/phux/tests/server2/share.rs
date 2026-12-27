@@ -317,7 +317,12 @@ fn a_link_ends_with_its_share() -> Tested {
     assert_eq!(both.refusal().0, "ambiguous_target");
     // For its files the share is meant, which has some.
     assert_eq!(here.phux(&["share", "ls", "notes"])?.out, "a.md\n");
-    here.does(&["kill", "--yes", "-s", "notes"])?;
+    let cat = here.phux(&["resource", "show", "notes", "--json"])?.json();
+    here.does(&[
+        "kill",
+        "--yes",
+        cat["resource"].as_str().ok_or("no number")?,
+    ])?;
     here.does(&["share", "link", "shares", "--host", "box.test:7443"])?;
 
     let block = here.phux(&["resource", "show", "@2", "--json"])?;

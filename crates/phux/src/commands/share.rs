@@ -100,6 +100,9 @@ pub(crate) enum ShareAction {
         /// Read this file instead of stdin.
         #[usage(long, value_name = "FILE")]
         from: Option<PathBuf>,
+        /// Write this instead of stdin.
+        #[usage(long, conflicts("--from"))]
+        text: Option<String>,
         /// Only if there is no such file yet.
         #[usage(long, conflicts("--base"))]
         if_absent: bool,

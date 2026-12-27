@@ -30,7 +30,7 @@ share and every link to it, and the files stay.
 | --- | --- |
 | `phux share ls notes [DIR]` | List a folder |
 | `phux share read notes plan.md` | Print a file; `--line 10 --max-lines 20` or `--offset`, `--max-bytes` print a part |
-| `phux share write notes plan.md` | Write stdin or `--from FILE`; `--if-absent` never replaces one |
+| `phux share write notes plan.md` | Write stdin, `--from FILE` or `--text TEXT`; `--if-absent` never replaces one |
 | `phux share edit notes plan.md --old A --new B` | Replace text that is there once |
 | `phux share mv notes a.md b.md` | Move a file to a free name |
 | `phux share rm notes plan.md` | Put a file in the trash |

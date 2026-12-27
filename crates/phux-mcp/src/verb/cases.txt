@@ -94,3 +94,5 @@ phux_share_changes {"name":"n","since_seq":4}
     share changes --after 4 --json -- n
 phux_share_rm {"name":"n","path":"p"}
     share rm --json -- n p
+phux_share_write {"name":"n","path":"p","text":"-t","if_absent":true}
+    share write --if-absent --text=-t --json -- n p

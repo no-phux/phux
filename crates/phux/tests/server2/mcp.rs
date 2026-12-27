@@ -397,3 +397,44 @@ fn what_an_agent_opens_is_in_its_own_session() {
     assert_eq!(other["started_by"]["block"]["block"], own, "{other}");
     assert_eq!(other["directory"], there, "{other}");
 }
+
+/// Two agents hand a file over, and neither writes over the other.
+#[test]
+fn agents_work_in_a_share() {
+    let server = Server::new();
+    let mut mcp = Mcp::on(&server);
+    let folder = server.home.path().join("notes");
+    let create = ["share", "create", folder.to_str().unwrap()];
+    cli::phux(&server, &create).ok();
+    let write = |more: Value| {
+        let mut args = json!({ "name": "notes", "path": "a.md" });
+        for (key, value) in more.as_object().unwrap() {
+            args[key] = value.clone();
+        }
+        args
+    };
+    let new = json!({ "text": "-one\ntwo\n", "if_absent": true });
+    let first = mcp.does("phux_share_write", &write(new.clone()));
+    mcp.refuses("phux_share_write", &write(new));
+    let file = json!({ "name": "notes", "path": "a.md" });
+    let read = mcp.does("phux_share_read", &file);
+    assert_eq!(read["text"], "-one\ntwo\n");
+    assert_eq!(read["version"], first["version"]);
+    let edit = json!({ "old": "two", "new": "2", "base": first["version"] });
+    mcp.does("phux_share_edit", &write(edit.clone()));
+    mcp.refuses("phux_share_edit", &write(edit));
+    let late = json!({ "text": "mine", "base": first["version"] });
+    mcp.refuses("phux_share_write", &write(late));
+    let found = mcp.does(
+        "phux_share_grep",
+        &json!({ "name": "notes", "pattern": "^2" }),
+    );
+    assert_eq!(found["hits"][0]["line"], 2);
+    let listed = mcp.does("phux_share_ls", &json!({ "name": "notes" }));
+    assert_eq!(listed["entries"][0]["name"], "a.md");
+    mcp.does("phux_share_rm", &file);
+    let changes = mcp.does("phux_share_changes", &json!({ "name": "notes" }));
+    let changes = changes["changes"].as_array().unwrap();
+    let what: Vec<_> = changes.iter().map(|one| one["what"].as_str()).collect();
+    assert_eq!(what, ["created", "written", "removed"].map(Some));
+}

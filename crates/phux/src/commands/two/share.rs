@@ -83,12 +83,13 @@ async fn change(mut two: Two, action: ShareAction) -> Done {
             name,
             path,
             from,
+            text,
             if_absent,
             base,
             idempotency_key,
         } => {
             let operation = named(idempotency_key.as_deref())?;
-            let bytes = bytes(from.as_deref())?;
+            let bytes = bytes(from.as_deref(), text)?;
             let at = two.at(&name, path).await?;
             let base = if if_absent { Base::Absent } else { based(base) };
             let path = at.path.clone();
@@ -153,15 +154,19 @@ fn as_json(value: &impl Serialize) -> Result<wire::Opaque, LinkError> {
     super::agent_log::json(phux_share::JSON, value)
 }
 
-/// What to write, from a file or from standard input.
-fn bytes(from: Option<&Path>) -> Result<Vec<u8>, Refusal> {
+/// What to write: `text`, or what is in a file or on standard input.
+fn bytes(from: Option<&Path>, text: Option<String>) -> Result<Vec<u8>, Refusal> {
     let mut bytes = Vec::new();
     let most = MOST_BYTES + 1;
-    let read = match from {
-        Some(from) => {
+    let read = match (text, from) {
+        (Some(text), _) => {
+            bytes = text.into_bytes();
+            Ok(bytes.len())
+        }
+        (None, Some(from)) => {
             std::fs::File::open(from).and_then(|file| file.take(most).read_to_end(&mut bytes))
         }
-        None => std::io::stdin().take(most).read_to_end(&mut bytes),
+        (None, None) => std::io::stdin().take(most).read_to_end(&mut bytes),
     };
     let refused =
         |why: String| Refusal::new(codes::USAGE_ERROR, why, "nothing was sent", EXIT_USAGE);

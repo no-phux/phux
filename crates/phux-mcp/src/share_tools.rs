@@ -114,19 +114,15 @@ fn write() -> Value {
         &[
             "name",
             "path",
+            "text",
             "if_absent",
             "base",
             "idempotency_key",
             "socket",
         ],
-        &json!({}),
+        &json!({ "text": { "description": "What to write.", "required": true } }),
     );
-    let input = &mut tool["inputSchema"];
-    input["properties"]["text"] = json!({ "type": "string", "description": "What to write." });
-    if let Some(required) = input["required"].as_array_mut() {
-        required.push(json!("text"));
-    }
-    input["anyOf"] = json!([
+    tool["inputSchema"]["anyOf"] = json!([
         { "required": ["base"] },
         { "required": ["if_absent"], "properties": { "if_absent": { "const": true } } }
     ]);

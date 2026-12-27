@@ -54,11 +54,7 @@ fn every_argument_has_a_place_on_the_command_line_or_is_refused_by_name() -> Tes
             .ok_or("no properties")?
             .keys()
         {
-            // Its place is not a flag: [`CASES`] has it, or `watch` does. What is
-            // written into a share is read from stdin.
-            if (spec.name, key.as_str()) == ("phux_share_write", "text") {
-                continue;
-            }
+            // Its place is not a flag: [`CASES`] has it, or `watch` does.
             if matches!(
                 key.as_str(),
                 "op" | "area" | "decision" | "apply" | "url" | "max_events"
