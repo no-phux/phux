@@ -198,7 +198,7 @@ fn who_is_not_let_in_hears_why_at_a_terminal() -> Tested {
             "badtoken",
             "token-file",
             token.to_str().ok_or("no text")?,
-            "pairing token refused",
+            "doesn't take this computer's key",
         ),
         ("badserver", "cert-fingerprint", &wrong, "certificate"),
     ] {

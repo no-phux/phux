@@ -123,11 +123,54 @@ impl RemoteEntry {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(self.name.clone());
         if first {
-            warn!(
-                "{}: the workload client certificate {detail}; renew it with `phux host renew {}`",
-                self.name, self.name
-            );
+            let (name, hint) = (&self.name, self.new_key());
+            warn!("{name}: the workload client certificate {detail}; {hint}");
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of_test(name: &str, endpoint: &str, ssh: Option<&str>) -> Self {
+        Self {
+            index: 0,
+            name: name.to_owned(),
+            endpoint: endpoint.to_owned(),
+            token_file: None,
+            cert_fingerprint: None,
+            tls_server_name: None,
+            session: None,
+            ssh: ssh.map(str::to_owned),
+            direct: None,
+            remote_phux: None,
+            client_cert: None,
+            client_key: None,
+            color: None,
+            paused: false,
+        }
+    }
+
+    /// How this computer gets a new key there. Who came by a link has no ssh to
+    /// renew it over.
+    pub(crate) fn new_key(&self) -> String {
+        let command = self.new_key_command();
+        if self.is_by_ssh() {
+            format!("renew it with `{command}`")
+        } else {
+            format!("ask there for a new link, then `{command}`")
+        }
+    }
+
+    /// The command of [`Self::new_key`].
+    pub(crate) fn new_key_command(&self) -> String {
+        let name = &self.name;
+        if self.is_by_ssh() {
+            format!("phux host renew {name}")
+        } else {
+            format!("phux host add {name} --code LINK")
+        }
+    }
+
+    fn is_by_ssh(&self) -> bool {
+        self.ssh.is_some() || self.endpoint.starts_with("ssh://")
     }
 
     /// The enrolled identity's paths, for carrying it into a rewritten entry.
