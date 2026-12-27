@@ -22,8 +22,8 @@ struct Known {
     find: fn(&Places) -> Option<Found>,
 }
 
-/// The `last` of the integrations are those that the main branch had before
-/// they learned 2.0 (pull request 3990). A release in between raises them.
+/// The integrations learned 2.0 in the releases after these. The old app never
+/// does: Phux Blood takes its place.
 const KNOWN: [Known; 6] = [
     Known {
         what: "the phux plugin of Claude Code",
@@ -57,8 +57,10 @@ const KNOWN: [Known; 6] = [
     },
     Known {
         what: "the old Phux app",
-        last: [0, 1, 107],
-        update: "curl -fsSL https://phux.sh/install | sh -s -- --app",
+        last: [u64::MAX; 3],
+        update: "curl -fsSL --retry 3 \
+                 https://raw.githubusercontent.com/no-phux/phux/BLOOD/scripts/install.sh \
+                 | sh -s -- --app --channel blood",
         find: app,
     },
 ];
@@ -232,7 +234,16 @@ fn wanted(file: &Path, package: &str) -> Option<String> {
     Some(rest.strip_prefix('@').unwrap_or(NEWEST).to_owned())
 }
 
+/// Whoever has Phux Blood needs the old one no more, though it may still be there.
 fn app(places: &Places) -> Option<Found> {
+    let has_blood = |apps: &PathBuf| {
+        ["Phux Blood.app", "phux-blood"]
+            .iter()
+            .any(|name| apps.join(name).exists())
+    };
+    if places.apps.iter().any(has_blood) {
+        return None;
+    }
     let versions = places.apps.iter().flat_map(|apps| {
         let mac = ["Phux.app", "Phux Rune.app"].map(|name| of_bundle(&apps.join(name)));
         let linux = read_to_string(apps.join("phux-rune/phux-rune.release")).ok();
@@ -322,7 +333,7 @@ mod tests {
         assert_eq!(home.says(), Vec::<String>::new());
         all_at(
             &home,
-            ["0.9.0", "0.5.6", "0.13.1", "0.9.3", "0.16.3", "0.1.107"],
+            ["0.9.0", "0.5.6", "0.13.1", "0.9.4", "0.16.4", "0.1.107"],
         )?;
         let said = home.says();
         assert_eq!(said.len(), KNOWN.len(), "{said:?}");
@@ -331,11 +342,17 @@ mod tests {
             "the phux plugin of Claude Code 0.9.0 does not work with phux 2.0: \
              `claude plugin update phux@phux`"
         );
-        assert!(said[4].contains("OpenCode 0.16.3 "), "{said:?}");
+        assert!(said[4].contains("OpenCode 0.16.4 "), "{said:?}");
         all_at(
             &home,
-            ["0.10.0", "0.6.0", "0.14.0", "0.10.0", "0.17.0", "0.1.108"],
+            ["0.9.1", "0.5.7", "0.13.2", "0.9.5", "0.16.5", "0.1.108"],
         )?;
+        let said = home.says().concat();
+        assert!(
+            said.starts_with("the old Phux app 0.1.108 does not work with phux 2.0: "),
+            "{said}"
+        );
+        home.has("apps/phux-blood/phux-build", "")?;
         assert_eq!(home.says(), Vec::<String>::new());
         Ok(())
     }
