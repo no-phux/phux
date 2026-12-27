@@ -126,7 +126,7 @@ pub struct Resolved {
     pub aimed: bool,
     /// The socket a flag or the environment named. `socket` holds the last
     /// answer, which may be a failure; this never stops being the address.
-    pinned: Option<PathBuf>,
+    pub(crate) pinned: Option<PathBuf>,
     /// `--phux`, kept for searching again.
     named_phux: Option<PathBuf>,
     embedded: bool,

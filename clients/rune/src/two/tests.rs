@@ -387,6 +387,12 @@ fn in_a_session(look: Look) {
     phone.scene.comes();
     phone.does(|desk| desk.open_block_of_two(session, board));
     take(&mut phone, "card");
+    phone.does(|desk| desk.open_block_of_two(session, shell));
+    phone.scene.shows(BUILD, None);
+    let why = "This phone was removed. Pair it again.".to_owned();
+    phone.scene.goes(State::Refused(why));
+    phone.turn();
+    take(&mut phone, "refused-later");
 }
 
 fn beside_a_desk(look: Look) {
