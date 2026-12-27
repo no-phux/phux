@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use phux_client::attach::{AttachError, Dial};
 use phux_client_runtime::session::{Relayed, Session};
-use phux_config::socket::{LINE_TWO_SOCKET, default_socket_path, is_line_two};
+use phux_config::socket::LINE_TWO_SOCKET;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
 
@@ -47,8 +47,9 @@ pub(super) struct Bridge {
 
 impl Bridge {
     /// `first` is a connection over `dial` that nothing was said on yet.
-    pub(super) fn open(dial: &Dial, first: Session) -> io::Result<Self> {
-        let (place, listener) = Place::new()?;
+    /// `is_two`: the client greets with 2.0 there before it tries 1.x.
+    pub(super) fn open(dial: &Dial, first: Session, is_two: bool) -> io::Result<Self> {
+        let (place, listener) = Place::new(is_two)?;
         Ok(Self {
             place,
             listener,
@@ -143,13 +144,12 @@ struct Place {
 }
 
 impl Place {
-    fn new() -> io::Result<(Self, UnixListener)> {
+    fn new(is_two: bool) -> io::Result<(Self, UnixListener)> {
         let dir = std::env::temp_dir().join(format!("phux-{}", uuid::Uuid::new_v4().simple()));
         // Fails on one that exists, so nobody can have prepared it.
         std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
         // The client greets first what the name says, and a refusal costs a
         // far line a whole connection.
-        let is_two = is_line_two(&default_socket_path());
         let place = Self {
             socket: dir.join(if is_two { LINE_TWO_SOCKET } else { "s" }),
             dir,
@@ -180,8 +180,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_socket_is_the_users_alone_and_goes_with_the_attach() -> std::io::Result<()> {
-        let (place, _listener) = Place::new()?;
-        let (other, _other) = Place::new()?;
+        let (place, _listener) = Place::new(true)?;
+        let (other, _other) = Place::new(true)?;
         assert_ne!(place.dir, other.dir);
         assert_eq!((mode(&place.dir)?, mode(&place.socket)?), (0o700, 0o600));
         let dir = place.dir.clone();

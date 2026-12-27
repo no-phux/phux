@@ -18,8 +18,10 @@ use std::time::{Duration, Instant};
 
 use super::bridge::{Bridge, Ending};
 use super::far::{self, WAY_ENV};
+use phux_client::attach::connection::Connection;
 use phux_client::attach::{AttachError, Dial};
 use phux_client_runtime::session::Session;
+use phux_config::socket::{default_socket_path, is_line_two};
 use phux_protocol::wire::frame::{AttachTarget, RolePolicy};
 use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 use tokio::net::UnixStream;
@@ -190,6 +192,14 @@ async fn is_there(socket: &Path, target: &AttachTarget) -> Result<(), AttachErro
     Ok(())
 }
 
+/// Whether to greet with 2.0 there. A 1.x server refuses that greeting, and over
+/// QUIC the connection ends before its words arrive, so there it is asked.
+async fn speaks_two(dial: &Dial) -> bool {
+    let loses_words = matches!(dial, Dial::Quic(_) | Dial::Iroh(_));
+    is_line_two(&default_socket_path())
+        && !(loses_words && Connection::connect_dial(dial).await.is_ok())
+}
+
 async fn attached(
     client: &Path,
     dial: &Dial,
@@ -208,13 +218,16 @@ async fn attached(
     // First, so that a failure is said on an untouched terminal.
     let first = match dial {
         Dial::Uds(_) => None,
-        _ => Some(Session::dial(dial).await.map_err(AttachError::from)?),
+        _ => {
+            let (first, is_two) = tokio::join!(Session::dial(dial), speaks_two(dial));
+            Some((first.map_err(AttachError::from)?, is_two))
+        }
     };
     // Caught before there is a socket to clean up or a client that has the
     // terminal in raw mode: phux outlives both.
     let signals = Signals::watch().map_err(AttachError::Io)?;
     let bridge = match first {
-        Some(first) => Some(Bridge::open(dial, first).map_err(AttachError::Io)?),
+        Some((first, is_two)) => Some(Bridge::open(dial, first, is_two).map_err(AttachError::Io)?),
         None => None,
     };
     let (socket, host) = match (&bridge, dial) {
