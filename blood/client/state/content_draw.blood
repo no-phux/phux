@@ -129,9 +129,10 @@ priv fn as_written(text: str, cols: u64, most: u64) -> std.bytes.Bytes {
     out
 }
 
-/// A PNG as it is, and any other kind as one, since a terminal takes no other. None for what is no picture.
+/// The browser requests only PNG. Keep native image converters out of its download.
 priv fn as_png(bytes: [u8]) -> Option<Vec<u8>> {
     if bytes.starts_with(b"\x89PNG") { return .Some(bytes.to_vec()) }
+    if std.os.target() is .Wasm { return .None }
     let read = try image.decode(bytes, image.Caps { max_pixels: MOST_PIXELS, ..image.Caps.default() })
     let .Ok(pixels) = move read else { return .None }
     match try image.png_encode(pixels) { .Ok(png) => .Some(move png), .Err(_) => .None }
