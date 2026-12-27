@@ -37,17 +37,21 @@ pub(super) fn open(command: &mut Command) -> Result<Option<Far>, ExitCode> {
         return Ok(None);
     };
     let far = match command {
-        Command::New(_) => begin(&computer, ends),
+        Command::New(_) => begin(&computer, ends, json),
         _ => Far::open(&computer, Takes::Targets, ends),
     };
     far.map(Some).map_err(|refusal| refusal.emit(json))
 }
 
 /// The way for a session that a person makes there.
-fn begin(computer: &str, ends: Ends) -> Result<Far, Refusal> {
+fn begin(
+    computer: &str,
+    ends: Ends,
+    #[cfg_attr(not(feature = "line2"), expect(unused, reason = "2.0 asks"))] json: bool,
+) -> Result<Far, Refusal> {
     #[cfg(feature = "line2")]
     if phux_config::socket::is_line_two(&default_socket_path()) {
-        return crate::commands::two::begin_there(computer, ends);
+        return crate::commands::two::begin_there(computer, ends, json);
     }
     Far::start(computer, Takes::Targets, ends)
 }

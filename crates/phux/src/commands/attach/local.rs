@@ -50,7 +50,7 @@ pub(crate) fn run_attach_rec(
     if socket.is_none()
         && let Some(name) = session.as_deref()
         && super::far::linked(name).is_some()
-        && let Some(code) = super::remote::run_attach_two(name, None, rec)
+        && let Some(code) = super::remote::run_attach_two(name, None, None, rec)
     {
         return code;
     }

@@ -11,8 +11,9 @@ use super::{Two, answers_within, attach, connect_within, done};
 use crate::commands::attach::far::{Ends, Far, Takes, failed, linked};
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::rec::RecordSpec;
+use crate::commands::remote_target::Stopped;
 use crate::commands::{build_cli_runtime, cli_runtime};
-use crate::exit_codes::EXIT_FAILURE;
+use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE};
 
 /// How long a server that is started first has for its welcome.
 const STARTS_WITHIN: Duration = Duration::from_secs(20);
@@ -21,13 +22,14 @@ const STARTS_WITHIN: Duration = Duration::from_secs(20);
 pub(crate) fn attach_there(
     computer: &str,
     session: Option<String>,
+    stopped: Option<&Stopped>,
     rec: Option<&RecordSpec>,
 ) -> ExitCode {
     let runtime = match cli_runtime() {
         Ok(runtime) => runtime,
         Err(code) => return code,
     };
-    let (far, link) = match enter(&runtime, computer, Ends::Never) {
+    let (far, link) = match enter(&runtime, computer, Ends::Never, stopped) {
         Ok(entered) => entered,
         Err(refusal) => return refusal.emit(false),
     };
@@ -41,18 +43,26 @@ pub(crate) fn attach_there(
     })
 }
 
-/// The way to `computer` for a new session there.
-pub(crate) fn begin_there(computer: &str, ends: Ends) -> Result<Far, Refusal> {
+/// The way to `computer` for a new session there. For a script no service is
+/// set up over ssh.
+pub(crate) fn begin_there(computer: &str, ends: Ends, for_script: bool) -> Result<Far, Refusal> {
     let runtime = build_cli_runtime().map_err(|why| {
         let message = format!("no connection can be made: {why}");
         Refusal::new(codes::CLI_ERROR, message, "", EXIT_FAILURE)
     })?;
-    enter(&runtime, computer, ends).map(|(far, _)| far)
+    let stopped = (!for_script).then(|| Stopped::named(computer)).flatten();
+    enter(&runtime, computer, ends, stopped.as_ref()).map(|(far, _)| far)
 }
 
 /// Go to `computer` for a person who wants to be there. If no server runs
-/// there it is started, as it is here, and that is said.
-fn enter(runtime: &Runtime, computer: &str, ends: Ends) -> Result<(Far, Link), Refusal> {
+/// there it is started, as it is here, and that is said. Of an address where
+/// nobody answers `stopped` says how.
+fn enter(
+    runtime: &Runtime,
+    computer: &str,
+    ends: Ends,
+    stopped: Option<&Stopped>,
+) -> Result<(Far, Link), Refusal> {
     let greet = |far: Far, within| {
         let link = runtime.block_on(connect_within(far.socket(), within));
         let link = link.map_err(|why| match why.err.code {
@@ -61,7 +71,14 @@ fn enter(runtime: &Runtime, computer: &str, ends: Ends) -> Result<(Far, Link), R
         });
         link.map(|link| (far, link))
     };
-    let far = Far::open(computer, Takes::Targets, ends)?;
+    let open = || Far::open(computer, Takes::Targets, ends);
+    let stopped = stopped.filter(|it| it.is_at_an_address() && linked(computer).is_none());
+    let far = match (open(), stopped) {
+        (Err(why), Some(stopped)) if is_unanswered(&why) => {
+            return greet(wake(open, stopped, &why)?, STARTS_WITHIN);
+        }
+        (far, _) => far?,
+    };
     match greet(far, answers_within()) {
         Err(why) if why.err.code == codes::NO_SERVER && linked(computer).is_none() => {}
         greeted => return greeted,
@@ -70,4 +87,28 @@ fn enter(runtime: &Runtime, computer: &str, ends: Ends) -> Result<(Far, Link), R
     let entered = greet(far, STARTS_WITHIN)?;
     info!("started phux on {computer}");
     Ok(entered)
+}
+
+/// Nobody was there. Whoever refuses the sign-in, or has another key, was.
+fn is_unanswered(why: &Refusal) -> bool {
+    why.err.code == codes::TRANSPORT && why.exit == EXIT_UNREACHABLE
+}
+
+/// Start the server of a computer that did not answer, which is `unanswered`,
+/// and dial again. If that is not enough, pair again: it may have moved.
+fn wake(
+    open: impl Fn() -> Result<Far, Refusal>,
+    stopped: &Stopped,
+    unanswered: &Refusal,
+) -> Result<Far, Refusal> {
+    stopped
+        .start()
+        .map_err(|why| stopped.not_started(unanswered, &why))?;
+    match open() {
+        Err(why) if is_unanswered(&why) => {
+            stopped.pair_again().ok_or(why)??;
+            open()
+        }
+        opened => opened,
+    }
 }

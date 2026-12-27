@@ -19,6 +19,7 @@
 
 mod code;
 mod quic_upgrade;
+mod stopped;
 
 pub(crate) use code::pair_from_code;
 
@@ -39,6 +40,7 @@ pub(crate) use phux_client_runtime::target::{
 };
 use quic_upgrade::promote_direct_route;
 pub(crate) use quic_upgrade::{QuicUpgrade, upgrade_to_quic};
+pub(crate) use stopped::Stopped;
 
 /// Parse a `--remote` target: `host`, `user@host`, `host:port`,
 /// `user@host:port`, and bracketed IPv6. The grammar is the runtime's (one
@@ -189,7 +191,7 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
     } else {
         entry
     };
-    if let Some(code) = attach_two(&args, &entry) {
+    if let Some(code) = attach_two(&args, &entry, None) {
         return code;
     }
     // Just paired: the dial is the proof, and a failure now is reported
@@ -198,11 +200,15 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
 }
 
 /// See [`attach::remote::run_attach_two`]. A typed `:PORT` goes along.
-fn attach_two(args: &RemoteAttach<'_>, entry: &RemoteEntry) -> Option<ExitCode> {
+fn attach_two(
+    args: &RemoteAttach<'_>,
+    entry: &RemoteEntry,
+    stopped: Option<&Stopped>,
+) -> Option<ExitCode> {
     let name = &entry.name;
     let computer = (args.target.port).map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
     let session = args.session.clone().or_else(|| entry.session.clone());
-    attach::remote::run_attach_two(&computer, session, args.rec)
+    attach::remote::run_attach_two(&computer, session, stopped, args.rec)
 }
 
 /// Attach through a registered entry, repairing it over ssh on an early
@@ -210,7 +216,9 @@ fn attach_two(args: &RemoteAttach<'_>, entry: &RemoteEntry) -> Option<ExitCode> 
 /// start the server over ssh and redial; if still refused, re-pair and redial;
 /// if ssh itself failed, report both. `--no-enroll` stops after the first dial.
 fn attach_registered(args: &RemoteAttach<'_>, entry: RemoteEntry) -> ExitCode {
-    if let Some(code) = attach_two(args, &entry) {
+    let stopped = Stopped::new(&args.target, &entry);
+    let may_start = args.bootstrap == Bootstrap::Auto;
+    if let Some(code) = attach_two(args, &entry, may_start.then_some(&stopped)) {
         return code;
     }
     // A typed `:PORT` overrides this dial only; it is not the place to
@@ -225,59 +233,31 @@ fn attach_registered(args: &RemoteAttach<'_>, entry: RemoteEntry) -> ExitCode {
         return outcome.code;
     }
     let name = entry.name.clone();
-    // The destination the entry was set up through; failing that, the
-    // `user@host` the operator typed (an ssh alias with a user survives),
-    // and only then the entry's own reading of itself.
-    let ssh_host = entry.ssh.clone().unwrap_or_else(|| {
-        if args.target.user.is_some() {
-            args.target.registry_name()
-        } else {
-            entry.ssh_destination()
-        }
-    });
-    // Only a `quic://` endpoint names the QUIC port; a `wss://` one names
-    // the WebSocket listener's.
-    let quic_port = Some(entry.endpoint.as_str())
-        .filter(|endpoint| endpoint.starts_with("quic://"))
-        .and_then(endpoint_port)
-        .unwrap_or(DEFAULT_QUIC_PORT);
+    // With the route that was just promoted.
+    let stopped = Stopped::new(&args.target, &entry);
+    let ssh_host = &stopped.ssh_host;
     match outcome.repair {
         attach::Repair::None => return outcome.code,
-        attach::Repair::Start => {
-            info!(
-                "{name} is not answering at {}; starting its server over ssh ({ssh_host})...",
-                entry.endpoint
-            );
-            match enroll::ensure_remote_server(
-                &ssh_host,
-                entry.remote_phux(),
-                quic_port,
-                enroll::ServicePolicy::Install,
-            ) {
-                Ok(supervision) => {
-                    crate::output::diagnostic(
-                        supervision.severity(),
-                        format_args!("{name}: {}", supervision.describe()),
-                    );
-                    let again =
-                        attach::run_attach_remote_outcome(&entry, args.session.clone(), args.rec);
-                    if again.repair == attach::Repair::None {
-                        return again.code;
-                    }
-                    info!(
-                        "{name} still does not answer with the saved credentials; re-pairing over ssh..."
-                    );
+        attach::Repair::Start => match stopped.start() {
+            Ok(()) => {
+                let again =
+                    attach::run_attach_remote_outcome(&entry, args.session.clone(), args.rec);
+                if again.repair == attach::Repair::None {
+                    return again.code;
                 }
-                Err(failure) => {
-                    error!("{name}: could not start it over ssh: {}", failure.detail());
-                    hint!(
-                        "check `ssh {ssh_host}` from this machine, then `phux attach {name}` again; \
-                         or, if the server should be up, run `phux doctor` on {name}"
-                    );
-                    return ExitCode::from(failure.exit_code());
-                }
+                info!(
+                    "{name} still does not answer with the saved credentials; re-pairing over ssh..."
+                );
             }
-        }
+            Err(failure) => {
+                error!("{name}: could not start it over ssh: {}", failure.detail());
+                hint!(
+                    "check `ssh {ssh_host}` from this machine, then `phux attach {name}` again; \
+                         or, if the server should be up, run `phux doctor` on {name}"
+                );
+                return ExitCode::from(failure.exit_code());
+            }
+        },
         attach::Repair::RePair => {
             info!(
                 "{name} refused the saved route ({}); re-pairing over ssh ({ssh_host})...",
@@ -285,7 +265,7 @@ fn attach_registered(args: &RemoteAttach<'_>, entry: RemoteEntry) -> ExitCode {
             );
         }
     }
-    let entry = match register_over_ssh(&args.target, &ssh_host, Some(&entry)) {
+    let entry = match register_over_ssh(&args.target, ssh_host, Some(&entry)) {
         Ok(entry) => entry,
         Err(err) => {
             error!("{name}: {}", err.message);

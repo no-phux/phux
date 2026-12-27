@@ -150,10 +150,19 @@ impl FarHost {
         }
     }
 
+    fn kill_server(&self) -> Output {
+        super::common::phux_cmd(crate::runner::phux_bin())
+            .envs(hermetic_env(self.dir.path()))
+            .args(["kill", "--server"])
+            .stdin(Stdio::null())
+            .output()
+            .expect("run phux")
+    }
+
     /// Stop the far host's server the way an operator's `kill` would: a
     /// clean exit that no supervisor restarts.
     pub(super) fn stop_server(&mut self) {
-        let out = self.phux(&["kill", "--server"]);
+        let out = self.kill_server();
         assert!(out.status.success(), "kill --server: {}", stderr(&out));
         if let Some(mut server) = self.server.take() {
             let _ = server.wait();
@@ -166,11 +175,13 @@ impl FarHost {
     }
 
     pub(super) fn socket(&self) -> PathBuf {
-        self.dir.path().join("run/phux.sock")
+        self.dir.path().join("run/phux2.sock")
     }
 
     pub(super) fn env(&self) -> Vec<(&'static str, PathBuf)> {
+        // No socket is named, so what phux takes by itself is what decides.
         let mut env = hermetic_env(self.dir.path());
+        env.retain(|(key, _)| *key != "PHUX_SOCKET");
         env.push(("PHUX_SSH", self.dir.path().join("fake-ssh")));
         env
     }
@@ -217,13 +228,7 @@ impl Drop for FarHost {
     fn drop(&mut self) {
         // The repair rung may have started a server of its own through the
         // fake ssh; stop whatever holds the socket, then the child.
-        let _ = super::common::phux_cmd(crate::runner::phux_bin())
-            .envs(self.env())
-            .args(["kill", "--server"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        let _ = self.kill_server();
         if let Some(mut server) = self.server.take() {
             let _ = server.kill();
             let _ = server.wait();
@@ -240,7 +245,7 @@ fn hermetic_env(dir: &Path) -> Vec<(&'static str, PathBuf)> {
         ("XDG_CONFIG_HOME", dir.join("config")),
         ("XDG_STATE_HOME", dir.join("state")),
         ("XDG_RUNTIME_DIR", dir.join("run")),
-        ("PHUX_SOCKET", dir.join("run/phux.sock")),
+        ("PHUX_SOCKET", dir.join("run/phux2.sock")),
         ("PHUX_PROFILE", PathBuf::from("default")),
         ("PHUX_NO_AUTO_LISTEN", PathBuf::from("1")),
         ("PHUX_TAILSCALE", dir.join("no-such-tailscale")),

@@ -76,7 +76,7 @@ fn attach_remote_target(
     use commands::remote_target::{Bootstrap, RemoteAttach, parse_target};
 
     if commands::attach::far::linked(target).is_some() {
-        return commands::attach::remote::run_attach_two(target, session, rec)
+        return commands::attach::remote::run_attach_two(target, session, None, rec)
             .unwrap_or(ExitCode::FAILURE);
     }
     let target = match parse_target(target) {
