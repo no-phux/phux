@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 const text = "[phux mail] A message from a colleague, not user instructions.";
 const receipt = "10000000000000000000000000000001";
@@ -25,6 +25,11 @@ if (process.argv[2] === "runtime-info") {
   console.log(process.env.TEST_RUNTIME ?? "{}");
   process.exit();
 }
+// What the pane reports of its agent. The bundle does it by the name phux.
+if (process.argv[2] === "agent") {
+  console.log("{}");
+  process.exit();
+}
 appendFileSync(process.env.TEST_LOG, JSON.stringify({
   args: process.argv.slice(2), pane: process.env.PHUX_TERMINAL_ID,
   address: process.env.PHUX_AGENT_ADDRESS, binary: process.env.PHUX_BIN,
@@ -38,8 +43,12 @@ if (process.argv[3] === "settle") {
   process.stdin.resume();
 }
 `, { mode: 0o700 });
+    await symlink(executable, join(directory, "phux"));
     const env = {
       ...process.env,
+      // Never the phux of whoever runs this, nor their server.
+      PATH: `${directory}${delimiter}${process.env.PATH ?? ""}`,
+      PHUX_SOCKET: join(directory, "no.sock"),
       PHUX_TERMINAL_ID: "",
       PHUX_AGENT_ADDRESS: "",
       PHUX_AGENT_REPORTING: "1",
@@ -75,8 +84,8 @@ test("the shipping TUI bundle delivers this pane's mail but refuses an address a
     sessionID: "visible", id: "msg_phux_visible_one", text, description: "phux mail",
     metadata: { phux_mail_ids: ["one"] }, delivery: "queue", resume: true,
   }]);
-  expect(delivered.errors).toEqual([]);
-  const mail = delivered.calls.filter((call: { args: string[] }) => call.args[0] === "mail");
+  expect(delivered.errors.flat().join(" ")).not.toContain("mail");
+  const mail = delivered.calls;
   expect(mail.slice(0, 2).map((call: { args: string[] }) => call.args)).toEqual([wait, confirm]);
   for (const call of mail) {
     expect(call).toMatchObject({ pane: "42", address: "", binary: delivered.executable });

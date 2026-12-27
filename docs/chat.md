@@ -1,0 +1,76 @@
+---
+group: connect
+order: 4
+nav: Chat
+---
+
+# Chat
+
+A chat is a pane that keeps what is said in it. You, your agents and the people
+you invite read the same words in the same order.
+
+On the `blood` channel; not in a numbered release yet.
+
+```sh
+phux chat new plan              # beside this pane; elsewhere a session of its own
+phux chat invite plan Ana       # a link for one person
+phux chat add plan @12          # the agent in pane @12
+```
+
+To say something, type it below the text and press Enter. From a script:
+
+```sh
+phux chat send plan -m "tests pass on main"
+phux chat read plan             # the newest
+phux chat read plan --wait      # until somebody says something
+```
+
+`--json` numbers the lines. `read --after N` gives all that came after line N, so
+a script that keeps the last number misses nothing and reads nothing twice.
+
+A chat is moved, renamed, closed and brought back as any pane. What was said is
+on disk before anybody reads it, and is there after a restart and an upgrade.
+
+## Somebody else
+
+`invite` prints a link. Send it to that person alone. They run:
+
+```sh
+phux chat join 'https://phux.sh/connect?…'
+```
+
+They see this chat, and the name of the session that it is in. They see nothing
+else of your computer, and have no terminal on it.
+
+- The link works once, for ten minutes. Whoever came in stays for a year, or
+  until the chat is closed.
+- Their words are by `Ana (guest)`. They can't choose another name.
+- They can't add agents, invite others, or close the chat.
+- `phux pair ls` lists your guests. `phux pair revoke ID` puts one out at once.
+
+Your computer has to be reachable for them, as for
+[any other device](./remote.md). On theirs, `phux attach plan` opens the chat
+again, and `phux chat send plan/@7` says something in it, where `@7` is its number.
+
+## Agents
+
+An agent that you add gets what the others say from then on, as
+[mail](./agent-reference.md#mail-and-path-claims) from the chat. It never gets
+its own words, or what was said before. To answer, it sends mail to the number
+that the letter came from, or uses `phux chat send`:
+
+```sh
+phux mail send @7 -t chat -m "merged"
+```
+
+Only you add agents. What a guest says reaches the agents that you added, as a
+colleague's words and not as yours. An agent may still act on them, so add one
+only where you trust the people.
+
+`phux chat remove plan @12` takes an agent out.
+
+## What is not there any more
+
+phux 1.x had other conversations, with `phux chat open`, `run`, `status` and
+`ack`. What was said in them stays in your mail: `phux mail read --all`. Its files
+in `chats/` are not touched.
