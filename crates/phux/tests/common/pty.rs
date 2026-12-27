@@ -65,6 +65,10 @@ fn isolated_client_command(
     command
 }
 
+/// How long the last words of a client that is gone may take. A program that it
+/// left behind may hold the terminal for longer.
+const DRAINS_WITHIN: Duration = Duration::from_secs(2);
+
 /// A real `phux attach` TUI on a pseudo-terminal: `/bin/sh` panes, a private
 /// empty config dir (so the embedded defaults apply), every painted byte
 /// drained into `transcript` so the PTY never backpressures the client.
@@ -73,6 +77,8 @@ pub struct PtyAttach {
     child: Box<dyn portable_pty::Child + Send + Sync>,
     writer: Box<dyn std::io::Write + Send>,
     transcript: Arc<Mutex<Vec<u8>>>,
+    /// Fills `transcript` until nobody holds the terminal any more.
+    reads: std::thread::JoinHandle<()>,
     pub config: tempfile::TempDir,
     master: Box<dyn portable_pty::MasterPty + Send>,
 }
@@ -142,7 +148,7 @@ impl PtyAttach {
         let transcript = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&transcript);
         let mut reader = pair.master.try_clone_reader().expect("clone PTY reader");
-        std::thread::spawn(move || {
+        let reads = std::thread::spawn(move || {
             let mut bytes = [0u8; 8192];
             while let Ok(count) = reader.read(&mut bytes) {
                 if count == 0 {
@@ -158,6 +164,7 @@ impl PtyAttach {
             child,
             writer,
             transcript,
+            reads,
             config,
             master: pair.master,
         }
@@ -202,11 +209,15 @@ impl PtyAttach {
     }
 
     /// Poll until the client exits, or `None` once `within` passes (the
-    /// client is then killed on drop).
+    /// client is then killed on drop). What it wrote last is read by then.
     pub fn exit_within(&mut self, within: Duration) -> Option<portable_pty::ExitStatus> {
         let deadline = Instant::now() + within;
         loop {
             if let Some(status) = self.child.try_wait().expect("client try_wait") {
+                let gone = Instant::now();
+                while !self.reads.is_finished() && gone.elapsed() < DRAINS_WITHIN {
+                    std::thread::sleep(POLL);
+                }
                 return Some(status);
             }
             if Instant::now() >= deadline {
