@@ -1,5 +1,6 @@
 // The phux of an earlier commit on BLOOD that was made of the same Rust and the same engine. It becomes this
 // commit's when the terminal client and the build's name in it are replaced, and nothing is compiled.
+// The compiled tests are found in the same way, and all of them run again.
 import {
   chmodSync,
   copyFileSync,
@@ -41,9 +42,13 @@ const ENGINE_BUILD = "tools/src/dev/blood.ts";
  */
 const SIGNATURE = 128 * 1024;
 
-/** TREE is `git ls-tree -r` of a commit. */
-export function keyOf(tree: string, others: readonly string[]): string {
-  const counts = tree.split("\n").filter((line) => !APART.test(line.split("\t")[1] ?? ""));
+/** The same for the tests: one of them has a file of the phone app in it, and one of our actions compiles them. */
+export const APART_OF_TESTS =
+  /^(?:\.beads|\.github(?!\/actions\/)|blood|packaging\/blood-desktop|tools)\//;
+
+/** TREE is `git ls-tree -r` of a commit, and APART what does not count of it. */
+export function keyOf(tree: string, others: readonly string[], apart = APART): string {
+  const counts = tree.split("\n").filter((line) => !apart.test(line.split("\t")[1] ?? ""));
   return new Bun.CryptoHasher("sha256")
     .update(JSON.stringify([counts, others]))
     .digest("hex")
@@ -72,11 +77,20 @@ function toolchain(): string[] {
   return tools.map((tool) => capture(tool));
 }
 
-function artifact(target: string): string {
+function engine(): string[] {
   const made = withImports(ENGINE_BUILD).map((file) => git(["rev-parse", `HEAD:${file}`]));
-  const engine = [engineName(ROOT, undefined), ...made];
-  const key = keyOf(git(["ls-tree", "-r", "HEAD"]), [target, ...engine, ...toolchain()]);
+  return [engineName(ROOT, undefined), ...made];
+}
+
+function artifact(target: string): string {
+  const key = keyOf(git(["ls-tree", "-r", "HEAD"]), [target, ...engine(), ...toolchain()]);
   return `phux-${target}-${key}`;
+}
+
+/** Their compilers are nix's, which flake.lock names. CPU is the runner's. */
+function testArtifact(cpu: string): string {
+  const key = keyOf(git(["ls-tree", "-r", "HEAD"]), [cpu, ...engine()], APART_OF_TESTS);
+  return `same-tests-${cpu}-${key}`;
 }
 
 /** What a run has to call the phux that it compiled. */
@@ -87,13 +101,15 @@ export function keep(target: string): number {
 
 /**
  * The newest run, of a push or a candidate, that passed as a whole, whose commit is on BLOOD and that left NAME.
- * One that TRUSTED knows needs no more than to have left it.
+ * One that TRUSTED knows needs no more than to have left it. FILE is the artifact of that run to take, when NAME
+ * only says what is in it.
  */
 export function find(
   name: string,
   github: Api,
   landed: (sha: string) => string | undefined,
   trusted: (run: Table) => boolean = () => false,
+  file = name,
 ): { run: string; zip: string; digest: string } | undefined {
   const repository = `repos/${process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux"}/actions`;
   const query = `${repository}/artifacts?name=${name}&per_page=100`;
@@ -105,7 +121,9 @@ export function find(
       console.error(`run ${id}: ${why}`);
       continue;
     }
-    const { id: zip, digest } = pick([each], name, run);
+    const all = `${repository}/runs/${id}/artifacts?name=${file}&per_page=100`;
+    const left = file === name ? [each] : list(table(github.json(all))["artifacts"]);
+    const { id: zip, digest } = pick(left, file, run);
     return { run: id, zip: `${repository}/artifacts/${zip}/zip`, digest };
   }
   return undefined;
@@ -211,5 +229,32 @@ export function takeCompiler(name: string, file: string, isTrial: boolean): numb
   }
   console.error(run === "" ? "Blood is compiled here" : `the compiler is of run ${run}`);
   writeOutputs({ run });
+  return 0;
+}
+
+/**
+ * Take the archive of all tests, compiled for CPU from the same Rust, to FILE. Output `run` is empty when they are to
+ * be compiled, and `name` is what to call a note about them, for the next run.
+ */
+export function takeTests(cpu: string, file: string): number {
+  const name = testArtifact(cpu);
+  let run = "";
+  try {
+    fetchBlood();
+    const found = find(name, api, onBlood, undefined, `phux-tests-${cpu}`);
+    if (found !== undefined) {
+      fetched(found.zip, found.digest, "phux-tests.tar.zst", file);
+      run = found.run;
+    }
+  } catch (error) {
+    rmSync(file, { force: true });
+    console.error(describe(error));
+  }
+  console.error(
+    run === ""
+      ? "the tests are compiled here"
+      : `the tests are of run ${run}, which had the same Rust`,
+  );
+  writeOutputs({ run, name });
   return 0;
 }

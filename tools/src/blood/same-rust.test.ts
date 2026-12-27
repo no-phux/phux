@@ -5,7 +5,7 @@ import { dirname, join, normalize } from "node:path";
 import { git } from "../lib/git.ts";
 import { repoPath } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
-import { APART, compilerFrom, find, keyOf, withImports } from "./same-rust.ts";
+import { APART, APART_OF_TESTS, compilerFrom, find, keyOf, withImports } from "./same-rust.ts";
 
 const file = (path: string, blob: string): string => `100644 blob ${blob}\t${path}`;
 const key = (path: string, blob: string, ...others: string[]): string =>
@@ -39,12 +39,12 @@ test("nothing of what does not count is built into phux, but for the client that
       for (const [, name = ""] of text.matchAll(/"(?:cargo::?rerun-if-env-changed=)?(PHUX_\w+)"/g))
         named.add(name);
     }
-    // The tests are no part of it.
-    if (/\/tests\/|\/tests\.rs$/.test(file)) continue;
+    // The tests are no part of it. What they have in them counts for them alone.
+    const apart = /\/tests\/|\/tests\.rs$/.test(file) ? APART_OF_TESTS : APART;
     const paths = /(?:include(?:_str|_bytes)?!\(|#\[path =)\s*"([^"]+)"/g;
     for (const [, path = ""] of text.matchAll(paths)) {
       const from = normalize(join(dirname(file), path));
-      if (APART.test(from)) inside.push(`${file} has ${from}`);
+      if (apart.test(from)) inside.push(`${file} has ${from}`);
     }
     // A build script says its paths from the root or from its crate.
     if (!file.endsWith("/build.rs")) continue;
@@ -56,6 +56,16 @@ test("nothing of what does not count is built into phux, but for the client that
   expect(files.length).toBeGreaterThan(100);
   expect(inside).toEqual([]);
   expect([...named]).toEqual(["PHUX_BLOOD_CLIENT"]);
+});
+
+test("the phone app and the action that compiles them make other tests", () => {
+  const tests = (path: string, blob: string): string => keyOf(file(path, blob), [], APART_OF_TESTS);
+  for (const path of ["clients/rune/ios/a.rs", ".github/actions/test-build/action.yml", "a.rs"]) {
+    expect(tests(path, "1")).not.toBe(tests(path, "2"));
+  }
+  for (const path of ["blood/client/a.blood", ".github/workflows/blood.yml", "tools/main.ts"]) {
+    expect(tests(path, "1")).toBe(tests(path, "2"));
+  }
 });
 
 test("a phux comes from a green run of a push or a candidate, of a commit on BLOOD", () => {
