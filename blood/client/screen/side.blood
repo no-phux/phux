@@ -329,6 +329,7 @@ priv fn draw_side_tab(mut f: Frame, t: Theme, d: SideData, index: u64, x: u64, y
     }
     let after: Vec<Piece> = []
     let shown: Option<State> = if info.attention { .Some(.NeedsYou) } else { info.state }
+    if info.muted { after.push(inked(" ${t.muted()}", t.fg(DIM))) }
     if unseen_piece(t, info.unseen, shown) is .Some(m) { after.push(inked(" ${m.text}", m.style)) }
     if info.ended is .Some(e) {
         let failed = e.signal is .Some(_) || (e.status ?? 0) != 0

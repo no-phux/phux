@@ -86,6 +86,7 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
 
 /// What comes and goes by itself. It stands before the buttons, which stay at the end, and has the `left` that they leave.
 priv fn notes(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here: bool, left: f32, mut v: ui.View<Msg>) {
+    if !t.notices.tells() { v.text("muted", t.notices.word(), v.style(small(f.look.quiet))) }
     if t.bell { v.text("bell", "bell", v.style(small(f.look.warn))) }
     if t.copying is .Some(copying) {
         v.text("copying", ui.tokens.fit(copying, (std.num.max(left, 0.0) / desk.base.LETTER).to_u64(), .Right), v.style(small(f.look.text)))

@@ -331,13 +331,23 @@ fn print_tables(
         let folder = block.directory.as_deref().map_or_default(home_relative);
         table.row([
             block.at.clone().unwrap_or_default(),
-            state.replace('_', " "),
+            heard(state, block.notices),
             program,
             name_cell(title),
             folder,
         ]);
     }
     table.print();
+}
+
+/// Its state, and that it is silent where someone made it so.
+fn heard(state: &str, notices: &str) -> String {
+    let state = state.replace('_', " ");
+    match notices {
+        "on" => state,
+        "off" => format!("{state}, muted"),
+        how => format!("{state}, {}", how.replace('_', " ")),
+    }
 }
 
 fn cells(session: &SessionRow, name: String) -> [String; 5] {

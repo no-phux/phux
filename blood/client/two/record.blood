@@ -26,6 +26,23 @@ pub struct Tab { pub key: Key, pub session: Key, pub name: str = "", pub locked:
 @derive(Eq, Show, Copy)
 pub enum Home { Here, On { host: Key }, Unmatched }
 
+/// Whether the person is told what happens in a block. Each client asks these two and nothing else.
+@derive(Copy, Eq, Show)
+pub enum Notices { On, UnreadOnly, Off }
+
+/// By a toast, a sound or a notice of the system.
+pub fn Notices.tells(n: Notices) -> bool { n is .On }
+
+/// By its mark, and by a place among what waits.
+pub fn Notices.counts(n: Notices) -> bool { !(n is .Off) }
+
+pub fn Notices.word(n: Notices) -> str { match n { .On => "", .UnreadOnly => "unread only", .Off => "muted" } }
+
+/// As it is sent and written. Nothing for a word of a newer build.
+pub fn notices_of(word: str) -> Option<Notices> {
+    match word { "on" => .Some(.On), "unread_only" | "unread-only" => .Some(.UnreadOnly), "off" => .Some(.Off), _ => .None }
+}
+
 /// Why a block is in no tab.
 @derive(Eq, Show)
 pub enum Why { Popup { client: u64 }, ShownWith { block: Key }, Other { word: str } }
@@ -57,6 +74,7 @@ pub struct Block {
     pub flavor: str = "",
     /// Empty when nobody gave one.
     pub name: str = "",
+    pub notices: Notices = .On,
     pub detached: Option<Why> = .None,
     pub bound_to: Option<Key> = .None,
     /// The host and block it runs in.

@@ -307,6 +307,7 @@ fn demands(case: &Case<'_>, out: &mut Faults) {
         Op::Place { block: key, .. }
         | Op::BlockRename { block: key, .. }
         | Op::BlockTag { block: key, .. }
+        | Op::BlockNotices { block: key, .. }
         | Op::SetReach { block: key, .. }
         | Op::SetActsFor { block: key, .. }
         | Op::Rebind { block: key, .. }
@@ -347,6 +348,7 @@ fn rights(case: &Case<'_>, out: &mut Faults) {
         Op::Place { block, .. }
         | Op::BlockRename { block, .. }
         | Op::BlockTag { block, .. }
+        | Op::BlockNotices { block, .. }
         | Op::SetReach { block, .. } => {
             vec![(Verb::Organize, Record::Block(*block))]
         }

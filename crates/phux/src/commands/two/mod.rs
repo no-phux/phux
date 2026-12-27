@@ -38,9 +38,11 @@ mod look;
 pub(crate) mod ls;
 mod migrate;
 mod named;
+mod notices;
 mod old;
 mod open;
 mod open_url;
+mod organize;
 mod paste;
 mod pieces;
 mod place;
@@ -448,6 +450,7 @@ async fn with_files(two: Two, command: Command) -> Done {
         Command::Download(args) => download::run(two, args).await,
         Command::Forward(args) => forward::run(two, args).await,
         Command::Git(args) => git::run(two, args).await,
+        Command::Organize(args) => organize::run(two, args).await,
         Command::Upload(args) => upload::run(two, args).await,
         other => Box::pin(in_a_block(two, other)).await,
     }
@@ -481,6 +484,7 @@ async fn for_a_person(two: Two, command: Command) -> Done {
         Command::Clipboard(args) => clipboard::run(two, args).await,
         Command::Deny(args) => approvals::deny(two, args).await,
         Command::Notify(args) => asks::notify(two, args).await,
+        Command::NotifyMode(args) => notices::run(two, args).await,
         Command::On(args) => watch::on(two, args).await,
         Command::OpenUrl(args) => open_url::run(two, args).await,
         Command::Seen(args) => look::seen(two, args).await,

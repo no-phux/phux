@@ -42,6 +42,13 @@ impl Work<'_> {
                 Ok(())
             }
             Op::BlockTag { block, add, remove } => self.tag(*block, add, remove),
+            Op::BlockNotices { block, notices } => {
+                self.may_edit(Record::Block(*block))?;
+                let session = self.block(*block)?.session;
+                self.may(Verb::Organize, Record::Session(session))?;
+                self.block_mut(*block)?.notices = (*notices).into();
+                Ok(())
+            }
             Op::SetReach { block, reach } => {
                 self.may_edit(Record::Block(*block))?;
                 let creator = self.caller.made(self.block(*block)?);

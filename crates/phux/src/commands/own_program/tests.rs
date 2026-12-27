@@ -71,7 +71,7 @@ mission list
 mv @1 @2
 new work
 notify hello
-notify-mode off
+notify-mode @1 off
 omarchy keys
 on exit -- ls
 open-url http://a

@@ -11,6 +11,7 @@ priv struct Agent {
     unseen: Option<bphux.state.UnseenMark> = .None,
     /// The session to go to; empty for this one's.
     session: str = "",
+    notices: bphux.two.Notices = .On,
 }
 
 pub fn SideData.gather(mut d: SideData, c: bphux.state.Client) {
@@ -45,14 +46,14 @@ pub fn SideData.list(mut d: SideData, move a: Agent, own: bool) {
     let host = a.pane.host.clone()
     if !host.is_empty() && !d.hosts.contains(host) { d.hosts.push(host.clone()) }
     if d.scope == .Session && !own { return }
-    if d.scope == .NeedsYou && a.state != .NeedsYou && a.state != .Done { return }
+    if d.scope == .NeedsYou && (!a.notices.counts() || a.state != .NeedsYou && a.state != .Done) { return }
     if !d.on.is_empty() && host != (if d.on == "here" { "" } else { d.on }) { return }
     d.agents.push(move a)
 }
 
 priv fn far_row(a: bphux.state.FarAgent) -> Agent {
     let state: State = if a.asks { .NeedsYou } else { agent_state(a.state, a.seen) }
-    Agent { pane: a.pane.clone(), place: a.session.clone(), name: agent_label(a.title, a.name, ""), state, session: a.session.clone() }
+    Agent { pane: a.pane.clone(), place: a.session.clone(), name: agent_label(a.title, a.name, ""), state, session: a.session.clone(), notices: a.notices }
 }
 
 priv fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
@@ -67,10 +68,10 @@ priv fn SideData.gather_own(mut d: SideData, c: bphux.state.Client) {
                 let asked = if p.ask is .Some(q) { q.text.clone() } else { "" }
                 let name = if !p.agent.is_empty() { agent_in(p) } else if asked.is_empty() { work_name(p, "") } else { asked }
                 if state != .Unknown && !d.staffed.contains(c.session.id) { d.staffed.push(c.session.id) }
-                if state == .NeedsYou { d.waiting += 1 }
-                if state == .Done { d.done += 1 }
+                if state == .NeedsYou && p.notices.counts() { d.waiting += 1 }
+                if state == .Done && p.notices.counts() { d.done += 1 }
                 let place = whereabouts(c.tabs[i], p, c.home)
-                d.list(Agent { pane: p.id.clone(), place: if place.is_empty() { "${i + 1}" } else { place }, name, state, unseen: unseen_of(c, p) }, true)
+                d.list(Agent { pane: p.id.clone(), place: if place.is_empty() { "${i + 1}" } else { place }, name, state, unseen: unseen_of(c, p), notices: p.notices }, true)
             }
         }
     }
@@ -115,12 +116,14 @@ priv fn draw_filter(mut f: Frame, t: Theme, d: SideData, x: u64, y: u64, w: u64,
 priv fn draw_agent(mut f: Frame, t: Theme, a: Agent, x: u64, y: u64, w: u64, under: vt.Style) {
     let mark = unseen_piece(t, a.unseen, .Some(a.state))
     let host = if a.pane.host.is_empty() { "" } else { "${a.pane.host} " }
-    let room = w - std.num.min(w, (if mark is .Some(_) { 4 } else { 2 }) + width(host))
+    let silent = !a.notices.tells()
+    let room = w - std.num.min(w, (if mark is .Some(_) { 4 } else { 2 }) + (if silent { 2 } else { 0 }) + width(host))
     let name_w = width(a.name) + 1
     let budget = std.num.max(room - std.num.min(room, name_w), room / 2)
     let place = clip(a.place, budget)
     let rest = room - std.num.min(room, width(place) + 1)
     let left: Vec<Piece> = [inked("${t.mark(a.state)} ", t.state_style(a.state)), inked(host, t.fg(CHORD)), inked(place, t.fg(TEXT))]
+    if silent { left.push(inked(" ${t.muted()}", t.fg(DIM))) }
     if mark is .Some(m) { left.push(inked(" ${m.text}", m.style)) }
     let right: Vec<Piece> = []
     let name = clip(a.name, rest)

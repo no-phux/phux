@@ -73,6 +73,40 @@ pub fn open_in(server: &Server, at: &str) -> Value {
     listed["questions"][0].clone()
 }
 
+/// It is silent for every client: `off` is not counted either. What the block
+/// does is still said as it is, and a restart keeps it.
+#[test]
+fn a_block_that_is_muted_says_so_and_is_not_counted() {
+    let mut server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    let _ = phux(&server, &["ask", "--json", &at, "Go?"]).json();
+    let said = |server: &Server| {
+        let listed = phux(server, &["ls", "--json"]).json();
+        let sessions = listed["sessions"].as_array().unwrap();
+        let work = sessions.iter().find(|one| one["name"] == "work").unwrap();
+        let block = phux(server, &["ls", "--json", "work"]).json()["blocks"][0].clone();
+        (work["needs_you"].clone(), block)
+    };
+    assert_eq!(said(&server).1["notices"], "on");
+    for (target, mode, counted, word) in [
+        ("work", "on", 1, "needs you "),
+        (&at, "unread-only", 1, "needs you, unread only"),
+        ("work", "off", 0, "needs you, muted"),
+    ] {
+        let set = phux(&server, &["notify-mode", "--json", target, mode]).json();
+        assert_eq!(set["terminals"][0], at);
+        assert_eq!(set["mode"], mode);
+        let (count, block) = said(&server);
+        assert_eq!(count, counted, "{mode}");
+        assert_eq!(block["notices"], mode.replace('-', "_"));
+        assert_eq!(block["needs_you"], true, "{mode}");
+        let listed = phux(&server, &["ls", "work"]);
+        assert!(listed.out.contains(word), "{listed:?}");
+    }
+    server.restart();
+    assert_eq!(said(&server).1["notices"], "off");
+}
+
 pub fn asks_in(server: &Server, at: &str) -> String {
     until("a question", || {
         open_in(server, at)["id"].as_str().map(str::to_owned)

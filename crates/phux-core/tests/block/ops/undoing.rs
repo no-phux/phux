@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    BlockKey, CloseTarget, NewBlock, Op, Outcome, PlaceAt, Record, Refusal, Share, Side, TagName,
-    Why,
+    BlockKey, CloseTarget, NewBlock, Notices, Op, Outcome, PlaceAt, Record, Refusal, Share, Side,
+    TagName, Why,
 };
 use phux_core::{OperationId, SessionLifetime};
 
@@ -100,6 +100,10 @@ fn undo_puts_everything_back_and_undoing_that_redoes_it() {
             block: a,
             add: "build".parse::<TagName>().into_iter().collect(),
             remove: BTreeSet::new(),
+        },
+        Op::BlockNotices {
+            block: a,
+            notices: Notices::Off,
         },
         Op::SessionRename {
             session,

@@ -87,6 +87,7 @@ pub fn block(n: u8) -> Block {
         .into(),
         name: None,
         tags: BTreeSet::new(),
+        notices: Open::default(),
         detached: Some(detached(Why::NotPlaced).into()),
         bound_to: None,
         runs_in: None,

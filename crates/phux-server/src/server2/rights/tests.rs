@@ -24,6 +24,7 @@ pub(in crate::server2) mod guest;
 mod links;
 mod looking;
 mod moves;
+mod notices;
 mod stopped;
 mod unnamed;
 

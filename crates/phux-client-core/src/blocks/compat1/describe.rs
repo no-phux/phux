@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 
 use phux_core::block::{
     ActsFor, Alias, Block, BlockKey, BlockRef, CreatorGeneration, Detached, EndsWith, Extra, Facts,
-    FlavorRef, Home, HostKey, Kept, OnEnd, Outcome, Reach, Run, RunId, RunState, Session, TabKey,
-    Why,
+    FlavorRef, Home, HostKey, Kept, OnEnd, Open, Outcome, Reach, Run, RunId, RunState, Session,
+    TabKey, Why,
 };
 use phux_core::project_identity::SessionProject;
 use phux_core::session::MAX_NAME_BYTES;
@@ -53,6 +53,7 @@ pub(super) fn block(
         made_by: made_by(kind).into(),
         name: old.name.as_deref().and_then(name),
         tags: BTreeSet::new(),
+        notices: Open::default(),
         detached: Some(detached(why)),
         bound_to,
         runs_in: runs_in.map(|block| BlockRef { host, block }),
@@ -91,6 +92,7 @@ pub(super) fn remote(key: BlockKey, session: SessionKey, entry: &EntryRef) -> Op
         made_by: made_by(ResourceKind::Terminal).into(),
         name: None,
         tags: BTreeSet::new(),
+        notices: Open::default(),
         detached: None,
         bound_to: None,
         runs_in: None,

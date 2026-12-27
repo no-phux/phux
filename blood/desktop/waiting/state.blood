@@ -146,7 +146,7 @@ pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef
         if !s.order.any({ x => x == id }) { s.order.push(id.clone()) }
         let .Some(text) = w.text else { continue }
         if s.told.any({ x => x == id }) { continue }
-        if on_screen(shown, w) { continue }
+        if w.silent || on_screen(shown, w) { continue }
         s.told.push(id.clone())
         out.asks.push(.Notice { note: desk.base.Notice { id: id.clone(), title: whose(w), body: text.clone(), answers: on_buttons(w), typed: .Some("Answer") } })
     }

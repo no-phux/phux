@@ -35,7 +35,7 @@ and grant results out of logs.
 | `rm`, `lock`, `unlock`, `relaunch` | Organization commit: `verb`, `target`, `key`, `revision`, `terminal_id`. Raw relaunch may instead report `verb`, `operation`, `admission`, `execution`. |
 | `restore` | `restored[]`. Dry run (`dry_run: true`): `key`, `action`. Applied: `key`, `result`, plus `terminal_id` on relaunch or `code`, `message`, `review` on refusal. |
 | [`archive import`](./compatibility.md#session-archive-json) | `--plan --json` wraps lines. Otherwise, with or without `--json`: v2 `restored[]`, `skipped_existing[]`, optional `warnings[]` (`session`, `message`), `failed[]` (`name`, `reason`, exit 1). |
-| `organize` | `judge`, `judge_error`, `dry_run`, `panes_considered`, `plan`, `applied`, `failures`, `skipped`. Undo: `undone`, `failures`, `skipped`. |
+| `organize` | `operation`, `dry_run`, `creates[]` (`session`, `repository`), `moves[]` (a tab: `blocks`, `from`, `to`, and how many `belong` there), `renames[]` (`from`, `to`), `stays[]` (`blocks`, `session`, `why`), `failures[]`. Undo: `operation`, `undone`, `failures[]`. Exit 1 when something failed. |
 
 ## Repositories
 

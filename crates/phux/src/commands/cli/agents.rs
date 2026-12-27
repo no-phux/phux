@@ -1,6 +1,6 @@
 //! The `Agents` verbs.
 
-use crate::commands::{JsonOpt, NoteLevelArg, SignalArg, SpawnSplit, agent, coord};
+use crate::commands::{JsonOpt, NoteLevelArg, NotifyModeArg, SignalArg, SpawnSplit, agent, coord};
 use usage::Args;
 
 /// Start an agent integration in a new pane
@@ -156,6 +156,34 @@ pub(crate) struct NotifyArgs {
     /// pane's history.
     #[usage(long, value_name = "ID")]
     pub(crate) id: Option<String>,
+
+    #[usage(flatten)]
+    pub(crate) json: JsonOpt,
+}
+
+/// Mute or unmute a pane's notifications.
+#[derive(Debug, Args)]
+#[usage(
+    about = "Mute or unmute a pane's notifications",
+    long_about = "Mute or unmute a pane's notifications\n\n\
+            `unread-only` keeps the pane's marks and counts but raises no toast, \
+            sound or system notification, and tells no phone that is away. \
+            `off` also leaves it out of counts. \
+            `on` restores notifications. It is for every client and stays over \
+            restarts; `phux ls` shows it. A session, tab or tag target sets every \
+            pane it holds now. An approval that waits for you is always told; \
+            a question that the program asks in its pane is muted with it.",
+    example = "phux notify-mode @4 off",
+    example = "phux notify-mode '#watchers' on"
+)]
+pub(crate) struct NotifyModeArgs {
+    /// The pane, or the session, tab or tag whose panes to set.
+    #[usage(complete = crate::commands::completers::targets)]
+    pub(crate) target: String,
+
+    /// The mode.
+    #[usage(value_enum)]
+    pub(crate) mode: NotifyModeArg,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,

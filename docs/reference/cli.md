@@ -28,6 +28,7 @@ Sessions:
   rename        Rename a session, a tab or a pane
   restore       Relaunch every pane a server restart ended
   relaunch      Start a stopped pane again
+  organize      Put each tab in the session of its repository
   worktree      Manage git worktrees and their bound sessions
   archive       Export sessions to an archive file, or import one
 
@@ -67,6 +68,7 @@ Agents:
   give          Give back input control taken with `take`
   pick          Offer a list in the attached client and print the choice
   notify        Post a note for a pane, shown as a toast
+  notify-mode   Mute or unmute a pane's notifications
   seen          Mark a pane seen on every client
   approve       Approve a held action
   deny          Deny a held action
@@ -4292,6 +4294,39 @@ Examples:
     $ phux notify --id deploy "deploy 90%"
 ```
 
+## `phux notify-mode`
+
+```text
+Mute or unmute a pane's notifications
+
+`unread-only` keeps the pane's marks and counts but raises no toast, sound or
+system notification, and tells no phone that is away. `off` also leaves it out
+of counts. `on` restores notifications. It is for every client and stays over
+restarts; `phux ls` shows it. A session, tab or tag target sets every pane it
+holds now. An approval that waits for you is always told; a question that the
+program asks in its pane is muted with it.
+
+Usage: phux notify-mode [--json] <TARGET> <MODE>
+
+Arguments:
+  <TARGET>  The pane, or the session, tab or tag whose panes to set.
+  <MODE>    The mode.
+            [possible values: on, unread-only, off]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux notify-mode @4 off
+
+    $ phux notify-mode '#watchers' on
+```
+
 ## `phux omarchy`
 
 ```text
@@ -4464,6 +4499,41 @@ Examples:
     $ phux open-url https://phux.sh
 
     $ phux open-url http://localhost:3000
+```
+
+## `phux organize`
+
+```text
+Put each tab in the session of its repository
+
+Sorts by the repository that the folders of a tab's panes are in, whatever runs
+in them, and makes a session for one that has none yet. A tab moves whole, with
+its splits, to where most of its panes belong; when no session has the most, it
+stays. A pane with no folder, outside a repository, or on another computer
+counts for staying. Every program keeps running, and nothing is sent off this
+computer. `--undo` takes the last run back, for a day.
+
+Usage: phux organize [FLAGS] [SESSION]
+
+Arguments:
+  [SESSION]  Move only the tabs of this session.
+
+Flags:
+  -n, --dry-run        Print what would move, and why, and change nothing.
+      --undo           Take the last run back.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux organize --dry-run
+
+    $ phux organize work
+
+    $ phux organize --undo
 ```
 
 ## `phux pair`

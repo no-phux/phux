@@ -35,6 +35,7 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Resize(args) => (Some(&mut args.target), args.json.json),
         C::Kill(args) => (args.target.as_mut(), args.json),
         C::Rename(args) => (Some(&mut args.target), args.json.json),
+        C::NotifyMode(args) => (Some(&mut args.target), args.json.json),
         C::Lock(args) => (Some(&mut args.target), args.json.json),
         C::Unlock(args) => (Some(&mut args.target), args.json.json),
         C::Rm(args) => (Some(&mut args.target), args.json),
@@ -190,6 +191,7 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
     const SESSION: &str = "this takes the name of a session of this computer";
     let (target, why, json) = match command {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
+        C::Organize(args) => (args.session.as_ref(), SESSION, args.json.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
         C::Launch(args) => (

@@ -127,6 +127,13 @@ pub fn rename(what: Target, name: str) -> Request {
     done(move w)
 }
 
+pub fn tell_of(block: Key, n: Notices) -> Request {
+    let w = begun("block_notices")
+    w.field_str("block", block.text())
+    w.field_str("notices", match n { .On => "on", .UnreadOnly => "unread_only", .Off => "off" })
+    done(move w)
+}
+
 pub fn lock_tab(tab: Key, locked: bool) -> Request {
     let w = begun("tab_lock")
     w.field_str("tab", tab.text())
