@@ -41,6 +41,8 @@ pub struct Glass {
     pub cursor: Option<bphux.state.Pos> = .None,
     /// Everything was selected, and what is older still comes.
     pub whole: bool = false,
+    /// The person goes to the prompt above, which is not here yet.
+    priv to_prompt: bool = false,
     pub copied: Copied = .Not,
 }
 
@@ -342,6 +344,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
     let i = p.all.find_index({ g => g.pane == on }) ?? { return out }
     if touch is .Input { input } { p.all[i].anchor(input, mut pane.replica.screen) }
     let from = p.all[i].from(touch, pane.replica.screen)
+    p.all[i].to_prompt = if touch is .Input { input: .JumpPrompt(way) } { way < 0 && pane.replica.left_out && prompt_above(pane.replica.screen) is .None } else { false }
     lend(mut p.all[i], mut pane) { mut v => match touch {
         .Input { input } => v.handle_input(input, now_ns, mut out),
         .Deselect => { v.term.clear_selection(); v.snap_dirty = true },
@@ -361,7 +364,7 @@ pub fn Panes.touch(mut p: Panes, on: desk.base.PaneRef, mut pane: bphux.state.Pa
         .Deselect | .Find { .. } | .Step { .. } | .Found | .CopyMode | .Input { input: .PointerDown { .. } } => { p.all[i].whole = false },
         .Input { .. } | .Bottom | .By { .. } | .Leave => {},
     }
-    pane.searched = p.all[i].view.overlay is .Find(_) || p.all[i].whole
+    pane.searched = p.all[i].view.overlay is .Find(_) || p.all[i].whole || p.all[i].to_prompt
     if p.all[i].view.drag is .None { p.all[i].hold(pane.replica) }
     out.retain { a => !(a is .SendBytes(_)) }
     out

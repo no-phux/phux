@@ -77,3 +77,14 @@ test "keys that are typed while the server starts wait for it" {
     stopped(mut a)
     assert a.gives_up(0)
 }
+
+test "only the server of this computer that phux calls near is near" {
+    let a = app_with("")
+    for near in [true, false] {
+        a.heard_start(.Ran { what: "start", status: .Some(0), out: "{\"socket\":\"/tmp/s\",\"near\":${near}}", err: "" })
+        assert a.lines[0].core.near == near
+    }
+    a.lines[0].computer = "mini"
+    a.heard_start(.Ran { what: "start", status: .Some(0), out: "{\"socket\":\"/tmp/s\",\"near\":true}", err: "" })
+    assert !a.lines[0].core.near
+}

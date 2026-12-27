@@ -96,12 +96,17 @@ impl EnsureDisposition {
     }
 }
 
-fn ensure_document(socket_path: &Path, disposition: EnsureDisposition) -> serde_json::Value {
+fn ensure_document(
+    socket_path: &Path,
+    disposition: EnsureDisposition,
+    near: bool,
+) -> serde_json::Value {
     serde_json::json!({
         "schema_version": ENSURE_SCHEMA_VERSION,
         "running": true,
         "socket": socket_path.display().to_string(),
         "disposition": disposition.as_str(),
+        "near": near,
         "cli_version": phux_config::build_name::label(),
         "server_log": phux_config::instance::server_log_path(),
     })
@@ -148,7 +153,11 @@ pub(crate) fn run_ensure(socket: Option<PathBuf>, json: bool, seed: bool) -> Exi
     match ensure::with_deadline(socket_path.clone(), seed) {
         Ok(disposition) => {
             if json {
-                outln!("{}", ensure_document(&socket_path, disposition));
+                let near = super::build_cli_runtime().and_then(|runtime| {
+                    runtime.block_on(super::attach::far::is_near(&socket_path))
+                });
+                let near = near.unwrap_or(false);
+                outln!("{}", ensure_document(&socket_path, disposition, near));
             }
             ExitCode::SUCCESS
         }

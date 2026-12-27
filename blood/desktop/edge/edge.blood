@@ -38,6 +38,8 @@ pub linear struct Edge {
     priv dry: bool,
     /// For the clipboard, which only a window can write.
     pub copied: Option<str>,
+    /// The server at `socket` is on this computer.
+    pub near: bool = false,
     pub selected: Option<str> = .None,
     /// Who waits for what is on it.
     pub pasting: Vec<desk.app.Asker> = [],
@@ -111,6 +113,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Dial { n, computer, target, starts } => {
                 let l = desk.line.Line.open(n, computer, e.socket, target.clone())
                 l.server.starts = starts
+                l.core.near = e.near && computer.is_empty()
                 a.lines.push(move l)
             },
             .Copy { text } => if e.dry { e.said.push("copied: ${text}\n"); e.clip = text.clone() } else { e.copied = .Some(text.clone()) },
@@ -200,7 +203,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             continue
         }
         let to = e.asked[d.tag].clone()
-        if to.area == desk.app.START && e.socket.is_empty() { e.socket = desk.app.socket_in(d.out) }
+        if to.area == desk.app.START && e.socket.is_empty() { e.socket = desk.app.socket_in(d.out); e.near = desk.app.near_in(d.out) }
         if e.dry && to.area.is_empty() { e.said.push(if d.status is .Some(n) { "ended ${n}: ${d.out}${d.err}\n" } else { "ended badly\n" }); continue }
         out.push(.Heard { to: to.clone(), news: .Ran { what: to.what.clone(), status: d.status, out: d.out.clone(), err: d.err.clone() } })
     }
