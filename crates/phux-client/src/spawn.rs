@@ -114,30 +114,6 @@ pub const SPAWN_OUTCOME_UNKNOWN: &str = "spawn outcome unknown: the server answe
      build could not read whether it created the pane; it may exist, so check `phux ls` \
      before retrying";
 
-/// The actionable sentence for a typed `SpawnError`, shared by `phux spawn`,
-/// `phux launch`, and the MCP `phux_spawn` tool.
-#[must_use]
-pub fn spawn_error_message(err: &SpawnError) -> String {
-    match err {
-        SpawnError::GroupNotFound => "spawn failed: server rejected the default group".to_owned(),
-        SpawnError::SpawnFailed(reason) => format!("spawn failed: {reason}"),
-        SpawnError::UnsupportedSatelliteRoute => "spawn failed: no route to that satellite \
-             (is the server running with --hub, and the name in \
-             `phux host ls --role satellite`?)"
-            .to_owned(),
-        SpawnError::SatelliteUnreachable(reason) => {
-            format!("spawn failed: satellite unreachable: {reason}")
-        }
-        SpawnError::Unknown(_) => SPAWN_OUTCOME_UNKNOWN.to_owned(),
-        // `SpawnError` is `#[non_exhaustive]`: a code with no arm here is a
-        // vocabulary this client does not have, i.e. version skew.
-        _ => format!(
-            "spawn failed: {}",
-            crate::explain::unexpected_reply("SPAWN_RESOURCE")
-        ),
-    }
-}
-
 /// The session a Terminal belongs to, read out of a `GET_STATE` snapshot
 /// ([`crate::resource::session_of`]).
 #[must_use]

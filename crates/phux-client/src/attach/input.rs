@@ -105,13 +105,6 @@ impl StdinParser {
         }
     }
 
-    /// The same, for a terminal at the other end of a link when `link` is set.
-    #[must_use]
-    pub const fn over_link(mut self, link: bool) -> Self {
-        self.silence.set_link(link);
-        self
-    }
-
     /// Feed `bytes` and return any complete events.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<InputEvent> {
         let mut out = Vec::new();

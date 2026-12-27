@@ -79,7 +79,7 @@ impl ShareLink {
 
     /// The ALPN a share key is offered on. Never the terminal ALPN.
     #[must_use]
-    pub const fn alpn() -> &'static [u8] {
+    pub(crate) const fn alpn() -> &'static [u8] {
         SHARE_ALPN
     }
 

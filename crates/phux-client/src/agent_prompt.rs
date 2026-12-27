@@ -15,9 +15,6 @@
 //! after the `APPLY_INPUT` result on the one subscribed connection, so a
 //! pre-write transition cannot satisfy it (ADR-0076 point 6).
 
-use std::time::Duration;
-
-use phux_protocol::ids::InputOperationId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::paste::PasteTrust;
 #[cfg(test)]
@@ -27,7 +24,6 @@ mod outcome;
 mod verdict;
 
 pub use outcome::{PromptError, PromptOutcome};
-pub(crate) use verdict::ApplyVerdict;
 pub use verdict::{Delivery, Refusal, classify};
 
 /// Inline prompt-text ceiling, in bytes.
@@ -35,43 +31,6 @@ pub use verdict::{Delivery, Refusal, classify};
 /// Bound by the tty input queue, not the 64 KiB wire cap: a larger write can
 /// block on an agent that is not draining and read as unknown.
 pub(crate) const MAX_PROMPT_BYTES: usize = 4096;
-
-/// Client-side deadline for one `APPLY_INPUT` round trip; must exceed the
-/// server's 5 s completion wait (`ACKNOWLEDGED_COMPLETION_TIMEOUT`).
-pub(crate) const SUBMIT_DEADLINE: Duration = Duration::from_secs(8);
-
-/// Unjittered `RESOURCE_EXHAUSTED` backoff steps (same operation id each
-/// time). The jittered floor, 6.12 s, must clear the 5 s admission hold.
-const BACKOFF_STEPS: &[Duration] = &[
-    Duration::from_millis(200),
-    Duration::from_millis(600),
-    Duration::from_millis(1_600),
-    Duration::from_millis(2_400),
-    Duration::from_millis(2_400),
-];
-
-/// Jitter half-width, in permille of each backoff step: +/-15 %.
-const JITTER_PERMILLE: u64 = 150;
-
-/// The backoff schedule for `operation_id`, jittered by `JITTER_PERMILLE`
-/// from the id's own random bytes: colliding callers decorrelate, and a
-/// schedule is reproducible from the id.
-#[must_use]
-pub(crate) fn backoff_schedule(operation_id: &InputOperationId) -> Vec<Duration> {
-    let bytes = operation_id.as_bytes();
-    BACKOFF_STEPS
-        .iter()
-        .enumerate()
-        .map(|(index, step)| {
-            let seed = u64::from(bytes[index % bytes.len()]);
-            // (1 - j) .. (1 + j) in integer permille arithmetic, no floats.
-            let scale = (1_000 - JITTER_PERMILLE)
-                + seed.saturating_mul(JITTER_PERMILLE.saturating_mul(2)) / 255;
-            let millis = u64::try_from(step.as_millis()).unwrap_or(u64::MAX);
-            Duration::from_millis(millis.saturating_mul(scale) / 1000)
-        })
-        .collect()
-}
 
 /// The events one prompt submits: `[Paste(trusted, text), Key(Enter)]`.
 ///

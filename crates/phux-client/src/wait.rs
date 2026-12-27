@@ -50,7 +50,7 @@ impl MatchRegex {
 
     /// Whether one logical `line` matches (`^`/`$` anchor to the line).
     #[must_use]
-    pub fn is_match(&self, line: &str) -> bool {
+    pub(crate) fn is_match(&self, line: &str) -> bool {
         self.0.is_match(line)
     }
 }

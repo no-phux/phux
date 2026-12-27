@@ -334,7 +334,7 @@ pub fn serve_one(
 ///
 /// If the tempdir, bind, or connect fails.
 #[cfg(test)]
-pub async fn connect_one(
+pub(crate) async fn connect_one(
     spec: ScriptSpec,
 ) -> (
     tempfile::TempDir,

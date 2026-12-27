@@ -181,7 +181,7 @@ impl OrgFixture {
     }
 
     /// Add the designated Intake session (legacy fixture method name).
-    pub fn inbox_session(&mut self, name: &str) -> SessionKey {
+    pub(crate) fn inbox_session(&mut self, name: &str) -> SessionKey {
         let key = self.session(name, SessionLifetime::Persistent);
         self.inbox = Some(key);
         if let Some(record) = self.session_mut(&key) {
@@ -262,7 +262,7 @@ impl OrgFixture {
 
     /// The live handle of a session.
     #[must_use]
-    pub fn live_session(&self, session: &SessionKey) -> Option<SessionId> {
+    pub(crate) fn live_session(&self, session: &SessionKey) -> Option<SessionId> {
         self.session_ref(session).and_then(|s| s.live)
     }
 

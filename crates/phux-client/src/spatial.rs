@@ -33,7 +33,8 @@ const JSON_SCHEMA_VERSION: u8 = 1;
 /// `--json` vocabulary in [`crate::contract::codes`]
 /// (`docs/scripting.md#json-output-and-errors`).
 pub mod codes {
-    pub use crate::contract::codes::{INTERNAL_ERROR, INVALID_SELECTOR, SAME_PANE, SATELLITE_TARGET, SELECTOR_NOT_SINGLE, TRANSPORT};
+    pub use crate::contract::codes::{INTERNAL_ERROR, INVALID_SELECTOR, SAME_PANE, SELECTOR_NOT_SINGLE, TRANSPORT};
+    pub use crate::contract::codes::SATELLITE_TARGET;
     pub(crate) use crate::contract::codes::{CROSS_SESSION, DESTINATION_LAYOUT_FAILED, INVALID_RATIO, LAYOUT_MISSING, LAYOUT_REJECTED, MOVE_REFUSED, NOT_A_TAB, PANE_ALREADY_IN_LAYOUT, PANE_NOT_IN_LAYOUT, SELECTOR_MISS, SLOT_TABS_UNSUPPORTED, UNKNOWN_TERMINAL_SESSION};
 }
 

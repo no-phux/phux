@@ -25,10 +25,6 @@ impl Silence {
         }
     }
 
-    pub(super) const fn set_link(&mut self, link: bool) {
-        self.link = link;
-    }
-
     /// Reads the parameters of `CSI ? flags u`, the answer about the kitty
     /// keyboard. Answers whether it was one.
     pub(super) fn hear(&mut self, params: &[u8]) -> bool {

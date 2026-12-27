@@ -25,10 +25,6 @@ use crate::state::Degradation;
 
 pub mod unseen;
 
-/// `--process` answers by canonical selector (see [`read_processes`]).
-pub type Processes =
-    std::collections::HashMap<String, Option<phux_core::process::TerminalProcessState>>;
-
 /// The stable `phux ls --json` document for one fetched view.
 ///
 /// Sessions are name-sorted, so the document is stable across runs.

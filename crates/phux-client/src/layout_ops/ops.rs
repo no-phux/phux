@@ -172,7 +172,7 @@ impl<'a> LayoutOps<'a> {
     ///
     /// Returns transport errors, a mutation-specific rejection, or
     /// [`LayoutOpsError::Conflict`].
-    pub async fn mutate(
+    pub(crate) async fn mutate(
         &mut self,
         mutation: LayoutMutation,
     ) -> Result<ArrangementDoc, LayoutOpsError> {

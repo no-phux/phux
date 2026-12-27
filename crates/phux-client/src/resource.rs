@@ -251,7 +251,7 @@ pub fn terminals(snapshot: &SessionSnapshot) -> impl Iterator<Item = &ResourceIn
 }
 
 /// Every live `AgentSession` child of `parent`, in snapshot order.
-pub fn children_of<'a>(
+pub(crate) fn children_of<'a>(
     snapshot: &'a SessionSnapshot,
     parent: &'a ResourceId,
 ) -> impl Iterator<Item = &'a ResourceInfo> + 'a {

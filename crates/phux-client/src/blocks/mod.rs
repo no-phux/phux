@@ -39,7 +39,7 @@ pub use computer::{Became, Computer, News, Once, Records, StandIn, State, Tries,
 pub use document::{COPY, LOOK, TREE};
 pub use launch::terminal;
 pub use link::{Link, LinkError};
-pub use only::{Candidate, NotOne, only_one};
+pub use only::{NotOne, only_one};
 pub use requests::{DataRow, Upload};
 pub use row::{BlockRow, Placed, Who, row};
 pub use same::{changes, read, same};

@@ -258,7 +258,7 @@ pub fn route(verb: Verb, resolved: &Resolved) -> Result<Route, WrongKind> {
 /// # Errors
 ///
 /// [`WrongKind`] for any other kind, a document included.
-pub fn require_terminal(verb: Verb, resolved: &Resolved) -> Result<(), WrongKind> {
+pub(crate) fn require_terminal(verb: Verb, resolved: &Resolved) -> Result<(), WrongKind> {
     match route(verb, resolved)? {
         Route::Terminal => Ok(()),
         Route::Document(_) => Err(wrong_kind(verb, resolved)),
@@ -286,7 +286,7 @@ const fn document_kind(kind: ResourceKind) -> Option<Kind> {
 
 /// How a message names `kind`, with its article: `an accessibility tree`.
 #[must_use]
-pub fn kind_label(kind: ResourceKind) -> String {
+pub(crate) fn kind_label(kind: ResourceKind) -> String {
     match kind {
         ResourceKind::Terminal => "a terminal".to_owned(),
         ResourceKind::Process => "a process".to_owned(),
