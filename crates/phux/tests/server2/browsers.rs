@@ -36,15 +36,13 @@ struct Tab(String);
 impl Tab {
     /// With a secret of its own.
     fn new() -> Self {
-        let hex = |bytes: [u8; 16]| -> String {
-            bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-        };
-        Self(format!("{}{}", hex(rand_bytes()), hex(rand_bytes())))
+        let half = || u128::from_be_bytes(rand_bytes());
+        Self(format!("{:032x}{:032x}", half(), half()))
     }
 
     /// Come by the ticket of a link.
     fn opens(&self, host: &Host, ticket: &str) -> Tested<Client> {
-        self.dials(
+        Self::dials(
             host,
             &format!("phux.v1, phux.ticket.{ticket}, phux.bearer.{}", self.0),
         )
@@ -52,10 +50,10 @@ impl Tab {
 
     /// Come as after a reload, which has only the secret.
     fn comes_back(&self, host: &Host) -> Tested<Client> {
-        self.dials(host, &format!("phux.v1, phux.bearer.{}", self.0))
+        Self::dials(host, &format!("phux.v1, phux.bearer.{}", self.0))
     }
 
-    fn dials(&self, host: &Host, protocols: &str) -> Tested<Client> {
+    fn dials(host: &Host, protocols: &str) -> Tested<Client> {
         let at = host.web.clone();
         let mut request = format!("wss://{at}/").into_client_request()?;
         let protocols = protocols.parse()?;
