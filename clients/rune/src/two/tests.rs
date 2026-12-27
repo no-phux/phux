@@ -240,6 +240,31 @@ fn a_fling_goes_on_in_a_program_that_takes_the_pointer() {
 }
 
 #[test]
+fn a_finger_that_rests_chooses_words_and_copies_them() {
+    let mut phone = Phone::showing("cargo build --locked");
+    let (x, y) = phone
+        .rt
+        .presented("phone-two-stage")
+        .map(|(at, _)| (at[0] + 60.0, at[1] + 16.0))
+        .unwrap();
+    phone.clock += 1.0;
+    phone.rt.touch(1, TouchPhase::Started, x, y, phone.clock);
+    phone.turn();
+    let copied = |phone: &mut Phone| {
+        phone
+            .rt
+            .copy_request
+            .take()
+            .map(|copy| copy.content().text().to_owned())
+    };
+    assert_eq!(copied(&mut phone), None, "not before it lifts");
+    phone.rt.touch(1, TouchPhase::Ended, x, y, phone.clock);
+    phone.turn();
+    assert_eq!(copied(&mut phone).as_deref(), Some("build"));
+    assert_eq!(crate::test_support::notice(&phone.rt.state), "Copied");
+}
+
+#[test]
 fn another_computers_size_is_kept_until_it_is_asked_for() {
     let mut phone = Phone::new();
     phone.scene.comes();
