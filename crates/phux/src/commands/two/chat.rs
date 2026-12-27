@@ -242,14 +242,19 @@ impl Two {
         }
         let message = format!("{} is no chat", address(&found));
         let remedy = "`phux chat new NAME` makes one";
-        Err(Refusal::new(codes::WRONG_KIND, message, remedy, EXIT_USAGE))
+        Err(Refusal::new(
+            codes::WRONG_RESOURCE_KIND,
+            message,
+            remedy,
+            EXIT_USAGE,
+        ))
     }
 
     /// The agent in the block that a target means.
     async fn member(&mut self, target: &str) -> Result<Member, Refusal> {
         let found = self.block(target).await?;
         let block: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
-        let at = found.alias.to_string();
+        let at = format!("@{}", found.alias.0);
         Ok(Member { block, at })
     }
 
