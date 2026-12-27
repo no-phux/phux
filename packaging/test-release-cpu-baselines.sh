@@ -64,8 +64,9 @@ printf '#!/bin/sh\necho Linux\n' > "$tmp/bin/uname"
 
 # Only the blood channel ships what is here.
 for channel in stable next ''; do
-  if PHUX_BUILD_CHANNEL="$channel" build x86_64-unknown-linux-gnu >/dev/null 2>&1; then
-    phux_error "phux 2.0 is built for the channel '$channel'"
+  said="$(PHUX_BUILD_CHANNEL="$channel" build x86_64-unknown-linux-gnu 2>&1)" && status=0 || status=$?
+  if ((status == 0)) || ! grep -Fq 'only the blood channel ships phux 2.0' <<<"$said"; then
+    phux_error "phux 2.0 is not refused for the channel '$channel': $said"
     exit 1
   fi
 done
