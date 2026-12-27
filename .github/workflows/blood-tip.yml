@@ -236,6 +236,32 @@ jobs:
       what: ${{ needs.tip.outputs.tried || 'A commit that could not be named' }}${{ needs.tip.outputs.unfit }}
       about: The jobs `engine (tip, arm64)` and `compiler (tip, …)` say why. The pin in .config/blood-toolchain.json stays until one passes, and releases go on with it. This issue closes itself then.
 
+  # A red mark on the branch's newest commit, for whoever reads no issues. The run stays green, as releases take only green ones.
+  mark:
+    name: mark the branch
+    needs: [tip, compilers]
+    if: ${{ !cancelled() && needs.tip.outputs.waiting != 'true' && needs.tip.outputs.source != '' }}
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ needs.tip.outputs.source }}
+          TIP: ${{ needs.tip.outputs.tip }}
+          UNFIT: ${{ needs.tip.outputs.unfit }}
+          MOVED: ${{ needs.tip.outputs.moved }}
+          COMPILERS: ${{ needs.compilers.outputs.linux == 'true' && needs.compilers.outputs.macos == 'true' }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=success said="Blood's newest commit passes here"
+          if [ -z "$TIP" ] || { [ "$MOVED" = true ] && [ "$COMPILERS" != true ]; }; then
+            state=failure said="The Blood pin stands still: its newest commit fails here$UNFIT"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SOURCE" -f state="$state" -f context="Blood's newest commit" -f target_url="$RUN" -f description="${said:0:140}" --silent
+
   spare:
     name: say which patches can go
     needs: tip

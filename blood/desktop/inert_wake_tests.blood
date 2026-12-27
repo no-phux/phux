@@ -19,7 +19,8 @@ test "a wake ends the wait once without drawing; unseen and effects still refres
             })
         }
         assert heard == [1, 2, 3, 4]
-        assert draws == [0, 3, 4, 4]
+        // The message that an effect sends comes before the draw.
+        assert draws == [0, 3, 4]
     }
 }
 
