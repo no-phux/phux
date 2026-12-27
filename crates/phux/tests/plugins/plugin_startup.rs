@@ -17,8 +17,8 @@ fn run(xdg: &XdgDirs, args: &[&str]) -> (i32, String, String) {
 fn plugin_log_startup_prints_the_sidecar_tail() {
     let xdg = XdgDirs::fresh("startup-log");
     // A `cargo test` binary is a dev build, so the profile directory is
-    // `phux-dev`, not `phux`.
-    let state = xdg.state.join("phux-dev");
+    // `phux-dev`, not `phux`; `.two` is what 2.0 keeps, on the usual socket.
+    let state = xdg.state.join("phux-dev.two/main");
     let dir = state.join("plugin-startup").join("example.startup");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("web.log"), "hello from sidecar\nline two\n").unwrap();
@@ -38,8 +38,11 @@ fn plugin_log_startup_prints_the_sidecar_tail() {
             .contains("line two")
     );
 
+    // Clients write this one too, so it is the profile's and not the server's.
+    let profile = xdg.state.join("phux-dev");
+    std::fs::create_dir_all(&profile).unwrap();
     std::fs::write(
-        state.join("plugin-runs.jsonl"),
+        profile.join("plugin-runs.jsonl"),
         "{\"at_unix_ms\":1,\"kind\":\"startup\",\"plugin_id\":\"example.startup\",\"name\":\"web\",\"command\":[\"true\"],\"outcome\":null,\"exit_code\":null,\"duration_ms\":0,\"stdout\":\"\",\"stderr\":\"\",\"error\":null,\"note\":\"exited 0 (not restarting)\"}\n",
     )
     .unwrap();
