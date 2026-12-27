@@ -22,7 +22,7 @@ fn a_way_that_was_left_leaves_no_folder() -> Result<(), Box<dyn Error>> {
         ("exit 143", 143),
         // To go to another session there.
         (
-            "while [ \"$1\" != --handoff ]; do shift; done; printf 'box\\nwork' > \"$2\"",
+            "while [ \"$1\" != --handoff ]; do shift; done; mkdir -p \"${2%/*}\"; printf 'box\\nwork' > \"$2\"",
             0,
         ),
     ] {
