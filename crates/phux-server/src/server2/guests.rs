@@ -32,11 +32,14 @@ impl Server {
             return;
         };
         let registry = records.path().to_owned();
+        let host = self.known.host();
         // It writes files, and nobody waits for it: the block they had is gone.
-        tokio::task::spawn_blocking(move || match tickets::end_guests(&registry, is_gone) {
-            Ok(0) => {}
-            Ok(ended) => tracing::info!(ended, "guests of a block that is gone were ended"),
-            Err(why) => tracing::error!(%why, "guests of a block that is gone were not ended"),
-        });
+        tokio::task::spawn_blocking(
+            move || match tickets::end_guests(&registry, host, is_gone) {
+                Ok(0) => {}
+                Ok(ended) => tracing::info!(ended, "guests of a block that is gone were ended"),
+                Err(why) => tracing::error!(%why, "guests of a block that is gone were not ended"),
+            },
+        );
     }
 }

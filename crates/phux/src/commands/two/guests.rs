@@ -4,20 +4,20 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use phux_client::blocks::{LinkError, same};
-use phux_core::block::{BlockKey, Reach};
+use phux_core::block::{BlockKey, BlockRef, Reach};
 
 use super::{EXIT_USAGE, Refusal, Two, codes};
 
 /// The block that `target` means on the server at `socket`, and what a person
 /// calls it. It has to be one that others can be let into from here.
-pub(crate) fn guests_block(target: &str, socket: &Path) -> Result<(BlockKey, String), ExitCode> {
+pub(crate) fn guests_block(target: &str, socket: &Path) -> Result<(BlockRef, String), ExitCode> {
     let (runtime, two) = super::there(socket.to_owned(), false)?;
     let found = two.and_then(|mut two| runtime.block_on(block(&mut two, target)));
     runtime.shutdown_background();
     found.map_err(|refusal| refusal.emit(crate::json_output_requested()))
 }
 
-async fn block(two: &mut Two, target: &str) -> Result<(BlockKey, String), Refusal> {
+async fn block(two: &mut Two, target: &str) -> Result<(BlockRef, String), Refusal> {
     let refused = |message: String, remedy: &str| {
         Refusal::new(codes::USAGE_ERROR, message, remedy, EXIT_USAGE)
     };
@@ -41,5 +41,6 @@ async fn block(two: &mut Two, target: &str) -> Result<(BlockKey, String), Refusa
         let message = format!("{called} is only for you, so nobody can be invited to it");
         return Err(refused(message, ""));
     }
-    Ok((key, called))
+    let host = same(&found.block.host).map_err(LinkError::from)?;
+    Ok((BlockRef { host, block: key }, called))
 }

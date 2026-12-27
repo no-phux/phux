@@ -35,7 +35,8 @@ pub(super) fn invite(
 ) -> Result<Invite, ExitCode> {
     let (block, called) = two::guests_block(only, socket)?;
     Ok(Invite {
-        block,
+        host: block.host,
+        block: block.block,
         called,
         may: may.into(),
         name,
@@ -122,13 +123,17 @@ pub(super) fn list(guests: &[Guest]) {
     }
 }
 
-/// Take back what the guest `id` has. `None` when no guest is called that.
-pub(super) fn revoke(tokens: &Path, id: &str, json: bool) -> Option<ExitCode> {
-    let guest = match all() {
-        Ok(guests) => guests.into_iter().find(|guest| guest.id == id)?,
+/// Take back what the guest `id` has.
+pub(super) fn revoke(tokens: &Path, id: &str, json: bool) -> ExitCode {
+    let found = all().and_then(|guests| {
+        let guest = guests.into_iter().find(|guest| guest.id == id);
+        guest.ok_or_else(|| format!("no link or guest is called {id}"))
+    });
+    let guest = match found {
+        Ok(guest) => guest,
         Err(why) => {
             error!("pair revoke: {why}");
-            return Some(ExitCode::FAILURE);
+            return ExitCode::FAILURE;
         }
     };
     let ended = tickets::end_guest(&WorkloadPaths::from_env().registry, id);
@@ -138,7 +143,7 @@ pub(super) fn revoke(tokens: &Path, id: &str, json: bool) -> Option<ExitCode> {
     {
         tracing::debug!(%why, "the token of a guest was not revoked");
     }
-    Some(match ended {
+    match ended {
         Err(why) => {
             error!("pair revoke: {why}");
             ExitCode::FAILURE
@@ -161,5 +166,5 @@ pub(super) fn revoke(tokens: &Path, id: &str, json: bool) -> Option<ExitCode> {
             outln!("{} was revoked already.", guest.name);
             ExitCode::SUCCESS
         }
-    })
+    }
 }

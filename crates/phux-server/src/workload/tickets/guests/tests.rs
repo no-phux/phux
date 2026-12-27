@@ -6,6 +6,8 @@ type Tested = Result<(), Box<dyn std::error::Error>>;
 
 const PLAN: BlockKey = BlockKey::from_bytes([7; 16]);
 const OTHER: BlockKey = BlockKey::from_bytes([8; 16]);
+const HERE: HostKey = HostKey::from_bytes([1; 16]);
+const BESIDE: HostKey = HostKey::from_bytes([2; 16]);
 
 struct Place {
     paths: WorkloadPaths,
@@ -25,6 +27,7 @@ impl Place {
 
     fn invites(&self, block: BlockKey, name: Option<&str>) -> Result<MintedTicket, WorkloadError> {
         let whom = Invite {
+            host: HERE,
             block,
             called: "plan (@7)".to_owned(),
             may: May::Type,
@@ -132,6 +135,41 @@ fn who_was_ended_while_they_came_is_not_let_in() -> Tested {
     Ok(())
 }
 
+/// The ticket was taken back, and then the credential could not be.
+#[test]
+fn who_is_only_half_ended_is_not_called_revoked() -> Tested {
+    let place = Place::new();
+    let registry = &place.paths.registry;
+    let ticket = place.invites(PLAN, None)?;
+    let credential = place.comes(&ticket)?;
+    change(registry, &ticket.id, |ticket| {
+        ticket.revoked_at = Some(1);
+    })?;
+    assert_eq!(place.state(&ticket.id)?, Some(GuestState::Active));
+    assert_eq!(end_guests(registry, HERE, |_| false)?, 1);
+    assert!(!place.is_active(&credential)?);
+    assert_eq!(place.state(&ticket.id)?, Some(GuestState::Revoked));
+    Ok(())
+}
+
+/// Whoever comes late has no more time for it.
+#[test]
+fn a_credential_ends_when_it_was_said_to() -> Tested {
+    let place = Place::new();
+    let ticket = place.invites(PLAN, None)?;
+    let until = Timestamp::now().as_second() + 5;
+    change(&place.paths.registry, &ticket.id, |ticket| {
+        if let Some(guest) = &mut ticket.guest {
+            guest.until = until;
+        }
+    })?;
+    let credential = place.comes(&ticket)?;
+    let registry = WorkloadRegistry::load(&place.paths.registry)?;
+    let record = registry.lookup(&credential).ok_or("no record")?;
+    assert_eq!(record.expires_at, Some(until));
+    Ok(())
+}
+
 #[test]
 fn guests_end_with_their_block_and_no_others_do() -> Tested {
     let place = Place::new();
@@ -140,8 +178,10 @@ fn guests_end_with_their_block_and_no_others_do() -> Tested {
     let stays = place.invites(OTHER, Some("Ana"))?;
     let [gone, stays] = [place.comes(&gone)?, place.comes(&stays)?];
     let registry = &place.paths.registry;
-    assert_eq!(end_guests(registry, |block| block == PLAN)?, 2);
-    assert_eq!(end_guests(registry, |block| block == PLAN)?, 0);
+    // Another server of the same user has none of these blocks.
+    assert_eq!(end_guests(registry, BESIDE, |_| true)?, 0);
+    assert_eq!(end_guests(registry, HERE, |block| block == PLAN)?, 2);
+    assert_eq!(end_guests(registry, HERE, |block| block == PLAN)?, 0);
     assert!(!place.is_active(&gone)?);
     assert!(place.comes(&invited).is_err());
     assert!(place.is_active(&stays)?);
