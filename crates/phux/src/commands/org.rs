@@ -31,7 +31,7 @@ pub(crate) enum Target {
     /// A session record.
     Session(SessionRecord),
     /// A resource record.
-    Resource(ResourceRecord),
+    Resource,
 }
 
 mod lock;
@@ -87,7 +87,7 @@ pub(crate) fn run_set_project(
         let inventory = records(conn, verb).await?;
         let record = match resolve(conn, &inventory, target, verb).await? {
             Target::Session(record) => record,
-            Target::Resource(_) => {
+            Target::Resource => {
                 return Err(Refusal::new(
                     codes::WRONG_RESOURCE_KIND,
                     format!("{verb}: {target} is a pane; a project link names a session"),

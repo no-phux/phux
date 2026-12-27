@@ -37,11 +37,6 @@ pub(crate) fn own_terminal_id_on(socket: &Path) -> Option<u32> {
     target
 }
 
-/// [`own_terminal_id_on`] the server this process's environment selects.
-pub(crate) fn own_terminal_id() -> Option<u32> {
-    own_terminal_id_on(&phux_config::socket::default_socket_path())
-}
-
 /// Who this process speaks as in mail, claims and decisions.
 pub(crate) fn caller(explicit: Option<&str>) -> Caller {
     Caller::new(explicit, || {

@@ -1,6 +1,6 @@
 //! The `More` verbs, and the hidden plumbing ones.
 
-use crate::commands::{CompletionShell, JsonOpt, RemoteOpt, perf::PerfAction};
+use crate::commands::{CompletionShell, JsonOpt, RemoteOpt};
 use usage::{Args, Subcommands};
 
 /// Inspect this binary's protocol and capabilities
@@ -56,33 +56,6 @@ pub(crate) struct VersionArgs {
     example = "phux man > ~/.local/share/man/man1/phux.1"
 )]
 pub(crate) struct ManArgs {}
-
-/// Show the server's performance telemetry
-///
-/// Prints the server's always-on latency histograms, throughput counters,
-/// and process figures as a table grouped by pipeline stage. Without
-/// `--watch` the numbers cover the server's lifetime. Does not start a
-/// server. `phux perf trace` records a span trace for Perfetto; `phux perf
-/// alloc on|off` switches heap accounting.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux perf",
-    example = "phux perf --watch 1",
-    example = "phux perf --json"
-)]
-pub(crate) struct PerfArgs {
-    #[usage(subcommand)]
-    pub(crate) action: Option<PerfAction>,
-    #[usage(flatten)]
-    pub(crate) json: JsonOpt,
-    /// Poll this often and print each interval as a delta. A bare number
-    /// is seconds.
-    #[usage(long, value_name = "DURATION")]
-    pub(crate) watch: Option<crate::commands::duration::DurationArg>,
-    /// Zero the server's metrics after each snapshot.
-    #[usage(long)]
-    pub(crate) reset: bool,
-}
 
 /// Export sessions to an archive file, or import one
 ///

@@ -46,18 +46,18 @@ pub(crate) async fn resolve(
 ) -> Result<Target, Refusal> {
     let parsed = crate::commands::targets::parse_target(Some(text))?;
     if let Some(id) = parsed.explicit_id()
-        && let Some(record) = inventory
+        && inventory
             .resources
             .iter()
-            .find(|record| record.finished.as_ref() == Some(&id))
+            .any(|record| record.finished.as_ref() == Some(&id))
     {
-        return Ok(Target::Resource(record.clone()));
+        return Ok(Target::Resource);
     }
     match &parsed {
         Selector::Key(prefix) => {
             return match inventory.resolve_key_prefix(prefix) {
                 Ok(KeyMatch::Session(record)) => Ok(Target::Session(record)),
-                Ok(KeyMatch::Resource(record)) => Ok(Target::Resource(record)),
+                Ok(KeyMatch::Resource(_)) => Ok(Target::Resource),
                 Err(err) => Err(Refusal::org(verb, &err)),
             };
         }
@@ -116,8 +116,7 @@ pub(crate) async fn resolve(
     };
     inventory
         .resource_by_live(id)
-        .cloned()
-        .map(Target::Resource)
+        .map(|_| Target::Resource)
         .ok_or_else(|| {
             Refusal::new(
                 codes::NO_SUCH_TARGET,

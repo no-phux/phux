@@ -10,9 +10,7 @@
 mod identity;
 pub(crate) mod reserved;
 
-pub(crate) use identity::{
-    caller, caller_address, own_pane_on, own_terminal_id, own_terminal_id_on,
-};
+pub(crate) use identity::{caller, caller_address, own_pane_on, own_terminal_id_on};
 
 /// One documented environment variable: its name and its meaning, pre-broken
 /// into help-width lines the way `exit_codes::ExitCodeSpec` carries its own.

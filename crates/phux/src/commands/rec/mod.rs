@@ -46,8 +46,6 @@ pub(crate) enum RecAction {
 /// Everything `phux rec` was asked to do.
 #[derive(Debug)]
 pub(crate) struct RecArgs<'a> {
-    /// Pane selector; `None` means the focused pane.
-    pub(crate) target: Option<&'a str>,
     /// Where the artifact goes. Its extension picks the format unless
     /// `format` overrides it.
     pub(crate) out: &'a Path,
@@ -67,8 +65,6 @@ pub(crate) struct RecArgs<'a> {
     pub(crate) cast_version: u8,
     /// Emit one JSON object on stdout instead of the human one-liner.
     pub(crate) json: bool,
-    /// Capture the whole session.
-    pub(crate) composited: bool,
     /// Render-time factor for marker spans. The archival cast is unchanged.
     pub(crate) speed_marked: Option<f64>,
     /// Draw opening-marker labels while rendering GIF/APNG.
@@ -223,7 +219,6 @@ pub(crate) fn run(mut args: crate::commands::RecArgs) -> ExitCode {
 /// A recording to `out`, as parsed.
 pub(crate) fn asked<'a>(args: &'a crate::commands::RecArgs, out: &'a Path) -> RecArgs<'a> {
     RecArgs {
-        target: args.target.as_deref(),
         out,
         format: args.format,
         from: args.from.as_deref(),
@@ -235,7 +230,6 @@ pub(crate) fn asked<'a>(args: &'a crate::commands::RecArgs, out: &'a Path) -> Re
         max_bytes: args.max_bytes,
         cast_version: args.cast_version,
         json: args.json.json,
-        composited: args.composited,
         speed_marked: args.speed_marked,
         marker_labels: args.marker_labels,
     }

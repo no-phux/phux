@@ -3,7 +3,6 @@ pub(crate) mod action_flags;
 mod answer;
 pub(crate) mod fork;
 mod hook_payload;
-mod hook_recap;
 mod hook_transcript;
 mod list;
 mod native_host;
@@ -68,6 +67,8 @@ pub(crate) fn run(args: crate::commands::AgentArgs, socket: Option<PathBuf>) -> 
         } => crate::commands::plan_usage::run_usage(json, publish, refresh, socket),
         AgentAction::Stats { publish } => crate::commands::agent_stats::run(publish, socket),
         AgentAction::HookPayload => hook_payload::run(),
+        // A hook that fails would stop the agent.
+        AgentAction::HookRecap(_) => ExitCode::SUCCESS,
         AgentAction::HookTranscript => hook_transcript::run(),
         // The server has the others.
         action => {

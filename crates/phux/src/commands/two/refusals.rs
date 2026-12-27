@@ -82,12 +82,12 @@ pub(super) fn no_command(command: &Command) -> Refusal {
 pub(super) fn no_agent_command(action: &AgentAction) -> Refusal {
     let shows = "`phux spawn --help` says how to show a file in a program of your choice";
     let (name, instead) = match action {
-        AgentAction::Doc { .. } => ("doc", shows),
+        AgentAction::Doc(_) => ("doc", shows),
         AgentAction::App { .. } => (
             "app",
             "`phux spawn --help` says how to start the program; it opens its own window",
         ),
-        AgentAction::Display { .. } => (
+        AgentAction::Display(_) => (
             "display",
             "`phux spawn --help` says how to start the program; its windows open on your screen",
         ),

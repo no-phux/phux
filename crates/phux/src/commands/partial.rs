@@ -12,7 +12,6 @@
 //!   its own sentence and [`EXIT_PARTIAL_VIEW`], never "no such target". A hit
 //!   still warns, since a set-valued selector may have matched a subset.
 
-use phux_client::selector::Miss;
 use phux_client::state::Degradation;
 
 use crate::commands::attach::far;
@@ -24,13 +23,6 @@ pub(crate) fn warn_partial_view(verb: &str, degradation: &Degradation) {
     for notice in degradation.notices() {
         warn!("{} saw only part of the fleet — {notice}", verb);
     }
-}
-
-/// [`target_miss`] for the verbs whose exit space is taken (`run` mirrors the
-/// child's code, `wait` owns 124): the partial view still says
-/// `partial_view`, but the status stays `1`.
-pub(crate) fn target_miss_keeping_status(target: Option<&str>, miss: &Miss) -> Refusal {
-    target_miss(target, miss, crate::exit_codes::EXIT_FAILURE)
 }
 
 /// `err` with `why` and the computer that was asked, for a person. `--json`
@@ -46,29 +38,6 @@ pub(crate) fn explained(mut err: CliError, exit: u8, why: Option<String>) -> Ref
         .chain(std::iter::once(err.remedy.clone()))
         .collect();
     Refusal::from_error(err, exit).with_human(human)
-}
-
-/// The refusal for a selector miss; `degraded_status` is the partial-view
-/// status. A whole-fleet miss is `no_such_target`, exit 1, worded as scripts
-/// already grep for. A partial-view miss never says "no such target": this
-/// client does not know that (see the module docs).
-pub(crate) fn target_miss(target: Option<&str>, miss: &Miss, degraded_status: u8) -> Refusal {
-    let degradation = &miss.degradation;
-    let err = phux_client::contract::target_miss(target, degradation);
-    if degradation.is_complete() {
-        let exit = crate::exit_codes::EXIT_FAILURE;
-        return explained(err, exit, miss.why.clone());
-    }
-    // A human reads one hint per unreachable satellite instead.
-    let human = std::iter::once(err.message.clone())
-        .chain(
-            degradation
-                .notices()
-                .iter()
-                .map(|notice| format!("unreachable — {notice}")),
-        )
-        .collect();
-    Refusal::from_error(err, degraded_status).with_human(human)
 }
 
 #[cfg(test)]

@@ -17,11 +17,7 @@ pub(crate) enum Ready {
     /// Already answered: listed, printed, or refused.
     Done(ExitCode),
     /// An ACP agent. A 2.0 server has no place for one yet.
-    Native {
-        resolved: Box<ResolvedLaunch>,
-        session: Option<String>,
-        json: bool,
-    },
+    Native,
     /// A terminal to make from the resolved template.
     Terminal(Box<TerminalReady>),
 }
@@ -75,7 +71,7 @@ mod native;
 pub(crate) fn run(args: crate::commands::LaunchArgs) -> ExitCode {
     match prepare(args) {
         Ready::Done(code) => code,
-        Ready::Native { .. } | Ready::Terminal(_) => ExitCode::FAILURE,
+        Ready::Native | Ready::Terminal(_) => ExitCode::FAILURE,
     }
 }
 
@@ -145,11 +141,7 @@ pub(crate) fn prepare(args: crate::commands::LaunchArgs) -> Ready {
         if print {
             return Ready::Done(print_resolved(&resolved, &resolved.argv, json));
         }
-        return Ready::Native {
-            resolved: Box::new(resolved),
-            session,
-            json,
-        };
+        return Ready::Native;
     }
     let prepared = match prepare_for_launch(&resolved) {
         Ok(prepared) => prepared,

@@ -33,7 +33,7 @@ const SCHEMA: u32 = 1;
 pub(super) async fn run(mut two: Two, args: ResourceArgs) -> Done {
     match args.action {
         ResourceAction::List { session } => list(&mut two, &session).await,
-        ResourceAction::Execution { .. } => Err(replaced()),
+        ResourceAction::Execution(_) => Err(replaced()),
         ResourceAction::Show { target, .. } => show(&mut two, target.as_deref()).await,
         ResourceAction::Methods { target, .. } => methods(&mut two, &target).await,
         ResourceAction::Wait {

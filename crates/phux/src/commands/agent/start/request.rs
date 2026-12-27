@@ -7,11 +7,9 @@ use super::{Plan, Refusal, shell_line, shell_line_refusal};
 pub(crate) struct StartRequest<'a> {
     pub(crate) name: &'a str,
     pub(crate) kind: &'a str,
-    pub(crate) target: &'a str,
     pub(crate) integration: Option<&'a str>,
     pub(crate) timeout: Option<u64>,
     pub(crate) no_wait: bool,
-    pub(crate) force: bool,
     pub(crate) json: bool,
     pub(crate) args: &'a [String],
 }

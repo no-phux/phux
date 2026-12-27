@@ -256,8 +256,6 @@ fn init_noninteractive_tracing(
 }
 
 pub fn run() -> ExitCode {
-    // The producers report through this binary's error contract and stdout.
-    phux_producer::install(&commands::agent::tree::ProducerCli);
     let code = run_cli();
     // Under `--json`, a failure reported only as prose becomes the one
     // error document; see `output::machine`.

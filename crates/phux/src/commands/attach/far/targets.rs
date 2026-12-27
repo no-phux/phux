@@ -3,9 +3,9 @@
 use super::Asks;
 use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
-use crate::commands::agent::tree::{DocAction, PageAction, SurfaceAction, TreeAction};
+use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
 use crate::commands::{
-    Command as C, ForwardAction, GitAction, PaneAction, ResourceAction, SlotAction, TagAction,
+    Command as C, ForwardAction, GitAction, ResourceAction, SlotAction, TagAction,
 };
 
 /// The targets of `command`, and whether it answers in JSON.
@@ -44,14 +44,9 @@ pub(super) fn of(command: &mut C) -> (Vec<&mut String>, bool) {
         C::Signal(args) => (Some(&mut args.target), args.json.json),
         C::Seen(args) => (Some(&mut args.target), args.json.json),
         C::Notify(args) => (args.pane.as_mut(), args.json.json),
-        C::NotifyMode(args) => (Some(&mut args.target), args.json.json),
         C::Ask(args) => (Some(&mut args.target), args.json.json),
         C::Rec(args) => (args.target.as_mut(), args.json.json),
         C::Git(args) => of_git(&mut args.action),
-        C::Pane(args) => {
-            let PaneAction::Link { json, target } = &mut args.action;
-            (target.as_mut(), json.json)
-        }
         C::Resource(args) => match &mut args.action {
             ResourceAction::Show { json, target } => (target.as_mut(), json.json),
             ResourceAction::Wait { json, target, .. }
@@ -130,27 +125,15 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
             }
         },
         Agent::Tree { action } => match action {
-            TreeAction::Open { target, json, .. }
-            | TreeAction::Publish { target, json, .. }
-            | TreeAction::Snapshot { target, json }
-            | TreeAction::Follow { target, json, .. } => (Some(target), *json),
+            TreeAction::Snapshot { target, json } | TreeAction::Follow { target, json, .. } => {
+                (Some(target), *json)
+            }
             TreeAction::Click { args } => (Some(&mut args.target), args.json),
-            TreeAction::Mirror { .. } => (None, false),
+            TreeAction::Open(_) | TreeAction::Publish(_) | TreeAction::Mirror(_) => (None, false),
         },
         Agent::ReportState { target, json, .. }
         | Agent::Surface {
-            action:
-                SurfaceAction::Open { target, json, .. }
-                | SurfaceAction::Publish { target, json, .. }
-                | SurfaceAction::Snapshot { target, json, .. }
-                | SurfaceAction::Follow { target, json, .. },
-        }
-        | Agent::Doc {
-            action:
-                DocAction::Open { target, json, .. }
-                | DocAction::Publish { target, json, .. }
-                | DocAction::Snapshot { target, json, .. }
-                | DocAction::Follow { target, json, .. },
+            action: SurfaceAction::Snapshot { target, json, .. },
         } => (Some(target), *json),
         Agent::Page { action } => match action {
             PageAction::Navigate { target, json, .. }
@@ -161,7 +144,7 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
             | PageAction::Scroll { target, json, .. }
             | PageAction::Paste { target, json, .. }
             | PageAction::Copy { target, json } => (Some(target), *json),
-            PageAction::Mirror { .. } => (None, false),
+            PageAction::Mirror(_) => (None, false),
         },
         _ => (None, false),
     }
@@ -171,13 +154,7 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
 /// something, so a new command is on the safe side.
 pub(super) const fn asks(command: &C) -> Asks {
     let reads = match command {
-        C::Snapshot(_)
-        | C::Wait(_)
-        | C::Watch(_)
-        | C::On(_)
-        | C::Rec(_)
-        | C::Git(_)
-        | C::Pane(_) => true,
+        C::Snapshot(_) | C::Wait(_) | C::Watch(_) | C::On(_) | C::Rec(_) | C::Git(_) => true,
         C::Tag(args) => matches!(args.action, TagAction::Ls { .. }),
         C::Resource(args) => matches!(
             args.action,
@@ -196,10 +173,7 @@ pub(super) const fn asks(command: &C) -> Asks {
                     action: TreeAction::Snapshot { .. } | TreeAction::Follow { .. }
                 }
                 | Agent::Surface {
-                    action: SurfaceAction::Snapshot { .. } | SurfaceAction::Follow { .. }
-                }
-                | Agent::Doc {
-                    action: DocAction::Snapshot { .. } | DocAction::Follow { .. }
+                    action: SurfaceAction::Snapshot { .. }
                 }
         ),
         _ => false,
@@ -216,7 +190,6 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
     const SESSION: &str = "this takes the name of a session of this computer";
     let (target, why, json) = match command {
         C::Detach(args) => (args.session.as_ref(), SESSION, args.json.json),
-        C::Organize(args) => (args.session.as_ref(), SESSION, args.json),
         C::Restore(args) => (args.session.as_ref(), SESSION, args.json),
         C::Play(args) => (args.target.as_ref(), SHOWS, args.json.json),
         C::Launch(args) => (
@@ -227,21 +200,6 @@ pub(super) fn only_here(command: &C) -> Option<(&str, &'static str, bool)> {
         C::Agent(args) => match &args.action {
             Agent::Start { flags, .. } => (Some(&flags.target), STARTS, flags.json),
             Agent::Fork { target, json, .. } => (Some(target), STARTS, *json),
-            Agent::Tree {
-                action: TreeAction::Mirror { pane, json, .. },
-            }
-            | Agent::Surface {
-                action: SurfaceAction::Mirror { pane, json, .. },
-            }
-            | Agent::Page {
-                action: PageAction::Mirror { pane, json, .. },
-            } => (pane.as_ref(), SHOWS, *json),
-            Agent::Doc {
-                action:
-                    DocAction::Serve { pane, .. }
-                    | DocAction::Folder { pane, .. }
-                    | DocAction::Notifications { pane, .. },
-            } => (pane.as_ref(), SHOWS, false),
             _ => return None,
         },
         _ => return None,

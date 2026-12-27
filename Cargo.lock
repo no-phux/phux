@@ -3492,7 +3492,6 @@ dependencies = [
  "phux-page",
  "phux-perf",
  "phux-plugin",
- "phux-producer",
  "phux-protocol",
  "phux-record",
  "phux-resource",

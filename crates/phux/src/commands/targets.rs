@@ -1,28 +1,15 @@
 //! Selector parsing and the shared single-pane resolver behind every
 //! verb that addresses one pane.
 
-use std::path::Path;
-use std::process::ExitCode;
-
-use phux_client::selector::{AgentResolveError, Miss, Resolved, Selector};
-use phux_protocol::ids::ResourceId;
+use phux_client::selector::{AgentResolveError, Selector};
 
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::partial;
 
 /// Shared next-step hint for an invalid selector.
 const SELECTOR_FORMS_REMEDY: &str = "selector forms: NAME, NAME:TAB, NAME:TAB.PANE, @ID, host/@ID, ^KEY, #TAG, %NAME, `.`; run `phux help targets`";
 
 pub(crate) const SESSION_NAME_REMEDY: &str = "pick a non-empty name of at most 256 bytes, without \
     control characters, `:`, `/@`, or a leading `@`, `#`, `%`, or `^`; `.` and `=` are reserved";
-
-/// Parse an optional target string into a [`Selector`], defaulting to the
-/// focused session when absent. On a parse error, reports it on the verb's
-/// channel (JSON when `--json` was requested, prose plus hint otherwise) and
-/// returns the failure exit code for the caller to bubble.
-pub(crate) fn parse_selector(session: Option<&str>, json: bool) -> Result<Selector, ExitCode> {
-    parse_target(session).map_err(|refusal| refusal.emit(json))
-}
 
 /// [`parse_selector`] as a refusal: `invalid_selector`, exit 1.
 pub(crate) fn parse_target(session: Option<&str>) -> Result<Selector, Refusal> {
@@ -43,132 +30,6 @@ pub(crate) fn parse_target(session: Option<&str>) -> Result<Selector, Refusal> {
     })
 }
 
-/// Resolve `selector` to a single pane against a fresh `GET_STATE`
-/// snapshot. Prefers the focused pane when the selector spans several
-/// (e.g. a whole session); otherwise the first in snapshot order. Refuses
-/// on no-server / miss.
-///
-/// This is the shared front door for every verb that addresses one pane
-/// (`snapshot`, `send-keys`, `paste`, `run`, `wait`, `watch`, `resize`,
-/// `signal`, `rec`, `ask`), so it is also where the partial-fleet distinction
-/// is drawn for all of them: a miss against a hub that could not reach a
-/// satellite is reported as unresolvable, never as absent.
-///
-/// It uses [`partial::target_miss_keeping_status`] rather than the distinct
-/// exit status `kill`/`tag`/`agent` return, because two of the verbs behind
-/// this door have already spent their status space — `run` mirrors the
-/// child's own exit code and `wait` owns `124`. A shared resolver cannot hand
-/// out a code that means one thing for `kill` and collides for `run`, so the
-/// distinction stays in the sentence, which is where the user reads it.
-///
-/// Every refusal follows the JSON error contract ([`crate::commands::json_err`],
-/// phux-i0e8.8.2) on whichever channel the verb reports it.
-pub(crate) async fn resolve_target(
-    socket_path: &Path,
-    selector: &Selector,
-    verb: &str,
-) -> Result<ResourceId, Refusal> {
-    resolve_target_with(socket_path, selector, verb, false)
-        .await
-        .map(|resolved| resolved.id)
-}
-
-async fn resolve_target_with(
-    socket_path: &Path,
-    selector: &Selector,
-    verb: &str,
-    for_input: bool,
-) -> Result<Resolved, Refusal> {
-    let mut one = resolve_all(socket_path, selector, verb, for_input, false).await?;
-    Ok(one.remove(0))
-}
-
-/// The panes `selector` names: one, or with `every_tag_match` all of a
-/// `#tag`'s. Without it a tag matching several panes is refused, never
-/// narrowed to one of them. Never empty.
-async fn resolve_all(
-    socket_path: &Path,
-    selector: &Selector,
-    verb: &str,
-    for_input: bool,
-    every_tag_match: bool,
-) -> Result<Vec<Resolved>, Refusal> {
-    let (snapshot, degradation) = phux_client::state::get_state(socket_path)
-        .await
-        .map_err(|err| Refusal::no_server(&err, socket_path, verb))?
-        .into_parts();
-    // `%name` is singular: it resolves to exactly one agent or refuses, and
-    // never travels the set-valued path below where `pick_target_pane` would
-    // narrow it. A Terminal-facet verb acts on the named
-    // agent's pane; the session verbs resolve their own side.
-    if let Selector::Agent(name) = selector {
-        let target =
-            phux_client::state::resolve_agent_target(socket_path, name, &snapshot, for_input)
-                .await
-                .map_err(|err| agent_refusal(&err, true))?;
-        partial::warn_partial_view(verb, &degradation);
-        return Ok(vec![Resolved::in_snapshot(&snapshot, target.terminal)]);
-    }
-    let candidates = resolve_targets(socket_path, selector, &snapshot)
-        .await
-        .map_err(|err| agent_refusal(&err, true))?;
-    if let Some(message) = phux_client::selector::ambiguous_tag(selector, &candidates, &snapshot) {
-        if !every_tag_match {
-            return Err(ambiguous_target(message));
-        }
-        partial::warn_partial_view(verb, &degradation);
-        return Ok(candidates
-            .into_iter()
-            .map(|id| Resolved::in_snapshot(&snapshot, id))
-            .collect());
-    }
-    let Some(picked) =
-        phux_client::selector::pick_target_pane(&candidates, &snapshot.focused_resource)
-    else {
-        let missed = Miss::new(selector, &snapshot, degradation);
-        return Err(miss(socket_path, selector, &missed).await);
-    };
-    // A hit is still worth a word: the pane we picked is the best of what a
-    // partial fleet offered, and the user is about to act on it.
-    partial::warn_partial_view(verb, &degradation);
-    Ok(vec![Resolved::in_snapshot(&snapshot, picked)])
-}
-
-/// A `#tag` that matched several panes for a verb that acts on one
-/// ([`phux_client::selector::ambiguous_tag`]): `ambiguous_target`, exit 2.
-pub(crate) fn ambiguous_target(message: String) -> Refusal {
-    Refusal::new(
-        codes::AMBIGUOUS_TARGET,
-        message,
-        "name one pane by its @id, or use a verb that writes to every match \
-         (`send-keys`, `paste`)",
-        crate::exit_codes::EXIT_USAGE,
-    )
-}
-
-/// The refusal for a miss: a session whose panes wait for `phux restore`
-/// says so, as does one still listed with nothing running; anything else
-/// is the ordinary (or partial-view) miss.
-async fn miss(socket_path: &Path, selector: &Selector, missed: &Miss) -> Refusal {
-    let target = selector.to_string();
-    if missed.degradation.is_complete()
-        && let Ok(inventory) = phux_client::org::fetch_from_socket(socket_path).await
-    {
-        let err = inventory.awaiting_restore(selector).map_or_else(
-            || {
-                inventory.stopped_session(selector).map(|(session, pane)| {
-                    phux_client::contract::no_running_pane(session, pane.as_ref())
-                })
-            },
-            |session| Some(phux_client::contract::awaiting_restore(&target, session)),
-        );
-        if let Some(err) = err {
-            return Refusal::from_error(err, crate::exit_codes::EXIT_FAILURE);
-        }
-    }
-    partial::target_miss_keeping_status(Some(&target), missed)
-}
-
 /// The refusal behind [`report_agent_resolve_error`].
 pub(crate) fn agent_refusal(err: &AgentResolveError, keep_status: bool) -> Refusal {
     Refusal::new(
@@ -186,21 +47,4 @@ pub(super) const fn agent_resolve_exit(err: &AgentResolveError, keep_status: boo
         return crate::exit_codes::EXIT_FAILURE;
     }
     err.exit_code()
-}
-
-/// Resolve `selector` to its `ResourceId`s, fetching L3 metadata only for
-/// `#tag` (`phux-f8wi`) and `%name`. Other selectors resolve
-/// purely against `snapshot`, so the common path pays no extra round-trip.
-///
-/// A tag fetch that fails (no server mid-flight, a malformed value) degrades
-/// to an empty tag index, so a `#tag` selector then resolves to nothing —
-/// the caller reports it as a selector miss, never a hang. A `%name` resolves
-/// to its one Terminal or a typed refusal the caller reports with
-/// [`report_agent_resolve_error`].
-pub(crate) async fn resolve_targets(
-    socket_path: &Path,
-    selector: &Selector,
-    snapshot: &phux_protocol::wire::info::SessionSnapshot,
-) -> Result<Vec<ResourceId>, AgentResolveError> {
-    phux_client::state::resolve_targets(socket_path, selector, snapshot).await
 }

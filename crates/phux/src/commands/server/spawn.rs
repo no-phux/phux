@@ -246,9 +246,8 @@ fn wait_until_accepting(
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Seed<'a> {
+pub(super) enum Seed {
     Configured,
-    Named(&'a str, Option<&'a str>),
     None,
 }
 
@@ -276,7 +275,7 @@ pub(crate) fn ensure_server_for_bootstrap(socket_path: &Path) -> std::io::Result
 /// A live server costs one probe and no seed lookup or spawn lock.
 pub(super) fn ensure_server_with(
     socket_path: &Path,
-    seed: Seed<'_>,
+    seed: Seed,
     quiet: bool,
     login_shell: bool,
 ) -> std::io::Result<EnsureDisposition> {
@@ -301,7 +300,6 @@ pub(super) fn ensure_server_with(
             configured = crate::commands::attach::configured_seed();
             (Some(configured.0.as_str()), configured.1.as_deref())
         }
-        Seed::Named(name, command) => (Some(name), command),
         Seed::None => (None, None),
     };
 

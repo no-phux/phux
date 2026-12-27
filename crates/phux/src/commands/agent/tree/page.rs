@@ -5,36 +5,15 @@ use std::process::ExitCode;
 
 use phux_client::tree::DocumentKey;
 
-use super::surface::FrameOpts;
-use crate::commands::json_err;
+use crate::commands::{Refused, json_err};
 use crate::exit_codes::EXIT_USAGE;
 
 /// `phux agent page mirror`: drive a browser page over the Chrome debugging protocol (CDP).
 #[derive(Debug, usage::Subcommands)]
 pub(crate) enum PageAction {
-    /// Mirror a browser page into a tree and a surface until Ctrl-C
-    Mirror {
-        /// A fragment of the page's title or URL, or `first`.
-        page: String,
-        /// The browser's debugging port (default 9222).
-        #[usage(long, value_name = "PORT")]
-        port: Option<u16>,
-        /// The pane the documents bind to; this process's own pane when absent.
-        #[usage(long, value_name = "PANE")]
-        pane: Option<String>,
-        /// How long between accessibility-tree reads (default 1s). A bare
-        /// number is milliseconds.
-        #[usage(long, value_name = "DURATION")]
-        interval: Option<crate::commands::duration::DurationArg<crate::commands::duration::Millis>>,
-        /// Exit once this process is gone, as the app that launched the mirror passes its own.
-        #[usage(long, value_name = "PID")]
-        parent_pid: Option<u32>,
-        #[usage(flatten)]
-        frames: FrameOpts,
-        /// Print JSON instead of text (`phux help json`).
-        #[usage(long)]
-        json: bool,
-    },
+    /// A page of a browser that runs already
+    #[usage(hide)]
+    Mirror(Refused),
     /// Load a URL in a mirrored page
     Navigate {
         /// The page's surface or tree.

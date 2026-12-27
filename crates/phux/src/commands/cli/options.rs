@@ -221,14 +221,10 @@ pub(crate) enum NoteLevelArg {
     Error,
 }
 
-/// A pane's `phux notify-mode`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-#[usage(ignore_case)]
-pub(crate) enum NotifyModeArg {
-    /// Notifications as configured.
-    On,
-    /// Badges and counts only: no toast, sound, or system notification.
-    UnreadOnly,
-    /// Like `unread-only`, and left out of counts such as the Dock's.
-    Off,
+/// What follows a command that no server has. It is refused in words, whatever
+/// it was given.
+#[derive(Debug, usage::Args)]
+pub(crate) struct Refused {
+    #[usage(value_name = "ARGS", trailing_var_arg, allow_hyphen_values, hide)]
+    words: Vec<String>,
 }

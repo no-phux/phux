@@ -5,7 +5,6 @@ mod agents;
 mod attach;
 mod clipboard;
 mod creator;
-mod credentials;
 mod fleet;
 mod git;
 mod machines;
@@ -13,11 +12,9 @@ mod maintain;
 mod more;
 mod open_url;
 mod options;
-mod pane;
 mod pane_input;
 mod pane_read;
 mod panes;
-mod process;
 mod project;
 mod recording;
 mod reopen;
@@ -31,7 +28,6 @@ pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::creator::*;
-pub(crate) use self::credentials::*;
 pub(crate) use self::fleet::*;
 pub(crate) use self::git::*;
 pub(crate) use self::machines::*;
@@ -39,11 +35,9 @@ pub(crate) use self::maintain::*;
 pub(crate) use self::more::*;
 pub(crate) use self::open_url::*;
 pub(crate) use self::options::*;
-pub(crate) use self::pane::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
-pub(crate) use self::process::*;
 pub(crate) use self::project::*;
 pub(crate) use self::recording::*;
 pub(crate) use self::reopen::*;
@@ -86,8 +80,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Maintain", display_order = 110)]
     Status(StatusArgs),
 
-    #[usage(help_heading = "Maintain", display_order = 126)]
-    Perf(PerfArgs),
+    /// How the server performs
+    #[usage(hide)]
+    Perf(Refused),
 
     #[usage(help_heading = "Sessions", display_order = 11)]
     New(NewArgs),
@@ -125,8 +120,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 51)]
     Clipboard(ClipboardArgs),
 
-    #[usage(help_heading = "Tabs and panes", display_order = 53)]
-    Pane(PaneArgs),
+    /// The link to a pane
+    #[usage(hide)]
+    Pane(Refused),
 
     #[usage(help_heading = "Sessions", display_order = 15)]
     Detach(DetachArgs),
@@ -143,8 +139,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 74)]
     Notify(NotifyArgs),
 
-    #[usage(help_heading = "Agents", display_order = 75)]
-    NotifyMode(NotifyModeArgs),
+    /// Silence one pane
+    #[usage(hide)]
+    NotifyMode(Refused),
 
     #[usage(help_heading = "Agents", display_order = 76)]
     Seen(SeenArgs),
@@ -168,8 +165,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Agents", display_order = 67)]
     Approvals(ApprovalsArgs),
 
-    #[usage(help_heading = "Agents", display_order = 79)]
-    Credentials(CredentialsArgs),
+    /// Credentials from 1Password
+    #[usage(hide)]
+    Credentials(Refused),
 
     #[usage(help_heading = "Agents", display_order = 77)]
     Approve(ApproveArgs),
@@ -207,8 +205,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 52)]
     Reopen(ReopenArgs),
 
-    #[usage(help_heading = "Sessions", display_order = 21)]
-    Organize(OrganizeArgs),
+    /// Sort panes into sessions
+    #[usage(hide)]
+    Organize(Refused),
 
     #[usage(help_heading = "Tabs and panes", display_order = 31)]
     Snapshot(SnapshotArgs),
@@ -251,17 +250,20 @@ pub(crate) enum Command {
     #[usage(help_heading = "Tabs and panes", display_order = 42)]
     On(OnArgs),
 
-    #[usage(help_heading = "Scripting", display_order = 144)]
-    Process(ProcessArgs),
+    /// A program without a terminal
+    #[usage(hide)]
+    Process(Refused),
 
     #[usage(help_heading = "Scripting", display_order = 146)]
     Resource(ResourceArgs),
 
-    #[usage(help_heading = "Scripting", display_order = 145)]
-    Terminal(TerminalArgs),
+    /// JSON requests of phux 1.x
+    #[usage(hide)]
+    Terminal(Refused),
 
-    #[usage(help_heading = "Scripting", display_order = 140)]
-    Api(ApiArgs),
+    /// JSON requests of phux 1.x
+    #[usage(hide)]
+    Api(Refused),
 
     #[usage(help_heading = "Recording", display_order = 105)]
     Rec(RecArgs),

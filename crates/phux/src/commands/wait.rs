@@ -1,8 +1,7 @@
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_client::wait::{Condition, MatchRegex};
+use phux_client::wait::{Condition, DEFAULT_IDLE_DWELL, MatchRegex};
 
 use crate::commands::json_err;
 
@@ -11,41 +10,20 @@ use crate::commands::json_err;
 #[cfg(test)]
 const BARE_TAIL_ROWS: u32 = phux_core::screen::ROW_WINDOW_DEFAULT;
 
-/// Everything `phux wait` needs, gathered so the entry point stays under
-/// the argument-count lint (the `rec` pattern).
-pub(crate) struct WaitArgs<'a> {
-    /// Target selector, or `None` for the most-recently-focused session.
-    pub(crate) session: Option<&'a str>,
-    /// `--until TEXT`: literal substring.
-    pub(crate) until: Option<String>,
-    /// `--regex PATTERN`, already compiled by clap's value parser.
-    pub(crate) regex: Option<MatchRegex>,
-    /// `--idle MS`.
-    pub(crate) idle: Option<u64>,
-    /// `--tail N`: match within the last N logical lines.
-    pub(crate) tail: Option<u32>,
-    /// `--output-only`: skip the shell's echo of typed input.
-    pub(crate) output_only: bool,
-    /// `--timeout DURATION`.
-    pub(crate) timeout: Option<u64>,
-    /// `--json`.
-    pub(crate) json: bool,
-    /// `--socket PATH`.
-    pub(crate) socket: Option<PathBuf>,
-}
-
-/// The condition `args` asks for: text beats `--idle`; `--until` and
+/// What is waited for: text beats `--idle` (milliseconds); `--until` and
 /// `--regex` are exclusive at the parser.
-pub(crate) fn condition_for(args: &mut WaitArgs<'_>) -> Condition {
-    use phux_client::wait::DEFAULT_IDLE_DWELL;
-
-    if let Some(text) = args.until.take() {
+pub(crate) fn condition_for(
+    until: Option<String>,
+    regex: Option<MatchRegex>,
+    idle: Option<u64>,
+) -> Condition {
+    if let Some(text) = until {
         return Condition::Contains(text);
     }
-    if let Some(pattern) = args.regex.take() {
+    if let Some(pattern) = regex {
         return Condition::Matches(pattern);
     }
-    Condition::Idle(args.idle.map_or(DEFAULT_IDLE_DWELL, Duration::from_millis))
+    Condition::Idle(idle.map_or(DEFAULT_IDLE_DWELL, Duration::from_millis))
 }
 
 /// The note when `--output-only` has no shell marks to filter on: fail open
@@ -102,20 +80,6 @@ mod tests {
 
     use super::*;
 
-    fn args() -> WaitArgs<'static> {
-        WaitArgs {
-            session: None,
-            until: None,
-            regex: None,
-            idle: None,
-            tail: None,
-            output_only: false,
-            timeout: None,
-            json: false,
-            socket: None,
-        }
-    }
-
     /// Parse a `phux wait …` invocation into its variant fields.
     fn parse_wait(argv: &[&str]) -> crate::commands::Command {
         crate::parse_cli(argv)
@@ -126,44 +90,30 @@ mod tests {
 
     #[test]
     fn until_takes_precedence_over_idle() {
-        let mut a = WaitArgs {
-            until: Some("DONE".to_owned()),
-            idle: Some(750),
-            ..args()
-        };
         assert!(matches!(
-            condition_for(&mut a),
+            condition_for(Some("DONE".to_owned()), None, Some(750)),
             Condition::Contains(text) if text == "DONE"
         ));
     }
 
     #[test]
     fn regex_takes_precedence_over_idle() {
-        let mut a = WaitArgs {
-            regex: Some("ok$".parse().expect("valid pattern")),
-            idle: Some(750),
-            ..args()
-        };
+        let pattern = "ok$".parse().expect("valid pattern");
         assert!(matches!(
-            condition_for(&mut a),
+            condition_for(None, Some(pattern), Some(750)),
             Condition::Matches(pattern) if pattern.as_str() == "ok$"
         ));
     }
 
     #[test]
     fn no_text_condition_settles_on_idle() {
-        let mut a = WaitArgs {
-            idle: Some(750),
-            ..args()
-        };
         assert!(matches!(
-            condition_for(&mut a),
+            condition_for(None, None, Some(750)),
             Condition::Idle(dwell) if dwell == Duration::from_millis(750)
         ));
-        let mut bare = args();
         assert!(matches!(
-            condition_for(&mut bare),
-            Condition::Idle(dwell) if dwell == phux_client::wait::DEFAULT_IDLE_DWELL
+            condition_for(None, None, None),
+            Condition::Idle(dwell) if dwell == DEFAULT_IDLE_DWELL
         ));
     }
 
@@ -220,89 +170,5 @@ mod tests {
             panic!("expected the wait variant");
         };
         assert_eq!(tail, Some(phux_core::screen::ROW_WINDOW_ALL));
-    }
-}
-
-/// phux-69pq.10: `--timeout` bounds the whole wait, including a server that
-/// accepts the connection and then never answers.
-#[cfg(test)]
-mod deadline_tests {
-    use std::path::PathBuf;
-    use std::process::ExitCode;
-
-    use phux_client::wait::FIRST_READ_FLOOR;
-
-    use super::{WaitArgs, run_wait};
-    use crate::commands::stall_peer::{self, BUDGET, BUDGET_SECS, PANE_SELECTOR, Peer};
-
-    fn wait_args(
-        socket: PathBuf,
-        timeout: u64,
-        until: &str,
-        output_only: bool,
-    ) -> WaitArgs<'static> {
-        WaitArgs {
-            session: Some(PANE_SELECTOR),
-            until: Some(until.to_owned()),
-            regex: None,
-            idle: None,
-            tail: None,
-            output_only,
-            timeout: Some(timeout),
-            json: false,
-            socket: Some(socket),
-        }
-    }
-
-    fn assert_wait_times_out_against(peer: Peer, output_only: bool) {
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let socket = dir.path().join("stalled.sock");
-        stall_peer::serve(peer, &socket);
-        stall_peer::assert_times_out(
-            move || run_wait(wait_args(socket, BUDGET_SECS, "never printed", output_only)),
-            crate::exit_codes::EXIT_WAIT_TIMEOUT,
-            // The first read always gets the floor, so a stall costs the
-            // later of the budget and the floor.
-            BUDGET.max(FIRST_READ_FLOOR),
-        );
-    }
-
-    /// `wait --timeout 0 --until NEEDLE` against a pane showing `shown`.
-    fn zero_timeout_wait(shown: &'static str, needle: &str) -> ExitCode {
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let socket = dir.path().join("showing.sock");
-        stall_peer::serve(Peer::Showing(shown), &socket);
-        let needle = needle.to_owned();
-        stall_peer::run_verb(move || run_wait(wait_args(socket, 0, &needle, false))).0
-    }
-
-    #[test]
-    fn a_zero_timeout_exits_0_when_the_condition_already_holds() {
-        assert_eq!(zero_timeout_wait("READY", "READY"), ExitCode::SUCCESS);
-    }
-
-    #[test]
-    fn a_zero_timeout_checks_once_and_times_out_when_it_does_not() {
-        assert_eq!(
-            zero_timeout_wait("still building", "READY"),
-            ExitCode::from(crate::exit_codes::EXIT_WAIT_TIMEOUT)
-        );
-    }
-
-    #[test]
-    fn wait_gives_up_on_a_server_that_never_answers_hello() {
-        assert_wait_times_out_against(Peer::Silent, false);
-    }
-
-    #[test]
-    fn wait_gives_up_on_a_server_that_never_answers_get_screen() {
-        assert_wait_times_out_against(Peer::WedgedScreen, false);
-    }
-
-    #[test]
-    fn the_output_only_probe_shares_the_budget() {
-        // The pre-flight `--output-only` read is the first GET_SCREEN, so a
-        // wedged server stalls it; it must not get a budget of its own.
-        assert_wait_times_out_against(Peer::WedgedScreen, true);
     }
 }

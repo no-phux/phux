@@ -12,14 +12,12 @@ mod targets;
 
 pub(crate) use cli::*;
 pub(crate) use diagnostics::{print_attach_error, report_no_server};
-pub(crate) use targets::{agent_refusal, parse_selector, parse_target, resolve_target};
+pub(crate) use targets::{agent_refusal, parse_target};
 
 /// The verb-scoped `--remote` this command carries, if any.
 pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
     match command {
-        Command::Attach(AttachArgs { remote, .. }) | Command::Api(ApiArgs { remote, .. }) => {
-            remote.as_deref()
-        }
+        Command::Attach(AttachArgs { remote, .. }) => remote.as_deref(),
         Command::Ls(LsArgs { remote, .. })
         | Command::Whoami(WhoamiArgs { remote, .. })
         | Command::Version(VersionArgs { remote, .. })
@@ -32,9 +30,6 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         | Command::Upload(UploadArgs { remote, .. })
         | Command::Download(DownloadArgs { remote, .. })
         | Command::Cp(CpArgs { remote, .. })
-        | Command::Credentials(CredentialsArgs {
-            action: CredentialsAction::Serve { remote, .. } | CredentialsAction::Run { remote, .. },
-        })
         | Command::Project(ProjectArgs {
             action: ProjectAction::Link { remote, .. } | ProjectAction::Unlink { remote, .. },
         }) => remote.remote.as_deref(),
@@ -102,14 +97,11 @@ pub(crate) mod new;
 pub(crate) mod omarchy;
 pub(crate) mod open_url;
 pub(crate) mod org;
-pub(crate) mod organize;
 pub(crate) mod own_program;
 #[cfg(feature = "line2")]
 pub(crate) mod pair;
-pub(crate) mod pane;
 pub(crate) mod partial;
 pub(crate) mod paste;
-pub(crate) mod perf;
 pub(crate) mod pick;
 pub(crate) mod plan_usage;
 pub(crate) mod play;
@@ -206,6 +198,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             agent::AgentAction::InstallShim { .. } => Some("agent install-shim"),
             agent::AgentAction::UninstallShim { .. } => Some("agent uninstall-shim"),
             agent::AgentAction::HookPayload => Some("agent hook-payload"),
+            agent::AgentAction::HookRecap(_) => Some("agent hook-recap"),
             agent::AgentAction::HookTranscript => Some("agent hook-transcript"),
             _ => None,
         },

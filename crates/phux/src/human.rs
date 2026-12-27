@@ -9,13 +9,6 @@ use unicode_width::UnicodeWidthChar as _;
 /// Two spaces between columns, and between a label and its value.
 const GUTTER: &str = "  ";
 
-/// How a column's cells sit in its width.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Align {
-    Left,
-    Right,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Row {
     /// Cells, one per column.
@@ -43,7 +36,6 @@ impl Row {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Table {
     headers: Vec<String>,
-    align: Vec<Align>,
     rows: Vec<Row>,
 }
 
@@ -136,16 +128,8 @@ impl Table {
             }
             first = false;
             let pad = columns.saturating_sub(width(cell));
-            match self.align.get(col).copied().unwrap_or(Align::Left) {
-                Align::Left => {
-                    line.push_str(cell);
-                    line.extend(std::iter::repeat_n(' ', pad));
-                }
-                Align::Right => {
-                    line.extend(std::iter::repeat_n(' ', pad));
-                    line.push_str(cell);
-                }
-            }
+            line.push_str(cell);
+            line.extend(std::iter::repeat_n(' ', pad));
         }
         line.truncate(line.trim_end().len());
         line

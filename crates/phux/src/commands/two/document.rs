@@ -84,7 +84,7 @@ async fn page(two: Two, action: PageAction) -> Done {
             (target, DocumentInput::Paste { text, chord: true })
         }
         PageAction::Copy { target, .. } => return copy(two, &target).await,
-        PageAction::Mirror { .. } => {
+        PageAction::Mirror(_) => {
             let instead = "`phux spawn --app chrome --browser URL` opens a page";
             return Err(not_yet("`phux agent page mirror`", instead));
         }
