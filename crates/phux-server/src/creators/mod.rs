@@ -85,6 +85,8 @@ pub use log::{Added, LogKept, LogRead, Logs, LogsKept, MAX_BLOCK_LOG_BYTES, RunK
 pub use pace::{BURST, WRITES_PER_SECOND};
 pub use port::{HandedOver, Linked};
 pub use registry::{ConnId, Failed, Registry};
+#[cfg(feature = "line2")]
+pub(crate) use request::new_blocks;
 pub use request::{Asked, May};
 pub use said::{STREAM_BYTES, STREAM_CHUNKS, Said};
 pub use snapshot::{Seen, Snapshot};

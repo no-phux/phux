@@ -52,7 +52,7 @@ async fn bound(mut two: Two, want: Wanted<'_>) -> Done {
     };
     if want.attach {
         let target = AttachTarget::ByName(want.name.to_owned());
-        return two.present(target, None, false).await;
+        return two.present(target, None).await;
     }
     let name = want.name;
     let id = match new {

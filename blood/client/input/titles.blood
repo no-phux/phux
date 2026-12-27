@@ -1,5 +1,5 @@
 /// What phux calls each action in its menus, and the order it lists them in
-/// (crates/phux-tui/src/attach/action_registry, render/overlay/which_key/legend.rs).
+/// (crates/phux/src/actions.rs, actions/legend.rs).
 namespace bphux.input
 
 /// A row of the command palette: the group (0 Pane, 1 Tab, 2 Session, 3 phux), the action, one

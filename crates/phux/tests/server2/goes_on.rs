@@ -17,18 +17,18 @@ use phux_protocol::v2::client::Target;
 use phux_protocol::v2::host::{JSON, REVIEW, Reviewed};
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::terminal::{CONVERSATION, CONVERSATION_ARGS, Conversation};
-use portable_pty::CommandBuilder;
+use portable_pty::{CommandBuilder, PtySize};
 use serde_json::json;
 use tempfile::TempDir;
 
 use crate::cli::{Said, phux_at, phux_command};
 use crate::client::{Client, rand_bytes, same};
-use crate::desk::cells;
 use crate::life::{command, made, session, state};
 use crate::person::configure;
 use crate::server::{built, tell, until};
 
 mod meanwhile;
+mod pages;
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -289,7 +289,11 @@ fn answers(home: &Home, key: &str, answer: &str) -> Result<String, Box<dyn Error
     command.env("PHUX_SOCKET", home.socket());
     command.cwd(home.home.path());
     command.args(["relaunch", key, "--approve-raw"]);
-    let pair = portable_pty::native_pty_system().openpty(cells(200, 24))?;
+    let pair = portable_pty::native_pty_system().openpty(PtySize {
+        rows: 24,
+        cols: 200,
+        ..PtySize::default()
+    })?;
     let mut child = pair.slave.spawn_command(command)?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader()?;

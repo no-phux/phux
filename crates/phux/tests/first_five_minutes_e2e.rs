@@ -126,6 +126,8 @@ impl Harness {
         for (key, value) in self.hermetic_env() {
             command.env(key, value);
         }
+        // A release carries it; what the tests build does not.
+        command.env("PHUX_BLOOD_TUI", common::terminal_client());
     }
 
     fn path_value(&self) -> OsString {

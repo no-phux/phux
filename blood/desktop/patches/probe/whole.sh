@@ -208,11 +208,17 @@ for mode in dark light; do
   reads "the finder finds" Settings
   shot finder
   act chord escape cmd-,
-  reads "the settings open" "Text size"
+  reads "the settings open" "Motion smoothing"
   act click Terminal
-  reads "terminal settings open" "Copy on select"
+  reads "terminal typography opens" "Text size"
+  act click Cursor
+  reads "the cursor preview opens" "Move the preview cursor"
+  reads "cursor motion is configurable" "Cursor motion"
+  act click Input
+  reads "terminal input opens" "Copy on select"
+  reads "holding a letter is configurable" "Hold a letter"
   act click Appearance
-  reads "appearance settings open" "Text size"
+  reads "appearance settings open" "Motion smoothing"
   sleep 1
   shot settings
   act click Theme
@@ -220,13 +226,16 @@ for mode in dark light; do
   shot themes
   act chord escape
   sleep 1
-  act tree | grep -F "Text size" >/dev/null || act chord cmd-,
-  reads "the settings return" "Text size"
+  act tree | grep -F "Motion smoothing" >/dev/null || act chord cmd-,
+  reads "the settings return" "Motion smoothing"
   act click General
-  reads "the menu bar setting is visible" "Icon in the menu bar"
+  reads "daily checks open with General" "Automatic update checks"
+  reads "the update channel is beside daily checks" "Update channel"
   act tree | grep -E 'Check now|View update' >/dev/null
   result $? "manual updates are available"
-  act click "Icon in the menu bar"
+  act chord down down down down down down
+  reads "the menu bar setting is visible" "Menu bar icon"
+  act click "Menu bar icon"
   sleep 1
   act iconmenu "Show the Window"
   shot menu-bar-icon

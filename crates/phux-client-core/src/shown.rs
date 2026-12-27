@@ -485,11 +485,6 @@ impl Shown {
         self.go(lines < 0, Then::Stay, |seen| seen.scroll(lines))
     }
 
-    /// Go to its oldest line, as [`Self::scroll`] does.
-    pub fn scroll_to_top(&mut self) -> Option<ViewUp> {
-        self.go(true, Then::Top, Picture::top)
-    }
-
     fn go(&mut self, is_up: bool, then: Then, go: impl FnOnce(&mut Picture)) -> Option<ViewUp> {
         let seen = self.back.as_mut().or(self.now.as_mut())?;
         go(seen);

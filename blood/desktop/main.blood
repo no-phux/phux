@@ -55,13 +55,16 @@ pub fn main() -> u8 needs { Io } {
         }
     }
     provide { ui.WindowHost, native.AppSys, native.AppHost.Live } {
+        let a = desk.app.App.new(mac)
+        startup_settings(mut a, scripted)
         // The system gives what the app was started with to the first window.
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
         // On Linux the processor draws, and at twice the scale that is most of what a script waits for.
         if crashes { mind_crashes(args, again, reports, state) }
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>(if mac { .Retina2x } else { .Scale1x }) } else { ui.app.Runner.open<u32, desk.app.Event>() }
-        let a = desk.app.App.new(mac)
+        // What is asked below waits from now on.
+        a.now = std.sys.Clock.now()
         // A script looks at what is there when a step is over, until it asks for `motion`.
         if scripted { a.motion = .Instant }
         let edge = desk.edge.Edge.new(served, scripted)
@@ -69,10 +72,6 @@ pub fn main() -> u8 needs { Io } {
         if !scripted && (std.sys.Env.var("PHUX_NO_UPDATE_CHECK") ?? "").is_empty() { a.updates.start(std.sys.Clock.now()) }
         if !scripted && !state.is_empty() && kept.text.is_empty() { a.greeting = .Due }
         a.plugins.dir = bphux.net.state_dir()
-        a.old_app = old_app(mac)
-        // The settings say these once a window is open.
-        let problems: Vec<str> = []
-        a.quick = desk.settings.has_quick(bphux.input.read_layers(bphux.net.config_path(), mut problems), own_settings(), std.sys.Fs.read_text(a.old_app) ?? "", mac)
         begin(mut a, args, kept.text, if fell { what_happened(again, reports) } else { "" })
         if server is .Some(news) { a.heard_start(news) }
         // A Mac says at once whether it is dark, so that the first picture is right.
@@ -86,7 +85,6 @@ pub fn main() -> u8 needs { Io } {
         let opens = size_named(option(args, "--size") ?? "") ?? (1000.0, 640.0)
         // The window takes longest to make, so its server is called before it: who asks, and for which session.
         // No size is known yet, and none is said.
-        a.now = std.sys.Clock.now()
         let early = edge.turn(mut a, a.now)
         for l in mut a.lines { let _ = l.turn() }
         let pace = desk.app.Pace.new()
@@ -258,6 +256,16 @@ priv fn shown(r: ui.app.Runner<u32, desk.app.Event>, a: desk.app.App) -> Option<
 
 priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text) }
 
+/// Read once before AppKit starts. Settings reports any file errors when a window opens.
+priv fn startup_settings(mut a: desk.app.App, scripted: bool) needs { Io, native.AppSys } {
+    let problems: Vec<str> = []
+    let layers = bphux.input.read_layers(bphux.net.config_path(), mut problems)
+    let read = desk.settings.read_of(layers, own_settings())
+    if !scripted { native.repeat_letters(read.repeat_letters) }
+    a.old_app = old_app(a.mac)
+    a.quick = read.keeps_quick(layers, std.sys.Fs.read_text(a.old_app) ?? "", a.mac)
+}
+
 /// The text of `desktop.toml`. A missing one is not an error.
 priv fn own_settings() -> str needs { std.sys.Env, std.sys.Fs } {
     std.sys.Fs.read_text(desk.settings.beside(bphux.net.config_path(), "desktop.toml")) ?? ""
@@ -296,7 +304,7 @@ priv fn shell(a: desk.app.App, opens: (f32, f32), wake: Option<u64>, now: u64, h
         // On a Mac only a panel that does not bring its app to the front is seen over a program that fills the screen.
         let kind: ui.app.WindowKind = if w.is_quick() { .FloatingPanel { size: room, origin, focus: if a.mac { .NonActivating } else { .Activating } } } else { .Standard { initial_size: room, initial_origin: origin, visible: !w.stowed } }
         let id = if w.is_quick() { "sh.phux.blood.quick" } else { "sh.phux.blood" }
-        sh.window_with(win, if w.facts.window.w == 0.0 { id } else { w.title() }, ui.app.WindowSpec { kind, motion: a.manner.smoothing.preference(a.motion) })
+        sh.window_with(win, if w.facts.window.w == 0.0 { id } else { w.title() }, ui.app.WindowSpec { kind, motion: a.manner.window_motion(a.motion) })
         sh.on_change { info => .In { win, msg: .Window { info } } }
         sh.on_close(.In { win, msg: .Close })
     }

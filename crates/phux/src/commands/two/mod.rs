@@ -29,6 +29,7 @@ mod doctor;
 mod document;
 mod download;
 mod enter;
+mod film;
 mod fork;
 mod forward;
 mod git;
@@ -171,6 +172,7 @@ fn is_far(command: &Command, socket: Option<&Path>) -> bool {
     matches!(command, Command::Attach(args)
         if args.quic.is_some()
             || args.ws.is_some()
+            || args.ssh.is_some()
             || args.code.is_some()
             || socket.is_none()
                 && args.session.as_deref().is_some_and(super::attach::far::is_elsewhere))
@@ -407,7 +409,7 @@ async fn in_a_block(two: Two, command: Command) -> Done {
         Command::Snapshot(args) => snapshot::run(two, args).await,
         Command::Take(args) => wheel::take(two, args).await,
         Command::Wait(args) => wait::wait(two, args).await,
-        other => for_a_person(two, other).await,
+        other => Box::pin(for_a_person(two, other)).await,
     }
 }
 

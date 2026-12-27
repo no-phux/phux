@@ -68,7 +68,7 @@ if [[ ${PHUX_BUILD_CHANNEL:-stable} == blood ]]; then
   export PHUX_BLOOD_CLIENT
   # The 2.0 server too. Which one a person gets is `DEFAULT_SOCKET` (crates/phux-config-core).
   # phux is a tenth larger for it. That is accepted while both servers are in it, and ends when 1.x is deleted.
-  features=(--features "phux/blood-tui,phux/line2")
+  features=(--features phux/line2)
 else
   unset PHUX_BLOOD_CLIENT
 fi

@@ -1,5 +1,63 @@
 namespace desk.settings
 
+test "Terminal groups Mac keyboard choices and General opens with update checks" {
+    for mac in [true, false] {
+        let rows = sheet(mac)
+        let first = sections(rows)
+        assert [section_title(rows[i - 1]) for i in navigation_rows(rows, false)] == ["Appearance", "Terminal", "Notifications", "General"]
+        assert [group_title(rows[i - 1]) for i in navigation_rows(rows, true)] == ["Typography", "Cursor", "Input"]
+        assert rows[first[0]..(first[1] - 1)] == ["theme", "motion", "keys"]
+        assert rows[first[1]..(first[2] - 1)] == ["font", "size", "padding"]
+        assert rows[first[2]..(first[3] - 1)] == ["cursor", "rounded", "cursor-motion", "laser"]
+        assert rows[first[4]..(first[5] - 1)] == ["notes", "ended"]
+        let input = [rows[i].clone() for i in first[3]..(first[4] - 1)]
+        let general = [rows[i].clone() for i in first[5]..rows.len()]
+        if mac {
+            assert input == ["repeat", "meta", "copy", "scrollback", "bell"]
+            assert general == ["check-update", "channels", "updates", "start", "login", "quick", "icon", "awake"]
+        } else {
+            assert input == ["copy", "scrollback", "bell"]
+            assert general == ["check-update", "channels", "updates", "start", "quick", "awake"]
+        }
+    }
+}
+
+test "Terminal stays selected through keyboard jumps and search results stand alone" {
+    let f = facts()
+    let s = loaded("", "")
+    let out = desk.base.Out {}
+    let rows = sheet(false)
+    let pages = navigation_rows(rows, true)
+    update(mut s, f, .Section { first: pages[0] }, mut out)
+    for i in pages[0]..(pages[2] + 1) {
+        if is_group(rows[i]) { continue }
+        assert s.at == i
+        assert parent_group(current_group(rows, bounds(rows, i).0)) == "group-terminal"
+        update(mut s, f, .Step { by: 1 }, mut out)
+    }
+    update(mut s, f, .Search { text: "cursor" }, mut out)
+    let found = rows_of(s, false)
+    assert found == ["cursor", "rounded", "cursor-motion", "laser"]
+    assert visible_rows(found, s.at) == (0, found.len())
+    assert parent_group(current_group(found, 0)).is_empty()
+    update(mut s, f, .Section { first: pages[1] }, mut out)
+    assert s.query.is_empty() && s.at == pages[1]
+}
+
+test "compact Cursor reserves its preview while search uses the entire results area" {
+    let f = facts()
+    f.window.w = 420.0
+    f.window.h = 400.0
+    let rows = sheet(false)
+    let pages = navigation_rows(rows, true)
+    assert sheet_fit(f, rows, 0) == 3
+    assert sheet_fit(f, rows, pages[0]) == 2
+    assert sheet_fit(f, rows, pages[1]) == 1
+    f.window.w = 1000.0
+    f.window.h = 640.0
+    assert sheet_fit(f, rows, pages[1]) == 4
+}
+
 test "a long trackpad gesture stops at the current section, including in a small view" {
     let f = facts()
     f.window.h = 340.0
@@ -10,7 +68,7 @@ test "a long trackpad gesture stops at the current section, including in a small
         let (_, end) = bounds(rows, first)
         update(mut s, f, .Section { first }, mut out)
         update(mut s, f, .Turn { dy: 2000.0 }, mut out)
-        assert s.scroll.top == std.num.max(first, end.saturating_sub(fit(f, "sheet")))
+        assert s.scroll.top == std.num.max(first, end.saturating_sub(sheet_fit(f, rows, first)))
         assert s.at >= first && s.at < end
         update(mut s, f, .Turn { dy: -2000.0 }, mut out)
         assert s.scroll.top == first && s.at >= first && s.at < end
@@ -47,7 +105,7 @@ test "every setting belongs to one section and choosing a section keeps the valu
                 seen += 1
             }
         }
-        assert seen + 4 == rows.len()
+        assert seen + sections(rows).len() == rows.len()
     }
 }
 
@@ -65,6 +123,7 @@ test "the names of the groups are never picked, and a press moves no row" {
     for _ in 0..40u64 { update(mut s, f, .Turn { dy: 9.0 }, mut out); assert !is_group(rows[s.at]) }
     for _ in 0..40u64 { update(mut s, f, .Turn { dy: -9.0 }, mut out); assert !is_group(rows[s.at]) }
     let first = s.scroll.top
-    update(mut s, f, .Pick { row: first + fit(f, "sheet") - 1 }, mut out)
-    assert s.scroll.first(rows.len(), fit(f, "sheet"), s.at) == first
+    let count = sheet_fit(f, rows, first)
+    update(mut s, f, .Pick { row: first + count - 1 }, mut out)
+    assert s.scroll.first(rows.len(), count, s.at) == first
 }

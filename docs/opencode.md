@@ -57,27 +57,23 @@ and look for `phux`, then quit OpenCode and start it again.
 
 ## In OpenCode Desktop
 
-The plugin also puts phux terminals inside OpenCode Desktop, as tabs you can
+The plugin also puts phux sessions inside OpenCode Desktop, as tabs you can
 close without ending what runs in them.
 
-In a local conversation, enter `/phux`. A tab opens with a shell in your project.
-Ask it for its address:
+In a local conversation, enter `/phux`. A tab opens with a shell in your project,
+in a session of its own. `phux ls` has its name.
+
+Say it is `work`. Start something, close the tab, then enter `/phux work`. It's
+still running. You can open the same session from any other terminal too:
 
 ```sh
-echo "@$PHUX_TERMINAL_ID"
+phux attach work
 ```
 
-Say it answers `@7`. Start something, close the tab, then enter `/phux @7`. It's
-still running. You can open the same shell from any other terminal too:
+<kbd>Ctrl+A</kbd> then <kbd>d</kbd> steps out of it again, and `exit` ends it.
 
-```sh
-phux native attach @7
-```
-
-<kbd>Ctrl+]</kbd> steps out of it again, and `exit` ends it.
-
-**The tab stays hidden?** Look in `/terminal`, and find the shell with
-`phux ls opencode`, before you make another one.
+**The tab stays hidden?** Look in `/terminal`, and find the session with
+`phux ls`, before you make another one.
 
 ## Optional: use phux for every new terminal
 
@@ -89,13 +85,12 @@ On macOS with zsh, this makes every new OpenCode terminal a phux one. Put it in
 if [[ -o interactive && -t 0 && -t 1 && -z $ZSH_EXECUTION_STRING &&
       -z $PHUX_TERMINAL_ID && -x $HOME/.local/bin/phux &&
       $(/bin/ps -p "$PPID" -o comm=) == */opencode-pty ]]; then
-  exec "$HOME/.local/bin/phux" native create -s opencode -c "$PWD" -- /bin/zsh -fc \
-    'print -r -- "Phux @${PHUX_TERMINAL_ID}"; exec /bin/zsh'
+  exec "$HOME/.local/bin/phux" new -c "$PWD"
 fi
 # End phux for OpenCode
 ```
 
-Each new tab prints its phux address above the prompt. If `command -v phux`
+If `command -v phux`
 prints another path than `~/.local/bin/phux`, change it in both places.
 
 ## Update

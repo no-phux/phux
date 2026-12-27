@@ -1,6 +1,5 @@
 /// The order of the sidebar's sessions: those of one project together under its name, and the rest
-/// after them under the server's. The rules are `group_roster`'s in
-/// `crates/phux-tui/src/attach/sidebar_zones.rs`.
+/// after them under the server's.
 namespace bphux.screen
 
 /// A line over the sessions that follow it.

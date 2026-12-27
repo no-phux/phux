@@ -20,6 +20,7 @@ import { Failure, required, UsageError } from "../lib/command.ts";
 import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import { desk } from "./desk.ts";
+import { lateBy, latePhux, lateServer } from "./late.ts";
 import { Server } from "./rig.ts";
 
 /** The app must be done by then, or it hangs. Each wait of a script has a limit of its own. */
@@ -167,7 +168,9 @@ async function drive(
   else await server.create("work");
   const bin = join(folder, "bin");
   mkdirSync(bin, { recursive: true });
-  symlinkSync(phux, join(bin, "phux"));
+  const late = lateBy(process.env["DESK_LATE"]);
+  if (late > 0) latePhux(phux, folder, bin, late);
+  else symlinkSync(phux, join(bin, "phux"));
   writeFileSync(join(folder, "home", "ask"), ASKS[options.line], { mode: 0o755 });
   // Only this server's environment: one of the person's own is never reached.
   const env: Record<string, string> = {
@@ -182,7 +185,13 @@ async function drive(
   mkdirSync(place, { recursive: true });
   const log = out === undefined ? undefined : openSync(join(place, "log"), "w");
   let agent: Bun.Subprocess | undefined;
+  let slow: Awaited<ReturnType<typeof lateServer>> | undefined;
   try {
+    if (late > 0 && !alone) {
+      const own = required(server.env["PHUX_SOCKET"], "the socket of the server");
+      slow = await lateServer(own, join(folder, "late"), late);
+    }
+    const by = slow === undefined ? [] : ["--socket", slow.socket];
     if (/^# ssh agent$/m.test(text)) {
       env["SSH_AUTH_SOCK"] = join(folder, "agent");
       agent = startAgent(server, env["SSH_AUTH_SOCK"]);
@@ -199,7 +208,7 @@ async function drive(
     }
     // Windows from before say themselves what they show.
     const start = alone || existsSync(state) ? [] : ["--session", "work"];
-    const app = Bun.spawn([program, ...start, ...keeps, "--script", path], {
+    const app = Bun.spawn([program, ...by, ...start, ...keeps, "--script", path], {
       env,
       cwd: place,
       stdio: ["ignore", log ?? "inherit", log ?? "inherit"],
@@ -210,6 +219,7 @@ async function drive(
     return status === 0 ? "" : `exit ${status}`;
   } finally {
     agent?.kill();
+    slow?.listener.close();
     if (log !== undefined) closeSync(log);
   }
 }

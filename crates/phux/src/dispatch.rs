@@ -62,7 +62,6 @@ fn run(
     match command {
         Some(Command::AgentStatsWorker { publish }) => commands::agent_stats::run(publish, socket),
         Some(Command::Attach(args)) => commands::attach_cli::run(args, socket),
-        Some(Command::Native(args)) => commands::native_terminal::run(args, socket),
         Some(Command::Server(args)) => commands::server::run(args, socket),
         Some(Command::Ls(args)) => commands::ls::run(args, socket),
         Some(Command::Whoami(args)) => commands::whoami::run(args, socket),

@@ -1,5 +1,5 @@
-/// The settings page, as crates/phux-tui/src/render/overlay/settings/render.rs draws it: what is
-/// typed and the file, the sections, their settings, and what the chosen one is.
+/// The settings page: what is typed and the file, the sections, their settings, and what the chosen
+/// one is.
 namespace bphux.screen
 
 priv const BADGE_COLS: u64 = 9

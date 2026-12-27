@@ -394,7 +394,7 @@ fn human_field(doc: &serde_json::Value, key: &str) -> Option<String> {
         .map_or_else(|| value.to_string(), str::to_owned);
     let text = if key == "program_status" {
         text.chars()
-            .filter(|ch| !phux_tui::render::is_bidi_control(*ch))
+            .filter(|ch| !phux_protocol::text::is_bidi_control(*ch))
             .collect()
     } else {
         text
@@ -533,7 +533,7 @@ mod tests {
             "program_status": { "active": { "msg": "approve \u{202e}prod\u{202c}" } }
         });
         let line = human_field(&document, "program_status").unwrap();
-        assert!(!line.chars().any(phux_tui::render::is_bidi_control));
+        assert!(!line.chars().any(phux_protocol::text::is_bidi_control));
         assert!(line.contains("approve prod"));
         assert_eq!(
             document["program_status"]["active"]["msg"],

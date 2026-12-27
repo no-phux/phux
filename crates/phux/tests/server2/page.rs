@@ -29,7 +29,7 @@ use crate::life::{made, session, state};
 use crate::person::configure;
 use crate::server::{Server, built, until};
 
-mod ends;
+pub mod ends;
 mod film;
 mod guest;
 mod moves;
@@ -81,7 +81,15 @@ struct Pages(Child);
 
 /// Have the owner's settings say that pages are shown by `browser`.
 fn set_browser(home: &Path, browser: &[String]) {
-    configure(home, &format!("[defaults]\nbrowser = {}\n", json!(browser))).unwrap();
+    configure(home, &shown_by(browser)).unwrap();
+}
+
+fn shown_by(browser: &[String]) -> String {
+    format!("[defaults]\nbrowser = {}\n", json!(browser))
+}
+
+pub fn shown_by_chrome() -> String {
+    shown_by(&chrome())
 }
 
 /// The browser that this was started for.
@@ -124,7 +132,7 @@ impl Drop for Pages {
     }
 }
 
-fn opening(url: &str) -> Opening {
+pub fn opening(url: &str) -> Opening {
     opening_with(&json!({"url": url}))
 }
 
@@ -287,7 +295,7 @@ fn note(client: &Client, block: BlockKey) -> Option<String> {
     view.live_of(block)?.status.as_ref()?.note.clone()
 }
 
-fn says(client: &mut Client, block: BlockKey, what: &str) {
+pub fn says(client: &mut Client, block: BlockKey, what: &str) {
     client.until(what, |client| title(client, block).as_deref() == Some(what));
 }
 
@@ -319,7 +327,6 @@ fn pointer(client: &mut Client, stream: StreamId, action: MouseAction, button: M
 
 struct Here {
     server: Server,
-    pages: Pages,
     client: Client,
     session: SessionKey,
     site: String,
@@ -331,10 +338,8 @@ impl Here {
         let mut client = Client::new(&server.socket());
         let session = session(&mut client, "work");
         set_chrome(server.home.path());
-        let pages = Pages::new(server.home.path(), &server.socket());
         Self {
             server,
-            pages,
             client,
             session,
             site: site(),
@@ -350,12 +355,7 @@ impl Here {
     fn open(&mut self, path: &str) -> BlockKey {
         let open = OpenTab::of(opening(&format!("{}{path}", self.site)));
         let open = Request::open_tab(self.session, None, &open);
-        // Its creator may still be on the way here.
-        let applied = until("somebody who makes pages", || {
-            let operation = OperationId::from_bytes(rand_bytes());
-            self.client.apply(operation, &open).ok()
-        });
-        made(&applied)
+        made(&self.client.done(&open))
     }
 }
 

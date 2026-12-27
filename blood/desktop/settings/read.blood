@@ -19,6 +19,7 @@ pub struct Read {
     pub cursor: vt.CursorShape = .Block,
     pub scrollback: i64 = SCROLL_USUAL,
     pub copy: bool = false,
+    pub repeat_letters: bool = true,
     pub notes: bool = true,
     pub updates: bool = true,
     /// As phux writes it: `off`, `while-agents-work` or `always`.
@@ -95,11 +96,28 @@ priv fn Read.own(mut r: Read, desk: str) {
             return
         },
     }
-    if doc.get_str("start") == .Some("home") { r.start = .Home }
     for name in typing_keys(doc) { r.fault = "Line ${line_of(desk, name)} of desktop.toml: the key of ${name} is typed in panes, so it needs Ctrl, Alt or Super. The usual one is in use." }
+    r.startup(desk, doc)
+    r.room(desk, doc)
+    r.permissions(doc)
+    r.appearance(desk, doc)
+}
+
+pub fn Read.switch_value(mut r: Read, desk: str, doc: toml.Value, key: str, fallback: bool) -> bool {
+    if doc.get(key) is .None { return fallback }
+    if doc.get_bool(key) is .Some(value) { return value }
+    r.fault = "Line ${line_of(desk, key)} of desktop.toml: ${key} must be true or false."
+    fallback
+}
+
+priv fn Read.startup(mut r: Read, desk: str, doc: toml.Value) {
+    if doc.get_str("start") == .Some("home") { r.start = .Home }
+    r.repeat_letters = r.switch_value(desk, doc, "key-repeat", true)
     r.quick = doc.get_str("quick-key") ?? ""
     r.ended = doc.get_bool("notify-ended") ?? true
-    r.room(desk, doc)
+}
+
+priv fn Read.permissions(mut r: Read, doc: toml.Value) {
     // What was chosen here counts, whatever config.toml has for the terminal client.
     if doc.get_table("lend-keys") is .Some(.Table { entries }) {
         for e in entries {
@@ -110,6 +128,9 @@ priv fn Read.own(mut r: Read, desk: str) {
     if doc.get_table("plugins") is .Some(.Table { entries }) {
         for e in entries { if e.value is .Array { items } { r.rights.push((e.key.clone(), [s.clone() for x in items if x is .Str(s)])) } }
     }
+}
+
+priv fn Read.appearance(mut r: Read, desk: str, doc: toml.Value) {
     let look = doc.get_str("appearance") ?? ""
     if look == "dark" { r.theme_dark = .Some(true) } else if look == "light" { r.theme_dark = .Some(false) }
     if doc.get_str("theme") is .Some(id) {

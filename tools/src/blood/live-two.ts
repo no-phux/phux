@@ -1,5 +1,5 @@
-// Drives the Blood client against a throwaway server of protocol 2.0. Its splits are made by the
-// Rust client of 2.0, and what both draw of a pane is compared.
+// Drives the Blood client against a throwaway server of protocol 2.0, beside a second one that
+// makes the first split and is to see what the first one does.
 import {
   existsSync,
   appendFileSync,
@@ -19,13 +19,12 @@ import { paths, PLUGIN, plugins, returns, sizes, switches, WORK } from "./live-t
 import { Peer, shell } from "./two-peer.ts";
 
 const OURS = "ours";
-const RUST = "rust";
+const OTHER = "other";
 
-/** The three programs of 2.0 that this is about. */
+/** The two programs of 2.0 that this is about. */
 export interface Two {
   readonly client: string;
   readonly server: string;
-  readonly rust: string;
 }
 
 export async function twoCheck(two: Two, phux: string, say: (line: string) => void): Promise<void> {
@@ -50,13 +49,13 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
   const socket = join(home, "phux2.sock");
   const text = (on = OURS): string => desk.screen(on).lines.join("\n");
   const keys = (...sent: string[]): void => void desk.run("send-keys", OURS, ...sent);
-  const rust = (...sent: string[]): void => void desk.run("send-keys", RUST, ...sent);
+  const other = (...sent: string[]): void => void desk.run("send-keys", OTHER, ...sent);
   const step = async (what: string, ready: () => boolean): Promise<void> => {
     try {
       await until(what, ready);
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      throw new Failure(`${why}\n--- bphux\n${text()}\n--- phux2-attach\n${text(RUST)}`);
+      throw new Failure(`${why}\n--- bphux\n${text()}\n--- the other\n${text(OTHER)}`);
     }
     say(`ok  ${what}`);
   };
@@ -85,7 +84,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await step("a split opens, and what was typed ahead is in it", () =>
       right().some((line) => line.trim() === "down"),
     );
-    await step("the Rust client has it too", () => text(RUST).includes("down"));
+    await step("the other client has it too", () => text(OTHER).includes("down"));
     const rows = (): number => {
       keys("clear; stty size", "Enter");
       return Number(
@@ -116,7 +115,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("C-u", "extra", "Enter");
     await step(
       "both clients show it",
-      () => text().includes("1 extra") && text(RUST).includes("extra"),
+      () => text().includes("1 extra") && text(OTHER).includes("extra"),
     );
     keys("C-a", "<");
     await step("it moves to the front", () => text().includes("0 extra"));
@@ -132,7 +131,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("C-a", "V");
     await step(
       "a hidden pane leaves both clients",
-      () => !divided() && !text(RUST).includes("8000"),
+      () => !divided() && !text(OTHER).includes("8000"),
     );
     // The number of its tab is pressed at once, so it comes before the tab does.
     keys("C-a", "E", "C-a", "1");
@@ -300,7 +299,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
       await step("a popup opens over them", () => /[╭┌].*[╮┐]/.test(text()));
       keys("echo po''pped", "Enter");
       await step("it has the keyboard", () => text().includes("popped"));
-      await step("it is not on the other client", () => !text(RUST).includes("popped"));
+      await step("it is not on the other client", () => !text(OTHER).includes("popped"));
       keys("C-a", "x");
       await step("and is closed", () => !text().includes("popped") && divided());
     } finally {
@@ -335,7 +334,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     // Tabs are named after their folder, and the bar has no room for the name of any checkout.
     const work = join(dir, "work");
     mkdirSync(work);
-    for (const name of [OURS, RUST])
+    for (const name of [OURS, OTHER])
       desk.run("new", "--json", "-s", name, "-c", work, "--", "/bin/sh");
     keys("tty", "Enter");
     await step("a terminal to draw on", () => /\/dev\/[a-z0-9/]+/.test(text()));
@@ -355,11 +354,14 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     keys("C-a", "b");
     keys("stty size; echo fir''st", "Enter");
     await step("typing reaches its shell", () => /^\W*first/m.test(text()));
-    rust(`clear; ${resolve(two.rust)} --dir ${home} --session ${WORK}`, "Enter");
-    await step("the Rust client shows the same", () => text(RUST).includes("first"));
-    rust("C-a", "%");
+    other(
+      `clear; PHUX_BIN=${resolve(phux)} ${resolve(two.client)} attach ${socket} --name ${WORK}`,
+      "Enter",
+    );
+    await step("another client shows the same", () => text(OTHER).includes("first"));
+    other("C-a", "%");
     await step("a split made there is here too", () => divided());
-    rust("echo sec''ond", "Enter");
+    other("echo sec''ond", "Enter");
     await step("with what is in it", () => right().some((line) => line.includes("second")));
     keys("echo le''ft", "Enter");
     await step("the keyboard stayed here", () => half(0).some((line) => line.includes("left")));
@@ -397,7 +399,7 @@ export async function twoCheck(two: Two, phux: string, say: (line: string) => vo
     await step("zoom fills the tab", () => !divided());
     keys("C-a", "z");
     await step("and gives it back", () => divided());
-    await sizes({ keys, rust, right, step });
+    await sizes({ keys, other, right, step });
     await changes();
     await further();
     // It takes the client that came last for ours.

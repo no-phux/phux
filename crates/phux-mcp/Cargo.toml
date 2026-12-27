@@ -18,7 +18,7 @@ workspace = true
 # the native terminal engine out of what the adapter itself needs.
 # The surface tools return PNGs as base64 MCP image content.
 base64.workspace = true
-phux-client = { path = "../phux-client", default-features = false }
+phux-client.workspace = true
 phux-client-runtime = { path = "../phux-client-runtime", default-features = false }
 phux-config.workspace = true
 # `phux_perf` and `phux_perf_trace` publish the report types' schemas.
@@ -37,7 +37,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 # The scripted server, kept out of the shipped adapter.
-phux-client = { path = "../phux-client", default-features = false, features = ["testkit"] }
+phux-client = { workspace = true, features = ["testkit"] }
 tempfile.workspace = true
 # OSC-133 cell marks for the `phux_wait` scope tests.
 phux-core.workspace = true

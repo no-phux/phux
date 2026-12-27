@@ -185,6 +185,18 @@ static void app_pass_key(void) {
 
 static PhuxNativeApp *g_app = nil;
 
+void phux_native_repeat_letters(int32_t repeat) {
+    // AppKit reads this before the first window. The volatile argument domain
+    // takes precedence over global defaults without writing outside desktop.toml.
+    @autoreleasepool {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSMutableDictionary *args = [[defaults volatileDomainForName:NSArgumentDomain] mutableCopy] ?: [NSMutableDictionary dictionary];
+        args[@"ApplePressAndHoldEnabled"] = @(repeat == 0);
+        [defaults removeVolatileDomainForName:NSArgumentDomain];
+        [defaults setVolatileDomain:args forName:NSArgumentDomain];
+    }
+}
+
 int32_t phux_native_app_start(void) {
     if (![NSThread isMainThread]) return NATIVE_ERR_FAILED;
     if (g_app != nil) return NATIVE_OK;

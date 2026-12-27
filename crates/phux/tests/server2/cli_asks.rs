@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::cli::{Said, claude, phux, shows, with};
-use crate::desk::Desk;
 use crate::server::{Server, built, until};
+use crate::shown::{named, person};
 
 fn refusal(server: &Server, args: &[&str]) -> String {
     phux(server, args).refusal().0
@@ -185,12 +185,11 @@ fn a_note_is_posted_and_an_empty_one_is_refused() {
     assert_eq!(noted["note"]["level"], "error");
     let nowhere = refusal(&server, &["notify", "--json", "built"]);
     assert_eq!(nowhere, "ambiguous_target");
-    phux(&server, &["send-keys", &at, "drawn", "Enter"]).ok();
-    let mut desk = Desk::new(&server, "work");
-    // Before that, the terminal itself shows what is typed.
-    desk.until("the pane", |screen| screen.iter().any(|on| on == "drawn"));
-    desk.runs("in front", "in front");
-    let from_outside = phux(&server, &["notify", "--json", "built"]).json();
+    let _person = person(&server, named(&server, "work"));
+    let from_outside = until("it is in front", || {
+        let said = phux(&server, &["notify", "--json", "built"]);
+        (said.code == Some(0)).then(|| said.json())
+    });
     assert_eq!(from_outside["terminal"], at, "the one in front");
 }
 

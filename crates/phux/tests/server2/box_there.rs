@@ -8,12 +8,11 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-use portable_pty::CommandBuilder;
 use tempfile::TempDir;
 
 use crate::cli::Said;
-use crate::desk::{Desk, cells};
-use crate::server::{Server, built, until};
+use crate::common::PtyAttach;
+use crate::server::{SOON, Server, built, until};
 
 /// A server of either protocol.
 pub enum Any {
@@ -62,16 +61,15 @@ impl Any {
         }
     }
 
-    pub fn at_a_terminal(&self, args: &[&str]) -> Desk {
-        let mut command = CommandBuilder::new(built("phux"));
-        command.env_clear();
-        for (key, value) in command_env(self.home(), &self.socket()) {
-            command.env(key, value);
-        }
-        command.env("TERM", "xterm-256color");
-        command.cwd(self.home());
-        command.args(args);
-        Desk::of(command, cells(100, 24))
+    /// Its person does this at a terminal.
+    pub fn at_a_terminal(&self, verb: &str, args: &[&str]) -> PtyAttach {
+        PtyAttach::start_client(verb, args, (100, 24), |_, command| {
+            for (key, value) in command_env(self.home(), &self.socket()) {
+                command.env(key, value);
+            }
+            command.env("XDG_CONFIG_HOME", self.home().join(".config"));
+            command.cwd(self.home());
+        })
     }
 
     pub fn does(&self, args: &[&str]) -> String {
@@ -132,6 +130,16 @@ impl Any {
         let known = format!("[[{as_one_of}]]\nname = \"box\"\nendpoint = \"ssh://box\"\n");
         std::fs::write(config.join("config.toml"), known).unwrap();
     }
+}
+
+/// The shell on the screen is reached, and it is left again. Only what differs
+/// from the last screen is painted, so no digit may be where it was before.
+pub fn adds_up(person: &mut PtyAttach, sum: &str, is: &str) {
+    let sum = format!("$(({sum}))").repeat(3);
+    person.send(format!("clear; echo {sum}\r").as_bytes());
+    person.await_painted(&[&is.repeat(3)], SOON);
+    person.send(b"\x01d");
+    assert!(person.wait_exit(SOON).success());
 }
 
 impl Drop for Any {
@@ -196,17 +204,16 @@ fn a_block_on_an_added_computer_is_reached() {
 
 /// Whether it was added or is linked, and nothing is set up there first.
 #[test]
+#[ignore = "needs the terminal client; a judge of `just blood-tui-check`"]
 fn a_person_attaches_to_another_computer() {
     for know in [Any::adds, Any::links] {
         let near = Any::start(2);
         let far = Any::start(2);
         know(&near, &far);
         far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
-        for args in [&["attach", "box"][..], &["attach", "box/work"]] {
-            let mut desk = near.at_a_terminal(args);
-            desk.runs("clear; echo $((40+2))", "42");
-            assert!(far.does(&["snapshot", "@1"]).contains("42"));
-            desk.detaches();
+        for (target, sum, is) in [("box", "40+2", "42"), ("box/work", "50+5", "55")] {
+            adds_up(&mut near.at_a_terminal("attach", &[target]), sum, is);
+            assert!(far.does(&["snapshot", "@1"]).contains(is));
         }
     }
 }
@@ -216,10 +223,18 @@ fn a_name_that_is_not_there_is_looked_for_in_the_right_place() {
     let near = Any::start(2);
     let far = Any::start(2);
     near.adds(&far);
-    near.at_a_terminal(&["attach", "box/nothing"])
-        .shows("phux ls box");
-    near.at_a_terminal(&["attach", "nobox"])
-        .shows("no session or computer called `nobox`");
+    near.at_a_terminal("attach", &["box/nothing"])
+        .await_painted(&["phux ls box"], SOON);
+    near.at_a_terminal("attach", &["nobox"])
+        .await_painted(&["no session or computer called `nobox`"], SOON);
+}
+
+/// The server here is 2.0 and could show a session itself.
+#[test]
+fn attach_goes_over_ssh_when_told_so() {
+    let near = Any::start(2);
+    near.at_a_terminal("attach", &["--ssh", "box"])
+        .await_painted(&["box over ssh"], SOON);
 }
 
 #[test]
@@ -236,8 +251,8 @@ fn a_computer_that_runs_1x_is_to_be_updated() {
         listed.contains("box can't be listed: 'box' runs phux 1.x"),
         "{listed}"
     );
-    near.at_a_terminal(&["attach", "box"])
-        .shows("'box' runs phux 1.x");
+    near.at_a_terminal("attach", &["box"])
+        .await_painted(&["'box' runs phux 1.x"], SOON);
 }
 
 #[test]

@@ -412,7 +412,6 @@ mod ssh;
 pub(crate) mod trace;
 #[cfg(all(unix, feature = "line2"))]
 mod way;
-#[cfg(all(unix, feature = "line2"))]
 pub use trace::phase;
 #[cfg(all(unix, feature = "line2"))]
 pub use way::{Way, WayError};

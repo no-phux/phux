@@ -1,5 +1,5 @@
 //! `--rec` for the Blood client. The client writes into a pipe, and what comes
-//! out goes on to the terminal and to the recorder of the built-in UI.
+//! out goes on to the terminal and to the recorder.
 //!
 //! The recorder has a thread of its own, so that a slow disk does not hold up
 //! the screen. When it falls too far behind, or cannot write, the recording
@@ -13,10 +13,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use phux_client::attach::AttachError;
-use phux_record::cast::CastVersion;
-use phux_tui::attach::record::SessionRecorder;
 use tokio::io::{AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::process::ChildStdout;
+
+use super::cast::Cast;
 
 /// The most output that waits for the disk.
 const MOST_WAITING: usize = 64 << 20;
@@ -53,17 +53,14 @@ fn start_with(path: &Path, most: usize) -> Result<(Tap, Recording), AttachError>
     let (path, left, late) = (path.to_owned(), waiting.clone(), behind.clone());
     let thread = std::thread::Builder::new()
         .name("phux-rec".to_owned())
-        .spawn(move || {
-            // The interoperable version, as in the built-in UI's `--rec`.
-            match SessionRecorder::create(&path, None, CastVersion::V2) {
-                Ok(recorder) => {
-                    let _ = opened.send(Ok(()));
-                    record(recorder, &from, &left, &late)
-                }
-                Err(error) => {
-                    let _ = opened.send(Err(error));
-                    None
-                }
+        .spawn(move || match Cast::create(&path) {
+            Ok(cast) => {
+                let _ = opened.send(Ok(()));
+                record(cast, &from, &left, &late)
+            }
+            Err(error) => {
+                let _ = opened.send(Err(error));
+                None
             }
         })?;
     opens
@@ -79,7 +76,7 @@ fn start_with(path: &Path, most: usize) -> Result<(Tap, Recording), AttachError>
 }
 
 fn record(
-    mut recorder: SessionRecorder,
+    mut cast: Cast,
     from: &Receiver<Chunk>,
     waiting: &AtomicUsize,
     behind: &AtomicBool,
@@ -88,28 +85,28 @@ fn record(
     loop {
         match next.take().map_or_else(|| from.recv_timeout(LOOK), Ok) {
             Ok((at, bytes)) => {
-                recorder.poll_resize();
-                recorder.record_at(at, &bytes);
+                cast.look_at_size();
+                cast.output(at, &bytes);
                 waiting.fetch_sub(bytes.len(), Ordering::Relaxed);
                 match from.try_recv() {
                     Ok(chunk) => next = Some(chunk),
                     // A mark is timed when it is found: not before what waits.
-                    Err(TryRecvError::Empty | TryRecvError::Disconnected) => recorder.poll_marks(),
+                    Err(TryRecvError::Empty | TryRecvError::Disconnected) => cast.look_for_marks(),
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
-                recorder.poll_resize();
-                recorder.poll_marks();
+                cast.look_at_size();
+                cast.look_for_marks();
             }
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-    recorder.poll_marks();
-    let closed = recorder.finish_in_place();
+    cast.look_for_marks();
+    let why = cast.finish();
     if behind.load(Ordering::Relaxed) {
         return Some("the disk was too slow".to_owned());
     }
-    (recorder.failure().map(ToOwned::to_owned)).or_else(|| closed.err().map(|e| e.to_string()))
+    why
 }
 
 impl Recording {
@@ -206,6 +203,9 @@ mod tests {
         drop(tap);
         assert_eq!(recording.finish(), None);
         let file = std::fs::File::open(&path)?;
+        let first = std::fs::read_to_string(&path)?;
+        let first = first.lines().next().ok_or("no header")?;
+        assert!(serde_json::from_str::<serde_json::Value>(first)?["duration"].is_f64());
         let (_, events) = read_cast(std::io::BufReader::new(file))?;
         let text: String = events.iter().map(|event| event.data.as_str()).collect();
         assert_eq!(text, "one two");

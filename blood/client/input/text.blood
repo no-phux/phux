@@ -1,5 +1,5 @@
 /// Reading a pane's text by absolute row, 0 the oldest line kept: the cells a motion walks and the
-/// text a copy takes (crates/phux-tui/src/attach/copy.rs).
+/// text a copy takes.
 namespace bphux.input
 
 priv fn screen_of(t: vt.Terminal) -> view vt.Screen from { t } {

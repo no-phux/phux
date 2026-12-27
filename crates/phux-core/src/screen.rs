@@ -355,7 +355,7 @@ pub fn row_window(mut rows: Vec<String>, want: u32) -> (Vec<String>, bool) {
 /// [`SCHEMA_VERSION`].
 pub const RENDERED_SCHEMA_VERSION: u32 = 1;
 
-/// One dense cell of the client's composited frame. `grapheme` is `" "` for
+/// One dense cell of a [`RenderedFrame`]. `grapheme` is `" "` for
 /// a blank cell and `""` for the right half of a wide glyph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderedCell {
@@ -365,18 +365,18 @@ pub struct RenderedCell {
     pub style: CellStyle,
 }
 
-/// The client's composited multi-pane view (`phux snapshot --rendered`):
-/// layout, dividers, and status bar as dense row-major cells, where
+/// A whole session on one screen (`phux snapshot --rendered`): its panes and
+/// the lines between them as dense row-major cells, where
 /// `(row, col)` is `cells[row * cols + col]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RenderedFrame {
     /// Contract version; see [`RENDERED_SCHEMA_VERSION`].
     pub schema_version: u32,
-    /// Composited frame width in cells.
+    /// Width in cells.
     pub cols: u16,
-    /// Composited frame height in cells.
+    /// Height in cells.
     pub rows: u16,
-    /// The composited cursor, or `None` when no pane contributes one.
+    /// The cursor of the pane with the keyboard, or `None` when it shows none.
     pub cursor: Option<CursorState>,
     /// Dense, row-major cells; length is exactly `cols * rows`.
     pub cells: Vec<RenderedCell>,

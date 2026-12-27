@@ -1,5 +1,5 @@
 // Installs a packed archive of the `blood` channel into a HOME of its own and attaches with it, as a
-// person would, to see which terminal UI runs.
+// person would.
 import {
   chmodSync,
   existsSync,
@@ -46,7 +46,7 @@ export async function run(argv: readonly string[], env: Env): Promise<string> {
   return out;
 }
 
-/** The Blood client that `parent` runs. */
+/** The client that `parent` runs. */
 async function clientOf(parent: number): Promise<number | undefined> {
   const all = await run(["ps", "-axo", "pid=,ppid=,args="], { PATH: "/usr/bin:/bin" });
   for (const line of all.split("\n")) {
@@ -92,13 +92,14 @@ export class Attach {
     });
   }
 
-  /** Waits for the shell in the session, and says whether the Blood client drew it. */
-  async shown(): Promise<boolean> {
+  /** Waits for the shell in the session, drawn by the client that phux carries. */
+  async shown(): Promise<void> {
     await until(
       () => this.output.includes("ready>"),
       () => `the session:\n${this.output}`,
     );
-    return (await clientOf(this.child.pid)) !== undefined;
+    if ((await clientOf(this.child.pid)) === undefined)
+      throw new Failure("no client of phux drew it");
   }
 
   /** Ends the client as a crash would. */
@@ -278,79 +279,72 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
       await one.close();
     }
   };
-  /** Attaches, sees which UI it is, detaches, and lets `also` look at what came of it. */
-  const uses = async (
-    ui: string,
+  const attaches = async (
     what: string,
     args: readonly string[],
     env: Env = {},
-    also: (said: string) => void = () => {},
     program = home.phux,
   ) => {
     const check = async (one: Attach) => {
-      const drew = (await one.shown()) ? "Blood" : "Rust";
-      if (drew !== ui) throw new Failure(`this is the ${drew} UI:\n${one.output}`);
+      await one.shown();
       await one.detach();
-      also(one.output);
     };
-    await attempt(`${what}: ${ui}`, args, check, env, program);
+    await attempt(what, args, check, env, program);
   };
   const session = ["attach", SESSION];
-  await uses("Blood", "phux", []);
-  await uses("Blood", "phux attach SESSION", session);
-  const first = home.recording("first");
-  await uses("Blood", "phux attach --rec", [...session, "--rec", first], {}, () => recorded(first));
+  await attaches("phux", []);
+  await attaches("phux attach SESSION", session);
+  const kept = home.recording("kept");
+  await attempt("phux attach --rec", [...session, "--rec", kept], async (one) => {
+    await one.shown();
+    await one.detach();
+    recorded(kept);
+  });
   const far = ["attach", "--ssh", "far", SESSION];
   const link = { PHUX_SSH: home.script("ssh", ssh(home.phux, home.env["PHUX_SOCKET"] ?? "")) };
-  await uses("Blood", "phux attach --ssh", far, link);
-  await uses("Blood", "phux new", ["new", "another"]);
-  await uses("Rust", "PHUX_UI=rust", session, { PHUX_UI: "rust" });
-  home.configure("[labs]\nblood-ui = false\n");
-  await uses("Rust", "labs.blood-ui = false", session);
-  await uses("Blood", "PHUX_UI=blood over the setting", session, { PHUX_UI: "blood" });
-  home.configure();
+  await attaches("phux attach --ssh", far, link);
+  await attaches("phux new", ["new", "another"]);
 
   // Nowhere to put the client: a file is where its directory should be.
   const directory = join(home.folder, ".local/state/phux/blood-ui");
+  const beside = join(home.folder, "run/phux/blood-ui");
   if (!existsSync(directory)) throw new Failure(`the client is not in ${directory}`);
   rmSync(directory, { recursive: true });
   writeFileSync(directory, "");
-  const reasoned = async (what: string, args: readonly string[], env?: Env, program?: string) => {
-    const once = (said: string) => {
-      const why = said.split("\n").filter((line) => line.includes("the Blood UI cannot start"));
-      if (why.length !== 1) throw new Failure(`not one line with the reason:\n${said}`);
-    };
-    await uses("Rust", what, args, env, once, program);
+  mkdirSync(join(home.folder, "run/phux"), { recursive: true, mode: 0o700 });
+  await attaches("a client that has no place in the state directory", session);
+  if (!existsSync(beside)) throw new Failure(`the client is not in ${beside}`);
+  rmSync(beside, { recursive: true });
+  writeFileSync(beside, "");
+  const refused = async (one: Attach) => {
+    await one.ended(1);
+    const why = one.output.split("\n").filter((line) => line.includes("cannot start"));
+    if (why.length !== 1) throw new Failure(`not one line with the reason:\n${one.output}`);
   };
-  await reasoned("a client that cannot be written", session);
-  await reasoned("the same with --ssh", far, link);
-  const second = home.recording("second");
-  await uses("Rust", "the same with --rec", [...session, "--rec", second], {}, () =>
-    recorded(second),
-  );
+  await attempt("a client that has no place at all", session, refused);
+  await attempt("the same with --ssh", far, refused, link);
+  rmSync(beside);
   rmSync(directory);
 
-  if (Bun.which("bwrap") === null) say("not run, without bwrap: a read-only HOME");
+  if (Bun.which("bwrap") === null) say("not run, without bwrap: a read-only state directory");
   else {
-    const bound = `exec bwrap --dev-bind / / --ro-bind '${home.folder}' '${home.folder}'`;
+    const local = join(home.folder, ".local");
+    const bound = `exec bwrap --dev-bind / / --ro-bind '${local}' '${local}'`;
     const sealed = home.script("sealed", `#!/bin/sh\n${bound} '${home.phux}' "$@"\n`);
-    await reasoned("a read-only HOME", session, {}, sealed);
-    await reasoned("the same with --ssh", far, link, sealed);
+    await attaches("a read-only state directory", session, {}, sealed);
   }
-  await uses("Blood", "a client written anew", session);
+  await attaches("a client written anew", session);
   for (const name of readdirSync(directory)) chmodSync(join(directory, name), 0o600);
-  await uses("Blood", "a client that may not be run is written anew", session);
+  await attaches("a client that may not be run is written anew", session);
   rmSync(directory, { recursive: true });
 
-  await attempt("a client that fails at once: Rust", session, async (one) => {
+  await attempt("a client that fails at once", session, async (one) => {
     await one.crash();
+    await one.ended(1);
     await until(
-      () => one.output.includes("using the Rust UI"),
-      () => `word of the crash:\n${one.output}`,
+      () => one.output.includes("the session is still on the server"),
+      () => `what is left to do:\n${one.output}`,
     );
-    one.output = one.output.slice(one.output.indexOf("using the Rust UI"));
-    if (await one.shown()) throw new Failure("the Rust UI did not take over");
-    await one.detach();
   });
   await attempt("a client that fails later comes back, but not for ever", session, async (one) => {
     await one.shown();
@@ -361,19 +355,19 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
       () => one.output.includes("starts again"),
       () => `word of the new start:\n${one.output}`,
     );
-    if (!(await one.shown())) throw new Failure("the Blood client did not come back");
+    await one.shown();
     await Bun.sleep(SETTLED);
     await one.crash();
     await one.ended(1);
     await until(
-      () => one.output.includes("PHUX_UI=rust"),
+      () => one.output.includes("the session is still on the server"),
       () => `the way out:\n${one.output}`,
     );
   });
   return failed;
 }
 
-/** Fails unless ARCHIVE attaches with its own Blood client, and with the Rust UI when it should. */
+/** Fails unless ARCHIVE attaches with the client it carries, and says why when it cannot. */
 export async function packedCheck(archive: string, say: (line: string) => void): Promise<void> {
   // Short: a socket's path has a limit of about a hundred bytes.
   const home = new Home(mkdtempSync(join(tmpdir(), "bp.")));

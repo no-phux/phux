@@ -186,7 +186,10 @@ fn actions(block: &Block, live: &Live, state: &State) -> Vec<Action> {
         out.push(Action::Type);
     }
     let idle = matches!(state, State::Ended(_) | State::NotStarted);
-    if up && block.facts.can_run_again && idle {
+    // The server starts a creator that is away, or says that a person has to.
+    let away = Open::Known(DownWhy::CreatorAway);
+    let may_come = live.down.as_ref().is_none_or(|down| down.why == away);
+    if may_come && block.facts.can_run_again && idle {
         out.push(Action::RunAgain);
     }
     if matches!(state, State::Unmatched { .. }) {

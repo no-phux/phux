@@ -190,6 +190,9 @@ pub enum Meta { Off, Both, Left, Right }
 @derive(Copy, Eq)
 pub struct Manner {
     pub smoothing: Smoothing = .Medium,
+    pub cursor_motion: Option<Smoothing> = .None,
+    pub rounded: bool = false,
+    pub laser: bool = false,
     pub meta: Meta = .Off,
     /// Text differs at least this much from what is behind it. 1 leaves all as it is.
     pub contrast: f32 = 1.0,

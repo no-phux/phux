@@ -67,7 +67,7 @@ impl Words {
         let said = String::from_utf8_lossy(&said);
         let ended = ending_of(status);
         let version = env!("PHUX_VERSION_LABEL");
-        let kept = match phux_tui::report::keep_client_crash(&ended, version, &said) {
+        let kept = match crate::commands::report::keep_client_crash(&ended, version, &said) {
             Ok(path) => format!("the record is in {}", path.display()),
             Err(error) => format!("no record could be kept: {error}"),
         };

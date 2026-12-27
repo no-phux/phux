@@ -15,6 +15,7 @@ priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out)
         "size" => command(mut s, f, desk.base.named(if by < 0 { "smaller-text" } else { "bigger-text" }), .None, mut out),
         "scrollback" => step_scroll(mut s, f, by, mut out),
         "motion" => step_motion(mut s, f, by, mut out),
+        "cursor-motion" => step_cursor_motion(mut s, f, by, mut out),
         "padding" => write_desk(mut s, f, [set_value("padding", pad_beside(read_now(s).manner.pad, by))], mut out),
         _ => {},
     }

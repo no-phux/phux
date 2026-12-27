@@ -56,7 +56,6 @@ pub(super) fn no_command(command: &Command) -> Refusal {
         Command::Chat(_) => ("chat", "`phux mail --help` is for agents on this computer"),
         Command::Credentials(_) => ("credentials", ""),
         Command::Fleet(_) => ("fleet", ""),
-        Command::Native(_) => ("native", "`phux attach` shows a session in this terminal"),
         Command::NotifyMode(_) => ("notify-mode", ""),
         Command::Organize(_) => (
             "organize",
@@ -122,10 +121,6 @@ impl From<LinkError> for Refusal {
                     Some("still_running") => {
                         Some("`phux signal --help` says how to end what runs there")
                     }
-                    Some("creator_away") => Some(
-                        "start the program that makes it, on the computer of that server; \
-                         a web page starts its own when the first one is opened there",
-                    ),
                     // Said when a change named something on another computer.
                     _ if failed.code == ErrorCode::NotFound => far::by_number().or(Some(LIST)),
                     _ => None,
