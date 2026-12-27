@@ -39,37 +39,6 @@ pub enum CreateError {
     )]
     NotRetained,
 }
-impl CreateError {
-    /// Stable machine-readable error document. Always preserves the supplied retry identity.
-    #[must_use]
-    pub fn document(&self, key: &str) -> serde_json::Value {
-        use api::{ErrorCode as C, OperationOutcome as O};
-        let (code, outcome) = match self {
-            Self::Invalid(_) => (C::InvalidArgument, O::NotSent),
-            Self::Incomplete(_) => (C::IncompleteReceipt, O::Committed),
-            Self::NotRetained => (C::ReceiptNotRetained, O::Unknown),
-            Self::Organization(OrgError::OutcomeUnknown { .. }) => (C::OutcomeUnknown, O::Unknown),
-            Self::Organization(error @ (OrgError::Unsupported | OrgError::Attach(_))) => {
-                (error.api_code(), O::NotSent)
-            }
-            Self::Organization(error @ (OrgError::Refused(_) | OrgError::Server { .. })) => {
-                (error.api_code(), O::Refused)
-            }
-            Self::Lookup(error) | Self::Organization(error) => (error.api_code(), O::Unknown),
-        };
-        serde_json::to_value(api::ErrorDocument {
-            schema_version: 1,
-            error: api::OperationError {
-                code,
-                outcome,
-                message: self.to_string(),
-                idempotency_key: Some(key.to_owned()),
-            },
-        })
-        .unwrap_or_default()
-    }
-}
-
 /// Create, place and start a terminal on an already negotiated connection.
 /// Retains the durable resource and failed/completed execution until explicit removal.
 ///
@@ -193,19 +162,4 @@ pub async fn operation(
             operation: None,
         })),
     }
-}
-
-/// Ask the connected server for the workflows and nested schemas it implements.
-/// This does not infer unknown methods from this client's compiled catalog, nor authorize them.
-///
-/// # Errors
-/// Unsupported server, transport/refusal, or malformed description. Nothing is mutated.
-pub async fn describe(conn: &mut Connection) -> Result<serde_json::Value, OrgError> {
-    crate::org::request_json(
-        conn,
-        ServerFeatureExt::ApiDescription,
-        Command::DescribeApi,
-        "DESCRIBE_API returned a non-description",
-    )
-    .await
 }

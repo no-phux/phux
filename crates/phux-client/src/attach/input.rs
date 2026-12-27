@@ -92,7 +92,7 @@ impl Default for StdinParser {
 impl StdinParser {
     /// New parser in the ground state.
     #[must_use]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             state: State::Ground,
             buf: Vec::new(),

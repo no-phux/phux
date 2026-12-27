@@ -10,7 +10,6 @@ mod operations;
 pub mod questions;
 mod transport;
 
-pub use operations::spawn;
 pub(crate) use transport::ClientError;
 
 use std::collections::VecDeque;

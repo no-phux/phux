@@ -36,13 +36,12 @@ pub use requests::{RelaunchRequest, RmRequest};
 mod session_workflows;
 mod verbs;
 
-pub use inventory::{KeyMatch, KeyNames, OrgInventory, arrangement, fetch, fetch_from_socket};
+pub(crate) use inventory::arrangement;
+pub use inventory::{KeyMatch, KeyNames, OrgInventory, fetch, fetch_from_socket};
 pub(crate) use session_workflows::session_inventory_for_receipt;
-pub use session_workflows::{create_session, ensure_session};
+pub(crate) use verbs::remove_resource;
 pub use verbs::{
-    create_resource, delete_session, intake_resolve, lock_group, move_resource, relaunch,
-    remove_resource, replace_session_arrangement, restore, set_session_project, tab_lock_supported,
-    terminate, undo,
+    create_resource, delete_session, replace_session_arrangement, set_session_project,
 };
 
 /// Most attempts a compare-and-swap edit makes before reporting the
@@ -99,15 +98,6 @@ pub enum OrgError {
 }
 
 impl OrgError {
-    /// The refusal, when the server refused.
-    #[must_use]
-    pub const fn refusal(&self) -> Option<&Refusal> {
-        match self {
-            Self::Refused(refusal) => Some(refusal),
-            _ => None,
-        }
-    }
-
     /// Recovery facts preserved from this typed failure. Unknown identities stay absent.
     #[must_use]
     pub fn recovery(&self) -> crate::recovery::Recovery {
@@ -161,7 +151,7 @@ impl OrgError {
 /// is absent; [`OrgError::OutcomeUnknown`]
 /// after any transport/decode failure following a possible mutating send.
 /// Read-only requests retain their ordinary transport errors.
-pub async fn request(
+pub(crate) async fn request(
     conn: &mut Connection,
     request_id: u32,
     command: Command,
@@ -224,7 +214,7 @@ pub async fn request(
 ///
 /// [`request`]'s errors, plus [`OrgError::Refused`] / [`OrgError::Server`]
 /// for a refusal and [`OrgError::Unexpected`] for another reply shape.
-pub async fn commit(
+pub(crate) async fn commit(
     conn: &mut Connection,
     request_id: u32,
     command: Command,
@@ -240,19 +230,6 @@ pub async fn commit(
         OrgOutcome::Unknown { .. } | OrgOutcome::Accepted => {
             Err(OrgError::OutcomeUnknown { operation })
         }
-        other => Err(outcome_error(other)),
-    }
-}
-
-/// Send a command the server answers `ACCEPTED` (its effects follow as
-/// events).
-pub async fn accept(
-    conn: &mut Connection,
-    request_id: u32,
-    command: Command,
-) -> Result<(), OrgError> {
-    match request(conn, request_id, command).await?.0 {
-        OrgOutcome::Accepted | OrgOutcome::Committed(_) => Ok(()),
         other => Err(outcome_error(other)),
     }
 }

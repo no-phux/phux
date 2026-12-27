@@ -1,7 +1,7 @@
 use phux_client_core::org_ops::OrgOutcome;
 use phux_protocol::ResourceId;
 use phux_protocol::ids::{
-    AuthorityId, KEY_MIN_PREFIX, ResourceKey, ResourceKind, Revision, SessionId, SessionKey,
+    AuthorityId, KEY_MIN_PREFIX, ResourceKey, Revision, SessionId, SessionKey,
 };
 use phux_protocol::wire::frame::{
     ArrangementValue, Command, CommandValue, OrgFilter, OrganizationPage, ResourceRecord,
@@ -36,12 +36,6 @@ pub struct OrgInventory {
 }
 
 impl OrgInventory {
-    /// The designated Intake session; the public `inbox` field is a legacy name.
-    #[must_use]
-    pub const fn intake(&self) -> Option<SessionKey> {
-        self.inbox
-    }
-
     fn from_page(page: OrganizationPage, degradation: Degradation) -> Self {
         Self {
             authority: page.authority,
@@ -57,7 +51,7 @@ impl OrgInventory {
 
     /// The session record `key` names.
     #[must_use]
-    pub fn session(&self, key: &SessionKey) -> Option<&SessionRecord> {
+    pub(crate) fn session(&self, key: &SessionKey) -> Option<&SessionRecord> {
         self.sessions.iter().find(|session| session.key == *key)
     }
 
@@ -69,7 +63,7 @@ impl OrgInventory {
 
     /// The session record whose live handle is `id`.
     #[must_use]
-    pub fn session_by_live(&self, id: SessionId) -> Option<&SessionRecord> {
+    pub(crate) fn session_by_live(&self, id: SessionId) -> Option<&SessionRecord> {
         self.sessions
             .iter()
             .find(|session| session.live == Some(id))
@@ -77,7 +71,7 @@ impl OrgInventory {
 
     /// The resource record `key` names.
     #[must_use]
-    pub fn resource(&self, key: &ResourceKey) -> Option<&ResourceRecord> {
+    pub(crate) fn resource(&self, key: &ResourceKey) -> Option<&ResourceRecord> {
         self.resources.iter().find(|resource| resource.key == *key)
     }
 
@@ -90,7 +84,7 @@ impl OrgInventory {
     }
 
     /// The members of `session`, in page order.
-    pub fn members<'a>(
+    pub(crate) fn members<'a>(
         &'a self,
         session: &'a SessionKey,
     ) -> impl Iterator<Item = &'a ResourceRecord> + 'a {
@@ -131,40 +125,6 @@ impl OrgInventory {
                 candidates: matches.iter().map(KeyMatch::key_text).collect(),
             }),
         }
-    }
-
-    /// Resources a server stop ended ([`ResourceRecord::ended_by_restart`]),
-    /// optionally only in `session`: what `phux restore` relaunches.
-    #[must_use]
-    pub fn ended_by_restart(&self, session: Option<&SessionKey>) -> Vec<&ResourceRecord> {
-        self.resources
-            .iter()
-            .filter(|resource| session.is_none_or(|key| resource.session == *key))
-            .filter(|resource| resource.ended_by_restart())
-            .collect()
-    }
-
-    /// What `phux restore` relaunches, in record order: every Terminal a
-    /// server restart ended ([`Self::ended_by_restart`]) and every Terminal
-    /// never started (a dormant record, such as an imported archive's pane),
-    /// optionally only in `session`. Other kinds have no relaunch; an agent
-    /// session comes back with the pane it belongs to.
-    #[must_use]
-    pub(crate) fn restorable(&self, session: Option<&SessionKey>) -> Vec<&ResourceRecord> {
-        let ended: Vec<ResourceKey> = self
-            .ended_by_restart(session)
-            .into_iter()
-            .map(|record| record.key)
-            .collect();
-        self.resources
-            .iter()
-            .filter(|resource| resource.kind == ResourceKind::Terminal)
-            .filter(|resource| {
-                ended.contains(&resource.key)
-                    || (resource.activation.is_none()
-                        && session.is_none_or(|key| resource.session == *key))
-            })
-            .collect()
     }
 }
 
@@ -231,7 +191,7 @@ pub enum KeyMatch {
 impl KeyMatch {
     /// The full key text.
     #[must_use]
-    pub fn key_text(&self) -> String {
+    pub(crate) fn key_text(&self) -> String {
         match self {
             Self::Session(session) => session.key.to_string(),
             Self::Resource(resource) => resource.key.to_string(),
@@ -310,7 +270,7 @@ pub async fn fetch_from_socket(socket_path: &std::path::Path) -> Result<OrgInven
 /// # Errors
 ///
 /// As [`request`], plus a refusal or an unexpected reply.
-pub async fn arrangement(
+pub(crate) async fn arrangement(
     conn: &mut Connection,
     request_id: u32,
     key: phux_protocol::ids::ArrangementKey,

@@ -1,10 +1,7 @@
-use phux_client_core::org_ops::live_target;
 use phux_client_runtime::control::mint_operation;
-use phux_protocol::caps::ServerFeatureExt;
-use phux_protocol::ids::{ArrangementKey, ResourceKey, ResourceKind, SessionKey};
+use phux_protocol::ids::{ResourceKey, ResourceKind, SessionKey};
 use phux_protocol::wire::frame::{
-    ArrangementDoc, Command, Committed, ExitPolicy, LaunchMode, LaunchSpec, OrgFilter,
-    ResourceRecord, TerminateMode,
+    ArrangementDoc, Command, Committed, ExitPolicy, LaunchMode, LaunchSpec,
 };
 
 use crate::attach::connection::Connection;
@@ -12,8 +9,7 @@ use crate::attach::connection::Connection;
 #[cfg(doc)]
 use super::OrgInventory;
 use super::edit::{Edit, FIRST_REQUEST_ID, run_cas};
-use super::inventory::fetch;
-use super::{OrgError, accept, commit};
+use super::{OrgError, commit};
 
 /// `phux rm` for a resource: remove an inactive resource record.
 ///
@@ -21,7 +17,7 @@ use super::{OrgError, accept, commit};
 ///
 /// `EXECUTION_UNCERTAIN` for a lost activation; a refusal when it still
 /// runs; transport failures.
-pub async fn remove_resource(
+pub(crate) async fn remove_resource(
     conn: &mut Connection,
     resource: ResourceKey,
 ) -> Result<Committed, OrgError> {
@@ -65,16 +61,6 @@ pub async fn set_session_project(
         project: project.map(str::to_owned),
     };
     commit(conn, FIRST_REQUEST_ID, command).await
-}
-
-/// `phux relaunch`: start a new activation of an inactive resource.
-///
-/// # Errors
-///
-/// `EXECUTION_UNCERTAIN` for a lost activation; a refusal while it runs;
-/// transport failures.
-pub async fn relaunch(conn: &mut Connection, resource: ResourceKey) -> Result<Committed, OrgError> {
-    run_cas(conn, Edit::Relaunch(resource)).await
 }
 
 /// Create one resource record of `kind` in `session` (`RESOURCE_CREATE`).
@@ -129,126 +115,4 @@ pub async fn replace_session_arrangement(
     document: &ArrangementDoc,
 ) -> Result<Committed, OrgError> {
     run_cas(conn, Edit::ReplaceArrangement(session, document)).await
-}
-
-/// `phux restore [SESSION]`: relaunch every restorable resource
-/// ([`OrgInventory::restorable`]), in their sessions, one result per
-/// resource in page order.
-///
-/// # Errors
-///
-/// Only a failure to read the records; each relaunch reports its own result.
-pub async fn restore(
-    conn: &mut Connection,
-    session: Option<SessionKey>,
-) -> Result<Vec<(ResourceKey, Result<Committed, OrgError>)>, OrgError> {
-    let filter = session.map_or(OrgFilter::All, OrgFilter::Session);
-    let view = fetch(conn, filter, FIRST_REQUEST_ID).await?;
-    let targets: Vec<ResourceKey> = view
-        .restorable(session.as_ref())
-        .into_iter()
-        .map(|record| record.key)
-        .collect();
-    let mut results = Vec::with_capacity(targets.len());
-    for key in targets {
-        let result = relaunch(conn, key).await;
-        results.push((key, result));
-    }
-    Ok(results)
-}
-
-/// `phux mv`: move one resource's membership into session `to`. The process
-/// keeps running.
-///
-/// # Errors
-///
-/// A refusal (authorization on both sessions, a missing record); transport
-/// failures.
-pub async fn move_resource(
-    conn: &mut Connection,
-    resource: ResourceKey,
-    to: SessionKey,
-) -> Result<Committed, OrgError> {
-    run_cas(conn, Edit::Move { resource, to }).await
-}
-
-/// Undo a committed organization edit by its receipt. Checked against the
-/// current state: a changed record refuses `CONFLICT`, an expired receipt
-/// `NOT_FOUND`.
-pub async fn undo(conn: &mut Connection, receipt: &Committed) -> Result<Committed, OrgError> {
-    let command = Command::OrganizationUndo {
-        operation: mint_operation(),
-        undo: receipt.operation,
-        expected: receipt.revisions.clone(),
-    };
-    commit(conn, FIRST_REQUEST_ID, command).await
-}
-
-/// Clear a session's Intake mark; members and execution are untouched.
-pub async fn intake_resolve(
-    conn: &mut Connection,
-    session: SessionKey,
-) -> Result<Committed, OrgError> {
-    run_cas(conn, Edit::IntakeResolve(session)).await
-}
-
-/// Terminate a resource's current activation; the outcome arrives as an
-/// `ACTIVATION_CHANGED` event.
-///
-/// # Errors
-///
-/// [`OrgError::NotFound`] when nothing executes here; the refusal;
-/// transport failures.
-pub async fn terminate(
-    conn: &mut Connection,
-    record: &ResourceRecord,
-    mode: TerminateMode,
-) -> Result<(), OrgError> {
-    let target = live_target(record).ok_or_else(|| OrgError::NotFound(record.key.to_string()))?;
-    accept(
-        conn,
-        FIRST_REQUEST_ID,
-        Command::ResourceTerminate {
-            operation: mint_operation(),
-            target,
-            mode,
-        },
-    )
-    .await
-}
-
-/// Whether the server behind `conn` takes `ARRANGEMENT_LOCK`.
-#[must_use]
-pub fn tab_lock_supported(conn: &Connection) -> bool {
-    conn.negotiated_bootstrap().is_some_and(|negotiated| {
-        negotiated
-            .server_features_ext
-            .contains(ServerFeatureExt::TabLock)
-    })
-}
-
-/// `phux lock` / `phux unlock`: lock or unlock one group of an arrangement
-/// (`ARRANGEMENT_LOCK`; the last writer wins).
-///
-/// # Errors
-///
-/// [`OrgError::Unsupported`] unless the server advertises `TAB_LOCK`, with
-/// nothing sent; `NOT_FOUND` for a group the arrangement no longer holds;
-/// transport failures.
-pub async fn lock_group(
-    conn: &mut Connection,
-    arrangement: ArrangementKey,
-    group: [u8; 16],
-    locked: bool,
-) -> Result<Committed, OrgError> {
-    if !tab_lock_supported(conn) {
-        return Err(OrgError::Unsupported);
-    }
-    let command = Command::ArrangementLock {
-        operation: mint_operation(),
-        arrangement,
-        group,
-        locked,
-    };
-    commit(conn, FIRST_REQUEST_ID, command).await
 }

@@ -2,178 +2,19 @@
 //! process facet, tags, agent record), read on one connection without
 //! attaching or subscribing.
 
-use std::path::Path;
-
 use phux_core::process::TerminalProcessState;
 use phux_protocol::ids::ResourceId;
-use phux_protocol::note::NoteHistory;
-use phux_protocol::wire::frame::{
-    Command, CommandResult, CommandValue, PaneNotify, RESOURCE_NOTIFY_KEY, RESOURCE_TAGS_KEY, Scope,
-};
-use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
-use serde_json::{Value, json};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
 
-use super::LookupError;
-use crate::agent_meta::AgentRecord;
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 use crate::state::Degradation;
 
 mod durable;
-pub(super) use durable::read_key_on;
 pub use durable::show_key_level_on;
 
 /// `schema_version` of the `resource show --json` document.
 pub const SHOW_SCHEMA_VERSION: u32 = 1;
-
-/// One resource's inspection record.
-#[derive(Debug, Clone)]
-pub struct ResourceDetails {
-    /// The inventory entry.
-    pub info: ResourceInfo,
-    /// The name of the session whose window holds it, for a Terminal.
-    pub session: Option<String>,
-    /// The Terminal's process facet; `None` for another kind, or when the
-    /// server could not answer `GET_TERMINAL_STATE`.
-    pub process: Option<TerminalProcessState>,
-    /// Its `phux.tags/v1` tags; `None` when the read was refused.
-    pub tags: Option<Vec<String>>,
-    /// The Terminal's `phux.notify/v1` mode; `None` for another kind, or
-    /// when the read was refused.
-    pub notify: Option<PaneNotify>,
-    /// The Terminal's declared `phux.agent/v1` record, if any.
-    pub agent: Option<AgentRecord>,
-    /// OSC 7501 active record and record-id index; absent on older servers.
-    pub program_status: Option<Value>,
-    /// The `phux.controller/v1` record: the connection that last typed into
-    /// the Terminal. `None` when none has, or it has since closed.
-    pub controller: Option<Value>,
-    /// The `phux.sized-by/v1` record: the connection whose view last sized
-    /// the Terminal. `None` when none has, or it has since closed.
-    pub sized_by: Option<Value>,
-    /// The TCP ports the Terminal's process tree listens on
-    /// (`phux.ports/v1`); `None` for another kind, or when the server has no
-    /// answer (no sample yet, a platform it cannot ask, an older server).
-    pub ports: Option<Vec<crate::ports::ListeningPort>>,
-    /// The Terminal's last notes, oldest first (`phux.note-history/v1`);
-    /// `None` for another kind, before its first note, or on an older server.
-    pub notes: Option<Vec<phux_protocol::note::Note>>,
-    /// Degradation notices collected along the way.
-    pub unreachable: Vec<String>,
-}
-
-impl ResourceDetails {
-    /// The `resource show --json` document, shared by the CLI and MCP.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
-        json!(self.document())
-    }
-}
-
-/// Read `resource`'s inspection record over a fresh connection.
-///
-/// # Errors
-///
-/// [`LookupError::NotFound`] when the resource is not in the inventory, or
-/// [`LookupError::Attach`] on a transport failure.
-pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetails, LookupError> {
-    let mut conn = Connection::connect(socket).await?;
-    let (info, snapshot, mut unreachable) = super::lookup_on(&mut conn, resource).await?;
-    let is_terminal = super::is_terminal(&info);
-    let process = if is_terminal {
-        terminal_process(&mut conn, resource, &mut unreachable).await?
-    } else {
-        None
-    };
-    let tags = read_tags(&mut conn, resource, &mut unreachable).await?;
-    let agent = if is_terminal {
-        read_agent(&mut conn, resource, &mut unreachable).await?
-    } else {
-        None
-    };
-    let notify = if is_terminal {
-        read_notify(&mut conn, resource, &mut unreachable).await?
-    } else {
-        None
-    };
-    let (program_status, controller, sized_by) = if is_terminal {
-        use phux_protocol::wire::frame::{
-            RESOURCE_CONTROLLER_KEY, RESOURCE_PROGRAM_STATUS_KEY, RESOURCE_SIZED_BY_KEY,
-        };
-        (
-            read_json(
-                &mut conn,
-                resource,
-                4,
-                RESOURCE_PROGRAM_STATUS_KEY,
-                &mut unreachable,
-            )
-            .await?,
-            read_json(
-                &mut conn,
-                resource,
-                5,
-                RESOURCE_CONTROLLER_KEY,
-                &mut unreachable,
-            )
-            .await?,
-            read_json(
-                &mut conn,
-                resource,
-                8,
-                RESOURCE_SIZED_BY_KEY,
-                &mut unreachable,
-            )
-            .await?,
-        )
-    } else {
-        (None, None, None)
-    };
-    let ports = if is_terminal {
-        crate::ports::read_ports_on(&mut conn, resource, 7, &mut unreachable).await?
-    } else {
-        None
-    };
-    let notes = if is_terminal {
-        use phux_protocol::wire::frame::RESOURCE_NOTE_HISTORY_KEY;
-        read_json(
-            &mut conn,
-            resource,
-            9,
-            RESOURCE_NOTE_HISTORY_KEY,
-            &mut unreachable,
-        )
-        .await?
-        .and_then(|record| serde_json::from_value::<NoteHistory>(record).ok())
-        .map(|history| history.notes)
-    } else {
-        None
-    };
-    drop(conn);
-    Ok(ResourceDetails {
-        session: session_name(&snapshot, &info),
-        info,
-        process,
-        tags,
-        notify,
-        agent,
-        program_status,
-        controller,
-        sized_by,
-        ports,
-        notes,
-        unreachable,
-    })
-}
-
-fn session_name(snapshot: &SessionSnapshot, info: &ResourceInfo) -> Option<String> {
-    let session = crate::resource::session_of(snapshot, &info.id)?;
-    snapshot
-        .sessions
-        .iter()
-        .find(|s| s.id == session)
-        .map(|s| s.name.clone())
-}
 
 /// Read the Terminal `resource`'s process facet (`GET_TERMINAL_STATE`'s
 /// `process`); `None` when the server could not answer.
@@ -217,84 +58,6 @@ pub(crate) fn parse_process(json: &str) -> Option<TerminalProcessState> {
         return None;
     }
     Some(serde_json::from_str::<Facet>(json).ok()?.process)
-}
-
-async fn read_tags(
-    conn: &mut Connection,
-    resource: &ResourceId,
-    notices: &mut Vec<String>,
-) -> Result<Option<Vec<String>>, AttachError> {
-    let (answer, interleaved) = conn
-        .request_metadata(
-            2,
-            Scope::Resource(resource.clone()),
-            RESOURCE_TAGS_KEY.to_owned(),
-        )
-        .await?
-        .into_parts();
-    notices.extend_from_slice(Degradation::from_interleaved(&interleaved).notices());
-    Ok(match answer {
-        Ok(Some(bytes)) => Some(serde_json::from_slice(&bytes).unwrap_or_default()),
-        Ok(None) => Some(Vec::new()),
-        Err(_) => None,
-    })
-}
-
-/// The pane's notify mode: absent or unreadable reads `on`.
-async fn read_notify(
-    conn: &mut Connection,
-    resource: &ResourceId,
-    notices: &mut Vec<String>,
-) -> Result<Option<PaneNotify>, AttachError> {
-    let (answer, interleaved) = conn
-        .request_metadata(
-            6,
-            Scope::Resource(resource.clone()),
-            RESOURCE_NOTIFY_KEY.to_owned(),
-        )
-        .await?
-        .into_parts();
-    notices.extend_from_slice(Degradation::from_interleaved(&interleaved).notices());
-    Ok(answer.ok().map(|value| {
-        value
-            .as_deref()
-            .and_then(PaneNotify::decode)
-            .unwrap_or_default()
-    }))
-}
-
-async fn read_agent(
-    conn: &mut Connection,
-    resource: &ResourceId,
-    notices: &mut Vec<String>,
-) -> Result<Option<AgentRecord>, AttachError> {
-    let (answer, degradation) = crate::agent_record::get_record(conn, resource, 3).await?;
-    notices.extend_from_slice(degradation.notices());
-    Ok(answer.ok().flatten())
-}
-
-/// One server-owned JSON record of `resource`, or `None` when it is absent,
-/// refused, or unreadable.
-async fn read_json(
-    conn: &mut Connection,
-    resource: &ResourceId,
-    request_id: u32,
-    key: &str,
-    notices: &mut Vec<String>,
-) -> Result<Option<Value>, AttachError> {
-    let (answer, interleaved) = conn
-        .request_metadata(
-            request_id,
-            Scope::Resource(resource.clone()),
-            key.to_owned(),
-        )
-        .await?
-        .into_parts();
-    notices.extend_from_slice(Degradation::from_interleaved(&interleaved).notices());
-    Ok(answer
-        .ok()
-        .flatten()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok()))
 }
 
 #[cfg(test)]

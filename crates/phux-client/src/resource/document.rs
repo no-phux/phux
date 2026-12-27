@@ -6,60 +6,13 @@
 //! input schemas.
 
 use phux_core::process::TerminalProcessState;
-use phux_protocol::ids::{ClientId, ResourceKind};
-use phux_protocol::wire::frame::PaneNotify;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::methods::{MethodAvailability, ResourceMethods, Unavailable, verb_label};
-use super::show::ResourceDetails;
-use super::wait::{ExitReport, ResourceWait};
+use super::wait::ExitReport;
 use crate::agent::document::{V1, object_or_null};
 use crate::agent_meta::AgentRecord;
-use crate::selector::format_terminal_id;
-
-impl ResourceDetails {
-    /// The `resource show --json` document, typed.
-    #[must_use]
-    pub fn document(&self) -> ResourceShowDocument<'_> {
-        let info = &self.info;
-        ResourceShowDocument {
-            schema_version: V1,
-            resource: format_terminal_id(&info.id),
-            kind: super::kind_name(info.kind),
-            parent: info.parent.as_ref().map(format_terminal_id),
-            session: self.session.as_deref(),
-            title: info.title.as_deref(),
-            cwd: info.cwd.as_deref(),
-            lifecycle: super::lifecycle_name(info.lifecycle),
-            exit: info.exit.as_ref().map(super::exit_facet_json),
-            producer: super::producer_name(info),
-            control: info
-                .control
-                .map(phux_protocol::wire::frame::ControlClass::name),
-            input_holder: info.input_holder.map(ClientId::get),
-            viewers: info.viewers.iter().copied().map(ClientId::get).collect(),
-            process: self.process.as_ref(),
-            tags: self.tags.as_deref(),
-            notify: self.notify.map(PaneNotify::as_str),
-            agent: self.agent.as_ref(),
-            program_status: self.program_status.as_ref(),
-            controller: self.controller.as_ref(),
-            sized_by: self.sized_by.as_ref(),
-            ports: self.ports.as_deref(),
-            notes: self.notes.as_deref(),
-            agent_session: info.agent.as_ref().map(|facet| {
-                json!({
-                    "provider": facet.provider,
-                    "native_id": facet.native_id,
-                    "state": facet.state,
-                })
-            }),
-            unreachable: &self.unreachable,
-        }
-    }
-}
 
 /// `phux resource show --json` and `phux_resource_show` on a live engine.
 #[derive(Debug, Serialize, JsonSchema)]
@@ -155,23 +108,6 @@ fn notes(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
-impl ResourceWait {
-    /// The `resource wait --json` document, typed.
-    #[must_use]
-    pub fn document(&self) -> ResourceWaitDocument<'_> {
-        ResourceWaitDocument {
-            schema_version: V1,
-            resource: format_terminal_id(&self.resource),
-            outcome: self.outcome.as_str(),
-            exit: self.exit.as_ref(),
-            retained: self.retained,
-            waited_ms: u64::try_from(self.waited.as_millis()).unwrap_or(u64::MAX),
-            cursor: self.cursor.as_ref().map(ToString::to_string),
-            evidence_lost: self.evidence_lost,
-        }
-    }
-}
-
 /// `phux resource wait --json` and `phux_resource_wait`.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ResourceWaitDocument<'a> {
@@ -196,22 +132,6 @@ pub struct ResourceWaitDocument<'a> {
 
 fn wait_outcome(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "type": "string", "enum": ["exited", "gone", "timed_out"] })
-}
-
-impl MethodAvailability {
-    /// One `methods[]` entry, typed.
-    #[must_use]
-    pub fn entry(self) -> MethodEntry {
-        MethodEntry {
-            name: self.method.name,
-            facet: self.facet.map_or("substrate", ResourceKind::as_str),
-            verb: verb_label(self.method.verbs()),
-            mutating: self.method.mutating(),
-            dangerous: self.method.dangerous,
-            available: self.available(),
-            reason: self.unavailable.map(Unavailable::as_str),
-        }
-    }
 }
 
 /// One method of a `resource methods --json` document.
@@ -239,24 +159,6 @@ fn unavailable_reason(_: &mut SchemaGenerator) -> Schema {
         "type": ["string", "null"],
         "enum": ["feature_unadvertised", "wrong_kind", "transport", "unimplemented", null]
     })
-}
-
-impl ResourceMethods {
-    /// The `resource methods --json` document, typed.
-    #[must_use]
-    pub fn document(&self) -> ResourceMethodsDocument {
-        ResourceMethodsDocument {
-            schema_version: V1,
-            resource: format_terminal_id(&self.resource),
-            kind: super::kind_name(self.kind),
-            methods: self
-                .methods
-                .iter()
-                .copied()
-                .map(MethodAvailability::entry)
-                .collect(),
-        }
-    }
 }
 
 /// `phux resource methods --json` and `phux_resource_methods`.

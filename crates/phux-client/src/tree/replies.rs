@@ -51,18 +51,6 @@ pub struct TreeWaitDocument {
 }
 
 impl TreeWaitDocument {
-    /// A wait that saw `document` match.
-    #[must_use]
-    pub fn matched(document: &Document) -> Self {
-        let TreeSnapshotDocument { seq, document, .. } = document.into();
-        Self {
-            schema_version: V1,
-            seq: Some(seq),
-            document: Some(document),
-            outcome: "matched",
-        }
-    }
-
     /// A wait that ended with no match: `closed` or `timed_out`.
     #[must_use]
     pub const fn unmatched(outcome: &'static str) -> Self {

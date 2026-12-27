@@ -97,18 +97,6 @@ impl HubLink {
         })
     }
 
-    /// The satellite name the hub knows this server by.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The hub's endpoint, `HOST:PORT`.
-    #[must_use]
-    pub fn hub(&self) -> &str {
-        &self.hub
-    }
-
     async fn connect(&self) -> Result<(quinn::Endpoint, quinn::Connection), String> {
         let resolved = phux_dial::addrs::lookup(&self.host, self.port)
             .await

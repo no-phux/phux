@@ -12,18 +12,6 @@ use serde::{Deserialize, Serialize};
 use crate::agent::document::V1;
 use crate::selector::format_terminal_id;
 
-/// What one application helper launches.
-#[derive(Debug, Clone, Copy)]
-pub struct AppSpec<'a> {
-    /// The application, or with `browser` the browser.
-    pub name: &'a str,
-    /// `Some(url)` launches a browser with a debugging port and opens `url`.
-    pub browser: Option<&'a str>,
-    /// Keep the app off screen: a browser with no window, or on Linux any
-    /// other app in a private headless display.
-    pub headless: bool,
-}
-
 /// `phux_app_open`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -57,21 +45,6 @@ pub struct AppCloseRequest {
     pub confirm: bool,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
-}
-
-/// Why a pane cannot run `spec` usefully, with the remedy.
-///
-/// On macOS a pane's processes belong to the server's launchd job, which holds no Screen
-/// Recording or Accessibility grant, so a non-browser app's window and tree
-/// mirrors would fail. `None` for a browser, or off macOS.
-#[must_use]
-pub fn pane_refusal(spec: &AppSpec<'_>) -> Option<String> {
-    (cfg!(target_os = "macos") && spec.browser.is_none()).then(|| {
-        format!(
-            "a phux pane cannot capture the macOS app {}: its processes hold no Screen Recording or Accessibility grant. Run `phux agent app run {} --pane @N` in a terminal that has both grants",
-            spec.name, spec.name
-        )
-    })
 }
 
 /// One document as `phux_documents` lists it.
@@ -149,12 +122,6 @@ pub struct AppOpenDocument {
     pub documents: Vec<ListedDocument>,
 }
 
-/// Whether `info` is a document resource: a tree, a surface or a typed document.
-#[must_use]
-pub const fn is_document(info: &ResourceInfo) -> bool {
-    info.kind.is_document()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,5 +147,4 @@ mod tests {
         };
         assert_eq!(pane_refusal(&browser), None);
     }
-
 }

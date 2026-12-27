@@ -6,17 +6,13 @@ use std::collections::HashMap;
 
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{FrameKind, RESOURCE_CONTROLLER_KEY, RESOURCE_PORTS_KEY, Scope};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{AgentStateUpdate, WatchItem};
 use crate::agent_meta::{AgentRecord, RESOURCE_AGENT_KEY, parse_agent_record};
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 use crate::ports::{ListeningPort, parse_ports};
-use crate::selector::format_terminal_id;
-
-/// The `event` name of a [`ControllerUpdate`] line.
-pub(crate) const CONTROLLER_EVENT: &str = "controller_changed";
 
 /// One observed change to a Terminal's `phux.controller/v1` record: the
 /// connection that last typed into it changed, or left.
@@ -29,21 +25,6 @@ pub struct ControllerUpdate {
     pub controller: Option<Value>,
 }
 
-impl ControllerUpdate {
-    /// The `controller_changed` line, shared by the CLI and MCP.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
-        json!({
-            "event": CONTROLLER_EVENT,
-            "terminal": format_terminal_id(&self.terminal),
-            "controller": self.controller,
-        })
-    }
-}
-
-/// The `event` name of a [`PortsUpdate`] line.
-pub(crate) const PORTS_EVENT: &str = "ports_changed";
-
 /// One observed change to the TCP ports a Terminal's process tree listens
 /// on (its `phux.ports/v1` record).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,18 +34,6 @@ pub struct PortsUpdate {
     /// The full list now, or `None` when the record went away or does not
     /// parse.
     pub ports: Option<Vec<ListeningPort>>,
-}
-
-impl PortsUpdate {
-    /// The `ports_changed` line, shared by the CLI and MCP.
-    #[must_use]
-    pub fn to_json(&self) -> Value {
-        json!({
-            "event": PORTS_EVENT,
-            "terminal": format_terminal_id(&self.terminal),
-            "ports": self.ports,
-        })
-    }
 }
 
 /// Subscribe `conn` to the records a watch follows for `terminal`.

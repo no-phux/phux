@@ -3,10 +3,7 @@ use crate::{attach::connection::Connection, org};
 use phux_protocol::{
     api::ExecutionRef,
     caps::{ServerFeatureExt, ServerFeatureExt2},
-    ids::{
-        ActivationId, AuthorityId, OperationId, ResourceKey, ResourceKind, ServerInstance,
-        SessionKey, hex16, parse_hex16,
-    },
+    ids::{AuthorityId, OperationId, ResourceKey, ResourceKind, SessionKey, hex16, parse_hex16},
     wire::frame::{
         Command, Committed, ExitPolicy, LaunchMode, LaunchSpec, OrgFilter, ResourceRecord,
     },
@@ -100,43 +97,6 @@ fn require_process(conn: &Connection) -> Result<(), String> {
         return Err("server does not support headless process resources".into());
     }
     Ok(())
-}
-
-/// Request a stop for one execution. Acceptance does not confirm exit.
-///
-/// # Errors
-/// Invalid identities, wrong authority, unsupported server, refusal or uncertain outcome.
-pub async fn stop(
-    conn: &mut Connection,
-    operation: &str,
-    execution: &ExecutionRef,
-) -> Result<OperationId, String> {
-    let operation = parse_hex16(operation)
-        .and_then(OperationId::new)
-        .ok_or("invalid stop operation ID")?;
-    let (authority, resource, instance) = execution.validated()?;
-    require_process(conn)?;
-    // Check ownership on this connection even for retries. Leave activation
-    // matching to the server so a replay never depends on the latest state.
-    let inventory = org::fetch(conn, OrgFilter::Resource(resource), 1)
-        .await
-        .map_err(|e| e.to_string())?;
-    if inventory.authority != authority {
-        return Err(format!(
-            "expected authority {authority}, connected to {}",
-            inventory.authority
-        ));
-    }
-    let command = Command::ProcessStop {
-        operation,
-        resource,
-        activation: ActivationId::new(execution.activation),
-        instance: ServerInstance::new(instance),
-    };
-    org::accept(conn, 2, command)
-        .await
-        .map(|()| operation)
-        .map_err(|e| e.to_string())
 }
 
 async fn verify(

@@ -3,51 +3,15 @@
 //! read once or followed by `phux watch` as `ports_changed`.
 
 pub use phux_core::process::{ListeningPort, PortFamily, PortsRecord};
-use phux_protocol::ids::ResourceId;
 pub use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
-use phux_protocol::wire::frame::Scope;
-
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
-use crate::state::Degradation;
 
 /// The listening sockets in a `phux.ports/v1` value; `None` when it does
 /// not parse.
 #[must_use]
-pub fn parse_ports(bytes: &[u8]) -> Option<Vec<ListeningPort>> {
+pub(crate) fn parse_ports(bytes: &[u8]) -> Option<Vec<ListeningPort>> {
     serde_json::from_slice::<PortsRecord>(bytes)
         .ok()
         .map(|record| record.ports)
-}
-
-/// Read `terminal`'s ports on `conn` with `request_id`.
-///
-/// `None` when the server has no answer: no sample yet, a platform it
-/// cannot ask, an older server, or a refused read. `Some(vec![])` is a
-/// tree that listens on nothing. A refusal, and any degradation the server
-/// pushed meanwhile, is added to `notices`.
-pub(crate) async fn read_ports_on(
-    conn: &mut Connection,
-    terminal: &ResourceId,
-    request_id: u32,
-    notices: &mut Vec<String>,
-) -> Result<Option<Vec<ListeningPort>>, AttachError> {
-    let (answer, interleaved) = conn
-        .request_metadata(
-            request_id,
-            Scope::Resource(terminal.clone()),
-            RESOURCE_PORTS_KEY.to_owned(),
-        )
-        .await?
-        .into_parts();
-    notices.extend_from_slice(Degradation::from_interleaved(&interleaved).notices());
-    match answer {
-        Ok(value) => Ok(value.as_deref().and_then(parse_ports)),
-        Err(refusal) => {
-            notices.push(format!("ports: {refusal}"));
-            Ok(None)
-        }
-    }
 }
 
 #[cfg(test)]

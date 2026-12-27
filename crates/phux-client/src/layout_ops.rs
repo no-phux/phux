@@ -20,24 +20,9 @@ use crate::layout::wire::{EntryBinding, HandleMap, WireError};
 use crate::layout::{ArrangementDoc, LayoutError, MutationError, RebaseConflict};
 use crate::org::OrgError;
 
-pub(crate) use crate::layout::LayoutMutation;
-
 mod ops;
 
-pub use ops::LayoutOps;
-
-/// Apply one mutation without doing I/O; see [`crate::layout::apply_mutation`].
-///
-/// # Errors
-///
-/// Rejects missing/duplicate targets, invalid ratios, same-pane operations,
-/// and closing the final pane.
-pub(crate) fn apply_mutation(
-    workspace: &mut ArrangementDoc,
-    mutation: &LayoutMutation,
-) -> Result<(), LayoutOpsError> {
-    crate::layout::apply_mutation(workspace, mutation).map_err(Into::into)
-}
+pub(crate) use ops::LayoutOps;
 
 impl From<MutationError> for LayoutOpsError {
     fn from(error: MutationError) -> Self {
@@ -54,7 +39,7 @@ impl From<MutationError> for LayoutOpsError {
 
 /// Errors from pure mutations and arrangement requests.
 #[derive(Debug, Error)]
-pub enum LayoutOpsError {
+pub(crate) enum LayoutOpsError {
     /// Transport or framing failed.
     #[error(transparent)]
     Transport(#[from] AttachError),
@@ -100,7 +85,7 @@ pub enum LayoutOpsError {
 /// A session arrangement as read from the server, with what writing it back
 /// needs.
 #[derive(Debug, Clone)]
-pub struct ReadArrangement {
+pub(crate) struct ReadArrangement {
     /// The handle-space document.
     pub document: ArrangementDoc,
     /// The arrangement's key.

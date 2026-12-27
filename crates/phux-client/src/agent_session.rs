@@ -7,15 +7,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use phux_protocol::ids::{GroupId, ResourceId};
-use phux_protocol::wire::frame::{
-    AgentEvent, Command, CommandResult, CommandValue, ErrorCode, FrameKind, SpawnError,
-    SpawnResource, SpawnResult,
-};
+use phux_protocol::ids::ResourceId;
 
 use crate::attach::AttachError;
-use crate::attach::connection::{Answer, Connection};
-use crate::resource;
 
 /// The closed `AgentEventsJsonlV1` record `type` vocabulary (v1), checked
 /// client-side so a typo writes nothing.
@@ -36,18 +30,7 @@ pub const EVENT_TYPES: &[&str] = &[
 /// accepts; the kernel's reader enforces the same ceiling.
 pub use phux_client_core::session::agent_stream::MAX_RECORD_BYTES;
 
-/// Largest payload one `APPEND_RESOURCE_OUTPUT` carries.
-pub(crate) const MAX_APPEND_BYTES: usize = 64 * 1024;
-
-/// Correlation ids; one connection per verb, so they need only be distinct.
-const REQUEST_SPAWN: u32 = 1;
-const REQUEST_KILL: u32 = 2;
-const REQUEST_APPEND: u32 = 3;
-const REQUEST_ATTACH: u32 = 4;
-const REQUEST_DETACH: u32 = 5;
-
 mod log;
-pub use log::log;
 #[cfg(test)]
 use log::{Absorbed, Reader};
 
@@ -122,69 +105,6 @@ impl EmitRecord {
         line.push(b'\n');
         line
     }
-}
-
-/// What [`open`] returns: the new session and the Terminal it is bound to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Opened {
-    /// The new `AgentSession` resource.
-    pub resource: ResourceId,
-    /// Its parent Terminal, echoed from the request.
-    pub parent: ResourceId,
-}
-
-/// What [`emit`] returns: the header the server stamped on the last record
-/// appended, when the reply carried one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Emitted {
-    /// `seq` of the last appended record.
-    pub seq: Option<u64>,
-    /// `ts_ms` of the last appended record.
-    pub ts_ms: Option<u64>,
-}
-
-/// How much of the stream [`log`] should read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct LogOptions {
-    /// Keep reading live records after the retained ones until the session
-    /// closes, the server goes away, or the sink stops.
-    pub follow: bool,
-    /// Deliver only the last `n` retained records. `None` delivers every
-    /// retained record.
-    pub tail: Option<usize>,
-}
-
-/// How a [`log`] read ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogEnd {
-    /// The retained records were delivered and `follow` was off.
-    Retained,
-    /// The session closed while following.
-    SessionClosed,
-    /// The server closed the connection while following.
-    Disconnected,
-    /// The sink returned `false`.
-    Stopped,
-    /// While following, the server could not replay records this read missed:
-    /// they were evicted from the session's ring. Records after `after_seq`
-    /// were not delivered; read the log again for what is still retained.
-    RecordsLost {
-        /// The last record delivered.
-        after_seq: u64,
-        /// The oldest record the session still retains.
-        next_seq: u64,
-    },
-}
-
-/// What [`log`] returns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LogOutcome {
-    /// Retained records the bootstrap carried (before `tail` trimming).
-    pub retained: usize,
-    /// Records handed to the sink, retained and live.
-    pub delivered: usize,
-    /// Why the read ended.
-    pub end: LogEnd,
 }
 
 /// Why an agent session verb did not succeed; one variant per refusal so
@@ -268,180 +188,6 @@ fn render_ids(ids: &[ResourceId]) -> String {
         .map(crate::selector::format_terminal_id)
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// Open an `AgentSession` bound to `parent`; the caller becomes its
-/// producer. The server does not deduplicate sessions per Terminal.
-///
-/// # Errors
-///
-/// [`AgentSessionError::Unsupported`] and the structured spawn refusals
-/// ([`AgentSessionError::ParentNotFound`], [`AgentSessionError::ParentKindMismatch`],
-/// [`AgentSessionError::Refused`]), or transport failure.
-pub async fn open(
-    conn: &mut Connection,
-    parent: &ResourceId,
-    provider: &str,
-    native_id: Option<&str>,
-) -> Result<Opened, AgentSessionError> {
-    let frame = FrameKind::SpawnResource {
-        request_id: REQUEST_SPAWN,
-        group: GroupId::new(1),
-        command: None,
-        cwd: None,
-        env: None,
-        term: None,
-        satellite: None,
-        owner_terminal: None,
-        agent_session: None,
-        initial_size: None,
-        resource: Some(Box::new(
-            SpawnResource::agent_session(parent.clone(), provider)
-                .with_native_id(native_id.map(str::to_owned)),
-        )),
-    };
-    let (answer, interleaved) = conn.request_spawn(&frame).await?.into_parts();
-    crate::state::report_degradation(&interleaved);
-    let result = match answer {
-        Answer::Ok(result) => result,
-        // A code this build does not know (`UNREADABLE_REPLY` included)
-        // does not say whether the session was created.
-        Answer::Err(refusal) if matches!(refusal.code, ErrorCode::Unknown(_)) => {
-            return Err(AgentSessionError::OutcomeUnknown(refusal.to_string()));
-        }
-        Answer::Err(refusal) => {
-            return Err(AgentSessionError::Refused(refusal.to_string()));
-        }
-    };
-    match result {
-        SpawnResult::Ok(resource) => Ok(Opened {
-            resource,
-            parent: parent.clone(),
-        }),
-        SpawnResult::Err(SpawnError::ParentNotFound) => Err(AgentSessionError::ParentNotFound {
-            parent: parent.clone(),
-        }),
-        SpawnResult::Err(SpawnError::ParentKindMismatch) => {
-            Err(AgentSessionError::ParentKindMismatch {
-                parent: parent.clone(),
-            })
-        }
-        SpawnResult::Err(SpawnError::UnsupportedKind) => Err(AgentSessionError::Unsupported),
-        SpawnResult::Err(SpawnError::Unknown(result)) => Err(AgentSessionError::OutcomeUnknown(
-            format!("a newer server's spawn result (tag {:#04x})", result.tag()),
-        )),
-        SpawnResult::Err(other) => Err(AgentSessionError::Refused(format!("{other:?}"))),
-        other => Err(AttachError::Protocol(format!(
-            "SPAWN_RESOURCE answered with an unrecognised spawn result: {other:?}"
-        ))
-        .into()),
-    }
-}
-
-/// Close the `AgentSession` `resource`. The parent Terminal is untouched.
-pub async fn close(conn: &mut Connection, resource: &ResourceId) -> Result<(), AgentSessionError> {
-    let (result, interleaved) = conn
-        .request(
-            REQUEST_KILL,
-            Command::KillResource {
-                terminal_id: resource.clone(),
-                operation_id: None,
-            },
-        )
-        .await?
-        .into_parts();
-    crate::state::report_degradation(&interleaved);
-    match result {
-        CommandResult::Ok | CommandResult::OkWith(_) => Ok(()),
-        CommandResult::Error { code, message } => Err(map_refusal(resource, code, message)),
-        other => Err(AttachError::Protocol(crate::explain::explain_unexpected(
-            "KILL_RESOURCE",
-            &other,
-        ))
-        .into()),
-    }
-}
-
-/// Append `records` to `resource` in one call; a batch over
-/// [`MAX_APPEND_BYTES`] is refused before any byte is sent.
-///
-/// # Errors
-///
-/// [`AgentSessionError::RecordInvalid`] / [`AgentSessionError::Overflow`]
-/// client-side, the server's `WRONG_RESOURCE_KIND` / `NOT_PRODUCER` /
-/// `RECORD_INVALID` / `OVERFLOW` refusals, or transport failure.
-pub async fn emit(
-    conn: &mut Connection,
-    resource: &ResourceId,
-    records: &[EmitRecord],
-) -> Result<Emitted, AgentSessionError> {
-    if records.is_empty() {
-        return Err(AgentSessionError::RecordInvalid(
-            "nothing to append".to_owned(),
-        ));
-    }
-    let mut bytes = Vec::new();
-    for record in records {
-        bytes.extend(record.encode_line());
-    }
-    if bytes.len() > MAX_APPEND_BYTES {
-        return Err(AgentSessionError::Overflow(format!(
-            "{} bytes in one append; the ceiling is {MAX_APPEND_BYTES}",
-            bytes.len()
-        )));
-    }
-    let (result, interleaved) = conn
-        .request(
-            REQUEST_APPEND,
-            Command::AppendResourceOutput {
-                terminal_id: resource.clone(),
-                bytes,
-            },
-        )
-        .await?
-        .into_parts();
-    crate::state::report_degradation(&interleaved);
-    match result {
-        CommandResult::OkWith(CommandValue::Json(json)) => Ok(parse_emitted(&json)),
-        CommandResult::Ok | CommandResult::OkWith(_) => Ok(Emitted::default()),
-        CommandResult::Error { code, message } => Err(map_refusal(resource, code, message)),
-        other => Err(AttachError::Protocol(crate::explain::explain_unexpected(
-            "APPEND_RESOURCE_OUTPUT",
-            &other,
-        ))
-        .into()),
-    }
-}
-
-/// The stamped header out of an `OK_WITH(JSON)` append reply, when present.
-fn parse_emitted(json: &str) -> Emitted {
-    let value: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
-    Emitted {
-        seq: value.get("seq").and_then(serde_json::Value::as_u64),
-        ts_ms: value.get("ts_ms").and_then(serde_json::Value::as_u64),
-    }
-}
-
-/// Map a correlated server refusal onto the typed error.
-fn map_refusal(resource: &ResourceId, code: ErrorCode, message: String) -> AgentSessionError {
-    match code {
-        ErrorCode::WrongResourceKind => AgentSessionError::WrongKind {
-            resource: resource.clone(),
-            expected: resource::AGENT_SESSION,
-            actual: resource::TERMINAL.to_owned(),
-        },
-        ErrorCode::NotProducer => AgentSessionError::NotProducer {
-            resource: resource.clone(),
-            message,
-        },
-        ErrorCode::RecordInvalid => AgentSessionError::RecordInvalid(message),
-        ErrorCode::Overflow => AgentSessionError::Overflow(message),
-        ErrorCode::TerminalNotFound => AgentSessionError::Refused(format!(
-            "{} not found: {message}",
-            crate::selector::format_terminal_id(resource)
-        )),
-        _ => AgentSessionError::Refused(format!("{code:?}: {message}")),
-    }
 }
 
 #[cfg(test)]

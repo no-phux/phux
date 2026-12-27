@@ -101,15 +101,6 @@ impl OwnPane {
         }
     }
 
-    /// The pane, when confirmed.
-    #[must_use]
-    pub const fn id(&self) -> Option<u32> {
-        match self {
-            Self::Confirmed(id) => Some(*id),
-            Self::None | Self::Doubted(_) => None,
-        }
-    }
-
     /// Why the pane the environment names is in doubt, when it is.
     #[must_use]
     pub const fn doubt(&self) -> Option<&Doubt> {

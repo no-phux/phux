@@ -1,12 +1,6 @@
 //! Wire primitive for `phux upgrade` (ADR-0032): ask the server to
 //! graceful-upgrade itself in place.
 
-use phux_protocol::wire::frame::{Command, CommandResult};
-
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
-use crate::state::Degradation;
-
 /// What a server said when asked to graceful-upgrade.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpgradeAck {
@@ -16,31 +10,6 @@ pub enum UpgradeAck {
     Refused(String),
     /// The server answered with a frame `upgrade` does not expect.
     Unexpected(String),
-}
-
-/// Send `UPGRADE` and classify the reply. The re-exec blink surfaces as
-/// `Err(AttachError::Disconnected)`, which callers treat as
-/// [`UpgradeAck::Upgrading`].
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request`], including
-/// [`AttachError::Disconnected`] for the expected re-exec blink.
-pub async fn upgrade(
-    conn: &mut Connection,
-    request_id: u32,
-) -> Result<(UpgradeAck, Degradation), AttachError> {
-    let (result, interleaved) = conn
-        .request(request_id, Command::Upgrade)
-        .await?
-        .into_parts();
-    let degradation = Degradation::from_interleaved(&interleaved);
-    let ack = match result {
-        CommandResult::Ok => UpgradeAck::Upgrading,
-        CommandResult::Error { message, .. } => UpgradeAck::Refused(message),
-        other => UpgradeAck::Unexpected(crate::explain::explain_unexpected("upgrade", &other)),
-    };
-    Ok((ack, degradation))
 }
 
 #[cfg(test)]

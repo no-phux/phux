@@ -5,11 +5,7 @@
 //! a resource to the session it belongs to ([`session_of`]).
 
 use phux_protocol::ids::{ResourceId, ResourceKind, SessionId};
-use phux_protocol::wire::frame::{CloseReason, ControlAction, ResourceLifecycle};
-use phux_protocol::wire::info::{ExitFacet, ResourceInfo, SessionInfo, SessionSnapshot};
-
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
+use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 
 // The `phux resource` verbs: resumable exit wait, inspection, methods.
 pub mod cursor;
@@ -19,62 +15,6 @@ pub mod methods;
 pub mod show;
 pub mod wait;
 
-/// Why one resource could not be read.
-#[derive(Debug, thiserror::Error)]
-pub enum LookupError {
-    /// The connection or a request failed.
-    #[error(transparent)]
-    Attach(#[from] AttachError),
-    /// The resource is not in the server's inventory; with `unreachable`
-    /// notices, absence is not proof it is gone.
-    #[error("no such resource: {}", crate::selector::format_terminal_id(.resource))]
-    NotFound {
-        /// The resource that was looked up.
-        resource: ResourceId,
-        /// The hub's per-satellite degradation notices, if any.
-        unreachable: Vec<String>,
-    },
-}
-
-/// Read the server's inventory on `conn` and return `resource`'s entry, the
-/// snapshot it came from, and any degradation notices.
-pub(crate) async fn lookup_on(
-    conn: &mut Connection,
-    resource: &ResourceId,
-) -> Result<(ResourceInfo, SessionSnapshot, Vec<String>), LookupError> {
-    let (snapshot, degradation) = crate::state::get_state_on(conn).await?.into_parts();
-    let notices = degradation.notices().to_vec();
-    match find(&snapshot, resource).cloned() {
-        Some(info) => Ok((info, snapshot, notices)),
-        None => Err(LookupError::NotFound {
-            resource: resource.clone(),
-            unreachable: notices,
-        }),
-    }
-}
-
-/// The exit facet as the `--json` documents spell it.
-#[must_use]
-pub(crate) fn exit_facet_json(exit: &ExitFacet) -> serde_json::Value {
-    serde_json::json!({
-        "status": exit.exit_status,
-        "signal": exit.signal,
-        "reason": close_reason_name(exit.reason),
-        "exited_at_ms": exit.exited_at_ms,
-        "retained_until_ms": exit.retained_until_ms,
-    })
-}
-
-/// The `snake_case` name of a lifecycle, as the `--json` documents spell it.
-#[must_use]
-pub(crate) const fn lifecycle_name(lifecycle: ResourceLifecycle) -> &'static str {
-    match lifecycle {
-        ResourceLifecycle::Running => "running",
-        ResourceLifecycle::Frozen => "frozen",
-        ResourceLifecycle::Exited => "exited",
-    }
-}
-
 /// A document's producer as the `--json` documents spell it: `connected`
 /// or `gone`; `None` for another kind or an older server.
 #[must_use]
@@ -83,66 +23,32 @@ pub(crate) fn producer_name(info: &ResourceInfo) -> Option<&'static str> {
         .map(|up| if up { "connected" } else { "gone" })
 }
 
-/// The `snake_case` name of a close reason (the `RESOURCE_CLOSED.reason`
-/// vocabulary), or `None` when the server stated none.
-#[must_use]
-pub(crate) const fn close_reason_name(reason: CloseReason) -> Option<&'static str> {
-    match reason {
-        CloseReason::Exited => Some("exited"),
-        CloseReason::Killed => Some("killed"),
-        CloseReason::ParentClosed => Some("parent_closed"),
-        CloseReason::ServerShutdown => Some("server_shutdown"),
-        // `Unknown`, and any reason a newer protocol adds: stated as none.
-        _ => None,
-    }
-}
-
-/// The `snake_case` name of a supervisory action (`terminal_control`).
-#[must_use]
-pub(crate) const fn control_action_name(action: ControlAction) -> &'static str {
-    match action {
-        ControlAction::Acquired => "acquired",
-        ControlAction::Seized => "seized",
-        ControlAction::Released => "released",
-        ControlAction::Interrupted => "interrupted",
-        ControlAction::Frozen => "frozen",
-        ControlAction::Resumed => "resumed",
-        ControlAction::Terminated => "terminated",
-        ControlAction::Killed => "killed",
-        ControlAction::Exited => "exited",
-        ControlAction::Expired => "expired",
-        ControlAction::RoleChanged => "role_changed",
-    }
-}
-
 /// The `snake_case` name of the Terminal kind, as `phux ls --json` spells it.
 pub const TERMINAL: &str = "terminal";
 /// The `snake_case` name of the `AgentSession` kind.
 pub const AGENT_SESSION: &str = "agent_session";
-/// The name rendered for a kind this binary does not know.
-pub const UNKNOWN: &str = "unknown";
 
 /// The `snake_case` name of `kind`.
 #[must_use]
-pub const fn kind_name(kind: ResourceKind) -> &'static str {
+pub(crate) const fn kind_name(kind: ResourceKind) -> &'static str {
     kind.as_str()
 }
 
 /// Whether `info` is a Terminal-kind resource — a pane.
 #[must_use]
-pub fn is_terminal(info: &ResourceInfo) -> bool {
+pub(crate) fn is_terminal(info: &ResourceInfo) -> bool {
     info.kind == ResourceKind::Terminal
 }
 
 /// Whether `info` is an `AgentSession` resource.
 #[must_use]
-pub fn is_agent_session(info: &ResourceInfo) -> bool {
+pub(crate) fn is_agent_session(info: &ResourceInfo) -> bool {
     info.kind == ResourceKind::AgentSession
 }
 
 /// The resource `id` names, of any kind.
 #[must_use]
-pub fn find<'a>(snapshot: &'a SessionSnapshot, id: &ResourceId) -> Option<&'a ResourceInfo> {
+pub(crate) fn find<'a>(snapshot: &'a SessionSnapshot, id: &ResourceId) -> Option<&'a ResourceInfo> {
     snapshot.resources.iter().find(|info| info.id == *id)
 }
 
@@ -153,46 +59,8 @@ pub fn find<'a>(snapshot: &'a SessionSnapshot, id: &ResourceId) -> Option<&'a Re
 /// the snapshot does not list, or one whose session it cannot name (a
 /// satellite resource behind a hub).
 #[must_use]
-pub fn session_of(snapshot: &SessionSnapshot, id: &ResourceId) -> Option<SessionId> {
+pub(crate) fn session_of(snapshot: &SessionSnapshot, id: &ResourceId) -> Option<SessionId> {
     session_of_info(snapshot, find(snapshot, id)?)
-}
-
-/// The session's most recent input target as the server reports it, when it
-/// is still a Terminal in the session.
-///
-/// The session-level `SESSION_STATE.recent_input` (`docs/protocol.md`),
-/// else the session's legacy window's `active_resource` (ADR-0161
-/// §7). The window is read whenever `recent_input` is absent, from any
-/// server: a snapshot does not say whether its server reports
-/// `recent_input`, and every server falls the window back to the session's
-/// first Terminal, so a session with no recent input still resolves to that
-/// Terminal here. Callers' own first-leaf fallbacks take over only when the
-/// window read goes with the legacy windows (ADR-0161 §9 step 3).
-#[must_use]
-pub(crate) fn recent_terminal(
-    snapshot: &SessionSnapshot,
-    session: &SessionInfo,
-) -> Option<ResourceId> {
-    let in_session = |id: &ResourceId| {
-        find(snapshot, id).is_some_and(|info| {
-            is_terminal(info) && session_of_info(snapshot, info) == Some(session.id)
-        })
-    };
-    session
-        .recent_input
-        .clone()
-        .filter(in_session)
-        .or_else(|| legacy_window_focus(snapshot, session).filter(in_session))
-}
-
-/// The `active_resource` of the session's active legacy window, else of its
-/// first one.
-fn legacy_window_focus(snapshot: &SessionSnapshot, session: &SessionInfo) -> Option<ResourceId> {
-    session
-        .active_window
-        .and_then(|window| snapshot.windows.iter().find(|w| w.id == window))
-        .or_else(|| snapshot.windows.iter().find(|w| w.session_id == session.id))
-        .and_then(|window| window.active_resource.clone())
 }
 
 /// Whether the snapshot's server reports each resource's session.
@@ -227,7 +95,7 @@ pub(crate) fn session_of_info(
 }
 
 /// Every resource of any kind that belongs to `session`, in snapshot order.
-pub fn in_session(
+pub(crate) fn in_session(
     snapshot: &SessionSnapshot,
     session: SessionId,
 ) -> impl Iterator<Item = &ResourceInfo> {
