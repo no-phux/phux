@@ -147,6 +147,8 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
     if !awake.is_null() {
         fields.push(("Keep awake", keep_awake_value(&awake)));
     }
+    let log = phux_config::instance::server_log_path();
+    fields.push(("Log", log.display().to_string()));
     if let Some(problem) = problem {
         fields.push(("Pane", problem));
     }
@@ -194,9 +196,9 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
     let own = two.own_block().await?;
     let host = two.host().await?;
     let signs = matches!(two.link.asker(), Asker::Block { signs: true, .. });
-    let name = match two.link.asker() {
-        Asker::NoBlock { name } => name.clone(),
-        Asker::Block { .. } | Asker::Unconfirmed => None,
+    let (name, credential) = match two.link.asker() {
+        Asker::NoBlock { name, credential } => (name.clone(), credential.clone()),
+        Asker::Block { .. } | Asker::Unconfirmed => (None, None),
     };
     let doubt = matches!(two.link.asker(), Asker::Unconfirmed)
         .then_some("the server can't tell which program asks");
@@ -209,6 +211,7 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
         return Ok(crate::output::json(&json!({
             "schema_version": 1,
             "principal": name,
+            "credential_id": credential,
             "host": host.name,
             "server_version": two.link.version(),
             "pane": own.as_ref().map(|own| format!("@{}", own.alias.0)),
@@ -219,7 +222,10 @@ pub(super) async fn whoami(mut two: Two, _: WhoamiArgs) -> Done {
     }
     let pane = own.map(|own| format!("@{}", own.alias.0));
     let lines = key_values(&[
-        ("Principal", name.unwrap_or_else(|| NONE.to_owned())),
+        (
+            "Principal",
+            name.or(credential).unwrap_or_else(|| NONE.to_owned()),
+        ),
         ("Host", host.name.clone()),
         ("Server version", two.link.version().to_owned()),
         (
