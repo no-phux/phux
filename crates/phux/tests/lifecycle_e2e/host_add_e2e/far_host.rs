@@ -109,6 +109,7 @@ impl FarHost {
              {env_exports}\
              export PATH={bin}:{path}\n\
              export PHUX_QUIC_ADDR=127.0.0.1:{port}\n\
+             [ -f {ws} ] && export PHUX_WS_ADDR=\"$(cat {ws})\"\n\
              while [ \"$1\" = -o ]; do shift 2; done\n\
              shift\n\
              case \"$*\" in\n\
@@ -119,6 +120,7 @@ impl FarHost {
              esac\n",
             calls = shell_quote(&root.join("ssh-calls").display().to_string()),
             bin = shell_quote(&root.join("bin").display().to_string()),
+            ws = shell_quote(&root.join("ws-addr").display().to_string()),
         );
         crate::common::write_executable(root.join("fake-ssh"), &script);
 
@@ -183,6 +185,21 @@ impl FarHost {
             assert!(start.elapsed() < READY_DEADLINE);
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// From its next start it listens for WebSocket too, and the entry `box`
+    /// goes there.
+    pub(super) fn moves_to_ws(&self) -> String {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let addr = free.local_addr().expect("its address").to_string();
+        std::fs::write(self.dir.path().join("ws-addr"), &addr).expect("the address of WebSocket");
+        let (quic, wss) = (
+            format!("quic://127.0.0.1:{}", self.port),
+            format!("wss://{addr}"),
+        );
+        let config = self.config().replace(&quic, &wss);
+        std::fs::write(self.dir.path().join("config/phux/config.toml"), config).expect("config");
+        wss
     }
 
     pub(super) fn socket(&self) -> PathBuf {

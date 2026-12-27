@@ -8,9 +8,11 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use phux_config::loader as config_loader;
-use phux_config::socket::default_socket_path;
+use phux_config::socket::{default_socket_path, probe_settled};
 
-use crate::commands::service::supervision::{restart_command, run_restart_command, supervision};
+use crate::commands::service::supervision::{
+    UnitCommand, restart_command, run_restart_command, start_command, supervision,
+};
 use crate::commands::update::progress::{TerminalProgress, paint};
 
 /// How long a unit start runs before a person at a terminal is told what it
@@ -73,14 +75,22 @@ fn restart(socket_path: &Path, json: bool) -> Result<(), ExitCode> {
 /// `phux service start`: the start of a [`restart`], where no server runs.
 pub(crate) fn start(socket: Option<PathBuf>) -> ExitCode {
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    if phux_config::socket::accepts(&socket_path) {
-        outln!("phux: a server runs at {}", socket_path.display());
-        return ExitCode::SUCCESS;
-    }
-    let unit = restart_command(supervision(&socket_path));
-    match start_through(unit, &socket_path, false) {
+    let (done, what) = if probe_settled(&socket_path).needs_server() {
+        let unit = start_command(supervision(&socket_path));
+        (
+            start_through(unit, &socket_path, false),
+            "started the server",
+        )
+    } else {
+        // It may not accept yet, or be too busy to.
+        (
+            super::spawn::wait_for_service(&socket_path),
+            "a server runs",
+        )
+    };
+    match done {
         Ok(()) => {
-            outln!("phux: started the server at {}", socket_path.display());
+            outln!("phux: {what} at {}", socket_path.display());
             ExitCode::SUCCESS
         }
         Err(err) => {
@@ -91,11 +101,7 @@ pub(crate) fn start(socket: Option<PathBuf>) -> ExitCode {
 }
 
 /// Through `unit`, else the way any `phux` command starts one.
-fn start_through(
-    unit: Option<(&'static str, Vec<String>)>,
-    socket_path: &Path,
-    json: bool,
-) -> std::io::Result<()> {
+fn start_through(unit: Option<UnitCommand>, socket_path: &Path, json: bool) -> std::io::Result<()> {
     match unit {
         Some(command) => {
             // launchd holds back a job started in the last minute or so;

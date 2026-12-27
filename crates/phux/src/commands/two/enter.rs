@@ -1,7 +1,7 @@
 //! To be on another computer, for a person who wants to.
 
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client::attach::AttachError;
 use phux_client::blocks::Link;
@@ -17,6 +17,10 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE};
 
 /// How long a server that is started first has for its welcome.
 const STARTS_WITHIN: Duration = Duration::from_secs(20);
+
+/// How long its ports have to open after it has started, which they do last.
+const OPENS_WITHIN: Duration = Duration::from_secs(5);
+const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// `phux attach` on another computer, which has to run 2.0 too.
 pub(crate) fn attach_there(
@@ -95,7 +99,7 @@ fn is_unanswered(why: &Refusal) -> bool {
 }
 
 /// Start the server of a computer that did not answer, which is `unanswered`,
-/// and dial again.
+/// and dial until its ports are open.
 fn wake(
     open: impl Fn() -> Result<Far, Refusal>,
     stopped: &Stopped,
@@ -104,11 +108,13 @@ fn wake(
     stopped
         .start_as_it_is()
         .map_err(|why| stopped.not_started(unanswered, &why))?;
-    open().map_err(|why| {
-        if is_unanswered(&why) {
-            stopped.not_reached(why)
-        } else {
-            why
+    let started = Instant::now();
+    loop {
+        match open() {
+            Err(why) if !is_unanswered(&why) => return Err(why),
+            Err(why) if started.elapsed() >= OPENS_WITHIN => return Err(stopped.not_reached(why)),
+            Err(_) => std::thread::sleep(LOOK_AGAIN),
+            opened => return opened,
         }
-    })
+    }
 }

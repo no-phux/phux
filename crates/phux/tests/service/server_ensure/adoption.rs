@@ -223,7 +223,7 @@ fn a_stopped_server_starts_through_its_unit_or_without_one() {
     let bin = arm_fake_service(
         &fixture,
         "#!/bin/sh\necho \"$*\" >> \"$HOME/tool-calls\"\ncase \"$*\" in\n*status*) exit 3 ;;\n\
-         *restart*|*kickstart*|*bootstrap*) \"$PHUX_BIN\" server --daemonize --session served \
+         *' start '*|*kickstart*|*bootstrap*) \"$PHUX_BIN\" server --daemonize --session served \
          --exit-after-idle 30 </dev/null >/dev/null 2>&1 & ;;\nesac\n",
     );
     let state = fixture.dir.path().join("phux-ensure");
@@ -241,6 +241,11 @@ fn a_stopped_server_starts_through_its_unit_or_without_one() {
     let again = start(&fixture);
     assert!(again.status.success(), "{again:?}");
     assert!(String::from_utf8_lossy(&again.stdout).contains("a server runs"));
+    let calls = std::fs::read_to_string(fixture.dir.path().join("tool-calls")).expect("calls");
+    assert!(
+        !calls.contains("restart") && !calls.contains("-k"),
+        "{calls}"
+    );
     fixture.assert_cleaned_up();
 
     let mut plain = Fixture::new();
@@ -248,6 +253,22 @@ fn a_stopped_server_starts_through_its_unit_or_without_one() {
     assert!(started.status.success(), "{started:?}");
     plain.server.capture_pid();
     plain.assert_cleaned_up();
+}
+
+/// One that holds its lock is there, though it does not answer.
+#[test]
+fn a_start_leaves_a_server_that_does_not_answer_yet() {
+    let fixture = Fixture::new();
+    let script = "#!/bin/sh\necho \"$*\" >> \"$HOME/tool-calls\"\n";
+    let bin = arm_fake_service(&fixture, script);
+    drop(std::os::unix::net::UnixListener::bind(&fixture.socket).expect("a silent socket"));
+    let lock = std::fs::File::create(phux_config::socket::server_lock_path(&fixture.socket));
+    let lock = lock.expect("the lock of the server");
+    lock.lock().expect("held");
+    let mut start = fixture.command();
+    let said = bounded_output(start.env("PATH", bin).args(["service", "start"]));
+    assert_eq!(said.status.code(), Some(1), "{said:?}");
+    assert!(!fixture.dir.path().join("tool-calls").exists(), "{said:?}");
 }
 
 #[test]

@@ -239,6 +239,26 @@ fn a_new_session_starts_the_stopped_server_and_a_scripts_does_not() {
     );
 }
 
+/// Its ports open after its socket, and a dial in between is refused.
+#[test]
+#[ignore = "spawns a real server and a PTY-backed binary; runs in the e2e lane"]
+fn a_stopped_server_comes_back_with_its_websocket() {
+    let mut host = FarHost::start();
+    let port = host.port.to_string();
+    let out = host.phux(&["host", "add", "me@box", "--quic-port", &port]);
+    assert!(out.status.success(), "host add: {}", stderr(&out));
+    host.stop_server();
+    let endpoint = host.moves_to_ws();
+    let config = host.config();
+    let seen = host.run_until(&["attach", "box"], "\u{1b}[?1049h");
+    assert!(
+        seen.contains(&format!("box is not answering at {endpoint}"))
+            && seen.contains("\u{1b}[?1049h"),
+        "{seen}"
+    );
+    assert_eq!(host.config(), config);
+}
+
 /// The attach `args` fails and says `why`, with nothing done over ssh or
 /// to the entry.
 fn assert_nothing_done(host: &FarHost, args: &[&str], why: &str) {
