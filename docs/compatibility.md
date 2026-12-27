@@ -10,18 +10,36 @@ Clients and servers with the same protocol major can connect even when their fea
 Different majors fail with `VERSION_INCOMPATIBLE`. Check feature bits before
 using an operation an older peer may lack.
 
-## Not in phux 2.0 yet
+## Commands of phux 1.x
 
-These commands of phux 1.x say so and do nothing. New versions are being made.
+These are gone. Each says so, and what to do instead:
+
+| phux 1.x | phux 2.0 |
+| --- | --- |
+| `phux api`, `phux terminal`, `phux resource execution` | [`phux spawn --idempotency-key`](./durable-terminals.md) opens a terminal only once, and `phux resource wait` waits for its end. `phux --capabilities --json` lists what this phux does |
+| `phux process` | `phux spawn -- COMMAND` runs a program in a terminal |
+| `phux fleet` | [Another computer can start one command](./remote-reference.md#letting-another-computer-start-one-command) that you chose. `phux ls --all` shows what runs on the others |
+| `--share-only` of `phux host ticket` and `phux host join` | `phux pair --only SHARE` prints a link to one [share](./share.md) |
+| `phux pane link` | `phux://pane/@N`, with [the number of the pane](./targets.md) |
+| `phux perf` | `phux status` and `phux doctor` |
+| `phux doctor --reboot` | `phux restore --dry-run` |
+| `phux agent doc` | `phux share create --here PATH` shows a file or a folder. A program shows its own with [a creator](./creators.md) |
+| `phux agent tree` and `surface`: `open`, `publish` | [A creator](./creators.md) |
+| `phux agent page mirror` | `phux spawn --app chrome --browser URL` |
+| `phux agent respond-question`, `question-receipt` | `phux agent questions` and `phux agent answer` |
+
+What these kept on disk stays where it is, untouched.
+
+### Not in phux 2.0 yet
+
+These say so, and `phux channel stable` goes back to phux 1.x, which has them:
+[your 1.x sessions are as you left them](./recovery.md).
 
 | Command | Was for |
 | --- | --- |
-| `phux fleet` | Signed counts and signed work between machines. [Another computer can start one command](./remote-reference.md#letting-another-computer-start-one-command) that you chose |
 | `phux credentials` | Handing 1Password secrets to one local command, once a person approved it |
-| `--share-only` of `phux host ticket` and `phux host join` | Joining a machine for shared files alone |
-
-What these kept on disk stays where it is, untouched, for the new versions. Until then `phux channel stable` goes back to
-phux 1.x, which has them all: [your 1.x sessions are as you left them](./recovery.md).
+| `--acp` of `phux launch` | [An agent without a terminal](./acp.md) |
+| `phux agent display`, `phux agent app` without `--browser`, `mirror` of `phux agent tree` and `surface` | Programs with windows, and whole screens |
 
 ## Missions and projects of phux 1.x
 

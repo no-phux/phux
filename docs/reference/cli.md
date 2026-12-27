@@ -6844,8 +6844,8 @@ Binds a Unix domain socket, pre-seeds a session whose first pane runs the user's
 `$SHELL`, and serves clients until Ctrl-C.
 
 This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a
-`phux.sock`: that is a 1.x one. Few commands of 1.x do not work on 2.0 yet, and
-say so.
+`phux.sock`: that is a 1.x one. A command of 1.x that is gone in 2.0 says what
+to do instead.
 
 Usage: phux server [FLAGS] [SUBCOMMAND]
 

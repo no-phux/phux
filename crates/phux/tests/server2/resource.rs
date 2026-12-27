@@ -151,7 +151,7 @@ fn a_block_can_be_waited_on() {
     assert!(
         execution
             .err
-            .contains("`phux resource execution` is not in phux 2.0 yet"),
+            .contains("`phux resource execution` is gone in phux 2.0"),
         "execution is refused, not ignored: {execution:?}"
     );
     let after = phux(
