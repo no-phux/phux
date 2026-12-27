@@ -64,6 +64,7 @@ mod lua;
 mod mcp;
 mod migrate;
 mod moving;
+mod newer;
 mod no_server;
 mod open_url;
 mod outlasts;
@@ -89,6 +90,7 @@ mod signals;
 #[cfg(target_os = "linux")]
 mod soak;
 mod start;
+mod storms;
 mod tags;
 mod tiles;
 mod upgrade;
