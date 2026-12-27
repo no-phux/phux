@@ -15,6 +15,11 @@ click 870 400
 type merged, thank y{ou}
 wait merged, thank y{ou}
 shot typing.png
+compose nihao
+wait merged, thank y{ou}nihao
+shot composing.png
+compose
+gone nihao
 key enter
 # The shell beside it would show what is typed too, so the chat itself is asked.
 sh phux chat read plan --wait --after 2 --timeout 5s | grep -q 'merged, thank y{ou}' && echo it was $((1+1))said

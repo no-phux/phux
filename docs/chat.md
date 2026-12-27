@@ -63,6 +63,10 @@ that the letter came from, or uses `phux chat send`:
 phux mail send @7 -t chat -m "merged"
 ```
 
+The letter names who said it, and every line of theirs is set in under that name.
+Only a pane that an agent can run in is added: nobody reads mail in another chat
+or a document.
+
 Only you add agents. What a guest says reaches the agents that you added, as a
 colleague's words and not as yours. An agent may still act on them, so add one
 only where you trust the people.

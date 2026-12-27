@@ -60,10 +60,63 @@ fn a_busy_title_alone_does_not_answer_for_anybody() {
     for (title, progress) in ASIDE {
         let mut h = said(DetectedState::Blocked);
         for _ in 0..20 {
-            assert_eq!(h.tick_aside(title, progress), DetectOutcome::Quiet);
+            assert_eq!(h.tick_aside(NOTHING, title, progress), DetectOutcome::Quiet);
             assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet);
         }
         assert_eq!(h.state(), Some(DetectedState::Blocked));
+    }
+}
+
+/// Its question went away by itself.
+#[test]
+fn a_title_that_is_busy_again_after_a_while_is_news() {
+    for (title, progress) in ASIDE {
+        let mut h = said(DetectedState::Blocked);
+        assert_eq!(h.tick_aside(NOTHING, title, progress), DetectOutcome::Quiet);
+        assert_eq!(h.tick(NOTHING), DetectOutcome::Quiet);
+        h.now += Duration::from_secs(3);
+        let next = h.tick_aside(NOTHING, title, progress);
+        assert_eq!(published(&next), DetectedState::Working);
+    }
+}
+
+#[test]
+fn a_title_that_is_busy_again_at_once_is_late() {
+    let mut h = said(DetectedState::Blocked);
+    for _ in 0..20 {
+        assert_eq!(h.tick(NOTHING), DetectOutcome::Quiet);
+        h.now += Duration::from_secs(1);
+        assert_eq!(h.tick_aside(NOTHING, "BUSY", ""), DetectOutcome::Quiet);
+        h.now += Duration::from_secs(5);
+        assert_eq!(h.tick_no_scan(), DetectOutcome::Quiet);
+    }
+    assert_eq!(h.state(), Some(DetectedState::Blocked));
+}
+
+/// The title comes first in the rules, and that screen may be an old one too.
+#[test]
+fn a_busy_title_hides_what_the_screen_says() {
+    let mut h = said(DetectedState::Blocked);
+    assert_eq!(h.tick_aside("WORKING", "BUSY", ""), DetectOutcome::Quiet);
+    assert_eq!(published(&h.tick("WORKING")), DetectedState::Working);
+}
+
+/// Nobody has answered by that, and what is done was not seen.
+#[test]
+fn an_idle_progress_ends_nothing() {
+    for (state, is_clicked) in [
+        (DetectedState::Blocked, false),
+        (DetectedState::Blocked, true),
+        (DetectedState::Done, false),
+    ] {
+        let mut h = said(state);
+        if is_clicked {
+            h.detector.maybe_answered();
+        }
+        for _ in 0..20 {
+            assert_eq!(h.tick_aside(NOTHING, "", "4;0;"), DetectOutcome::Quiet);
+        }
+        assert_eq!(h.state(), Some(state));
     }
 }
 
@@ -74,9 +127,9 @@ fn after_somebody_typed_a_busy_title_says_that_it_goes_on() {
     for types in [person, program] {
         for (title, progress) in ASIDE {
             let mut h = said(DetectedState::Blocked);
-            assert_eq!(h.tick_aside(title, progress), DetectOutcome::Quiet);
+            assert_eq!(h.tick_aside(NOTHING, title, progress), DetectOutcome::Quiet);
             types(&mut h);
-            let next = h.tick_aside(title, progress);
+            let next = h.tick_aside(NOTHING, title, progress);
             assert_eq!(published(&next), DetectedState::Working);
         }
     }
@@ -95,7 +148,10 @@ fn a_program_that_types_does_not_end_it_by_itself() {
 #[test]
 fn a_busy_title_ends_a_done() {
     let mut h = said(DetectedState::Done);
-    assert_eq!(published(&h.tick_aside("BUSY", "")), DetectedState::Working);
+    assert_eq!(
+        published(&h.tick_aside(NOTHING, "BUSY", "")),
+        DetectedState::Working
+    );
 }
 
 #[test]

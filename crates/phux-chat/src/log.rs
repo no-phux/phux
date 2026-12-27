@@ -70,7 +70,8 @@ impl Log {
     }
 
     /// The chat of `block`. One that goes on with what another block had gets a
-    /// copy: each block has a file of its own.
+    /// copy: each block has a file of its own. What is in a copy was posted by
+    /// that block, so only its own is given back to be posted.
     pub(crate) fn open(
         dir: &Path,
         block: BlockKey,
@@ -78,9 +79,9 @@ impl Log {
     ) -> io::Result<(Self, Vec<ToPost>)> {
         DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
         let path = Self::path(dir, block);
-        if let Some(before) = before.filter(|before| *before != block)
-            && !path.try_exists()?
-        {
+        let before = before.filter(|before| *before != block);
+        let is_new = before.is_some() && !path.try_exists()?;
+        if let Some(before) = before.filter(|_| is_new) {
             copy(&Self::path(dir, before), &path)?;
         }
         let mut options = OpenOptions::new();
@@ -94,7 +95,7 @@ impl Log {
             done: HashMap::new(),
         };
         let posts = log.read_all()?;
-        Ok((log, posts))
+        Ok((log, if is_new { Vec::new() } else { posts }))
     }
 
     /// Read what is there. A last line without an end was being written when the

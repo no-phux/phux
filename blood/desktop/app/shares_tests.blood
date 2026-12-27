@@ -9,6 +9,8 @@ test "a letter typed under a text is drawn, and nothing is when nothing was type
     assert types_anew([], on_line("", []))
     assert !types_anew(on_line("m", []), on_line("m", []))
     assert types_anew(on_line("m", []), on_line("me", []))
+    let composed = desk.base.Share { composing: "e", ..on_line("m", [])[0].clone() }
+    assert types_anew(on_line("m", []), [composed])
     // Said, and then heard.
     assert types_anew(on_line("me", []), on_line("", ["me"]))
     assert types_anew(on_line("", ["me"]), on_line("", []))
