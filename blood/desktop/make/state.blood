@@ -139,15 +139,10 @@ priv fn edit(act: bphux.input.Named, on: desk.base.PaneRef, mut out: desk.base.O
     out.input(on.line, .NewPaneBeside { pane: on.pane.clone(), side: if side == "down" { .Down } else { .Right }, cwd: desk.base.argument(act, "cwd"), argv })
 }
 
-/// At once when nothing runs there.
+/// Closing a view never ends a running job. Undo restores either kind of pane.
 priv fn close(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, mut out: desk.base.Out) {
-    if runs_in(f, on) is .Some(_) {
-        // Return by itself never ends work.
-        s.ends = false
-        out.asks.push(.Open { over: desk.base.Over { area: "make", what: "close-pane", on: .Some(on.clone()) } })
-        return
-    }
-    out.asks.push(.Shut { on: on.clone(), undo: true })
+    if runs_in(f, on) is .Some(_) { out.asks.push(.Hide { on: on.clone() }) }
+    else { out.asks.push(.Shut { on: on.clone(), undo: true }) }
     say_so(mut s, mut out)
 }
 
@@ -156,6 +151,18 @@ pub fn say_so(mut s: State, mut out: desk.base.Out) {
     s.count += 1
     s.said = .Some(s.count)
     out.asks.push(.After { area: "make", what: "${s.count}", ms: SAID_MS })
+}
+
+/// Only the two destructive commands ask for confirmation.
+priv fn answer(mut s: State, over: Option<desk.base.Over>, ends: bool, mut out: desk.base.Out) {
+    out.asks.push(.Close)
+    if !ends { return }
+    let .Some(o) = over else { return }
+    match o.what {
+        "close-tabs" => close_several(mut s, .ForGood, mut out),
+        "end-session" => end_session(s, mut out),
+        _ => {},
+    }
 }
 
 pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
@@ -167,16 +174,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             out.asks.push(.Close)
             if over is .Some(o) && o.on is .Some(on) { rename(s, f, o.what, on, mut out) }
         },
-        .Answer { ends } => {
-            out.asks.push(.Close)
-            let .Some(o) = over else { return }
-            if o.what == "close-tabs" { if ends ?? s.ends { close_several(mut s, .ForGood, mut out) }; return }
-            if o.what == "end-session" { if ends ?? s.ends { end_session(s, mut out) }; return }
-            let .Some(on) = o.on else { return }
-            if ends ?? s.ends { out.asks.push(.Shut { on: on.clone(), undo: false }); return }
-            out.asks.push(.Hide { on: on.clone() })
-            say_so(mut s, mut out)
-        },
+        .Answer { ends } => answer(mut s, over, ends ?? s.ends, mut out),
         .Back { row } => bring_back(mut s, f, row, mut out),
         .Next { way } => { s.kept = stepped(s.kept, all_kept(f).len(), way) },
         .StartLost { key } => with_lost(mut s, f, "start-lost", key, mut out),

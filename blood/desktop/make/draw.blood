@@ -26,7 +26,14 @@ pub fn draw(s: State, f: desk.base.Facts, wide: f32, mut v: ui.View<Msg>) {
 
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    if o.what == "close-pane" { ask_close(s, f, o, mut v) } else if o.what == "end-session" { question(s, f, ending_text(s, f), "Keep it", mut v) } else if o.what == "close-tabs" { question(s, f, tabs_text(s, f), "Keep them", mut v) } else if o.what == "new-pane-in" { form(s, f, mut v) } else if o.what == "bring-back" { kept_list(s, f, mut v) } else if o.what == "not-back" { lost_list(s, f, mut v) } else { name(s, f, o, mut v) }
+    match o.what {
+        "end-session" => question(s, f, ending_text(s, f), "Keep it", mut v),
+        "close-tabs" => question(s, f, tabs_text(s, f), "Keep them", mut v),
+        "new-pane-in" => form(s, f, mut v),
+        "bring-back" => kept_list(s, f, mut v),
+        "not-back" => lost_list(s, f, mut v),
+        _ => name(s, f, o, mut v),
+    }
 }
 
 /// The name of a pane is typed where it stands. That of a session is in the middle, since it stands in several places.
@@ -46,14 +53,6 @@ priv fn name(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg
         v.text_field("name", label, s.name, ui.FieldSpec { w: .Fixed { pt: wide }, h: .Fixed { pt: 24.0 }, style: look }) { move change => .Typed { change: move change } }
     }
     v.key(.Enter, ui.Mods {}, .Named)
-}
-
-priv fn ask_close(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
-    let .Some(on) = o.on else { return }
-    let runs = runs_in(f, on)
-    let called = name_of(f, on)
-    let text = if runs is .Some(x) && !called.starts_with(x) { "${x} is still running in ${called}." } else { "${called} is still running." }
-    question(s, f, text, "Keep it running", mut v)
 }
 
 /// Whether to end something. `keep` is what the other answer is called.

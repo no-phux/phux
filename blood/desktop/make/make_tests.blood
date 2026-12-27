@@ -35,14 +35,16 @@ test "a pane at its prompt closes at once, and the corner says so for its own ti
     assert s.said is .None
 }
 
-test "one that runs something is asked about, and Return by itself keeps it" {
-    let s = State {}
+test "closing a busy pane keeps it running with Undo, even after choosing End elsewhere" {
+    let s = State { ends: true }
     let f = one_pane("vim")
-    assert run(mut s, mut f, "close-pane").asks[0] is .Open { .. }
-    let kept = say(mut s, f, .Answer { ends: .None })
-    assert kept.asks[0] is .Close && kept.asks[1] is .Hide { .. }
-    let _ = say(mut s, f, .Pick { ends: true })
-    assert say(mut s, f, .Answer { ends: .None }).asks[1] is .Shut { undo: false, .. }
+    let kept = run(mut s, mut f, "close-pane")
+    assert kept.asks.len() == 2 && kept.asks[0] is .Hide { .. }
+    assert kept.asks[1] is .After { .. } && f.over.is_empty()
+    f.undo = .Some("vim runs on out of sight")
+    assert says_undo(s, f) == f.undo
+    let _ = say(mut s, f, .Undo)
+    assert says_undo(s, f) is .None
 }
 
 test "rename-pane has the key the list's rename used" {
