@@ -159,7 +159,7 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "toggle-list" { a.windows[w].toggle_list() }
     else if name == "fill-window" { a.fill(w) }
     else if name == "go-back" { let _ = a.go_back(w) }
-    else if name == "undo" { a.undo_last(w) }
+    else if name == "undo" { if !a.undoes_typing(w) { a.undo_last(w) } }
     else if name == "even-out" { a.even_out(w) }
     else if name == "start-again" { if on is .Some(p) { a.start_again(p) } }
     else if name == "paste-screenshot" { a.fetch(w, SHOT) }

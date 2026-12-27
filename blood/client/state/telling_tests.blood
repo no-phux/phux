@@ -54,7 +54,7 @@ test "what was refused is on the line again, before what was typed since" {
     let sent = says_out(mut c)
     c.apply(bphux.ERROR, frame([(1, sent[0].0.clone()), (2, num(1, 2)), (3, b"it is full".to_vec())]))?
     c.settle()
-    assert c.contents[0].line.text == "one two" && c.contents[0].tells.is_empty()
+    assert c.contents[0].draft.line.text == "one two" && c.contents[0].tells.is_empty()
     assert c.client.notices.len() == 1 && c.client.notices[0].text.contains("it is full")
 }
 
@@ -100,5 +100,30 @@ test "who only watches has no line" {
     assert !seen(c).contains(">")
     puts_text(mut c, "x")
     puts_enter(mut c)
-    assert says_out(mut c).is_empty() && c.contents[0].line.text.is_empty()
+    assert says_out(mut c).is_empty() && c.contents[0].draft.line.text.is_empty()
+}
+
+priv fn pointed(mut c: Core, row: u64, col: u64, clicks: u64) { c.act(.PointLine { pane: PaneId.local(1), row, col, clicks }); c.settle() }
+
+test "the pointer selects on the line, and what is selected is copied, cut and brought back" {
+    let c = converses()?
+    let last = c.client.panes[0].rows - 1
+    // Twenty cells: "> " and eighteen letters, and the rest below.
+    puts_text(mut c, "abcdefghijklmnopqr well said")
+    assert c.client.panes[0].line_rows == 2
+    pointed(mut c, last - 1, 4, 1)
+    pointed(mut c, last - 1, 7, 0)
+    assert c.contents[0].draft.line.selected() == "cde"
+    // The letter is taken whose nearer edge it is, and beyond the text it is the end.
+    pointed(mut c, last, 2, 2)
+    assert c.contents[0].draft.line.selected() == "well"
+    pointed(mut c, last, 19, 0)
+    assert c.contents[0].draft.line.at == 28
+    pointed(mut c, last, 2, 2)
+    c.act(.SendKey { key: Key { code: bphux.input.K_C, mods: bphux.input.CTRL } })
+    assert std.text.from_utf8_lossy(c.tty.view_of()).contains(std.enc.base64_str(b"well", .Standard))
+    c.act(.SendKey { key: Key { code: bphux.input.K_X, mods: bphux.input.CTRL } })
+    assert c.contents[0].draft.line.text == "abcdefghijklmnopqr  said"
+    c.act(.EditLine { pane: PaneId.local(1), edit: .Undo })
+    assert c.contents[0].draft.line.selected() == "well"
 }

@@ -24,6 +24,8 @@ pub struct Page {
     /// Why there is no text.
     pub note: str = "",
     pub reader: desk.paper.Reader = desk.paper.Reader.new(),
+    /// The pointer selects on its line.
+    pub points: bool = false,
     /// What stood on its line last. Who types there is at the end.
     priv typed: str = "",
 }
@@ -41,6 +43,12 @@ pub enum Msg {
     /// Points that the wheel turned, and how many pixels of the picture one is.
     Wheel { x: f32, y: f32, dx: f32, dy: f32, scale: f32 },
     Read(desk.paper.Reading),
+    /// The pointer on the line at its end. No `clicks` when it is dragged.
+    Point { x: f32, y: f32, clicks: u64 },
+    /// It came up.
+    Leave,
+    /// What a screen reader does to that line.
+    Edit { change: ui.FieldChange },
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -51,7 +59,7 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     if act.name == "show-source" && on is .Some(shown) { s.reads(f, shown, .Source, mut out) }
 }
 
-priv fn State.index(s: State, on: desk.base.PaneRef) -> Option<u64> { s.pages.find_index({ p => p.on == on }) }
+pub fn State.index(s: State, on: desk.base.PaneRef) -> Option<u64> { s.pages.find_index({ p => p.on == on }) }
 
 pub fn State.page_of(s: State, on: desk.base.PaneRef) -> Option<view Page> {
     let i = s.index(on)?
@@ -96,7 +104,7 @@ priv fn Page.fit(mut p: Page, f: desk.base.Facts) { p.reader.fit(f, p.room) }
 
 /// Someone types, so the end comes into view.
 priv fn Page.goes_on(mut p: Page, f: desk.base.Facts, x: desk.base.Share) {
-    let text = if x.line is .Some((text, _)) { text.clone() } else { "" }
+    let text = if x.line is .Some(l) { l.text.clone() } else { "" }
     if text == p.typed { return }
     p.typed = text
     let _ = desk.paper.update(mut p.reader, f, p.room, .End { last: .Bottom }, mut desk.base.Out {})
@@ -128,6 +136,9 @@ pub fn update(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move msg:
     match move msg {
         .Take => take_keys(f, on, mut out),
         .Read(m) => s.reads(f, on, move m, mut out),
+        .Point { x, y, clicks } => s.points(f, on, (x, y), clicks, mut out),
+        .Leave => { if s.index(on) is .Some(i) { s.pages[i].points = false } },
+        .Edit { change } => for e in edits_of(change) { edits(on, e.clone(), mut out) },
         .Press { x, y, scale } => {
             take_keys(f, on, mut out)
             if s.index(on) is .Some(i) { s.pages[i].held = .Some(Held { x: pixel(x, scale), y: pixel(y, scale), px: x, py: y }) }
@@ -149,6 +160,7 @@ priv fn take_keys(f: desk.base.Facts, on: desk.base.PaneRef, mut out: desk.base.
 
 priv fn State.reads(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, move does: desk.paper.Reading, mut out: desk.base.Out) {
     let i = s.index(on) ?? { return }
+    if to_line(f, on, does, mut out) { return }
     match does {
         .Press { .. } | .Finding(.End) | .Link(_) => take_keys(f, on, mut out),
         .Find => { out.run_on("find-in-pane", .Some(on.clone())); return },
@@ -178,6 +190,7 @@ pub fn touch(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, touch: des
         .Find { text, exact } => { s.pages[i].reader.seek(text, exact); return true },
         .Input { .. } | .CopyMode | .Leave => return true,
     }
+    if to_line(f, on, does, mut out) { return true }
     let room = s.pages[i].room
     if !x.picture || does is .Finding(_) { let _ = desk.paper.update(mut s.pages[i].reader, f, room, move does, mut out) }
     true
@@ -188,7 +201,7 @@ pub fn touch(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, touch: des
 pub fn State.selected(s: State, f: desk.base.Facts, on: desk.base.PaneRef, here: bool) -> bool {
     let .Some(x) = f.share(on) else { return false }
     let .Some(p) = s.page_of(on) else { return false }
-    if x.picture { here && may_use(x) } else { p.reader.marked is .Some(_) }
+    if x.picture { here && may_use(x) } else { p.reader.marked is .Some(_) || x.selects() }
 }
 
 /// A key while a document among the panes has the keyboard. Those of the app stay the app's, and what the document has
@@ -200,7 +213,7 @@ pub fn key(s: State, f: desk.base.Facts, e: ui.InputEvent) -> Option<desk.paper.
     match e.kind {
         // On a line that has something these are for the line.
         .Text { .. } if x.line is .Some(_) => .None,
-        .Key { key: .Home | .End, .. } if (if x.line is .Some((text, _)) { !text.is_empty() } else { false }) => .None,
+        .Key { key: .Home | .End, .. } if (if x.line is .Some(l) { !l.text.is_empty() } else { false }) => .None,
         .Key { key, .. } => {
             let chord = desk.base.Chord.of(key, e.mods)
             if f.takes(chord) { .None } else { s.page_of(on)?.reader.key(f, key, e.mods) }

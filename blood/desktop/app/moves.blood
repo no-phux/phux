@@ -156,8 +156,20 @@ priv fn App.place_frame(mut a: App, w: u64, line: u32, k: u64, side: bphux.state
     a.windows[w].facts.at = i
 }
 
+/// Takes back what was typed on the line of a tile that converses. False where there is nothing of it, or while the
+/// corner offers to take back a close.
+pub fn App.undoes_typing(mut a: App, w: u64) -> bool {
+    if a.windows[w].areas.make.said is .Some(_) { return false }
+    let on = a.windows[w].facts.focus.clone() ?? { return false }
+    if !(if a.windows[w].facts.share(on) is .Some(x) { x.undoes } else { false }) { return false }
+    let n = a.line(on.line) ?? { return false }
+    a.lines[n].core.act(.EditLine { pane: on.pane.clone(), edit: .Undo })
+    true
+}
+
 /// Takes back the newest close or move, and goes to its pane.
 pub fn App.undo_last(mut a: App, w: u64) {
+    a.windows[w].areas.make.said = .None
     let last = try a.undo.pop()
     let .Ok(u) = last else { return }
     if u.how is .Frames { a.show_again(u); return }

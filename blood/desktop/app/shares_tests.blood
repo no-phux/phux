@@ -2,7 +2,7 @@ namespace desk.app
 
 priv fn on_line(text: str, tells: Vec<str>) -> [desk.base.Share; 1] {
     let on = desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId.local(7) }
-    [desk.base.Share { on, picture: false, line: .Some((text.clone(), 0)), tells: tells.clone() }]
+    [desk.base.Share { on, picture: false, line: .Some(bphux.input.Line.of(text, 0)), tells: tells.clone() }]
 }
 
 test "a letter typed under a text is drawn, and nothing is when nothing was typed" {

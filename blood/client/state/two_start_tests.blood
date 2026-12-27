@@ -3,9 +3,9 @@ namespace bphux.state
 priv fn pressed_enter() -> Action { .SendKey { key: Key { press: .Down, code: bphux.KEY_ENTER, mods: 0, text: "" } } }
 
 /// The session with another run of the first block, and whether that runs.
-priv fn first_runs(mut c: Core, view: u64, run: u64, runs: bool) fails { std.Malformed } {
-    let state = if runs { "\"state\":\"running\"" } else { "\"state\":\"ended\",\"outcome\":{\"exited\":{\"code\":0}}" }
-    let now = block_json(A, 1).replace("\"id\":1,\"state\":\"running\"", "\"id\":${run},${state}").replace("\"facts\":{}", "\"facts\":{\"can_run_again\":true}")
+priv fn first_runs(mut c: Core, view: u64, run: u64, runs: bool, code: u64 = 0) fails { std.Malformed } {
+    let state = if runs { "\"state\":\"running\"" } else { "\"state\":\"ended\",\"outcome\":{\"exited\":{\"code\":${code}}}" }
+    let now = block_json(A, 1).replace("\"id\":1,\"state\":\"running\"", "\"id\":${run},${state}").replace("\"facts\":{}", "\"facts\":{\"can_run_again\":true}").replace("\"name\":\"n1\"", "\"name\":\"n1\",\"revision\":${view + 1}")
     let all = session_of(view, leaf_json(B), "").replace(block_json(A, 1), now)
     c.apply(bphux.two.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(all))]))?
     c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
@@ -57,6 +57,45 @@ test "nobody gets what was typed for a program that is not started" {
     c.act(pressed_enter())
     let again = gone_out(mut c)
     assert again.len() == 1 && again[0].0 == bphux.two.APPLY && text_of(again[0].1, 5).contains("run_again")
+}
+
+/// The server says that the block changed before that request.
+priv fn is_changed(mut c: Core, request: [u8]) fails { std.Malformed } {
+    c.apply(bphux.ERROR, frame([(1, request.to_vec()), (2, num(9, 2)), (3, std.bytes.of_str("changed: current revision 7")), (4, std.bytes.of_str("{\"reason\":\"changed\"}"))]))?
+}
+
+/// What it was asked to change since.
+priv fn asked_for(mut c: Core) -> Vec<(u8, Vec<u8>)> { gone_out(mut c).filter({ f => f.0 == bphux.two.APPLY }) }
+
+test "a block that changed meanwhile is asked to start once more, as it is now, and what was typed waits for it" {
+    let (c, request) = started_again()?
+    is_changed(mut c, request)?
+    assert gone_out(mut c).is_empty() && c.client.notices.is_empty()
+    first_runs(mut c, 6, 1, false)?
+    let out = asked_for(mut c)
+    assert out.len() == 1 && text_of(out[0].1, 5).contains("\"expected\":7") && c.client.notices.is_empty()
+    // It changed again. Nobody tries for ever.
+    is_changed(mut c, bphux.field(out[0].1, 1) ?? b"")?
+    first_runs(mut c, 7, 1, false)?
+    assert asked_for(mut c).is_empty() && c.client.notices.any({ n => n.text == "It changed just then, so it was not started. What was typed for it is left out" })
+    c.act(pressed_enter())
+    let mine = asked_for(mut c)
+    assert mine.len() == 1 && text_of(mine[0].1, 5).contains("\"expected\":8")
+}
+
+test "a block that somebody else started meanwhile is what was wanted" {
+    let (c, request) = started_again()?
+    is_changed(mut c, request)?
+    first_runs(mut c, 6, 2, true)?
+    assert asked_for(mut c).is_empty() && c.client.notices.is_empty()
+}
+
+test "Enter holds only for the words that were read" {
+    let (c, request) = started_again()?
+    is_changed(mut c, request)?
+    first_runs(mut c, 6, 1, false, 3)?
+    assert asked_for(mut c).is_empty() && c.client.notices.any({ n => n.text.starts_with("It changed just then") })
+    assert c.client.panes[0].stopped == "This ended with code 3. Press Enter to start it again."
 }
 
 test "a session that ended stays ended whatever comes after that" {

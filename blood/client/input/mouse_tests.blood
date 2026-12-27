@@ -196,3 +196,36 @@ test "a button that has just come under the pointer isn't pressed, and a moment 
         std.test.assert_eq("pressed after ${x.0}", r.did.filter({ a => a is .Follow { .. } }).len(), x.1)
     }
 }
+
+test "a button knows that the pointer is over it, and that it left" {
+    let r = Rig.new("")
+    r.core.client.panes[1].is_content = true
+    r.core.client.panes[1].ways = [bphux.paper.Way { to: "phux://pane/@1", row: 0 }, bphux.paper.Way { to: "phux:do/take", row: 0 }]
+    r.core.client.panes[1].replica.show(b"\x1b]8;;#1\x1b\\@1\x1b]8;;\x1b\\ \x1b]8;;#2\x1b\\Take\x1b]8;;\x1b\\", 40, 24, false)
+    let at = r.at(2)
+    // A link doesn't, and one is told once.
+    let said: Vec<u64> = []
+    for x in [0u64, 4, 5, 20] {
+        r.send(sgr(35, at.x + x, at.y, true))
+        for a in r.did { if a is .Hover { way, .. } { said.push(way) } }
+    }
+    std.test.assert_eq("over", said, [2, 0])
+}
+
+priv fn Rig.on_line(r: Rig) -> Vec<str> {
+    [match a { .PointLine { row, col, clicks, .. } => "$row $col $clicks", _ => "copy" } for a in r.did if a is .PointLine { .. } | .EditLine { edit: .Copy, .. }]
+}
+
+test "on the line of a tile the pointer selects there, until the button is up, and above it as ever" {
+    let r = Rig.new("")
+    let i = r.core.client.panes.find_index({ p => p.id == pid(1) }) ?? 9
+    r.print(1, "x")
+    r.core.client.panes[i].line_rows = 2
+    let at = r.at(1)
+    let last = at.y + r.core.client.panes[i].rows - 2
+    r.drag(0, (at.x + 2, last), (at.x + 5, last))
+    let row = last - at.y
+    std.test.assert_eq("on it", r.on_line(), ["$row 2 1", "$row 5 0", "copy"])
+    r.press(0, at.x + 2, last - 1)
+    assert r.on_line().is_empty()
+}

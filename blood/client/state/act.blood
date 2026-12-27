@@ -25,6 +25,8 @@ pub fn Core.act(mut c: Core, a: Action) {
         },
         .Find { text } => c.find(text),
         .Follow { pane, to } => c.follow(pane, to),
+        .Hover { pane, way } => { if c.pane_at(pane) is .Some(i) { c.client.panes[i].under = way } },
+        .EditLine { pane, .. } | .PointLine { pane, .. } => { let _ = c.use_content(pane, a) },
         .FindJump { .. } | .Bound { .. } => {},
         .Say { text } => c.say(.Info, text),
         .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => c.act_on_link(a),

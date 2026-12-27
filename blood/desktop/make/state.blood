@@ -167,7 +167,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         },
         .Back { row } => bring_back(mut s, f, row, mut out),
         .Next { way } => { s.kept = stepped(s.kept, all_kept(f).len(), way) },
-        .Undo => { s.said = .None; out.run("undo") },
+        .Undo => out.run("undo"),
         other => fill(mut s, f, move other, mut out),
     }
 }

@@ -44,3 +44,20 @@ test "a button is called what the app says of it, and a field has its label and 
     std.test.assert_eq("its text", things[2].text ?? "none", "phux")
     assert !things.any({ x => x.states & FOCUSED != 0 })
 }
+
+test "the line of a tile that converses is a text field with what is typed there, and has the keyboard" {
+    let scene = ui.Scene.open<desk.pages.Msg>(256, 400.0, 200.0)
+    let shell = ui.Window.headless(.Dark)
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    let on = desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 1 } }
+    f.focus = .Some(on.clone())
+    let x = desk.base.Share { on, picture: false, line: .Some(bphux.input.Line.of("is it ready", 5)) }
+    let _ = scene.step_with(x, mut shell, ui.OutlineText {}, |x: desk.base.Share, mut v: ui.View<desk.pages.Msg>| {
+        if desk.pages.typing(f, x, 400.0, 200.0) is .Some(t) { desk.pages.line(t, f, x, 400.0, false, mut v) }
+    })
+    let things = things_in(scene.a11y, true)
+    assert outline_text(scene.a11y).starts_with("*Write a message, text field, is it ready @ ")
+    assert things.len() == 1 && things[0].role == 79 && things[0].states & FOCUSED != 0
+    std.test.assert_eq("name", things[0].name, "Write a message")
+    std.test.assert_eq("text", things[0].text ?? "none", "is it ready")
+}
