@@ -56,6 +56,3 @@ impl Osc52Capture {
         self.body = Vec::new();
     }
 }
-
-#[cfg(test)]
-mod tests {}

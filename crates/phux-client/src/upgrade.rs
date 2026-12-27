@@ -11,9 +11,3 @@ pub enum UpgradeAck {
     /// The server answered with a frame `upgrade` does not expect.
     Unexpected(String),
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

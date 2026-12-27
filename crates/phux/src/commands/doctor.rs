@@ -470,11 +470,9 @@ pub(crate) fn run(
     let crate::commands::DoctorArgs {
         json,
         remote,
-        reboot,
+        // Refused before it comes here.
+        reboot: _,
     } = args;
-    if reboot {
-        return super::org::run_reboot_check(json, socket);
-    }
     remote.remote.map_or_else(
         || run_doctor(json, socket),
         |host| other_host::run(json, &host),

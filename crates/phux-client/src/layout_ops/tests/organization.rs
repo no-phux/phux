@@ -8,30 +8,6 @@ use phux_protocol::wire::frame::{
 use super::*;
 use crate::testkit::{OrgFixture, serve_one};
 
-fn member(key: ResourceKey, n: u8) -> ArrangementNode {
-    ArrangementNode::Leaf(EntryRef::new([n; 16], EntryTarget::Member(key)))
-}
-
-/// A session with two shells, `a` arranged alone in one group.
-fn arranged() -> (OrgFixture, SessionKey, ResourceKey, ResourceKey) {
-    let mut fixture = OrgFixture::new();
-    let work = fixture.session("work", SessionLifetime::Persistent);
-    let a = fixture.shell(work);
-    let b = fixture.shell(work);
-    fixture.arrangement(
-        work,
-        WireDoc {
-            groups: vec![ArrangementGroup {
-                locked: false,
-                id: [7; 16],
-                name: Some("main".to_owned()),
-                tree: member(a, 1),
-            }],
-        },
-    );
-    (fixture, work, a, b)
-}
-
 async fn connect(
     fixture: OrgFixture,
 ) -> (
@@ -45,18 +21,6 @@ async fn connect(
         .organization(fixture);
     let (socket, server) = serve_one(dir.path(), spec);
     (Connection::connect(&socket).await.unwrap(), server, dir)
-}
-
-fn replaces(seen: &[FrameKind]) -> Vec<WireDoc> {
-    seen.iter()
-        .filter_map(|frame| match frame {
-            FrameKind::Command {
-                command: Command::ArrangementReplace { document, .. },
-                ..
-            } => Some(document.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// A session the server lists without an arrangement reads as missing,

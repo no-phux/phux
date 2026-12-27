@@ -19,6 +19,7 @@
 
 mod code;
 mod quic_upgrade;
+mod stopped;
 
 pub(crate) use code::pair_from_code;
 
@@ -36,6 +37,7 @@ pub(crate) use phux_client_runtime::target::{
 };
 use quic_upgrade::promote_direct_route;
 pub(crate) use quic_upgrade::{QuicUpgrade, upgrade_to_quic};
+pub(crate) use stopped::Stopped;
 
 /// Parse a `--remote` target: `host`, `user@host`, `host:port`,
 /// `user@host:port`, and bracketed IPv6. The grammar is the runtime's (one
@@ -153,7 +155,7 @@ pub(crate) fn run_registered(
         bootstrap: Bootstrap::Auto,
         rec,
     };
-    attach_to(&args, entry)
+    attach_to(&args, entry, true)
 }
 
 /// A paused host is kept but never dialed (`phux host disable`).
@@ -178,7 +180,7 @@ pub(crate) fn run(args: &RemoteAttach<'_>) -> ExitCode {
         }
     };
     if was_registered {
-        return attach_to(args, &entry);
+        return attach_to(args, &entry, args.bootstrap == Bootstrap::Auto);
     }
     // A pasted code registers its `wss://` url with the link's QUIC route
     // beside it; move onto QUIC now if it answers. The ssh rung already
@@ -188,16 +190,18 @@ pub(crate) fn run(args: &RemoteAttach<'_>) -> ExitCode {
     } else {
         entry
     };
-    attach_to(args, &entry)
+    // Just paired, so the dial is the proof.
+    attach_to(args, &entry, false)
 }
 
-/// Attach by the way that every verb takes, with nothing set up there over ssh
-/// first. A typed `:PORT` goes along.
-fn attach_to(args: &RemoteAttach<'_>, entry: &RemoteEntry) -> ExitCode {
+/// Attach by the way that every verb takes. A typed `:PORT` goes along. Its
+/// server is started over ssh if it is stopped and `may_start`.
+fn attach_to(args: &RemoteAttach<'_>, entry: &RemoteEntry, may_start: bool) -> ExitCode {
     let name = &entry.name;
     let computer = (args.target.port).map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
     let session = args.session.clone().or_else(|| entry.session.clone());
-    crate::commands::two::attach_there(&computer, session, args.rec)
+    let stopped = may_start.then(|| Stopped::new(&args.target, entry));
+    crate::commands::two::attach_there(&computer, session, stopped.as_ref(), args.rec)
 }
 
 /// Why a target did not resolve, and the exit code that says so.

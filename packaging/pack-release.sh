@@ -127,7 +127,16 @@ bash "${root}/packaging/check-engine-notice.sh" "${stage_dir}/THIRD-PARTY-NOTICE
 
 if [ "$smoke" -eq 1 ]; then
   command -v jq >/dev/null 2>&1 || die "--smoke requires jq"
-  "${stage_dir}/phux" --version
+  version="$("${stage_dir}/phux" --version)"
+  echo "$version"
+  # Without its name, a build of a channel takes itself for a stable one and updates to that.
+  case "$id" in
+    blood.*|next.*)
+      sha="${id#*.}"
+      [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "no commit in the id: $id"
+      [[ "$version" == *"+${id%%.*}.${sha:0:7}"* ]] || die "phux does not say that it is $id: $version"
+      ;;
+  esac
   "${stage_dir}/phux" --skill=quick >/dev/null
   "${stage_dir}/phux" --capabilities --json | jq -e '.schema_version == 1' >/dev/null
   "${stage_dir}/phux-mcp" --skill >/dev/null

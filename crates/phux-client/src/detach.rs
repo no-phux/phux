@@ -12,6 +12,3 @@ pub struct DetachDocument {
     /// How many clients the server disconnected; `0` is success.
     pub detached: u64,
 }
-
-#[cfg(test)]
-mod tests {}

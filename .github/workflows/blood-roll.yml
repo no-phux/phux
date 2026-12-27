@@ -23,13 +23,13 @@ jobs:
         with:
           ref: BLOOD
           fetch-depth: 0
-      # A newer push has its own run, and its sources may give another module.
+      # A newer push has its own run.
       - name: Is this still the branch?
         id: head
         env:
           SOURCE: ${{ inputs.source }}
         run: |
-          if git diff --quiet "$SOURCE" HEAD -- blood .config clients/phux-web/scripts; then
+          if git diff --quiet "$SOURCE" HEAD -- blood .config; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
             echo "the engine has changed since $SOURCE; the run for that push commits its own"
@@ -38,14 +38,14 @@ jobs:
         if: steps.head.outputs.current == 'true'
         with:
           name: tested
-      - name: Commit the compiler and the browser engine
+      - name: Commit the compiler
         if: steps.head.outputs.current == 'true'
         env:
           TIP: ${{ inputs.tip }}
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$TIP" =~ ^[0-9a-f]{40}$ ]]
-          tested=(.config/blood-toolchain.json blood/*/package.* clients/phux-web/vendor/ghostty-vt.wasm)
+          tested=(.config/blood-toolchain.json blood/*/package.*)
           git diff --quiet -- "${tested[@]}" && { echo "already at $TIP"; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

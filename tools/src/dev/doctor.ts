@@ -15,7 +15,7 @@ import { hint, status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { healMbxTarget } from "./mbx-target.ts";
 import { output, sh, which } from "./shell.ts";
-import { bunPin, desktopToolchainOk, pins, wasmBindgenPin, type Pins } from "./toolchain.ts";
+import { bunPin, desktopToolchainOk, pins, type Pins } from "./toolchain.ts";
 
 export const DOCTOR_SCOPES = [
   "docs",
@@ -23,7 +23,6 @@ export const DOCTOR_SCOPES = [
   "native",
   "server",
   "integrations",
-  "web",
   "desktop",
   "ci",
 ] as const;
@@ -329,40 +328,6 @@ function serverTools(doctor: Doctor): void {
   }
 }
 
-function webTools(doctor: Doctor): void {
-  rustTools(doctor, "web");
-  nodeTools(doctor);
-  doctor.need("bun", "mise install; or: nix develop");
-  doctor.need("wasm-pack", envRemedy("cargo install --locked wasm-pack --version 0.15.1"));
-  doctor.need(
-    "wasm-opt",
-    "brew install binaryen; or sudo apt-get install -y binaryen; Nix: nix develop",
-  );
-  const bindgen = wasmBindgenPin();
-  if (bindgen !== "" && output(["wasm-bindgen", "--version"]) === `wasm-bindgen ${bindgen}`) {
-    doctor.ok(`wasm-bindgen ${bindgen}`);
-  } else {
-    doctor.fail(
-      `wasm-bindgen CLI ${bindgen}`,
-      envRemedy(`cargo install --locked wasm-bindgen-cli --version ${bindgen}`),
-    );
-  }
-  const sysroot = output(["rustc", "--print", "sysroot"]);
-  if (sysroot !== "" && existsSync(`${sysroot}/lib/rustlib/wasm32-unknown-unknown/lib`)) {
-    doctor.ok("Rust WASM target");
-  } else {
-    doctor.fail("Rust WASM target", envRemedy("bun tools/main.ts setup-rust web"));
-  }
-  if (existsSync("clients/phux-web/vendor/ghostty-vt.wasm")) {
-    doctor.ok("Committed WASM engine present (run tests to verify ABI)");
-  } else {
-    doctor.fail(
-      "committed ghostty-vt.wasm",
-      "Restore clients/phux-web/vendor/ghostty-vt.wasm from the checkout; see docs/development.md#browser-client",
-    );
-  }
-}
-
 function ciTools(doctor: Doctor): void {
   nativeTools(doctor);
   nodeTools(doctor);
@@ -400,7 +365,6 @@ const SCOPES: Record<DoctorScope, (doctor: Doctor) => void> = {
     nodeTools(doctor);
     doctor.need("bun", "mise install; or: nix develop");
   },
-  web: webTools,
   ci: ciTools,
 };
 

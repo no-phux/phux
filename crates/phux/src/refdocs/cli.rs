@@ -83,7 +83,11 @@ pub(crate) fn page() -> Page {
 /// next-channel label) with the program name. Any other line is returned
 /// unchanged.
 fn without_crate_version_banner(line: &str) -> &str {
-    if line == crate::BANNER { "phux" } else { line }
+    if line == crate::banner() {
+        "phux"
+    } else {
+        line
+    }
 }
 
 #[cfg(test)]
@@ -129,7 +133,7 @@ mod tests {
     fn cli_page_omits_the_live_crate_version() {
         let rendered = page().render();
         assert!(
-            !rendered.contains(crate::BANNER),
+            !rendered.contains(&crate::banner()),
             "generated CLI reference must not embed the version banner"
         );
         assert!(

@@ -25,7 +25,7 @@ const COMMITTED: Record<string, string> = {
   "rust/phux_tokens.rs": "crates/phux-design/src/generated/tokens.rs",
   "derive-vectors.subset.json": "crates/phux-design/tokens/derive-vectors.subset.json",
   "blood/catalog.blood": "blood/desktop/settings/catalog.blood",
-  "css/phux-tokens.css": "clients/phux-web/assets/phux-tokens.css",
+  "css/phux-tokens.css": "crates/phux-design/tokens/css/phux-tokens.css",
   "ios/AccentColor.colorset/Contents.json":
     "clients/rune/ios/Assets/AccentColor.colorset/Contents.json",
   ...Object.fromEntries(

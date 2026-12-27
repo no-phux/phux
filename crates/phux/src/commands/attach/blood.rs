@@ -481,7 +481,7 @@ fn fail(client: &Client, reason: &str) -> ! {
     error!("the terminal UI failed: {reason}");
     match client {
         Client::Named(_) => hint!(
-            "the session is still on the server; unset {CLIENT_ENV} to attach with phux's own client"
+            "the session is still on the server; unset {CLIENT_ENV} to attach with the one of this phux"
         ),
         Client::Own(_) => hint!("the session is still on the server; attach again"),
     }

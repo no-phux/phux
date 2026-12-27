@@ -171,10 +171,7 @@ fn project(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phux_protocol::{
-        ids::Revision,
-        wire::frame::{ActivationInfo, ExecState},
-    };
+    use phux_protocol::ids::Revision;
 
     #[test]
     fn lookup_requires_the_original_unplaced_creation() -> Result<(), String> {
@@ -194,5 +191,4 @@ mod tests {
         assert!(process_key(session, operation, &receipt).is_err());
         Ok(())
     }
-
 }

@@ -50,7 +50,7 @@ pub(crate) struct ConnectionGrant {
     /// input-lease precedence turns on (ADR-0163 §6).
     kind: PrincipalKind,
     /// A share link's grant: it attaches with `OBSERVE` alone, always as a
-    /// `VIEWER` that sizes nothing (`docs/remote.md#sharing-a-session-read-only`).
+    /// `VIEWER` that sizes nothing.
     view_only: bool,
 }
 

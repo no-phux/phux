@@ -65,7 +65,7 @@ pub fn set_checkout_distros(dir: &'static str) {
 #[derive(Debug, usage::Cli)]
 #[usage(
     bin = "phux",
-    version = env!("PHUX_VERSION_LABEL"),
+    version = env!("CARGO_PKG_VERSION"),
     unknown_flags = "error",
     completion,
     // `--rec` and `--remote` belong to the naked attach; their scope is a
@@ -139,11 +139,13 @@ struct RootRemote {
 /// stderr clean for scripts.
 pub(crate) fn print_banner() {
     // Stable foreground build banner, not a diagnostic.
-    eprintln!("{BANNER}");
+    eprintln!("{}", banner());
 }
 
 /// The banner line: `phux <version>`, nothing else.
-pub(crate) const BANNER: &str = concat!("phux ", env!("PHUX_VERSION_LABEL"));
+pub(crate) fn banner() -> String {
+    format!("phux {}", phux_config::build_name::label())
+}
 
 /// Whether this invocation enters the TUI (raw mode + alt screen) and must
 /// keep logs off stderr: `attach`, `host attach`, naked `phux`, `new` without
@@ -162,12 +164,7 @@ const fn is_interactive_client(cli: &Cli) -> bool {
             }),
         )
         | None => true,
-        Some(
-            Command::New(commands::NewArgs { json, .. })
-            | Command::Project(commands::ProjectArgs {
-                action: commands::ProjectAction::Open { json, .. },
-            }),
-        ) => !*json,
+        Some(Command::New(commands::NewArgs { json, .. })) => !*json,
         _ => false,
     }
 }

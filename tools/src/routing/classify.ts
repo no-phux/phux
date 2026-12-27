@@ -83,7 +83,7 @@ export const CONTENT_PATHS = [
   "packaging/skills/{export.sh,allowlist}",
   "packaging/skills/package/**",
   // The website's design tokens, fetched from phux by revision.
-  "clients/phux-web/assets/phux-tokens.css",
+  "crates/phux-design/tokens/css/phux-tokens.css",
   "crates/phux-design/tokens/src/vocabulary.json",
 ];
 

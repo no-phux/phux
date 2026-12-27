@@ -1,9 +1,6 @@
-//! Minting a host join ticket: full, mail-only, or share-only.
-
-use std::path::Path;
+//! Minting a host join ticket: full or mail-only.
 
 use phux_config::UplinkLink;
-use phux_protocol::share::{ShareAccess, ShareGrammarError, ShareScope};
 use phux_server::uplink::JoinCode;
 use phux_server::workload::tickets;
 
@@ -20,104 +17,20 @@ use crate::commands::satellite as satellite_registry;
 pub(crate) enum TicketMode {
     /// Full join: an `inbound://` entry with `link = "full"`.
     Full,
-    /// Mail and claims only. No satellite entry, so no share marker.
+    /// Mail and claims only. No satellite entry.
     MailOnly,
-    /// A share credential. `ttl: None` lasts until revoked.
-    Share {
-        /// `ro` or `rw`.
-        access: ShareAccess,
-        /// Grant lifetime in seconds. `None` is `--no-expiry`.
-        ttl: Option<i64>,
-    },
     /// The flags contradict each other.
     Invalid(CliError),
 }
 
 impl TicketMode {
-    pub(crate) fn from_flags(
-        mail_only: bool,
-        share_only: bool,
-        access: Option<&str>,
-        ttl: Option<i64>,
-        no_expiry: bool,
-    ) -> Self {
-        if mail_only && share_only {
-            return Self::Invalid(CliError::new(
-                codes::USAGE_ERROR,
-                "--mail-only and --share-only are different joins",
-                "pass one of them",
-            ));
-        }
-        if !share_only && (access.is_some() || ttl.is_some() || no_expiry) {
-            return Self::Invalid(CliError::new(
-                codes::USAGE_ERROR,
-                "--access, --ttl, and --no-expiry belong to --share-only",
-                "pass --share-only NAME[/prefix], or drop those flags",
-            ));
-        }
-        if !share_only {
-            return if mail_only {
-                Self::MailOnly
-            } else {
-                Self::Full
-            };
-        }
-        if no_expiry && ttl.is_some() {
-            return Self::Invalid(CliError::new(
-                codes::USAGE_ERROR,
-                "--no-expiry and --ttl cannot both be set",
-                "pass --no-expiry for a named machine, or --ttl up to 12h",
-            ));
-        }
-        let access = match access {
-            None | Some("rw") => ShareAccess::ReadWrite,
-            Some("ro" | "read") => ShareAccess::Read,
-            Some(_) => {
-                return Self::Invalid(CliError::new(
-                    codes::USAGE_ERROR,
-                    "--access is ro or rw",
-                    "pass --access ro or --access rw",
-                ));
-            }
-        };
-        let ttl = match ttl {
-            None if no_expiry => None,
-            None => Some(phux_server::workload::DEFAULT_SHARE_TTL_SECONDS),
-            Some(seconds) => Some(seconds),
-        };
-        Self::Share { access, ttl }
-    }
-}
-
-pub(super) fn issue_ticket(
-    tickets_path: &Path,
-    name: &str,
-    ticket_seconds: i64,
-    mode: &TicketMode,
-    share_grant: Option<String>,
-) -> Result<tickets::MintedTicket, phux_server::workload::WorkloadError> {
-    match mode {
-        TicketMode::Share { ttl, .. } => {
-            let Some(grant) = share_grant else {
-                return Err(phux_server::workload::WorkloadError::Malformed(
-                    "a share ticket names its grant".to_owned(),
-                ));
-            };
-            let grants = vec![grant];
-            match ttl {
-                None => tickets::mint_durable_share_ticket(tickets_path, grants, ticket_seconds),
-                Some(seconds) => {
-                    tickets::mint_share_ticket(tickets_path, grants, *seconds, ticket_seconds)
-                }
-            }
-        }
-        TicketMode::Full | TicketMode::MailOnly | TicketMode::Invalid(_) => {
-            tickets::mint_satellite_ticket(
-                tickets_path,
-                name,
-                tickets::DEFAULT_CREDENTIAL_SECONDS,
-                ticket_seconds,
-            )
+    pub(crate) fn from_flags(mail_only: bool, share_only: bool) -> Self {
+        if share_only {
+            Self::Invalid(super::no_shares())
+        } else if mail_only {
+            Self::MailOnly
+        } else {
+            Self::Full
         }
     }
 }
@@ -139,23 +52,10 @@ pub(super) fn mint_in(
     adopt_inbound: bool,
     mode: &TicketMode,
 ) -> Result<Minted, CliError> {
-    let (name, share_grant) = match &mode {
-        TicketMode::Share { access, .. } => {
-            let scope = ShareScope::from_target(*access, name).map_err(share_grammar)?;
-            (scope.share.as_str().to_owned(), Some(scope.to_string()))
-        }
-        TicketMode::Invalid(_) => {
-            return Err(CliError::new(
-                codes::USAGE_ERROR,
-                "the ticket flags contradict each other",
-                "pass one join mode",
-            ));
-        }
-        TicketMode::Full | TicketMode::MailOnly => (
-            satellite_registry::registry_name(name).map_err(reject)?,
-            None,
-        ),
-    };
+    if let TicketMode::Invalid(why) = mode {
+        return Err(why.clone());
+    }
+    let name = satellite_registry::registry_name(name).map_err(reject)?;
     phux_server::workload::validate_satellite_name(&name).map_err(|err| reject(err.to_string()))?;
     require_paired(&files.config)?;
     let hub = match hub {
@@ -181,7 +81,12 @@ pub(super) fn mint_in(
     .map_err(reject)?;
     let tickets_path = tickets::tickets_path(&files.workload.registry);
     let ticket_seconds = minutes.saturating_mul(60);
-    let minted_ticket = issue_ticket(&tickets_path, &name, ticket_seconds, mode, share_grant);
+    let minted_ticket = tickets::mint_satellite_ticket(
+        &tickets_path,
+        &name,
+        tickets::DEFAULT_CREDENTIAL_SECONDS,
+        ticket_seconds,
+    );
     let ticket = minted_ticket.map_err(|err| {
         CliError::new(
             codes::WORKLOAD,
@@ -191,7 +96,6 @@ pub(super) fn mint_in(
     })?;
     let link = match mode {
         TicketMode::MailOnly => UplinkLink::MailOnly,
-        TicketMode::Share { .. } => UplinkLink::ShareOnly,
         TicketMode::Full | TicketMode::Invalid(_) => UplinkLink::Full,
     };
     let registered = if matches!(mode, TicketMode::Full) {
@@ -229,14 +133,6 @@ pub(super) fn mint_in(
         link,
         reload: reload_local_hub(),
     })
-}
-
-fn share_grammar(error: ShareGrammarError) -> CliError {
-    CliError::new(
-        codes::USAGE_ERROR,
-        error.to_string(),
-        "pass --share-only NAME or NAME/prefix: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder",
-    )
 }
 
 #[cfg(test)]

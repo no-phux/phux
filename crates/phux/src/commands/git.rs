@@ -1,4 +1,4 @@
-//! Git helpers shared by `phux project` and `phux worktree`: run `git` in a
+//! Git helpers of `phux worktree`: run `git` in a
 //! directory and parse `git worktree list --porcelain -z`.
 
 use std::path::{Path, PathBuf};

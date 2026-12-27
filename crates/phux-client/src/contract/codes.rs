@@ -280,7 +280,7 @@ pub const TIMED_OUT: &str = "timed_out";
 mod spatial;
 pub use spatial::*;
 
-// What `phux mission` refuses with.
+// What the store of mail and claims refuses with.
 mod mission;
 pub use mission::*;
 

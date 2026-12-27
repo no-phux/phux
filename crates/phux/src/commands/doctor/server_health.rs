@@ -21,7 +21,7 @@ fn behind_check(one: &crate::commands::update::Served) -> Check {
         format!(
             "the server at {} is {theirs}; this phux is {}",
             one.socket.display(),
-            env!("PHUX_VERSION_LABEL")
+            phux_config::build_name::label()
         ),
         format!("`{command}` takes it along; what runs in it goes on"),
     )

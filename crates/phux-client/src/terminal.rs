@@ -15,7 +15,6 @@ pub use phux_protocol::api::{
     TerminalCreate, TerminalCreated, TerminalOperation, TerminalPlacement,
 };
 
-
 /// A creation failure, retaining the difference between not sent, unknown and committed.
 #[derive(Debug, thiserror::Error)]
 pub enum CreateError {

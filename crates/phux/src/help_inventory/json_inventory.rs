@@ -46,13 +46,6 @@ pub(super) fn json_leaves() -> Vec<(String, bool)> {
 const ALWAYS_JSON: &[&str] = &[
     "phux agent questions",
     "phux archive export",
-    "phux fleet apply",
-    "phux fleet assign",
-    "phux fleet combine",
-    "phux fleet keygen",
-    "phux fleet recover",
-    "phux fleet report",
-    "phux fleet verify",
     "phux mail hook-context",
     "phux resource list",
 ];
@@ -64,8 +57,6 @@ const NO_JSON: &[(&str, &str)] = &[
         "drives a live app surface until stopped",
     ),
     ("phux attach", "an interactive terminal client"),
-    ("phux chat open", "an interactive terminal client"),
-    ("phux chat run", "an interactive terminal client"),
     (
         "phux clipboard copy",
         "reads the text to copy from standard input",
@@ -80,7 +71,6 @@ const NO_JSON: &[(&str, &str)] = &[
     ("phux lua types", "prints Lua Language Server definitions"),
     ("phux man", "prints a man page"),
     ("phux mcp", "speaks MCP over stdio"),
-    ("phux mission keeper", "the work store's background process"),
     (
         "phux omarchy keys",
         "a cheat sheet; `phux config keys --json` is the data",

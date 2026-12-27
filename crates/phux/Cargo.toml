@@ -30,7 +30,6 @@ name = "server2"
 path = "tests/server2/main.rs"
 
 [features]
-decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox"]
 
 [dependencies]
 # Offline fleet attestations use dedicated keys, never terminal credentials.
@@ -63,7 +62,7 @@ phux-config.workspace = true
 phux-design.workspace = true
 # `phux agent surface standing` exits once `phux update` replaced its binary.
 phux-resource.workspace = true
-# `phux mission`: the mission documents and the work store's keeper and client.
+# `phux mail` and `phux claim`: the work store's keeper and client.
 phux-work.workspace = true
 phux-plugin.workspace = true
 phux-lua.workspace = true
@@ -136,8 +135,7 @@ tempfile.workspace = true
 libc = "0.2"
 # The `phux workload` e2e generates a client key and CSR as an outside workload would.
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
-# Validates `phux mission --json` against the committed JSON Schema; the
-# default features pull an HTTP resolver this schema does not use.
+# Validates documents against the published JSON Schemas; the default features pull an HTTP resolver this schema does not use.
 jsonschema = { version = "0.60", default-features = false }
 # The update tests sign fake releases as minisign does (Ed25519 over BLAKE2b-512).
 ring = "0.17"

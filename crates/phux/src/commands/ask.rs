@@ -13,6 +13,3 @@ impl crate::commands::AskArgs {
         Err(Refusal::new(codes::USAGE_ERROR, why, "", EXIT_USAGE))
     }
 }
-
-#[cfg(test)]
-mod tests {}

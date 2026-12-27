@@ -16,13 +16,6 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_ls` | `phux ls` | in-process | yes | no |
 | `phux_upload` | `phux upload` | in-process | no | yes |
 | `phux_git` | `phux git` | in-process | no | yes |
-| `phux_share_ls` | `phux share ls` | in-process | yes | no |
-| `phux_share_read` | `phux share read` | in-process | yes | no |
-| `phux_share_write` | `phux share write` | in-process | no | yes |
-| `phux_share_edit` | `phux share edit` | in-process | no | yes |
-| `phux_share_grep` | `phux share grep` | in-process | yes | no |
-| `phux_share_changes` | `phux share changes` | in-process | yes | no |
-| `phux_share_rm` | `phux share rm` | in-process | no | yes |
 | `phux_snapshot` | `phux snapshot` | in-process | yes | no |
 | `phux_send_keys` | `phux send-keys` | in-process | no | yes |
 | `phux_paste` | `phux paste` | in-process | no | yes |
@@ -44,7 +37,6 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_move_pane` | `phux mv` | in-process | no | no |
 | `phux_swap_pane` | `phux swap-pane` | in-process | no | no |
 | `phux_archive` | `phux archive` | CLI | no | no |
-| `phux_project_inspect` | `phux project inspect` | CLI | yes | no |
 | `phux_plugin_action` | `phux config run` | in-process | no | yes |
 | `phux_plugin_profile` | none (automation only) | in-process | yes | no |
 | `phux_agent_list` | `phux agent list` | in-process | yes | no |
@@ -98,7 +90,6 @@ These tools still run the `phux` binary as a subprocess, bounded in time and out
 - `phux_new`: `phux new` auto-starts a local server when none is listening, which runs the phux binary; `phux_client::session` has the create, but not that server lifecycle.
 - `phux_launch`: integration resolution (enabled plugins, manifests, argv templates, native-session restore) lives in the CLI command.
 - `phux_archive`: the archive capture, its agent-session bridge, and the import live in the CLI command.
-- `phux_project_inspect`: git worktree inspection runs `git` from the CLI command; phux-client has no git.
 - `phux_agent_wait`: the transition wait, its exit-124 timeout document, and the result document are assembled in the CLI command (`commands/agent/wait.rs`).
 - `phux_agent_send_keys`: key-spec validation, the occupant check, operation-id minting, and the error-code table live in the CLI command.
 - `phux_agent_prompt`: operation-id minting, the fused wait's result document, and the error-code table live in the CLI command.

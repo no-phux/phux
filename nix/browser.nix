@@ -1,6 +1,5 @@
-# Browser CI gets a browser matched to chromedriver without making
-# every native Linux lane download Chromium. Darwin uses host Chrome
-# and an explicitly matching driver (see docs/development.md).
+# The page tests get a browser without making every other Linux lane
+# download Chromium. Darwin uses the host's Chrome.
 { pkgs, base }:
 base.overrideAttrs (old: {
   nativeBuildInputs =

@@ -6,7 +6,6 @@ mod hook_transcript;
 mod offline;
 mod prompt;
 mod record;
-mod report_state;
 // AgentSession resource verbs; unrelated to `session.rs`, the
 // provider-native resume record in L3 metadata.
 pub(crate) mod resource_session;

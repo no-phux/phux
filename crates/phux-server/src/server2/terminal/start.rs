@@ -13,7 +13,7 @@ use phux_resource::creator::{
     StartSummary, Started, Status,
 };
 use phux_terminal_api::launch::{
-    DEFAULT_TERM, LaunchCommand, apply_program_resume_token, apply_server_socket, apply_term,
+    LaunchCommand, apply_program_resume_token, apply_server_socket, apply_term,
     default_shell_command, mint_program_resume_token,
 };
 use phux_terminal_api::{
@@ -74,6 +74,7 @@ pub(super) struct Reports {
 struct Around<'a> {
     /// The shell, and whether it is a login shell.
     shell: (&'a str, bool),
+    term: &'a str,
     folder: Option<PathBuf>,
     socket: &'a Path,
     /// Where it finds an ssh-agent.
@@ -89,11 +90,11 @@ fn command(launch: TerminalLaunch, around: Around<'_>) -> LaunchCommand {
         argv.next().map_or_else(shell, |program| {
             let mut command = LaunchCommand::new(program);
             command.args(argv);
-            apply_term(&mut command, DEFAULT_TERM);
             command
         })
     };
     let mut command = then_shell.unwrap_or_else(started);
+    apply_term(&mut command, around.term);
     // Where this server was started may be a pane of a 1.x phux. What runs
     // here belongs to this one.
     let names: Vec<_> = command.environment().keys().cloned().collect();
@@ -196,6 +197,7 @@ impl Terminals {
             launch,
             Around {
                 shell: (&settings.shell, self.login),
+                term: &settings.term,
                 folder,
                 socket: &self.socket,
                 agent: start.ssh_keys.as_deref(),
@@ -328,6 +330,7 @@ mod tests {
             },
             Around {
                 shell: ("/bin/sh", false),
+                term: "vt220",
                 folder: Some("/tmp".into()),
                 socket: "/run/this.sock".as_ref(),
                 agent: None,
@@ -337,6 +340,7 @@ mod tests {
         assert_eq!(made.get_env("PHUX_PANE"), Some("mine".as_ref()));
         assert_eq!(made.get_env("HOME"), Some("/home/me".as_ref()));
         assert_eq!(made.get_cwd(), Some(&"/tmp".into()));
+        assert_eq!(made.get_env("TERM"), Some("vt220".as_ref()));
         assert_eq!(made.get_argv().len(), 2);
     }
 
@@ -346,11 +350,13 @@ mod tests {
             TerminalLaunch::default(),
             Around {
                 shell: ("/opt/fish", false),
+                term: "vt220",
                 folder: None,
                 socket: "/run/this.sock".as_ref(),
                 agent: None,
             },
         );
         assert_eq!(*made.get_argv(), ["/opt/fish"]);
+        assert_eq!(made.get_env("TERM"), Some("vt220".as_ref()));
     }
 }

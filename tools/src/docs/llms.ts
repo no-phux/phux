@@ -86,7 +86,7 @@ const REQUIRED_HUB_LINKS = [
   "./reference/cli.md",
   "./protocol.md",
   "./compatibility.md",
-  "./spec/wire-schema.json",
+  "./spec/wire-schema-2.json",
   "./program-protocol.md",
   "./plugins.md",
   "./agents.md#agent-setup",

@@ -22,7 +22,7 @@ pdev bench blood/engine  # output, a redraw, a long history
 bun tools/main.ts blood-engine DIR  # builds it and prints what GHOSTTY_DIR takes
 ```
 
-Only what phux or the browser client calls is here. When a change in phux calls another function, the
+Only what phux calls is here. When a change in phux calls another function, the
 link fails and names it. A static library links every wrapper of the Rust bindings that is not generic
 or `#[inline]`, called or not, which only the iOS library's build shows.
 
@@ -31,8 +31,7 @@ What C reads directly has to be open: `grid/packed.blood` opens those pages and 
 
 ## Where it runs
 
-Every shipped build has it, and an engine that cannot be built stops the build. The browser client loads
-it as `clients/phux-web/vendor/ghostty-vt.wasm`; there too a pointer in a record is 64 bits.
+Every shipped build has it, and an engine that cannot be built stops the build.
 Two builds still have libghostty, because Blood makes no static library for them: the Android
 [app](../../clients/rune/xtask/src/android.rs), and the [Nix package](../../nix/package.nix) on an Intel Mac. For Android it also needs API 28, and phux supports 24.
 
