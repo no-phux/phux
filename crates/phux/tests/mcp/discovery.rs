@@ -79,8 +79,8 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
 /// is not part of the contract. Array order, including the tool order, is
 /// still compared.
 ///
-/// It is that of a 1.x server, which names what each tool answers: the types of
-/// the integrations are made from it. For 2.0 those are left out.
+/// It names what each tool answers, for the types of the integrations are made
+/// from it. `tools/list` leaves that out.
 #[test]
 fn schema_matches_the_catalog_golden() {
     let schema = mcp()
@@ -99,7 +99,7 @@ fn schema_matches_the_catalog_golden() {
     assert!(
         served == golden,
         "`phux mcp --schema` drifted from crates/phux-mcp/tests/golden/catalog.json; regenerate it with \
-         `PHUX_SOCKET=/nowhere/phux.sock cargo run -p phux -- mcp --schema | jq -c '.[]' > \
+         `cargo run -p phux -- mcp --schema | jq -c '.[]' > \
          crates/phux-mcp/tests/golden/catalog.json` only for an intended catalog change"
     );
 }

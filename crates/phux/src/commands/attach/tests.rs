@@ -4,7 +4,6 @@ use phux_client::attach::{AttachError, Dial};
 use phux_dial::{CertTrust, QuicDial, WsDial};
 
 use super::native::{OVERLAY_REACHABILITY_HINT, reachability_hint};
-use super::*;
 
 mod broken_link;
 
