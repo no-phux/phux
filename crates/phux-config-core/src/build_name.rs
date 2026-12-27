@@ -39,10 +39,10 @@ fn read(place: &'static [u8]) -> Name {
     let (sha, ancestors) = rest.split_once('\n').unwrap_or_default();
     let version = env!("CARGO_PKG_VERSION");
     // phux_client_runtime::release::Build::label reads the same.
-    let label = match sha.get(..7) {
-        Some(short) => format!("{version}+{channel}.{short}"),
-        None => version.to_owned(),
-    };
+    let label = sha.get(..7).map_or_else(
+        || version.to_owned(),
+        |short| format!("{version}+{channel}.{short}"),
+    );
     Name {
         channel,
         sha,
