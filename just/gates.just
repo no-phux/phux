@@ -65,7 +65,7 @@ rust-lint-clippy: worktree-claim fmt-check lint deny
 [private]
 rust-lint-builds: worktree-claim doc
     bun tools/main.ts build-features-check
-    cargo check --locked -p phux-client -p phux-mcp --all-targets --no-default-features --features phux-client/testkit
+    cargo check --locked -p phux-client -p phux-mcp --all-targets --no-default-features
     cargo check --locked -p phux --no-default-features --bin phux
     # As a release builds it: some modules are there only with debug assertions.
     cargo check --locked -p phux-server --config profile.dev.package.phux-server.debug-assertions=false
