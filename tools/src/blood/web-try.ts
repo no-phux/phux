@@ -1,11 +1,12 @@
-// Tries `phux web` in a real browser, against a server of its own: Chromium here, with CHROME as its path, or as Bun finds it.
+// Tries `phux web` in Chromium, against a server of its own. CHROME names the browser, or Bun finds one, and CHROME_ARGS
+// is what else it needs here, such as `--no-sandbox` where the system forbids browsers their own.
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 
-const PATIENCE_MS = 20_000;
+const PATIENCE_MS = 12_000;
 const WIDE = { width: 1000, height: 600 };
 const PHONE = { width: 390, height: 700 };
 
@@ -37,7 +38,8 @@ class Trial {
       mkdirSync(at(name));
       chmodSync(at(name), 0o700);
     }
-    writeFileSync(at(".bashrc"), "PS1='$ '\n");
+    // Whichever shell the person has.
+    for (const name of [".bashrc", ".zshrc"]) writeFileSync(at(name), "PS1='$ '\n");
     this.#socket = at("run/phux2.sock");
     this.#env = {
       PATH: "/usr/bin:/bin",
@@ -114,23 +116,34 @@ class Tab {
   constructor(size: { width: number; height: number }) {
     const path = process.env["CHROME"];
     // With arguments, even none, it starts a browser of its own. Without, it takes the person's when that can be debugged.
-    const own = { type: "chrome" as const, url: false as const, argv: [] };
+    const argv = (process.env["CHROME_ARGS"] ?? "").split(" ").filter((arg) => arg !== "");
+    const own = { type: "chrome" as const, url: false as const, argv };
     const backend = path === undefined ? own : { ...own, path };
     this.view = new Bun.WebView({ ...size, backend });
   }
 
-  async sees(text: string): Promise<void> {
-    const reader = "document.querySelector('#reader')?.textContent ?? ''";
-    await until(`the page shows ${text}`, async () =>
-      (await this.view.evaluate<string>(reader)).includes(text),
-    );
+  /** The page shows this text. */
+  sees = (text: string): Promise<void> => this.#has("shows", "#reader", text);
+
+  /** The page says this at its foot. */
+  says = (text: string): Promise<void> => this.#has("says", "#says:not([hidden])", text);
+
+  async #has(how: string, where: string, text: string): Promise<void> {
+    let there = "";
+    const look = async () => {
+      there = await this.view.evaluate<string>(
+        `document.querySelector(${JSON.stringify(where)})?.textContent ?? ""`,
+      );
+      return there.includes(text);
+    };
+    await until(`the page ${how} ${text}`, look).catch(async (why: unknown) => {
+      const all = await this.view.evaluate<string>("document.body.innerText");
+      throw new Failure(`${String(why)}\nIt has: ${there}\n${all}`);
+    });
   }
 
-  async says(text: string): Promise<void> {
-    const says = "document.querySelector('#says:not([hidden])')?.textContent ?? ''";
-    await until(`the page says ${text}`, async () =>
-      (await this.view.evaluate<string>(says)).includes(text),
-    );
+  text(): Promise<string> {
+    return this.view.evaluate<string>("document.querySelector('#reader').textContent");
   }
 
   async finger(kind: "Start" | "Move" | "End", x: number, y: number): Promise<void> {
@@ -224,7 +237,9 @@ async function touches(trial: Trial): Promise<void> {
   await tab.finger("Start", 200, 200);
   for (let y = 220; y <= 560; y += 20) await tab.finger("Move", 200, y);
   await tab.finger("End", 200, 560);
-  await tab.sees("line-150");
+  // The text went as far as the finger did: some twenty lines, and the last ones are out of sight.
+  await tab.sees("line-160");
+  await until("the end is out of sight", async () => !(await tab.text()).includes("line-200"));
   await view.type("sleep 100");
   await view.press("Enter");
   await view.click("#row button[aria-label^='Control']");
@@ -240,11 +255,20 @@ async function returns(trial: Trial): Promise<void> {
   using tab = scoped(new Tab(WIDE));
   await tab.view.navigate(address);
   await tab.sees("line-200");
-  trial.server.kill();
+  // One that crashed says nothing. The page keeps what it showed, and is back by itself.
+  trial.server.kill("SIGKILL");
   await trial.server.exited;
   await tab.sees("the connection is gone");
+  await tab.sees("line-200");
   await trial.serve();
-  await tab.view.evaluate("dispatchEvent(new Event('online'))");
+  await until("the page is back", async () => !(await tab.text()).includes("connection is gone"));
+  // One that was told to end says so, and the person decides.
+  trial.server.kill();
+  await trial.server.exited;
+  await tab.says("the server is shutting down");
+  await trial.serve();
+  await tab.view.click("#says button");
+  await tab.sees("$");
   await tab.view.type("echo here-$((2+3))");
   await tab.view.press("Enter");
   await tab.sees("here-5");

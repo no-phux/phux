@@ -18,7 +18,8 @@ const LONG_MS = 500;
 const SLOP = 8;
 const NONE = 3;
 
-export function listen(to: HTMLElement, p: Pointer): void {
+/** What it gives back ends a glide: whoever types wants to see what they type. */
+export function listen(to: HTMLElement, p: Pointer): () => void {
   const report = (kind: "down" | "up" | "move", button: number, e: PointerEvent | WheelEvent) =>
     p.type(mouseOf(kind, button, p.cellAt(e.clientX, e.clientY), e));
   let held = NONE;
@@ -58,7 +59,7 @@ export function listen(to: HTMLElement, p: Pointer): void {
     },
     { passive: false },
   );
-  finger(to, p);
+  return finger(to, p);
 }
 
 /** Turns a way in pixels into steps of the wheel, and keeps what is left over. */
@@ -74,17 +75,18 @@ function wheelOf(p: Pointer): (way: number, e: PointerEvent | WheelEvent) => voi
   };
 }
 
-function finger(to: HTMLElement, p: Pointer): void {
+function finger(to: HTMLElement, p: Pointer): () => void {
   let down: { id: number; x: number; y: number; moved: boolean; timer: number } | undefined;
   let last = { y: 0, at: 0, speed: 0 };
   let glide = 0;
+  const rest = () => cancelAnimationFrame(glide);
   const wheel = wheelOf(p);
   const click = (button: number, e: PointerEvent) => {
     const at = p.cellAt(e.clientX, e.clientY);
     p.type(mouseOf("down", button, at, e) + mouseOf("up", button, at, e));
   };
   to.addEventListener("pointerdown", (e) => {
-    cancelAnimationFrame(glide);
+    rest();
     if (e.pointerType !== "touch" || down !== undefined) return;
     const timer = window.setTimeout(() => {
       down = undefined;
@@ -126,4 +128,5 @@ function finger(to: HTMLElement, p: Pointer): void {
   };
   to.addEventListener("pointerup", up);
   to.addEventListener("pointercancel", up);
+  return rest;
 }

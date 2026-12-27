@@ -90,6 +90,7 @@ function start(aim: Aim, client: Client): void {
     opened() {
       if (greeted) client.again();
       greeted = true;
+      over = false;
       round();
     },
     ask() {
@@ -120,9 +121,9 @@ function start(aim: Aim, client: Client): void {
   };
   let link: Link;
   let greeted = false;
+  /** One that is over stays so until the new connection stands, and says so when there is none. */
   function dial(): void {
-    over = false;
-    link = new Link(aim.url, aim.secret, greeted, line);
+    link = new Link(aim.url, aim.secret, greeted && !over, line);
   }
 
   function round(): void {
@@ -196,7 +197,7 @@ function start(aim: Aim, client: Client): void {
     fit();
   });
   new ResizeObserver(fit).observe(screen);
-  listen(screen, {
+  const rest = listen(screen, {
     cellAt(x, y) {
       const box = screen.getBoundingClientRect();
       const at = (way: number, size: number, most: number) =>
@@ -215,7 +216,10 @@ function start(aim: Aim, client: Client): void {
   });
   if (aim.watches) field.hidden = true;
   else {
-    typing(field, find("row", HTMLElement), type);
+    typing(field, find("row", HTMLElement), (bytes) => {
+      rest();
+      type(bytes);
+    });
     field.focus({ preventScroll: true });
   }
 }
