@@ -10,7 +10,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::cli::phux_command;
-use crate::server::STAYS_ENDED;
 use crate::server::{in_this_thread, plain, runs};
 
 /// What it says of itself is larger than any line may be.
@@ -116,10 +115,10 @@ fn pages_that_are_opened_at_once_all_stay() {
 #[ignore = "needs a browser, named by CHROME"]
 fn a_page_that_ended_runs_again_when_its_program_is_gone() {
     let mut here = Here::new();
+    let left_ended = format!("{}[restore]\non-start = false\n", shown_by_chrome());
+    configure(here.server.home.path(), &left_ended).unwrap();
     let page = here.open("one");
     says(&mut here.client, page, "empty");
-    let stays = format!("{STAYS_ENDED}{}", shown_by_chrome());
-    configure(here.server.home.path(), &stays).unwrap();
     for by_command in [false, true] {
         here.end();
         here.server.again();
