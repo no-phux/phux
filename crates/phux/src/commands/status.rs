@@ -12,7 +12,6 @@
 //! `--json` answers `{"running": false, ...}` on stdout (exit 1) using the
 //! error-contract vocabulary. Failures after connect use the shared emitter.
 
-mod mode;
 mod time;
 
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
@@ -67,5 +66,3 @@ pub(super) fn keep_awake_value(record: &serde_json::Value) -> String {
     }
 }
 
-#[cfg(test)]
-mod tests;

@@ -1,13 +1,10 @@
 use phux_protocol::wire::frame::SessionLifetime;
 
 mod create;
-mod empty;
 mod naming;
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-pub(crate) mod workflow_tests;
 
 pub(crate) use create::name_taken;
 pub(crate) use create::{committed_session_error, report_create_session_error};

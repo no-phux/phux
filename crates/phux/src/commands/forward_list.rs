@@ -161,17 +161,6 @@ mod tests {
         }
     }
 
-    /// An answer of the wrong kind is named in words, not dumped as `Debug`.
-    #[test]
-    fn an_unexpected_answer_says_what_kind_it_was() {
-        let reply = CommandResult::OkWith(CommandValue::ForwardOpened(4));
-        let refusal = unexpected(&crate::replies::kind(&reply));
-        assert_eq!(
-            refusal.err.message,
-            "the server sent an unexpected answer: a forward id value"
-        );
-    }
-
     #[test]
     fn a_row_says_which_machine_each_side_is_on() {
         let traffic = ForwardTraffic {

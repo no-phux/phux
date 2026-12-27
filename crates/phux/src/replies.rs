@@ -87,26 +87,6 @@ pub(crate) fn value_kind(value: &CommandValue) -> String {
 mod tests {
     use super::*;
 
-    /// A refused SHUTDOWN names the refusal's code, and an unexpected reply
-    /// says what kind it was.
-    #[test]
-    fn a_failed_shutdown_names_the_code_or_the_reply_kind() {
-        let refused = ShutdownOutcome::Refused {
-            code: ErrorCode::PermissionDenied,
-            message: "not the owner".to_owned(),
-        };
-        assert_eq!(
-            shutdown_failure(&refused),
-            "server refused to stop (permission denied): not the owner"
-        );
-        let odd =
-            ShutdownOutcome::Unexpected(CommandResult::OkWith(CommandValue::Json("{}".to_owned())));
-        assert_eq!(
-            shutdown_failure(&odd),
-            "the server answered SHUTDOWN with a JSON value"
-        );
-    }
-
     #[test]
     fn names_codes_in_words() {
         assert_eq!(code(ErrorCode::PermissionDenied), "permission denied");

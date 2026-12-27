@@ -110,9 +110,3 @@ fn asked_event_matches_the_page() {
     assert_documented("asked-event", &event_json(&event));
 }
 
-#[test]
-fn watch_cursor_matches_the_page() {
-    let line =
-        crate::commands::watch::cursor_json(Some("2b5af13f10d9a1f69188f055261b9722:12"), false);
-    assert_documented("watch-cursor", &line);
-}

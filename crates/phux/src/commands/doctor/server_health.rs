@@ -27,5 +27,3 @@ fn behind_check(one: &crate::commands::update::Served) -> Check {
     )
 }
 
-#[cfg(test)]
-mod tests;

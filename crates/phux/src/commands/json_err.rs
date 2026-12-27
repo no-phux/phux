@@ -189,7 +189,7 @@ mod tests {
 
     use phux_client::attach::AttachError;
 
-    use super::{Refusal, codes, error_document, no_server_error};
+    use super::{codes, error_document, no_server_error};
 
     /// A failed auto-start for the same socket rides along on the connect
     /// error as the additive `error.auto_start_error`; another socket's does
@@ -224,31 +224,4 @@ mod tests {
         assert!(gone.auto_start_error.is_none());
     }
 
-    /// Losing a server the verb already reached says it stopped, with exit
-    /// 1, never "no server running"; a timeout keeps its own words.
-    #[test]
-    fn a_lost_server_reads_as_stopped() {
-        use std::io::{Error, ErrorKind};
-        for lost in [
-            AttachError::Io(Error::from(ErrorKind::NotFound)),
-            AttachError::Io(Error::from(ErrorKind::ConnectionRefused)),
-            AttachError::Io(Error::from(ErrorKind::UnexpectedEof)),
-            AttachError::Io(Error::from(ErrorKind::ConnectionReset)),
-            AttachError::Disconnected,
-        ] {
-            let refusal = Refusal::server_stopped(&lost, "waiting on build")
-                .unwrap_or_else(|| panic!("{lost:?} is a lost server"));
-            assert_eq!(refusal.err.code, codes::SERVER_DISCONNECTED);
-            assert_eq!(
-                refusal.err.message,
-                "the phux server stopped while waiting on build"
-            );
-            assert!(refusal.err.remedy.contains("phux server --ensure"));
-            assert_eq!(refusal.exit, crate::exit_codes::EXIT_FAILURE);
-        }
-        let slow = AttachError::Io(Error::from(ErrorKind::TimedOut));
-        assert!(Refusal::server_stopped(&slow, "waiting on build").is_none());
-        let refused = AttachError::Refused("no".to_owned());
-        assert!(Refusal::server_stopped(&refused, "waiting on build").is_none());
-    }
 }

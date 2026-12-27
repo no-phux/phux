@@ -30,10 +30,7 @@ pub(crate) enum Target {
     Resource,
 }
 
-mod lock;
-mod raw_relaunch;
 mod reboot;
-mod restore_report;
 mod targeting;
 pub(crate) use reboot::run_reboot_check;
 pub(crate) use targeting::resolve;

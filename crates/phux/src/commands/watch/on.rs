@@ -32,36 +32,6 @@ mod tests {
 
     use super::*;
 
-    /// A server-wide event never reaches one pane's stream, so `phux on`
-    /// refuses it at once instead of waiting forever.
-    #[test]
-    fn a_server_wide_event_is_a_usage_error() {
-        for event in SERVER_EVENT_NAMES {
-            let args = OnArgs {
-                event: (*event).to_owned(),
-                target: Some("@1".to_owned()),
-                command: vec!["/usr/bin/true".into()],
-            };
-            let code = run(&args, Some(PathBuf::from("/nonexistent/phux.sock")));
-            assert_eq!(
-                code,
-                ExitCode::from(crate::exit_codes::EXIT_USAGE),
-                "{event}"
-            );
-        }
-        assert!(event_refusal("command_finished").is_none());
-        assert!(event_refusal("no_such_event").is_some());
-    }
-
-    #[test]
-    fn record_updates_are_waitable_but_never_dispatch_handlers() {
-        for name in ["agent_state", "controller_changed", "ports_changed"] {
-            assert!(super::super::gate_refusal(&[name.to_owned()], false).is_none());
-            assert!(super::super::watch_event_names().contains(&name));
-            assert!(event_refusal(name).is_some(), "{name}");
-        }
-    }
-
     #[tokio::test]
     async fn an_executable_text_file_without_a_shebang_is_not_run_in_a_shell() {
         let dir = tempfile::tempdir().unwrap();

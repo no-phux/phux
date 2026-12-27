@@ -319,7 +319,6 @@ mod tests {
     use super::*;
     use phux_client::approvals::Requester;
 
-    mod live;
 
     #[test]
     fn a_line_names_the_requester_method_subjects_and_time_left() {

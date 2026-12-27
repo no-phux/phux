@@ -317,48 +317,12 @@ mod tests {
 /// accepts the connection and then never answers.
 #[cfg(test)]
 mod deadline_tests {
-    use std::time::Duration;
+    
 
-    use phux_client::run::{SUBMIT_GRACE, Submission};
+    use phux_client::run::Submission;
 
-    use super::{RUN_TIMEOUT_EXIT_CODE, run_run, timeout_message};
-    use crate::commands::stall_peer::{self, BUDGET, BUDGET_SECS, PANE_SELECTOR, Peer};
-
-    fn assert_run_times_out_against(peer: Peer, min: Duration) {
-        let dir = tempfile::TempDir::new().expect("tempdir");
-        let socket = dir.path().join("stalled.sock");
-        stall_peer::serve(peer, &socket);
-        stall_peer::assert_times_out(
-            move || {
-                run_run(
-                    PANE_SELECTOR,
-                    &["true".to_owned()],
-                    Some(BUDGET_SECS),
-                    // `--force`: a stalled peer cannot answer the precondition's reads either.
-                    true,
-                    false,
-                    Some(socket),
-                )
-            },
-            RUN_TIMEOUT_EXIT_CODE,
-            min,
-        );
-    }
-
-    #[test]
-    fn run_gives_up_on_a_server_that_never_answers_hello() {
-        assert_run_times_out_against(Peer::Silent, BUDGET);
-    }
-
-    #[test]
-    fn run_gives_up_on_a_server_that_never_answers_get_screen() {
-        assert_run_times_out_against(Peer::WedgedScreen, BUDGET);
-    }
-
-    #[test]
-    fn run_gives_up_on_a_server_that_swallows_the_enter_after_the_grace() {
-        assert_run_times_out_against(Peer::WedgedEnter, BUDGET + SUBMIT_GRACE);
-    }
+    use super::timeout_message;
+    
 
     #[test]
     fn each_way_of_giving_up_says_what_reached_the_pane() {

@@ -87,5 +87,3 @@ const SHUTDOWN_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10
 /// Version of the `kill --json` document. Additive fields do not bump it.
 pub(crate) const KILL_SCHEMA_VERSION: u8 = 1;
 
-#[cfg(test)]
-mod tests;

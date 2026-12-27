@@ -8,8 +8,6 @@ use phux_config::socket::default_socket_path;
 
 use crate::print_banner;
 
-mod config;
-mod listeners;
 pub(super) mod machine_policy;
 
 /// The fatal message for a config that exists but fails to load, shared by
@@ -156,8 +154,6 @@ pub(super) fn report_shutdown<E: std::fmt::Display>(result: Result<(), E>) -> Ex
     }
 }
 
-mod run_share_cfg;
-
 /// Open the server log for appending: parent dir `0o700`, file `0o600`.
 pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     if let Some(parent) = path.parent() {
@@ -180,12 +176,3 @@ pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     options.open(path)
 }
 
-#[path = "share_stamp.rs"]
-mod share_stamp;
-
-#[cfg(test)]
-#[path = "run_share.rs"]
-mod share_config_tests;
-
-#[cfg(test)]
-mod tests;

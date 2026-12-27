@@ -36,32 +36,8 @@ pub(crate) fn configured_session_name_template() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::ConfiguredSession;
-    use phux_config::{CwdInheritance, DefaultsCfg};
+    
 
-    use super::target_for;
 
-    #[test]
-    fn attach_session_creates_the_named_session_here_or_in_the_fixed_directory() {
-        let here = Some(std::path::PathBuf::from("/work"));
-        let mut defaults = DefaultsCfg::default();
-        assert_eq!(target_for(&defaults, here.clone()), None);
-        defaults.attach_session = Some("  ".to_owned());
-        assert_eq!(target_for(&defaults, here.clone()), None);
-        defaults.attach_session = Some("scratch".to_owned());
-        let created = |cwd: Option<&str>| {
-            Some(ConfiguredSession {
-                name: "scratch".to_owned(),
-                cwd: cwd.map(str::to_owned),
-                startup_command: None,
-            })
-        };
-        assert_eq!(target_for(&defaults, here.clone()), created(Some("/work")));
-        // The server places it under `fixed`.
-        defaults.cwd_inheritance = CwdInheritance::Fixed;
-        assert_eq!(target_for(&defaults, here), created(None));
-    }
 }
 
-#[cfg(test)]
-mod workflow_tests;

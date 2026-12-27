@@ -146,19 +146,6 @@ fn bootstrap_for(verb: &str, json: bool) -> Bootstrap {
     }
 }
 
-/// Turn a registered entry into a dial, reporting any refusal on the `--json`
-/// contract with exit code 1. `ssh://` entries carry only an interactive
-/// attach, so they are refused.
-#[cfg(test)]
-fn dial_entry(
-    rt: &tokio::runtime::Runtime,
-    entry: &RemoteEntry,
-    verb: &str,
-    json: bool,
-) -> Result<RemoteServer, ExitCode> {
-    plan_entry(rt, entry, verb).map_err(|err| json_err::emit(json, &err, 1))
-}
-
 fn plan_entry_inner(
     rt: &tokio::runtime::Runtime,
     entry: &RemoteEntry,

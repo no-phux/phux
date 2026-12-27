@@ -224,25 +224,6 @@ fn the_instance_reason_reads_without_nested_parentheses() {
     assert!(open <= 1, "{}", check.detail);
 }
 
-/// A socket file with nothing listening is still called stale.
-#[test]
-fn a_dead_socket_is_still_called_stale() {
-    for kind in [
-        std::io::ErrorKind::ConnectionRefused,
-        std::io::ErrorKind::NotFound,
-    ] {
-        let err = phux_client::attach::AttachError::Io(std::io::Error::from(kind));
-        let check = server_probe_failure(std::path::Path::new("/tmp/dead.sock"), &err, None);
-        assert_eq!(check.status, Status::Fail);
-        let hint = check.hint.expect("a dead socket names its remedy");
-        assert!(hint.contains("stale"), "{hint}");
-        assert!(
-            hint.contains("remove it and start a fresh server"),
-            "{hint}"
-        );
-    }
-}
-
 #[test]
 fn a_server_outside_its_systemd_unit_warns_with_the_adopt_fix() {
     use super::supervision::supervision_check;

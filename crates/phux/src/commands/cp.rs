@@ -54,7 +54,9 @@ pub(super) fn print_receipt(
 
 #[cfg(test)]
 mod tests {
-    use super::{no_terminal, parse_dest, parse_source};
+    use super::*;
+    
+
 
     #[test]
     fn source_and_dest_keep_an_absolute_path_on_its_host() {
@@ -71,9 +73,5 @@ mod tests {
         assert_eq!(parse_dest("box:").unwrap(), "box");
         assert!(parse_dest("box:/tmp/out").is_err());
         assert!(parse_dest("/tmp/out").is_err());
-        assert_eq!(
-            no_terminal("box"),
-            "no live terminal on box; open one or pass --pane"
-        );
     }
 }

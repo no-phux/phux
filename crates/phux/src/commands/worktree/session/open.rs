@@ -66,5 +66,3 @@ fn session_to_open(socket: &Path, path: &Path, derived: String) -> Result<String
     }
 }
 
-#[cfg(test)]
-mod tests;

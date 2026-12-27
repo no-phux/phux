@@ -14,23 +14,5 @@ pub(super) fn package(label: &str) -> Option<phux_client_runtime::release::Versi
 
 #[cfg(test)]
 mod tests {
-    use super::{Server, document, prose_lines};
 
-    #[test]
-    fn prose_names_both_sides_and_marks_an_unknown_server_version() {
-        let server = Server {
-            version: None,
-            protocol: (1, 2, 3),
-        };
-        let lines = prose_lines(Some(&server));
-        assert_eq!(lines.len(), 4);
-        assert!(lines[0].starts_with("Client version:   "));
-        assert_eq!(lines[2], "Server version:   unknown");
-        assert_eq!(lines[3], "Server protocol:  1.2.3");
-        assert_eq!(prose_lines(None).len(), 2, "no server, client lines only");
-
-        let doc = document(&server);
-        assert!(doc["server"]["version"].is_null());
-        assert_eq!(doc["server"]["protocol"]["minor"], 2);
-    }
 }

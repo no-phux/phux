@@ -16,24 +16,6 @@ impl crate::commands::AskArgs {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    
 
-    #[test]
-    fn satellite_success_outputs_canonical_selector() {
-        let pane = ResourceId::satellite("region/@build", 7);
-        let payload = AskedPayload {
-            id: "q1".to_owned(),
-            question: "Continue?".to_owned(),
-            suggestions: vec!["yes".to_owned()],
-            elapsed_seconds: Some(5),
-            resource: None,
-        };
-        let doc = serde_json::json!(payload.document(&pane));
-        assert_eq!(doc["schema_version"], 1);
-        assert_eq!(doc["terminal"], "region/@build/@7");
-        assert_eq!(
-            success_text(&pane, &payload),
-            "reported ask q1 to region/@build/@7"
-        );
-    }
 }

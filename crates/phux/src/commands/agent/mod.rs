@@ -1,21 +1,15 @@
 mod action;
 pub(crate) mod action_flags;
-mod answer;
 pub(crate) mod fork;
 mod hook_payload;
 mod hook_transcript;
 mod list;
-mod native_host;
-mod notify;
 mod offline;
 mod prompt;
-mod questions;
 mod record;
 mod report_state;
-mod seen;
 // AgentSession resource verbs; unrelated to `session.rs`, the
 // provider-native resume record in L3 metadata.
-mod native_control;
 pub(crate) mod resource_session;
 mod send_keys;
 mod session;

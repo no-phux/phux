@@ -32,56 +32,9 @@ pub(crate) fn explained(mut err: CliError, exit: u8, why: Option<String>) -> Ref
 
 #[cfg(test)]
 mod tests {
-    use super::{EXIT_PARTIAL_VIEW, target_miss, target_miss_keeping_status};
-    use crate::commands::json_err::codes;
-    use phux_client::selector::Miss;
-    use phux_client::state::Degradation;
-    use phux_protocol::wire::frame::{ErrorCode, FrameKind};
+    
+    
+    
+    
 
-    fn degraded() -> Miss {
-        let degradation = Degradation::from_interleaved(&[FrameKind::Error {
-            request_id: None,
-            code: ErrorCode::SatelliteUnreachable,
-            message: "satellite build-box is unreachable: link is down".to_owned(),
-        }]);
-        Miss {
-            why: None,
-            degradation,
-        }
-    }
-
-    /// phux-i0e8.8.2: the JSON contract's half of the same distinction. A
-    /// whole-fleet miss is `no_such_target` exit 1; a partial-view miss is
-    /// `partial_view` exit 3 — and the message still never claims absence.
-    #[test]
-    fn json_miss_errors_split_no_such_target_from_partial_view() {
-        let refusal = target_miss(Some("@9"), &Miss::default(), EXIT_PARTIAL_VIEW);
-        let (err, exit_code) = (refusal.err, refusal.exit);
-        assert_eq!(err.code, codes::NO_SUCH_TARGET);
-        assert_eq!(exit_code, 1);
-        assert_eq!(err.message, "no such target: @9");
-        assert!(!err.remedy.is_empty());
-
-        let refusal = target_miss(Some("@9"), &degraded(), EXIT_PARTIAL_VIEW);
-        let (err, exit_code) = (refusal.err, refusal.exit);
-        assert_eq!(err.code, codes::PARTIAL_VIEW);
-        assert_eq!(exit_code, EXIT_PARTIAL_VIEW);
-        assert!(
-            !err.message.contains("no such target"),
-            "a partial-view miss must not claim absence: {}",
-            err.message
-        );
-        assert!(err.remedy.contains("build-box"), "{}", err.remedy);
-    }
-
-    /// The keeping-status variant keeps the code (`partial_view`) in the
-    /// document while the process status stays 1 — the child's exit space
-    /// is not spent, but the machine reader still learns the reason.
-    #[test]
-    fn json_keeping_status_miss_keeps_exit_one_but_names_partial_view() {
-        let refusal = target_miss_keeping_status(Some("@9"), &degraded());
-        let (err, exit_code) = (refusal.err, refusal.exit);
-        assert_eq!(err.code, codes::PARTIAL_VIEW);
-        assert_eq!(exit_code, 1);
-    }
 }

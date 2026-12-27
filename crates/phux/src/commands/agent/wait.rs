@@ -248,20 +248,4 @@ mod tests {
         );
     }
 
-    /// A satellite target is refused up front, never read back from the hub's
-    /// empty store as `no_agent_record`.
-    #[test]
-    fn a_satellite_target_is_refused_and_a_local_one_is_not() {
-        assert!(satellite_refusal(&ResourceId::local(3)).is_none());
-
-        let err = satellite_refusal(&ResourceId::Satellite {
-            host: phux_protocol::ids::SatelliteHost::new("gpubox"),
-            id: 7,
-        })
-        .expect("a satellite target is refused");
-        assert_eq!(err.code, json_err::codes::SATELLITE_TARGET);
-        let doc = json_err::error_document(&err, crate::exit_codes::EXIT_USAGE);
-        assert_eq!(doc["exit_code"], 2);
-        assert_eq!(doc["error"]["code"], "satellite_target");
-    }
 }

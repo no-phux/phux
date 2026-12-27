@@ -272,11 +272,12 @@ mod tests {
         );
     }
 
+
     #[test]
     fn whole_seconds_round_as_their_names_say() {
         let half: DurationArg = "1.5s".parse().unwrap();
         assert_eq!(
-            (half.secs(), half.secs_ceil(), half.millis()),
+            (half.secs_i64(), half.secs_ceil(), half.millis()),
             (1, 2, 1_500)
         );
         assert_eq!(half.to_string(), "1500ms");

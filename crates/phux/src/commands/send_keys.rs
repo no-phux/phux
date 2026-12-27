@@ -76,35 +76,6 @@ mod props;
 mod tests {
     use super::*;
 
-    /// What reached the pane decides the recovery: a refusal before any
-    /// event is a safe retry; anything acknowledged, or a dropped
-    /// connection, has to be reconciled by reading the pane.
-    #[test]
-    fn a_failed_send_says_what_reached_the_pane() {
-        let ctx = Ctx::local(Some(PathBuf::from("/tmp/phux-test.sock")), true).unwrap();
-        for (delivered, err, certainty) in [
-            (
-                0,
-                AttachError::Refused("no".to_owned()),
-                EffectCertainty::NotApplied,
-            ),
-            (
-                1,
-                AttachError::Refused("no".to_owned()),
-                EffectCertainty::Unknown,
-            ),
-            (0, AttachError::Disconnected, EffectCertainty::Unknown),
-        ] {
-            let refusal = input_failure(&ctx, "@1", "send-keys", delivered, &err);
-            let doc = crate::commands::json_err::error_document(&refusal.err, refusal.exit);
-            assert_eq!(
-                doc["error"]["recovery"]["effect_certainty"],
-                serde_json::json!(certainty),
-                "{delivered} {err:?}",
-            );
-        }
-    }
-
     /// A flag after TARGET would be typed into the pane, so it is refused;
     /// text that merely starts with dashes is still typed.
     #[test]

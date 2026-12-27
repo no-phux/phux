@@ -20,7 +20,6 @@ mod checklist;
 mod credentials;
 pub(crate) mod other_host;
 mod permissions;
-mod plugins;
 mod policy;
 mod remote;
 mod remote_cert;

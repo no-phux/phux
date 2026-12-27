@@ -216,38 +216,6 @@ fn width(text: &str) -> usize {
 mod tests {
     use super::{Row, Table, key_values, name_cell};
 
-    #[test]
-    fn a_table_aligns_columns_under_their_headers() {
-        let mut table = Table::new(&["SESSION", "PANES", "KEY"]).right(1);
-        table.row(["work", "12", "^ab"]);
-        table.row(["a", "3", ""]);
-        assert_eq!(
-            table.lines(),
-            [
-                "SESSION  PANES  KEY",
-                "work        12  ^ab",
-                "a            3",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_column_empty_in_every_row_is_left_out_and_free_lines_do_not_widen() {
-        let mut table = Table::new(&["NAME", "KEY", "STATE"]);
-        table.line("a heading wider than any column");
-        table.row(["x", "", "running"]);
-        table.extend([Row::cells(["y", "", "done"]).indented(1)]);
-        assert_eq!(
-            table.lines(),
-            [
-                "NAME  STATE",
-                "a heading wider than any column",
-                "x     running",
-                "  y   done",
-            ]
-        );
-    }
-
     /// An empty `tag ls` prints nothing, and `ls --all` with every host
     /// unreachable prints only those hosts' lines: no blank header row.
     #[test]
@@ -296,5 +264,37 @@ mod tests {
         assert_eq!(name_cell("it's"), "'it\\'s'");
         assert_eq!(name_cell(""), "''");
         assert_eq!(name_cell("a\u{202e}b"), "ab");
+    }
+
+    #[test]
+    fn a_table_aligns_columns_under_their_headers() {
+        let mut table = Table::new(&["SESSION", "PANES", "KEY"]);
+        table.row(["work", "12", "^ab"]);
+        table.row(["a", "3", ""]);
+        assert_eq!(
+            table.lines(),
+            [
+                "SESSION  PANES  KEY",
+                "work     12     ^ab",
+                "a        3",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_column_empty_in_every_row_is_left_out_and_free_lines_do_not_widen() {
+        let mut table = Table::new(&["NAME", "KEY", "STATE"]);
+        table.line("a heading wider than any column");
+        table.row(["x", "", "running"]);
+        table.extend([Row::cells(["y", "", "done"])]);
+        assert_eq!(
+            table.lines(),
+            [
+                "NAME  STATE",
+                "a heading wider than any column",
+                "x     running",
+                "y     done",
+            ]
+        );
     }
 }

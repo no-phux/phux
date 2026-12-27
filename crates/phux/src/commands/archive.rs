@@ -27,8 +27,6 @@ use crate::commands::{ArchiveAction, report_no_server};
 
 pub(crate) mod bridge;
 pub(crate) mod model;
-mod places;
-mod snapshot;
 
 use model::{RestoreSummary, WorkspaceWindow, parse_archive, restore_plan};
 

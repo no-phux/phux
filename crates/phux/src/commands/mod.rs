@@ -66,7 +66,6 @@ pub(crate) mod ctx;
 pub(crate) mod decision;
 #[cfg(feature = "decision-inbox")]
 mod decision_live;
-pub(crate) mod detach;
 pub(crate) mod doctor;
 pub(crate) mod download;
 pub(crate) mod duration;
@@ -118,7 +117,6 @@ pub(crate) mod relay;
 pub(crate) mod remote;
 pub(crate) mod remote_target;
 pub(crate) mod rename;
-pub(crate) mod reopen;
 pub(crate) mod report;
 pub(crate) mod resize;
 pub(crate) mod resource;
@@ -142,7 +140,6 @@ pub(crate) mod status;
 pub(crate) mod stdio_bridge;
 pub(crate) mod supervise;
 pub(crate) mod tag;
-pub(crate) mod terminal;
 pub(crate) mod terminfo;
 pub(crate) mod theme;
 pub(crate) mod toml_registry;
@@ -152,8 +149,6 @@ pub(crate) mod upgrade;
 pub(crate) mod upload;
 pub(crate) mod wait;
 // Stalled peers for the run/wait deadline tests.
-#[cfg(test)]
-mod stall_peer;
 pub(crate) mod version;
 pub(crate) mod watch;
 pub(crate) mod whoami;

@@ -2,9 +2,8 @@ use std::path::Path;
 
 use phux_client::attach::AttachError;
 
-use crate::commands::diagnostics::{attach_error_lines, no_server_lines};
-use crate::commands::{parse_selector, sh_quote};
-use phux_client::selector::Selector;
+use crate::commands::diagnostics::{no_server_lines};
+use crate::commands::{sh_quote};
 
 /// Every word is quoted, and an embedded single quote is escaped rather
 /// than terminating the quoting.
@@ -114,58 +113,6 @@ fn no_server_unreachable_socket_names_the_path_and_reason() {
     assert!(json.message.contains("/tmp/s.sock"), "{}", json.message);
 }
 
-/// The three self-explaining attach arms stay single-line (`phux-roz`: the
-/// no-server one is copy-pasteable). A disconnect that reaches the printer
-/// without the reconnect window names the SERVER log, where the reason
-/// lives; the fallthrough names this client's own log and
-/// the client protocol triple, since a `Protocol` error usually means the
-/// binaries disagree.
-#[test]
-fn attach_error_lines_name_their_cause_and_remedy() {
-    let lines = |err: &AttachError| {
-        attach_error_lines(
-            err,
-            Path::new("/tmp/a.sock"),
-            "main",
-            Path::new("/state/phux/client-42.log"),
-            None,
-        )
-    };
-    for (err, line) in [
-        (
-            refused_io(),
-            "no server at /tmp/a.sock. Start one with: phux server --ensure",
-        ),
-        (
-            AttachError::Refused("no such session".to_owned()),
-            "server refused attach: no such session",
-        ),
-    ] {
-        assert_eq!(lines(&err), [line]);
-    }
-    let server_log = phux_config::instance::server_log_path();
-    assert_eq!(
-        lines(&AttachError::Disconnected),
-        [
-            "the server closed the connection unexpectedly".to_owned(),
-            format!("server log: {}", server_log.display()),
-            DOCTOR.to_owned(),
-        ]
-    );
-    let version = phux_protocol::PROTOCOL_VERSION;
-    assert_eq!(
-        lines(&AttachError::Protocol("bad frame".to_owned())),
-        [
-            "attach failed: protocol error: bad frame".to_owned(),
-            "client log: /state/phux/client-42.log".to_owned(),
-            format!(
-                "{DOCTOR} (client protocol {}.{}.{})",
-                version.major, version.minor, version.patch,
-            ),
-        ]
-    );
-}
-
 /// What a 2.0 server answers this build, word for word, and what a 0.9 one did.
 fn version_refusals() -> [String; 2] {
     let version = phux_protocol::PROTOCOL_VERSION;
@@ -180,22 +127,6 @@ fn version_refusals() -> [String; 2] {
         ),
         format!("{offered} 0.9.x; update the phux server so protocol major.minor match"),
     ]
-}
-
-/// A live server of another version is explained by which side to update, the
-/// same for connecting and attaching.
-#[test]
-fn a_server_of_another_version_is_never_called_stale_or_to_be_stopped() {
-    let socket = Path::new("/tmp/other.sock");
-    let log = Path::new("/state/phux/server.log");
-    for message in version_refusals() {
-        let err = AttachError::IncompatibleProtocol(message.clone());
-        for pid in [Some(4242), None] {
-            let lines = no_server_lines(&err, socket, "ls", log, pid);
-            assert_eq!(attach_error_lines(&err, socket, "main", log, pid), lines);
-            assert_names_the_older_side(&lines.join("\n"), &message);
-        }
-    }
 }
 
 /// A scripted server that refuses `HELLO` in 2.0's words and in 0.9's. Every
@@ -294,12 +225,23 @@ fn assert_names_the_older_side(text: &str, message: &str) {
     }
 }
 
-/// The grammar itself is tested in `phux_client::selector`; the CLI
-/// door adds only the absent-target default.
+/// A live server of another version is explained by which side to update.
 #[test]
-fn parse_selector_defaults_to_the_focused_session() {
-    assert_eq!(parse_selector(None, false).unwrap(), Selector::Current);
-    assert!(parse_selector(Some(""), false).is_err());
+fn a_server_of_another_version_is_never_called_stale_or_to_be_stopped() {
+    let socket = Path::new("/tmp/other.sock");
+    let log = Path::new("/state/phux/server.log");
+    for message in version_refusals() {
+        let err = AttachError::IncompatibleProtocol(message.clone());
+        for pid in [Some(4242), None] {
+            let lines = no_server_lines(&err, socket, "ls", log, pid);
+            assert_names_the_older_side(&lines.join("\n"), &message);
+        }
+    }
+}
+
+/// A selector that names nothing is told in the words of 2.0.
+#[test]
+fn a_wrong_selector_is_told_how_one_is_written() {
     let refusal = crate::commands::parse_target(Some("=")).unwrap_err();
     assert_eq!(refusal.err.code, "invalid_selector");
     assert!(refusal.err.remedy.contains("NAME:TAB.PANE"), "{refusal:?}");

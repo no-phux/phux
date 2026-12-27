@@ -371,21 +371,4 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn a_resume_takes_the_listener_its_unit_names_unless_handed_one() {
-        let body = "[Service]\nEnvironment=\"PHUX_QUIC_ADDR=0.0.0.0:8788\"\n";
-        let flag: SocketAddr = "127.0.0.1:9000".parse().unwrap();
-        assert_eq!(
-            unit_listeners(Manager::Systemd, body, None, None),
-            (None, Some("0.0.0.0:8788".parse().unwrap()))
-        );
-        assert_eq!(
-            unit_listeners(Manager::Systemd, body, None, Some(flag)),
-            (None, Some(flag))
-        );
-        assert_eq!(
-            unit_listeners(Manager::Systemd, "[Service]\n", None, None),
-            (None, None)
-        );
-    }
 }

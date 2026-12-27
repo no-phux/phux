@@ -2,12 +2,10 @@
 
 use std::path::PathBuf;
 
-use phux_client::attach::{AttachError, CertTrust, Dial};
 
-use super::{
-    Bootstrap, ServerSpec, ServerTarget, bootstrap_for, dial_entry, entry_refusal,
-    ladder_refusal_error, ssh_only_refusal,
-};
+use phux_client::attach::CertTrust;
+
+use super::*;
 use crate::commands::attach::native::DialRefusal;
 use crate::commands::json_err::codes;
 use crate::commands::remote::RemoteEntry;
@@ -33,29 +31,6 @@ fn entry(endpoint: &str, fingerprint: Option<&str>) -> RemoteEntry {
         color: None,
         paused: false,
     }
-}
-
-/// No `--remote` means the local socket, exactly as before this module:
-/// `--socket` when given, the default path otherwise.
-#[test]
-fn a_spec_without_remote_is_the_local_socket() {
-    let rt = runtime();
-    let explicit = ServerSpec::local(Some(PathBuf::from("/tmp/x.sock")))
-        .resolve(&rt, "ls", false)
-        .expect("local resolves");
-    assert_eq!(
-        explicit.socket_path(),
-        Some(PathBuf::from("/tmp/x.sock").as_path())
-    );
-    assert!(!explicit.is_remote());
-
-    let default = ServerSpec::default()
-        .resolve(&rt, "ls", false)
-        .expect("default resolves");
-    assert_eq!(
-        default.socket_path(),
-        Some(phux_config::socket::default_socket_path().as_path())
-    );
 }
 
 /// `--socket` and `--remote` name two different servers; the helper
@@ -84,73 +59,6 @@ fn a_malformed_target_is_a_usage_error() {
         .resolve(&runtime(), "ls", true)
         .expect_err("must refuse");
     assert_eq!(err, std::process::ExitCode::from(2));
-}
-
-/// A registered loopback QUIC entry dials without a pin, like
-/// `phux attach --quic 127.0.0.1:PORT`.
-#[test]
-fn a_loopback_quic_entry_dials_without_a_pin() {
-    let remote = dial_entry(
-        &runtime(),
-        &entry("quic://127.0.0.1:8788", None),
-        "ls",
-        false,
-    )
-    .expect("loopback quic dials");
-    assert!(remote.loopback);
-    let Dial::Quic(quic) = &remote.dial else {
-        panic!("expected a QUIC dial, got {:?}", remote.dial);
-    };
-    assert!(matches!(quic.trust, CertTrust::SkipVerify));
-    assert_eq!(quic.addr.port(), 8788);
-}
-
-#[test]
-fn a_pinned_routable_entry_carries_its_pin() {
-    let quic = dial_entry(
-        &runtime(),
-        &entry("quic://203.0.113.7:8788", Some("ab")),
-        "ls",
-        false,
-    )
-    .expect("a pinned routable quic entry dials");
-    assert!(!quic.loopback);
-    let Dial::Quic(dial) = &quic.dial else {
-        panic!("expected a QUIC dial, got {:?}", quic.dial);
-    };
-    // No CA is pinned for this leaf, so the dial pins the leaf and learns
-    // nothing.
-    assert_eq!(dial.trust, CertTrust::Pinned("ab".to_owned()));
-
-    // A routable wss:// dial also needs a bearer token, as under attach.
-    let dir = tempfile::tempdir().expect("tempdir");
-    let token_file = dir.path().join("mini.token");
-    std::fs::write(&token_file, format!("{}\n", "a".repeat(64))).expect("write token");
-    let mut wss_entry = entry("wss://203.0.113.7:8787", Some("cd"));
-    wss_entry.token_file = Some(token_file);
-    let wss = dial_entry(&runtime(), &wss_entry, "ls", false)
-        .expect("a pinned, tokened routable wss entry dials");
-    let Dial::Ws(dial) = &wss.dial else {
-        panic!("expected a WebSocket dial, got {:?}", wss.dial);
-    };
-    assert_eq!(dial.trust, CertTrust::Pinned("cd".to_owned()));
-}
-
-#[test]
-fn unauthenticated_routable_entries_are_refused() {
-    let rt = runtime();
-    assert!(dial_entry(&rt, &entry("quic://203.0.113.7:8788", None), "ls", false).is_err());
-    assert!(
-        dial_entry(
-            &rt,
-            &entry("wss://203.0.113.7:8787", Some("ab")),
-            "ls",
-            false
-        )
-        .is_err(),
-        "a routable wss dial with no token must refuse"
-    );
-    assert!(dial_entry(&rt, &entry("ssh://me@mini", None), "ls", true).is_err());
 }
 
 /// Every planner refusal is worded for the registry entry, never for
@@ -261,32 +169,75 @@ fn a_ladder_refusal_splits_into_message_and_remedy() {
     );
 }
 
+/// Reading from a machine nobody added must not set it up; a verb that changes
+/// something there still may, unless it was asked for JSON.
 #[test]
-fn a_remote_failure_names_the_host_and_uses_the_transport_codes() {
-    let remote = dial_entry(
-        &runtime(),
-        &entry("quic://127.0.0.1:8788", None),
-        "ls",
-        false,
-    )
-    .expect("dials");
-    let gone = remote.failure(&AttachError::Disconnected, "ls");
-    assert_eq!(gone.code, codes::SERVER_DISCONNECTED);
-    assert!(gone.message.contains("mini") && gone.message.contains("quic://127.0.0.1:8788"));
+fn only_a_verb_that_changes_something_pairs_an_unregistered_host() {
+    for verb in [
+        "ls", "version", "whoami", "doctor", "upload", "download", "cp",
+    ] {
+        assert_eq!(bootstrap_for(verb, false), Bootstrap::Never, "{verb}");
+    }
+    for verb in ["new", "kill", "rename", "detach", "forward"] {
+        assert_eq!(bootstrap_for(verb, false), Bootstrap::Auto, "{verb}");
+        assert_eq!(bootstrap_for(verb, true), Bootstrap::Never, "{verb}");
+    }
+}
 
-    let refused = remote.failure(&AttachError::Unreachable("timeout".to_owned()), "ls");
-    assert_eq!(refused.code, codes::TRANSPORT);
-    // Loopback never earns the overlay hint.
+/// What `phux ls --remote mini` dials for this entry.
+fn dial_entry(entry: &RemoteEntry) -> Result<RemoteServer, CliError> {
+    plan_entry_inner(&runtime(), entry, "ls", false)
+}
+
+/// A registered loopback QUIC entry dials without a pin, like
+/// `phux attach --quic 127.0.0.1:PORT`.
+#[test]
+fn a_loopback_quic_entry_dials_without_a_pin() {
+    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None))
+    .expect("loopback quic dials");
+    assert!(remote.loopback);
+    let Dial::Quic(quic) = &remote.dial else {
+        panic!("expected a QUIC dial, got {:?}", remote.dial);
+    };
+    assert!(matches!(quic.trust, CertTrust::SkipVerify));
+    assert_eq!(quic.addr.port(), 8788);
+}
+
+#[test]
+fn a_pinned_routable_entry_carries_its_pin() {
+    let quic = dial_entry(&entry("quic://203.0.113.7:8788", Some("ab")))
+    .expect("a pinned routable quic entry dials");
+    assert!(!quic.loopback);
+    let Dial::Quic(dial) = &quic.dial else {
+        panic!("expected a QUIC dial, got {:?}", quic.dial);
+    };
+    // No CA is pinned for this leaf, so the dial pins the leaf and learns
+    // nothing.
+    assert_eq!(dial.trust, CertTrust::Pinned("ab".to_owned()));
+
+    // A routable wss:// dial also needs a bearer token, as under attach.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let token_file = dir.path().join("mini.token");
+    std::fs::write(&token_file, format!("{}\n", "a".repeat(64))).expect("write token");
+    let mut wss_entry = entry("wss://203.0.113.7:8787", Some("cd"));
+    wss_entry.token_file = Some(token_file);
+    let wss = dial_entry(&wss_entry)
+        .expect("a pinned, tokened routable wss entry dials");
+    let Dial::Ws(dial) = &wss.dial else {
+        panic!("expected a WebSocket dial, got {:?}", wss.dial);
+    };
+    assert_eq!(dial.trust, CertTrust::Pinned("cd".to_owned()));
+}
+
+#[test]
+fn unauthenticated_routable_entries_are_refused() {
+    assert!(dial_entry(&entry("quic://203.0.113.7:8788", None)).is_err());
     assert!(
-        refused.remedy.contains("phux host ls"),
-        "{}",
-        refused.remedy
+        dial_entry(&entry("wss://203.0.113.7:8787", Some("ab")))
+        .is_err(),
+        "a routable wss dial with no token must refuse"
     );
-
-    let target = ServerTarget::Remote(Box::new(remote));
-    assert!(target.is_remote());
-    assert_eq!(target.socket_path(), None);
-    assert!(matches!(target.dial(), Dial::Quic(_)));
+    assert!(dial_entry(&entry("ssh://me@mini", None)).is_err());
 }
 
 /// A session the server ended mid-handshake reads as a refused machine,
@@ -294,12 +245,7 @@ fn a_remote_failure_names_the_host_and_uses_the_transport_codes() {
 /// no enrolled certificate.
 #[test]
 fn a_session_ended_in_the_handshake_reads_as_a_refused_machine() {
-    let remote = dial_entry(
-        &runtime(),
-        &entry("quic://127.0.0.1:8788", None),
-        "ls",
-        false,
-    )
+    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None))
     .expect("dials");
     let eof = std::io::Error::new(
         std::io::ErrorKind::UnexpectedEof,
@@ -321,17 +267,20 @@ fn a_session_ended_in_the_handshake_reads_as_a_refused_machine() {
     );
 }
 
-/// Reading from a machine nobody added must not set it up; a verb that changes
-/// something there still may, unless it was asked for JSON.
 #[test]
-fn only_a_verb_that_changes_something_pairs_an_unregistered_host() {
-    for verb in [
-        "ls", "version", "whoami", "doctor", "upload", "download", "cp",
-    ] {
-        assert_eq!(bootstrap_for(verb, false), Bootstrap::Never, "{verb}");
-    }
-    for verb in ["new", "kill", "rename", "detach", "forward"] {
-        assert_eq!(bootstrap_for(verb, false), Bootstrap::Auto, "{verb}");
-        assert_eq!(bootstrap_for(verb, true), Bootstrap::Never, "{verb}");
-    }
+fn a_remote_failure_names_the_host_and_uses_the_transport_codes() {
+    let remote = dial_entry(&entry("quic://127.0.0.1:8788", None))
+    .expect("dials");
+    let gone = remote.failure(&AttachError::Disconnected, "ls");
+    assert_eq!(gone.code, codes::SERVER_DISCONNECTED);
+    assert!(gone.message.contains("mini") && gone.message.contains("quic://127.0.0.1:8788"));
+
+    let refused = remote.failure(&AttachError::Unreachable("timeout".to_owned()), "ls");
+    assert_eq!(refused.code, codes::TRANSPORT);
+    // Loopback never earns the overlay hint.
+    assert!(
+        refused.remedy.contains("phux host ls"),
+        "{}",
+        refused.remedy
+    );
 }
