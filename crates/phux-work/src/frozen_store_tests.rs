@@ -1,6 +1,6 @@
 //! Frozen work stores: what an already-released keeper left on disk.
 //!
-//! The newest fixture of each [`history`] must be what this image writes for
+//! The newest fixture of the [`history`] must be what this image writes for
 //! it, byte for byte. Every fixture, old or new, must open with nothing
 //! lost, read back as what happened, and answer a retry of each operation it
 //! recorded. `phux_frozen::sqlite` says how to freeze a change.
@@ -10,63 +10,39 @@
 use std::path::Path;
 
 use phux_frozen::{fields, sqlite};
-use phux_protocol::ids::AuthorityId;
 use serde_json::Value;
 
+use crate::Store;
 use crate::coord::{Claim, ClaimFilter, ClaimOutcome, Mail, TakeClaim};
-use crate::{Error, ListFilter, Objective, ObjectiveState, Store};
 
 mod history;
-use history::{
-    AUTHORITY, History, MAIL, TASKS, alias, inbox, messages, released, start, tick, wait, written,
-};
+use history::{MAIL, TASKS, inbox, messages, released, tick, wait, written};
 
 type Outcome<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-/// Run `check` on a copy of every fixture of `history`.
-fn each(history: &History, check: fn(&Path, &mut Store) -> Outcome) -> Outcome {
-    let format = sqlite::Store::new(history.format);
+/// Run `check` on a copy of every fixture of `format`.
+fn each(name: &str, check: fn(&Path, &mut Store) -> Outcome) -> Outcome {
+    let format = sqlite::Store::new(name);
     for fixture in format.fixtures()? {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("work-v1.sqlite");
         fixture.restore(&path)?;
         let mut store = Store::open(&path)?;
         format.keeps(&fixture, &released(&path)?)?;
-        check(&path, &mut store)
-            .map_err(|error| format!("{}/{}: {error}", history.format, fixture.name))?;
+        check(&path, &mut store).map_err(|error| format!("{name}/{}: {error}", fixture.name))?;
     }
     Ok(())
 }
 
 #[test]
 fn this_image_writes_the_newest_frozen_stores() -> Outcome {
-    for history in [TASKS, MAIL] {
-        sqlite::Store::new(history.format).is_newest(&written(&history)?, history.unwritten)?;
-    }
-    Ok(())
+    sqlite::Store::new(MAIL.format).is_newest(&written(&MAIL)?, MAIL.unwritten)
 }
 
 /// A field added to a stored type does not compile here until it is listed,
 /// and then fails until the newest fixture fills it.
 #[test]
 fn the_newest_frozen_stores_fill_every_stored_field() -> Outcome {
-    let mut tasks = crate::start::frozen_fields().to_vec();
-    tasks.push(fields!(
-        "operation.result_json",
-        Objective {
-            id,
-            alias,
-            repo,
-            title,
-            description,
-            state,
-            revision,
-            archived,
-            created_at,
-            updated_at,
-        }
-    ));
-    sqlite::Store::new(TASKS.format).fills(&tasks, TASKS.unwritten)?;
     let mail = [
         fields!(
             "operation.result_json",
@@ -96,67 +72,42 @@ fn the_newest_frozen_stores_fill_every_stored_field() -> Outcome {
     sqlite::Store::new(MAIL.format).fills(&mail, MAIL.unwritten)
 }
 
+/// Nothing writes tasks any more, so their fixtures stay as they are.
 #[test]
-fn every_released_task_and_run_reads_back() -> Outcome {
-    each(&TASKS, |path, store| {
-        let list = |archived| {
-            store.list(&ListFilter {
-                repo: None,
-                archived,
-            })
-        };
-        let tasks = list(false)?;
-        let states: Vec<_> = tasks.iter().map(|task| task.state).collect();
+fn every_released_task_reads_back() -> Outcome {
+    each(TASKS, |path, store| {
+        let before = released(path)?;
+        let tasks = crate::old_tasks(path)?;
+        let seen: Vec<_> = tasks
+            .iter()
+            .map(|task| (task.state.as_str(), task.archived))
+            .collect();
         assert_eq!(
-            states,
+            seen,
             [
-                ObjectiveState::Done,
-                ObjectiveState::Working,
-                ObjectiveState::Queued,
-                ObjectiveState::NeedsYou,
-                ObjectiveState::DoneUnchecked,
-                ObjectiveState::Todo,
+                ("done", false),
+                ("working", false),
+                ("queued", false),
+                ("needs_you", false),
+                ("done_unchecked", false),
+                ("failed", true),
+                ("todo", false),
             ]
         );
-        assert_eq!(
-            [&tasks[0].created_at, &tasks[0].updated_at],
-            [&tick(0), &tick(2)]
-        );
-        let archived = list(true)?;
-        assert_eq!((archived.len(), archived[0].revision), (1, 3));
-        assert_eq!(archived[0].title, "It's task 6");
-        assert_eq!(store.show(&alias(7))?.description, "Two\nlines");
-        let signal = store.signals(&alias(4))?.remove(0);
-        assert_eq!(
-            [signal.body, signal.created_at],
-            ["the grant is gone".to_owned(), tick(5)]
-        );
-
-        let runs = store.open_runs()?;
-        let running = start(2, true, 13)?;
-        assert_eq!(runs.len(), 2);
-        assert_eq!(runs[0].alias, alias(2));
-        let execution = running.launch.as_ref().and_then(|b| b.execution.clone());
-        assert_eq!(runs[0].execution, execution);
-        assert_eq!(runs[0].terminal_id.as_deref(), Some("7"));
-        assert_eq!((&runs[1].alias, &runs[1].execution), (&alias(3), &None));
-        assert_eq!(runs[1].repo_root, "/home/u/proj");
-        assert_eq!(runs[1].authority, AuthorityId::parse(AUTHORITY));
-
-        let before = released(path)?;
-        for retry in &TASKS.steps[1..] {
-            retry(store)?;
-        }
-        assert_eq!(released(path)?, before, "a retry is answered, not repeated");
-        let again = store.commit_start(running.clone())?;
-        assert_eq!(again.binding, running.launch);
+        assert_eq!(tasks[5].title, "It's task 6");
+        assert_eq!(tasks[6].description, "Two\nlines");
+        assert_eq!((&*tasks[6].alias, &*tasks[6].repo), ("phux/7", "phux"));
+        assert_eq!(tasks[0].updated_at, tick(2));
+        store.send_mail(&messages()?[0])?;
+        assert_eq!(crate::old_tasks(path)?, tasks, "mail leaves them alone");
+        assert_ne!(released(path)?, before);
         Ok(())
     })
 }
 
 #[test]
 fn every_released_message_and_claim_reads_back() -> Outcome {
-    each(&MAIL, |path, store| {
+    each(MAIL.format, |path, store| {
         let before = released(path)?;
         for message in messages()? {
             let again = store.send_mail(&message)?;
@@ -219,24 +170,7 @@ fn reordered(value: Value, reverse: bool) -> Value {
 /// retry is the same request in any order, and another request in none.
 #[test]
 fn a_retry_is_recognized_in_any_key_order() -> Outcome {
-    each(&TASKS, |path, store| {
-        for reverse in [false, true] {
-            reorder_requests(store, reverse)?;
-            let before = released(path)?;
-            for retry in &TASKS.steps[1..] {
-                retry(store)?;
-            }
-            assert_eq!(released(path)?, before, "answered, not repeated");
-            let first = start(1, true, 11)?;
-            assert!(store.replay_start(&first)?.is_some());
-            let mut other = first;
-            other.model = "model-2".to_owned();
-            let refused = store.commit_start(other);
-            assert!(matches!(refused, Err(Error::OperationConflict { .. })));
-        }
-        Ok(())
-    })?;
-    each(&MAIL, |_, store| {
+    each(MAIL.format, |_, store| {
         for reverse in [false, true] {
             reorder_requests(store, reverse)?;
             for message in messages()? {

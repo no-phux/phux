@@ -1,5 +1,4 @@
-//! The work API every surface uses: the CLI, Lead, the board, MCP, and later
-//! the desktop. A [`Client`] sends each call to the store's keeper and starts
+//! What the CLI and MCP use. A [`Client`] sends each call to the store's keeper and starts
 //! one when none answers, or hands it to an [`Exchange`] that carries it to a
 //! keeper on another host.
 
@@ -12,13 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::error::Error;
-use crate::id::Alias;
 use crate::service::Endpoint;
-use crate::start::{LaunchQueued, OpenRun, StartApplied, StartPlan, StartRequest};
-use crate::store::{
-    AddObjective, Applied, EditObjective, ListFilter, Objective, RaiseSignal, RevisionEdit, Signal,
-    StateEdit,
-};
 use crate::wire::{BUILD, Envelope, Fault, Request, Response};
 
 // Each call names the only reply it accepts, even when variants share a payload type.
@@ -182,107 +175,6 @@ impl Client {
         matches!(self.route, Route::Remote(_))
     }
 
-    /// Insert an objective. See [`crate::Store::add`].
-    ///
-    /// # Errors
-    ///
-    /// The store's errors, [`Error::Busy`] when no keeper answers in time,
-    /// and [`Error::Keeper`] when the exchange breaks.
-    pub fn add(&self, request: AddObjective) -> Result<Applied, Error> {
-        reply!(self.call(Request::Add(request))?, Applied)
-    }
-
-    /// Objectives matching `filter`.
-    pub fn list(&self, filter: ListFilter) -> Result<Vec<Objective>, Error> {
-        reply!(self.call(Request::List(filter))?, Objectives)
-    }
-
-    /// One objective.
-    pub fn show(&self, alias: Alias) -> Result<Objective, Error> {
-        reply!(self.call(Request::Show { alias })?, Objective)
-    }
-
-    /// Change a title or description.
-    pub fn edit(&self, request: EditObjective) -> Result<Applied, Error> {
-        reply!(self.call(Request::Edit(request))?, Applied)
-    }
-
-    /// Archive an objective.
-    pub fn archive(&self, request: RevisionEdit) -> Result<Applied, Error> {
-        reply!(self.call(Request::Archive(request))?, Applied)
-    }
-
-    /// Restore an archived objective.
-    pub fn restore(&self, request: RevisionEdit) -> Result<Applied, Error> {
-        reply!(self.call(Request::Restore(request))?, Applied)
-    }
-
-    /// Write an objective's state.
-    pub fn record_state(&self, request: StateEdit) -> Result<Applied, Error> {
-        reply!(self.call(Request::RecordState(request))?, Applied)
-    }
-
-    /// Record a signal on an objective.
-    pub fn raise_signal(&self, request: RaiseSignal) -> Result<Applied, Error> {
-        reply!(self.call(Request::RaiseSignal(request))?, Applied)
-    }
-
-    /// An objective's signals.
-    pub fn signals(&self, alias: Alias) -> Result<Vec<Signal>, Error> {
-        reply!(self.call(Request::Signals { alias })?, Signals)
-    }
-
-    /// Whether `request` would launch or queue. Does not write.
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::add`], plus the start refusals.
-    pub fn plan_start(&self, request: &StartRequest) -> Result<StartPlan, Error> {
-        reply!(self.call(Request::PlanStart(request.clone()))?, StartPlan)
-    }
-
-    /// The stored start when `request` repeats an admitted operation.
-    pub fn replay_start(&self, request: &StartRequest) -> Result<Option<StartApplied>, Error> {
-        reply!(
-            self.call(Request::ReplayStart(request.clone()))?,
-            StartReplay
-        )
-    }
-
-    /// Insert the run and, when `request.launch` is set, its binding.
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::add`], plus [`Error::AtCapacity`].
-    pub fn commit_start(&self, request: StartRequest) -> Result<StartApplied, Error> {
-        reply!(self.call(Request::CommitStart(request))?, StartApplied)
-    }
-
-    /// Live runs, oldest first.
-    pub fn open_runs(&self) -> Result<Vec<OpenRun>, Error> {
-        reply!(self.call(Request::OpenRuns)?, OpenRuns)
-    }
-
-    /// Admit a queued run. See [`crate::Store::launch_queued`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Client::add`], plus [`Error::AtCapacity`].
-    pub fn launch_queued(&self, request: LaunchQueued) -> Result<StartApplied, Error> {
-        reply!(self.call(Request::LaunchQueued(request))?, StartApplied)
-    }
-
-    /// The stored promotion when `operation_id` was already admitted.
-    pub fn replay_launch(
-        &self,
-        operation_id: crate::id::OperationId,
-    ) -> Result<Option<StartApplied>, Error> {
-        reply!(
-            self.call(Request::ReplayLaunch { operation_id })?,
-            StartReplay
-        )
-    }
-
     fn call(&self, request: Request) -> Result<Response, Error> {
         self.call_within(request, prompt())
     }
@@ -301,6 +193,9 @@ impl Client {
         }
     }
 }
+
+/// The v1 List request: every keeper that ever was can read it.
+const PROBE: &str = r#"{"build":"BUILD","request":{"op":"list","repo":null,"archived":false}}"#;
 
 impl Local {
     /// A legacy parser can reject a new operation before checking compatibility.
@@ -322,10 +217,7 @@ impl Local {
         if !legacy_rejection {
             return classify_reply(response);
         }
-        let probe = encode_request(Request::List(ListFilter {
-            repo: None,
-            archived: false,
-        }))?;
+        let probe = format!("{}\n", PROBE.replace("BUILD", BUILD));
         let probe_stream = UnixStream::connect(&self.endpoint.socket)
             .map_err(|err| Error::Keeper(format!("legacy compatibility probe: {err}")))?;
         match exchange(&probe_stream, &probe, prompt())? {

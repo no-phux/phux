@@ -20,16 +20,15 @@ coordination, not a second store to bridge or restore.
 
 One keeper process is the only writer to a work store; shared work has one
 authoritative home store, not independently writable replicas. Mission control
-is a client composition over that store, not another work authority (accepted
-keeper constraint from [historical ADR-0173][keeper-design]).
+keeps its tasks with the session they are for, on that session's server, and
+is not another work authority (accepted keeper constraint from [historical ADR-0173][keeper-design]).
 
 The shipping [keeper exchange](../crates/phux-work/src/wire.rs) is a private
 local-socket interface between equal builds, **not** a public cross-host
 coordinator protocol. Joined satellites use their hub's mail and claims via
 the [hub work-store route](./remote.md#mail-across-a-hub), not a multi-host
-task coordinator. The internal event-authority core ships as `phux-coordinator`
-(library only); the paired-only `phux-coordinator/1` endpoint and external
-fencing witness in [historical ADR-0097][coordinator-design] do not ship.
+task coordinator. The coordinator of [historical ADR-0097][coordinator-design]
+does not ship.
 Ordinary QUIC terminal attach is not a substitute.
 
 ## Sharded federation
@@ -55,8 +54,8 @@ During a partition, independent authorities continue local work; report
 missing branches as partial. Never turn silence into completion, free
 capacity, or permission to replace work. Retries keep the same operation
 identity and destination; after receipts expire, reconcile before reissuing.
-Moving a writer fences the old one; the internal coordinator's local witness
-cannot establish this across hosts. Conversation state stays with its
+Moving a writer fences the old one, and nothing here can do that across
+hosts. Conversation state stays with its
 provider; clients share observations, not layout, scheduler, or conversation
 format.
 

@@ -84,7 +84,6 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-agent-rules` | agent detection manifests |
 | `phux-dial` | QUIC/WebSocket dialing, TLS pinning, [quictun](https://github.com/no-phux/quictun) binding |
 | `phux-work` | SQLite store of mail and claims with a single-writer keeper |
-| `phux-coordinator` | durable coordinator event authority: witness fence, command admission, event log, projection, retention |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts |

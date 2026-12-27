@@ -1,6 +1,6 @@
 [package]
 name = "phux-work"
-description = "Durable work store and its keeper: objectives, runs, bindings, signals, and an append-only event log, written only by one keeper per host."
+description = "Mail between agents and claims on paths, written by one keeper per host."
 publish = false
 version.workspace = true
 edition.workspace = true
