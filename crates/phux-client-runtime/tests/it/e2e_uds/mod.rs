@@ -197,7 +197,7 @@ impl Listener for Wakes {
 #[test]
 fn attaches_spawns_types_and_observes_the_published_frame() {
     run_local(async {
-        let live = OldServer::start();
+        let live = OldServer::start().unwrap();
         let client = Runtime::connect(Target::uds(&live.socket), options()).expect("connect");
         let wakes = Arc::new(Wakes {
             count: AtomicUsize::new(0),
@@ -239,8 +239,9 @@ fn attaches_spawns_types_and_observes_the_published_frame() {
 
         client.close();
         wait_for_status(&client, Status::Closed).await;
-        live.stop().await;
-    });
+        live.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 #[test]
@@ -250,13 +251,13 @@ fn attaches_spawns_types_and_observes_the_published_frame() {
 )]
 fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let proxy_socket = server.dir().join("proxy.sock");
 
         // A second real client creates and owns beta. Its spawn below is
         // foreign to the runtime client, so only ATTACH_RESOURCE can open
         // that pane's stream on the runtime's existing socket.
-        let mut controller = phux_old_server::connect(&server.socket).await;
+        let mut controller = phux_old_server::connect(&server.socket).await.unwrap();
         send_frame(
             &mut controller,
             &FrameKind::Attach {
@@ -272,15 +273,18 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
                 role_policy: None,
             },
         )
-        .await;
+        .await
+        .unwrap();
         recv_until(&mut controller, |frame| {
             matches!(frame, FrameKind::Attached { .. }).then_some(())
         })
-        .await;
+        .await
+        .unwrap();
         recv_until(&mut controller, |frame| {
             matches!(frame, FrameKind::AttachReady { attach_id: 77 }).then_some(())
         })
-        .await;
+        .await
+        .unwrap();
         let beta_live = controller_spawn_cat(&mut controller, 87).await;
 
         let dials = Arc::new(AtomicUsize::new(0));
@@ -337,21 +341,22 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
         client.close();
         proxy.abort();
         drop(controller);
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 #[test]
 fn reconnects_through_the_ladder_after_a_server_restart() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let socket = server.socket.clone();
         let client = Runtime::connect(Target::uds(&socket), options()).expect("connect");
         wait_for_status(&client, Status::Attached).await;
         let first = client.connection_epoch();
         assert_eq!(first, 1, "one connection has opened");
 
-        let tmp = server.stop_for_restart().await;
+        let tmp = server.stop_for_restart().await.unwrap();
         wait_for_status(&client, Status::Connecting).await;
         let lost = wait_for_event(&client, "ConnectionLost", |event| {
             matches!(event, Event::ConnectionLost { .. }).then_some(())
@@ -359,7 +364,7 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
         .await;
         assert_eq!(lost, ());
 
-        let server = OldServer::setup().start_in(tmp);
+        let server = OldServer::setup().start_in(tmp).unwrap();
         wait_for_status(&client, Status::Attached).await;
         assert!(client.with_control(|c| c.attached_once()));
         // The handle outlived the socket, so the epoch is what a consumer
@@ -375,8 +380,9 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
         wait_for_text(&client, &terminal, "back").await;
 
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// Every acknowledged line resolves exactly once across a server restart
@@ -389,7 +395,7 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
 fn acknowledged_input_across_a_server_restart_always_resolves() {
     use phux_client_runtime::control::DeliveryOutcome;
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let socket = server.socket.clone();
         let client = Runtime::connect(Target::uds(&socket), options()).expect("connect");
         wait_for_status(&client, Status::Attached).await;
@@ -400,11 +406,11 @@ fn acknowledged_input_across_a_server_restart_always_resolves() {
         // have read the hangup.
         server.end();
         let as_it_dies = client.apply_line(&terminal, "as-it-dies");
-        let tmp = server.stop_for_restart().await;
+        let tmp = server.stop_for_restart().await.unwrap();
         wait_for_status(&client, Status::Connecting).await;
         let while_down = client.apply_line(&terminal, "while-down");
 
-        let server = OldServer::setup().start_in(tmp);
+        let server = OldServer::setup().start_in(tmp).unwrap();
         wait_for_status(&client, Status::Attached).await;
 
         let mut outcomes = std::collections::HashMap::new();
@@ -434,8 +440,9 @@ fn acknowledged_input_across_a_server_restart_always_resolves() {
         );
 
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// An acknowledged line submitted into a half-open connection resolves
@@ -446,9 +453,9 @@ fn acknowledged_input_across_a_server_restart_always_resolves() {
 fn acknowledged_input_into_a_half_open_link_resolves_promptly() {
     use phux_client_runtime::control::DeliveryOutcome;
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let relay = server.dir().join("relay.sock");
-        drop(phux_old_server::connect(&server.socket).await);
+        drop(phux_old_server::connect(&server.socket).await.unwrap());
         let frozen_below = freezable_relay(server.socket.clone(), &relay);
         // options() keeps the production probe timeout, so the bound below is
         // the real one.
@@ -484,8 +491,9 @@ fn acknowledged_input_into_a_half_open_link_resolves_promptly() {
         wait_for_text(&client, &terminal, "through-the-black-hole").await;
 
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// The mobile lane after a server restart that reuses the seed terminal's
@@ -495,7 +503,7 @@ fn acknowledged_input_into_a_half_open_link_resolves_promptly() {
 #[test]
 fn a_reused_terminal_id_publishes_the_new_incarnation_after_restart() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let socket = server.socket.clone();
         let mut opts = options();
         opts.control.attach = None;
@@ -519,9 +527,9 @@ fn a_reused_terminal_id_publishes_the_new_incarnation_after_restart() {
         assert!(send_text(&client, &seed_id, "before-restart\r"));
         wait_for_text(&client, &seed_id, "before-restart").await;
 
-        let tmp = server.stop_for_restart().await;
+        let tmp = server.stop_for_restart().await.unwrap();
         wait_for_status(&client, Status::Connecting).await;
-        let server = OldServer::setup().start_in(tmp);
+        let server = OldServer::setup().start_in(tmp).unwrap();
         wait_until("the reconnect to attach", || {
             client.connection_epoch() > 1 && client.status() == Status::Attached
         })
@@ -542,8 +550,9 @@ fn a_reused_terminal_id_publishes_the_new_incarnation_after_restart() {
         );
 
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 #[test]
@@ -562,5 +571,6 @@ fn a_401_refusal_ends_the_session_without_walking_the_ladder() {
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(accepted.load(Ordering::SeqCst), 1);
         drop(client);
-    });
+    })
+    .unwrap();
 }

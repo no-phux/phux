@@ -32,7 +32,7 @@
   "phux-client-ffi": {
     "allow": 15,
     "unwrap": 142,
-    "expect": 172,
+    "expect": 167,
     "sleep": 7
   },
   "phux-client-runtime": {
@@ -114,9 +114,9 @@
     "sleep": 5
   },
   "phux-old-server": {
-    "allow": 1,
-    "unwrap": 41,
-    "expect": 3,
+    "allow": 0,
+    "unwrap": 0,
+    "expect": 0,
     "sleep": 0
   },
   "phux-page": {

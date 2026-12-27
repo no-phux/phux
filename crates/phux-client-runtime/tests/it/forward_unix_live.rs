@@ -55,7 +55,8 @@ fn a_listed_unix_socket_on_the_server_is_reached_and_no_other_is() {
         unix_target(&unlisted, "other");
         let server = OldServer::setup()
             .config(&format!("[forward]\nallow = [{listed:?}]"))
-            .start_in(tmp);
+            .start_in(tmp)
+            .unwrap();
         let client = connected(&server.socket, "phux-forward-unix").await;
         assert!(client.with_control(|control| control.forward_unix_supported()));
 
@@ -93,8 +94,9 @@ fn a_listed_unix_socket_on_the_server_is_reached_and_no_other_is() {
 
         drop(forwards);
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 #[test]
@@ -103,7 +105,7 @@ fn a_server_listener_reaches_a_unix_socket_here() {
         let tmp = TempDir::new().unwrap();
         let here = tmp.path().join("here.sock");
         unix_target(&here, "here");
-        let server = OldServer::setup().start_in(tmp);
+        let server = OldServer::setup().start_in(tmp).unwrap();
         let client = Arc::new(connected(&server.socket, "phux-forward-unix").await);
 
         // `-R PORT:/path`: the target is this machine's socket.
@@ -142,6 +144,7 @@ fn a_server_listener_reaches_a_unix_socket_here() {
         connecting.await.unwrap();
 
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

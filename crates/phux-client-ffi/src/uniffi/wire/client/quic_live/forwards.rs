@@ -11,6 +11,7 @@ use std::sync::{OnceLock, Weak};
 use super::super::forwards::{WireForward, WireLinkOpening};
 use super::servers::QuicServer;
 use super::*;
+use phux_old_server::Result;
 
 /// A program on the server's loopback that greets each connection with
 /// `name`.
@@ -98,15 +99,15 @@ fn eventually(what: &str, done: impl Fn() -> bool) {
 }
 
 /// A phone attached over QUIC, naming its server `mini`, with `listener`.
-fn attached(listener: Arc<dyn WireListener>) -> (QuicServer, Arc<RemoteClient>) {
-    let server = QuicServer::start();
+fn attached(listener: Arc<dyn WireListener>) -> Result<(QuicServer, Arc<RemoteClient>)> {
+    let server = QuicServer::start()?;
     let remote = server.phone();
     remote.set_machine_name(Some("mini".into()));
     remote.set_listener(listener);
     remote.connect().expect("connect");
     remote.attach_session(SESSION.to_owned());
     wait_for(&remote, |remote| remote.status() == WireStatus::Attached);
-    (server, remote)
+    Ok((server, remote))
 }
 
 struct Wakes(AtomicUsize);
@@ -118,9 +119,9 @@ impl WireListener for Wakes {
 }
 
 #[test]
-fn a_tapped_localhost_link_is_forwarded_reused_reported_and_stopped() {
+fn a_tapped_localhost_link_is_forwarded_reused_reported_and_stopped() -> Result<()> {
     let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
-    let (_server, remote) = attached(wakes.clone());
+    let (_server, remote) = attached(wakes.clone())?;
 
     // The server shares this machine, so the dev server's own port is taken
     // here: a page forwards on another one, and a sign-in, which must come
@@ -209,6 +210,7 @@ fn a_tapped_localhost_link_is_forwarded_reused_reported_and_stopped() {
         remote.list_forwards().is_empty(),
         "nothing started after close"
     );
+    Ok(())
 }
 
 /// An app's listener: each wake drains, and the one a failure delivers
@@ -238,9 +240,9 @@ impl WireListener for Closer {
 }
 
 #[test]
-fn a_listener_that_stops_forwards_from_a_failures_wake_does_not_wait_for_itself() {
+fn a_listener_that_stops_forwards_from_a_failures_wake_does_not_wait_for_itself() -> Result<()> {
     let closer = Arc::new(Closer::default());
-    let (_server, remote) = attached(closer.clone());
+    let (_server, remote) = attached(closer.clone())?;
     closer.remote.set(Arc::downgrade(&remote)).unwrap();
     let (quiet, _) = stopped_dev_server(&remote);
     let _ = remote.take_publication();
@@ -261,6 +263,7 @@ fn a_listener_that_stops_forwards_from_a_failures_wake_does_not_wait_for_itself(
         remote.open_link("local:1".into(), "http://localhost:5173/".into()),
         WireLinkOpening::Refused { .. }
     ));
+    Ok(())
 }
 
 /// An app that drains its publication on every wake and its failures only
@@ -281,9 +284,10 @@ impl WireListener for Drainer {
 }
 
 #[test]
-fn a_held_failure_wakes_a_listener_that_does_not_drain_it_a_bounded_number_of_times() {
+fn a_held_failure_wakes_a_listener_that_does_not_drain_it_a_bounded_number_of_times() -> Result<()>
+{
     let drainer = Arc::new(Drainer::default());
-    let (server, remote) = attached(drainer.clone());
+    let (server, remote) = attached(drainer.clone())?;
     drainer.remote.set(Arc::downgrade(&remote)).unwrap();
     let (quiet, silent) = stopped_dev_server(&remote);
     // The forward's registration is answered first: its reply wakes too.
@@ -312,4 +316,5 @@ fn a_held_failure_wakes_a_listener_that_does_not_drain_it_a_bounded_number_of_ti
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert_eq!(failures[0].remote_port, silent);
     remote.stop_connection();
+    Ok(())
 }

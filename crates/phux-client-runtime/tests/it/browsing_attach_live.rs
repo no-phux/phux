@@ -39,7 +39,7 @@ async fn wait_for_status(client: &Client, status: Status) {
 }
 
 async fn query_attached_clients(socket: &std::path::Path, session: &str) -> u16 {
-    let mut stream = connect(socket).await;
+    let mut stream = connect(socket).await.unwrap();
     send_frame(
         &mut stream,
         &FrameKind::Command {
@@ -49,7 +49,8 @@ async fn query_attached_clients(socket: &std::path::Path, session: &str) -> u16 
             },
         },
     )
-    .await;
+    .await
+    .unwrap();
     recv_until(&mut stream, |frame| match frame {
         FrameKind::CommandResult {
             request_id: 1,
@@ -62,6 +63,7 @@ async fn query_attached_clients(socket: &std::path::Path, session: &str) -> u16 
         _ => None,
     })
     .await
+    .unwrap()
 }
 
 fn rune_like_options() -> ClientOptions {
@@ -83,7 +85,7 @@ fn rune_like_options() -> ClientOptions {
 #[test]
 fn browsing_client_is_counted_as_attached_after_selecting_a_session_and_after_restart() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let socket = server.socket.clone();
 
         let client =
@@ -121,10 +123,10 @@ fn browsing_client_is_counted_as_attached_after_selecting_a_session_and_after_re
 
         // Restart the server: CallerValidated reconnects as browsing again, and
         // re-selecting the session re-anchors the server-side attach.
-        let tmp = server.stop_for_restart().await;
+        let tmp = server.stop_for_restart().await.unwrap();
         wait_for_status(&client, Status::Connecting).await;
 
-        let server = OldServer::setup().start_in(tmp);
+        let server = OldServer::setup().start_in(tmp).unwrap();
         wait_until("reconnected browsing inventory", || {
             client.connection_epoch() > epoch
                 && client.status() == Status::Attached
@@ -152,13 +154,14 @@ fn browsing_client_is_counted_as_attached_after_selecting_a_session_and_after_re
         );
 
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }
 
 /// Make session `name` running `argv` from a raw socket, then leave it.
 async fn create_session(socket: &std::path::Path, name: &str, argv: &[&str]) {
-    let mut stream = connect(socket).await;
+    let mut stream = connect(socket).await.unwrap();
     send_frame(
         &mut stream,
         &FrameKind::Attach {
@@ -174,11 +177,13 @@ async fn create_session(socket: &std::path::Path, name: &str, argv: &[&str]) {
             role_policy: None,
         },
     )
-    .await;
+    .await
+    .unwrap();
     recv_until(&mut stream, |frame| {
         matches!(frame, FrameKind::Attached { .. }).then_some(())
     })
-    .await;
+    .await
+    .unwrap();
 }
 
 /// The server ends a client's event subscription with its attach, and a
@@ -189,7 +194,7 @@ async fn create_session(socket: &std::path::Path, name: &str, argv: &[&str]) {
 #[test]
 fn a_session_ending_after_the_attached_one_leaves_the_topology() {
     run_local(async {
-        let server = OldServer::start();
+        let server = OldServer::start().unwrap();
         let socket = server.socket.clone();
         create_session(&socket, "shown", &["sh"]).await;
         create_session(&socket, "next", &["sh"]).await;
@@ -247,6 +252,7 @@ fn a_session_ending_after_the_attached_one_leaves_the_topology() {
 
         client.close();
         killer.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

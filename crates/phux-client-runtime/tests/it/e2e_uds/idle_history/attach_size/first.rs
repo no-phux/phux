@@ -43,7 +43,7 @@ async fn first_open(hint: bool) -> Open {
         Some((PHONE.cols, PHONE.rows))
     );
     drop((plane, socket));
-    server.stop().await;
+    server.stop().await.unwrap();
     open
 }
 
@@ -60,5 +60,6 @@ fn the_first_session_attach_sends_one_screen_already_at_the_phone_size() {
         // Only the attach's replies lead it, no screen at the old size.
         assert!(ahead.ahead < 2 * 1024, "{ahead:?}");
         assert_eq!(ahead.screen, behind.screen, "the same screen, once");
-    });
+    })
+    .unwrap();
 }

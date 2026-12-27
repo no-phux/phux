@@ -57,8 +57,8 @@ async fn refused(target: Target) {
 #[test]
 fn a_ticket_enrolls_one_key_and_only_that_key_gets_in() {
     run_local(async {
-        let server = OldServer::setup().listen().start();
-        let pairing = server.pair();
+        let server = OldServer::setup().listen().start().unwrap();
+        let pairing = server.pair().unwrap();
         let mut target = Target::quic(pairing.quic.to_string());
         target.cert_fingerprint = Some(pairing.leaf);
         let (key, ticket) = (Key::generate(), pairing.ticket);
@@ -84,6 +84,7 @@ fn a_ticket_enrolls_one_key_and_only_that_key_gets_in() {
         let client = Runtime::connect(with(&target, &chain, key), options()).unwrap();
         wait_for_status(&client, Status::Attached).await;
         client.close();
-        server.stop().await;
-    });
+        server.stop().await.unwrap();
+    })
+    .unwrap();
 }

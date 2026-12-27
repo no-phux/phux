@@ -12,7 +12,7 @@ pub(crate) fn known(
     scopes: &[&str],
     mut target: Target,
 ) -> Target {
-    let device = server.device(scopes);
+    let device = server.device(scopes).unwrap();
     "old".clone_into(&mut target.name);
     target.cert_fingerprint = Some(pairing.leaf);
     target.authority.ca = Some(pairing.authority);
@@ -25,7 +25,7 @@ pub(crate) fn known(
 
 /// `server` over QUIC, for a device that may do what `scopes` say.
 pub(crate) fn quic(server: &OldServer, scopes: &[&str]) -> Target {
-    let pairing = server.pair();
+    let pairing = server.pair().unwrap();
     let target = Target::quic(pairing.quic.to_string());
     known(server, pairing, scopes, target)
 }
