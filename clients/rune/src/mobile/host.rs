@@ -99,6 +99,8 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let state = &mut rt.state;
     let presence = state.take_presence();
     let attached = state.is_attached();
+    // A menu of the system over the terminal must not outlast it.
+    let covered = state.modal().is_some();
     let attaching = state.attaching_now();
     let native = state.native.as_mut();
     let (connection, paste, attach, in_app, paste_menu) =
@@ -121,7 +123,7 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     json!({"connection": connection, "paste": paste, "attach": attach,
         "attaching": attaching, "copied_text": copied, "menu": menu, "menu_request": menu_request,
         "open_urls": urls, "open_in_app": in_app, "haptics": haptics, "presence": presence,
-        "attached": attached, "paste_menu": paste_menu})
+        "attached": attached, "paste_menu": paste_menu, "covered": covered})
 }
 
 /// A pointer's secondary click at (`x`, `y`) in view points: over the
