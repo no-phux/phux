@@ -59,7 +59,7 @@ impl Listening {
             env.quic_addr,
             !connectors.is_empty() || iroh.is_some(),
         );
-        let (posture, engine, fallback) = startup_policy(&env, &policy, is_asked, resuming)?;
+        let (posture, engine, fallback) = startup_policy(&env, policy, is_asked, resuming)?;
         let is_refused = fallback.is_some_and(|fallback| fallback.remote_dropped);
         if is_refused {
             connectors.clear();

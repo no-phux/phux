@@ -461,7 +461,7 @@ impl super::host::Server {
             listens: 0,
             kind,
             proof: (!grant.is_owner() || bearer.is_some())
-                .then(|| WatchedConnection { grant, bearer }),
+                .then_some(WatchedConnection { grant, bearer }),
             chunk: usize::try_from(chunk).unwrap_or(usize::MAX),
             wants: wire::Subscription::default(),
             shown: Drawn::default(),

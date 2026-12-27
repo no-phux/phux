@@ -21,6 +21,10 @@ use phux_protocol::ids::SatelliteHost;
 use tokio::sync::Notify;
 
 pub(crate) mod coord;
+#[expect(
+    dead_code,
+    reason = "2.0 has no shares; they go or come with the owner's answer"
+)]
 pub(crate) mod share;
 use tracing::{debug, info, warn};
 
