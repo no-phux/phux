@@ -200,7 +200,6 @@ impl Scene {
     }
 
     pub(crate) fn notices(&mut self, block: BlockKey, notices: Notices) {
-        let notices = Open::Known(notices);
         self.apply(Op::BlockNotices { block, notices });
         self.tell();
     }
