@@ -23,6 +23,7 @@ mod reconcile;
 mod status_json;
 pub(crate) mod supervision;
 mod unit;
+mod verbs;
 
 pub(crate) use adoption::{
     ARMED_SUPERVISION_EXPLANATION, Handover, armed_adoption_unit, complete_pending_adoption,
@@ -44,6 +45,7 @@ pub(crate) use reconcile::{Reconcile, reconcile_unit};
 use reconcile::{plist_container_end, settled};
 pub(crate) use unit::{ServicePlan, render_launchd_plist, render_systemd_unit};
 use unit::{systemd_escape, systemd_unquote, xml_escape, xml_unescape};
+pub(crate) use verbs::run;
 
 /// launchd's reverse-DNS job label for the default profile, and the basename
 /// of the plist it loads.
@@ -1556,50 +1558,6 @@ fn config_home_from(
         return Ok(PathBuf::from(value));
     }
     Ok(home_dir_from(home)?.join(".config"))
-}
-
-/// Run `phux service`: the installed-supervisor lifecycle verbs.
-pub(crate) fn run(args: crate::commands::ServiceArgs, socket: Option<PathBuf>) -> ExitCode {
-    use crate::commands::ServiceAction;
-    match args.action {
-        ServiceAction::Install {
-            quic,
-            listen,
-            restore,
-            hub,
-            adopt,
-            print,
-            json,
-        } => crate::output::prose_as_json(json.json, "service install", || {
-            run_install(
-                quic,
-                listen,
-                restore,
-                socket,
-                hub,
-                if adopt {
-                    Takeover::Adopt
-                } else {
-                    Takeover::Refuse
-                },
-                print,
-            )
-        }),
-        ServiceAction::Reconcile { print, json } => {
-            crate::output::prose_as_json(json.json, "service reconcile", || run_reconcile(print))
-        }
-        ServiceAction::Uninstall { json } => {
-            crate::output::prose_as_json(json.json, "service uninstall", run_uninstall)
-        }
-        ServiceAction::Status { json } if json.json => status_json::run(),
-        ServiceAction::Status { .. } => run_status(),
-        ServiceAction::Logs { follow, lines } => run_logs(follow, lines),
-        ServiceAction::PruneLogs { dry_run, json } => {
-            crate::output::prose_as_json(json.json, "service prune-logs", || {
-                run_prune_logs(dry_run)
-            })
-        }
-    }
 }
 
 #[cfg(test)]

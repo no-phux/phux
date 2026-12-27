@@ -31,6 +31,19 @@ pub(crate) fn ensure_remote_server(
         .map_err(EnrollFailure::Pair)
 }
 
+/// Start the server on `ssh_host` the way it is set up there, which changes
+/// nothing of that.
+#[cfg(feature = "line2")]
+pub(crate) fn start_remote_server(ssh_host: &str, remote_phux: &str) -> Result<(), EnrollFailure> {
+    remote_phux_version(ssh_host, remote_phux)?;
+    let started = ssh_run(ssh_host, &[OWNER_ONLY, remote_phux, "service", "start"])
+        .map_err(EnrollFailure::SshUnreachable)?;
+    if started.status.success() {
+        return Ok(());
+    }
+    Err(EnrollFailure::NotListening(started.failure_detail()))
+}
+
 /// [`ensure_remote_server`] once `phux` is known to be there. Under
 /// [`ServicePolicy::Install`], `phux service install --quic` covers every state:
 /// no unit (written and started), a stopped unit (reloaded), or a live server
