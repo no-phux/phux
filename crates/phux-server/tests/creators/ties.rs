@@ -28,10 +28,8 @@ async fn rebind(puppet: &mut Puppet, at: &Value, ties: Value) -> Option<String> 
 }
 
 fn is_for(why: Option<String>, what: &str) {
-    assert!(
-        why.as_ref().is_some_and(|why| why.contains(what)),
-        "{why:?}"
-    );
+    let why = why.expect("the tie was refused");
+    assert!(why.contains(what), "{why:?}");
 }
 
 #[test]
