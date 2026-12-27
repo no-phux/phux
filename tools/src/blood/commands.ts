@@ -179,7 +179,8 @@ export const commands: Record<string, Command> = {
     run([action, target, phux, client = "", last]) {
       const cpu = required(target, "TARGET");
       if (action === "keep") return keepPhux(cpu);
-      if (action === "tests") return takeTests(cpu, required(phux, "FILE"), client, last === "true");
+      if (action === "tests")
+        return takeTests(cpu, required(phux, "FILE"), client, last === "true");
       if (action === "take")
         return takePhux(
           cpu,

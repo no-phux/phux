@@ -7,7 +7,15 @@ import { take } from "./carried.ts";
 import { git } from "../lib/git.ts";
 import { repoPath } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
-import { APART, APART_OF_TESTS, compilerFrom, find, keyOf, renew, withImports } from "./same-rust.ts";
+import {
+  APART,
+  APART_OF_TESTS,
+  compilerFrom,
+  find,
+  keyOf,
+  renew,
+  withImports,
+} from "./same-rust.ts";
 
 const file = (path: string, blob: string): string => `100644 blob ${blob}\t${path}`;
 const key = (path: string, blob: string, ...others: string[]): string =>
