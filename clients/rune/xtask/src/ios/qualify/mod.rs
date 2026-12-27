@@ -214,10 +214,11 @@ impl Lane {
         let resumed = self.resume_identity(&report)?;
         self.write_evidence(&report, &resumed, pid)?;
         // Over 1.x the composer takes a paste, not the terminal.
-        match self.diagnostic_pid {
-            Some(resumed) if self.line_two => self.qualify_paste(resumed),
-            _ => Ok(()),
+        if self.line_two {
+            let resumed = self.diagnostic_pid;
+            self.qualify_paste(resumed.context("no relaunched app to paste into")?)?;
         }
+        Ok(())
     }
 
     pub(crate) fn write_evidence(&self, report: &Value, resumed: &Value, pid: u32) -> Result<()> {
