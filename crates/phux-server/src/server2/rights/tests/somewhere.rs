@@ -28,7 +28,7 @@ type Row = (
     &'static str,
 );
 
-const TABLE: [Row; 13] = [
+const TABLE: [Row; 18] = [
     // A paired device.
     ("PAIRED", false, None, ALL, ""),
     ("PAIRED", true, None, "inventory observe", ""),
@@ -76,8 +76,39 @@ const TABLE: [Row; 13] = [
         "observe",
         "signal",
     ),
-    // Only content of one class, and a session that is not there.
-    ("observe,?input@display", false, None, "", ""),
+    // Content of one class, which gives nothing outside of it: whoever types in
+    // pages has a use for a keyboard.
+    ("input@page", false, None, "input", ""),
+    (
+        "observe@session:ours observe,input@page",
+        false,
+        None,
+        "observe input",
+        "",
+    ),
+    (
+        "observe@session:ours observe,input@page",
+        true,
+        None,
+        "observe",
+        "",
+    ),
+    ("observe,?input@display", false, None, "observe", "input"),
+    (
+        "observe@window observe,?input@window input@page",
+        false,
+        None,
+        "observe input",
+        "",
+    ),
+    (
+        "PAIRED observe@display",
+        false,
+        Some("observe@window"),
+        "",
+        "",
+    ),
+    // A session that is not there.
     ("observe@session:gone", false, None, "", ""),
 ];
 
@@ -85,13 +116,23 @@ const TABLE: [Row; 13] = [
 fn given(rights: &Rights, model: &Model) -> (Verbs, Verbs) {
     let sessions = model.sessions().map(|session| On::Session(session.key));
     let blocks = model.blocks().map(On::Block);
+    let places = std::iter::once(On::Host).chain(sessions).chain(blocks);
+    let places = places.map(|on| (on, None));
+    let classes = [
+        ControlClass::Page,
+        ControlClass::Window,
+        ControlClass::Display,
+    ];
+    let classes = classes.map(|class| (On::Host, Some(class)));
     let mut sum = (Verbs::EMPTY, Verbs::EMPTY);
-    for on in std::iter::once(On::Host).chain(sessions).chain(blocks) {
+    for (on, class) in places.chain(classes) {
         for verb in Verb::ALL {
             let one = Verbs::of(&[verb]);
-            if rights.check(&Need::of(&[verb]), on, "try it").is_ok() {
+            let mut need = Need::of(&[verb]);
+            need.class = class;
+            if rights.check(&need, on, "try it").is_ok() {
                 sum.0 = sum.0.union(one);
-            } else if rights.on(on).is_held(verb) {
+            } else if rights.scope.on(on, class).is_held(verb) {
                 sum.1 = sum.1.union(one);
             }
         }
