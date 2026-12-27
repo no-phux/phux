@@ -263,7 +263,6 @@ impl Host {
             server: self.server,
             creators: &self.creators,
             filled: &filled,
-            line1: false,
             may: &|_, _| true,
         };
         let command = Command { operation, op };

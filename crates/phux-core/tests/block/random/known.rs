@@ -288,47 +288,6 @@ fn a_row_of_bound_blocks_ends_at_64() {
     holds(history, (4, 2));
 }
 
-#[test]
-fn the_entries_of_an_old_layout_come_move_and_go() {
-    let arrange = |without, entry| Act::Arrange {
-        session: FIRST,
-        turn: 0,
-        without,
-        apart: None,
-        stale: false,
-        entry,
-    };
-    let history = vec![
-        open(NEW, At::NewTab(None, None)),
-        // In a tab of its own, pointed elsewhere, left out, and back in.
-        arrange(None, Some(0)),
-        arrange(None, Some(0)),
-        arrange(Some(SECOND), None),
-        arrange(None, Some(3)),
-        Act::Restart(1, true),
-    ];
-    // The restart reports the run that was only starting as lost.
-    holds(history, (6, 0));
-}
-
-#[test]
-fn an_old_layout_does_not_undo_what_its_client_did_not_see() {
-    let stale = Act::Arrange {
-        session: FIRST,
-        turn: 0,
-        without: None,
-        apart: None,
-        stale: true,
-        entry: None,
-    };
-    let history = vec![
-        open(NEW, At::NewTab(None, None)),
-        Act::TabRename(FIRST, Some(1)),
-        stale,
-    ];
-    holds(history, (2, 1));
-}
-
 /// The request that opened a helper said whom it works for, by name.
 #[test]
 fn a_block_not_shared_any_more_is_named_in_no_answer() {

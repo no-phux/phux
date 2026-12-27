@@ -88,20 +88,6 @@ impl Work<'_> {
                 self.session_mut(*session)?.awaiting = false;
                 Ok(())
             }
-            Op::SessionAwait { session } => {
-                if !self.given.line1 {
-                    return Err(Refusal::Invalid("only for clients older than 2.0"));
-                }
-                self.may_edit(Record::Session(*session))?;
-                self.session_mut(*session)?.awaiting = true;
-                Ok(())
-            }
-            Op::SessionArrange {
-                session,
-                seen,
-                tabs,
-                remote,
-            } => self.arrange(*session, seen, tabs, remote),
             _ => Ok(()),
         }
     }
@@ -145,7 +131,7 @@ impl Work<'_> {
         if own.is_some_and(|own| self.named(name) == Some(own)) {
             return Ok(());
         }
-        if means_something_else(name) && !self.given.line1 {
+        if means_something_else(name) {
             return Err(Refusal::NameReserved(name.to_owned()));
         }
         let taken = self.named(name);

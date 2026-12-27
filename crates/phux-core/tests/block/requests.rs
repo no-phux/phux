@@ -133,7 +133,6 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"session_set_project": {"session": session, "project": "phux"}}),
         json!({"session_move": {"session": session, "before": null}}),
         json!({"session_accept": {"session": session, "expected": 3}}),
-        json!({"session_await": {"session": session}}),
         json!({"tab_open": {"session": session, "index": 0, "tab": new_tab}}),
         json!({"tab_rename": {"tab": tab, "name": null}}),
         json!({"tab_lock": {"tab": tab, "locked": true}}),
@@ -179,17 +178,6 @@ fn every_request_is_written_as_its_name_and_fields() {
         json!({"hand_over": {"block": block, "run": 1, "generation": 2}}),
         json!({"forget_ids": {"at_most": 100}}),
         json!({"start_again": {"block": block, "run": 1, "generation": 2}}),
-        json!({"session_arrange": {
-            "session": session, "seen": [[tab, 3]],
-            "tabs": [{"key": tab, "name": null, "layout": {"leaf": {
-                "blocks": [block], "front": 0,
-            }}}],
-            "remote": [{
-                "key": block,
-                "made_by": {"creator": "a.b", "flavor": "c", "from": null, "base": null},
-                "host_name": "far", "old_id": 7,
-            }],
-        }}),
     ]);
 }
 

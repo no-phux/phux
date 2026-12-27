@@ -8,7 +8,6 @@ mod edges;
 mod forgetting;
 mod host;
 mod leaving;
-mod line1;
 mod locks;
 mod opening;
 mod organizing;

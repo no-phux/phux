@@ -157,7 +157,6 @@ impl Asked {
             may: &may,
             // Only the 1.x adapter says otherwise. This is the one place in
             // here that says it at all.
-            line1: false,
         };
         let command = Command { operation, op };
         let applied = apply(model, &command, &given, ground.caller, now, fresh)?;
