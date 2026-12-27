@@ -11,8 +11,8 @@ Each says so, and what to do instead:
 
 | phux 1.x | phux 2.0 |
 | --- | --- |
-| `api`, `terminal`, `resource execution` | [`phux spawn --idempotency-key`](./durable-terminals.md) opens a terminal only once, and `phux resource wait` waits for its end. `phux --capabilities --json` lists what this phux does |
-| `process` | `phux spawn -- COMMAND` runs a program in a terminal |
+| `api`, `terminal`, `resource execution` | [`phux spawn --retain --idempotency-key`](./durable-terminals.md) opens a terminal only once and keeps it when its program ends, and `phux resource wait` waits for that end. `phux --capabilities --json` lists what this phux does |
+| `process` | `phux spawn --retain -- COMMAND` runs a program in a terminal that stays when it ends |
 | `fleet` | [Another computer can start one command](./remote-reference.md#letting-another-computer-start-one-command) that you chose. `phux ls --all` shows what runs on the others |
 | `--share-only` of `phux host ticket` and `phux host join` | `phux pair --only SHARE` prints a link to one [share](./share.md) |
 | `pane link` | `phux://pane/@N`, with [the number of the pane](./targets.md) |
@@ -20,6 +20,8 @@ Each says so, and what to do instead:
 | `doctor --reboot` | `phux restore --dry-run` |
 | `agent doc` | `phux share create --here PATH` shows a file or a folder. A program shows its own with [a creator](./creators.md) |
 | `agent tree` and `surface`: `open`, `publish` | [A creator](./creators.md) |
+| `agent surface follow`, and `agent tree follow` without `--until` | `snapshot` prints what is there now. `agent tree follow --until TEXT` waits for a text |
+| `agent tree click` with `--pixel` or `--wait-until` | `agent tree click` activates the element |
 | `agent page mirror` | `phux spawn --app chrome --browser URL` |
 | `agent respond-question`, `question-receipt` | `phux agent questions` and `phux agent answer` |
 
@@ -34,7 +36,7 @@ These say so, and `phux channel stable` goes back to phux 1.x, which has them:
 | --- | --- |
 | `credentials` | Handing 1Password secrets to one local command, once a person approved it |
 | `--acp` of `phux launch` | [An agent without a terminal](./acp.md) |
-| `agent display`, `agent app` without `--browser`, `mirror` of `agent tree` and `surface` | Graphical programs, and whole screens |
+| `agent display`, `agent app` without `--browser`, `mirror` of `agent tree` and `surface`, `agent surface standing` and `targets` | Graphical programs, and whole screens |
 
 ## Missions and projects
 

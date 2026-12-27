@@ -18,8 +18,8 @@ pub(super) const LIST: &str =
 
 /// Does what the JSON requests of 1.x were for. Those name arrangements and
 /// activations, which 2.0 does not have.
-const ONCE: &str = "`phux spawn --help` says how `--idempotency-key` opens a terminal only once, \
-                    and `phux resource wait --help` how to wait for the end of its program";
+const ONCE: &str = "`phux spawn --help` says how `--idempotency-key` opens a terminal only once \
+                    and `--retain` keeps it when its program ends, and `phux resource wait --help` how to wait for the end of its program";
 
 /// Whether what was asked may have been done all the same.
 pub(super) fn is_unknown(why: &Refusal) -> bool {
@@ -97,7 +97,7 @@ pub(super) fn no_command(command: &Command) -> Refusal {
         ),
         Command::Process(_) => (
             "process",
-            "`phux spawn -- COMMAND` runs a program in a terminal, `phux snapshot` reads what it said, and `phux kill` ends it",
+            "`phux spawn --retain -- COMMAND` runs a program in a terminal that stays when it ends, `phux snapshot` reads what it said, and `phux kill` ends it",
         ),
         Command::Terminal(_) => ("terminal", ONCE),
         _ => return not_here("this command", ""),
