@@ -107,7 +107,7 @@ async fn what_ended_with_a_server_comes_back_with_its_program() -> Tested {
         let all = [(block, run)];
         let starts = again::stopped(&place.host, again::over(&place.host), &all);
         let comes = async {
-            tokio::time::sleep(Duration::from_hours(1)).await;
+            tokio::time::advance(Duration::from_hours(1)).await;
             assert!(!runs(&place, block));
             place.link_line(LATE).await
         };
