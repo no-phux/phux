@@ -45,17 +45,22 @@ export function keyOf(lock: Lock, inputs: readonly string[]): string {
     .slice(0, 32);
 }
 
-function key(target: string): string {
-  const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
+/** What compiles here: each says its version. */
+export function toolchain(): string[] {
   const tools = [
     ["rustc", "-vV"],
     ["cc", "--version"],
     ["uname", "-sm"],
   ];
   if (process.platform === "darwin") tools.push(["xcrun", "--show-sdk-version"]);
+  return tools.map((tool) => capture(tool));
+}
+
+function key(target: string): string {
+  const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
   return keyOf(readLock(read("Cargo.lock")), [
     target,
-    ...tools.map((tool) => capture(tool)),
+    ...toolchain(),
     // The flags are in the script, and the profile in Cargo.toml.
     read("packaging/build-release-binaries.sh"),
     read(".cargo/config.toml"),
@@ -131,7 +136,7 @@ export function find(
 }
 
 /** The tree of SHA if BLOOD, as it was fetched last, has that commit. */
-function onBlood(sha: string): string | undefined {
+export function onBlood(sha: string): string | undefined {
   if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
   try {
     git(["merge-base", "--is-ancestor", sha, "refs/remotes/origin/BLOOD"], ROOT);

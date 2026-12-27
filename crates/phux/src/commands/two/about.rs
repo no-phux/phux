@@ -27,7 +27,7 @@ fn version_json(version: Version) -> Value {
 
 /// A server's version, and that of this phux where it is another.
 fn beside_ours(theirs: &str, socket: &Path) -> String {
-    let ours = env!("PHUX_VERSION_LABEL");
+    let ours = phux_config::build_name::label();
     if theirs == ours {
         return ours.to_owned();
     }
@@ -40,7 +40,7 @@ fn dotted(version: Version) -> String {
 }
 
 pub(super) fn version(two: &Two, _: &VersionArgs) -> ExitCode {
-    let client = env!("PHUX_VERSION_LABEL");
+    let client = phux_config::build_name::label();
     let (server, protocol) = (two.link.version(), two.link.protocol());
     if two.json {
         return crate::output::json(&json!({
@@ -100,7 +100,7 @@ pub(super) async fn status(mut two: Two, _: StatusArgs) -> Done {
             "protocol": version_json(two.link.protocol()),
             "client_protocol": version_json(VERSION),
             "server_version": two.link.version(),
-            "client_version": env!("PHUX_VERSION_LABEL"),
+            "client_version": phux_config::build_name::label(),
             "clients": clients.len(),
             "sessions": sessions,
             "keep_awake": awake,

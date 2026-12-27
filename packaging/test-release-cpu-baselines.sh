@@ -19,7 +19,9 @@ mkdir -p target/release
 printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
 EOF
 printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
-chmod +x "$tmp/bin/cargo" "$tmp/bin/strip"
+# Says what the build is called with.
+printf '#!/bin/sh\nshift; echo "bun $*"\n' > "$tmp/bin/bun"
+chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/bun"
 build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
 # The archive that a Mac's build checks, and what it is asked with: $MINOS is the macOS it says.
 mkdir -p "$tmp/engine/lib"
@@ -60,6 +62,11 @@ GIT_DIR="$(git rev-parse --absolute-git-dir)"
 for channel in stable next; do
   output="$(export GIT_DIR PHUX_BUILD_CHANNEL="$channel" PHUX_BUILD_SHA=HEAD
     build x86_64-unknown-linux-gnu)"
+  if [[ $channel == next ]]; then grep -Fxq 'bun build-name target/release/phux next HEAD' <<<"$output"
+  elif grep -Fq 'build-name' <<<"$output"; then
+    phux_error 'a stable build got the name of another'
+    exit 1
+  fi
   if grep -Eq 'line2|phux2|all-features' <<<"$output"; then
     phux_error "$channel is built with what only the blood channel has"
     exit 1
@@ -72,6 +79,7 @@ printf '#!/bin/sh\n' > "$tmp/bin/readelf"
 chmod +x "$tmp/bin/readelf"
 output="$(export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
   build aarch64-unknown-linux-gnu)"
+grep -Fxq 'bun build-name target/release/phux blood HEAD' <<<"$output"
 grep -Fq -- '--bin phux --features phux/line2' <<<"$output"
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'

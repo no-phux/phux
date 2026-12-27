@@ -208,7 +208,7 @@ jobs:
       # Registry only: release binaries always build target/ from scratch.
       - &registry
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ !inputs.built }}
+        if: ${{ !inputs.built && !env.SAME_RUST }}
         with:
           shared-key: release-deps
           cache-targets: "false"
@@ -217,7 +217,7 @@ jobs:
 
       - &compile
         name: Build
-        if: ${{ !inputs.built }}
+        if: ${{ !inputs.built && !env.SAME_RUST }}
         env:
           PHUX_BUILD_CHANNEL: ${{ inputs.channel }}
           PHUX_BUILD_SHA: ${{ inputs.channel != 'stable' && inputs.ref || '' }}
@@ -319,19 +319,42 @@ jobs:
         if: inputs.channel == 'blood' && !inputs.built
         run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
 
+      # A candidate without a change to Rust takes the phux of a candidate that landed, and compiles nothing. A run
+      # that signs and has no phux to take builds from nothing.
+      - name: Take the phux of a commit on BLOOD with the same Rust
+        id: same
+        if: inputs.channel == 'blood' && !inputs.built && !inputs.sign && hashFiles('tools/src/blood/same-rust.ts') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q --no-tags --depth=513 origin +refs/heads/BLOOD:refs/remotes/origin/BLOOD
+          bun tools/main.ts blood-same-rust take "$TARGET" target/release/phux "$GHOSTTY_DIR/bin/bphux"
+      - if: steps.same.outputs.run != ''
+        run: echo "SAME_RUST=true" >> "$GITHUB_ENV"
+
       - *registry
 
       # A candidate has the crates of crates.io from a candidate that landed and that compiled them itself.
       # Its phux is what the landing signs. A run that signs and has none to take builds from nothing.
       - name: Take what a commit on BLOOD compiled of crates.io
         id: deps
-        if: inputs.channel == 'blood' && !inputs.built && !inputs.sign && hashFiles('tools/src/blood/deps.ts') != ''
+        if: inputs.channel == 'blood' && !inputs.built && !inputs.sign && !env.SAME_RUST && hashFiles('tools/src/blood/deps.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch -q --no-tags --depth=513 origin +refs/heads/BLOOD:refs/remotes/origin/BLOOD
-          bun tools/main.ts blood-deps take "$TARGET" target
+        run: bun tools/main.ts blood-deps take "$TARGET" target
       - *compile
+      - name: Name the phux for the next commit with the same Rust
+        id: own
+        if: steps.same.outcome == 'success' && steps.same.outputs.run == ''
+        run: bun tools/main.ts blood-same-rust keep "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.own.outcome == 'success'
+        with:
+          name: ${{ steps.own.outputs.name }}
+          path: target/release/phux
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
       - name: Pack what was compiled of crates.io
         id: pack
         if: steps.deps.outcome == 'success' && steps.deps.outputs.run == ''

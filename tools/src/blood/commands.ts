@@ -11,6 +11,7 @@ import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { put, take } from "./carried.ts";
 import { keep as keepDeps, take as takeDeps } from "./deps.ts";
+import { keep as keepPhux, take as takePhux } from "./same-rust.ts";
 import { liveCheck, Server } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -171,6 +172,18 @@ export const commands: Record<string, Command> = {
       const [cpu, dir] = [required(target, "TARGET"), required(from, "TARGET-DIR")];
       if (action === "take") return takeDeps(cpu, dir);
       if (action === "keep") return keepDeps(cpu, dir, required(into, "INTO"));
+      throw new UsageError("take or keep");
+    },
+  },
+  "blood-same-rust": {
+    summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
+    usage: "take TARGET PHUX CLIENT | keep TARGET",
+    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called.",
+    run([action, target, phux, client]) {
+      const cpu = required(target, "TARGET");
+      if (action === "keep") return keepPhux(cpu);
+      if (action === "take")
+        return takePhux(cpu, required(phux, "PHUX"), required(client, "CLIENT"));
       throw new UsageError("take or keep");
     },
   },

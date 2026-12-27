@@ -207,7 +207,7 @@ fn build_report(
             PROTOCOL_VERSION.patch,
         ),
         server_version: None,
-        client_version: env!("PHUX_VERSION_LABEL"),
+        client_version: phux_config::build_name::label(),
         features: features.iter().map(ServerFeature::snake_name).collect(),
         sessions,
         pane_counts,
