@@ -420,15 +420,13 @@ pub(crate) fn said_there(
     let Ok((runtime, Ok(mut two))) = super::there(default_socket_path(), false) else {
         return Ok(());
     };
-    // Sent again, it is the same.
-    let same = Uuid::parse_str(&letter.to_hex()).unwrap_or_else(|_| Uuid::new_v4());
     let said = runtime.block_on(async {
         for block in blocks {
             let Ok(found) = two.block(block).await else {
                 continue;
             };
             if two.row(&found).await?.converses {
-                let operation = wire::OperationId::from_bytes(*same.as_bytes());
+                let operation = said_once(letter, found.block.block);
                 two.tells(operation, found.block, text).await?;
             }
         }
@@ -436,6 +434,17 @@ pub(crate) fn said_there(
     });
     runtime.shutdown_background();
     said
+}
+
+/// The same for this letter and block each time, so that a letter which is sent
+/// again is not said again.
+fn said_once(letter: phux_work::OperationId, block: wire::BlockKey) -> wire::OperationId {
+    let both = format!("{} {block}", letter.to_hex());
+    let id = phux_work::OperationId::derive_bytes(both.as_bytes()).to_hex();
+    Uuid::parse_str(&id).map_or_else(
+        |_| once(),
+        |id| wire::OperationId::from_bytes(*id.as_bytes()),
+    )
 }
 
 /// The `@7` in `@7` and `pi@7`, which is a block of this server.
