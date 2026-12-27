@@ -173,8 +173,9 @@ priv fn Input.done_with(mut i: Input, c: bphux.state.Client) -> Vec<bphux.state.
     std.mem.take(mut i.out)
 }
 
-/// When `tick` next has something to do.
-pub fn Input.wake(i: Input) -> Option<u64> {
+/// When `tick` next has something to do, with what `c` has now.
+pub fn Input.wake(i: Input, c: bphux.state.Client) -> Option<u64> {
+    if i.heads(c) is .Some(_) { return .Some(0) }
     let look: Option<u64> = if i.trip is .Some(t) { .Some(t.look_ns) } else { .None }
     let first: Option<u64> = .None
     let land: Option<u64> = if i.pick is .Some(p) { .Some(p.look_ns) } else { .None }
@@ -182,6 +183,11 @@ pub fn Input.wake(i: Input) -> Option<u64> {
         if at is .Some(a) { first = .Some(if first is .Some(b) { std.num.min(a, b) } else { a }) }
     }
     first
+}
+
+/// Where a link of a document leads, if nobody went there yet.
+priv fn Input.heads(i: Input, c: bphux.state.Client) -> Option<bphux.state.Heading> {
+    if c.heading is .Some(h) && h.turn != i.gone { .Some(h.clone()) } else { .None }
 }
 
 /// Does what is due by now.
@@ -199,7 +205,7 @@ pub fn Input.tick(mut i: Input, c: bphux.state.Client, now_ns: u64) -> Vec<bphux
         }
     }
     i.now_ns = now_ns
-    if c.heading is .Some(h) && h.turn != i.gone { i.gone = h.turn; i.travel(c, h.pane, h.session, .Pane) }
+    if i.heads(c) is .Some(h) { i.gone = h.turn; i.travel(c, h.pane, h.session, .Pane) }
     if i.trip is .Some(t) { if now_ns >= t.look_ns { i.arrive(c) } }
     if i.pick is .Some(p) { if now_ns >= p.look_ns { i.land(c) } }
     std.mem.take(mut i.out)

@@ -44,10 +44,10 @@ test "what was typed for a program that is gone is left out up to the next pause
 test "a lone escape waits for silence, then is the program's" {
     let r = Rig.new("")
     r.send("\x1b")
-    assert r.typed() == "" && r.input.wake() is .Some(at) && at == r.now + 10000000
+    assert r.typed() == "" && r.input.wake(r.core.client) is .Some(at) && at == r.now + 10000000
     r.wait(10)
     std.test.assert_eq("escape", r.typed(), "<120>")
-    assert r.input.wake() is .None
+    assert r.input.wake(r.core.client) is .None
 }
 
 test "the which-key list opens after a pause and a key both closes it and counts" {
@@ -66,7 +66,7 @@ test "the which-key list opens after a pause and a key both closes it and counts
     assert r.core.client.overlay is .None && r.core.client.pending == "" && r.typed() == ""
     let off = Rig.new("[keybindings]\nwhich-key = false")
     off.send("\x01")
-    assert off.input.wake() is .None
+    assert off.input.wake(off.core.client) is .None
 }
 
 test "a key mode shows its name and leaves on escape" {
