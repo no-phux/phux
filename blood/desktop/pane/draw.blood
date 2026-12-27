@@ -24,7 +24,16 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State,
 /// at their final coordinates from the first frame.
 priv fn placed(on: desk.base.PaneRef, name: str, r: ui.Rect, style: ui.Style, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
     let look = ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, ..style }
-    v.col_at("$name:${on.line.n}:${on.line.gen}:${on.pane.host}", on.pane.id.to_u64(), ui.Box.fill().with_style(v.style(look))) { mut v => body(mut v) }
+    v.col_at(place_key(on, name), on.pane.id.to_u64(), ui.Box.fill().with_style(v.style(look))) { mut v => body(mut v) }
+}
+
+priv fn place_key(on: desk.base.PaneRef, name: str) -> str { "$name:${on.line.n}:${on.line.gen}:${on.pane.host}" }
+
+/// A page may have a control of its own above the terminal's input target.
+priv fn over_body(on: desk.base.PaneRef, mut v: ui.View<Msg>) -> bool {
+    let input = v.id_at(place_key(on, "input"), on.pane.id.to_u64())
+    let pane = v.id_at(place_key(on, "pane"), on.pane.id.to_u64())
+    v.hover_within(input) || v.hover_within(pane)
 }
 
 /// A box at that place of a stack.

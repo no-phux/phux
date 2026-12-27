@@ -1,0 +1,83 @@
+namespace desk.pane
+
+priv fn tools(f: desk.base.Facts, t: desk.base.Tile, count: f32, here: bool, mut v: ui.View<Msg>) {
+    let ink = if here { f.look.text } else { f.look.quiet }
+    if count == 5.0 {
+        tool(f, t, "split-right", "Split right", ink, mut v)
+        tool(f, t, "split-down", "Split down", ink, mut v)
+    }
+    if f.detached { tool(f, t, "pop-back", "Return pane to original window", ink, mut v) }
+    else { tool(f, t, "move-to-window", "Move pane to new window", ink, mut v) }
+    if count >= 3.0 {
+        tool(f, t, "fill-window", if f.filled { "Restore pane" } else { "Maximize pane" }, ink, mut v)
+        tool(f, t, "close-pane", "Close pane", ink, mut v)
+    }
+}
+
+priv fn tool(f: desk.base.Facts, t: desk.base.Tile, name: str, label: str, ink: ui.Color, mut v: ui.View<Msg>) {
+    v.stack(name, ui.Box.fixed(TOOL, t.head.h)) { mut v =>
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.under), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap }
+        v.button_box("press", label, .Fill, .Fill, v.style(style), .HeaderAction { on: t.pane.clone(), name: name.clone() })
+        let color = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { ink }
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.canvas_static("icon", ui.Size { w: 16.0, h: 16.0 }) { mut p => symbol(mut p, name, f.filled, ui.canvas.StrokeStyle { width: 1.25, ink: color }) }
+        }
+    }
+}
+
+priv fn stroke(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {
+    p.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(right, bottom), pen)
+}
+
+priv fn prompt(mut p: ui.canvas.Ctx, ink: ui.Color) {
+    let pen = ui.canvas.StrokeStyle { width: 1.5, ink }
+    stroke(mut p, pen, 1.5, 3.5, 6.0, 8.0)
+    stroke(mut p, pen, 6.0, 8.0, 1.5, 12.5)
+    stroke(mut p, pen, 8.0, 12.5, 14.5, 12.5)
+}
+
+priv fn outline(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {
+    stroke(mut p, pen, x, y, right, y)
+    stroke(mut p, pen, right, y, right, bottom)
+    stroke(mut p, pen, right, bottom, x, bottom)
+    stroke(mut p, pen, x, bottom, x, y)
+}
+
+priv fn diagonal(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, tip: f32, tail: f32) {
+    stroke(mut p, pen, tail, 16.0 - tail, tip, 16.0 - tip)
+    stroke(mut p, pen, tail, 16.0 - tip, tip, 16.0 - tip)
+    stroke(mut p, pen, tip, 16.0 - tip, tip, 16.0 - tail)
+}
+
+priv fn symbol(mut p: ui.canvas.Ctx, name: str, filled: bool, pen: ui.canvas.StrokeStyle) {
+    match name {
+        "split-right" | "split-down" => {
+            outline(mut p, pen, 1.5, 2.5, 14.5, 13.5)
+            if name == "split-right" { stroke(mut p, pen, 8.0, 2.5, 8.0, 13.5) }
+            else { stroke(mut p, pen, 1.5, 8.0, 14.5, 8.0) }
+        },
+        "move-to-window" => {
+            outline(mut p, pen, 5.5, 1.5, 14.5, 10.5)
+            stroke(mut p, pen, 5.5, 5.5, 1.5, 5.5)
+            stroke(mut p, pen, 1.5, 5.5, 1.5, 14.5)
+            stroke(mut p, pen, 1.5, 14.5, 10.5, 14.5)
+            stroke(mut p, pen, 10.5, 14.5, 10.5, 10.5)
+        },
+        "pop-back" => {
+            outline(mut p, pen, 1.5, 5.5, 10.5, 14.5)
+            diagonal(mut p, pen, 6.0, 10.0)
+            stroke(mut p, pen, 10.0, 6.0, 14.5, 1.5)
+        },
+        "fill-window" => {
+            let tip: f32 = if filled { 7.0 } else { 2.5 }
+            let tail: f32 = if filled { 2.5 } else { 7.0 }
+            diagonal(mut p, pen, tip, tail)
+            diagonal(mut p, pen, 16.0 - tip, 16.0 - tail)
+        },
+        "close-pane" => {
+            stroke(mut p, pen, 3.0, 3.0, 13.0, 13.0)
+            stroke(mut p, pen, 3.0, 13.0, 13.0, 3.0)
+        },
+        _ => {},
+    }
+}

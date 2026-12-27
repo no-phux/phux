@@ -6,12 +6,31 @@ priv fn App.stays(a: App) -> bool { a.key_held || a.mac && a.manner.icon }
 
 /// Closing a window ends nothing on the server.
 pub fn App.close_window(mut a: App, w: u64) {
+    let _ = a.return_to_origin(w)
+    a.finish_close(w)
+}
+
+pub fn App.finish_close(mut a: App, w: u64) {
+    let win = a.windows[w].id
+    if a.windows[w].detached is .Some(_) { a.cancel_attach(w) }
+    for other in mut a.windows {
+        if other.detached is .Some(d) && d.win == win { other.detached = .None }
+    }
     a.windows[w].closed = true
     if a.windows.any({ x => !x.closed && !x.is_quick() }) { return }
     if a.windows[w].is_quick() || !a.stays() { a.quit = true; return }
     a.windows[w].closed = false
     a.windows[w].stowed = true
     a.windows[w].facts.window.focused = false
+}
+
+/// A close in the same turn can overtake the pop-out's connection request.
+priv fn App.cancel_attach(mut a: App, w: u64) {
+    for h in a.windows[w].frames {
+        if a.numbered(h.line) is .Some(_) { continue }
+        a.goals.retain { g => g.0 != h.line }
+        a.effects.retain { e => if e is .Dial { n, .. } { n != h.line } else { true } }
+    }
 }
 
 /// Shows the hidden window again. False when there is none.

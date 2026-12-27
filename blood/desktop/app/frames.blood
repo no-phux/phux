@@ -24,6 +24,11 @@ pub struct Past { pub computer: str, pub session: str, pub pane: bphux.state.Pan
 
 pub struct Window {
     pub id: u32,
+    pub detached: Option<Detached> = .None,
+    priv frost_light: Option<bool> = .None,
+    priv frosted: bool = false,
+    priv returning: Option<desk.base.PaneRef> = .None,
+    priv arrivals: f32 = 0.0,
     pub frames: Vec<Held> = [],
     pub list: bool = true,
     pub list_w: f32 = 220.0,
@@ -130,6 +135,7 @@ priv fn own_commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "even-out", title: "Even Out", group: .Pane, also: "balance equal size", mac: "cmd-alt-=", linux: "ctrl-alt-=", needs: .Split, menu: true },
         desk.base.Command { name: "move-to-window", title: "Move Pane to New Window", group: .Pane, also: "pop out detach", needs: .Pane, menu: true },
         desk.base.Command { name: "move-tab-to-window", title: "Move Tab to New Window", group: .Pane, also: "pop out detach splits", needs: .Pane, menu: true },
+        desk.base.Command { name: "pop-back", title: "Pop Back to Original Window", group: .Window, also: "return attach restore", menu: true },
         desk.base.Command { name: "paste-screenshot", title: "Paste a Screenshot", group: .Pane, also: "picture image capture screen", needs: .Pane },
         desk.base.Command { name: "insert-file", title: "Insert a File", group: .Pane, also: "path choose attach upload", needs: .Pane },
         desk.base.Command { name: "put-away", title: "Put the Message Away", group: .Pane },
@@ -150,19 +156,12 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
     else if name == "full-screen" { a.fills = true }
     else if name == "start-server" { a.start_server() }
     else if name == "quick-terminal" { a.toggle_quick() }
-    else if name == "toggle-list" {
-        desk.list.stop_filter(mut a.windows[w].areas.list)
-        a.windows[w].list = !a.windows[w].list
-    }
+    else if name == "toggle-list" { a.windows[w].toggle_list() }
     else if name == "fill-window" { a.fill(w) }
     else if name == "go-back" { let _ = a.go_back(w) }
     else if name == "undo" { a.undo_last(w) }
     else if name == "even-out" { a.even_out(w) }
     else if name == "start-again" { if on is .Some(p) { a.start_again(p) } }
-    else if name == "move-to-window" || name == "move-tab-to-window" {
-        if on is .Some(p) { a.move_to_window(w, p, name == "move-tab-to-window") }
-    }
-    else if name == "close-window" { a.close_window(w) }
     else if name == "paste-screenshot" { a.fetch(w, SHOT) }
     else if name == "insert-file" { a.fetch(w, CHOSEN) }
     else if name == "put-away" { if a.showing(w) is .Some(n) { a.lines[n].notes.clear(); a.lines[n].offer = .None } }
@@ -179,6 +178,21 @@ pub fn App.own(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
             let line = a.windows[new].frames[0].line
             let _ = a.keep(new, line, .First, .Make { cwd, argv: [] })
         }
+    } else { a.window_command(w, name, on) }
+}
+
+priv fn Window.toggle_list(mut w: Window) {
+    if w.detached is .Some(_) { return }
+    desk.list.stop_filter(mut w.areas.list)
+    w.list = !w.list
+}
+
+priv fn App.window_command(mut a: App, w: u64, name: str, on: Option<desk.base.PaneRef>) {
+    match name {
+        "move-to-window" | "move-tab-to-window" => if on is .Some(p) { a.move_to_window(w, p, name == "move-tab-to-window") },
+        "close-window" => a.close_window(w),
+        "pop-back" => if a.return_to_origin(w) { a.finish_close(w) },
+        _ => {},
     }
 }
 

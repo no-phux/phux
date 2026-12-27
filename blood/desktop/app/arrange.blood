@@ -3,6 +3,7 @@ namespace desk.app
 
 /// Lays one window out. True when it has to be drawn again at once; new text in a pane only sets `flowed`.
 pub fn App.arrange(mut a: App, w: u64) -> bool {
+    a.windows[w].facts.detached = a.windows[w].detached is .Some(_)
     let at = a.windows[w].facts.at
     let filled = a.windows[w].facts.filled
     let scale = a.windows[w].facts.window.scale

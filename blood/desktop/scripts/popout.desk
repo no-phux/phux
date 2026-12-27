@@ -18,10 +18,17 @@ blur
 gone Move tab to new window
 wait group, left-4
 wait group, right-5
+gone This computer
+gone Show the List
+wait Return pane to original window
 type echo tab-ready-$((3+3))
 key enter
 wait group, tab-ready-6
 shot tab.png
+click Return pane to original window
+wait This computer
+wait group, left-4
+wait group, right-5
 run move-to-window
 blur
 gone group, left-4
@@ -31,6 +38,8 @@ key enter
 wait group, pane-ready-7
 gone group, left-4
 shot pane.png
+gone This computer
 run close-window
+wait This computer
 wait group, left-4
-gone group, right-5
+wait group, right-5
