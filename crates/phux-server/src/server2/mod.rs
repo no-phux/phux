@@ -229,10 +229,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     let names: BTreeSet<_> = names.chain([Terminals::name()]).collect();
     let go_on = before.as_mut().map_or_default(|before| before.keys(&names));
     let left = before::settle(&host, &go_on).await;
-    host.with(|server, _| {
-        server.list_linked(linked::Linked::read(&config.dir));
-        server.came = Came::read(&config.dir);
-    });
+    read_connections(&host, &config.dir);
     let start = config.start;
     let address = address(&config.dir, start.socket.as_deref(), before.is_some())?;
     makers::lives_at(&host, address.path(), config.programs);
@@ -327,6 +324,13 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| server.registry.keep_mut().let_go());
     address.leave();
     Ok(())
+}
+
+fn read_connections(host: &Host, dir: &Path) {
+    host.with(|server, _| {
+        server.list_linked(linked::Linked::read(dir));
+        server.came = Came::read(dir);
+    });
 }
 
 /// Connect to the computers that are to reach this one, as the person's config

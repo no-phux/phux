@@ -388,6 +388,8 @@ mod tests {
             features: None,
             program: "0".to_owned(),
             within: None,
+            may: None,
+            held: None,
         };
         let mut said = BytesMut::new();
         ToClient::from(hello).encode(&mut said)?;

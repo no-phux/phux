@@ -172,7 +172,9 @@ mod said {
         method
     }
 
-    /// The declaration, as the server reads it. Such a screen shows what was
+    /// The declaration, as the server reads it.
+    ///
+    /// A private screen shows what was
     /// started on it, and a program there can do what one in a terminal can. So
     /// it takes the same rights as a terminal. The screen of a person shows what
     /// phux did not start, and takes a right that names it.
