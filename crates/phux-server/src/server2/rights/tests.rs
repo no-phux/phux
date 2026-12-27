@@ -21,6 +21,7 @@ mod clipboard;
 mod declared;
 mod every;
 pub(in crate::server2) mod guest;
+mod in_a_browser;
 mod links;
 mod looking;
 mod moves;

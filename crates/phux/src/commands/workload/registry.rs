@@ -411,7 +411,7 @@ fn revoke_ticket(paths: &WorkloadPaths, ticket_id: &str) -> Result<Report, CliEr
     let path = workload::tickets::tickets_path(registry);
     let newly_revoked = match workload::tickets::revoke_ticket(&path, ticket_id) {
         Err(workload::WorkloadError::NotFound(_)) => {
-            workload::tickets::end_guest(registry, ticket_id)
+            workload::tickets::end_guest(registry, &crate::commands::pair::tokens_path(), ticket_id)
         }
         revoked => revoked,
     }

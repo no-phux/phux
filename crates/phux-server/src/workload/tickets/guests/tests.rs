@@ -11,6 +11,7 @@ const BESIDE: HostKey = HostKey::from_bytes([2; 16]);
 
 struct Place {
     paths: WorkloadPaths,
+    tokens: PathBuf,
     _dir: tempfile::TempDir,
 }
 
@@ -22,7 +23,12 @@ impl Place {
             ca_key: dir.path().join("workload-ca.key"),
             registry: dir.path().join("workload-keys"),
         };
-        Self { paths, _dir: dir }
+        let tokens = dir.path().join("remote-tokens");
+        Self {
+            paths,
+            tokens,
+            _dir: dir,
+        }
     }
 
     fn invites(&self, block: BlockKey, name: Option<&str>) -> Result<MintedTicket, WorkloadError> {
@@ -58,7 +64,7 @@ impl Place {
     }
 
     fn state(&self, id: &str) -> Result<Option<GuestState>, WorkloadError> {
-        let mut all = guests(&self.paths.registry)?.into_iter();
+        let mut all = guests(&self.paths.registry, &self.tokens)?.into_iter();
         Ok(all.find(|guest| guest.id == id).map(|guest| guest.state))
     }
 }
@@ -87,7 +93,7 @@ fn a_link_that_starts_a_block_counts_before_it_is_used() -> Tested {
     let record = records.lookup(&credential).ok_or("no record")?;
     assert_eq!(record.enrolled_for(), EnrolledFor::Automation);
     assert_eq!(starter(PLAN)?.as_ref(), Some(&ticket.id));
-    end_guest(registry, &ticket.id)?;
+    end_guest(registry, &place.tokens, &ticket.id)?;
     assert_eq!(starter(PLAN)?, None);
     Ok(())
 }
@@ -148,8 +154,12 @@ fn a_guest_is_ended_before_and_after_they_came() -> Tested {
     ];
     let credential = place.comes(&used)?;
     for ticket in [&unused, &used] {
-        assert!(end_guest(&place.paths.registry, &ticket.id)?);
-        assert!(!end_guest(&place.paths.registry, &ticket.id)?);
+        assert!(end_guest(&place.paths.registry, &place.tokens, &ticket.id)?);
+        assert!(!end_guest(
+            &place.paths.registry,
+            &place.tokens,
+            &ticket.id
+        )?);
         assert_eq!(place.state(&ticket.id)?, Some(GuestState::Revoked));
     }
     assert!(place.comes(&unused).is_err(), "a link that was taken back");
@@ -172,8 +182,8 @@ fn a_guest_does_not_take_a_key_that_is_enrolled_along() -> Tested {
     let own = place.comes_with(&own, &key)?;
     let invited = place.invites(PLAN, Some("Ana"))?;
     assert!(place.comes_with(&invited, &key).is_err());
-    end_guest(registry, &invited.id)?;
-    end_guests(registry, HERE, |_| true)?;
+    end_guest(registry, &place.tokens, &invited.id)?;
+    end_guests(registry, &place.tokens, HERE, |_| true)?;
     assert!(place.is_active(&own)?);
     Ok(())
 }
@@ -203,7 +213,7 @@ fn who_is_only_half_ended_is_not_called_revoked() -> Tested {
         ticket.revoked_at = Some(1);
     })?;
     assert_eq!(place.state(&ticket.id)?, Some(GuestState::Active));
-    assert_eq!(end_guests(registry, HERE, |_| false)?, 1);
+    assert_eq!(end_guests(registry, &place.tokens, HERE, |_| false)?, 1);
     assert!(!place.is_active(&credential)?);
     assert_eq!(place.state(&ticket.id)?, Some(GuestState::Revoked));
     Ok(())
@@ -236,9 +246,15 @@ fn guests_end_with_their_block_and_no_others_do() -> Tested {
     let [gone, stays] = [place.comes(&gone)?, place.comes(&stays)?];
     let registry = &place.paths.registry;
     // Another server of the same user has none of these blocks.
-    assert_eq!(end_guests(registry, BESIDE, |_| true)?, 0);
-    assert_eq!(end_guests(registry, HERE, |block| block == PLAN)?, 2);
-    assert_eq!(end_guests(registry, HERE, |block| block == PLAN)?, 0);
+    assert_eq!(end_guests(registry, &place.tokens, BESIDE, |_| true)?, 0);
+    assert_eq!(
+        end_guests(registry, &place.tokens, HERE, |block| block == PLAN)?,
+        2
+    );
+    assert_eq!(
+        end_guests(registry, &place.tokens, HERE, |block| block == PLAN)?,
+        0
+    );
     assert!(!place.is_active(&gone)?);
     assert!(place.comes(&invited).is_err());
     assert!(place.is_active(&stays)?);

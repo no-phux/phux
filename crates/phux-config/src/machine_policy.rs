@@ -87,7 +87,8 @@ impl Feature {
     }
 }
 
-/// The policy file's keys. Each `allow-*` defaults to `true`.
+/// The policy file's keys. Each `allow-*` but `allow-browser-guests-type` defaults
+/// to `true`.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "one independent switch per feature, as the file spells them"
@@ -105,6 +106,9 @@ pub struct PolicyFile {
     pub allow_forwarding: bool,
     /// File sharing, including the share-only ALPN.
     pub allow_share: bool,
+    /// Guests who come in a browser may type, also where an organization manages
+    /// the machine. The one `allow-*` that is `false` unless it is said.
+    pub allow_browser_guests_type: bool,
     /// The terminal UI's background release check (`[update] check`).
     pub allow_update_check: bool,
     /// Network restrictions, intersected across policy sources.
@@ -137,6 +141,7 @@ impl Default for PolicyFile {
             allow_relay: true,
             allow_forwarding: true,
             allow_share: true,
+            allow_browser_guests_type: false,
             allow_update_check: true,
             network: Box::default(),
             managed_by: None,
@@ -223,6 +228,15 @@ impl Source {
             Store::Untrusted { .. } => Some(Vec::new()),
             Store::Valid(file) if too_old(file).is_some() => Some(Vec::new()),
             Store::Valid(file) => file.websocket_origins.clone(),
+        }
+    }
+
+    /// Whether guests in a browser may type; `None` when nothing is there.
+    fn allows_browser_guests_to_type(&self) -> Option<bool> {
+        match &self.store {
+            Store::Absent => None,
+            Store::Untrusted { .. } => Some(false),
+            Store::Valid(file) => Some(file.allow_browser_guests_type && too_old(file).is_none()),
         }
     }
 
@@ -332,6 +346,17 @@ impl MachinePolicy {
         self.sources()
             .filter_map(Source::websocket_origins)
             .reduce(|kept, next| kept.into_iter().filter(|o| next.contains(o)).collect())
+    }
+
+    /// Whether guests who come in a browser may type: only when every source
+    /// says so. `None` when this machine has no policy.
+    #[must_use]
+    pub fn allows_browser_guests_to_type(&self) -> Option<bool> {
+        let mut said = self
+            .sources()
+            .filter_map(Source::allows_browser_guests_to_type);
+        let first = said.next()?;
+        Some(first && said.all(|allowed| allowed))
     }
 
     /// The audit read-logging mode required by the machine policy, or `None`

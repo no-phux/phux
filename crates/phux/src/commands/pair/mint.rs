@@ -116,6 +116,13 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
     )
 }
 
+/// Where the pairing store is, if nobody says: `PHUX_WS_TOKENS`, or beside the
+/// rest of the state.
+pub(crate) fn tokens_path() -> PathBuf {
+    std::env::var_os("PHUX_WS_TOKENS")
+        .map_or_else(phux_server::auth::default_token_store_path, PathBuf::from)
+}
+
 /// The mint behind [`run`], with the parsed flags settled into a door and
 /// a lifetime.
 #[allow(
@@ -145,9 +152,7 @@ fn run_pair(
     lifetime: Lifetime,
     guest: Option<super::guest::Whom>,
 ) -> ExitCode {
-    let tokens = tokens
-        .or_else(|| std::env::var_os("PHUX_WS_TOKENS").map(PathBuf::from))
-        .unwrap_or_else(phux_server::auth::default_token_store_path);
+    let tokens = tokens.unwrap_or_else(tokens_path);
     if let Some(action) = action {
         return run_credential_action(&tokens, action, json);
     }
@@ -317,7 +322,7 @@ pub(super) fn mint_pairing_bundle(
 )> {
     use phux_server::workload::{WorkloadPaths, tickets};
     let ticket = match output.guest {
-        Some(whom) => match super::guest::mint(whom, output.expires_at) {
+        Some(whom) => match super::guest::mint(whom, tokens, output.expires_at) {
             Ok(ticket) => Some(ticket),
             Err(why) => {
                 error!("pair: {why}");
@@ -331,7 +336,7 @@ pub(super) fn mint_pairing_bundle(
         if let Some(ticket) = ticket.as_ref() {
             let registry = WorkloadPaths::from_env().registry;
             let withdrawn = if output.guest.is_some() {
-                tickets::end_guest(&registry, &ticket.id)
+                tickets::end_guest(&registry, tokens, &ticket.id)
             } else {
                 tickets::revoke_ticket(&tickets::tickets_path(&registry), &ticket.id)
             };

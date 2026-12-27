@@ -2,7 +2,6 @@
 //! (`docs/security.md#share-links`).
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use jiff::{SignedDuration, Timestamp};
@@ -10,7 +9,7 @@ use phux_client_runtime::pairing::CONNECT_URI_PREFIX;
 use phux_config::machine_policy::Feature;
 use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::v2 as wire;
-use phux_server::auth::{LinkTo, default_token_store_path, mint_share_link};
+use phux_server::auth::{LinkTo, mint_share_link};
 use serde_json::json;
 
 use super::super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Two, codes};
@@ -44,8 +43,7 @@ pub(super) async fn link(
         let remedy = "start it with `--listen ADDRESS:PORT`, or name its address with `--host`";
         refused(why, remedy)
     })?;
-    let tokens = std::env::var_os("PHUX_WS_TOKENS");
-    let tokens = tokens.map_or_else(default_token_store_path, PathBuf::from);
+    let tokens = crate::commands::pair::tokens_path();
     let ends = Timestamp::now() + SignedDuration::from_secs(lasts.secs_i64());
     let made = mint_share_link(&tokens, to, ends);
     let made = made.map_err(|why| refused(format!("could not make a link: {why}"), ""))?;

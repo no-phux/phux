@@ -382,7 +382,7 @@ pub(super) fn commit(
     Ok(secure_file::atomic_replace(path, &bytes, held)?)
 }
 
-fn load_file_for_update(path: &Path) -> Result<CredentialFile, AuthError> {
+pub(super) fn load_file_for_update(path: &Path) -> Result<CredentialFile, AuthError> {
     Ok(TokenStore::load(path)?.file)
 }
 

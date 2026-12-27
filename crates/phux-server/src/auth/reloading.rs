@@ -257,8 +257,8 @@ impl ReloadingTokenStore {
     }
 
     /// Authenticate and record `last_seen` (admission path);
-    /// [`Self::authenticate`] stays read-only. A share link is refused here:
-    /// only [`Self::authenticate_browser`] admits one.
+    /// [`Self::authenticate`] stays read-only. A share link and a guest's tab
+    /// are refused here: only [`Self::authenticate_browser`] admits them.
     #[must_use]
     pub(crate) fn authenticate_and_touch(
         &self,
@@ -266,17 +266,35 @@ impl ReloadingTokenStore {
     ) -> Option<AuthenticatedCredential> {
         self.touch(
             self.authenticate(presented)
-                .filter(|credential| !super::is_share_link(credential)),
+                .filter(|came| !super::is_share_link(came) && !super::is_guest_tab(came)),
         )
     }
 
-    /// [`Self::authenticate`], also admitting a share link: the WebSocket
+    /// [`Self::authenticate`], also admitting a share link and a guest's tab: the WebSocket
     /// listener's path, where a browser holds no certificate. Nothing is
     /// recorded until the whole upgrade is admitted ([`Self::record_seen`]),
     /// so a bearer refused for want of a certificate leaves no `last_seen`.
     #[must_use]
     pub(crate) fn authenticate_browser(&self, presented: &[u8]) -> Option<AuthenticatedCredential> {
         self.authenticate(presented)
+    }
+
+    /// Let the tab in that brings a guest's `ticket` and the `secret` it is to
+    /// have from then on. Only a ticket that is there takes the lock.
+    #[must_use]
+    pub(crate) fn trade_guest_ticket(
+        &self,
+        ticket: &[u8],
+        secret: &[u8],
+    ) -> Option<AuthenticatedCredential> {
+        if !self.with_current(|store| store.has_guest_ticket(ticket)) {
+            return None;
+        }
+        let came = super::guest_tab::trade_guest_ticket(&self.path, ticket, secret);
+        came.unwrap_or_else(|why| {
+            tracing::warn!(%why, "a guest's ticket could not be used up; denying authentication");
+            None
+        })
     }
 
     /// Record `last_seen` for a credential the caller has admitted.

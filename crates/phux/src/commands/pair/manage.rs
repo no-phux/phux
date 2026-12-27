@@ -32,7 +32,7 @@ fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let guests = match super::guest::all() {
+    let guests = match super::guest::all(tokens) {
         Ok(guests) => Some(guests),
         // A newer phux may have written it, and the others are none of its concern.
         Err(why) => {

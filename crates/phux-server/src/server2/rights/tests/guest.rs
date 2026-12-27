@@ -249,7 +249,6 @@ impl Place {
     }
 
     fn joins(&self, grant: &ConnectionGrant, hello: &ask::Hello) -> Guest {
-        let (out, written) = Out::new();
         let mut caller = owner();
         caller.actor.principal = grant.principal().clone();
         let who = Who {
@@ -259,6 +258,12 @@ impl Place {
             actor: AuditActor::server(),
             link: None,
         };
+        self.joins_as(who, hello)
+    }
+
+    /// Somebody whom the policy has let in.
+    pub(in crate::server2) fn joins_as(&self, who: Who, hello: &ask::Hello) -> Guest {
+        let (out, written) = Out::new();
         let id = self.host.with(|server, _| server.join(hello, who, out));
         let host = self.host.clone();
         Guest {

@@ -67,7 +67,11 @@ const STARTS_FOR_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 /// Mint the ticket of a guest, whose credential lasts until `until` or a year,
 /// or a month if it starts things. There is none for what can't be shown.
-pub(super) fn mint(whom: &Whom, until: Option<jiff::Timestamp>) -> Result<MintedTicket, String> {
+pub(super) fn mint(
+    whom: &Whom,
+    tokens: &Path,
+    until: Option<jiff::Timestamp>,
+) -> Result<MintedTicket, String> {
     let now = jiff::Timestamp::now().as_second();
     let unsaid = match whom.invite.may {
         May::Look | May::Type => tickets::DEFAULT_CREDENTIAL_SECONDS,
@@ -83,7 +87,7 @@ pub(super) fn mint(whom: &Whom, until: Option<jiff::Timestamp>) -> Result<Minted
             Ok(read) => drop(whom.starts.set(read)),
             Err(why) => {
                 let called = &whom.invite.called;
-                tickets::end_guest(&registry, &ticket.id).map_err(|why| why.to_string())?;
+                tickets::end_guest(&registry, tokens, &ticket.id).map_err(|why| why.to_string())?;
                 return Err(format!(
                     "no link, as it can't be shown what {called} runs: {why}"
                 ));
@@ -133,8 +137,8 @@ pub(super) fn opens(whom: &Whom) -> String {
 }
 
 /// Everybody who was invited to one block.
-pub(super) fn all() -> Result<Vec<Guest>, String> {
-    tickets::guests(&WorkloadPaths::from_env().registry).map_err(|why| why.to_string())
+pub(super) fn all(tokens: &Path) -> Result<Vec<Guest>, String> {
+    tickets::guests(&WorkloadPaths::from_env().registry, tokens).map_err(|why| why.to_string())
 }
 
 fn when(seconds: i64) -> String {
@@ -188,7 +192,7 @@ pub(super) fn list(guests: &[Guest]) {
 
 /// Take back what the guest `id` has.
 pub(super) fn revoke(tokens: &Path, id: &str, json: bool) -> ExitCode {
-    let found = all().and_then(|guests| {
+    let found = all(tokens).and_then(|guests| {
         let guest = guests.into_iter().find(|guest| guest.id == id);
         guest.ok_or_else(|| format!("no link or guest is called {id}"))
     });
@@ -199,13 +203,7 @@ pub(super) fn revoke(tokens: &Path, id: &str, json: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let ended = tickets::end_guest(&WorkloadPaths::from_env().registry, id);
-    // Alone it opens nothing, but it is of no use to anybody now.
-    if let Some(bearer) = &guest.bearer
-        && let Err(why) = phux_server::auth::revoke_credential(tokens, bearer)
-    {
-        tracing::debug!(%why, "the token of a guest was not revoked");
-    }
+    let ended = tickets::end_guest(&WorkloadPaths::from_env().registry, tokens, id);
     match ended {
         Err(why) => {
             error!("pair revoke: {why}");

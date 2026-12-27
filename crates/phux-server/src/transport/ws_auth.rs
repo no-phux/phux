@@ -76,17 +76,26 @@ impl RefusalWarnings {
 }
 
 /// Verify either the native Authorization header or the browser's credential
-/// subprotocol. Ambiguous carriers are refused before the HTTP upgrade.
+/// subprotocol. Ambiguous carriers are refused before the HTTP upgrade. A guest
+/// who comes for the first time brings a ticket beside the secret of their tab.
 fn authorize_request(
     req: &Request,
     store: &crate::auth::ReloadingTokenStore,
 ) -> Option<crate::auth::AuthenticatedCredential> {
-    let token_hex = request_token(req)?;
-    if token_hex.len() != crate::auth::TOKEN_LEN * 2 {
-        return None;
+    let token = secret_bytes(request_token(req)?)?;
+    match browser_auth_protocols(req)? {
+        Offered { ticket: None, .. } => store.authenticate_browser(&token),
+        // A program has no tab, and enrolls instead.
+        Offered { bearer: None, .. } => None,
+        Offered {
+            ticket: Some(ticket),
+            ..
+        } => store.trade_guest_ticket(&secret_bytes(ticket)?, &token),
     }
-    let token = hex::decode(token_hex).ok()?;
-    store.authenticate_browser(&token)
+}
+
+fn secret_bytes(hex: &str) -> Option<Vec<u8>> {
+    (hex.len() == crate::auth::TOKEN_LEN * 2).then(|| hex::decode(hex).ok())?
 }
 
 /// What an admitted upgrade carries: the connection's credential (the
@@ -99,15 +108,22 @@ pub(super) type Admitted = (
 /// Admit a WebSocket upgrade: the pairing token first, then, with a workload
 /// CA, the client certificate through the registry's current generation.
 /// A share link needs no certificate and stays the connection's credential
-/// beside one, so the engine mints only its view-only grant.
+/// beside one, so the engine mints only its view-only grant. So does a guest's
+/// tab, which the list of guests has to know.
 /// Every refusal is the same 401 (`docs/remote.md#who-can-connect`).
 pub(super) fn admit_upgrade(
     req: &Request,
     store: &crate::auth::ReloadingTokenStore,
     workload: Option<(&crate::workload::ReloadingWorkloadRegistry, Option<&[u8]>)>,
 ) -> Option<Admitted> {
-    let bearer = authorize_request(req, store)?;
+    let mut bearer = authorize_request(req, store)?;
     let admitted = match workload {
+        _ if crate::auth::is_guest_tab(&bearer) => {
+            let (registry, _) = workload?;
+            let tab = crate::workload::tickets::tab_of(registry.path(), &bearer.id)?;
+            bearer.subject = Some(tab.subject);
+            (bearer.clone(), bearer)
+        }
         Some((registry, leaf)) if !crate::auth::is_share_link(&bearer) => registry
             .lookup_certificate(leaf?)
             .map(|workload| (workload, bearer))?,
@@ -153,7 +169,11 @@ fn peer_leaf_certificate(
 }
 
 fn request_token(req: &Request) -> Option<&str> {
-    let (browser_protocol, browser_token) = browser_auth_protocols(req)?;
+    let Offered {
+        application: browser_protocol,
+        bearer: browser_token,
+        ..
+    } = browser_auth_protocols(req)?;
     let mut headers = req.headers().get_all("authorization").iter();
     let header = headers.next();
     if headers.next().is_some() || (header.is_some() && browser_token.is_some()) {
@@ -174,30 +194,41 @@ fn request_token(req: &Request) -> Option<&str> {
     }
 }
 
+/// What a browser puts into the subprotocols, the only header a page can fill.
+#[derive(Default)]
+struct Offered<'a> {
+    /// `phux.v1`, which is the only one that is ever answered.
+    application: bool,
+    bearer: Option<&'a str>,
+    ticket: Option<&'a str>,
+}
+
 /// Parse the small browser auth vocabulary without copying credential bytes.
-fn browser_auth_protocols(req: &Request) -> Option<(bool, Option<&str>)> {
-    let mut application = false;
-    let mut bearer = None;
+/// `None` when one of them comes twice.
+fn browser_auth_protocols(req: &Request) -> Option<Offered<'_>> {
+    let mut offered = Offered::default();
     for header in req.headers().get_all("sec-websocket-protocol") {
         for protocol in header.to_str().ok()?.split(',').map(str::trim) {
-            if protocol == "phux.v1" {
-                if application {
-                    return None;
-                }
-                application = true;
-            } else if let Some(token) = protocol.strip_prefix("phux.bearer.")
-                && bearer.replace(token).is_some()
-            {
+            let came_twice = if protocol == "phux.v1" {
+                std::mem::replace(&mut offered.application, true)
+            } else if let Some(token) = protocol.strip_prefix("phux.bearer.") {
+                offered.bearer.replace(token).is_some()
+            } else if let Some(ticket) = protocol.strip_prefix("phux.ticket.") {
+                offered.ticket.replace(ticket).is_some()
+            } else {
+                false
+            };
+            if came_twice {
                 return None;
             }
         }
     }
-    Some((application, bearer))
+    Some(offered)
 }
 
 /// Select only the public application protocol. Never echo the auth carrier.
 pub(super) fn select_ws_protocol(req: &Request, mut response: Response) -> Response {
-    if matches!(browser_auth_protocols(req), Some((true, _))) {
+    if browser_auth_protocols(req).is_some_and(|offered| offered.application) {
         response.headers_mut().insert(
             "sec-websocket-protocol",
             tokio_tungstenite::tungstenite::http::HeaderValue::from_static("phux.v1"),
@@ -222,7 +253,11 @@ pub(super) fn anonymous_ws_upgrade(
         return Err(forbidden_origin_response());
     }
     match browser_auth_protocols(req) {
-        Some((_, None)) => Ok(select_ws_protocol(req, response)),
+        Some(Offered {
+            bearer: None,
+            ticket: None,
+            ..
+        }) => Ok(select_ws_protocol(req, response)),
         _ => Err(unauthorized_response()),
     }
 }

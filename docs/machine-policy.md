@@ -63,7 +63,8 @@ means the same as in the file.
 
 Each source is limited to 65,536 bytes. Use a top-level dictionary in an XML
 or binary plist. A TOML table maps to a dictionary, and a list to an array.
-Keep the hyphens in key names. Omitted switches below default to `true`.
+Keep the hyphens in key names. Omitted switches below default to `true`,
+except `allow-browser-guests-type`.
 
 | Key | Type | Effect |
 | --- | --- | --- |
@@ -71,6 +72,7 @@ Keep the hyphens in key names. Omitted switches below default to `true`.
 | `allow-pairing`, `allow-relay`, `allow-forwarding` | Boolean | Lock individual features with `false`. |
 | `allow-share` | Boolean | Controls sharing independently of `allow-remote`. Inspect with `--transport share`. |
 | `allow-update-check` | Boolean | `false` suppresses the background release check and notice of the terminal UI and the desktop app. `allow-remote` has no effect on this check. |
+| `allow-browser-guests-type` | Boolean | `true` lets [guests in a browser](./security.md#guests-in-a-browser) type and not only look. Default `false`: a machine with a policy has to say it, in the file and in the profile if both are there. |
 | `managed-by` | String | Optional administrator label. The file wins if both supply one. |
 | `min-version` | Version string | One to three dot-separated unsigned decimal integers; omitted components are zero. Both sources' minimums must be met, even if the summary displays only the first. |
 | `websocket-origins` | String array | Optional. Intersect the lists; `[]` blocks all browser origins. |
