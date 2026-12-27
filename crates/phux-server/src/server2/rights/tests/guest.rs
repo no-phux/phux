@@ -225,6 +225,7 @@ impl Place {
     pub(in crate::server2) fn join_as(&self, grant: &ConnectionGrant, only_looks: bool) -> Guest {
         let mut hello = ask::Hello::new("a guest");
         hello.only_looks = Some(only_looks);
+        hello.features = Some(vec![wire::OPEN_LINK.to_owned()]);
         self.joins(grant, &hello)
     }
 
