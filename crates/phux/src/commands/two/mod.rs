@@ -35,7 +35,7 @@ mod forward;
 mod git;
 mod launch;
 mod look;
-mod ls;
+pub(crate) mod ls;
 mod migrate;
 mod named;
 mod old;
