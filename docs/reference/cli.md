@@ -6917,8 +6917,6 @@ Global flags:
 
 Examples:
     $ phux swap-pane @7 @9
-
-    $ phux swap-pane @7 @9
 ```
 
 ## `phux tag`
