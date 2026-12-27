@@ -1,5 +1,4 @@
-//! Per-tab zoom: `connection.zoomed` holds the shown tab's zoomed pane, and
-//! `tabs.zoom_kept` holds the zoomed panes of tabs not currently on screen.
+//! Zoom: `connection.zoomed` holds the zoomed pane.
 
 use phux_protocol::ids::ResourceId;
 
@@ -16,55 +15,16 @@ impl Desk {
         }
         if self.connection.tabs.zoom_server.is_some() {
             self.connection.zoomed = None;
-            self.connection.tabs.zoom_kept.clear();
-            self.connection.tabs.presentations.clear();
         }
         self.connection.tabs.zoom_server = Some(live.to_vec());
-    }
-
-    /// Zoom is a tab's. A zoom whose pane left the screen with its tab waits
-    /// for that tab; the tab shown again at its zoomed pane is zoomed again,
-    /// and shown at another of its panes is not. A closed pane's zoom goes
-    /// with it.
-    pub(in crate::desk) fn carry_zoom(
-        &mut self,
-        on_screen: &[ResourceId],
-        shown: &ResourceId,
-        listed: &[ResourceId],
-    ) {
-        let wanted = self.connection.wanted.as_ref().map(|(id, _)| id);
-        let zoomed = &mut self.connection.zoomed;
-        let kept = &mut self.connection.tabs.zoom_kept;
-        let closed = &self.connection.tabs.closed;
-        let is_closed = |id: &ResourceId| closed.iter().any(|c| c.holds(id));
-        let live_away =
-            |id: &ResourceId| (listed.contains(id) || wanted == Some(id)) && !is_closed(id);
-        // Park a departing zoom before pruning. A sibling on the same
-        // screen loses its zoom instead of reclaiming focus later.
-        if let Some(left) = zoomed.take_if(|id| !on_screen.contains(id))
-            && !kept.contains(&left)
-        {
-            kept.push(left);
-        }
-        kept.retain(live_away);
-        zoomed.take_if(|id| id != shown || is_closed(id));
-        if zoomed.is_none() && kept.contains(shown) {
-            *zoomed = Some(shown.clone());
-        }
-        kept.retain(|id| !on_screen.contains(id));
     }
 
     /// Forget zoom for panes that closed, moved out, or are being reopened.
     pub(in crate::desk) fn forget_zoom(&mut self, ids: &[ResourceId]) {
         self.connection.zoomed.take_if(|id| ids.contains(id));
-        self.connection
-            .tabs
-            .zoom_kept
-            .retain(|id| !ids.contains(id));
     }
 
-    /// End zoom for the tab holding `target`, leaving every other tab's zoom
-    /// alone.
+    /// End zoom when the tab holding `target` is the zoomed one.
     pub(in crate::desk) fn unzoom_tab_of(&mut self, target: &ResourceId) {
         let members = self.tab_members(target);
         self.forget_zoom(&members);
@@ -77,26 +37,6 @@ impl Desk {
             .zoomed
             .as_ref()
             .is_some_and(|id| members.contains(id))
-            || self
-                .connection
-                .tabs
-                .zoom_kept
-                .iter()
-                .any(|id| members.contains(id))
-    }
-
-    /// Remember that `id` wants to show zoomed without overwriting the zoom of
-    /// a tab still on screen.
-    #[cfg(any(target_os = "linux", target_os = "macos", test))]
-    pub(in crate::desk) fn request_zoom(&mut self, id: ResourceId) {
-        self.reconcile_zoom_server();
-        if self.shown_resource() == Some(&id)
-            && self.connection.zoomed.as_ref().is_none_or(|z| z == &id)
-        {
-            self.connection.zoomed = Some(id);
-        } else if !self.connection.tabs.zoom_kept.contains(&id) {
-            self.connection.tabs.zoom_kept.push(id);
-        }
     }
 
     fn tab_members(&self, target: &ResourceId) -> Vec<ResourceId> {

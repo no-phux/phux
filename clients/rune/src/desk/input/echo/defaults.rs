@@ -7,16 +7,14 @@ use rune::Runtime;
 
 #[test]
 fn predictive_echo_defaults_and_explicit_choices_preserve_delivery() {
-    for (phone, native, remote, default) in [
-        (false, false, false, false),
-        (false, false, true, true),
-        (true, false, false, false),
-        (true, false, true, true),
-        (true, true, false, false),
-        (true, true, true, false),
+    for (native, remote, default) in [
+        (false, false, false),
+        (false, true, true),
+        (true, false, false),
+        (true, true, false),
     ] {
         for value in [None, Some(true), Some(false)] {
-            let (mut replica, mut rt) = fixture(phone, native, remote, value);
+            let (mut replica, mut rt) = fixture(native, remote, value);
             let view = replica.views[0];
             let before = replica.client.acquire_view(view).unwrap();
             let _ = replica.client.take_outbound();
@@ -50,7 +48,7 @@ fn predictive_echo_defaults_and_explicit_choices_preserve_delivery() {
 #[test]
 fn native_backspace_does_not_erase_before_the_server_unless_opted_in() {
     for value in [None, Some(true), Some(false)] {
-        let (mut replica, mut rt) = fixture(true, true, true, value);
+        let (mut replica, mut rt) = fixture(true, true, value);
         replica.feed("abc");
         let mut bridge = Bridge::default();
         native_action(
@@ -78,28 +76,15 @@ fn native_backspace_does_not_erase_before_the_server_unless_opted_in() {
     }
 }
 
-fn fixture(
-    phone: bool,
-    native: bool,
-    remote: bool,
-    value: Option<bool>,
-) -> (Replica, Runtime<Desk>) {
+fn fixture(native: bool, remote: bool, value: Option<bool>) -> (Replica, Runtime<Desk>) {
     let mut replica = Replica::new(80, 24, 1);
     replica.feed("\r\n$ ");
-    let mut desk = test_support::window().with_phone(phone);
+    let mut desk = test_support::window();
     replica.show(&mut desk);
     desk.native = native.then(crate::mobile::Platform::test);
     desk.machines.current = remote.then(|| "test computer".to_owned());
     desk.predictive_echo = value;
-    let mut rt = test_support::app(
-        desk,
-        if phone {
-            test_support::PHONE
-        } else {
-            test_support::SIZE
-        },
-        2.0,
-    );
+    let mut rt = test_support::app(desk, test_support::PHONE, 2.0);
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);
     // A guess draws only once the program has echoed one.

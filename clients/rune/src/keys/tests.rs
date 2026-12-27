@@ -162,3 +162,19 @@ fn chords_stay_exact_with_other_modifiers() {
     });
     assert_eq!(shortcut(&Key::Command('d'), held, None), None);
 }
+
+/// A key is named by what its layout types: on Dvorak C is on the US I key. A
+/// Cyrillic layout types no Latin letters, so its keys go by position.
+#[cfg(target_os = "macos")]
+#[test]
+fn command_chords_follow_the_label_on_other_layouts() {
+    use PhysicalKeyCode as P;
+    let cmd = m(|m| m.cmd = true);
+    let action =
+        |c, at| event_chord(&Key::Command(c), cmd, Some(c), Some(at)).and_then(commands::action_of);
+    let copy = Some(Shortcut::Copy);
+    assert_eq!(action('c', P::KeyC), copy, "US");
+    assert_eq!(action('c', P::KeyI), copy, "Dvorak");
+    assert_ne!(action('j', P::KeyC), copy, "Dvorak J sits on the US C key");
+    assert_eq!(action('с', P::KeyC), copy, "Russian");
+}

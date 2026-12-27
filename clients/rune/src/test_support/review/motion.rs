@@ -56,7 +56,7 @@ const PAGE: Frames = &[
     ("plus-200ms", 12),
     ("settled", 60),
 ];
-const PAGE_CHANGES: [&str; 17] = [
+const PAGE_CHANGES: [&str; 16] = [
     "sessions-open",
     "sessions-close",
     "actions-open",
@@ -73,7 +73,6 @@ const PAGE_CHANGES: [&str; 17] = [
     "rename-open",
     "find-open",
     "machines-open",
-    "news-open",
 ];
 pub(crate) const SWITCHER_SWIPE: Frames = &[
     ("idle", 0),

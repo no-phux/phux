@@ -43,6 +43,10 @@ pub(super) fn glyph(item: &Item) -> &'static Icon {
         Target::SplitHost(_, phux_client_core::layout::SplitDir::Horizontal) => &icons::SPLIT_RIGHT,
         Target::SplitHost(_, phux_client_core::layout::SplitDir::Vertical) => &icons::SPLIT_DOWN,
         Target::Session(_) => &icons::WINDOW,
+        #[cfg(feature = "line2")]
+        Target::OnTwo(..) => &icons::WINDOW,
+        #[cfg(feature = "line2")]
+        Target::Page(_) | Target::StopForward(_) => &icons::MACHINES,
         Target::NewSession(_) => &icons::PLUS,
         Target::NewWorktree(_) => &icons::BRANCH,
         Target::Path(path) if path.ends_with('/') || item.title.ends_with('/') => &icons::FOLDER,
@@ -50,18 +54,9 @@ pub(super) fn glyph(item: &Item) -> &'static Icon {
         Target::Mirror(_) | Target::StartMirror(..) | Target::Screens | Target::Screen(..) => {
             &icons::WINDOW
         }
-        Target::MoveToTab => &icons::BRING,
-        Target::KeepAwake(_) => &icons::AWAKE,
-        Target::SizeLock(_) => &icons::LOCK,
-        Target::SidebarView(_) => &icons::SIDEBAR,
-        Target::PinSession(..) => &icons::PIN,
-        Target::StopForward(_) | Target::StopForwards | Target::ForwardPort(..) => &icons::MACHINES,
-        Target::Popup(_) | Target::RunInTab(_) => &icons::BOLT,
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        Target::Extension(..) => &icons::PUZZLE,
+        Target::RunInTab(_) => &icons::BOLT,
         Target::Feature(_) if item.kind == "create" => &icons::PLUS,
         Target::Feature(_) => &icons::PUZZLE,
-        Target::Setting(_) => &icons::SETTINGS,
         Target::Tab { .. } | Target::Terminal { .. } | Target::Theme(_) => &icons::COMMAND,
     }
 }
@@ -72,24 +67,17 @@ pub(super) fn glyph(item: &Item) -> &'static Icon {
 pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
     use Shortcut as S;
     match action {
-        S::NewTerminal | S::NewSession | S::NewWindow => &icons::PLUS,
+        S::NewTerminal | S::NewSession => &icons::PLUS,
         S::Paste | S::Copy | S::CopyConfig | S::CopyDiagnostics | S::CopyMode | S::SelectAll => {
             &icons::CLIPBOARD
         }
         S::Find | S::FindNext | S::FindPrevious | S::FindSelection | S::Palette => &icons::SEARCH,
-        S::SwitchSession | S::DisplayPanes | S::ZoomPane | S::ToggleFullScreen | S::Bare => {
-            &icons::WINDOW
-        }
+        S::SwitchSession | S::DisplayPanes | S::ZoomPane | S::BreakPaneToTab => &icons::WINDOW,
         S::SplitRight => &icons::SPLIT_RIGHT,
         S::SplitDown => &icons::SPLIT_DOWN,
-        S::ZoomIn
-        | S::ZoomOut
-        | S::ZoomReset
-        | S::InterfaceBigger
-        | S::InterfaceSmaller
-        | S::InterfaceReset => &icons::TEXT_SIZE,
+        S::ZoomIn | S::ZoomOut | S::ZoomReset => &icons::TEXT_SIZE,
         S::Settings => &icons::SETTINGS,
-        S::Machines | S::PairPhone | S::SplitOnHost => &icons::MACHINES,
+        S::Machines | S::SplitOnHost => &icons::MACHINES,
         S::CloseTerminal
         | S::CloseTab
         | S::CloseOtherTabs
@@ -97,26 +85,17 @@ pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
         | S::CloseOtherPanes
         | S::CloseSession
         | S::ClearSelection => &icons::CLOSE,
-        S::BreakPaneToTab => &icons::WINDOW,
         S::Inbox => &icons::INBOX,
         S::JumpToAttention => &icons::BELL,
         S::ChangeTheme => &icons::PALETTE,
         S::RenameSession | S::RenameTab => &icons::PENCIL,
         S::LockTab => &icons::LOCK,
-        S::ToggleSidebar | S::FocusSidebar => &icons::SIDEBAR,
-        S::RestoreSessions | S::ReopenClosedTab | S::RetryConnection | S::CheckForUpdates => {
-            &icons::REFRESH
-        }
+        S::RestoreSessions | S::ReopenClosedTab | S::RetryConnection => &icons::REFRESH,
         S::Screenshot => &icons::CAMERA,
-        S::KeyboardShortcuts
-        | S::EssentialShortcuts
-        | S::SyncPanes
-        | S::FocusNextRegion
-        | S::FocusPreviousRegion => &icons::KEYBOARD,
+        S::SyncPanes => &icons::KEYBOARD,
         S::InsertPath => &icons::FOLDER,
-        S::ReviewRawRelaunch | S::Changes | S::QuickLook => &icons::DOCUMENT,
-        S::Popup => &icons::BOLT,
-        S::GetStarted | S::ManagePermissions | S::WhatWorksHere => &icons::HAND,
+        S::ReviewRawRelaunch | S::Changes => &icons::DOCUMENT,
+        S::WhatWorksHere => &icons::HAND,
         S::Galaxy => &icons::PUZZLE,
         _ => arrow_mark(action),
     }
@@ -141,8 +120,7 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         | S::FocusDown
         | S::ResizeDown
         | S::NextSession
-        | S::MoveSessionDown
-        | S::InstallUpdate => &icons::ARROW_DOWN,
+        | S::MoveSessionDown => &icons::ARROW_DOWN,
         S::PreviousTerminal
         | S::PreviousTerminalInSession
         | S::PreviousTab

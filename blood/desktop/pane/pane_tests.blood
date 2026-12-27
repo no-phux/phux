@@ -319,6 +319,8 @@ test "a search finds what comes with the older lines, and shows it" {
     let all = pane_with("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight\r\nnine\r\nten", 1)
     all.replica.screen.primary.evicted_rows = ever_had - all.replica.screen.primary.pages.total_rows
     pane = move all
+    // As after a change of the theme or the cursor.
+    panes.all[0].seen = .None
     let _ = panes.look_at(on(), mut pane, true, 1.0, 2)
     let _ = panes.tick(on(), mut pane, 1000000000)
     assert panes.of(on()) is .Some(g) && g.found() == .Some((1, 1))
@@ -392,14 +394,14 @@ test "rows that the person scrolled up to are not drawn again for each new one b
     assert panes.look_at(on(), mut p, true, 1.0, BAR_NS + 1)
 }
 
-priv fn press(ch: u32) -> ui.InputEvent {
+priv fn chord_of_panel(ch: u32) -> ui.InputEvent {
     ui.InputEvent { kind: .Key { key: .Char { ch }, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 9.0, 9.0), mods: ui.Mods { ctrl: true, shift: true }, time_ns: 0 }
 }
 
 test "the key of the panel that is gone types nothing, and is a person's to bind" {
     let f = facts(tile_of())
-    assert key(f, press('p')) is .Take && key(f, press('P')) is .Take
-    assert key(f, press('q')) is .Send(.Key { .. })
+    assert key(f, chord_of_panel('p')) is .Take && key(f, chord_of_panel('P')) is .Take
+    assert key(f, chord_of_panel('q')) is .Send(.Key { .. })
     f.keys.push((desk.base.Chord.of(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }), "find"))
-    assert key(f, press('p')) is .Pass
+    assert key(f, chord_of_panel('p')) is .Pass
 }

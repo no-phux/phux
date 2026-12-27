@@ -478,13 +478,10 @@ fn the_native_host_opens_the_systems_menu_once_and_runs_its_pick() {
 fn the_phone_folds_a_session_in_the_sidebars_store() {
     let (_, mut rt) = detailed();
     open(&mut rt);
-    let pane = ResourceId::local(3);
-    assert!(crate::ui::sidebar_drawn(&rt.state).rows.contains(&pane));
+    assert!(!folded(&rt, 1));
     tap(&mut rt, "phone-session-1", 0.1);
     assert!(folded(&rt, 1));
     assert!(rt.find("phone-session-pane-@3").is_none());
-    // One fold, by the view's path: the sidebar hides the same rows.
-    assert!(!crate::ui::sidebar_drawn(&rt.state).rows.contains(&pane));
     rt.update(|d, _| d.toggle_session_fold(1));
     settle_ticks(&mut rt);
     assert!(rt.find("phone-session-pane-@3").is_some());

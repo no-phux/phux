@@ -11,6 +11,8 @@ priv const CONFIG_RELOAD: str = "phux.config.reload/v1"
 @derive(Eq, Show)
 pub struct Line {
     pub key: Key,
+    /// The computer that it is on, which may be a linked one.
+    pub host: Key = Key {},
     pub name: str,
     pub tabs: u64 = 0,
     pub blocks: u64 = 0,
@@ -30,6 +32,8 @@ pub struct Sessions {
     priv live: u64 = 0,
     /// The session that takes in what names no other. Every host has one.
     pub intake: Key = Key {},
+    /// The session for whoever names none, as the server's config has it. Empty for the one shown last.
+    pub opens: str = "",
     pub lines: Vec<Line> = [],
     /// The computers that the server has linked, by what it calls them.
     priv hosts: Vec<(Key, str)> = [],
@@ -59,6 +63,12 @@ pub fn Sessions.named(s: Sessions, name: str) -> Option<Key> {
     .None
 }
 
+/// The same of this computer alone.
+pub fn Sessions.own_named(s: Sessions, host: Key, name: str) -> Option<Key> {
+    for l in s.lines { if l.name == name && l.host == host { return .Some(l.key) } }
+    .None
+}
+
 priv fn ask_sessions(mut out: std.bytes.Bytes, request: u32) {
     let body = std.bytes.Bytes.new()
     put_uint(mut body, 1, request.to_u64(), 4)
@@ -79,7 +89,7 @@ priv fn Sessions.sort(mut s: Sessions) {
 
 priv fn read_line(c: std.json.Cursor) -> Line fails { std.json.Bad, std.Malformed } {
     let s = c.field("session")?
-    let l = Line { key: key_of(s, "key")?, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), blocks: c.u64_or("blocks", 0)?, waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)?, shown: c.u64_or("shown_at", 0)?, rank: rank_of(s)? }
+    let l = Line { key: key_of(s, "key")?, host: opt_key(c, "host")? ?? Key {}, name: s.field("name")?.as_str()?, tabs: keys(s, "tabs")?.len(), blocks: c.u64_or("blocks", 0)?, waiting: c.u64_or("needs_you", 0)?, unseen: c.u64_or("unseen", 0)?, shown: c.u64_or("shown_at", 0)?, rank: rank_of(s)? }
     let .Some(a) = s.opt_field("attrs")? else { return l }
     if a.opt_str("project")? is .Some(label) { l.attrs.push(("project.label", label)) }
     if a.opt_str("project_link")? is .Some(link) { l.attrs.push(("project.link", link)) }
@@ -99,6 +109,7 @@ priv fn read_client(c: std.json.Cursor) -> (u64, Option<Key>) fails { std.json.B
 pub fn Sessions.read(mut s: Sessions, body: [u8]) -> bool fails { std.json.Bad, std.Malformed } {
     let c = std.json.Cursor.new(bphux.field(body, 4) ?? b"")
     if opt_key(c, "intake")? is .Some(k) { s.intake = k }
+    if s.part is .None { s.opens = c.opt_str("opens")? ?? "" }
     let (live, lines, shown) = std.mem.take(mut s.part) ?? (c.u64_or("live", 0)?, [], [])
     if c.opt_field("sessions")? is .Some(all) { let list = all; while list.next_elem()? is .Some(x) { lines.push(read_line(x)?) } }
     if c.opt_field("clients")? is .Some(all) {
@@ -179,15 +190,18 @@ pub fn Link.listed(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]
 }
 
 /// An event of the server's own lists.
-pub fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, body: [u8]) -> News {
+pub fn Link.list_event(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) -> News {
     if !l.sessions.here { return .Nothing }
     let was = l.sessions.live
     let live = bphux.uint(body, 7)
     if live < was { return .Nothing }
     let follows = try { l.sessions.change(live, bphux.field(body, 8) ?? b"")? } catch { std.json.Bad => false, std.Malformed { .. } => false }
     if !follows { l.sessions.here = false; l.list(mut out); return .Nothing }
+    if std.mem.take(mut l.sessions.config) { l.read_others(mut out); return .ReadConfig }
+    // Nothing was open there so far.
+    if l.stage is .Choosing { return l.choose(mut out, seed) }
     l.read_others(mut out)
-    if std.mem.take(mut l.sessions.config) { .ReadConfig } else { .Changed }
+    .Changed
 }
 
 /// A link to another session of the same server. One that the list has is not asked for by its name,

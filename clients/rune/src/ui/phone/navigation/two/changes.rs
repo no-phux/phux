@@ -37,6 +37,13 @@ pub(in crate::ui::phone::navigation) fn menu(
         if matches!(thing, CloseTarget::Session(_)) {
             verbs.push((Verb::NewPane, "New tab".into(), &icons::PLUS, "plus"));
         }
+        if matches!(thing, CloseTarget::Block(_)) {
+            let (right, down) = (&icons::SPLIT_RIGHT, &icons::SPLIT_DOWN);
+            let system = ("rectangle.split.2x1", "rectangle.split.1x2");
+            verbs.push((Verb::SplitRight, "Split right".into(), right, system.0));
+            verbs.push((Verb::SplitDown, "Split down".into(), down, system.1));
+        }
+        verbs.push((Verb::Rename, "Rename".into(), &icons::PENCIL, "pencil"));
         verbs.push((Verb::Close, close.into(), &icons::CLOSE, "xmark"));
     }
     Some((name, inside, verbs))

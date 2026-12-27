@@ -40,6 +40,11 @@ pub(super) fn ready_with_commands() -> (Replica, Runtime<Desk>, Lanes) {
     (replica, rt, lanes)
 }
 
+fn send(rt: &mut Runtime<Desk>) {
+    rt.update(session_view::composer::ComposerHost::composer_send);
+    settle(rt);
+}
+
 #[test]
 fn slash_popover_opens_filters_navigates_and_dismisses_without_blur() {
     let (_replica, mut rt, _lanes) = ready_with_commands();
@@ -108,7 +113,7 @@ fn server_slash_command_dispatches_via_prompt_command_and_does_not_block_follow_
     let (_replica, mut rt, lanes) = ready_with_commands();
     press(&mut rt, "prompt");
     type_text(&mut rt, "/review main --strict");
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     let writes = lanes.taken();
     let id = match writes.as_slice() {
         [Write::Send { session, prompt }] => {
@@ -127,7 +132,7 @@ fn server_slash_command_dispatches_via_prompt_command_and_does_not_block_follow_
 
     // Long-running command does not block sending a normal follow-up prompt.
     type_text(&mut rt, "also check tests");
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     let follow = lanes.taken();
     assert!(matches!(
         follow.as_slice(),
@@ -152,7 +157,7 @@ fn exact_server_command_and_failed_command_restore_draft() {
     // Exact server command + Enter dispatches immediately without requiring a second Enter.
     type_text(&mut rt, "/init");
     assert!(rt.find("opencode-slash").is_some());
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     let id = match lanes.taken().as_slice() {
         [Write::Send { prompt, .. }] => {
             assert_eq!(prompt.command.as_deref(), Some("init"));
@@ -185,7 +190,7 @@ fn builtin_slash_commands_and_paths_behave_cleanly() {
 
     // /compact sends Write::Compact
     type_text(&mut rt, "/compact");
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     assert!(matches!(
         lanes.taken().as_slice(),
         [Write::Compact { session, .. }] if session == NATIVE
@@ -194,14 +199,14 @@ fn builtin_slash_commands_and_paths_behave_cleanly() {
 
     // /rename with title and bare /rename both send Write::Rename
     type_text(&mut rt, "/rename Fresh title");
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     assert!(matches!(
         lanes.taken().as_slice(),
         [Write::Rename { session, title }] if session == NATIVE && title == "Fresh title"
     ));
 
     type_text(&mut rt, "/rename");
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     assert!(matches!(
         lanes.taken().as_slice(),
         [Write::Rename { session, title }] if session == NATIVE && title.is_empty()
@@ -209,14 +214,14 @@ fn builtin_slash_commands_and_paths_behave_cleanly() {
 
     // /reload sends Write::Reload and surfaces Incoming::Status
     type_text(&mut rt, "/reload");
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     assert!(matches!(lanes.taken().as_slice(), [Write::Reload]));
     lanes.say(&mut rt, Incoming::Status("Configuration reloaded".into()));
     assert!(texts(&rt).contains("Configuration reloaded"));
 
     // /model opens the model picker
     type_text(&mut rt, "/model");
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     assert_eq!(rt.state.pickers().open(), Some(Kind::Model));
     key(&mut rt, Key::Escape, Mods::default());
     assert_eq!(rt.state.pickers().open(), None);
@@ -228,7 +233,7 @@ fn builtin_slash_commands_and_paths_behave_cleanly() {
         rt.find("opencode-slash").is_none(),
         "paths do not open slash menu"
     );
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     assert!(matches!(
         lanes.taken().as_slice(),
         [Write::Send { prompt, .. }] if prompt.command.is_none() && prompt.text == "/usr/bin/env bash"
@@ -277,7 +282,7 @@ fn phone_slash_commands_open_popover_and_dispatch() {
     press(&mut rt, "slash-review");
     assert_eq!(rt.state.composer_edit().text, "/review ");
     type_text(&mut rt, "HEAD");
-    press(&mut rt, "opencode-phone-send");
+    send(&mut rt);
     let sent: Vec<Write> = writes.try_iter().collect();
     assert!(matches!(
         sent.as_slice(),
@@ -320,7 +325,7 @@ fn native_timeline_host_perf_and_optimistic_send_invariants() {
     let v0 = rt.state.transcript_version(NATIVE).unwrap();
     press(&mut rt, "prompt");
     type_text(&mut rt, "instant echo");
-    key(&mut rt, Key::Enter, Mods::default());
+    send(&mut rt);
     let after_len = rt.state.transcript(NATIVE).unwrap().messages.len();
     let v1 = rt.state.transcript_version(NATIVE).unwrap();
     assert_eq!(after_len, before_len + 1, "optimistic user bubble appended");
@@ -358,13 +363,4 @@ fn native_timeline_host_perf_and_optimistic_send_invariants() {
         before_len,
         "optimistic user bubble rolled back on SendFailed"
     );
-
-    // 4. Prompt history Up recalls the sent prompt.
-    rt.update(|d, _| {
-        *ComposerHost::composer_edit_mut(d) = rune::TextEdit::default();
-        ComposerHost::composer_edit_mut(d).focused = true;
-    });
-    settle(&mut rt);
-    key(&mut rt, Key::Up, Mods::default());
-    assert_eq!(rt.state.composer_edit().text, "instant echo");
 }

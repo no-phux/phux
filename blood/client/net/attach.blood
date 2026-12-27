@@ -260,13 +260,14 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         send(server, mut core, mut ui.typing, mut tx)
         ui.reach(mut far, mut core, mut poll)?
         let now = std.sys.Clock.now()
-        if ui.dirty && now >= ui.pace.at() {
-            ui.dirty = false
+        if ui.owes() && now >= ui.pace.at() {
+            let whole = std.mem.replace(mut ui.dirty, false)
+            ui.printed = false
             ui.pace.drew(now)
-            ui.look.paint(output, mut core)?
+            ui.look.paint(output, mut core, whole)?
         }
         // The terminal took all of it, which is all that every terminal tells.
-        if !ui.dirty && !ui.look.screen.pictures.busy() { core.contents_shown() }
+        if !ui.owes() && !ui.look.screen.pictures.busy() { core.contents_shown() }
         send(server, mut core, mut ui.typing, mut tx)
         if core.other_version { return .Over { why: "the server does not speak this version of phux's protocol" } }
         if core.client.connection is .Ended { why } { return .Over { why: why.clone() } }

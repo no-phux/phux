@@ -52,7 +52,7 @@ the JSON schema only specifies an unsigned type.
 | `limits.metadata-value-bytes` | 262144 | 4096–4294967295 |
 | `restore.scrollback` | 0 | 0–10000 |
 
-See also [bindings](./reference/keys.md), [desktop shortcuts](./reference/app-keys.md)
+See also [bindings](./reference/keys.md)
 and [environment variables](./reference/environment.md).
 
 ### Effective limits

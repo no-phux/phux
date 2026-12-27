@@ -7,7 +7,7 @@ Subject: [PATCH] feat(ui): let an app with C of its own hear what the display
 blood_linux_tap gives the window of the system and its events before ui has them, and blood_linux_ime takes what an input method composes or enters.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index be0743c9b7d39340d56de9ddb5c6152624b1962a..17ce7c3063f66f091ee9d30ef4bf979e22e08bb9 100644
+index 0fc9cd381a1f168fc5fdf4f74d477314144b953e..945aa03af9a86febb3b1d4f8e5d2d41613407714 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
 @@ -598,6 +598,7 @@ UI_LINUX_INTERNAL uint32_t xkb_mods(struct xkb_state *st) {
@@ -89,18 +89,18 @@ index be0743c9b7d39340d56de9ddb5c6152624b1962a..17ce7c3063f66f091ee9d30ef4bf979e
  #if UI_LINUX_HAS_TEXT_INPUT
      BORROW_SHELL(s, host);
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index d4f0754385124fd58537d2e0ac5438c00c489f95..41dbcede7bffe817d1d99333e9185aa981afea91 100644
+index b6a923ec6c726e9c7a1762bfd4d9414efa0a4b29..dbd0b4b8408fc25bb4067c9f9ef42c0959ace842 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -241,6 +241,7 @@ typedef struct LinuxShell {
-     bool              x11_cursor_font_failed;
-     xcb_cursor_t      x11_cursors[UI_CURSOR_RESIZE_NS + 1u];
+@@ -250,6 +250,7 @@ typedef struct LinuxShell {
+     bool              x11_mapped;         // non-synthetic MapNotify seen since open or last hide
+     bool              x11_acked_full;     // last WM-observed _NET_WM_STATE_FULLSCREEN while mapped
  
 +    uint64_t        host;
      pthread_mutex_t mu;
      bool            mu_init;
      int             wake_fds[2];
-@@ -285,6 +286,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
+@@ -294,6 +295,8 @@ static inline void ui_linux_scrub(uint8_t *buf, size_t len) {
      for (size_t i = 0u; i < len; i++) p[i] = 0u;
  }
  
@@ -108,7 +108,7 @@ index d4f0754385124fd58537d2e0ac5438c00c489f95..41dbcede7bffe817d1d99333e9185aa9
 +
  // Core dispatcher helpers (shell_linux.c).
  UI_LINUX_INTERNAL uint64_t mono_ns(void);
- #if UI_LINUX_HAS_TEXT_INPUT
+ UI_LINUX_INTERNAL int      ms_until(uint64_t when, uint64_t now);
 diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
 index 90f19c78d3e0ae8226b93867648af5ec1a1a4154..989db31309b195cc4c652405e9c05d2e44e05dcc 100644
 --- a/pkg/ui/linux/ui_linux.h
@@ -209,10 +209,10 @@ index 72e8268bb902435ac27bc7cab62d1ac0662c54e9..dd21bbf161d8cb5e28cfbd670ae6d372
      cs->sel_offer = NULL;
      cs->sel_mime[0] = '\0';
 diff --git a/pkg/ui/linux/x11_linux.c b/pkg/ui/linux/x11_linux.c
-index 2ac47ef7b19bc1a5a34886b78bf942e577f6d4a1..73ca7a353893b54e78d1127b305556efcc8af043 100644
+index 56e00d75baf4bf1cf94d25fb8ded6909ec4b1612..2c02cad7c417324d78f45e8264feaa2b37d3a2ea 100644
 --- a/pkg/ui/linux/x11_linux.c
 +++ b/pkg/ui/linux/x11_linux.c
-@@ -1287,7 +1287,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+@@ -1433,7 +1433,9 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
      while ((ev = xcb_poll_for_event(s->xcb)) != NULL) {
          uint8_t type = ev->response_type & 0x7Fu;
          bool synthetic = (ev->response_type & 0x80u) != 0u;

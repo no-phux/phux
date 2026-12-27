@@ -13,25 +13,25 @@ click Theme
 wait keep it
 key enter
 wait Motion smoothing
-click button, Terminal
+click Terminal, button
 wait Text size
 click Increase Text size
 wait 14 pt
 click Increase Space around text
-gone Space around text, None
-click button, Cursor
+gone Space around text, button, None
+click Cursor, button
 wait Move the preview cursor
 click Cursor style
 wait Underline
 click Bar
-wait Cursor style, Bar
+wait Cursor style, button, Bar
 click Rounded corners
-wait Rounded corners, On
-click button, Input
+wait Rounded corners, button, On
+click Input, button
 wait Scrollback
 click Copy on select
 click Decrease Scrollback
-click button, Notifications
+click Notifications, button
 wait When an agent finishes
 click When an agent finishes
 sh cd "$XDG_CONFIG_HOME/phux"; cat config.toml desktop.toml; echo kinds $(grep -cE "^ *(font-size|cursor-style|history-limit|copy-on-select|file) *=" config.toml)

@@ -123,10 +123,8 @@ export const GO: Record<string, Probe> = {
       await reaches(c, "left", first, "the pane that is left to have the focus");
       expect((await c.server.panes(c.session)).includes(second), "the hidden program to run on");
       await answered(c, () => c.type(F2));
-      // It comes back in a tab of its own.
-      await c.leader("1");
       await c.sees("hidden");
-      await reaches(c, "back", second, "the hidden pane to be back");
+      await reaches(c, "back", second, "the pane to be back, with the focus");
     },
   },
   "find-in-another-session": {

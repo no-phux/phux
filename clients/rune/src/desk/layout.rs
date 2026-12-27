@@ -7,11 +7,9 @@
 //! tree back; another client sees it on its next read.
 
 use phux_client_core::layout::{
-    ArrangementDoc, Direction, LayoutNode, NodePath, focus_direction, kill_pane, leaves,
-    set_ratio_at,
+    ArrangementDoc, Direction, LayoutNode, NodePath, kill_pane, leaves, set_ratio_at,
 };
 use phux_client_runtime::Client;
-use phux_client_runtime::control::Status;
 use phux_protocol::ids::{ResourceId, Revision, SessionKey};
 
 use super::Desk;
@@ -46,9 +44,9 @@ impl Desk {
             // Edits land on what this window shows: its tabs, not the
             // stored defaults, which the write keeps.
             self.connection.slot_choice.show(key, &mut doc);
-            let shown = self.shown_layout_owner();
+            let shown = self.shown_resource();
             super::tabs::focus_group(&mut doc, shown);
-            self.reconcile_client_geometry(owner, Some((key, &doc, &observation)));
+            self.reconcile_client_geometry(owner, Some((&doc, &observation)));
             let session = key;
             return Some((Held { session, revision }, doc));
         }
@@ -59,33 +57,6 @@ impl Desk {
             let _ = client.with_control(|control| control.fetch_arrangement(arrangement));
         }
         None
-    }
-
-    /// The live connection is the one the listed topology was observed on:
-    /// attached, same epoch, same server. Read-only; no body state changes.
-    pub(crate) fn view_is_qualified(&self) -> bool {
-        self.qualified_view_identity().is_some()
-    }
-
-    /// The qualified connection's epoch and server id, under one lock.
-    pub(crate) fn qualified_view_identity(&self) -> Option<(u64, Option<Vec<u8>>)> {
-        let client = self.connection.client.as_ref()?;
-        if !self.connection.owns_client(client) {
-            return None;
-        }
-        client.with_control(|control| {
-            if control.status() != Status::Attached
-                || control.connection_epoch() != self.connection.view_epoch
-                || control.server().map(|server| server.id.as_slice())
-                    != self.connection.view_server.as_deref()
-            {
-                return None;
-            }
-            Some((
-                control.connection_epoch(),
-                control.server().map(|server| server.id.clone()),
-            ))
-        })
     }
 
     /// The layout owes the screen something no event will bring: the keyboard
@@ -114,8 +85,7 @@ impl Desk {
         self.reconcile_zoom_server();
         // Reconcile even when this window currently has no focused pane.
         let effective = self.effective_arrangement(client);
-        let Some(shown) = self.shown_layout_owner().cloned() else {
-            self.connection.tabs.presentations.clear();
+        let Some(shown) = self.shown_resource().cloned() else {
             let listed = self.listed_resources();
             self.sync_tabs(client, &listed);
             let changed = self.connection.layout.take().is_some();
@@ -128,10 +98,7 @@ impl Desk {
         let listed = self.listed_resources();
         let preview = self.split_preview(client);
         let arrangement = effective.map(|(key, doc)| {
-            let mut doc = preview.map_or(doc, |preview| {
-                self.connection.divider.reconcile(key, &preview);
-                self.connection.divider.geometry.project(&preview)
-            });
+            let mut doc = preview.map_or(doc, |preview| self.connection.divider.project(&preview));
             self.choose_slot_tabs(key, &mut doc, &shown);
             (key, doc)
         });
@@ -147,28 +114,13 @@ impl Desk {
         self.sync_tabs(client, &listed);
         // Retain the full group for the camera and its views. Activity and
         // sizing still see only the focused leaf, not everything we paint.
-        let tree = if let Some(phone) = self.phone.as_mut() {
+        if let Some(phone) = self.phone.as_mut() {
             phone.reconcile(
                 tree.or_else(|| Some(LayoutNode::Leaf(shown.clone()))),
                 context,
             );
-            None
-        } else {
-            tree
-        };
-        if self.phone.is_none() {
-            let on_screen = tree.as_ref().map_or_else(|| vec![shown.clone()], leaves);
-            self.carry_zoom(&on_screen, &shown, &listed);
         }
-        let tree = match (&self.connection.zoomed, tree) {
-            (Some(zoomed), Some(tree)) if leaves(&tree).contains(zoomed) => {
-                LayoutNode::Leaf(zoomed.clone())
-            }
-            (_, Some(tree)) => tree,
-            (_, None) => LayoutNode::Leaf(shown),
-        };
-        let mut tree = self.divider_shown(client, tree, context);
-        self.project_views(&mut tree);
+        let tree = LayoutNode::Leaf(shown);
         let changed = self.connection.layout.as_ref() != Some(&tree);
         self.connection.layout = Some(tree);
         self.see_visible_panes();
@@ -212,13 +164,6 @@ impl Desk {
     /// another close in the same batch does not go back to it.
     pub(super) fn drop_leaf(&mut self, id: &ResourceId) {
         self.forget_zoom(std::slice::from_ref(id));
-        if self.phone.is_some() {
-            return;
-        }
-        let tree = self.connection.layout.as_ref();
-        if let Some(Ok(left)) = tree.map(|tree| kill_pane(tree, id)) {
-            self.connection.layout = left;
-        }
     }
 
     /// Move the keyboard to a pane in the active layout, keeping its view.
@@ -274,11 +219,7 @@ impl Desk {
         let (Some(tree), Some(shown)) = (self.navigation_tree(), &self.connection.shown) else {
             return;
         };
-        let next = if self.phone.is_some() {
-            super::phone::spatial::toward(tree, &shown.resource, direction)
-        } else {
-            focus_direction(tree, &shown.resource, direction)
-        };
+        let next = super::phone::spatial::toward(tree, &shown.resource, direction);
         if let Some(next) = next {
             self.focus_pane(&next);
         }
@@ -302,7 +243,7 @@ impl Desk {
         self.reconcile_zoom_server();
         self.connection.zoomed = match (&self.connection.zoomed, &self.connection.shown) {
             (Some(_), _) | (None, None) => None,
-            (None, Some(shown)) => Some(self.layout_owner(&shown.resource).clone()),
+            (None, Some(shown)) => Some(shown.resource.clone()),
         };
         if let Some(client) = self.connection.client.clone() {
             self.refresh_layout(&client);
@@ -316,27 +257,6 @@ impl Desk {
             self.refresh_layout(&client);
         }
     }
-
-    /// A split's container moved or resized.
-    pub fn split_laid_out(&mut self, path: SplitPath, size: [f32; 2]) {
-        self.connection.split_sizes.insert(path, size);
-    }
-
-    /// The whole split tree's size from its last layout, once it has one.
-    pub fn split_area(&self) -> Option<[f32; 2]> {
-        self.connection.split_sizes.get(&Vec::new()).copied()
-    }
-
-    /// The length a divider at `path` travels along.
-    pub fn split_span(&self, path: &SplitPath, horizontal: bool) -> f32 {
-        self.connection
-            .split_sizes
-            .get(path)
-            // The divider's own width is not either side's.
-            .map_or(0.0, |size| {
-                (if horizontal { size[0] } else { size[1] }) - phux_design::tokens::SPACE.card_gap
-            })
-    }
 }
 
 /// `tree` without leaves whose terminal the server no longer lists (the
@@ -346,16 +266,6 @@ fn prune(tree: LayoutNode, listed: &[ResourceId], keep: &ResourceId) -> Option<L
         .into_iter()
         .filter(|id| id != keep && !listed.contains(id))
         .try_fold(tree, |tree, gone| kill_pane(&tree, &gone).ok().flatten())
-}
-
-/// The pane beside `closed`: the leaf before it in reading order, else the
-/// next one that stays.
-pub(super) fn neighbour(tree: &LayoutNode, closed: &[ResourceId]) -> Option<ResourceId> {
-    let all = leaves(tree);
-    let at = all.iter().position(|id| closed.contains(id))?;
-    (all[..at].last())
-        .or_else(|| all[at..].iter().find(|id| !closed.contains(id)))
-        .cloned()
 }
 
 /// `tree` with the split at `path` (`true` for each right step) given
@@ -408,25 +318,6 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_pane_hands_the_keyboard_to_its_reading_order_neighbour() {
-        let tree = split(
-            SplitDir::Horizontal,
-            0.5,
-            leaf(1),
-            split(SplitDir::Vertical, 0.5, leaf(2), leaf(3)),
-        );
-        assert_eq!(
-            neighbour(&tree, &[ResourceId::local(3)]),
-            Some(ResourceId::local(2))
-        );
-        assert_eq!(
-            neighbour(&tree, &[ResourceId::local(1)]),
-            Some(ResourceId::local(2))
-        );
-        assert_eq!(neighbour(&leaf(1), &[ResourceId::local(1)]), None);
-    }
-
-    #[test]
     fn unlisted_leaves_are_pruned_but_the_focused_one_stays() {
         let tree = split(
             SplitDir::Horizontal,
@@ -447,11 +338,12 @@ mod tests {
 
 #[cfg(test)]
 mod away_tests;
-pub(crate) mod divider;
-pub(in crate::desk) mod geometry;
+mod divider;
+pub(super) mod geometry;
 mod presentation;
 pub(in crate::desk) mod slots;
 #[cfg(test)]
 mod source_admission;
 #[cfg(test)]
+#[cfg(feature = "opencode-view")]
 mod zoom_tests;

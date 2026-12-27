@@ -11,7 +11,7 @@ use phux_core::block::Outcome;
 use crate::client::Client;
 use crate::creators::{declaration, named, register};
 use crate::life::session;
-use crate::server::{Server, until};
+use crate::server::{Server, runs, until};
 
 fn phux() -> std::path::PathBuf {
     std::env::var_os("CARGO_BIN_EXE_phux")
@@ -339,10 +339,7 @@ fn what_the_program_started_ends_with_it() {
         run.signal(signal);
         let ended = until("the command ends", || run.child.try_wait().unwrap());
         assert_eq!(ended.code(), Some(128 + signal));
-        let helper = nix::unistd::Pid::from_raw(pid);
-        until("the helper ends", || {
-            nix::sys::signal::kill(helper, None).is_err().then_some(())
-        });
+        until("the helper ends", || (!runs(pid)).then_some(()));
     }
 }
 

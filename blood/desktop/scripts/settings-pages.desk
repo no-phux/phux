@@ -16,14 +16,14 @@ wait search commands or shortcuts
 type split
 wait Split Right
 shot shortcuts.png
-click button, Terminal
+click Terminal, button
 wait Text size
 click Font
 wait keep it
 wait Search settings
 key escape
 wait Text size
-click button, Cursor
+click Cursor, button
 wait Cursor style
 click Cursor style
 wait Underline

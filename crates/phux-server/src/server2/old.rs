@@ -10,7 +10,7 @@ use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketType};
 
 use crate::org_store::store_in;
 
-/// See the [module](self).
+/// A 1.x server that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Old {
     /// Where it listens.

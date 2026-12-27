@@ -11,11 +11,11 @@ use phux_core::block::Opaque;
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::v2::forward;
 use phux_protocol::v2::host::{
-    AGENTS, APPROVALS, APPROVE, AWAKE, AWAY, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS,
-    CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked,
-    LISTENERS, PATHS, PERMISSIONS, PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS, REVIEW,
-    ReviewAsked, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked,
-    piece_bytes, read_ssh_replied, reply_bytes,
+    AGENTS, APPROVALS, APPROVE, AUDIT, AWAKE, AWAY, ApproveAsked, Audited, CHECKLIST, CHECKOUT,
+    COMPUTERS, CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE,
+    KeepAwakeAsked, LISTENERS, PATHS, PERMISSIONS, PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS,
+    REVIEW, ReviewAsked, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE,
+    UpgradeAsked, piece_bytes, read_ssh_replied, reply_bytes,
 };
 use phux_protocol::v2::host::{clipboard, one_attach as attach};
 use phux_protocol::wire::frame::FrameKind;
@@ -143,6 +143,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let wholes = [
         whole(RELOAD, Effect::Write, Repeat::Safe),
         whole(COMPUTERS, Effect::Read, Repeat::Safe),
+        whole(AUDIT, Effect::Read, Repeat::Safe),
         whole(PERMISSIONS, Effect::Read, Repeat::Safe),
         whole(RETURNS, Effect::Write, Repeat::Safe),
         whole(REVIEW, Effect::Read, Repeat::Safe),
@@ -188,14 +189,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
             lends_keys(&host)?;
             Ok(opaque(SSH_AGENT, keys::next(&host, client).await))
         }
-        SSH_REPLY => {
-            lends_keys(&host)?;
-            let (id, message) = ssh_replied(&call)?;
-            if !host.broker(|broker| broker.reply(client, id, message)) {
-                return Err(refused(format!("no ssh-agent request {id} waits for you")));
-            }
-            json(&())
-        }
+        SSH_REPLY => ssh_answered(&host, client, &call),
         KEEP_AWAKE => {
             let ask: KeepAwakeAsked = asked(&call)?;
             let mode = serde_json::from_value(ask.mode.into());
@@ -243,6 +237,9 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
                 result,
             }))
         }
+        AUDIT => json(&Audited {
+            failures: crate::audit::write_failures(),
+        }),
         PERMISSIONS => permissions().await,
         REVIEW => {
             let ask: ReviewAsked = asked(&call)?;
@@ -294,6 +291,15 @@ fn lends_keys(host: &Host) -> Result<(), CallFailed> {
     Err(refused(
         "this server does not forward ssh-agents: set `[forward] agent = true` there",
     ))
+}
+
+fn ssh_answered(host: &Host, client: u32, call: &Method) -> Answered {
+    lends_keys(host)?;
+    let (id, message) = ssh_replied(call)?;
+    if !host.broker(|broker| broker.reply(client, id, message)) {
+        return Err(refused(format!("no ssh-agent request {id} waits for you")));
+    }
+    json(&())
 }
 
 fn ssh_replied(call: &Method) -> Result<(u64, Vec<u8>), CallFailed> {

@@ -20,8 +20,6 @@ pub use phux_dial::quic::QuicDial;
 pub use phux_dial::ws::WsDial;
 use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::wire::frame::{Command, FrameKind, Scope, SpawnResult};
-#[cfg(test)]
-use tokio::net::UnixStream;
 
 use super::outcome::AttachError;
 use super::reply_deadline;
@@ -133,40 +131,6 @@ impl Connection {
         })
     }
 
-    /// Bound each later request/response exchange on this connection by
-    /// `deadline` (`None` waits forever), replacing the installed one. For a
-    /// long-lived stream after its handshake, or a caller with its own,
-    /// longer budget. After a timeout the connection is out of step; drop it.
-    pub(crate) const fn set_reply_deadline(&mut self, deadline: Option<Duration>) {
-        self.reply_deadline = deadline;
-    }
-
-    /// Raise this connection's reply bound to at least `at_least`.
-    ///
-    /// An unbounded connection stays unbounded. A shorter installed bound,
-    /// such as the CLI's `PHUX_TIMEOUT`, is extended so a share change feed
-    /// can wait out its own deadline.
-    pub(crate) fn cover_reply_deadline(&mut self, at_least: Duration) {
-        if self
-            .reply_deadline
-            .is_some_and(|current| current < at_least)
-        {
-            self.reply_deadline = Some(at_least);
-        }
-    }
-
-    /// An unnegotiated connection over an already-connected [`UnixStream`]:
-    /// the in-process test seam.
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn from_stream(stream: UnixStream) -> Self {
-        Self {
-            session: Session::from_stream(stream),
-            peer: "the test stream".to_owned(),
-            reply_deadline: None,
-        }
-    }
-
     /// The server's pid, from the UDS peer credentials (an OS fact, not a wire
     /// exchange). `None` on remote transports or when the platform omits it.
     #[must_use]
@@ -174,27 +138,10 @@ impl Connection {
         self.session.peer_pid()
     }
 
-    /// Close cleanly: finish every Terminal stream, and on QUIC send
-    /// `CONNECTION_CLOSE` and wait for its delivery, so the server reaps the
-    /// consumer at once.
-    pub(crate) async fn shutdown(self) {
-        self.session.shutdown().await;
-    }
-
     /// What `HELLO_OK` selected; `None` only on the `from_stream` test seam.
     #[must_use]
     pub(crate) fn negotiated_bootstrap(&self) -> Option<NegotiatedBootstrap> {
         self.session.negotiated_bootstrap()
-    }
-
-    /// Encode `frame` and write it to the server.
-    ///
-    /// # Errors
-    ///
-    /// The write failure; under QUIC multistream also a Terminal frame for a
-    /// Terminal that was never bound.
-    pub(crate) async fn send(&mut self, frame: &FrameKind) -> Result<(), AttachError> {
-        Ok(self.session.send(frame).await?)
     }
 
     /// Read the next frame from the server (see [`Session::recv`]).
@@ -237,16 +184,6 @@ impl Connection {
         )
     }
 
-    /// The third-word server features `HELLO_OK` negotiated; empty before the
-    /// handshake.
-    #[must_use]
-    pub(crate) fn server_features_ext2(&self) -> phux_protocol::caps::ServerFeatureExt2Set {
-        self.negotiated_bootstrap().map_or_else(
-            phux_protocol::caps::ServerFeatureExt2Set::new,
-            |negotiated| negotiated.server_features_ext2,
-        )
-    }
-
     /// Send one `GET_METADATA` and wait for its `METADATA_VALUE`. A refusal
     /// is an `Err` answer, distinct from an unset key (`Ok(None)`).
     pub(crate) async fn request_metadata(
@@ -259,26 +196,6 @@ impl Connection {
             self.reply_deadline,
             &self.peer,
             Box::pin(self.session.request_metadata(request_id, scope, key)),
-        )
-        .await
-    }
-
-    /// One `GET_METADATA` per `(scope, key)`, pipelined [`METADATA_WINDOW`]
-    /// at a time; answers come back in `reads` order.
-    ///
-    /// # Errors
-    ///
-    /// Transport and decode failures; a server that closes before answering
-    /// every read is [`AttachError::Disconnected`].
-    pub(crate) async fn request_metadata_many(
-        &mut self,
-        first_request_id: u32,
-        reads: Vec<(Scope, String)>,
-    ) -> Result<Reply<Vec<Answer<Option<Vec<u8>>>>>, AttachError> {
-        reply_deadline::reply(
-            self.reply_deadline,
-            &self.peer,
-            Box::pin(self.session.request_metadata_many(first_request_id, reads)),
         )
         .await
     }

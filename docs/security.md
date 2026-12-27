@@ -207,10 +207,9 @@ still unauthenticated; new programs should use OSC 7577.
 
 Off by default. With [`[restore] scrollback`](./recovery.md#kept-scrollback)
 the server writes what each pane last printed to disk, and that can hold
-secrets. `org/v1.scrollback/` in the [state directory](./reference/files.md#state)
+secrets. `scrollback/` beside the server's [store](./reference/files.md#state)
 (0700, one 0600 file per pane) holds the last lines of each pane's main screen,
-as text and colors. A 2.0 server and one on another socket have their own beside
-their store.
+as text and colors.
 
 - The files are not encrypted; use full-disk encryption. Your own backups of
   the state directory include them; phux's reports, archives and logs do not.
@@ -304,5 +303,4 @@ open their own panel only when you press something they drew; may keep a small
 store of their own in the app's preferences (`storage`, capped and separate per
 plugin); and never hold the server connection or a token. Nothing runs until
 you allow the exact capabilities a plugin asks for; an installed plugin asks
-again whenever its scripts change. The threat model and the tests that hold it
-are in [clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md#security-model).
+again whenever its scripts change.

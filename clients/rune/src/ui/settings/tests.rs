@@ -4,21 +4,14 @@ use rune::a11y::Action;
 use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
-use crate::desk::updates::Work;
 use crate::test_support::drive::rect;
 
 mod a11y;
 mod choices;
 mod descriptions;
 mod editing;
-mod keyboard;
-#[cfg(target_os = "macos")]
-mod mac;
 mod modes;
-mod motion;
 mod overflow;
-mod pair;
-mod quick;
 mod reach;
 mod size_controls;
 mod themes;
@@ -91,7 +84,6 @@ fn phone_categories_search_close_and_back_have_44_point_targets() {
         let mut rt = runtime(size, true);
         for key in Category::ALL
             .into_iter()
-            .filter(|c| c.on_phone())
             .map(Category::key)
             .chain(["settings-close", "settings-query"])
         {
@@ -117,45 +109,6 @@ fn phone_categories_search_close_and_back_have_44_point_targets() {
 }
 
 #[test]
-fn minimum_desktop_rail_reveals_every_destination_by_tab_and_activates_it() {
-    let mut rt = runtime((520.0, 360.0), false);
-    assert!(rt.accessibility_action("settings-appearance", Action::Focus, None));
-    for category in Category::ALL {
-        rt.frame(1.0);
-        rt.frame(1.0);
-        let item = crate::ui::element(&rt, category.key());
-        assert!(item.focused, "Tab reaches {}", category.name());
-        assert!(
-            item.visible[3] >= 47.0,
-            "{} is scroll-revealed: {:?}",
-            category.name(),
-            item.visible
-        );
-        let rule = crate::ui::element(&rt, "settings-header-rule").rect;
-        let panel = crate::ui::element(&rt, "settings").rect;
-        assert!(
-            item.visible[1] >= rule[1] + rule[3]
-                && item.visible[1] + item.visible[3] <= panel[1] + panel[3],
-            "{} stays between panel header and bottom: {:?} in {panel:?}",
-            category.name(),
-            item.visible
-        );
-        rt.key(crate::keys::plain(Key::Text(" ".into())));
-        rt.frame(1.0);
-        assert_eq!(rt.state.settings_ui.category, Some(category));
-        rt.frame(1.0);
-        let selected = crate::ui::element(&rt, category.key());
-        assert!(
-            selected.visible[3] >= 47.0,
-            "activated {} remains revealed: {:?}",
-            category.name(),
-            selected.visible
-        );
-        rt.key(crate::keys::plain(Key::Tab));
-    }
-}
-
-#[test]
 fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() {
     let mut rt = runtime((320.0, 568.0), true);
     rt.update(|d, tx| {
@@ -169,7 +122,7 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
     assert_eq!(super::primary(&t), t.ty.lead);
     assert_eq!(super::secondary(&t), t.ty.body);
     assert!(super::primary(&t).size > t.ty.body.size);
-    for category in Category::ALL.into_iter().filter(|c| c.on_phone()) {
+    for category in Category::ALL {
         let [x, _, width, height] = rect(&rt, category.key());
         assert!(height >= 44.0, "{}", category.name());
         assert!(x >= 0.0 && x + width <= 320.0);
@@ -225,14 +178,14 @@ fn native_search_editing_and_tab_do_not_change_preferences() {
     let mut rt = runtime((1100.0, 720.0), false);
     let before = rt.state.settings.clone();
     assert!(rt.accessibility_action("settings-query", Action::Focus, None));
-    rt.key(crate::keys::plain(Key::Text("clipboard".into())));
+    rt.key(crate::keys::plain(Key::Text("smooth".into())));
     rt.frame(0.0);
-    assert_eq!(rt.state.settings_ui.query.text, "clipboard");
-    assert!(rt.find("set-copy-select").is_some());
+    assert_eq!(rt.state.settings_ui.query.text, "smooth");
+    assert!(rt.find("set-smooth-scroll").is_some());
     rt.key(crate::keys::plain(Key::Tab));
     rt.frame(0.0);
     assert_eq!(rt.state.settings, before);
-    assert_eq!(rt.state.settings_ui.query.text, "clipboard");
+    assert_eq!(rt.state.settings_ui.query.text, "smooth");
 }
 
 fn assert_search_caret_centered(rt: &Runtime<Desk>) {
@@ -251,11 +204,7 @@ fn assert_search_caret_centered(rt: &Runtime<Desk>) {
 
 #[test]
 fn search_placeholder_and_typed_caret_are_centered_in_the_full_touch_field() {
-    for (phone, size) in [
-        (false, (1100.0, 720.0)),
-        (true, (393.0, 852.0)),
-        (true, (320.0, 568.0)),
-    ] {
+    for (phone, size) in [(true, (393.0, 852.0)), (true, (320.0, 568.0))] {
         let mut rt = runtime(size, phone);
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(0.0);
@@ -286,58 +235,6 @@ fn touching_clear_keeps_the_search_keyboard_and_draft_blur_preserves_text() {
     rt.frame(0.0);
     assert_eq!(rt.state.settings_ui.query.text, "copy");
     assert!(!rt.state.settings_search_focused());
-}
-
-fn downloading(rt: &mut Runtime<Desk>) {
-    rt.update(|d, tx| {
-        tx.instant();
-        d.settings_category(Category::About);
-        d.updater.install = Ok("/not-an-installed-app".into());
-        d.updater.work = Work::Downloading(42);
-    });
-    rt.frame(0.0);
-}
-
-#[test]
-fn updater_progress_and_actions_fit_narrow_settings() {
-    let mut rt = runtime((320.0, 568.0), true);
-    downloading(&mut rt);
-    let [x, _, w, _] = rect(&rt, "update-progress");
-    assert!(
-        w > 0.0 && x + w <= 320.0,
-        "progress fills its card, not a fixed 524 points"
-    );
-    rt.update(|d, _| {
-        d.updater.work = Work::Idle;
-        d.updater.staged = Some("0.2.0".into());
-    });
-    rt.frame(0.0);
-    for key in ["update-act-settings", "update-check"] {
-        let [x, _, w, h] = rect(&rt, key);
-        assert!(
-            x >= 0.0 && x + w <= 320.0 && h >= 44.0,
-            "{key}: {x} {w} {h}"
-        );
-    }
-}
-
-#[test]
-fn phone_update_preference_text_shares_the_card_content_gutter() {
-    let mut rt = runtime((320.0, 568.0), true);
-    downloading(&mut rt);
-    let elements = rt.elements();
-    let x = |text: &str| {
-        elements
-            .iter()
-            .find(|el| el.text.as_deref() == Some(text))
-            .unwrap()
-            .rect[0]
-    };
-    assert_eq!(x("Check automatically"), x("Downloading… 42%"));
-    assert_eq!(
-        x("At launch and every six hours. Nothing installs without a click."),
-        x("Downloading… 42%")
-    );
 }
 
 /// Every word Settings draws reaches 4.5:1 on both its grounds (the sheet
@@ -408,13 +305,7 @@ impl<'g> Camera<'g> {
 #[test]
 fn settings_native_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (phone, size, name) in [
-        (false, (1100, 720), "desktop"),
-        (false, (640, 360), "desktop-min"),
-        (false, (520, 360), "desktop-narrow"),
-        (true, (393, 852), "phone"),
-        (true, (320, 568), "small"),
-    ] {
+    for (phone, size, name) in [(true, (393, 852), "phone"), (true, (320, 568), "small")] {
         let mut rt = runtime((size.0 as f32, size.1 as f32), phone);
         let mut camera = Camera::new(gpu, size, name);
         camera.shoot(&mut rt, "");
@@ -424,8 +315,6 @@ fn settings_native_visual_review_frames() {
         });
         rt.frame(0.0);
         camera.shoot(&mut rt, "-terminal");
-        downloading(&mut rt);
-        camera.shoot(&mut rt, "-updates");
         rt.update(|d, tx| {
             tx.instant();
             d.settings_ui.category = None;
@@ -521,15 +410,15 @@ fn settings_appearance_visual_review_frames() {
 
 #[test]
 fn typing_with_no_field_focused_starts_a_search() {
-    let mut rt = runtime((1100.0, 720.0), false);
+    let mut rt = runtime((393.0, 852.0), true);
     rt.frame(0.0);
     assert!(!rt.state.settings_ui.query.focused);
-    for c in ["c", "l", "i", "p"] {
+    for c in ["s", "m", "o", "o"] {
         rt.key(crate::keys::plain(Key::Text(c.into())));
         rt.frame(0.0);
     }
-    assert_eq!(rt.state.settings_ui.query.text, "clip");
-    assert!(rt.find("set-copy-select").is_some());
+    assert_eq!(rt.state.settings_ui.query.text, "smoo");
+    assert!(rt.find("set-smooth-scroll").is_some());
     // A chord is a command, never the start of a search.
     rt.state.settings_ui.query.clear();
     rt.state.settings_ui.query.focused = false;

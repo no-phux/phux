@@ -9,21 +9,18 @@
 use std::collections::{HashMap, HashSet};
 
 use phux_client_core::session::agent_stream::AgentEventRecord;
-use phux_client_core::session::agent_transcript::{TranscriptEntry, TranscriptRole};
+use phux_client_core::session::agent_transcript::TranscriptEntry;
 use phux_client_runtime::control::{AgentRecordMode, Event};
 use phux_protocol::ids::ResourceId;
 use rune::El;
 
+use crate::conversation::keep;
 use crate::desk::Desk;
+use crate::ui::conversation;
 use crate::ui::tokens::Tokens;
 
 #[cfg(test)]
 mod tests;
-mod view;
-
-/// Entries kept per agent session, oldest dropped first.
-// ponytail: a flat cap; page older entries from the server if a phone wants them.
-const KEEP: usize = 512;
 
 pub(crate) struct Hooks;
 
@@ -38,14 +35,25 @@ impl super::Feature for Hooks {
     }
 
     fn pane(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
-        Some(view::conversation(desk, id, shown(desk, id)?, t))
+        Some(conversation::log(
+            desk,
+            &format!("chat-{id}"),
+            shown(desk, id)?,
+            t,
+        ))
     }
 
     fn titlebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
         desk.phone.as_ref()?;
         let id = desk.shown_resource()?;
         log(desk, id)?;
-        Some(view::switch(desk, id, t))
+        let on = desk.features.chat.on.contains(id);
+        let id = id.clone();
+        Some(conversation::switch(
+            on,
+            move |d| d.features.chat.toggle(&id),
+            t,
+        ))
     }
 }
 
@@ -58,8 +66,6 @@ pub(crate) struct Chat {
     logs: HashMap<ResourceId, Log>,
     /// Terminals the person flipped to Chat.
     on: HashSet<ResourceId>,
-    /// Opened "Worked" folds, by their first step's entry id.
-    open: HashSet<String>,
     /// Counts publications, so a terminal reads its latest session.
     clock: u64,
 }
@@ -108,14 +114,7 @@ impl Chat {
                 if replace {
                     log.entries.clear();
                 }
-                for entry in entries {
-                    match log.entries.iter_mut().find(|e| e.id == entry.id) {
-                        Some(earlier) => *earlier = entry,
-                        None => log.entries.push(entry),
-                    }
-                }
-                let over = log.entries.len().saturating_sub(KEEP);
-                log.entries.drain(..over);
+                keep(&mut log.entries, entries);
                 true
             }
             Event::AgentSessionClosed { terminal_id, .. } => {
@@ -139,17 +138,11 @@ impl Chat {
             self.on.insert(terminal.clone());
         }
     }
-
-    pub(crate) fn toggle_fold(&mut self, first: &str) {
-        if !self.open.remove(first) {
-            self.open.insert(first.to_owned());
-        }
-    }
 }
 
 /// `terminal`'s entries while the phone reads it as a conversation.
 fn shown<'a>(desk: &'a Desk, terminal: &ResourceId) -> Option<&'a [TranscriptEntry]> {
-    let on = desk.phone.is_some() && desk.features.chat.on.contains(terminal);
+    let on = desk.features.chat.on.contains(terminal);
     on.then(|| log(desk, terminal)).flatten()
 }
 
@@ -158,36 +151,4 @@ fn log<'a>(desk: &'a Desk, terminal: &ResourceId) -> Option<&'a [TranscriptEntry
     (chat.namespace == desk.connection.namespace())
         .then(|| chat.log(terminal))
         .flatten()
-}
-
-/// One line of the conversation as the phone draws it.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Row<'a> {
-    User(&'a str),
-    /// Consecutive tool calls, folded under one row keyed by the first.
-    Worked(Vec<&'a TranscriptEntry>),
-    Assistant(&'a str),
-    Notice(&'a str),
-}
-
-/// The entries as rows: tool runs folded, reasoning left out.
-pub(crate) fn rows(entries: &[TranscriptEntry]) -> Vec<Row<'_>> {
-    let mut rows = Vec::new();
-    for entry in entries {
-        let row = match entry.role {
-            TranscriptRole::Tool => {
-                if let Some(Row::Worked(steps)) = rows.last_mut() {
-                    steps.push(entry);
-                    continue;
-                }
-                Row::Worked(vec![entry])
-            }
-            TranscriptRole::Thinking => continue,
-            TranscriptRole::User => Row::User(&entry.text),
-            TranscriptRole::Assistant => Row::Assistant(&entry.text),
-            TranscriptRole::System => Row::Notice(&entry.text),
-        };
-        rows.push(row);
-    }
-    rows
 }

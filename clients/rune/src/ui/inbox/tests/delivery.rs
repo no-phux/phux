@@ -179,30 +179,28 @@ pub(super) fn prepare(rt: &mut Runtime<Desk>, scene: Scene) {
 
 #[test]
 fn answer_receipts_retire_only_the_submitted_untouched_draft() {
-    for phone in [false, true] {
-        for scene in [
-            Scene::Delivered,
-            Scene::Refused,
-            Scene::Unknown,
-            Scene::NewDraft,
-            Scene::OtherQuestion,
-        ] {
-            let (client, mut rt) = super::fixture((393, 852), phone, 1.0);
-            super::prepare(&mut rt, scene, false);
-            let expected = match scene {
-                Scene::Delivered => "",
-                Scene::NewDraft | Scene::OtherQuestion => NEXT,
-                _ => DRAFT,
-            };
-            assert_eq!(rt.state.inbox.reply.text, expected, "{}", scene.name());
-            let notice = crate::test_support::notice(&rt.state);
-            match scene {
-                Scene::Refused => assert!(notice.starts_with("Answer not sent")),
-                Scene::Unknown => assert!(notice.contains("read the pane first")),
-                _ => assert!(notice.starts_with("Answer sent")),
-            }
-            assert_no_typing(&client);
+    for scene in [
+        Scene::Delivered,
+        Scene::Refused,
+        Scene::Unknown,
+        Scene::NewDraft,
+        Scene::OtherQuestion,
+    ] {
+        let (client, mut rt) = super::fixture((393, 852), true, 1.0);
+        super::prepare(&mut rt, scene, false);
+        let expected = match scene {
+            Scene::Delivered => "",
+            Scene::NewDraft | Scene::OtherQuestion => NEXT,
+            _ => DRAFT,
+        };
+        assert_eq!(rt.state.inbox.reply.text, expected, "{}", scene.name());
+        let notice = crate::test_support::notice(&rt.state);
+        match scene {
+            Scene::Refused => assert!(notice.starts_with("Answer not sent")),
+            Scene::Unknown => assert!(notice.contains("read the pane first")),
+            _ => assert!(notice.starts_with("Answer sent")),
         }
+        assert_no_typing(&client);
     }
 }
 

@@ -80,9 +80,8 @@ files save, so a theme follows its file within a second.
 `quick-terminal` shows a `quick` session over the front app;
 `phux attach quick` reaches it. `ssh-agent` supplies the agent to an app
 opened from the Dock, which misses your shell's `SSH_AUTH_SOCK`
-([SSH](./ssh.md)). The right-Cmd tap is the [chief of staff](./acp.md).
-`smooth-scroll` and `trackpad-gestures` stay on unless false
-([pointer and trackpad](../clients/rune/POINTER.md)). `[rune.keys]` binds
+([SSH](./ssh.md)).
+`smooth-scroll` and `trackpad-gestures` stay on unless false. `[rune.keys]` binds
 the app's shortcuts ([Key bindings](./keys.md#rune-shortcuts)).
 
 ## Program activity

@@ -44,10 +44,13 @@ pub(super) struct Shared {
     woken: bool,
 }
 
+/// The session that is shown, and one that is only looked at.
+pub(super) type Shown = [Option<SessionKey>; 2];
+
 /// What was asked for and is not taken yet.
 #[derive(Debug, Default)]
 pub(super) struct Asked {
-    pub(super) shown: Option<SessionKey>,
+    pub(super) shown: Shown,
     pub(super) once: Vec<(wire::OperationId, Once)>,
     pub(super) say: Vec<FromClient>,
     pub(super) look: bool,
@@ -156,8 +159,8 @@ impl Inner {
         }
     }
 
-    /// Everything that was asked for since the last call. Which session is
-    /// shown stays.
+    /// Everything that was asked for since the last call. Which sessions
+    /// are shown stays.
     pub(super) fn asked(&self) -> Asked {
         let mut shared = self.lock();
         let shown = shared.asked.shown;

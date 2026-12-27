@@ -37,19 +37,6 @@ fn near(actual: Option<rune::Color>, expected: rune::Color) -> bool {
     })
 }
 
-fn child_words(rt: &Runtime<Desk>, row_key: &str, words: &str) -> rune::ElementInfo {
-    let elements = rt.elements();
-    let row = elements
-        .iter()
-        .find(|e| e.key.as_deref() == Some(row_key))
-        .unwrap_or_else(|| panic!("missing row {row_key}"));
-    let prefix = format!("{}/", row.path);
-    elements
-        .into_iter()
-        .find(|e| e.path.starts_with(&prefix) && e.text.as_deref() == Some(words))
-        .unwrap_or_else(|| panic!("{row_key} has no text {words:?}"))
-}
-
 fn card_for(elements: &[rune::ElementInfo], row_key: &str, t: &Tokens) -> rune::ElementInfo {
     let row = elements
         .iter()
@@ -64,90 +51,6 @@ fn card_for(elements: &[rune::ElementInfo], row_key: &str, t: &Tokens) -> rune::
         at = e.parent;
     }
     panic!("{row_key} has no grouped card");
-}
-
-#[test]
-fn desktop_rail_separates_groups_and_marks_selection_hover_and_focus() {
-    let mut rt = runtime((1100.0, 720.0), false);
-    settle_frames(&mut rt, 2, 1.0);
-    let t = crate::ui::tokens_for(false, crate::theme::find("catppuccin-latte"));
-    let text = t.roles.text.text.paint();
-    let dim = t.roles.text.dim.paint();
-
-    let appearance = rect(&rt, Category::Appearance.key());
-    let terminal = rect(&rt, Category::Terminal.key());
-    let notifications = rect(&rt, Category::Notifications.key());
-    let hosts = rect(&rt, Category::RemoteHosts.key());
-    let row_gap = terminal[1] - (appearance[1] + appearance[3]);
-    let group_gap = hosts[1] - (notifications[1] + notifications[3]);
-    assert!(
-        appearance[3] >= t.space.s12,
-        "rail rows keep their height: {appearance:?}"
-    );
-    assert!(
-        group_gap > row_gap + t.space.s1,
-        "category groups breathe: within {row_gap}, between {group_gap}"
-    );
-
-    let selected = crate::ui::element(&rt, Category::Appearance.key());
-    let unselected = crate::ui::element(&rt, Category::Terminal.key());
-    assert!(selected.item_selected && !unselected.item_selected);
-    assert_eq!(selected.description.as_deref(), Some("Current category"));
-    assert_eq!(unselected.description, None);
-    let selected_title = child_words(&rt, Category::Appearance.key(), Category::Appearance.name());
-    let unselected_title = child_words(&rt, Category::Terminal.key(), Category::Terminal.name());
-    assert!(near(selected_title.text_color, text));
-    assert!(near(unselected_title.text_color, dim));
-    let selected_weight = selected_title
-        .text_style
-        .as_ref()
-        .expect("title type")
-        .weight;
-    let unselected_weight = unselected_title
-        .text_style
-        .as_ref()
-        .expect("title type")
-        .weight;
-    assert_eq!(
-        selected_weight, unselected_weight,
-        "selection keeps glyph advances stable"
-    );
-
-    // Hover washes the row and lifts its label while leaving selection put.
-    let [x, y, w, h] = terminal;
-    rt.pointer_move(x + w / 2.0, y + h / 2.0);
-    settle_frames(&mut rt, 2, 1.0);
-    let hovered = crate::ui::element(&rt, Category::Terminal.key());
-    assert!(hovered.hover > 0.5, "hover wash is live: {}", hovered.hover);
-    assert!(!hovered.item_selected, "hover does not steal selection");
-    assert!(near(
-        child_words(&rt, Category::Terminal.key(), Category::Terminal.name()).text_color,
-        text
-    ));
-    rt.pointer_move(0.0, 0.0);
-    settle_frames(&mut rt, 2, 1.0);
-    assert!(
-        near(
-            child_words(&rt, Category::Terminal.key(), Category::Terminal.name()).text_color,
-            dim
-        ),
-        "leaving the row returns its quiet ink"
-    );
-
-    // Keyboard focus lifts the mark without selecting it; Space selects it.
-    rt.update(|_, tx| tx.focus(Category::Terminal.key(), true));
-    settle_frames(&mut rt, 2, 1.0);
-    let focused = crate::ui::element(&rt, Category::Terminal.key());
-    assert!(focused.focused && focused.focus_visible);
-    assert!(!focused.item_selected, "focus does not steal selection");
-    assert!(near(
-        child_words(&rt, Category::Terminal.key(), Category::Terminal.name()).text_color,
-        text
-    ));
-    rt.key(crate::keys::plain(rune::Key::Text(" ".into())));
-    settle_frames(&mut rt, 2, 1.0);
-    assert_eq!(rt.state.settings_ui.category, Some(Category::Terminal));
-    assert!(crate::ui::element(&rt, Category::Terminal.key()).item_selected);
 }
 
 #[test]

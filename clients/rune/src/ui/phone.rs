@@ -14,7 +14,7 @@ use rune::{Color, Cx, El, col, el};
 
 use super::tokens::phone as form;
 use super::tokens::{Paint, Tokens};
-use super::{icons, news, overlay, panes, status};
+use super::{icons, overlay, panes, status};
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::mobile::Control;
@@ -80,11 +80,6 @@ impl Deref for Look {
 pub(super) fn top_bar_slot() -> f32 {
     let s = phux_design::tokens::SPACE;
     s.touch_min + s.s1
-}
-
-/// The top bar's capsule and the gap under it: where a banner starts.
-pub(super) fn top_bar_height() -> f32 {
-    top_bar_slot() + phux_design::tokens::SPACE.s2
 }
 
 /// Where the stage notices start under its top bar, below a held
@@ -198,7 +193,8 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let behind = dock().live_opacity(&shown);
     let idle = owned.is_none().then(idle_focus).flatten();
     let root = col().key("phone").w_full().h_full();
-    let root = super::glassed(root, fill, desk.glass(), &p)
+    let root = root
+        .fill(fill)
         .child(content)
         .children(tab_dock(desk, controls).map(ride))
         .children(frames)

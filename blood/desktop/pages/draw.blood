@@ -47,7 +47,7 @@ priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui
     let uses = may_use(x)
     v.row("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, align: .Center, justify: .Center }) { mut v =>
         v.image("picture", size, p.image)
-        v.describe(0, "${if x.name.is_empty() { "Page" } else { x.name }}, a picture")
+        v.describe_image(if x.name.is_empty() { "Page" } else { x.name })
         v.on_input { move e => match e.kind {
             .Down { button: .Left, .. } => if uses { .Send(.Press { x: e.x, y: e.y, scale }) } else { .Send(.Take) },
             .Up { button: .Left } => if uses { .Send(.Lift { x: e.x, y: e.y, scale }) } else { .Pass },

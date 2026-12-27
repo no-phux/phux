@@ -53,7 +53,7 @@ impl Two {
         tabs.unwrap_or_default()
     }
 
-    fn tab_beside(&self, step: isize) -> Option<Beside> {
+    pub(super) fn tab_beside(&self, step: isize) -> Option<Beside> {
         let tab = self.tab()?;
         let tabs = self.tabs();
         let at = tabs.iter().position(|other| *other == tab)?;
@@ -72,7 +72,7 @@ impl Two {
 
     /// The sessions of this computer with something in them, as every list
     /// has them.
-    fn sessions(&self) -> Vec<(SessionKey, String)> {
+    pub(super) fn sessions(&self) -> Vec<(SessionKey, String)> {
         let sessions = self.computer.records(|records| {
             let host = records.host()?;
             let lines = host.sessions().into_iter();

@@ -45,12 +45,14 @@ fn skill_is_the_compiled_source_and_help_discovers_it() {
     assert!(String::from_utf8_lossy(&help.stdout).contains("--schema"));
 }
 
+/// `--schema` says what every tool answers; the live list leaves that out for
+/// those that ask the server.
 #[test]
-fn schema_is_exactly_the_live_tools_list_catalog() {
+fn schema_is_the_live_list_with_every_answer() {
     let schema = run(&["--schema"]);
     assert!(schema.status.success());
     assert!(schema.stderr.is_empty());
-    let schema: Value = serde_json::from_slice(&schema.stdout).unwrap();
+    let mut schema: Value = serde_json::from_slice(&schema.stdout).unwrap();
 
     let mut child = mcp()
         .stdin(Stdio::piped())
@@ -68,7 +70,16 @@ fn schema_is_exactly_the_live_tools_list_catalog() {
     assert!(served.status.success());
     assert!(served.stderr.is_empty());
     let response: Value = serde_json::from_slice(&served.stdout).unwrap();
-    assert_eq!(schema, response["result"]["tools"]);
+    let listed = response["result"]["tools"].as_array().unwrap();
+    for (tool, listed) in schema.as_array_mut().unwrap().iter_mut().zip(listed) {
+        let answer = tool.as_object_mut().unwrap().remove("outputSchema");
+        assert!(answer.is_some(), "{tool}");
+        if let Some(said) = listed.get("outputSchema") {
+            assert_eq!(answer.as_ref(), Some(said));
+            tool["outputSchema"] = said.clone();
+        }
+    }
+    assert_eq!(schema.as_array(), Some(listed));
 }
 
 /// The served catalog against a checked-in golden: tool order, schemas, and

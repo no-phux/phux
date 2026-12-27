@@ -10,8 +10,7 @@ impl Desk {
     /// waiting pane with nothing to answer here opens on the tap instead.
     pub fn tap_item(&mut self, index: usize, tx: &mut Tx) {
         self.pick_item(index, tx);
-        if self.phone.is_some()
-            && let Some(Item::Terminal(waiting)) = self.picked_item()
+        if let Some(Item::Terminal(waiting)) = self.picked_item()
             && waiting
                 .ask
                 .is_none_or(|ask| ask.typed() && !ask.answerable())

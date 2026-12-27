@@ -352,13 +352,11 @@ fn pad_caption(phone: &Phone, p: &Look) -> El {
 }
 
 fn leading_tools(desk: &Desk, p: &Look) -> El {
-    // The commands are those of the 1.x view.
-    let has_command = desk.settings_open || !desk.shows_two();
-    let command = has_command.then(|| command_tool(desk, p));
+    let command = command_tool(desk, p);
     let is_open = desk.active_composer().is_some();
     let composer = desk.composer_owner();
     let composer = composer.map(|_| super::composer::toggle(desk, is_open, p));
-    row().items_center().children(command).children(composer)
+    row().items_center().child(command).children(composer)
 }
 
 fn command_tool(desk: &Desk, p: &Look) -> El {

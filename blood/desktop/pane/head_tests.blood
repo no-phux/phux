@@ -110,3 +110,74 @@ test "a button in the head stays where it is when the pointer comes to it" {
     let _ = scene.input_serial_with(mut h, .Up { x, y }, 1, draw_header, press_header)
     assert h.out.asks.any({ a => a is .Touch { on, touch: .Bottom } && on == t.pane })
 }
+
+/// Draws the head as it is now. The scene can't know that a test changed the facts.
+priv fn drawn(h: Header, mut scene: ui.Scene<Msg>, mut shell: ui.Window) {
+    scene.invalidate()
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+}
+
+/// The middle of each button in the row, by its name.
+priv fn buttons_in(scene: ui.Scene<Msg>, t: desk.base.Tile) -> Vec<(str, f32)> {
+    let label = strip_id(t).child("label")
+    let at: Vec<(str, f32)> = []
+    for name in ["answer", "again", "shut", "below"] { if scene.rect_of(label.child(name)) is .Some(r) { at.push((name.clone(), r.x + r.w / 2.0)) } }
+    at
+}
+
+/// A pane beside the one with the keyboard, whose head has several buttons.
+priv fn with_buttons(ended: bool, waits: bool, wide: f32) -> (Header, desk.base.Tile) {
+    let t = tile_of()
+    t.name = "shell"
+    t.state = .Some("working")
+    t.head = ui.Rect.new(0.0, 0.0, wide, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, wide, 100.0)
+    t.below = 3
+    if ended { t.over = .Some("exited 0"); t.ended = true }
+    let h = Header { f: facts(t) }
+    h.f.focus = .Some(desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(2) })
+    if waits { h.f.waiting = [desk.base.Waiting { place: desk.base.Place { line: t.pane.line, pane: .Some(t.pane.pane.clone()) }, computer: "", name: "shell", asked: "q1" }] }
+    (h, t)
+}
+
+test "no button in the head moves when the keyboard comes, and news gives way to them in a narrow row" {
+    for ended in [false, true] { for waits in [false, true] {
+        let (h, t) = with_buttons(ended, waits, 700.0)
+        let scene = ui.Scene.open<Msg>(256, 700.0, 122.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let was = buttons_in(scene, t)
+        assert was.len() == 1 + if ended { 2 } else { 0 } + if waits { 1 } else { 0 }
+        h.f.focus = .Some(t.pane.clone())
+        drawn(h, mut scene, mut shell)
+        assert buttons_in(scene, t) == was
+        h.f.frames[0].tiles[0].head.w = 340.0
+        h.f.frames[0].tiles[0].at.w = 340.0
+        drawn(h, mut scene, mut shell)
+        assert buttons_in(scene, t).len() == if ended { 2 } else { 1 } + if waits { 1 } else { 0 }
+    } }
+}
+
+test "a second click on a button of the head that went does nothing" {
+    for wide in [700.0f32, 340.0] { for ended in [false, true] { for waits in [false, true] { for name in ["below", "shut", "again"] {
+        // Answer may come to where Close was. It only opens the question.
+        if waits && name != "below" { continue }
+        let (h, t) = with_buttons(ended, waits, wide)
+        let scene = ui.Scene.open<Msg>(256, 700.0, 122.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let all = buttons_in(scene, t)
+        let b = all[all.find_index({ b => b.0 == name }) ?? { continue }].clone()
+        scene.input_with(mut h, .Move { x: b.1, y: 11.0 }, draw_header, press_header)
+        // The first click has done its work.
+        if name == "below" { h.f.frames[0].tiles[0].below = 0 } else { h.f.frames[0].tiles[0].over = .None; h.f.frames[0].tiles[0].ended = false; h.f.frames[0].tiles[0].below = 0 }
+        drawn(h, mut scene, mut shell)
+        assert scene.rect_of(strip_id(t).child("close-pane")) is .Some(_)
+        h.out = desk.base.Out {}
+        let _ = scene.input_serial_with(mut h, .Down { x: b.1, y: 11.0 }, 2, draw_header, press_header)
+        let _ = scene.input_serial_with(mut h, .Up { x: b.1, y: 11.0 }, 2, draw_header, press_header)
+        assert h.out.asks.is_empty()
+    } } } }
+}

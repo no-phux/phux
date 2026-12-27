@@ -21,7 +21,6 @@ pub struct Find {
     matches: Vec<(u64, u64)>,
     /// The current match; `None` with no matches.
     pub index: Option<usize>,
-    pub case_sensitive: bool,
     /// A bound (the match cap or the anchor budget) hid more matches.
     truncated: bool,
 }
@@ -125,7 +124,6 @@ impl Desk {
             view,
             matches: Vec::new(),
             index: None,
-            case_sensitive: false,
             truncated: false,
         });
     }
@@ -168,9 +166,7 @@ impl Desk {
             let _ = engine.clear_view_search(find.view);
             None
         } else {
-            engine
-                .search_view_bounded(find.view, query, find.case_sensitive)
-                .ok()
+            engine.search_view_bounded(find.view, query, false).ok()
         };
         find.truncated = found.as_ref().is_some_and(|f| f.truncated);
         find.matches =
@@ -193,21 +189,6 @@ impl Desk {
         };
         find.index = Some(num::stepped(index, delta, find.matches.len()));
         self.show_match();
-    }
-
-    pub fn toggle_find_case(&mut self) {
-        // A confirmation lives inside the pane, not in Rune's modal tree.
-        // A held toolbar press must not change its search after input moved.
-        if self
-            .modal()
-            .is_some_and(|owner| owner != super::input::Modal::FindField)
-        {
-            return;
-        }
-        if let Some(find) = &mut self.connection.find {
-            find.case_sensitive = !find.case_sensitive;
-        }
-        self.run_search();
     }
 
     /// Recover an empty result in place, ready to type a replacement query.
@@ -342,5 +323,27 @@ mod tests {
         assert!(!desk.confirm_key(&key(Key::Text("x".into()))));
         assert!(desk.confirm_key(&key(Key::Escape)));
         assert_eq!(desk.pending, None);
+    }
+    #[test]
+    fn a_shortcut_that_leaves_the_pane_closes_find_and_gives_the_keyboard_back() {
+        use crate::keys::Shortcut;
+        use crate::test_support::drive::settle_frames;
+
+        for (action, stays) in [(Shortcut::NewTerminal, false), (Shortcut::FindNext, true)] {
+            let (_client, mut rt) = crate::test_support::input_fixture();
+            rt.update(|desk, _| desk.open_find());
+            settle_frames(&mut rt, 4, 1.0);
+            let focused = |rt: &mut rune::Runtime<Desk>| {
+                let mut key = None;
+                rt.update(|_, tx| key = tx.focused().map(str::to_owned));
+                key
+            };
+            assert_eq!(focused(&mut rt).as_deref(), Some("find-query"));
+            rt.update(|desk, tx| desk.shortcut(action, tx));
+            rt.frame(0.0);
+            assert_eq!(rt.state.connection.find.is_some(), stays, "{action:?}");
+            assert_eq!(rt.state.connection.find_query.focused, stays, "{action:?}");
+            assert_eq!(focused(&mut rt).is_some(), stays, "{action:?}");
+        }
     }
 }

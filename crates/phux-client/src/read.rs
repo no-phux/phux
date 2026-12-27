@@ -18,7 +18,6 @@
 
 use std::borrow::Cow;
 
-use phux_protocol::ids::ResourceKind;
 use phux_protocol::wire::frame::typed_document::is_textual;
 use serde_json::{Value, json};
 
@@ -26,20 +25,6 @@ use crate::tree::{Document, Kind, image_size};
 
 /// `schema_version` of the documents this module builds.
 pub(crate) const SCHEMA_VERSION: u8 = 1;
-
-/// How a message names `kind`, with its article: `an accessibility tree`.
-#[must_use]
-pub(crate) fn kind_label(kind: ResourceKind) -> String {
-    match kind {
-        ResourceKind::Terminal => "a terminal".to_owned(),
-        ResourceKind::Process => "a process".to_owned(),
-        ResourceKind::AgentSession => "an agent session".to_owned(),
-        ResourceKind::AccessibilityTree => "an accessibility tree".to_owned(),
-        ResourceKind::PixelSurface => "a pixel surface".to_owned(),
-        ResourceKind::Document => "a document".to_owned(),
-        other => format!("a resource of kind {other}"),
-    }
-}
 
 /// The text of a document of `kind`: a tree's JSON, or a typed document
 /// whose content type is text. `None` for a surface or a binary document.

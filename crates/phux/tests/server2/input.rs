@@ -13,7 +13,7 @@ use crate::client::Client;
 use crate::life::{command, made, session, state};
 use crate::server::Server;
 
-fn key(key: PhysicalKey, mods: ModSet, text: Option<char>) -> InputEvent {
+pub fn key(key: PhysicalKey, mods: ModSet, text: Option<char>) -> InputEvent {
     InputEvent::Key(KeyEvent {
         action: KeyAction::Press,
         key,
@@ -82,14 +82,7 @@ fn events_are_written_as_the_program_wants_them() {
     };
     client.event_in(view, &InputEvent::Paste(paste));
     client.shows(view, "^[[200~pasted^[[201~");
-    let click = MouseEvent {
-        action: MouseAction::Press,
-        button: MouseButton::Left,
-        mods: ModSet::empty(),
-        x: 0.0,
-        y: 0.0,
-    };
-    client.event_in(view, &InputEvent::Mouse(click));
+    client.event_in(view, &click());
     client.shows(view, "^[[<0;1;1M");
     assert!(client.refused.is_empty(), "{:?}", client.refused);
 }
@@ -101,17 +94,20 @@ fn a_program_that_did_not_ask_gets_no_pointer() {
     let view = shows_input(&mut client, "");
     client.event_in(view, &key(PhysicalKey::ArrowUp, ModSet::empty(), None));
     client.shows(view, "^[[A");
-    let click = MouseEvent {
+    client.event_in(view, &click());
+    client.type_in(view, "after");
+    client.shows(view, "^[[Aafter");
+    assert!(client.refused.is_empty(), "{:?}", client.refused);
+}
+
+pub const fn click() -> InputEvent {
+    InputEvent::Mouse(MouseEvent {
         action: MouseAction::Press,
         button: MouseButton::Left,
         mods: ModSet::empty(),
         x: 0.0,
         y: 0.0,
-    };
-    client.event_in(view, &InputEvent::Mouse(click));
-    client.type_in(view, "after");
-    client.shows(view, "^[[Aafter");
-    assert!(client.refused.is_empty(), "{:?}", client.refused);
+    })
 }
 
 fn size(client: &Client, block: BlockKey) -> Option<(u32, bool, bool)> {

@@ -1,35 +1,20 @@
 //! The shape ratchets (DEVELOP.md "Shape"): Rune grows by features composed
 //! beside a small shared core, not by more state on the window.
 //!
-//! Four hold today's shape and only tighten: `Desk` and `Connection` gain
-//! no field, a feature under `src/features/` imports no sibling feature,
-//! shared code names the phone modules no more often than it does now, and
-//! the shell names a feature module no more often either: it reaches them
-//! through the registry in `src/features.rs`.
+//! Three hold today's shape and only tighten: `Desk` and `Connection` gain
+//! no field, a feature under `src/features/` imports no sibling feature, and
+//! the shell names a feature module no more often than it does now: it
+//! reaches them through the registry in `src/features.rs`.
 
 pub(crate) mod rust;
 
 use rust::{fields, production, tokens};
 
 /// Fields of `Desk` (src/desk.rs), `cfg`-gated ones included.
-const DESK_FIELDS: usize = 62;
+const DESK_FIELDS: usize = 49;
 
 /// Fields of `Connection` (src/desk/connection.rs), `cfg`-gated ones included.
-const CONNECTION_FIELDS: usize = 65;
-
-/// Times production code outside the phone modules names one of them in a
-/// path (`phone::Page`, `super::phone`, `use .. phone`).
-///
-/// One number, not a count per file: moving a call between two shared files
-/// is not a new leak, and a table of the thirty-odd files that name one would
-/// make every such move, rename and split edit the table. A leak has to move
-/// the total, and the total is what this holds.
-///
-/// A `phone` field or argument (`desk.phone`, `list(phone: bool)`) is not a module
-/// reference: the phone state is a field, held by `DESK_FIELDS`, and words in
-/// comments and tests are not coupling. Counting every `phone` word instead
-/// would read about a thousand mostly harmless sites.
-const PHONE_REFERENCES: usize = 80;
+const CONNECTION_FIELDS: usize = 58;
 
 /// Times production code outside `src/features/` names one feature module
 /// in a path (`features::opencode`, `use crate::features::{changes, ..}`,
@@ -37,7 +22,7 @@ const PHONE_REFERENCES: usize = 80;
 /// through the registry in `src/features.rs`, which declares and lists them
 /// and so is not counted; what is left is state the shell still holds and
 /// its `Desk` adapters.
-const FEATURE_REFERENCES: usize = 4;
+const FEATURE_REFERENCES: usize = 1;
 
 /// `Err` with the remedy when `found` is not `ceiling`: above it the change
 /// is refused, below it the constant has to follow so the gain is kept.
@@ -76,52 +61,6 @@ fn field_ratchet(source: &str, name: &str, ceiling: usize, constant: &str) -> Re
         constant,
         STATE_REMEDY,
     )
-}
-
-fn is_phone_name(name: &str) -> bool {
-    name == "phone" || name.starts_with("phone_")
-}
-
-/// Whether `rel` is a phone module's file: `phone.rs`, `phone_toast.rs`, or
-/// anything under a `phone/` directory.
-fn is_phone(rel: &str) -> bool {
-    rel.split('/')
-        .any(|part| is_phone_name(part.strip_suffix(".rs").unwrap_or(part)))
-}
-
-/// The phone modules' names: the path component that makes each file one.
-fn phone_modules(files: &[String]) -> Vec<&str> {
-    let mut names: Vec<&str> = files
-        .iter()
-        .flat_map(|rel| rel.split('/'))
-        .map(|part| part.strip_suffix(".rs").unwrap_or(part))
-        .filter(|part| is_phone_name(part))
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    names
-}
-
-/// Times `source`'s production code names one of `modules` in a path or a
-/// `use`. Declaring the module (`mod phone;`) and a field or method of the
-/// same name are not references to it.
-fn phone_references(source: &str, modules: &[&str]) -> usize {
-    let tokens = production(&tokens(source));
-    let mut importing = false;
-    let mut found = 0;
-    for (at, token) in tokens.iter().enumerate() {
-        match *token {
-            "use" => importing = true,
-            ";" => importing = false,
-            _ => {}
-        }
-        let before = at.checked_sub(1).and_then(|before| tokens.get(before));
-        let in_path = before == Some(&"::") || tokens.get(at + 1) == Some(&"::");
-        if modules.contains(token) && (in_path || importing) {
-            found += 1;
-        }
-    }
-    found
 }
 
 /// Times `source`'s production code names one of `features`: each name a
@@ -289,66 +228,6 @@ fn a_new_field_is_refused_and_a_removed_one_lowers_the_ceiling() {
             .expect_err("not braced")
             .contains("fix shape/rust.rs")
     );
-}
-
-#[test]
-fn shared_code_names_the_phone_modules_no_more_than_it_does() {
-    let files = sources();
-    let modules = phone_modules(&files);
-    assert!(modules.contains(&"phone"), "no phone module under src/");
-    let found: usize = files
-        .iter()
-        .filter(|rel| !is_phone(rel) && !super::style::is_test(rel))
-        .map(|rel| phone_references(&source(rel), &modules))
-        .sum();
-    assert_held(ratchet(
-        "references to the phone modules from shared code",
-        found,
-        PHONE_REFERENCES,
-        "PHONE_REFERENCES",
-        "Phone-only behaviour belongs in a phone module (`src/desk/phone/`, `src/ui/phone/`): \
-         give shared code one call into it instead of naming its types at each site.",
-    ));
-}
-
-#[test]
-fn a_phone_reference_counts_once_per_path() {
-    let modules = ["phone", "phone_toast"];
-    let count = |source: &str| phone_references(source, &modules);
-    for (source, wanted) in [
-        ("let page = phone::navigation::Page::Sessions;", 1),
-        ("use super::phone;", 1),
-        ("use crate::desk::{link, phone};", 1),
-        ("pub phone: Option<phone::Phone>,", 1),
-        (
-            "fn f() { super::phone_toast::show(crate::ui::phone::ty()); }",
-            2,
-        ),
-        // The declaration, a field, a method, and anything in a comment,
-        // a string or a test.
-        ("mod phone;", 0),
-        ("if self.phone.is_some() { desk.phone(); }", 0),
-        ("// phone::Page\nlet s = \"phone::Page\";", 0),
-        ("#[cfg(test)]\nmod tests { use super::phone::Page; }", 0),
-        ("let phones = phone_edge_color();", 0),
-    ] {
-        assert_eq!(count(source), wanted, "{source}");
-    }
-}
-
-#[test]
-fn phone_files_are_told_from_shared_ones() {
-    for rel in [
-        "src/desk/phone.rs",
-        "src/desk/phone/navigation.rs",
-        "src/ui/overlay/phone_toast.rs",
-    ] {
-        assert!(is_phone(rel), "{rel}");
-    }
-    assert!(!is_phone("src/ui/sidebar.rs"));
-    assert!(!is_phone("src/desk/telephone.rs"));
-    let files = ["src/ui/phone/a.rs", "src/ui/overlay/phone_toast.rs"].map(str::to_owned);
-    assert_eq!(phone_modules(&files), ["phone", "phone_toast"]);
 }
 
 #[test]

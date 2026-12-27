@@ -3,13 +3,11 @@ use super::*;
 use phux_client_runtime::control::Status;
 use std::time::Duration;
 
-const SIZES: [((u32, u32), u32, bool, bool); 6] = [
+const SIZES: [((u32, u32), u32, bool, bool); 4] = [
     ((393, 852), 1, true, false),
     ((320, 568), 1, true, false),
     ((393, 480), 2, true, true),
     ((320, 340), 2, true, true),
-    ((1100, 720), 1, false, false),
-    ((640, 360), 1, false, false),
 ];
 
 fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state: &str) {
@@ -25,7 +23,6 @@ fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state
             );
         } else {
             d.phone = None;
-            d.settings.interface_size = if large { 140 } else { 100 };
         }
         d.machines.current = Some("studio — build and review".into());
         d.connection.status = Status::Connecting;
@@ -154,9 +151,6 @@ fn check_recovery_actions(rt: &mut Runtime<Desk>, native: bool, state: &str) {
     let mut actions = vec!["banner-retry"];
     if native && state == "pair" {
         actions.push("banner-pair");
-    }
-    if !native && state == "update" {
-        actions.push("banner-update");
     }
     for key in actions {
         rt.update(|_, tx| tx.scroll_to_instant("reconnect-content", 0.0, 0.0));

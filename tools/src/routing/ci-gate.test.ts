@@ -17,9 +17,7 @@ const baseline = {
   ...Object.fromEntries(lanes.map((id) => [id, { result: "skipped" }])),
   plan: {
     result: "success",
-    outputs: Object.fromEntries(
-      [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
-    ),
+    outputs: Object.fromEntries([...LANES, "release_qualify"].map((key) => [key, "false"])),
   },
 };
 const aggregate = (results: unknown, event: string, draft = ""): number =>

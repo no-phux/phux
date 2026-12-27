@@ -7,7 +7,7 @@ use std::sync::Arc;
 use phux_rune::mobile::{self, DeviceSigner};
 use serde_json::json;
 
-use super::host::{attempt, parse_configuration, string, text};
+use super::ffi::{attempt, parse_configuration, string, text};
 
 type Release = extern "C" fn(*mut c_void);
 type Sign = extern "C" fn(*mut c_void, *const u8, usize, *mut u8, usize) -> isize;
@@ -159,3 +159,6 @@ fn redact(mut error: String, ticket: &str, token: Option<&str>) -> String {
     }
     error
 }
+
+#[cfg(test)]
+mod tests;

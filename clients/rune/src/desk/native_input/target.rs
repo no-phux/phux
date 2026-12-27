@@ -302,8 +302,7 @@ fn keeps_terminal(d: &Desk, element: &rune::ElementInfo) -> bool {
         return false;
     };
     let id = &shown.resource;
-    d.phone.is_some()
-        && d.modal().is_none()
+    d.modal().is_none()
         && (key == format!("{}{id}", crate::ui::questions::PANE_HOST)
             || key.starts_with(&format!("chip-{id}-")))
 }
