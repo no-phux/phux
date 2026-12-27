@@ -23,6 +23,8 @@ judges = [
   "lifecycle_e2e::failure_ux_e2e::malformed_chord_keeps_detach_alive",
   "lifecycle_e2e::failure_ux_e2e::server_sigkill_shows_the_reconnect_indicator",
   "lifecycle_e2e::failure_ux_e2e::session_kill_detaches_with_its_explanation",
+  "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not",
+  "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket",
   "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server",
   "lifecycle_e2e::ssh_bootstrap_e2e::a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_only_looks",
   "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_falls_back_when_the_host_cannot_bootstrap",
