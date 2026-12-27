@@ -56,8 +56,10 @@ impl Machines {
             bin = root.join("bin").display(),
         );
         common::write_executable(root.join("fake-ssh"), &script);
-        let server =
-            common::AutoSpawnedServer::new(crate::runner::phux_bin(), root.join("far/run/s.sock"));
+        let server = common::AutoSpawnedServer::new(
+            crate::runner::phux_bin(),
+            root.join("far/run/phux2.sock"),
+        );
         let mut machines = Self {
             dir,
             server,
@@ -137,7 +139,7 @@ fn env(home: &std::path::Path) -> Vec<(&'static str, PathBuf)> {
         ("XDG_CONFIG_HOME", home.join("config")),
         ("XDG_STATE_HOME", home.join("state")),
         ("XDG_RUNTIME_DIR", home.join("run")),
-        ("PHUX_SOCKET", home.join("run/s.sock")),
+        ("PHUX_SOCKET", home.join("run/phux2.sock")),
         ("PHUX_PROFILE", PathBuf::from("default")),
         ("PHUX_NO_AUTO_LISTEN", PathBuf::from("1")),
         ("PHUX_TAILSCALE", home.join("no-such-tailscale")),
@@ -243,7 +245,9 @@ fn host_add_takes_back_a_setup_whose_listener_does_not_open() {
     assert!(!out.status.success());
     assert!(
         err.contains("accepts no network connections")
-            && err.contains("the running server could not open quic on 127.0.0.1:18788"),
+            && err.contains("the running server could not open quic on 127.0.0.1:18788")
+            && err.contains("ssh me@box phux doctor")
+            && !err.contains("--install"),
         "{err}"
     );
     machines.assert_untouched();

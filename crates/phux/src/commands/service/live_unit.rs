@@ -282,11 +282,10 @@ fn missing_listeners(plan: &ServicePlan) -> Option<Vec<Missing>> {
 /// Every listener the server on the plan's socket reports.
 fn server_slots(plan: &ServicePlan) -> Option<Vec<RemoteListenerSlot>> {
     let runtime = crate::commands::build_cli_runtime().ok()?;
-    let view = runtime
-        .block_on(phux_client::state::get_state(&plan.socket_path))
+    let said = runtime
+        .block_on(crate::commands::listening::listening(&plan.socket_path))
         .ok()?;
-    let report = view.snapshot().listeners();
-    Some(report.map_or_else(Vec::new, |report| report.listeners.clone()))
+    Some(said.report.map_or_else(Vec::new, |report| report.listeners))
 }
 
 fn plan_listeners(plan: &ServicePlan) -> impl Iterator<Item = (RemoteListenerTransport, &str)> {
