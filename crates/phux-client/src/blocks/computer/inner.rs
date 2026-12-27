@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use phux_client_runtime::connection::AttemptTrace;
 use phux_core::SessionKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::FromClient;
@@ -37,6 +38,8 @@ pub(super) struct Shared {
     pub(super) records: Records,
     news: Vec<News>,
     asked: Asked,
+    /// What the connection is recorded as.
+    attempt: Option<AttemptTrace>,
     /// Whether nobody looked since the last wake.
     woken: bool,
 }
@@ -65,6 +68,7 @@ impl Inner {
                 records: Records::default(),
                 news: Vec::new(),
                 asked: Asked::default(),
+                attempt: None,
                 woken: false,
             }),
             asked: Notify::new(),
@@ -107,6 +111,14 @@ impl Inner {
         is_here
     }
 
+    /// Write down when that was.
+    pub(super) fn record(&self, phase: &'static str) {
+        let attempt = self.lock().attempt;
+        if let Some(attempt) = attempt {
+            attempt.record(phase);
+        }
+    }
+
     pub(super) fn number(&self) -> u32 {
         self.last.fetch_add(1, Ordering::Relaxed) + 1
     }
@@ -132,6 +144,7 @@ impl Inner {
     pub(super) fn comes(&self, welcome: Welcome) {
         self.happened(News::Here, |shared| {
             shared.state = State::Here(welcome);
+            shared.attempt = AttemptTrace::current();
             shared.asked.say.clear();
         });
     }

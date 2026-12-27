@@ -2,6 +2,7 @@
 //! is on.
 
 mod between;
+mod record;
 
 use std::error::Error;
 use std::io;

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, SystemTime};
 
 use phux_client_core::blocks::Request;
+use phux_client_runtime::connection::phase;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
@@ -71,6 +72,13 @@ impl One {
         match &self.what {
             Once::Input { block, .. } => Some(*block),
             _ => None,
+        }
+    }
+
+    /// Write down that it did not go in, if it is input.
+    fn is_refused(&self) {
+        if self.typed_into().is_some() {
+            phase("input_refused");
         }
     }
 
@@ -230,6 +238,7 @@ impl Owed {
                 return true;
             };
             stopped.extend(into);
+            one.is_refused();
             over.push((one.operation, became));
             false
         });
@@ -255,6 +264,9 @@ impl Owed {
             if one.request.is_none() {
                 let number = number();
                 due.push(one.message(number)?);
+                if one.to.is_none() && one.typed_into().is_some() {
+                    phase("input_injected");
+                }
                 one.request = Some(number);
                 one.to.get_or_insert(server);
             }
@@ -271,6 +283,7 @@ impl Owed {
         if matches!(became, Became::Done(_)) {
             return vec![(one.operation, became)];
         }
+        one.is_refused();
         let stopped = one.typed_into().into_iter().collect();
         let mut over = vec![(one.operation, one.did_not(server, became))];
         over.extend(self.gives_up(stopped, |_| None));

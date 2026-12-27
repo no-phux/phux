@@ -14,7 +14,7 @@ use super::lane::{Lane, copy_private, remove, text};
 
 /// The bridge's closed phase vocabulary (ios/bridge/src/diagnostics.rs).
 #[rustfmt::skip]
-pub(crate) const PHASES: [&str; 55] = [
+pub(crate) const PHASES: [&str; 67] = [
     "attempt_started", "dial_started", "dial_connected", "dial_deadline", "dial_plan_started",
     "dial_plan_ready", "ws_resolve", "ws_tcp_connect", "ws_tls_config", "ws_tls_handshake",
     "ws_upgrade", "ws_upgraded", "tls_sign_started", "tls_sign_returned", "hello_sent",
@@ -26,7 +26,9 @@ pub(crate) const PHASES: [&str; 55] = [
     "enroll_relay_connect", "enroll_open_stream", "enroll_write", "enroll_read", "enroll_drain",
     "enroll_decode", "enroll_chain", "enroll_succeeded", "enroll_failed", "enroll_deadline",
     "enroll_refused", "enroll_authority_changed", "enroll_unreachable", "enroll_stalled",
-    "enroll_exchange_failed",
+    "enroll_exchange_failed", "over_socket", "over_ssh", "over_link", "over_quic", "over_ws",
+    "over_iroh", "beside_old", "hello_deadline", "answered_old", "answered_two", "end_old",
+    "end_nonsense",
 ];
 /// The phases one attempt passes on its way to a usable inventory.
 #[rustfmt::skip]

@@ -289,6 +289,11 @@ impl Computer {
         self.inner.tell(|asked| asked.look = true);
     }
 
+    /// The qualification probe saw that typing works now, and is about to.
+    pub fn trace_input_ready(&self) {
+        self.inner.record("input_ready");
+    }
+
     /// The network under this device is another one. A connection that can
     /// move goes along.
     pub fn moved(&self) {

@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use phux_client_runtime::connection::phase;
 use phux_core::SessionKey;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
@@ -144,6 +145,7 @@ impl<'a> Serve<'a> {
     fn is_quiet(&mut self) -> Result<(), LinkError> {
         let partial = self.line.way.partial();
         if self.asked.is_some() && partial == self.partial {
+            phase("probe_deadline");
             return Err(LinkError::Silent(self.answers_within()));
         }
         self.partial = partial;
@@ -162,7 +164,11 @@ impl<'a> Serve<'a> {
         }
         self.queue(asked.say)?;
         if asked.moved {
+            phase("path_changed");
             self.line.way.moves();
+        }
+        if asked.look {
+            phase("nudge_requested");
         }
         if asked.look || asked.moved {
             self.is_it_there()?;
