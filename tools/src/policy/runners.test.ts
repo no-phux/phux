@@ -103,7 +103,7 @@ test("pull request lanes never write to the shared cache budget", () => {
     .filter((ref) => ref.startsWith("./.github/workflows/"))
     .map((ref) => workflow(ref.replace("./.github/workflows/", "")));
   const pullRequest = [...triggered, ...called];
-  // Enumerate every local composite, including Rune and both web caches.
+  // Enumerate every local composite, including Rune's.
   const all: Table[] = [
     ...actionNames().flatMap((name) => steps(action(name))),
     ...pullRequest.flatMap((document) => Object.values(jobs(document)).flatMap(steps)),

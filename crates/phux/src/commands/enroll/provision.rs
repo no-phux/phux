@@ -131,7 +131,7 @@ fn update_if_older(
     remote_version: &str,
     on_event: &mut dyn FnMut(EnrollEvent),
 ) {
-    let local = env!("PHUX_VERSION_LABEL");
+    let local = phux_config::build_name::label();
     if !is_older(remote_version, local) {
         return;
     }

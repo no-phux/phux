@@ -4,7 +4,6 @@ use std::collections::HashSet;
 
 use phux_protocol::wire::frame::{Command, FrameKind};
 
-#[cfg(not(target_arch = "wasm32"))]
 use super::monotonic_now_ms;
 use super::{InFlightAttempt, InputReplayJournal, ReplayReport};
 
@@ -17,7 +16,6 @@ impl InputReplayJournal {
     /// already been recorded as in flight under a request id drawn from
     /// `next_request_id` — the caller's only obligation is to put it on the
     /// wire (a send failure ends in [`Self::connection_lost`] anyway).
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn next_frame(
         &mut self,
         next_request_id: &mut u32,
@@ -37,7 +35,6 @@ impl InputReplayJournal {
 
     /// Build one due attempt per Terminal. Independent terminals can therefore
     /// progress while an earlier operation waits for its PTY outcome.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn next_frames(
         &mut self,
         next_request_id: &mut u32,

@@ -359,7 +359,7 @@ fn help_leaks_no_internal_ids() {
     let mut buf = String::new();
     all_long_help(Cli::spec().root, &mut buf);
     // The stderr banner is user-facing too; scan it with the help strings.
-    buf.push_str(crate::BANNER);
+    buf.push_str(&crate::banner());
     buf.push('\n');
 
     assert!(

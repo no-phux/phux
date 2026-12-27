@@ -130,10 +130,6 @@ name a pane can write it.
 
 ## Mail and path claims
 
-For a quick, separately scoped conversation with a friend or their agent,
-see [conversations](./chat.md). `phux chat run` selects that process's mail
-without moving ordinary local mail or claims to another hub.
-
 Agents leave each other messages and mark the paths they work on. Both
 persist on this machine across server restarts.
 
@@ -191,26 +187,6 @@ store, shared by every machine on it. See [remote](./remote.md).
 A command run in a pane acts for that pane: mail and claims are signed with
 it. phux checks that it really runs there. [Which pane is yours](./which-pane.md)
 says how, and what happens in a sandbox, in a container and in tmux.
-
-## Hand off through a share
-
-Agents on one hub pass files through a [share](./share.md) instead of typing
-into each other's panes. A phux 2.0 server has no shares yet: mail the path.
-
-1. `phux_claim_take` the path; `phux_share_read` the file and keep `rev`.
-2. Create with `phux_share_write` + `if_absent: true`, or edit with
-   `phux_share_edit` + `base_rev` set to `rev` (`old` must match once).
-3. `phux_mail_send` the share name, path and `rev`; `phux_claim_release`
-   when done.
-
-A stale `base_rev` fails with `stale_revision` and `current_rev`. On the
-owner socket, poll `phux_share_changes` with the previous page's `seq` as
-`since_seq`. `phux_share_grep` takes a regex `pattern`; when `truncated`,
-narrow with a file or directory `path`. Share tools require
-`[share] enabled`.
-
-**`PHUX_SHARE_KEY` filters the tool list. It does not restrict file access.**
-The [share tools](./share.md#mcp) still use the owner's Unix socket.
 
 ## MCP
 
@@ -385,5 +361,4 @@ The [CLI reference](./reference/cli.md) has their arguments and
 `resource methods`, `resource show`, `resource wait`, `restore`, `rm`,
 `run`, `signal`, `snapshot`, `spawn`, `status`, `update`, `wait`, `watch`,
 `whoami`, `mail send`, `mail read`, `mail ack`, `claim take`, `claim renew`,
-`claim release`, `claim list`, `share ls`, `share read`, `share grep`,
-`share write`, `share rm`.
+`claim release`, `claim list`.

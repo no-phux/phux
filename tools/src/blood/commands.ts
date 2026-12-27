@@ -7,11 +7,11 @@ import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
 import { deskLive } from "./desk-live.ts";
 import { deskRun } from "./desk-run.ts";
-import { echoCheck } from "./echo.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { put, take } from "./carried.ts";
+import { keep as keepPhux, take as takePhux } from "./same-rust.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
 import { besideCheck } from "./live-beside.ts";
@@ -24,6 +24,7 @@ import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from ".
 import { twoCheck } from "./live-two.ts";
 import { twoFarCheck } from "./live-two-far.ts";
 import { twoTilesCheck } from "./live-two-tiles.ts";
+import { echoCheck, echoGate, parseSide } from "./echo.ts";
 import { exitCheck } from "./outer-exits.ts";
 import { packedTwoCheck } from "./packed-two.ts";
 import { sizeCheck } from "./size.ts";
@@ -125,7 +126,7 @@ export const commands: Record<string, Command> = {
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
     usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
-    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, browser and rune, with spaces.",
+    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, rune and rest, with spaces.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -168,6 +169,18 @@ export const commands: Record<string, Command> = {
       const known = products.filter((each) => each === "cli" || each === "desk");
       if (known.length === 0 || known.length < products.length) throw new UsageError("cli or desk");
       return built(required(sha, "SHA"), required(into, "DIRECTORY"), known);
+    },
+  },
+  "blood-same-rust": {
+    summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
+    usage: "take TARGET PHUX CLIENT | keep TARGET",
+    help: "take looks for a green package run whose commit is on origin/BLOOD, and puts CLIENT and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called.",
+    run([action, target, phux, client]) {
+      const cpu = required(target, "TARGET");
+      if (action === "keep") return keepPhux(cpu);
+      if (action === "take")
+        return takePhux(cpu, required(phux, "PHUX"), required(client, "CLIENT"));
+      throw new UsageError("take or keep");
     },
   },
   "blood-carried": {
@@ -225,15 +238,39 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-echo": {
-    summary: "Time typed letters and count frames in the Blood client, or in builds of it in turn",
-    usage: "PHUX CLIENT...",
-    help: "All must be release builds. One line for each scene and client.",
-    async run([phux, ...clients]) {
-      required(clients[0], "CLIENT");
-      await echoCheck(clients, required(phux, "PHUX"), 8, 60, (line) => {
-        console.log(line);
+    summary:
+      "Time typed letters until they are drawn, and count frames, for one phux or several in turn",
+    usage: "SIDE... | --gate [--late MS] [--rounds N] [--letters N] BEFORE AFTER",
+    help:
+      "A side is PHUX, which attaches with the client that it carries, or PHUX=CLIENT. All must be\n" +
+      "release builds. The sides are open at once and get a letter in turn. --gate has BEFORE twice, to\n" +
+      "learn how much it differs from itself, and fails when AFTER is slower. --late has AFTER answer so\n" +
+      "much later, which must fail: that is how to tell that the gate sees it.",
+    async run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: {
+          gate: { type: "boolean", default: false },
+          late: { type: "string" },
+          rounds: { type: "string", default: "3" },
+          letters: { type: "string", default: "200" },
+        },
       });
-      return 0;
+      const say = (line: string) => {
+        console.log(line);
+      };
+      const [rounds, letters] = [Number(values.rounds), Number(values.letters)];
+      if (!values.gate) {
+        required(positionals[0], "SIDE");
+        await echoCheck(positionals, rounds, letters, say);
+        return 0;
+      }
+      const [before, after, ...rest] = positionals;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      const slow = { ...parseSide(required(after, "AFTER")), late: Number(values.late ?? 0) };
+      const was = parseSide(required(before, "BEFORE"));
+      return (await echoGate(was, slow, { rounds, letters }, say)) ? 1 : 0;
     },
   },
   "blood-exits": {

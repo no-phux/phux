@@ -1,16 +1,6 @@
-//! Forward the next- or blood-channel identity into the binary.
-//!
-//! Stable builds leave `PHUX_VERSION_LABEL` equal to the crate version.
-//! The next workflow sets `PHUX_BUILD_CHANNEL` to `next` or `blood`, and
-//! `PHUX_BUILD_SHA` to the git SHA so `--version` and `phux update --check`
-//! can tell such an install from the last stable Cargo version.
-//!
-//! It also generates the bundled distro and plugin file table
+//! Generates the bundled distro and plugin file table
 //! (`commands/config/bundled.rs`) by walking those directories, so a new
 //! integration template ships without a code change.
-
-#[path = "../phux-server/build/identity.rs"]
-mod identity;
 
 use std::fmt::Write as _;
 use std::hash::{Hash as _, Hasher as _};
@@ -28,7 +18,6 @@ const BUNDLED_UNITS: &[&str] = &[
 fn main() {
     bundle_files();
     bundle_blood_client();
-    identity::emit();
 }
 
 /// What the carried client begins with. tools/src/blood/carried.ts looks for it in the built phux.

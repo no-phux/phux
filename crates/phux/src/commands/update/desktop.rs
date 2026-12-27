@@ -360,7 +360,7 @@ fn known_older(app: &Path, plan: &Plan, build: &Build) -> bool {
     let (Some(own), Some(target)) = (plan.installed.commit(), build.commit()) else {
         return false;
     };
-    outcome::known_older(own, outcome::ANCESTORS, sha, target)
+    outcome::known_older(own, phux_config::build_name::ancestors(), sha, target)
 }
 
 /// When an app was built, in seconds. The signed archive says so for the file that names the build. This

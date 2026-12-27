@@ -260,18 +260,6 @@ fn tool_annotations_equal_the_kind_table() {
         }
         if let tool_table::Touches::Wire(methods) = row.touches {
             for method in methods {
-                if *method == tool_table::SHARE_READ {
-                    // `SHARE` is one command and its grant is `INPUT`, so the
-                    // method mutates. Read and list payloads do not change
-                    // share bytes. A read-only share tool names this constant,
-                    // never `SHARE`. Naming `SHARE` still fails the check below.
-                    assert!(
-                        phux_protocol::kinds::method_named("SHARE")
-                            .is_some_and(phux_protocol::kinds::MethodSpec::mutating),
-                        "{name}: SHARE_READ is only the read payload of a mutating command"
-                    );
-                    continue;
-                }
                 if *method == tool_table::CURRENT_QUESTIONS {
                     // The native carrier also handles mutations. Its two
                     // current-question rows must independently remain reads.

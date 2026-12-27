@@ -14,9 +14,6 @@ use crate::commands::update::channel::of_build;
 use crate::commands::update::handoff::{Handoff, Served};
 use crate::commands::update::source::{Probe, detect};
 
-/// What a server that runs this phux says of itself.
-const OURS: &str = env!("PHUX_VERSION_LABEL");
-
 /// Which servers are upgraded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Which {
@@ -100,7 +97,7 @@ impl<'a> Asking<'a> {
             let version = LiveUpgrade::new(socket, true)
                 .ok()
                 .and_then(|env| env.version());
-            if version.as_deref() == Some(OURS) {
+            if version.as_deref() == Some(phux_config::build_name::label()) {
                 return Handoff::Current;
             }
             if which == Which::Look {

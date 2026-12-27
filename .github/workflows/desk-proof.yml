@@ -222,12 +222,12 @@ jobs:
           bash packaging/blood-desktop/install-proof.sh "$RUNNER_TEMP/kit" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/proof"
       - uses: ./.github/actions/setup-bun
         if: ${{ !cancelled() }}
-      # blood-desktop.yml runs them on ARM.
-      - name: Run the scripts of the app
+      # The other scripts run on a Mac above, and on Linux in blood-desktop.yml.
+      - name: Run the scripts that need the packed app
         if: ${{ !cancelled() && runner.arch == 'X64' }}
         run: |
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
-          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/packaged/*.desk
       # It may be out before the phux of its own commit.
       - name: Use it with the phux that people have
         if: ${{ !cancelled() && runner.arch == 'X64' }}

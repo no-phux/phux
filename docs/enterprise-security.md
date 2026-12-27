@@ -94,9 +94,8 @@ records to restricted storage, resuming with `--since-seq`. Check for gaps, and
 `phux logs --server` for `audit record not written`: logging can fail.
 Collect provider and EDR events separately.
 
-Revoke a device with `phux pair revoke ID`, a workload with
-`phux workload revoke sha256:ID`, or a file grant with
-`phux share revoke sha256:ID`. Inspect existing sessions and tunnels,
+Revoke a device with `phux pair revoke ID` or a workload with
+`phux workload revoke sha256:ID`. Inspect existing sessions and tunnels,
 isolate the host if needed, and confirm a fresh attempt fails. Revocation
 cannot recall data already copied or undo a command.
 

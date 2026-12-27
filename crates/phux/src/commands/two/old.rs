@@ -11,6 +11,7 @@ use phux_server::migrate::{Along, Newer};
 use phux_server::server2::{Came, Old, is_begun, newer, session_names};
 use serde_json::{Value, json};
 
+use crate::commands::attach::far;
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::sh_quote;
@@ -128,7 +129,11 @@ pub(super) fn none_answers(socket: &Path) -> Refusal {
     let ensure = typed_at(socket, "server --ensure");
     let starts = format!("`{ensure}` starts a 2.0 server");
     let (message, remedy) = match Old::beside(socket) {
-        None => (format!("no server running at {}", socket.display()), starts),
+        None => {
+            let message = format!("no server running at {}", socket.display());
+            let remedy = far::by_number().map_or(starts, str::to_owned);
+            (message, remedy)
+        }
         Some(old) => {
             let ls = typed_at(&old.socket, "ls");
             let remedy = format!("`{ls}` lists what runs there; {starts}");

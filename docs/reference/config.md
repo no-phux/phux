@@ -148,7 +148,6 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 
 | Key | Instead |
 |---|---|
-| `defaults.term` | every pane begins with `TERM=xterm-256color`; the startup file of your shell can set another |
 | `defaults.cwd-inheritance` | a new pane begins in the folder of the one in front; `phux spawn --cwd` and `phux new --cwd` name another |
 | `defaults.fixed-cwd` | `phux spawn --cwd` and `phux new --cwd` name a folder |
 | `defaults.attach-session` | `phux` opens the session that you saw last; `phux attach NAME` opens another |
@@ -173,8 +172,8 @@ A phux 2.0 server and its terminal UI load these and do nothing with them. `phux
 | `organize` | nothing there sorts panes into sessions; `phux mv` moves one |
 | `share` | `phux share` does not run there |
 | `voice` | nothing there turns speech into text |
-| `mirrors` | nothing there mirrors a display or a window |
-| `producers` | none is started; `phux spawn -- COMMAND` runs one, but does not start it again |
+| `mirrors` | nothing there mirrors a display or a window; keep it until your 1.x sessions have come over |
+| `producers` | none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over |
 | `labs.block-model` | 2.0 is what it tried out |
 | `labs.resync-logs` | the 2.0 server logs no such thing |
 

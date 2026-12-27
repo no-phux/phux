@@ -1,6 +1,5 @@
 // ci.yml runs the plan the way plan.ts promises: one job per lane, gated on
 // the plan's own output, running the recipes `just check` runs locally.
-// The web lane is the exception: two jobs. web-lane.test.ts checks that split.
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,7 +67,7 @@ test("each lane's jobs are gated on its plan output and together run its recipes
       (str(lane_job["if"]) ?? "").includes(`needs.plan.outputs.${lane} == 'true'`),
     );
     const owners = gated.filter(([id]) => id !== "test-build");
-    expect([lane, owners.length]).toEqual([lane, lane === "web" ? 2 : 1]);
+    expect([lane, owners.length]).toEqual([lane, 1]);
     const commands = owners.flatMap(([, laneJob]) => {
       const called = uses(laneJob).replace("./.github/workflows/", "");
       const laneJobs = called === "" ? [laneJob] : Object.values(jobs(workflow(called)));
@@ -142,7 +141,7 @@ test("every draft skips qualification and reports only a draft notice, including
   }
 });
 
-test("every selected lane, archive build and web half must succeed, not skip", () => {
+test("every selected lane and the archive build must succeed, not skip", () => {
   const script = run(
     steps(job(CI, "ci")).find((step) => run(step).includes("tools/main.ts ci-aggregate")) ?? {},
   );
@@ -153,7 +152,6 @@ test("every selected lane, archive build and web half must succeed, not skip", (
     tests: ["test-build", "tests"],
     e2e: ["test-build", "e2e"],
     integrations: ["integrations"],
-    web: ["web-vt", "web-client"],
     native: ["native"],
     icount: ["icount"],
     rune: ["rune"],

@@ -12,13 +12,3 @@ pub struct QuestionsRequest {
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testkit::{ScriptSpec, ScriptedServer};
-    use phux_protocol::caps::ServerFeatureExtSet;
-    use phux_protocol::wire::frame::FrameKind;
-    use tokio::net::UnixListener;
-
-}

@@ -122,7 +122,6 @@ enum PeerResponse {
 }
 
 mod handshake;
-mod receive;
 use handshake::handshake;
 
 async fn register_response(broker: &Broker) -> CommandResult {

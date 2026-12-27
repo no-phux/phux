@@ -12,8 +12,7 @@ authors.workspace = true
 [lints]
 workspace = true
 
-# Pure Rust and wasm-safe: phux-web takes it as a path dev-dependency, so
-# nothing here may pull tokio or a native build.
+# Pure Rust: nothing here may pull tokio or a native build.
 [[test]]
 name = "v2"
 path = "tests/v2/main.rs"

@@ -19,4 +19,3 @@ pub enum Direction {
     /// A vertical divider: the panes sit side by side.
     Vertical,
 }
-

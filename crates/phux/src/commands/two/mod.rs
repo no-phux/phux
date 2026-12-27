@@ -63,6 +63,7 @@ mod watch;
 mod wheel;
 pub(crate) mod worktree;
 
+pub(crate) use refusals::only_in_one;
 use refusals::{LIST, no_agent_command, no_command, not_yet, replaced, without};
 
 pub(crate) use attach::no_session;
@@ -81,12 +82,12 @@ use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
 use phux_config::socket::{default_socket_path, is_line_two};
-use phux_protocol::wire::frame::AttachTarget;
 use tokio::runtime::Runtime;
 use tokio::time::error::Elapsed;
 
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::action_flags::ExplainFlags;
+use crate::commands::approvals::read_id;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::new::check_name;
 use crate::commands::status::not_running;
@@ -142,7 +143,7 @@ pub(crate) fn run(command: Command, socket: Option<&Path>) -> Result<ExitCode, B
         && json.json
         && why.err.code == codes::NO_SERVER
     {
-        return Ok(not_running((*why.err).clone(), &socket));
+        return Ok(not_running(&why.err, &socket));
     }
     Ok(done(runtime, two, |two| verb(two, command)))
 }
@@ -155,6 +156,8 @@ fn misused(command: &Command) -> Option<ExitCode> {
         Command::Upload(args) => upload::check(args).err()?,
         Command::Cp(args) => cp::ends(args).err()?,
         Command::Download(args) => return download::asked(args, json).err(),
+        Command::Approve(args) => read_id("approve", &args.id).err()?,
+        Command::Deny(args) => read_id("deny", &args.id).err()?,
         _ => return None,
     };
     Some(why.emit(json))
@@ -165,16 +168,6 @@ pub(crate) fn alone(socket: Option<&Path>, rec: &RecOpts) -> ExitCode {
     let socket = socket.map_or_else(default_socket_path, Path::to_owned);
     match there(socket, true) {
         Ok((runtime, two)) => done(runtime, two, |two| attach::alone(two, rec)),
-        Err(code) => code,
-    }
-}
-
-/// Show the session `name` of this computer in this terminal.
-pub(crate) fn show(name: String, socket: Option<PathBuf>) -> ExitCode {
-    match there(socket.unwrap_or_else(default_socket_path), true) {
-        Ok((runtime, two)) => done(runtime, two, |two| {
-            two.present(AttachTarget::ByName(name), None)
-        }),
         Err(code) => code,
     }
 }
@@ -244,6 +237,7 @@ const fn stays(command: &Command) -> bool {
         command,
         Command::Server(_)
             | Command::AgentStatsWorker { .. }
+            | Command::Keeper { .. }
             // Git's own, but for the session a worktree has.
             | Command::Worktree(_)
             // None that runs is as good as one that was ended.
@@ -261,8 +255,7 @@ const fn stays(command: &Command) -> bool {
             // Asks only where the server listens.
             | Command::Pair(_)
             | Command::Relay(_)
-            // Tasks, mail and claims are in a store of their own.
-            | Command::Mission(_)
+            // Mail and claims are in a store of their own.
             | Command::PreviewUpgrade(_)
             // A script asks what server there is once it runs.
             | Command::Lua(_)

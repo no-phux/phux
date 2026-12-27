@@ -28,6 +28,3 @@ pub(crate) async fn session_inventory_for_receipt(
     }
     Ok((key, inventory))
 }
-
-#[cfg(test)]
-mod tests;

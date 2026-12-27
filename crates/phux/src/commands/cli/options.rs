@@ -156,8 +156,7 @@ pub(crate) struct JsonOpt {
     pub(crate) json: bool,
 }
 
-/// The `--remote` target the headless session verbs share. Resolution
-/// lives in [`server_target`].
+/// The `--remote` target the headless session verbs share.
 #[derive(Debug, Args)]
 pub(crate) struct RemoteOpt {
     /// Use the server on another machine (`phux help remote`).

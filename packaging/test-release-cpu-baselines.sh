@@ -19,7 +19,9 @@ mkdir -p target/release
 printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
 EOF
 printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
-chmod +x "$tmp/bin/cargo" "$tmp/bin/strip"
+# Says what the build is called with.
+printf '#!/bin/sh\nshift; echo "bun $*"\n' > "$tmp/bin/bun"
+chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/bun"
 # As the blood channel builds, with a terminal client that needs nothing.
 GIT_DIR="$(git rev-parse --absolute-git-dir)"
 export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
@@ -39,6 +41,7 @@ check_target() {
   grep -Fxq -- "$2" <<<"$output"
   grep -Fxq -- "$tmp/engine" <<<"$output"
   grep -Fq -- 'build --locked --release --bin phux' <<<"$output"
+  grep -Fxq 'bun build-name target/release/phux blood HEAD' <<<"$output"
   grep -Fxq -- "$1 rust=$3 engine=blood" "$tmp/work/target/release/.phux-cpu-baseline"
 }
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
@@ -76,7 +79,6 @@ if build x86_64-apple-darwin >/dev/null 2>&1; then
 fi
 # An engine that cannot be built ends the release; it never falls back to libghostty.
 printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/bun"
-chmod +x "$tmp/bin/bun"
 if (cd "$tmp/work" && env -u GHOSTTY_DIR PATH="$tmp/bin:$PATH" \
   bash "$ROOT/packaging/build-release-binaries.sh" aarch64-apple-darwin) >/dev/null 2>&1; then
   phux_error 'release engine: a failed engine build was ignored'

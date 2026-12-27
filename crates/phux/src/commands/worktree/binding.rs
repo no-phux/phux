@@ -7,7 +7,7 @@ use std::path::Path;
 use phux_client::project_identity;
 use phux_client::session::{DIRECTORY, recorded_checkout, same_place, sessions_at_checkout};
 use phux_config::socket::default_socket_path;
-use phux_core::project_identity::{MAX_ATTR_BYTES, attr};
+use phux_core::project_identity::attr;
 use phux_protocol::wire::info::SessionInfo;
 
 use super::{Consent, Refusal, session_name_for};
@@ -42,23 +42,12 @@ pub(super) fn bindings<'a>(sessions: &'a [SessionInfo], path: &Path) -> Binding<
     Binding { here, namesake }
 }
 
-/// Whether `session` was made for the worktree at `path`: `phux worktree` and
-/// `phux project open` record it as the session's own directory
+/// Whether `session` was made for the worktree at `path`: `phux worktree` records
+/// it as the session's own directory
 /// ([`own_directory`]), where any other session has only its repository.
 fn made_for(session: &SessionInfo, path: &Path) -> bool {
     let own = session.attrs.iter().find(|(name, _)| name == DIRECTORY);
     own.is_some_and(|(_, directory)| same_place(Path::new(directory), path))
-}
-
-/// The attribute that marks a new session as made for the worktree at `path`;
-/// none for a path too long to record.
-pub(super) fn own_directory(path: &Path) -> Vec<(String, String)> {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    let text = path.to_str().filter(|text| text.len() <= MAX_ATTR_BYTES);
-    (text
-        .map(|text| (DIRECTORY.to_owned(), text.to_owned()))
-        .into_iter())
-    .collect()
 }
 
 /// Whether `session` may have been made in the worktree at `path` though it
