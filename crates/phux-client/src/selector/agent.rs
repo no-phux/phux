@@ -4,7 +4,6 @@ use phux_protocol::wire::info::SessionSnapshot;
 use crate::agent_meta::{AgentMetaState, AgentRecord};
 use crate::contract::codes;
 
-use super::is_addressable_agent_name;
 use super::resolve::format_terminal_id;
 
 /// The Terminal-scoped `phux.agent/v1` records read back, plus whether all
@@ -13,7 +12,7 @@ use super::resolve::format_terminal_id;
 /// [`resolve_agent`] refuses a partial index (ADR-0075 point 3), so
 /// [`Default`] is the partial, empty, fail-closed value.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AgentIndex {
+pub(crate) struct AgentIndex {
     records: std::collections::HashMap<ResourceId, AgentRecord>,
     complete: bool,
 }
@@ -22,7 +21,9 @@ impl AgentIndex {
     /// An index whose builder visited every pane in the snapshot and read a
     /// definite answer (a record, or a well-formed absence) for each.
     #[must_use]
-    pub const fn complete(records: std::collections::HashMap<ResourceId, AgentRecord>) -> Self {
+    pub(crate) const fn complete(
+        records: std::collections::HashMap<ResourceId, AgentRecord>,
+    ) -> Self {
         Self {
             records,
             complete: true,
@@ -31,7 +32,9 @@ impl AgentIndex {
 
     /// An index whose builder gave up early; its records are a lower bound.
     #[must_use]
-    pub const fn partial(records: std::collections::HashMap<ResourceId, AgentRecord>) -> Self {
+    pub(crate) const fn partial(
+        records: std::collections::HashMap<ResourceId, AgentRecord>,
+    ) -> Self {
         Self {
             records,
             complete: false,
@@ -40,13 +43,13 @@ impl AgentIndex {
 
     /// Whether every pane was accounted for.
     #[must_use]
-    pub const fn is_complete(&self) -> bool {
+    pub(crate) const fn is_complete(&self) -> bool {
         self.complete
     }
 
     /// The record for one Terminal, if the index holds one.
     #[must_use]
-    pub fn get(&self, id: &ResourceId) -> Option<&AgentRecord> {
+    pub(crate) fn get(&self, id: &ResourceId) -> Option<&AgentRecord> {
         self.records.get(id)
     }
 }
@@ -161,20 +164,6 @@ impl AgentResolveError {
             }
             Self::PartialIndex { .. } => "retry once the fleet is whole, or address the pane by @N",
             Self::LayoutUnread { .. } => "retry, or address each pane by @N",
-        }
-    }
-
-    /// The agent name or pane label selector that was typed.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Unknown { name }
-            | Self::Ambiguous { name, .. }
-            | Self::PartialIndex { name, .. }
-            | Self::Withdrawn { name, .. }
-            | Self::AmbiguousSession { name, .. }
-            | Self::AmbiguousLabel { name, .. }
-            | Self::LayoutUnread { name, .. } => name,
         }
     }
 }
@@ -324,30 +313,4 @@ pub(crate) fn resolve_agent_for_input(
         });
     }
     Ok(target)
-}
-
-/// What `%name` makes of `terminal`'s record, for `phux agent list` to say
-/// which names `%` cannot address (ADR-0075 point 4).
-///
-/// `Ok("%name")` when [`resolve_agent`] resolves the record's name to
-/// exactly `terminal`; otherwise the `--json` code `%name` would refuse with
-/// ([`AgentResolveError::code`], or `invalid_agent_name` for a name outside
-/// the `%` grammar). `None` when `terminal` has no record.
-#[must_use]
-pub(crate) fn agent_address(
-    terminal: &ResourceId,
-    snapshot: &SessionSnapshot,
-    index: &AgentIndex,
-) -> Option<Result<String, &'static str>> {
-    let name = &index.get(terminal)?.name;
-    if !is_addressable_agent_name(name) {
-        return Some(Err(codes::INVALID_AGENT_NAME));
-    }
-    Some(match resolve_agent(name, snapshot, index) {
-        Ok(target) if &target.terminal == terminal => Ok(format!("%{name}")),
-        // `terminal` is not a live Terminal in `snapshot`, so the name
-        // reaches some other pane: never label this one with it.
-        Ok(_) => Err(codes::SELECTOR_NOT_SINGLE),
-        Err(err) => Err(err.code()),
-    })
 }

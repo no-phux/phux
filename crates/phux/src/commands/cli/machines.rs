@@ -215,6 +215,7 @@ pub(crate) enum ForwardAction {
     args_conflicts_with_subcommands = true,
     example = "phux pair",
     example = "phux pair --reusable --name studio",
+    example = "phux pair --only plan --may type --as Ana",
     example = "phux pair ls"
 )]
 pub(crate) struct PairArgs {
@@ -315,6 +316,32 @@ pub(crate) struct PairArgs {
     /// link's bearer works only once approved. Implies `--enroll`.
     #[usage(long, conflicts("--json", "--no-enroll", "--reusable", "--expires"))]
     pub(crate) confirm: bool,
+
+    /// Invite somebody to one block (`@7`, or what it is called) and to
+    /// nothing else of this computer. The link works once, for ten minutes;
+    /// who paired with it stays until `--expires`, a year without it, or
+    /// until the block is closed. `phux pair ls` lists them.
+    #[usage(
+        long,
+        value_name = "BLOCK",
+        conflicts("--reusable", "--no-enroll", "--confirm", "--replace-token")
+    )]
+    pub(crate) only: Option<String>,
+
+    /// What they may do there: `look`, or also `type`. Nobody who was
+    /// invited answers a question that the block asks.
+    #[usage(
+        long,
+        value_enum,
+        value_name = "WHAT",
+        default = "look",
+        requires("--only")
+    )]
+    pub(crate) may: crate::commands::pair::MayArg,
+
+    /// What others read of who they are. It is shown as `NAME (guest)`.
+    #[usage(long = "as", value_name = "NAME", requires("--only"))]
+    pub(crate) as_name: Option<String>,
 
     /// When no remote listener is bound because `[policy] mode` is unset,
     /// write `mode = "paired"` and restart the server (panes kept) without

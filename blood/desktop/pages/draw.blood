@@ -12,8 +12,9 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
 pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut v: ui.View<Msg>) {
     v.col("tile", ui.Box.fixed(room.w, room.h)) { mut v =>
         body(p, f, x, mut v)
-        if !has_words(x) { return }
         v.spacer("rest", .Fill, .Fill)
+        if typing(f, x, room.w, room.h) is .Some(t) { line(t, f, f.focus == .Some(x.on.clone()), room.w, mut v) }
+        if !has_words(x) { return }
         v.row("state", ui.Box { h: .Fixed { pt: FOOT }, gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(EDGE, 0.0) }) }) { mut v =>
             let (words, ink) = how(f, x)
             desk.base.one_line("text", words, .Fill, face(f, ink), mut v)

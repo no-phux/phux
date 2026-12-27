@@ -24,12 +24,14 @@ mod connector;
 mod door;
 #[cfg(test)]
 mod endpoint_tests;
+mod guest;
 mod iroh_door;
 mod link_name;
 mod mint;
 pub(crate) use confirm::spaced_code;
 use door::LINK_SECONDS;
 pub(crate) use door::{Door, Lifetime, RelayRoute};
+pub(crate) use guest::MayArg;
 pub(crate) use mint::{PairHost, run};
 #[cfg(test)]
 mod link_tests;
@@ -84,7 +86,8 @@ pub(crate) enum PairAction {
     /// the workload registry, exactly as `phux workload revoke` would.
     Revoke {
         /// Stable credential ID printed when the credential was minted, or
-        /// an enrolled certificate's `sha256:` credential id.
+        /// an enrolled certificate's `sha256:` credential id, or the `t-` id
+        /// of a guest.
         #[usage(value_name = "CREDENTIAL_ID")]
         credential_id: String,
     },
@@ -493,6 +496,13 @@ fn add_pins_to_document(
         document["enrollment_ticket_id"] = serde_json::json!(ticket.id);
         document["enrollment_expires_at"] = serde_json::json!(ticket.expires_at);
     }
+    if let Some(whom) = output.guest {
+        document["only"] = serde_json::json!({
+            "block": whom.block,
+            "called": whom.called,
+            "may": whom.may.as_str(),
+        });
+    }
 }
 
 /// How a mint presents its link.
@@ -522,6 +532,8 @@ struct LinkOutput<'a> {
     no_enroll: bool,
     /// `--confirm`: hold the claim until the person approves its code.
     confirm: bool,
+    /// `--only`: who is invited, and to which block.
+    guest: Option<&'a phux_server::workload::tickets::Invite>,
 }
 
 /// Mint a credential that reaches this server through a relay route, and
@@ -757,20 +769,37 @@ fn mint_pairing_bundle(
     Option<phux_server::workload::tickets::MintedTicket>,
 )> {
     use phux_server::workload::{WorkloadPaths, tickets};
-    let ticket = if enroll {
-        Some(mint_enrollment_ticket()?)
-    } else {
-        None
+    let ticket = match output.guest {
+        Some(whom) => match guest::mint(whom, output.expires_at) {
+            Ok(ticket) => Some(ticket),
+            Err(why) => {
+                error!("pair: {why}");
+                return None;
+            }
+        },
+        None if enroll => Some(mint_enrollment_ticket()?),
+        None => None,
     };
     let Some(credential) = mint_pairing_credential(tokens, replace_token, output) else {
         if let Some(ticket) = ticket.as_ref() {
-            let path = tickets::tickets_path(&WorkloadPaths::from_env().registry);
-            if let Err(err) = tickets::revoke_ticket(&path, &ticket.id) {
+            let registry = WorkloadPaths::from_env().registry;
+            let withdrawn = if output.guest.is_some() {
+                tickets::end_guest(&registry, &ticket.id)
+            } else {
+                tickets::revoke_ticket(&tickets::tickets_path(&registry), &ticket.id)
+            };
+            if let Err(err) = withdrawn {
                 warn!("pair: could not withdraw unused enrollment ticket: {err}");
             }
         }
         return None;
     };
+    if let Some(ticket) = ticket.as_ref().filter(|_| output.guest.is_some())
+        && let Err(err) = guest::came_with(ticket, &credential.id)
+    {
+        // It only says which token to revoke with it, and that one opens nothing alone.
+        warn!("pair: the list of guests does not name the token of this link: {err}");
+    }
     // `--confirm`: neither is shown yet, so holding them now leaves no
     // window in which the link pairs unapproved.
     if output.confirm {
@@ -1356,6 +1385,7 @@ mod tests {
                 first_use_by: None,
                 no_enroll,
                 confirm: false,
+                guest: None,
             };
             assert_eq!(
                 phone_enrollment_requested(enroll, output, has_link),
@@ -1532,6 +1562,7 @@ mod tests {
             surface: super::SecretSurface::QrAndFile,
             hide_bearer: true,
             after: super::card::AfterMint::Exit,
+            guest: None,
         };
         let body = super::card::secret_file_body(&secret);
         assert!(body.contains(&format!("token={token}")));

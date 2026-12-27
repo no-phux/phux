@@ -356,6 +356,21 @@ impl Rights {
         self.scope.on(on, need.class).check(need.verbs, what)
     }
 
+    /// Whether an answer may be given there. Who has only that one block may type
+    /// into it, and is not who a question in it is for.
+    pub(super) fn check_answer(&self, need: &Need, on: On<'_>, what: &str) -> Result<(), No> {
+        let names_more = |clause: &EffectiveClause| {
+            let named = [&clause.requested, &clause.ceiling];
+            !named.iter().any(|one| matches!(one, Selector::Resource(_)))
+        };
+        let mut scope = (*self.scope).clone();
+        let clauses = [&mut scope.clauses, &mut scope.within];
+        for clauses in clauses.into_iter().flatten() {
+            clauses.retain(names_more);
+        }
+        scope.on(on, need.class).check(need.verbs, what)
+    }
+
     /// What it may do with a record, as core asks.
     pub(super) fn on_record(&self, model: &Model, record: &Record) -> Allowed {
         let on = match record {
@@ -474,8 +489,11 @@ impl Server {
             return one.rights.check(&Need::of(&[verb]), On::Host, what);
         };
         let block = self.seen_block(one, block)?;
-        let need = self.takes_in(block.key, verb);
-        one.rights.check(&need, On::Block(block), what)
+        let (need, on) = (self.takes_in(block.key, verb), On::Block(block));
+        if matches!(message, FromClient::AskAnswer(_)) {
+            return one.rights.check_answer(&need, on, what);
+        }
+        one.rights.check(&need, on, what)
     }
 }
 

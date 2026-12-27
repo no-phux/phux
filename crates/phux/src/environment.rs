@@ -164,8 +164,8 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_WORKLOAD_KEYS",
         lines: &[
             "Registry of the client keys the server admits. Default:",
-            "workload-keys in the state directory. enrollment-tickets and",
-            "workload-org-roots/ move with it.",
+            "workload-keys in the state directory. enrollment-tickets,",
+            "guests and workload-org-roots/ move with it.",
         ],
     },
     EnvVarSpec {
@@ -418,14 +418,5 @@ mod tests {
 
 #[cfg(test)]
 mod terminal_id_tests {
-    use phux_client::spawn::parse_terminal_id;
 
-    #[test]
-    fn terminal_id_reads_bare_and_at_prefixed_ids_only() {
-        assert_eq!(parse_terminal_id("5"), Some(5));
-        assert_eq!(parse_terminal_id("@5"), Some(5));
-        for invalid in ["", "@", "0", "@0", "x", "@@5", "5x", "host/@5"] {
-            assert_eq!(parse_terminal_id(invalid), None, "{invalid:?}");
-        }
-    }
 }

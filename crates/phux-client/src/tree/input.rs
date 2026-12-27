@@ -53,20 +53,6 @@ pub fn activity<'a>(frame: &'a FrameKind, resource: &ResourceId) -> Option<&'a s
     }
 }
 
-/// Send `input` to the producer of `resource`.
-///
-/// # Errors
-///
-/// [`TreeError::NoProducer`] when nothing produces the document now, the
-/// server's other refusals, or a connection failure.
-pub async fn send_input(
-    conn: &mut Connection,
-    resource: &ResourceId,
-    input: DocumentInput,
-) -> Result<(), TreeError> {
-    send(conn, resource, input, &mut Vec::new()).await.map(drop)
-}
-
 /// Answer copy `reply` on `resource`, which this connection produces, with
 /// the host clipboard's `text` or why it could not be read. Intents that
 /// arrive meanwhile are kept in `intents`.

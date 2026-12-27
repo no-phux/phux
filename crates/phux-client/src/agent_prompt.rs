@@ -22,7 +22,7 @@ mod outcome;
 mod verdict;
 
 pub use outcome::{PromptError, PromptOutcome};
-pub use verdict::{Delivery, Refusal, classify};
+pub use verdict::{Delivery, Refusal};
 
 /// Inline prompt-text ceiling, in bytes.
 ///

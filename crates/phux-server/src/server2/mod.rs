@@ -79,6 +79,7 @@ mod first;
 #[cfg(test)]
 mod fixture;
 mod forwards;
+mod guests;
 pub(crate) mod handover;
 mod hooks;
 mod host;
@@ -353,6 +354,7 @@ pub async fn serve(config: Config) -> Result<(), Error> {
     host.with(|server, _| {
         server.registry.around_mut().records = policy.workload_registry();
         server.links = Some(links);
+        server.end_left_guests();
     });
     let watch = tokio::task::spawn_local(watch::watch(host.clone(), entry.guests.clone()));
     if let Some(within) = start.alone_for {

@@ -90,6 +90,7 @@ impl Server {
         self.tell_hosts(&before, &commit.transition);
         self.withdraw_after(&before, &commit.transition);
         self.forget_read();
+        self.end_guests(&commit.transition.events);
         if let Some(receipt) = &commit.transition.receipt {
             self.young.note(receipt, commit.at);
         }

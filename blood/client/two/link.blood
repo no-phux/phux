@@ -137,7 +137,7 @@ pub fn Link.comes_back(l: Link) -> bool { l.mirror.view is .Some(_) || l.start i
 pub fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
 
 /// `seed` with the number of the request, so that no two are the same.
-priv fn operation(seed: [u8], n: u32) -> Key {
+pub fn operation(seed: [u8], n: u32) -> Key {
     let b: Vec<u8> = [if i < seed.len() { seed[i] } else { 0u8 } for i in 0..12u64]
     for i in 0..4 { b.push(((n >> ((3 - i) * 8).to_u32()) & 255u32).to_u8()) }
     Key.of(b) ?? Key { lo: n.to_u64() }
@@ -160,6 +160,13 @@ pub fn Link.call_host(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], method:
 pub fn Link.ask_block(l: Link, mut out: std.bytes.Bytes, seed: [u8], n: u32, block: Key, method: str, args: str, reads: bool) {
     let to = (l.host, block)
     if reads { ask_block(mut out, n, to, method, args) } else { call_block(mut out, n, operation(seed, n), to, method, ANY_JSON, args, false) }
+}
+
+/// Says something to a block that converses. Returns the number of the request.
+pub fn Link.tell_block(mut l: Link, mut out: std.bytes.Bytes, operation: Key, block: Key, text: str) -> u32 {
+    let n = l.number()
+    call_block(mut out, n, operation, (l.host, block), TELL, TELL, "{\"text\":${std.json.encode(text)}}", false)
+    n
 }
 
 pub fn Link.signal(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], block: Key, signal: str, ends: bool) {
