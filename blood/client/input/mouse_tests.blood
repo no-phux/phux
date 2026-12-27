@@ -124,6 +124,19 @@ test "a right click opens the pane's menu for the pane under it" {
     assert r.did.any({ a => if a is .ClosePane { pane } { pane == pid(2) } else { false } })
 }
 
+test "a right press offers nothing to who only watches, wherever it is" {
+    for watches in [false, true] {
+        let shown: u64 = 0
+        for y in 0..24 { for x in [0u64, 2, 10, 30, 50, 79] {
+            let r = Rig.new("")
+            r.core.client.watches = watches
+            r.press(2, x, y)
+            if r.core.client.overlay is .Some(_) { shown += 1 }
+        } }
+        assert if watches { shown == 0 } else { shown > 20 }
+    }
+}
+
 test "with the mouse left to the terminal nothing turns it on" {
     assert Input.new([]).modes_on().contains("\x1b[?1002h")
     assert !Input.new(["[defaults]\nmouse = false"]).modes_on().contains("1002")

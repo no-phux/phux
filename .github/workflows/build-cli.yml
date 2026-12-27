@@ -75,8 +75,7 @@ jobs:
           echo "blood=$blood" >> "$GITHUB_OUTPUT"
 
   # Ubuntu 22.04's newest clang cannot compile what Blood emits. The archive needs nothing newer
-  # than its glibc, so it is built here and linked there. `mac` makes its own: a job more
-  # waits for one of the five Macs once more.
+  # than its glibc, so it is built here and linked there. `mac` makes its own: one job less waits for a Mac.
   engine:
     name: engine ${{ matrix.target }}
     needs: pin
@@ -267,6 +266,11 @@ jobs:
         name: Check binary portability
         run: bash packaging/check-binary-portability.sh target/release/phux
 
+      # A kept phux came with an older one.
+      - &page
+        if: inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/web-app.ts') != ''
+        run: bun tools/main.ts blood-carried take page target/release/phux web.page && cmp web.page "$GHOSTTY_DIR/web/phux.page"
+
       - &pack
         name: Package
         run: bash packaging/pack-release.sh --id "$ID" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
@@ -325,8 +329,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      # Next to the last phux 1.x, on the same machine at the same time. After the upload, so that a phux
-      # that is too slow can be fetched and timed by hand. A landing takes what a candidate has passed here.
+      # Next to the last phux 1.x, on the same machine. After the upload, so that a slow phux can be timed by hand.
+      # A landing takes what a candidate has passed here.
       - name: Compare how soon a typed letter is seen
         if: >-
           inputs.channel == 'blood' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
@@ -353,8 +357,7 @@ jobs:
       - *bun
       - *rust
 
-      # Every channel ships Developer ID signed macOS binaries. A run without
-      # the secrets (a fork) stops here, before the build, not after it.
+      # Every channel ships signed macOS binaries. A run without the secrets (a fork) stops before the build.
       - name: Require the Apple signing configuration
         if: inputs.sign
         env: &apple
@@ -436,6 +439,7 @@ jobs:
         env: *apple
         run: bash packaging/sign-macos-desktop.sh --binaries target/release/phux
 
+      - *page
       - *pack
       - *size
       - *attach

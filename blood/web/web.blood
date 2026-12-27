@@ -234,7 +234,10 @@ priv fn Tab.paint(mut t: Tab, local_secs: i64) {
 }
 
 priv fn Tab.state(mut t: Tab) -> u32 {
-    let why: Option<str> = if t.core.other_version { .Some("The server speaks another version of phux") }
+    let why: Option<str> = if t.core.other_version is .Some(other) { .Some(match other {
+        .Older => "The phux on that computer is older than this page, and has to be updated first",
+        .Newer => "The phux on that computer is newer than this page",
+    }) }
         else if t.core.client.connection is .Ended { why } { .Some(why.clone()) }
         else { .None }
     if why is .Some(text) { t.why.clear(); t.why.push_str(text); return ENDED }

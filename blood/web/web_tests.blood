@@ -80,3 +80,27 @@ test "a guest is offered nothing that makes something" {
     assert buttons(false) > 0
     assert buttons(true) == 0
 }
+
+/// The server's answer to a version that it does not speak.
+priv fn refusal(said: str) -> Vec<u8> {
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 2, [0, 1])
+    bphux.put_field(mut body, 3, std.bytes.of_str(said))
+    let frame = bphux.be(body.len() + 1, 4).view_of().to_vec()
+    frame.push(bphux.ERROR)
+    for b in body.view_of() { frame.push(b) }
+    frame
+}
+
+test "a page and a server of other versions part, and say who is behind" {
+    for (said, behind) in [("server requires 3.x", "newer"), ("no", "older")] {
+        let tab = open(80, 24, SEED, b"", false, SECOND)
+        defer close(tab)
+        let _ = step(tab, SECOND, 0)
+        assert hear(tab, refusal(said), SECOND)
+        assert step(tab, SECOND, 0) == ENDED
+        let why = Vec.filled<u8>(size(tab, 4).to_u64(), 0)
+        take(tab, 4, mut why)
+        assert std.text.from_utf8_lossy(why).contains(behind)
+    }
+}
