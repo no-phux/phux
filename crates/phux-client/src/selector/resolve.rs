@@ -1,7 +1,7 @@
 use phux_protocol::ids::ResourceId;
 
 #[cfg(doc)]
-use super::{parse, resolve_agent};
+use super::parse;
 
 /// Render a wire id as the canonical direct selector (`@N` or `host/@N`),
 /// which round-trips through [`parse`].

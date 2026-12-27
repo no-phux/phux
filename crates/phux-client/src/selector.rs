@@ -36,9 +36,6 @@
 
 use phux_protocol::ids::{KEY_MIN_PREFIX, KEY_TEXT_LEN, ResourceId};
 
-#[cfg(doc)]
-use crate::org::OrgInventory;
-
 mod nearest;
 mod resolve;
 

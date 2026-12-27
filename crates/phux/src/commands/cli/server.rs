@@ -113,10 +113,8 @@ pub(crate) struct ServerArgs {
         >,
     >,
 
-    /// Deprecated: the server keeps its sessions across a restart itself.
-    /// Still keeps the archive `phux archive export` writes at PATH up to
-    /// date, and on a fresh start imports the sessions PATH has and the
-    /// server lacks.
+    /// Of phux 1.x: phux 2.0 keeps its sessions itself. Only a service that
+    /// was installed before may still give it, and nothing comes of it.
     #[usage(long, value_name = "PATH", conflicts("--ensure"))]
     pub(crate) autosave: Option<std::path::PathBuf>,
 
@@ -292,8 +290,8 @@ pub(crate) enum ServiceAction {
         #[usage(long, value_name = "HOST:PORT")]
         listen: Option<String>,
 
-        /// Keep a session archive beside the server (`--autosave`). The
-        /// server keeps its sessions across a restart either way.
+        /// Write a session archive when the service stops. The server keeps
+        /// its sessions across a restart either way.
         #[usage(long)]
         restore: bool,
 

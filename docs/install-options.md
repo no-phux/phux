@@ -268,9 +268,9 @@ An older phux refuses a newer store with `org store schema version N is newer th
 
 1. `phux archive export -o sessions.json`
 2. `phux kill --server`
-3. Back up the state directory's `org/` and `work/` folders.
+3. Back up `work/` in the [state directory](./reference/files.md#state) and `phux.two/` beside it.
 
-Never move `org/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
+Never move `phux.two/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
 
 ## Version errors
 

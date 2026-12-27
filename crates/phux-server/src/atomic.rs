@@ -1,29 +1,15 @@
-//! Crash-safe workspace autosave (ADR-0150).
-//!
-//! `phux server --autosave PATH` keeps an archive at `PATH` that a crash,
-//! `SIGKILL` or power loss cannot leave missing, torn, or minutes stale. The
-//! server thread probes `ServerState::workspace_revision` once a second (in
-//! memory, no I/O); a saver thread restores `PATH` once on a cold start, then
-//! debounces revision changes ([`Debounce`]) into [`write_atomic`] saves, with
-//! a periodic floor for drift the revision does not cover. The archive format
-//! is the embedder's [`WorkspaceArchiver`], so it cannot drift from
-//! `phux workspace save`; the saver dials the server's own socket like any
-//! client.
+//! A file that is there whole or not at all.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-/// A change is saved once the revision has held still this long.
-pub const QUIET: Duration = Duration::from_secs(2);
-
-/// The sibling temp file an autosave writes before the rename. Fixed (one
-/// server per archive), so an interrupted write is overwritten, not leaked.
+/// What is written before the rename. It always has the same name, so one that
+/// was cut short is overwritten, not left behind.
 #[must_use]
 pub(crate) fn temp_path(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".autosave.tmp");
+    name.push(".tmp");
     path.with_file_name(name)
 }
 
@@ -71,7 +57,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
 
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nested").join("workspace.json");
+        let path = dir.path().join("nested").join("kept.json");
         write_atomic(&path, b"one").unwrap();
         write_atomic(&path, b"two").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"two");

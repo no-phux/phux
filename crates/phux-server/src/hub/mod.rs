@@ -3,12 +3,8 @@
 //! A hub validates every enabled `[[satellites]]` entry into a
 //! [`SatelliteTarget`] plus its ADR-0038 auth material, keyed by the
 //! [`SatelliteHost`] that tags `ResourceId::Satellite` on the wire. [`link`]
-//! dials and supervises each satellite; [`relay`] routes frames over the
-//! links, rewriting ids to the satellite's `Local` space and back. A
-//! non-hub server never reads the registry (`resolve_hub_table`); a hub
-//! re-reads it on the config-reload doorbell (`reload_satellites`). An
-//! `inbound://` satellite is never dialed: it dials the hub, and its link
-//! supervisor adopts the connection (`hub::adopt`, ADR-0182).
+//! dials each satellite. An `inbound://` one is never dialed: it dials the hub,
+//! which adopts the connection (`hub::adopt`, ADR-0182).
 
 pub(crate) mod adopt;
 pub mod link;

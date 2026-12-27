@@ -1,6 +1,6 @@
 //! Where a server keeps what is to be there after it (ADR-0162).
 //!
-//! [`v2`] is that store. [`v1`] reads the records of phux 1.x, from which one is
+//! [`v2`] is that store. `v1` reads the records of phux 1.x, from which one is
 //! made for whoever comes from there. Only a test writes them.
 
 use std::path::{Path, PathBuf};
