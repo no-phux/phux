@@ -6,4 +6,5 @@ pub(crate) mod agents;
 pub(crate) mod branch;
 pub(crate) mod checkout;
 pub(crate) mod file;
+pub(crate) mod privacy;
 pub(crate) mod screen;

@@ -56,6 +56,40 @@ fn a_program_that_counts_does_not_notice() -> Tested {
     Ok(())
 }
 
+/// macOS decides what a process may read when it starts, and it is the same
+/// process after an update. Elsewhere there is nothing to decide.
+#[test]
+fn it_says_what_macos_lets_it_do_since_it_began() -> Tested {
+    let server = Server::new();
+    let held = || phux(&server, &["server", "permissions", "--json"]).json();
+    let began_with = || {
+        let held = held();
+        let rows = held["permissions"].as_array().cloned().unwrap_or_default();
+        let services: Vec<_> = rows.iter().map(|row| row["service"].clone()).collect();
+        let all = ["full_disk_access", "screen_recording", "accessibility"];
+        assert_eq!(services, all, "{held}");
+        let began_with: Vec<_> = rows.iter().map(|row| row["at_start"].clone()).collect();
+        assert_eq!(began_with[0].is_string(), cfg!(target_os = "macos"));
+        began_with
+    };
+    if cfg!(target_os = "macos") {
+        until("it has asked", || {
+            held()["permissions"][0]["at_start"]
+                .is_string()
+                .then_some(())
+        });
+    }
+    let before = began_with();
+    upgrade(&server);
+    assert_eq!(began_with(), before);
+
+    let said = phux(&server, &["doctor", "--json"]).json();
+    let checks = said["checks"].as_array().ok_or("no checks")?;
+    let told = checks.iter().any(|check| check["name"] == "permissions");
+    assert_eq!(told, cfg!(target_os = "macos"), "{checks:?}");
+    Ok(())
+}
+
 /// A server that is updated for a year runs out of nothing.
 #[cfg(target_os = "linux")]
 #[test]

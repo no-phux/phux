@@ -14,9 +14,9 @@ use phux_protocol::v2::host::clipboard;
 use phux_protocol::v2::host::{
     AGENTS, APPROVALS, APPROVE, AWAKE, AWAY, ApproveAsked, CHECKLIST, CHECKOUT, COMPUTERS,
     CheckoutAsked, FILE, FOLDER, FileAsked, FolderAsked, JSON, KEEP_AWAKE, KeepAwakeAsked,
-    LISTENERS, PATHS, PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS, REVIEW, ReviewAsked, SEARCH,
-    SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked, piece_bytes,
-    read_ssh_replied, reply_bytes,
+    LISTENERS, PATHS, PERMISSIONS, PIECE, PUT, PathsAsked, RELOAD, REPLY, RETURNS, REVIEW,
+    ReviewAsked, SEARCH, SSH_AGENT, SSH_NEXT, SSH_REPLY, SearchAsked, UPGRADE, UpgradeAsked,
+    piece_bytes, read_ssh_replied, reply_bytes,
 };
 use phux_protocol::wire::frame::FrameKind;
 use phux_resource::creator::{CallFailed, Effect, MethodSpec, Need, Repeat};
@@ -66,7 +66,8 @@ pub(super) type Answered = Result<Opaque, CallFailed>;
 /// reads more of the machine than what its blocks show. The search and the
 /// clipboard take nothing by themselves: they ask for each block that they are
 /// about. Only who may do everything replaces the server, makes it read the
-/// config again, or reads the command line of a block, which may hold a secret.
+/// config again, or reads the command line of a block, which may hold a secret, and
+/// what macOS lets the programs here read.
 /// What is about approvals, and what a phone hears while it is away, takes no verb: it is for the owner alone ([`is_owners`]).
 static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let method = |(name, need)| MethodSpec {
@@ -141,6 +142,7 @@ static METHODS: LazyLock<Vec<MethodSpec>> = LazyLock::new(|| {
     let wholes = [
         whole(RELOAD, Effect::Write, Repeat::Safe),
         whole(COMPUTERS, Effect::Read, Repeat::Safe),
+        whole(PERMISSIONS, Effect::Read, Repeat::Safe),
         whole(RETURNS, Effect::Write, Repeat::Safe),
         whole(REVIEW, Effect::Read, Repeat::Safe),
         whole(UPGRADE, Effect::Write, Repeat::Once),
@@ -239,6 +241,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
                 result,
             }))
         }
+        PERMISSIONS => permissions().await,
         REVIEW => {
             let ask: ReviewAsked = asked(&call)?;
             json(&again::read(&host, client, ask).await?)
@@ -335,6 +338,11 @@ async fn agents(host: &Host) -> Answered {
     json(&found.ok_or_else(|| CallFailed::Failed {
         why: "the shell did not say what it would run".to_owned(),
     })?)
+}
+
+async fn permissions() -> Answered {
+    let held = about::privacy::status().await;
+    json(&held.map_err(|why| CallFailed::Failed { why: why.into() })?)
 }
 
 async fn file(ask: FileAsked) -> Answered {
