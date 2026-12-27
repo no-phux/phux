@@ -78,7 +78,9 @@ fn agree(
         return Ok(Ok(()));
     }
     if !read.may_agree {
-        let why = format!("only a person has {target} run again, and not from inside of a block");
+        let why = format!(
+            "only a person has {target} run again, and not a program that was started in a block"
+        );
         let hint = "press Enter in it, or relaunch it from a terminal outside of phux";
         return Err(unread(&why, hint));
     }

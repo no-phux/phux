@@ -50,6 +50,64 @@ fn one_that_left_its_block_is_not_taken_for_it() -> Tested {
     Ok(())
 }
 
+/// A daemon that a program in a block begins. It is in no block, and is not
+/// taken for the person either; one that begins outside is.
+#[test]
+fn a_daemon_from_a_block_is_not_the_person() -> Tested {
+    let server = Server::new();
+    let at = with(&server, "work", &["sh"]);
+    let spawn = ["spawn", "--retain", "--session", "work", "--"];
+    let made = phux(&server, &[&spawn[..], &["true"]].concat());
+    let ended = made.out.trim();
+    // It goes on once who began it is gone, in a process session of its own.
+    let daemon = server.home.path().join("daemon");
+    let script = "while kill -0 $1 2>/dev/null; do :; done\n\
+                  $2 whoami --json >who.part 2>&1\n\
+                  $2 relaunch $3 >again 2>&1\n\
+                  mv who.part who\n";
+    std::fs::write(&daemon, script)?;
+    let begins = |to: &str| {
+        let own_session = "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'";
+        let phux = built("phux");
+        let words = format!("daemon {to} {} {ended}", phux.display());
+        format!("{own_session} sh {words} </dev/null >/dev/null 2>&1 &")
+    };
+    let heard = |file: &str| std::fs::read_to_string(server.home.path().join(file));
+    let after = || until("it is done", || heard("who").ok());
+
+    let line = format!(
+        "cd {} && sh -c \"{}\"",
+        server.home.path().display(),
+        begins("\\$\\$")
+    );
+    phux(&server, &["run", "--timeout", "30", &at, &line]).ok();
+    let who: Value = serde_json::from_str(&after())?;
+    assert_eq!(
+        (&who["pane"], &who["pane_doubt"]),
+        (&Value::Null, &Value::Null),
+        "{who}"
+    );
+    let again = heard("again")?;
+    assert!(
+        again.contains("not a program that was started in a block"),
+        "{again}"
+    );
+
+    std::fs::remove_file(server.home.path().join("who"))?;
+    let mut outside = Command::new("/bin/sh");
+    let outside = outside.env_clear().env("PATH", "/usr/bin:/bin");
+    let outside = outside.env("HOME", server.home.path());
+    let outside = outside.env("PHUX_SOCKET", server.socket());
+    let began = outside
+        .current_dir(server.home.path())
+        .args(["-c", &begins("$$")]);
+    assert!(began.status()?.success());
+    after();
+    let again = heard("again")?;
+    assert!(again.contains("--approve-raw"), "{again}");
+    Ok(())
+}
+
 /// A sandbox that gives a program process numbers of its own, as agents run
 /// their commands in. `None` where this machine allows none.
 #[expect(clippy::print_stderr, reason = "a test that did not run says so")]
