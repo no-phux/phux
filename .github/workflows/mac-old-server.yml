@@ -25,7 +25,7 @@ jobs:
           for one in cli desk; do
             gh run download 52099602045 -R "$GITHUB_REPOSITORY" --name "$one-aarch64-apple-darwin" --dir "$RUNNER_TEMP/$one"
           done
-          tar -xzf "$RUNNER_TEMP"/cli/*.tar.gz -C "$RUNNER_TEMP/kit" --strip-components 1
+          tar -xzf "$RUNNER_TEMP"/cli/phux-blood.*.tar.gz -C "$RUNNER_TEMP/kit" --strip-components 1
           tar -xzf "$RUNNER_TEMP"/desk/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
           "$PHUX" --version
