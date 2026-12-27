@@ -2,10 +2,10 @@
 
 use super::{
     ActivationInfo, ArrangementOwner, ArrangementValue, AuthorityId, BytesMut, Committed,
-    DecodeError, Decoder, Delegation, Encoder, Fields, MAX_ORG_CURSOR_BYTES, OrganizationPage,
-    ResourceRecord, Revision, SessionKey, SessionRecord, encode_live_target, encode_outcome,
-    encode_pair, encode_pin, encode_terminal_id, field, read_key, req, u32_value, u64_value,
-    write_document, write_key, write_name, write_operation, write_resource, write_session,
+    DecodeError, Decoder, Encoder, Fields, MAX_ORG_CURSOR_BYTES, OrganizationPage, ResourceRecord,
+    Revision, SessionKey, SessionRecord, encode_live_target, encode_outcome, encode_pair,
+    encode_pin, encode_terminal_id, field, read_key, req, u32_value, u64_value, write_document,
+    write_key, write_name, write_operation, write_resource, write_session,
 };
 
 pub(super) fn encode_session_record(record: &SessionRecord, enc: &mut Encoder<'_>) {
@@ -315,30 +315,5 @@ pub(in crate::wire) fn decode_committed(dec: &mut Decoder<'_>) -> Result<Committ
             (None, None, None) => None,
             _ => return Err(DecodeError::UnexpectedEof),
         },
-    })
-}
-
-/// Write a `DELEGATION` value body: `u32`-length-prefixed `field::org`
-/// fields.
-pub(in crate::wire) fn encode_delegation(delegation: &Delegation, enc: &mut Encoder<'_>) {
-    let mut body = BytesMut::new();
-    {
-        let mut e = Encoder::new(&mut body);
-        e.write_field(field::org::CREDENTIAL, delegation.credential_id.as_bytes());
-        write_session(&mut e, field::org::SESSION, &delegation.session);
-        e.write_field(field::org::SOCKET_PATH, delegation.socket_path.as_bytes());
-        e.write_u64_field(field::org::EXPIRES_AT, delegation.expires_at_ms);
-    }
-    enc.write_bytes(&body);
-}
-
-/// Read a `DELEGATION` value body.
-pub(in crate::wire) fn decode_delegation(dec: &mut Decoder<'_>) -> Result<Delegation, DecodeError> {
-    let f = Fields::read(dec.read_bytes()?)?;
-    Ok(Delegation {
-        session: f.session()?,
-        credential_id: req(f.credential)?,
-        socket_path: req(f.socket_path)?,
-        expires_at_ms: req(f.expires_at)?,
     })
 }

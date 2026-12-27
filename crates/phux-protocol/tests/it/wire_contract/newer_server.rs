@@ -13,10 +13,9 @@ use phux_protocol::wire::DecodeError;
 use phux_protocol::wire::UnreadableResult;
 use phux_protocol::wire::frame::{
     ArrangementDoc, ArrangementGroup, ArrangementNode, ArrangementOwner, ArrangementValue,
-    CommandResult, CommandValue, EntryRef, EntryTarget, ErrorCode, FrameKind, MoveError,
-    MoveResult, SpawnError, SpawnResult, SplitDirection, TYPE_BOOTSTRAP_TOMBSTONE,
-    TYPE_COMMAND_RESULT, TYPE_DIRECTORY_LISTING, TYPE_RESOURCE_MOVED, TYPE_RESOURCE_SPAWNED,
-    TombstoneReason,
+    CommandResult, CommandValue, EntryRef, EntryTarget, ErrorCode, FrameKind, SpawnError,
+    SpawnResult, SplitDirection, TYPE_BOOTSTRAP_TOMBSTONE, TYPE_COMMAND_RESULT,
+    TYPE_DIRECTORY_LISTING, TYPE_RESOURCE_SPAWNED, TombstoneReason,
 };
 
 use crate::common::{assert_round_trip, decode, encode, framed_tlv, local_id_bytes, tlv_field};
@@ -64,28 +63,6 @@ fn an_unreadable_spawn_result_settles_the_spawn_and_never_relays_its_bytes() {
                 ..
             }
         ));
-    }
-}
-
-#[test]
-fn an_unreadable_move_result_settles_the_move_and_never_relays_its_bytes() {
-    for result in unreadable_results() {
-        let framed = reply(TYPE_RESOURCE_MOVED, &result);
-        let decoded = decode(&framed).unwrap();
-        assert_eq!(
-            decoded,
-            FrameKind::ResourceMoved {
-                request_id: 7,
-                result: MoveResult::Err(MoveError::Unknown(UnreadableResult::from_wire(
-                    result.clone()
-                ))),
-            }
-        );
-        assert_eq!(
-            encode(&decoded),
-            reply(TYPE_RESOURCE_MOVED, &[0xFF]),
-            "{result:02x?}"
-        );
     }
 }
 
@@ -198,6 +175,34 @@ fn an_unknown_enum_inside_an_arrangement_reply_settles_the_request() {
     assert!(message.contains("EntryTarget"), "{message}");
 }
 
+/// `VIEWPORT_COLORS`, `MOVE_RESOURCE` and `RESOURCE_MOVED`: only a released
+/// 1.x still knows them. No other frame may ever take their types.
+const RETIRED_FRAMES: [u8; 3] = [0x2B, 0x2A, 0xA8];
+
+/// The tags of the commands only a released 1.x still knows. No other
+/// command may ever take one.
+const RETIRED_COMMANDS: [u8; 21] = [
+    0x0d, 0x13, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x21, 0x25, 0x2b, 0x35, 0x36, 0x39, 0x3a,
+    0x3b, 0x40, 0x41, 0x4b, 0x4c,
+];
+
+#[test]
+fn a_retired_command_tag_is_an_unknown_command() {
+    for tag in RETIRED_COMMANDS {
+        let mut fields = Vec::new();
+        tlv_field(&mut fields, 1, &7_u32.to_be_bytes());
+        tlv_field(&mut fields, 2, &[tag]);
+        let error = FrameKind::decode(&framed_tlv(0x31, &fields)).unwrap_err();
+        assert_eq!(
+            error,
+            DecodeError::UnknownEnumValue {
+                field: "Command",
+                value: u32::from(tag),
+            }
+        );
+    }
+}
+
 #[test]
 fn newer_values_are_classified_and_malformed_bytes_are_not() {
     // An unknown frame type, and an unknown enum in an uncorrelated frame.
@@ -246,9 +251,11 @@ fn the_newer_server_fallback_settles_replies_and_skips_the_rest() {
     };
     assert_eq!(code, ErrorCode::UNREADABLE_REPLY);
 
-    let unknown_kind = framed_tlv(0x6E, &[]);
-    let error = FrameKind::decode(&unknown_kind).unwrap_err();
-    assert_eq!(newer_server_fallback(&unknown_kind, error), Ok(None));
+    for tag in std::iter::once(0x6E).chain(RETIRED_FRAMES) {
+        let unknown_kind = framed_tlv(tag, &[]);
+        let error = FrameKind::decode(&unknown_kind).unwrap_err();
+        assert_eq!(newer_server_fallback(&unknown_kind, error), Ok(None));
+    }
 
     let mut truncated = Vec::new();
     tlv_field(&mut truncated, 1, &[0x00, 0x00]);

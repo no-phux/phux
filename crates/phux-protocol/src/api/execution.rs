@@ -27,21 +27,6 @@ pub struct ExecutionRef {
 }
 
 impl ExecutionRef {
-    /// Pin a resource's observed activation for a later exact read.
-    #[must_use]
-    pub fn from_observation(
-        authority: &str,
-        resource: &str,
-        observation: &ExecutionObservation,
-    ) -> Self {
-        Self {
-            authority: authority.to_owned(),
-            resource: resource.to_owned(),
-            activation: observation.activation,
-            instance: observation.instance.clone(),
-        }
-    }
-
     /// Validate and normalize the exact identity before I/O.
     ///
     /// # Errors
@@ -98,18 +83,6 @@ pub struct ExecutionResult {
     pub status: ExecutionResultStatus,
     /// Last exact observation, when available. `lost` is not a known exit.
     pub observation: Option<ExecutionObservation>,
-}
-
-/// Input schema derived from the public typed request.
-#[must_use]
-pub fn execution_result_request_schema() -> serde_json::Value {
-    schemars::schema_for!(ExecutionResultRequest).to_value()
-}
-
-/// Output schema derived from the public typed result.
-#[must_use]
-pub fn execution_result_schema() -> serde_json::Value {
-    schemars::schema_for!(ExecutionResult).to_value()
 }
 
 #[cfg(test)]

@@ -8,16 +8,6 @@ use super::{Command, CommandValue};
 macro_rules! supervisory_commands {
     ($next:ident!($($rest:tt)*) $($done:tt)*) => {
         $next!($($rest)* $($done)*
-    /// Connected-server public workflow description and nested schemas.
-    /// Requires `features_ext.API_DESCRIPTION`; support is not authorization.
-    DescribeApi,
-    /// The macOS privacy grants the server process holds, probed without
-    /// ever prompting (`docs/install.md#macos-permissions`). **Local only**:
-    /// refused off the Unix socket. Answered `OkWith(Json {"executable",
-    /// "responsible_path", "permissions": [{"service", "status"}]})`.
-    /// Gated on
-    /// [`ServerFeatureExt::PrivacyStatus`](crate::caps::ServerFeatureExt::PrivacyStatus).
-    PrivacyStatus,
     /// Ephemeral 1Password exchange, gated on `features_ext.CREDENTIALS`.
     /// Requests always need an explicit approval, including on the owner socket.
     Credentials {
@@ -143,12 +133,6 @@ macro_rules! supervisory_commands {
         /// [`Command::KillResource::operation_id`].
         operation_id: Option<crate::ids::IdempotencyKey>,
     },
-    /// Force-detach every client attached to `session`, or every attached
-    /// client when `None`; answered `OkWith(Json(count))`.
-    DetachClients {
-        /// Target session by name, or `None` to detach every attached client.
-        session: Option<String>,
-    },
     /// Snapshot a Terminal's full state (grid, scrollback, shell metadata,
     /// cursor, sequence) as JSON; answered `OkWith(Json)`.
     GetTerminalState {
@@ -161,23 +145,8 @@ macro_rules! supervisory_commands {
         /// `include_scrollback` is `false`.
         max_scrollback_lines: u16,
     },
-    /// Subscribe to one pane's semantic events without attaching.
-    /// Re-subscribing replaces the filter; teardown is implicit on detach.
-    SubscribeResourceEvents {
-        /// The Terminal (pane) whose events the client subscribes to.
-        terminal_id: ResourceId,
-        /// Event type filter: which semantic events to forward.
-        /// Empty vector = all event types.
-        event_types: Vec<ResourceEventType>,
-    },
     /// Graceful in-place re-exec that keeps live PTYs.
     Upgrade,
-    /// Stop the server with a clean exit, so a supervisor keeps it stopped.
-    /// **Local only**: refused off the Unix socket. A client MUST
-    /// see [`ServerFeature::Shutdown`](crate::caps::ServerFeature::Shutdown)
-    /// first: a 1.x server without it answers `UNSUPPORTED` and keeps
-    /// running.
-    Shutdown,
     /// Take an exclusive input lease on `terminal_id`: only the
     /// holder's input reaches the PTY; others are acked and dropped.
     AcquireInput {
@@ -249,50 +218,6 @@ macro_rules! supervisory_commands {
         /// person should open to answer; `None` for a plain question.
         resource: Option<ResourceId>,
     },
-    /// Feed hook-sourced lifecycle evidence into the pane's detector without
-    /// writing `phux.agent/v1` or disabling subsequent screen derivation.
-    ReportAgentState {
-        /// Pane whose detected occupant produced the hook.
-        terminal_id: ResourceId,
-        /// Immediate lifecycle evidence.
-        state: ReportedAgentState,
-    },
-    /// Read in-process performance telemetry as a JSON
-    /// `phux_perf::PerfReport`; metric names are not a wire contract.
-    GetPerf {
-        /// Zero every metric after snapshotting it, so the next report
-        /// covers only what happened since.
-        reset: bool,
-    },
-    /// Drive the server's developer telemetry: start or stop a span trace,
-    /// or switch heap accounting. Answered `OkWith(Json)`; a stopped trace
-    /// is written to the server's state directory and the reply names the
-    /// file. Gated on
-    /// [`ServerFeatureExt::PerfControl`](crate::caps::ServerFeatureExt::PerfControl).
-    PerfControl {
-        /// What to do.
-        op: PerfOp,
-    },
-    /// Transcribe a completed upload and paste the text (without submitting)
-    /// into a Terminal; answered `OkWith(Json { text, pasted, duration_ms })`.
-    Transcribe {
-        /// The finished upload (its final `PUT_FILE` chunk was acknowledged).
-        upload_id: FileUploadId,
-        /// The Terminal to paste the transcript into.
-        terminal_id: ResourceId,
-    },
-    /// Append complete codec records to a producer-fed resource's output
-    /// (`docs/protocol.md#commands-events-resources`), at most
-    /// [`MAX_APPEND_BYTES`](super::MAX_APPEND_BYTES). Refused with
-    /// [`ErrorCode::WrongResourceKind`], [`ErrorCode::NotProducer`],
-    /// [`ErrorCode::RecordInvalid`] (nothing appended), or
-    /// [`ErrorCode::Overflow`] (retry after backoff).
-    AppendResourceOutput {
-        /// The producer-fed resource to append to.
-        terminal_id: ResourceId,
-        /// One or more complete records under the resource's codec.
-        bytes: Vec<u8>,
-    },
     /// Replace a state-replicated resource's whole state with one document
     /// under its codec, e.g. an `AccessibilityTree` snapshot as JSON, at
     /// most [`MAX_PUBLISH_BYTES`](super::MAX_PUBLISH_BYTES). Viewers get the
@@ -338,44 +263,6 @@ macro_rules! supervisory_commands {
         host: Option<String>,
         /// What to do.
         op: super::MirrorOp,
-    },
-    /// From the runner Rune keeps on macOS (`phux agent surface
-    /// standing`), owner socket only: this host's capture targets as the
-    /// JSON array `MIRROR` `Targets` answers with. Answered
-    /// `OkWith(Json {"mirrors": [{"session", "args"}]})`, the mirrors to
-    /// run. Gated on `MIRRORS`.
-    MirrorProvide {
-        /// The targets, a JSON array.
-        targets: String,
-    },
-    /// Kill one resource only if every precondition holds, checked and
-    /// applied atomically (`docs/protocol.md`); otherwise
-    /// `PRECONDITION_FAILED`. Gated on
-    /// [`ServerFeature::ConditionalKill`](crate::caps::ServerFeature::ConditionalKill).
-    KillResourceIf {
-        /// The resource to terminate.
-        terminal_id: ResourceId,
-        /// What must hold for the kill to proceed.
-        precondition: KillPrecondition,
-        /// Idempotency key of this kill, trailing after the condition bits
-        /// like [`Command::KillResource::operation_id`].
-        operation_id: Option<crate::ids::IdempotencyKey>,
-    },
-    /// Open a listener for one remote attach (`docs/remote.md#attaching-over-ssh`,
-    /// ADR-0120) that admits only a token minted for it and closes after
-    /// `linger_secs` idle. **Local only**: refused off the Unix socket.
-    /// Answered `OkWith(Json)` with port, cert fingerprint, token, and
-    /// linger. Gated on
-    /// [`ServerFeature::OpenListener`](crate::caps::ServerFeature::OpenListener).
-    OpenListener {
-        /// The transport to listen on.
-        transport: ListenerTransport,
-        /// Inclusive port range to bind from, or `None` for any free port.
-        /// Encoded as two `u16`s, with `0, 0` meaning `None`.
-        port_range: Option<(u16, u16)>,
-        /// Seconds the listener stays open with no connection through it;
-        /// `0` asks for the server default.
-        linger_secs: u32,
     },
     /// [`Self::KillResources`] without a key or an answer from satellites. A
     /// server from before both kept an emptied persistent session deletes it

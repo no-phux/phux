@@ -66,8 +66,10 @@ fn confirmed_method(row: &Row) -> Option<&'static str> {
     if TEARDOWN.iter().any(|(name, _)| *name == row.name) {
         return None;
     }
-    let Touches::Wire(names) = row.touches else {
-        return None;
+    let names = match row.touches {
+        Touches::Wire(names) => names,
+        Touches::Dangerous(name) => return Some(name),
+        _ => return None,
     };
     names
         .iter()
@@ -194,10 +196,9 @@ mod tests {
     }
 
     /// The dangerous methods, pinned by name (ADR-0128).
-    const DANGEROUS: [&str; 18] = [
+    const DANGEROUS: [&str; 14] = [
         "CREDENTIALS",
         "KILL_RESOURCE",
-        "KILL_RESOURCE_IF",
         "KILL_RESOURCES",
         "PROCESS_STOP",
         "RESOURCE_TERMINATE",
@@ -207,30 +208,25 @@ mod tests {
         "CLOSE_TAB_RESOURCES",
         "HOLD_CLOSE",
         "SIGNAL_TERMINAL",
-        "DETACH_CLIENTS",
-        "SHUTDOWN",
-        "OPEN_LISTENER",
         "UPGRADE",
         phux_protocol::wire::frame::CONFIG_RELOAD_KEY,
         APPROVAL_DECIDE_KEY_PREFIX,
     ];
 
     /// Each dangerous method and the CLI verb that asks before sending it.
-    const CLI_GATES: [(&str, &str); 10] = [
+    const CLI_GATES: [(&str, &str); 8] = [
         ("KILL_RESOURCE", "kill"),
-        ("KILL_RESOURCE_IF", "kill"),
         ("KILL_RESOURCES", "kill"),
         ("SESSION_KILL", "kill"),
         ("RESOURCE_TERMINATE", "kill"),
         ("RESOURCE_REMOVE", "rm"),
         ("SESSION_DELETE", "rm"),
         ("SIGNAL_TERMINAL", "signal"),
-        ("DETACH_CLIENTS", "detach"),
         (APPROVAL_DECIDE_KEY_PREFIX, "approve"),
     ];
 
     /// The dangerous methods no CLI verb asks before, and why.
-    const CLI_UNGATED: [(&str, &str); 8] = [
+    const CLI_UNGATED: [(&str, &str); 6] = [
         (
             "CREDENTIALS",
             "every request is held by the server for separate, exact approval; no MCP tool requests or provides values",
@@ -248,16 +244,8 @@ mod tests {
             "no CLI verb or MCP tool sends it; a native client's explicit close is the act",
         ),
         (
-            "SHUTDOWN",
-            "`phux kill --server` is the owner socket's own service stop; no scoped grant reaches it",
-        ),
-        (
             "UPGRADE",
             "`phux upgrade` re-execs in place and keeps every session",
-        ),
-        (
-            "OPEN_LISTENER",
-            "no verb sends it on request; `phux attach --ssh` opens a door for its own attach",
         ),
         (
             phux_protocol::wire::frame::CONFIG_RELOAD_KEY,
@@ -351,7 +339,7 @@ mod tests {
             dangerous,
             "every dangerous method is gated by a CLI verb or named ungated"
         );
-        for (method, verb) in CLI_GATES {
+        for (method, verb) in CLI_GATES.into_iter().chain([("DETACH_CLIENTS", "detach")]) {
             assert!(
                 cli_reference(verb).contains("--yes"),
                 "`phux {verb}` sends {method} and must take --yes"

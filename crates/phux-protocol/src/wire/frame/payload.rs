@@ -404,27 +404,3 @@ impl SpawnResult {
         matches!(self, Self::Replayed { .. })
     }
 }
-
-/// Why a move was refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum MoveError {
-    /// The move was refused or failed; carries a diagnostic.
-    MoveFailed(String),
-    /// A satellite-tagged Terminal was named; moves are local-only.
-    UnsupportedSatelliteRoute,
-    /// A result this build cannot read, kept verbatim: a newer server's
-    /// error tag, a `MoveResult` tag no 1.0 build defines, or a payload this
-    /// build cannot decode. Whether the move happened is not stated.
-    Unknown(crate::wire::UnreadableResult),
-}
-
-/// The `RESOURCE_MOVED` result; the id is stable across a move.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum MoveResult {
-    /// The moved Terminal's identifier (stable across the move).
-    Ok(ResourceId),
-    /// Structured failure; see [`MoveError`].
-    Err(MoveError),
-}

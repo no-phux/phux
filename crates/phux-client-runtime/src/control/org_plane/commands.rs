@@ -76,21 +76,12 @@ impl ControlPlane {
         })
     }
 
-    /// Clear a session's Intake mark using the legacy-compatible wire command.
-    ///
-    /// # Errors
-    ///
-    /// Session absent from the replica or submission refused.
-    pub fn intake_resolve(&mut self, session: SessionKey) -> Result<OperationId, SubmitError> {
-        let expected = self.session_record(&session)?.revision;
-        self.submit_organization(Command::intake_resolve(mint_operation(), session, expected))
-    }
-
     /// Move one resource into `to` (membership only; it keeps running).
     ///
     /// # Errors
     ///
-    /// As [`Self::intake_resolve`], for the resource or either session.
+    /// The resource or either session absent from the replica, or submission
+    /// refused.
     pub fn move_resource(
         &mut self,
         resource: ResourceKey,
@@ -142,7 +133,7 @@ impl ControlPlane {
     ///
     /// # Errors
     ///
-    /// As [`Self::intake_resolve`].
+    /// The resource absent from the replica, or submission refused.
     pub fn relaunch_resource(&mut self, resource: ResourceKey) -> Result<OperationId, SubmitError> {
         let expected = self
             .organization

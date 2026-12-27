@@ -99,9 +99,9 @@ pub enum DecodeError {
     #[error("invalid bootstrap profile")]
     InvalidBootstrapProfile,
 
-    /// An `APPEND_RESOURCE_OUTPUT` payload was empty or exceeded
-    /// [`MAX_APPEND_BYTES`](crate::wire::frame::MAX_APPEND_BYTES).
-    #[error("APPEND_RESOURCE_OUTPUT payload exceeds protocol limits")]
+    /// A `PUBLISH_RESOURCE_STATE` payload was empty or exceeded
+    /// [`MAX_PUBLISH_BYTES`](crate::wire::frame::MAX_PUBLISH_BYTES).
+    #[error("PUBLISH_RESOURCE_STATE payload exceeds protocol limits")]
     AppendResourceOutputLimitExceeded,
 
     /// A native request exceeded its JSON byte bound before deserialization.

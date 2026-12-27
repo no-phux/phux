@@ -59,10 +59,10 @@ pub use handles::{
     ApprovalId, BootstrapId, FileUploadId, IdempotencyKey, InputOperationId, StreamId,
 };
 pub use resource::{
-    FrameId, RESOURCE_ID_TAG_LOCAL, RESOURCE_ID_TAG_SATELLITE,
-    RESOURCE_KIND_TAG_ACCESSIBILITY_TREE, RESOURCE_KIND_TAG_AGENT_SESSION,
-    RESOURCE_KIND_TAG_DOCUMENT, RESOURCE_KIND_TAG_PIXEL_SURFACE, RESOURCE_KIND_TAG_PROCESS,
-    RESOURCE_KIND_TAG_TERMINAL, ResourceId, ResourceKind, SatelliteHost, ServerInstance,
+    RESOURCE_ID_TAG_LOCAL, RESOURCE_ID_TAG_SATELLITE, RESOURCE_KIND_TAG_ACCESSIBILITY_TREE,
+    RESOURCE_KIND_TAG_AGENT_SESSION, RESOURCE_KIND_TAG_DOCUMENT, RESOURCE_KIND_TAG_PIXEL_SURFACE,
+    RESOURCE_KIND_TAG_PROCESS, RESOURCE_KIND_TAG_TERMINAL, ResourceId, ResourceKind, SatelliteHost,
+    ServerInstance,
 };
 
 /// Parse an exact 16-byte hexadecimal identity, accepting either case.

@@ -72,7 +72,7 @@ fn a_resubmit_dedupes_and_a_reused_id_with_new_payload_is_refused() {
         Err(SubmitError::DuplicateOperation)
     );
     assert_eq!(
-        journal.submit(Command::Shutdown, 0),
+        journal.submit(Command::Upgrade, 0),
         Err(SubmitError::NotAnOperation)
     );
 }

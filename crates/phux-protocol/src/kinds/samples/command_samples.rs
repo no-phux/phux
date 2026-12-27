@@ -11,53 +11,32 @@ const fn command_variant(command: &Command) -> usize {
         Command::ApplyInput { .. } => 6,
         Command::KillResources { .. } => 7,
         Command::CloseTabResources { .. } => 24,
-        Command::DetachClients { .. } => 8,
         Command::GetTerminalState { .. } => 9,
-        Command::SubscribeResourceEvents { .. } => 10,
         Command::Upgrade => 11,
-        Command::Shutdown => 12,
         Command::AcquireInput { .. } => 13,
         Command::ReleaseInput { .. } => 14,
         Command::SignalTerminal { .. } => 15,
         Command::PutFile { .. } => 16,
         Command::ReportAsked { .. } => 17,
-        Command::ReportAgentState { .. } => 18,
-        Command::GetPerf { .. } => 19,
-        Command::Transcribe { .. } => 20,
-        Command::AppendResourceOutput { .. } => 21,
-        Command::KillResourceIf { .. } => 22,
-        Command::OpenListener { .. } => 23,
         Command::GetOrganization { .. } => 25,
         Command::SessionCreate { .. } => 26,
         Command::SessionRename { .. } => 27,
-        Command::SessionSetLifetime { .. } => 28,
         Command::SessionDelete { .. } => 29,
         Command::ResourceCreate { .. } => 30,
         Command::ResourceMove { .. } => 31,
-        Command::ResourceMoveMany { .. } => 32,
         Command::ResourceRename { .. } => 33,
         Command::ResourceTerminate { .. } => 34,
         Command::ResourceRemove { .. } => 35,
         Command::ResourceRelaunch { .. } => 36,
-        Command::InboxResolve { .. } => 37,
         Command::OrganizationUndo { .. } => 38,
         Command::ArrangementGet { .. } => 39,
         Command::ArrangementReplace { .. } => 40,
-        Command::DelegateAgent { .. } => 41,
-        Command::RevokeDelegation { .. } => 42,
         Command::SessionKill { .. } => 43,
         Command::NativeAgent { .. } => 44,
-        Command::PerfControl { .. } => 45,
-        Command::SessionSetProject { .. } => 46,
-        Command::GetFile { .. } => 47,
         Command::Checkout { .. } => 48,
-        Command::DescribeApi => 52,
-        Command::GetCreation { .. } => 53,
         Command::PublishResourceState { .. } => 54,
         Command::SendDocumentInput { .. } => 55,
         Command::Mirror { .. } => 56,
-        Command::MirrorProvide { .. } => 57,
-        Command::PrivacyStatus => 58,
         Command::ArrangementLock { .. } => 59,
         Command::HostChecklist => 60,
         Command::Forward { .. } => 61,
@@ -84,7 +63,7 @@ const COMMAND_VARIANTS: usize = 69;
 fn org_command_samples() -> Vec<(Command, &'static Rule)> {
     use crate::ids::{ActivationId, ArrangementKey, Revision, ServerInstance};
     use crate::wire::frame::{
-        ArrangementDoc, ExitPolicy, LaunchMode, LiveTarget, MoveItem, OrgFilter, SessionLifetime,
+        ArrangementDoc, ExitPolicy, LaunchMode, LiveTarget, OrgFilter, SessionLifetime,
         TerminateMode,
     };
     let rev = Revision::new(1);
@@ -127,30 +106,6 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
             &C_SESSION_ORGANIZE,
         ),
         (
-            Command::SessionSetProject {
-                operation: operation(),
-                session: session_key(),
-                project: Some("phux".to_owned()),
-            },
-            &C_SESSION_ORGANIZE,
-        ),
-        (
-            Command::SessionSetLifetime {
-                operation: operation(),
-                session: session_key(),
-                lifetime: SessionLifetime::Ephemeral,
-            },
-            &C_SESSION_SET_EPHEMERAL,
-        ),
-        (
-            Command::SessionSetLifetime {
-                operation: operation(),
-                session: session_key(),
-                lifetime: SessionLifetime::Persistent,
-            },
-            &C_SESSION_ORGANIZE,
-        ),
-        (
             Command::SessionDelete {
                 operation: operation(),
                 session: session_key(),
@@ -185,19 +140,6 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
                 resource: resource_key(),
                 from: session_key(),
                 from_expected: rev,
-                to: crate::ids::SessionKey::new([9; 16]).unwrap(),
-                to_expected: rev,
-            },
-            &C_RESOURCE_MOVE,
-        ),
-        (
-            Command::ResourceMoveMany {
-                operation: operation(),
-                items: vec![MoveItem {
-                    resource: resource_key(),
-                    from: session_key(),
-                    from_expected: rev,
-                }],
                 to: crate::ids::SessionKey::new([9; 16]).unwrap(),
                 to_expected: rev,
             },
@@ -248,14 +190,6 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
             &C_PROCESS_STOP,
         ),
         (
-            Command::InboxResolve {
-                operation: operation(),
-                session: session_key(),
-                expected: rev,
-            },
-            &C_SESSION_ORGANIZE,
-        ),
-        (
             Command::OrganizationUndo {
                 operation: operation(),
                 undo: IdempotencyKey::new([8; 16]).unwrap(),
@@ -282,21 +216,6 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
                 locked: true,
             },
             &C_ARRANGEMENT_REPLACE,
-        ),
-        (
-            Command::DelegateAgent {
-                operation: operation(),
-                session: session_key(),
-                ttl_secs: 0,
-            },
-            &C_DELEGATION,
-        ),
-        (
-            Command::RevokeDelegation {
-                operation: operation(),
-                credential_id: "delegated:00".to_owned(),
-            },
-            &C_DELEGATION,
         ),
     ]
 }
@@ -361,16 +280,6 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
             &C_KILL_RESOURCES,
         ),
         (
-            Command::DetachClients {
-                session: Some("work".to_owned()),
-            },
-            &C_DETACH_CLIENTS_SESSION,
-        ),
-        (
-            Command::DetachClients { session: None },
-            &C_DETACH_CLIENTS_ALL,
-        ),
-        (
             Command::GetTerminalState {
                 terminal_id: terminal(),
                 include_scrollback: false,
@@ -378,15 +287,7 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
             },
             &C_GET_TERMINAL_STATE,
         ),
-        (
-            Command::SubscribeResourceEvents {
-                terminal_id: terminal(),
-                event_types: Vec::new(),
-            },
-            &C_SUBSCRIBE_RESOURCE_EVENTS,
-        ),
         (Command::Upgrade, &C_UPGRADE),
-        (Command::Shutdown, &C_SHUTDOWN),
         (
             Command::AcquireInput {
                 terminal_id: terminal(),
@@ -420,15 +321,6 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
                 sha256: None,
             },
             &C_PUT_FILE,
-        ),
-        (
-            Command::GetFile {
-                host: None,
-                path: "/tmp/deck.pptx".to_owned(),
-                offset: 0,
-                max_bytes: 1,
-            },
-            &C_GET_FILE,
         ),
         (
             Command::Share {
@@ -466,26 +358,8 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
             },
             &C_AGENT_REPORT,
         ),
-        (
-            Command::ReportAgentState {
-                terminal_id: terminal(),
-                state: ReportedAgentState::Working,
-            },
-            &C_AGENT_REPORT,
-        ),
-        (Command::DescribeApi, &C_API_DESCRIBE),
-        (Command::PrivacyStatus, &C_PRIVACY_STATUS),
         (Command::Credentials { op: crate::credentials::CredentialOp::Next { provider: "mac".into() } }, &C_CREDENTIALS),
         (Command::HostChecklist, &C_HOST_CHECKLIST),
-        (Command::GetCreation { operation: operation(), session: session_key() }, &C_GET_CREATION),
-        (Command::GetPerf { reset: false }, &C_GET_PERF),
-        (Command::GetPerf { reset: true }, &C_GET_PERF_RESET),
-        (
-            Command::PerfControl {
-                op: PerfOp::TraceStart,
-            },
-            &C_PERF_CONTROL,
-        ),
         (
             Command::OpenUrl {
                 terminal_id: terminal(),
@@ -531,20 +405,6 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
             &C_CLIPBOARD,
         ),
         (
-            Command::Transcribe {
-                upload_id: upload(),
-                terminal_id: terminal(),
-            },
-            &C_TRANSCRIBE,
-        ),
-        (
-            Command::AppendResourceOutput {
-                terminal_id: terminal(),
-                bytes: b"{}\n".to_vec(),
-            },
-            &C_APPEND_RESOURCE_OUTPUT,
-        ),
-        (
             Command::PublishResourceState {
                 terminal_id: terminal(),
                 bytes: b"{}".to_vec(),
@@ -569,28 +429,6 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
                 },
             },
             &C_MIRROR,
-        ),
-        (
-            Command::MirrorProvide {
-                targets: "[]".to_owned(),
-            },
-            &C_MIRROR_PROVIDE,
-        ),
-        (
-            Command::KillResourceIf {
-                terminal_id: terminal(),
-                precondition: KillPrecondition::default(),
-                operation_id: None,
-            },
-            &C_KILL_RESOURCE_IF,
-        ),
-        (
-            Command::OpenListener {
-                transport: ListenerTransport::Quic,
-                port_range: None,
-                linger_secs: 0,
-            },
-            &C_OPEN_LISTENER,
         ),
         (
             Command::CloseTabResources {

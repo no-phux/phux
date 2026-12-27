@@ -171,8 +171,8 @@ pub(super) fn arb_bootstrap_id() -> impl Strategy<Value = BootstrapId> {
 
 /// Strategy over the thin-wrapper `FrameKind` catalog. Focused tests below
 /// keep constraints this union cannot express: `prop_assume!` agent-session
-/// facet bounds, unknown spawn kinds, `bind_instance`, `KILL_RESOURCE_IF`
-/// condition bits, bootstrap/history lifecycle, and snapshot-component
+/// facet bounds, unknown spawn kinds, `bind_instance`,
+/// bootstrap/history lifecycle, and snapshot-component
 /// isolation (session/window/pane/layout/resource-info).
 pub(super) fn arb_frame_kind() -> impl Strategy<Value = FrameKind> {
     prop_oneof![
@@ -224,16 +224,6 @@ pub(super) fn arb_frame_kind_simple() -> impl Strategy<Value = FrameKind> {
                 message,
             }),
         arb_viewport_info().prop_map(|viewport| FrameKind::ViewportResize { viewport }),
-        any::<[u8; 6]>().prop_map(|[r, g, b, br, bg, bb]| FrameKind::ViewportColors {
-            colors: phux_protocol::caps::TerminalDefaultColors {
-                foreground: phux_protocol::caps::TerminalColor { r, g, b },
-                background: phux_protocol::caps::TerminalColor {
-                    r: br,
-                    g: bg,
-                    b: bb
-                },
-            },
-        }),
     ]
 }
 

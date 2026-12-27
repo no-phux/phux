@@ -39,7 +39,7 @@ const fn dangerous(verbs: Verbs, marked: bool) -> bool {
 #[must_use]
 pub fn hints(touches: Touches) -> Option<Hints> {
     match touches {
-        Touches::LocalExec => Some(UNMAPPED),
+        Touches::LocalExec | Touches::Dangerous(_) => Some(UNMAPPED),
         Touches::LocalRead => Some(Hints {
             read_only: true,
             destructive: false,

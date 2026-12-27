@@ -5,9 +5,7 @@ use super::{
     pin, resource_key, rev, session_key,
 };
 use phux_protocol::ids::{ActivationId, ServerInstance, WorkspaceKey};
-use phux_protocol::wire::frame::{
-    Command, ExitPolicy, LaunchMode, MoveItem, OrgFilter, TerminateMode,
-};
+use phux_protocol::wire::frame::{Command, ExitPolicy, LaunchMode, OrgFilter, TerminateMode};
 use proptest::prelude::*;
 
 #[allow(
@@ -53,20 +51,6 @@ pub(super) fn org_command() -> impl Strategy<Value = Command> {
                 operation,
                 session,
                 name,
-            }
-        }),
-        (op(), session_key(), proptest::option::of(name())).prop_map(
-            |(operation, session, project)| Command::SessionSetProject {
-                operation,
-                session,
-                project,
-            }
-        ),
-        (op(), session_key(), lifetime()).prop_map(|(operation, session, lifetime)| {
-            Command::SessionSetLifetime {
-                operation,
-                session,
-                lifetime,
             }
         }),
         (op(), session_key())
@@ -126,29 +110,6 @@ pub(super) fn org_command() -> impl Strategy<Value = Command> {
                     }
                 }
             ),
-        (
-            op(),
-            proptest::collection::vec(
-                (resource_key(), session_key(), rev()).prop_map(|(resource, from, e)| {
-                    MoveItem {
-                        resource,
-                        from,
-                        from_expected: e,
-                    }
-                }),
-                0..4
-            ),
-            session_key(),
-            rev()
-        )
-            .prop_map(
-                |(operation, items, to, to_expected)| Command::ResourceMoveMany {
-                    operation,
-                    items,
-                    to,
-                    to_expected,
-                }
-            ),
         (op(), resource_key(), proptest::option::of(name())).prop_map(
             |(operation, resource, name)| Command::ResourceRename {
                 operation,
@@ -188,13 +149,6 @@ pub(super) fn org_command() -> impl Strategy<Value = Command> {
                 expected,
             }
         }),
-        (op(), session_key(), rev()).prop_map(|(operation, session, expected)| {
-            Command::InboxResolve {
-                operation,
-                session,
-                expected,
-            }
-        }),
         (op(), op(), proptest::collection::vec(pin(), 0..4)).prop_map(
             |(operation, undo, expected)| Command::OrganizationUndo {
                 operation,
@@ -220,25 +174,5 @@ pub(super) fn org_command() -> impl Strategy<Value = Command> {
                 locked,
             }
         ),
-    ]
-}
-
-/// The delegation commands: field-tagged like the organization
-/// commands, but not organization commands.
-pub(super) fn delegation_command() -> impl Strategy<Value = Command> {
-    prop_oneof![
-        (op(), session_key(), any::<u32>()).prop_map(|(operation, session, ttl_secs)| {
-            Command::DelegateAgent {
-                operation,
-                session,
-                ttl_secs,
-            }
-        }),
-        (op(), "[a-z0-9:]{1,64}").prop_map(|(operation, credential_id)| {
-            Command::RevokeDelegation {
-                operation,
-                credential_id,
-            }
-        }),
     ]
 }

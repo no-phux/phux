@@ -275,10 +275,6 @@ macro_rules! events {
 /// ([`Carrier::Metadata`]).
 pub static SERVER_METHODS: &[MethodSpec] = methods! {
     "CREDENTIALS" => Command(COMMAND_TAG_CREDENTIALS) [C_CREDENTIALS] ext(Credentials) dangerous;
-    "GET_CREATION" => Command(COMMAND_TAG_GET_CREATION) [C_GET_CREATION] ext(ApiDescription);
-    "DESCRIBE_API" => Command(COMMAND_TAG_DESCRIBE_API) [C_API_DESCRIBE] ext(ApiDescription);
-    // The macOS privacy grants the server holds; owner socket only.
-    "PRIVACY_STATUS" => Command(COMMAND_TAG_PRIVACY_STATUS) [C_PRIVACY_STATUS] ext(PrivacyStatus);
     // What works on the host, with reasons and fixes.
     "HOST_CHECKLIST" => Command(COMMAND_TAG_HOST_CHECKLIST) [C_HOST_CHECKLIST] ext(HostChecklist);
     "HELLO" => Frame(TYPE_HELLO) [F_HELLO];
@@ -286,17 +282,12 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     "ATTACH" => Frame(TYPE_ATTACH) [F_ATTACH, F_ATTACH_CREATE];
     "DETACH" => Frame(TYPE_DETACH) [F_DETACH];
     "VIEWPORT_RESIZE" => Frame(TYPE_VIEWPORT_RESIZE) [F_VIEWPORT_RESIZE];
-    "VIEWPORT_COLORS" => Frame(TYPE_VIEWPORT_COLORS) [F_VIEWPORT_COLORS] ext(ViewportColors);
     "COMMAND" => Frame(TYPE_COMMAND) [F_COMMAND];
     "LIST_DIRECTORY" => Frame(TYPE_LIST_DIRECTORY) [F_LIST_DIRECTORY] feature(ListDirectory);
     "PATH_QUERY" => Frame(TYPE_PATH_QUERY) [F_PATH_QUERY] ext(PathQuery);
-    // A host's screen mirrors: list, start, stop; Rune's macOS runner
-    // reports its targets and learns its mirrors through MIRROR_PROVIDE.
+    // A host's screen mirrors: list, start, stop.
     // Addressed to the host, served by the app of the surfaces they make.
     "MIRROR" => Command(COMMAND_TAG_MIRROR) [C_MIRROR] ext(Mirrors) served_by(PixelSurface);
-    "MIRROR_PROVIDE" => Command(COMMAND_TAG_MIRROR_PROVIDE) [C_MIRROR_PROVIDE]
-        ext(Mirrors) served_by(PixelSurface);
-    "GET_FILE" => Command(COMMAND_TAG_GET_FILE) [C_GET_FILE] ext(FileDownload);
     // Named folders on the server. Off unless
     // `[share] enabled` is true, which is also when `SHARE` is advertised.
     "SHARE" => Command(COMMAND_TAG_SHARE) [C_SHARE] ext2(Share);
@@ -320,13 +311,6 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     "AGENT_OFFER" => Command(COMMAND_TAG_AGENT_OFFER) [C_FORWARD] ext(ForwardAgent);
     "AGENT_REPLY" => Command(COMMAND_TAG_AGENT_REPLY) [C_FORWARD] ext(ForwardAgent);
     "UPGRADE" => Command(COMMAND_TAG_UPGRADE) [C_UPGRADE] dangerous;
-    "SHUTDOWN" => Command(COMMAND_TAG_SHUTDOWN) [C_SHUTDOWN] feature(Shutdown) dangerous;
-    "OPEN_LISTENER" => Command(COMMAND_TAG_OPEN_LISTENER) [C_OPEN_LISTENER]
-        feature(OpenListener) dangerous;
-    "DETACH_CLIENTS" => Command(COMMAND_TAG_DETACH_CLIENTS)
-        [C_DETACH_CLIENTS_SESSION, C_DETACH_CLIENTS_ALL] dangerous;
-    "GET_PERF" => Command(COMMAND_TAG_GET_PERF) [C_GET_PERF, C_GET_PERF_RESET] feature(GetPerf);
-    "PERF_CONTROL" => Command(COMMAND_TAG_PERF_CONTROL) [C_PERF_CONTROL] ext(PerfControl);
     SESSION_CREATE_KEY => Metadata(SESSION_CREATE_KEY) [F_SESSION_CREATE];
     // Session rename is server-intercepted, but the scope table gives it no row of its
     // own: a write lands on the ordinary metadata-write row (BIND on Global).
@@ -351,16 +335,11 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
         ext(Organization);
     "SESSION_CREATE" => Command(COMMAND_TAG_SESSION_CREATE) [C_SESSION_CREATE] ext(Organization);
     "SESSION_RENAME" => Command(COMMAND_TAG_SESSION_RENAME) [C_SESSION_ORGANIZE] ext(Organization);
-    "SESSION_SET_LIFETIME" => Command(COMMAND_TAG_SESSION_SET_LIFETIME)
-        [C_SESSION_ORGANIZE, C_SESSION_SET_EPHEMERAL]
-        ext(Organization);
     "SESSION_DELETE" => Command(COMMAND_TAG_SESSION_DELETE) [C_SESSION_DELETE]
         ext(Organization) dangerous;
     "RESOURCE_CREATE" => Command(COMMAND_TAG_RESOURCE_CREATE)
         [C_RESOURCE_CREATE, C_RESOURCE_CREATE_PLACED] ext(Organization);
     "RESOURCE_MOVE" => Command(COMMAND_TAG_RESOURCE_MOVE) [C_RESOURCE_MOVE] ext(Organization);
-    "RESOURCE_MOVE_MANY" => Command(COMMAND_TAG_RESOURCE_MOVE_MANY) [C_RESOURCE_MOVE]
-        ext(Organization);
     "RESOURCE_RENAME" => Command(COMMAND_TAG_RESOURCE_RENAME) [C_RESOURCE_RENAME] ext(Organization);
     "RESOURCE_TERMINATE" => Command(COMMAND_TAG_RESOURCE_TERMINATE) [C_RESOURCE_TERMINATE]
         ext(Organization) dangerous;
@@ -369,7 +348,6 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     "RESOURCE_RELAUNCH" => Command(COMMAND_TAG_RESOURCE_RELAUNCH) [C_RESOURCE_RELAUNCH]
         ext2(ArchivedLaunchAdmission);
     "PROCESS_STOP" => Command(COMMAND_TAG_PROCESS_STOP) [C_PROCESS_STOP] ext2(Process) dangerous;
-    "INBOX_RESOLVE" => Command(COMMAND_TAG_INBOX_RESOLVE) [C_SESSION_ORGANIZE] ext(Organization);
     "ORGANIZATION_UNDO" => Command(COMMAND_TAG_ORGANIZATION_UNDO) [C_ORGANIZATION_UNDO]
         ext(Organization);
     "ARRANGEMENT_GET" => Command(COMMAND_TAG_ARRANGEMENT_GET) [C_ARRANGEMENT_GET] ext(Organization);
@@ -378,14 +356,10 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     // Delegated agent credentials: the owner hands an agent a
     // grant narrower than its own. New, so no stored grant reached them
     // before; served whatever `ORGANIZATION` says.
-    "DELEGATE_AGENT" => Command(COMMAND_TAG_DELEGATE_AGENT) [C_DELEGATION];
-    "REVOKE_DELEGATION" => Command(COMMAND_TAG_REVOKE_DELEGATION) [C_DELEGATION];
     "SESSION_KILL" => Command(COMMAND_TAG_SESSION_KILL) [C_SESSION_DELETE]
         ext(SessionKill) dangerous;
     "SESSION_ENSURE" => Command(COMMAND_TAG_SESSION_ENSURE) [C_SESSION_CREATE]
         ext2(SessionEnsure);
-    "SESSION_SET_PROJECT" => Command(COMMAND_TAG_SESSION_SET_PROJECT) [C_SESSION_ORGANIZE]
-        ext(SessionProject);
     "ARRANGEMENT_LOCK" => Command(COMMAND_TAG_ARRANGEMENT_LOCK) [C_ARRANGEMENT_REPLACE]
         ext(TabLock);
 };

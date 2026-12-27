@@ -25,10 +25,7 @@ use crate::input::focus::FocusEvent;
 use crate::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use crate::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use crate::input::paste::{PasteEvent, PasteTrust};
-use crate::wire::frame::{
-    InputMode, KillPrecondition, ListenerTransport, PerfOp, ReportedAgentState, TerminalSignal,
-    ViewportInfo, encode_session_keep_empty,
-};
+use crate::wire::frame::{InputMode, TerminalSignal, ViewportInfo, encode_session_keep_empty};
 
 fn terminal() -> ResourceId {
     ResourceId::local(7)
@@ -323,7 +320,7 @@ fn only_exempt_or_read_only_methods_are_not_mutating() {
         denied.mutating(),
         "a denied method never reads as read-only"
     );
-    for name in ["COMMAND", "TRANSCRIBE", "SET_METADATA", "SPAWN_RESOURCE"] {
+    for name in ["COMMAND", "SET_METADATA", "SPAWN_RESOURCE"] {
         assert!(method_named(name).unwrap().mutating(), "{name}");
     }
     for name in [
@@ -351,15 +348,11 @@ fn dangerous_methods_are_exactly_the_adr_0128_list() {
         .collect();
     let golden: BTreeSet<&str> = [
         "KILL_RESOURCE",
-        "KILL_RESOURCE_IF",
         "KILL_RESOURCES",
         "CLOSE_TAB_RESOURCES",
         "HOLD_CLOSE",
         "CREDENTIALS",
         "SIGNAL_TERMINAL",
-        "DETACH_CLIENTS",
-        "SHUTDOWN",
-        "OPEN_LISTENER",
         "UPGRADE",
         CONFIG_RELOAD_KEY,
         APPROVAL_DECIDE_KEY_PREFIX,
@@ -377,8 +370,7 @@ fn dangerous_methods_are_exactly_the_adr_0128_list() {
 /// R07: the v2 verbs gate only the organization commands and the
 /// delegation commands that came with them, plus a `HOLD_CLOSE` that ends a
 /// session, which is a `SESSION_KILL` after a wait, and the keep-empty write
-/// that lets one end, and `MOVE_RESOURCE`, which does what `RESOURCE_MOVE`
-/// does. Every other legacy command
+/// that lets one end. Every other legacy command
 /// and frame keeps exactly the verbs it needed before, so no stored grant
 /// loses an operation, and every organization method is gated on
 /// `features_ext.ORGANIZATION`.
@@ -387,13 +379,7 @@ fn only_organization_commands_need_the_v2_verbs() {
     let v2 = Verbs::of(&[Verb::Organize, Verb::Terminate]);
     for (command, rule) in command_samples() {
         let needs_v2 = rule.verb_set().bits() & v2.bits() != 0;
-        if matches!(
-            command,
-            Command::DelegateAgent { .. } | Command::RevokeDelegation { .. }
-        ) {
-            assert_eq!(rule.verb_set(), Verbs::of(&[Verb::Terminate]));
-            assert!(rule.subject.requires_owner_uds(), "{command:?}");
-        } else if let Command::HoldClose { end_session, .. } = command {
+        if let Command::HoldClose { end_session, .. } = command {
             assert_eq!(needs_v2, end_session);
         } else if command.is_organization() {
             let method = command_method(encoded_command_tag(&command)).unwrap();
@@ -410,11 +396,7 @@ fn only_organization_commands_need_the_v2_verbs() {
                 Command::ResourceRelaunch { .. } => Some(FeatureGate::ext2(
                     crate::caps::ServerFeatureExt2::ArchivedLaunchAdmission,
                 )),
-                Command::SessionSetProject { .. } => {
-                    ext(crate::caps::ServerFeatureExt::SessionProject)
-                }
                 Command::ArrangementLock { .. } => ext(crate::caps::ServerFeatureExt::TabLock),
-                Command::GetCreation { .. } => ext(crate::caps::ServerFeatureExt::ApiDescription),
                 _ => ext(crate::caps::ServerFeatureExt::Organization),
             };
             assert_eq!(method.gate, gate, "{}", method.name);
@@ -424,7 +406,7 @@ fn only_organization_commands_need_the_v2_verbs() {
     }
     for (frame, rule) in frame_samples() {
         let needs_v2 = rule.verb_set().bits() & v2.bits() != 0;
-        let organizes = [F_KEEP_EMPTY_CLEAR.case, F_MOVE_RESOURCE.case];
+        let organizes = [F_KEEP_EMPTY_CLEAR.case];
         assert_eq!(needs_v2, organizes.contains(&rule.case), "{frame:?}");
     }
 }

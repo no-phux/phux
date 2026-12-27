@@ -21,13 +21,11 @@ const fn client_frame_variant(frame: &FrameKind) -> Option<usize> {
         FrameKind::SubscribeMetadata { .. } => Some(16),
         FrameKind::ListDirectory { .. } => Some(17),
         FrameKind::SpawnResource { .. } => Some(18),
-        FrameKind::MoveResource { .. } => Some(19),
         FrameKind::ResizeTerminal { .. } => Some(20),
         FrameKind::Command { .. } => Some(21),
         FrameKind::SubscribeEvents { .. } => Some(22),
         FrameKind::PathQuery { .. } => Some(23),
         FrameKind::ClipboardReply { .. } => Some(24),
-        FrameKind::ViewportColors { .. } => Some(25),
         FrameKind::HelloOk { .. }
         | FrameKind::Pong { .. }
         | FrameKind::ResourceOutput { .. }
@@ -49,7 +47,6 @@ const fn client_frame_variant(frame: &FrameKind) -> Option<usize> {
         | FrameKind::DirectoryListing { .. }
         | FrameKind::PathResults { .. }
         | FrameKind::ResourceSpawned { .. }
-        | FrameKind::ResourceMoved { .. }
         | FrameKind::ResourceClosed { .. }
         | FrameKind::CommandResult { .. }
         | FrameKind::Event { .. } => None,
@@ -298,15 +295,6 @@ fn stream_samples() -> Vec<(FrameKind, &'static Rule)> {
             &F_VIEWPORT_RESIZE,
         ),
         (
-            FrameKind::ViewportColors {
-                colors: crate::caps::TerminalDefaultColors {
-                    foreground: crate::caps::TerminalColor::default(),
-                    background: crate::caps::TerminalColor::default(),
-                },
-            },
-            &F_VIEWPORT_COLORS,
-        ),
-        (
             FrameKind::ResizeTerminal {
                 terminal_id: terminal(),
                 cols: 80,
@@ -323,14 +311,6 @@ fn stream_samples() -> Vec<(FrameKind, &'static Rule)> {
                 cell_px: Some((8, 16)),
             },
             &F_RESIZE_TERMINAL,
-        ),
-        (
-            FrameKind::MoveResource {
-                request_id: 1,
-                terminal: terminal(),
-                owner_terminal: ResourceId::local(8),
-            },
-            &F_MOVE_RESOURCE,
         ),
         (
             FrameKind::SubscribeEvents {
@@ -424,16 +404,6 @@ fn connection_samples() -> Vec<(FrameKind, &'static Rule)> {
                 command: Command::Upgrade,
             },
             &C_UPGRADE,
-        ),
-        (
-            FrameKind::Command {
-                request_id: 1,
-                command: Command::Transcribe {
-                    upload_id: upload(),
-                    terminal_id: terminal(),
-                },
-            },
-            &C_TRANSCRIBE,
         ),
     ]
 }

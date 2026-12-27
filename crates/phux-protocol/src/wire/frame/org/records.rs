@@ -317,7 +317,7 @@ pub struct Committed {
     pub target: Option<LiveTarget>,
     /// Every affected record's resulting revision; an undo expects them.
     pub revisions: Vec<RecordRevision>,
-    /// The intake state an `INBOX_RESOLVE` cleared.
+    /// The intake state the edit cleared.
     pub prior_awaiting: Option<bool>,
     /// How many members a `SESSION_KILL` ended; absent on a replayed one.
     pub members: Option<u32>,
@@ -333,46 +333,6 @@ pub struct Committed {
     pub authority: Option<AuthorityId>,
     /// `Some(true)` for newly created, `Some(false)` for existing.
     pub ensured_created: Option<bool>,
-}
-
-/// The longest delegated credential id a decoder accepts.
-pub const MAX_CREDENTIAL_ID_BYTES: usize = 256;
-
-/// The longest delegated-credential socket path a decoder accepts.
-pub const MAX_SOCKET_PATH_BYTES: usize = 4096;
-
-/// A minted delegated agent credential (the reply to `DELEGATE_AGENT`,
-/// ADR-0163 §5): an agent dials [`Self::socket_path`] and acts as
-/// [`Self::credential_id`] on [`Self::session`] until [`Self::expires_at_ms`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Delegation {
-    /// The credential id; `REVOKE_DELEGATION` names it.
-    pub credential_id: String,
-    /// The session the credential is scoped to.
-    pub session: SessionKey,
-    /// The owner-only socket every connection of the agent arrives on.
-    pub socket_path: String,
-    /// When the credential stops admitting anything, Unix milliseconds.
-    pub expires_at_ms: u64,
-}
-
-impl Delegation {
-    /// A minted credential.
-    #[must_use]
-    pub const fn new(
-        credential_id: String,
-        session: SessionKey,
-        socket_path: String,
-        expires_at_ms: u64,
-    ) -> Self {
-        Self {
-            credential_id,
-            session,
-            socket_path,
-            expires_at_ms,
-        }
-    }
 }
 
 impl Committed {

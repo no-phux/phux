@@ -9,8 +9,6 @@ use crate::wire::info::encode_u16_list;
 )]
 pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) {
     match command {
-        Command::DescribeApi => enc.write_u8(crate::wire::frame::COMMAND_TAG_DESCRIBE_API),
-        Command::PrivacyStatus => enc.write_u8(crate::wire::frame::COMMAND_TAG_PRIVACY_STATUS),
         Command::Credentials { op } => {
             enc.write_u8(crate::wire::frame::COMMAND_TAG_CREDENTIALS);
             #[allow(
@@ -58,16 +56,6 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
         } => {
             enc.write_u8(COMMAND_TAG_KILL_RESOURCE);
             encode_terminal_id(terminal_id, enc);
-            encode_optional_key(operation_id.as_ref(), enc);
-        }
-        Command::KillResourceIf {
-            terminal_id,
-            precondition,
-            operation_id,
-        } => {
-            enc.write_u8(COMMAND_TAG_KILL_RESOURCE_IF);
-            encode_terminal_id(terminal_id, enc);
-            encode_kill_precondition(precondition, enc);
             encode_optional_key(operation_id.as_ref(), enc);
         }
         Command::GetState { scope } => {
@@ -119,10 +107,6 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             enc.write_u8(COMMAND_TAG_CLOSE_TAB_RESOURCES);
             encode_resource_ids(ids, enc);
         }
-        Command::DetachClients { session } => {
-            enc.write_u8(COMMAND_TAG_DETACH_CLIENTS);
-            enc.write_option(session.as_deref(), Encoder::write_str);
-        }
         Command::GetTerminalState {
             terminal_id,
             include_scrollback,
@@ -133,50 +117,8 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             enc.write_u8(u8::from(*include_scrollback));
             enc.write_u16_be(*max_scrollback_lines);
         }
-        Command::SubscribeResourceEvents {
-            terminal_id,
-            event_types,
-        } => {
-            enc.write_u8(COMMAND_TAG_SUBSCRIBE_RESOURCE_EVENTS);
-            encode_terminal_id(terminal_id, enc);
-            enc.write_u16_be(u16::try_from(event_types.len()).unwrap_or(0));
-            for et in event_types {
-                enc.write_u8(et.to_u8());
-            }
-        }
         Command::Upgrade => {
             enc.write_u8(COMMAND_TAG_UPGRADE);
-        }
-        Command::Shutdown => {
-            enc.write_u8(COMMAND_TAG_SHUTDOWN);
-        }
-        Command::OpenListener {
-            transport,
-            port_range,
-            linger_secs,
-        } => {
-            enc.write_u8(COMMAND_TAG_OPEN_LISTENER);
-            enc.write_u8(transport.to_u8());
-            let (min, max) = port_range.unwrap_or((0, 0));
-            enc.write_u16_be(min);
-            enc.write_u16_be(max);
-            enc.write_u32_be(*linger_secs);
-        }
-        Command::GetPerf { reset } => {
-            enc.write_u8(COMMAND_TAG_GET_PERF);
-            enc.write_u8(u8::from(*reset));
-        }
-        Command::PerfControl { op } => {
-            enc.write_u8(COMMAND_TAG_PERF_CONTROL);
-            enc.write_u8(op.to_u8());
-        }
-        Command::Transcribe {
-            upload_id,
-            terminal_id,
-        } => {
-            enc.write_u8(COMMAND_TAG_TRANSCRIBE);
-            enc.write_raw(upload_id.as_bytes());
-            encode_terminal_id(terminal_id, enc);
         }
         Command::AcquireInput {
             terminal_id,
@@ -222,18 +164,6 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
                 e.write_raw(digest);
             });
         }
-        Command::GetFile {
-            host,
-            path,
-            offset,
-            max_bytes,
-        } => {
-            enc.write_u8(COMMAND_TAG_GET_FILE);
-            enc.write_option(host.as_deref(), Encoder::write_str);
-            enc.write_str(path);
-            enc.write_u64_be(*offset);
-            enc.write_u32_be(*max_bytes);
-        }
         Command::Share { name, request } => {
             enc.write_u8(crate::wire::frame::COMMAND_TAG_SHARE);
             enc.write_str(name);
@@ -254,7 +184,6 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             enc.write_u8(*contract);
         }
         Command::Mirror { host, op } => super::mirror::encode(host.as_deref(), op, enc),
-        Command::MirrorProvide { targets } => super::mirror::encode_provide(targets, enc),
         Command::Forward { op } => super::forward::encode_op(op, enc),
         Command::OpenUrl { terminal_id, op } => super::open_url::encode(terminal_id, op, enc),
         Command::Clipboard { terminal_id, op } => super::clipboard::encode(terminal_id, op, enc),
@@ -279,16 +208,6 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
                 resource.as_ref(),
                 enc,
             );
-        }
-        Command::ReportAgentState { terminal_id, state } => {
-            enc.write_u8(COMMAND_TAG_REPORT_AGENT_STATE);
-            encode_terminal_id(terminal_id, enc);
-            enc.write_u8(state.to_u8());
-        }
-        Command::AppendResourceOutput { terminal_id, bytes } => {
-            enc.write_u8(COMMAND_TAG_APPEND_RESOURCE_OUTPUT);
-            encode_terminal_id(terminal_id, enc);
-            enc.write_bytes(bytes);
         }
         Command::PublishResourceState { terminal_id, bytes } => {
             enc.write_u8(COMMAND_TAG_PUBLISH_RESOURCE_STATE);
@@ -319,26 +238,19 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
         | Command::SessionCreate { .. }
         | Command::SessionEnsure { .. }
         | Command::SessionRename { .. }
-        | Command::SessionSetProject { .. }
-        | Command::SessionSetLifetime { .. }
         | Command::SessionDelete { .. }
         | Command::SessionKill { .. }
-        | Command::GetCreation { .. }
         | Command::ResourceCreate { .. }
         | Command::ResourceMove { .. }
-        | Command::ResourceMoveMany { .. }
         | Command::ResourceRename { .. }
         | Command::ResourceTerminate { .. }
         | Command::ResourceRemove { .. }
         | Command::ResourceRelaunch { .. }
         | Command::ProcessStop { .. }
-        | Command::InboxResolve { .. }
         | Command::OrganizationUndo { .. }
         | Command::ArrangementGet { .. }
         | Command::ArrangementReplace { .. }
-        | Command::ArrangementLock { .. }
-        | Command::DelegateAgent { .. }
-        | Command::RevokeDelegation { .. }) => {
+        | Command::ArrangementLock { .. }) => {
             let written = crate::wire::frame::org::encode_org_command(org, enc);
             debug_assert!(written, "every field-tagged command has a tag");
         }
@@ -378,17 +290,6 @@ pub(super) fn encode_input_event_body(event: &InputEvent, enc: &mut Encoder<'_>)
 pub(super) fn encode_optional_key(key: Option<&IdempotencyKey>, enc: &mut Encoder<'_>) {
     enc.write_option(key, |e, key| {
         e.write_raw(key.as_bytes());
-    });
-}
-
-/// Write a `KILL_RESOURCE_IF` precondition as a record (the trailing key
-/// follows it): optional instance, then bits.
-pub(super) fn encode_kill_precondition(precondition: &KillPrecondition, enc: &mut Encoder<'_>) {
-    enc.write_record(|enc| {
-        enc.write_option(precondition.instance.as_ref(), |e, instance| {
-            crate::wire::frame::codec::encode_server_instance(instance, e);
-        });
-        enc.write_u8(precondition.conditions.bits());
     });
 }
 

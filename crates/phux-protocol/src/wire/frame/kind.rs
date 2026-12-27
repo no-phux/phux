@@ -8,7 +8,6 @@ use crate::caps::{
     ServerCapabilities,
 };
 use crate::ids::{BootstrapId, ClientId, GroupId, ResourceId, SatelliteHost, StreamId};
-use crate::input::InputEvent;
 use crate::input::focus::FocusEvent;
 use crate::input::key::KeyEvent;
 use crate::input::mouse::MouseEvent;
@@ -25,9 +24,9 @@ use super::directory::DirectoryListingResult;
 use super::path::PathQueryResult;
 use super::{
     ActorRef, AgentEvent, AttachTarget, CloseReason, Command, CommandResult, DetachReason,
-    ErrorCode, EventStamp, HistoryRejectionReason, HistoryTombstoneReason, MAX_FRAME_LEN,
-    MoveResult, Scope, SpawnResource, SpawnResult, TYPE_FRAME_COMPRESSED, TombstoneReason,
-    ViewportInfo, encode_actor_ref,
+    ErrorCode, EventStamp, HistoryRejectionReason, HistoryTombstoneReason, MAX_FRAME_LEN, Scope,
+    SpawnResource, SpawnResult, TYPE_FRAME_COMPRESSED, TombstoneReason, ViewportInfo,
+    encode_actor_ref,
 };
 
 mod encode_handshake;
@@ -54,20 +53,6 @@ pub enum FrameKind {
 // One file per variant family keeps each source file small; each family
 // macro appends its variants, in declaration order, and hands the list on.
 connection_frames!(resource_frames!(frame_kind_enum!()));
-
-impl InputEvent {
-    /// Wrap this event in the matching `INPUT_*` [`FrameKind`] addressed to
-    /// `terminal_id`. Lives here so `crate::input` stays a leaf.
-    #[must_use]
-    pub fn into_frame(self, terminal_id: ResourceId) -> FrameKind {
-        match self {
-            Self::Key(event) => FrameKind::InputKey { terminal_id, event },
-            Self::Mouse(event) => FrameKind::InputMouse { terminal_id, event },
-            Self::Focus(event) => FrameKind::InputFocus { terminal_id, event },
-            Self::Paste(event) => FrameKind::InputPaste { terminal_id, event },
-        }
-    }
-}
 
 /// Generate the per-variant tables of [`FrameKind`] from the frame catalog.
 macro_rules! frame_kind_tables {

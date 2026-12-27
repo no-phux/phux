@@ -22,7 +22,7 @@ object now has the same number.
   Ephemeral session deletes the session in the same transition; the Intake
   session cannot be deleted.
 - A move needs `ORGANIZE` on the resource, its session and the destination,
-  by `RESOURCE_MOVE` or the older `MOVE_RESOURCE`. A grant on a session holds
+  by `RESOURCE_MOVE`. A grant on a session holds
   for all that is in it. So a 2.0 server refuses a move by anyone but the
   owner when somebody could do more with the resource after it. A 1.x server
   does not.
@@ -93,15 +93,13 @@ never fall back to lookup followed by create.
 | `CLOSE_TAB_RESOURCES` | host-local groups; keeps an emptied persistent session; needs its feature bit | forwards satellite groups without waiting |
 | `RESOURCE_TERMINATE` | handle, instance and activation | `Accepted` confirms admission; lifecycle events report the effect |
 
-`KILL_RESOURCE_IF` checks allocation instance for delayed cleanup.
 Closing panes never deletes a persistent session, even when it closes the last
 one; an Ephemeral session still ends with its last member. Ending a session
 is a request of its own and needs `TERMINATE` on that session:
 `SESSION_KILL`, which overrides locks, `SESSION_DELETE`, or `HOLD_CLOSE` with
 `end_session`. Making a persistent session Ephemeral lets it end, at once when
 it is empty, so that needs `TERMINATE` too, with or without panes in it:
-clearing its `phux.session.keep_empty/v1` mark needs `TERMINATE`, and
-`SESSION_SET_LIFETIME` to Ephemeral needs `ORGANIZE` and `TERMINATE`. Clients
+clearing its `phux.session.keep_empty/v1` mark needs `TERMINATE`. Clients
 older than `SESSION_KILL` delete an empty session by clearing that mark, so
 they need `TERMINATE` for it. An older server or satellite still deletes a
 persistent session when one `KILL_RESOURCES` names all its members. Every

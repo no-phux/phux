@@ -19,8 +19,8 @@ use std::cell::Cell;
 use phux_protocol::caps::BootstrapLimits;
 use phux_protocol::wire::DecodeError;
 use phux_protocol::wire::frame::{
-    FrameKind, MAX_APPEND_BYTES, MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS,
-    MAX_INPUT_TERMINAL_REPLY_BYTES, TYPE_BOOTSTRAP_CHUNK, TYPE_COMMAND, TYPE_HISTORY_PAGE,
+    FrameKind, MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS, MAX_INPUT_TERMINAL_REPLY_BYTES,
+    MAX_PUBLISH_BYTES, TYPE_BOOTSTRAP_CHUNK, TYPE_COMMAND, TYPE_HISTORY_PAGE,
     TYPE_HISTORY_REJECTED, TYPE_HISTORY_TOMBSTONE, TYPE_INPUT_TERMINAL_REPLY,
 };
 
@@ -221,14 +221,14 @@ fn oversized_terminal_reply_rejects_before_owned_bytes_allocation() {
 }
 
 #[test]
-fn oversized_append_resource_output_rejects_before_owned_bytes_allocation() {
-    // COMMAND (0x31) carrying APPEND_RESOURCE_OUTPUT (tag 0x1a): the payload
+fn oversized_publish_resource_state_rejects_before_owned_bytes_allocation() {
+    // COMMAND (0x31) carrying PUBLISH_RESOURCE_STATE (tag 0x42): the payload
     // is a u32-prefixed leaf `bytes` inside the positional command value. One
     // byte over the cap must be refused before the Vec copy is made.
-    let mut command = vec![0x1au8];
+    let mut command = vec![0x42u8];
     command.push(0); // ResourceId::Local tag
     command.extend_from_slice(&1_u32.to_be_bytes());
-    let payload_len = MAX_APPEND_BYTES + 1;
+    let payload_len = MAX_PUBLISH_BYTES + 1;
     command.extend_from_slice(&u32::try_from(payload_len).unwrap().to_be_bytes());
     command.extend(std::iter::repeat_n(0xA5u8, payload_len));
     let mut body = vec![TYPE_COMMAND];

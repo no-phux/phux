@@ -5,29 +5,6 @@
 /// registry rename.
 pub const SESSION_NAME_KEY: &str = "phux.session.name/v1";
 
-/// Encode a [`SESSION_NAME_KEY`] value: `current\0new`.
-#[must_use]
-pub fn encode_session_rename(current: &str, new_name: &str) -> Vec<u8> {
-    let mut value = current.as_bytes().to_vec();
-    value.push(0);
-    value.extend_from_slice(new_name.as_bytes());
-    value
-}
-
-/// Decode a [`SESSION_NAME_KEY`] value into `(current, new)`.
-///
-/// `None` for anything other than UTF-8 `current\0new` with both sides
-/// non-empty and no extra NULs.
-#[must_use]
-pub fn decode_session_rename(value: &[u8]) -> Option<(&str, &str)> {
-    let text = std::str::from_utf8(value).ok()?;
-    let (current, new_name) = text.split_once('\0')?;
-    if current.is_empty() || new_name.is_empty() || new_name.contains('\0') {
-        return None;
-    }
-    Some((current, new_name))
-}
-
 /// Conventional L3 metadata key creating a named session without attaching.
 ///
 /// ADR-0019 / ADR-0027. Value: UTF-8 JSON `{ "name", "command"?, "cwd"? }`
@@ -80,23 +57,6 @@ pub const VIEW_SIZE_RELEASE_KEY: &str = "phux.view.size-release/v1";
 /// the tag. Pickers group sessions that share the project side.
 pub const SESSION_PROJECT_KEY: &str = "phux.session.project/v1";
 
-/// Global key for the host a session is organized on.
-///
-/// Stored, not intercepted (`docs/organization.md`). Value: `name\0host`,
-/// both non-empty UTF-8. A `GET` returns the stored bytes. `DELETE` clears
-/// the tag. A focused satellite pane names its own host at save time; this
-/// tag is the host recorded for a pane on the attached server.
-pub const SESSION_HOST_KEY: &str = "phux.session.host/v1";
-
-/// Global key for the directory a session is organized in.
-///
-/// Stored, not intercepted (`docs/organization.md`). Value: `name\0directory`,
-/// both non-empty UTF-8. A `GET` returns the stored bytes. `DELETE` clears
-/// the tag. Workspace save uses this tag when it is set, so a directory the
-/// child could not enter still round-trips. The pane's own cwd stays the
-/// directory the process actually started in.
-pub const SESSION_DIRECTORY_KEY: &str = "phux.session.directory/v1";
-
 // Keep the key-specific names for clients using the original API.
 pub use decode_session_tag as decode_session_directory;
 pub use decode_session_tag as decode_session_host;
@@ -143,10 +103,6 @@ pub fn decode_session_keep_empty(value: &[u8]) -> Option<(&str, bool)> {
         _ => None,
     }
 }
-
-/// Terminal-scoped key holding the public native-agent launch recipe (a
-/// serialized `SpawnNativeAgent`) that `relaunch` replays. Stored opaquely.
-pub const RESOURCE_NATIVE_LAUNCH_KEY: &str = "phux.native-launch/v1";
 
 /// Terminal-scoped key holding freeform tags as a JSON array of unique,
 /// non-empty strings (`docs/scripting.md#organizing-panes`). Stored opaquely.
@@ -262,23 +218,6 @@ pub const RESOURCE_NOTE_HISTORY_KEY: &str = "phux.note-history/v1";
 /// first look is done. Clients must not set or delete it.
 pub const INSTALLED_AGENTS_KEY: &str = "phux.agents.installed/v1";
 
-/// Server-owned global index of OSC 7577 program-resume records.
-///
-/// JSON object keyed by the resource key's text form. Each value is
-/// `{ "command", "trusted", "tried" }` with `command` already escaped.
-/// The per-pane token is never included. Clients may read it and must not write it.
-pub const PROGRAM_RESUME_INDEX_KEY: &str = "phux.program-resume/v1";
-
-/// Server-computed global plan of what `phux restore` would do, answered
-/// on read and never stored.
-///
-/// JSON object keyed by the resource key's text form, one entry per
-/// Terminal a relaunch could start now: `{ "action": TEXT }` (`"shell"`,
-/// `"resume INTEGRATION session ID"`, `"run: COMMAND"`, ...) or
-/// `{ "refused": REASON }`, the reason the relaunch would be refused.
-/// Clients may read it and must not write it.
-pub const RESTORE_PLAN_KEY: &str = "phux.restore-plan/v1";
-
 /// Server-owned OSC 7501 record index and active status.
 pub const RESOURCE_PROGRAM_STATUS_KEY: &str = "phux.program-status/v1";
 
@@ -335,17 +274,6 @@ pub const APPROVAL_KEY_PREFIX: &str = "phux.approval/v1/";
 /// `approve` or `deny`. The server intercepts the write, classifies it as
 /// `SIGNAL` on the held action's subject, and stores nothing.
 pub const APPROVAL_DECIDE_KEY_PREFIX: &str = "phux.approval.decide/v1/";
-
-/// `Global`-scope key family a device registers a background-push grant
-/// under (`docs/protocol-files.md#background-push`).
-///
-/// `phux.push/v1/<device>` holds a client-owned UTF-8 JSON object naming the
-/// gateway the device trusts, the bearer secret that gateway minted for it,
-/// and the id the device knows this server by. The server posts a
-/// content-free notice there when an agent asks while the connection that
-/// wrote the key is gone, and, when the object says `"finished": true`, when
-/// an agent finishes.
-pub const PUSH_GRANT_KEY_PREFIX: &str = "phux.push/v1/";
 
 /// `Global`-scope key family a device registers its Lock Screen card under
 /// (`docs/protocol-files.md#live-activity`).

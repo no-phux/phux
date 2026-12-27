@@ -31,11 +31,9 @@ mod undo_close;
 
 use command_bodies::{
     checkout_decode_error, decode_acquire_input_command, decode_checkout_command,
-    decode_detach_clients_command, decode_file_upload_id, decode_get_file_command,
-    decode_get_terminal_state_command, decode_optional_client_id, decode_optional_sha256,
-    decode_put_file_command, decode_report_agent_state_command, decode_report_asked_command,
-    decode_resource_ids, decode_signal_terminal_command, decode_state_scope,
-    decode_subscribe_terminal_events_command,
+    decode_get_terminal_state_command, decode_optional_client_id, decode_put_file_command,
+    decode_report_asked_command, decode_resource_ids, decode_signal_terminal_command,
+    decode_state_scope,
 };
 use command_decode::decode_optional_key;
 pub(in crate::wire) use command_decode::{decode_command, unknown_command};

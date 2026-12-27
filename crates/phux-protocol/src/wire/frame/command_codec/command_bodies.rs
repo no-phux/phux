@@ -9,13 +9,6 @@ pub(super) fn decode_resource_ids(
     decode_u16_list(dec, decode_terminal_id)
 }
 
-pub(super) fn decode_detach_clients_command(dec: &mut Decoder<'_>) -> Result<Command, DecodeError> {
-    let session = dec.read_option("DetachClients.session tag", |d| {
-        Ok(d.read_str()?.to_owned())
-    })?;
-    Ok(Command::DetachClients { session })
-}
-
 pub(super) fn decode_get_terminal_state_command(
     dec: &mut Decoder<'_>,
 ) -> Result<Command, DecodeError> {
@@ -26,23 +19,6 @@ pub(super) fn decode_get_terminal_state_command(
         terminal_id,
         include_scrollback,
         max_scrollback_lines,
-    })
-}
-
-pub(super) fn decode_subscribe_terminal_events_command(
-    dec: &mut Decoder<'_>,
-) -> Result<Command, DecodeError> {
-    let terminal_id = decode_terminal_id(dec)?;
-    let count = usize::from(dec.read_u16_be()?);
-    let mut event_types = dec.bounded_capacity(count);
-    for _ in 0..count {
-        if let Some(et) = ResourceEventType::from_u8(dec.read_u8()?) {
-            event_types.push(et);
-        }
-    }
-    Ok(Command::SubscribeResourceEvents {
-        terminal_id,
-        event_types,
     })
 }
 
@@ -73,16 +49,6 @@ pub(super) fn decode_signal_terminal_command(
     })
 }
 
-pub(super) fn decode_report_agent_state_command(
-    dec: &mut Decoder<'_>,
-) -> Result<Command, DecodeError> {
-    let terminal_id = decode_terminal_id(dec)?;
-    let value = dec.read_u8()?;
-    let state = ReportedAgentState::from_u8(value)
-        .ok_or_else(|| DecodeError::unknown_enum("ReportedAgentState", value))?;
-    Ok(Command::ReportAgentState { terminal_id, state })
-}
-
 pub(super) fn decode_put_file_command(dec: &mut Decoder<'_>) -> Result<Command, DecodeError> {
     let upload_id = decode_file_upload_id(dec)?;
     let terminal_id = decode_terminal_id(dec)?;
@@ -99,22 +65,6 @@ pub(super) fn decode_put_file_command(dec: &mut Decoder<'_>) -> Result<Command, 
         data,
         final_chunk,
         sha256,
-    })
-}
-
-pub(super) fn decode_get_file_command(dec: &mut Decoder<'_>) -> Result<Command, DecodeError> {
-    let host = dec.read_option("GetFile.host tag", |d| Ok(d.read_str()?.to_owned()))?;
-    let path = dec.read_str()?.to_owned();
-    let offset = dec.read_u64_be()?;
-    let max_bytes = dec.read_u32_be()?;
-    if usize::try_from(max_bytes).is_ok_and(|max| max > MAX_FILE_UPLOAD_CHUNK) {
-        return Err(DecodeError::FileUploadLimitExceeded);
-    }
-    Ok(Command::GetFile {
-        host,
-        path,
-        offset,
-        max_bytes,
     })
 }
 
