@@ -42,10 +42,6 @@ const JUDGE: &str = "nothing there sorts panes into sessions; `phux mv` moves on
 
 /// Every such key, in the order of the reference.
 pub const UNUSED: &[Unused] = &[
-    row(
-        "defaults.term",
-        "every pane begins with `TERM=xterm-256color`; the startup file of your shell can set another",
-    ),
     does(
         "defaults.cwd-inheritance",
         "inherit-focused",
@@ -284,10 +280,7 @@ mod tests {
     #[test]
     fn a_setting_is_found_by_itself_and_by_its_table() {
         assert_eq!(of("voice.timeout-secs").map(|one| one.key), Some("voice"));
-        assert_eq!(
-            of("defaults.term").map(|one| one.key),
-            Some("defaults.term")
-        );
+        assert_eq!(of("defaults.term"), None);
         assert_eq!(of("defaults.shell"), None);
         assert_eq!(
             of("sidebar.hosts-provider").map(|one| one.key),

@@ -210,15 +210,12 @@ jobs:
       - &same
         name: Take the phux of a commit on BLOOD with the same Rust
         id: same
-        continue-on-error: true
         if: >-
-          inputs.channel == 'blood' && !inputs.built && github.ref != 'refs/heads/BLOOD' &&
+          inputs.channel == 'blood' && !inputs.built && !inputs.sign && github.ref != 'refs/heads/BLOOD' &&
           hashFiles('tools/src/blood/same-rust.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          git fetch -q --no-tags --depth=513 origin +refs/heads/BLOOD:refs/remotes/origin/BLOOD
-          bun tools/main.ts blood-same-rust take "$TARGET" target/release/phux "$GHOSTTY_DIR/bin/bphux"
+        run: bun tools/main.ts blood-same-rust take "$TARGET" target/release/phux "$GHOSTTY_DIR/bin/bphux"
       - &same-rust
         if: steps.same.outputs.run != ''
         run: echo "SAME_RUST=true" >> "$GITHUB_ENV"
