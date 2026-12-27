@@ -3300,7 +3300,6 @@ version = "0.192.4"
 dependencies = [
  "libghostty-vt",
  "phux-core",
- "phux-frozen",
  "phux-perf",
  "phux-protocol",
  "phux-vt",
