@@ -100,29 +100,3 @@ fn an_exact_name_beats_a_substring_and_ties_list_the_candidates() {
         Err(FindError::NoMatch { known: false })
     );
 }
-
-#[test]
-fn bounds_map_to_frame_pixels_through_origin_scale_and_downscale() {
-    let window = rect(100.0, 50.0, 800.0, 600.0);
-    let button = rect(120.0, 70.0, 60.0, 20.0); // centre 150,80 → 50,30 in the window
-    // A Retina capture: two pixels per point.
-    assert_eq!(frame_pixel(button, window, (1600, 1200)), Some((100, 60)));
-    // `--max-width 400`: half a pixel per point.
-    assert_eq!(frame_pixel(button, window, (400, 300)), Some((25, 15)));
-    // A window on a display left of the main one has a negative origin.
-    let left = rect(-1000.0, 0.0, 500.0, 400.0);
-    assert_eq!(
-        frame_pixel(rect(-990.0, 10.0, 20.0, 20.0), left, (500, 400)),
-        Some((20, 20))
-    );
-    // Outside the window, or nothing to scale by.
-    assert_eq!(
-        frame_pixel(rect(0.0, 0.0, 10.0, 10.0), window, (800, 600)),
-        None
-    );
-    assert_eq!(frame_pixel(button, window, (0, 0)), None);
-    assert_eq!(
-        frame_pixel(button, rect(0.0, 0.0, 0.0, 0.0), (800, 600)),
-        None
-    );
-}

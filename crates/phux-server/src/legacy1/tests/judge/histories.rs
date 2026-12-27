@@ -86,7 +86,7 @@ fn word(debug: &impl std::fmt::Debug) -> String {
 }
 
 impl Play {
-    fn new() -> Result<Self, String> {
+    fn new() -> Self {
         let mut org = Org::new(
             AuthorityId::from_bytes([9; 16]),
             SessionKey::from_bytes([8; 16]),
@@ -94,12 +94,12 @@ impl Play {
             Stamp(1),
         );
         org.ensure_arrangements(&mut SequentialKeys::new(*b"thefirst"));
-        Ok(Self {
+        Self {
             org,
             keys: Keys::default(),
             gone: Gone::default(),
             done: BTreeMap::new(),
-        })
+        }
     }
 
     fn happens(&mut self, event: &Event) -> Result<(), Fault> {
@@ -226,22 +226,19 @@ impl Report {
 }
 
 /// The first fault of a history, if it has one.
-fn play(events: &[Event]) -> Result<Option<Fault>, String> {
-    let mut play = Play::new()?;
+fn play(events: &[Event]) -> Option<Fault> {
+    let mut play = Play::new();
     for event in events {
         if let Err(fault) = play.happens(event) {
-            return Ok(Some(fault));
+            return Some(fault);
         }
     }
-    Ok(None)
+    None
 }
 
 /// One of the author's histories, up to its first fault.
-fn history(
-    seed: u64,
-    done: &mut BTreeMap<String, usize>,
-) -> Result<Option<(Fault, Vec<Event>)>, String> {
-    let mut play = Play::new()?;
+fn history(seed: u64, done: &mut BTreeMap<String, usize>) -> Option<(Fault, Vec<Event>)> {
+    let mut play = Play::new();
     let mut world = World {
         dice: Dice(seed),
         org: play.org.clone(),
@@ -270,7 +267,7 @@ fn history(
         }
         let result = events.last().map_or(Ok(()), |event| play.happens(event));
         if let Err(fault) = result {
-            return Ok(Some((fault, events)));
+            return Some((fault, events));
         }
         if let Some(Event::Asked(command, _)) = events.last()
             && play.org.receipt(&command.operation).is_some()
@@ -282,12 +279,12 @@ fn history(
     for (what, times) in play.done {
         *done.entry(what).or_default() += times;
     }
-    Ok(None)
+    None
 }
 
 /// The same fault with as little as possible happening before it: runs of
 /// events go, then any two, as what made something goes only with what used it.
-fn shrink(fault: &Fault, mut events: Vec<Event>) -> Result<(Fault, Vec<Event>), String> {
+fn shrink(fault: &Fault, mut events: Vec<Event>) -> (Fault, Vec<Event>) {
     let mut best = fault.clone();
     let mut width = events.len() / 2;
     while width > 0 {
@@ -295,7 +292,7 @@ fn shrink(fault: &Fault, mut events: Vec<Event>) -> Result<(Fault, Vec<Event>), 
         while at < events.len() {
             let mut fewer = events.clone();
             fewer.drain(at..(at + width).min(events.len()));
-            match play(&fewer)?.filter(|found| found.is_like(fault)) {
+            match play(&fewer).filter(|found| found.is_like(fault)) {
                 Some(found) => (best, events) = (found, fewer),
                 None => at += width,
             }
@@ -307,7 +304,7 @@ fn shrink(fault: &Fault, mut events: Vec<Event>) -> Result<(Fault, Vec<Event>), 
         let mut fewer = events.clone();
         fewer.remove(b);
         fewer.remove(a);
-        if let Some(found) = play(&fewer)?.filter(|found| found.is_like(fault)) {
+        if let Some(found) = play(&fewer).filter(|found| found.is_like(fault)) {
             (best, events) = (found, fewer);
             (a, b) = (0, 1);
         } else if b + 1 < events.len() {
@@ -316,7 +313,7 @@ fn shrink(fault: &Fault, mut events: Vec<Event>) -> Result<(Fault, Vec<Event>), 
             (a, b) = (a + 1, a + 2);
         }
     }
-    Ok((best, events))
+    (best, events)
 }
 
 /// Requests that must each have been judged often, damage, and what is rare
@@ -375,10 +372,10 @@ fn what_is_read_is_what_the_records_mean_after_every_step() -> Result<(), String
     let many = set("PROPTEST_CASES").unwrap_or(300);
     let mut done = BTreeMap::new();
     for seed in first..first + many {
-        let Some((fault, events)) = history(seed, &mut done)? else {
+        let Some((fault, events)) = history(seed, &mut done) else {
             continue;
         };
-        let (fault, events) = shrink(&fault, events)?;
+        let (fault, events) = shrink(&fault, events);
         let tale: Vec<_> = events.iter().map(|event| format!("{event:?}")).collect();
         let tale = tale.join("\n  ");
         return Err(format!("seed {seed}: {fault:?}\n  {tale}"));

@@ -8,4 +8,3 @@
 
 pub mod detect;
 pub mod document;
-pub mod reads;
