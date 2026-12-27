@@ -37,6 +37,7 @@ pub fn App.settle(mut a: App) -> bool {
 priv fn App.settle_once(mut a: App) -> bool {
     a.tend_quick()
     a.tend_stowed()
+    a.end_closing()
     let less = a.windows.any({ w => w.closed })
     a.windows.retain { w => !w.closed }
     for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }

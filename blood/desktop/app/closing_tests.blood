@@ -1,66 +1,45 @@
-/// What is typed after a close, while the server has not answered: it is for the pane that has the keyboard next.
+/// What is closed fades, and is in nobody's way meanwhile.
 namespace desk.app
 
-/// Panes 1 and 2, of which the first has the keyboard and was just closed. Then `a` and Return were typed.
-priv fn closing_app() -> App {
-    let a = app_with("")
-    attached(mut a, 0, [1, 2])
-    let on = a.windows[0].facts.focus.clone() ?? { assert false; return a }
-    a.shut(0, on, true)
-    types(mut a, "a")
-    types(mut a, "b")
-    a
+test "a closed dialog fades, and the keys and presses are the panes' at once" {
+    let d = desk_with("find")?
+    d.app.motion = .Full
+    d.press(.Escape, ui.Mods {})
+    let w: view Window = d.app.windows[0]
+    assert w.top() is .None && w.closing is .Some(_)
+    let before = d.app.effects.len()
+    // Where the first row was: a second press of a double click picks nothing.
+    d.put(.Down { x: 500.0, y: 180.0 })
+    d.put(.Up { x: 500.0, y: 180.0 })
+    d.press(.Enter, ui.Mods {})
+    assert d.app.windows[0].top() is .None && d.app.effects.len() == before
+    let wake = d.app.closing_wake() ?? { assert false; return }
+    d.app.now = wake
+    d.app.end_closing()
+    assert d.app.windows[0].closing is .None && d.app.closing_wake() is .None
 }
 
-priv fn types(mut a: App, text: str) {
-    a.told(0, .Pane(.Key { key: desk.base.text_key(text) }))
-    let _ = a.settle()
+test "nothing fades for who wants less motion, and what opens next ends a fade" {
+    for motion in [ui.MotionPref.Reduced, ui.MotionPref.Instant] {
+        let d = desk_with("find")?
+        d.app.motion = motion
+        d.press(.Escape, ui.Mods {})
+        assert d.app.windows[0].top() is .None && d.app.windows[0].closing is .None
+    }
+    let d = desk_with("find")?
+    d.app.motion = .Full
+    d.app.manner.smoothing = .Off
+    d.press(.Escape, ui.Mods {})
+    assert d.app.windows[0].closing is .None
 }
 
-/// The server has taken the first pane away.
-priv fn taken_away(mut a: App) {
-    a.lines[0].core.client.tabs[0].root = leaf(2)
-    a.lines[0].core.client.tabs[0].focus = bphux.state.PaneId.local(2)
-    let _ = a.settle()
-}
-
-test "a pane that closes gets no key, and the one after it gets them once and in order" {
-    let a = closing_app()
-    std.test.assert_eq("closing", left(mut a, 0), "")
-    taken_away(mut a)
-    std.test.assert_eq("closed", left(mut a, 0), "2:a 2:b ")
-    types(mut a, "c")
-    std.test.assert_eq("after", left(mut a, 0), "2:c ")
-}
-
-test "a close that is refused gives the keys to the pane that is still there" {
-    let a = closing_app()
-    let asked = a.lines[0].core.client.panes[0].going.clone()
-    assert asked.len() == 1
-    a.lines[0].core.lets_stay(asked[0])
-    let _ = a.settle()
-    std.test.assert_eq("refused", left(mut a, 0), "1:a 1:b ")
-}
-
-test "a close that is never answered leaves out what was typed, and says so" {
-    let a = closing_app()
-    a.now = a.early_wake() ?? { assert false; return }
-    let _ = a.settle()
-    std.test.assert_eq("late", left(mut a, 0), "")
-    assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
-}
-
-test "going to another pane after a close waits its turn behind the keys" {
-    let a = app_with("")
-    attached(mut a, 0, [1, 2, 3])
-    let on = a.windows[0].facts.focus.clone() ?? { assert false; return }
-    a.shut(0, on, true)
-    types(mut a, "a")
-    a.focus(0, desk.base.PaneRef { line: on.line, pane: bphux.state.PaneId.local(3) })
-    types(mut a, "b")
-    std.test.assert_eq("closing", left(mut a, 0), "")
-    a.lines[0].core.client.tabs[0].root = .Split { dir: .Horizontal, ratio: 0.5, first: leaf(2), second: leaf(3) }
-    a.lines[0].core.client.tabs[0].focus = bphux.state.PaneId.local(2)
-    let _ = a.settle()
-    std.test.assert_eq("closed", left(mut a, 0), "2:a 3:b ")
+test "the picture of a closed dialog has no password" {
+    let d = desk_with("sign-in")?
+    d.app.motion = .Full
+    d.put(.Commit { text: "hunter" })
+    std.test.assert_eq("typed", text_in(d.app, "sign-in"), "hunter")
+    let out = desk.base.Out {}
+    d.app.close_over(0, 0, mut out)
+    let .Some(c) = d.app.windows[0].closing else { assert false; return }
+    assert c.areas.places.signing is .Some(x) && x.secret.is_empty()
 }

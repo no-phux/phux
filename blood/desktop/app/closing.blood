@@ -1,0 +1,46 @@
+/// What lies over the window and is closed. It fades as it came, and for that it is drawn as it was at that moment.
+/// Only the picture stays: the keys and the presses go to the panes from the first moment on.
+namespace desk.app
+
+/// By then the slowest fade is over. It is not waited for: nothing depends on it.
+priv const FADES_NS: u64 = 300000000
+
+pub struct Closing { pub areas: Areas, pub facts: desk.base.Facts, pub until: u64 }
+
+/// Closes what is at that place, and tells its area.
+pub fn App.close_over(mut a: App, w: u64, i: u64, mut out: desk.base.Out) {
+    let was = a.windows[w].facts.clone()
+    let shut = a.windows[w].facts.over.remove(i) ?? { return }
+    a.windows[w].closing = .None
+    let last = !desk.base.is_beside(shut.area) && a.windows[w].facts.over.all({ o => desk.base.is_beside(o.area) })
+    if last && a.motion is .Full && !(a.manner.smoothing is .Off) {
+        was.over = [shut.clone()]
+        a.windows[w].closing = .Some(Closing { areas: a.windows[w].areas.pictured(), facts: was, until: a.now + FADES_NS })
+    }
+    a.windows[w].heard(shut.area, .Shut { what: shut.what }, mut out)
+}
+
+/// The same areas for a last picture. What was typed for ssh does not stay for that.
+priv fn Areas.pictured(a: Areas) -> Areas {
+    let out = a.clone()
+    out.places.forget_secret()
+    out
+}
+
+/// Lets go of what has faded.
+pub fn App.end_closing(mut a: App) {
+    for w in mut a.windows { if w.closing is .Some(c) { if a.now >= c.until { w.closing = .None } } }
+}
+
+pub fn App.closing_wake(a: App) -> Option<u64> {
+    let first: Option<u64> = .None
+    for w in a.windows { if w.closing is .Some(c) { first = .Some(std.num.min(first ?? c.until, c.until)) } }
+    first
+}
+
+/// What comes over the window with `style` and is there, or fades and takes nothing any more.
+/// It is one layer, or the words of a dialog would be seen through its ground.
+priv fn fading(style: ui.Style, there: bool) -> ui.Style { ui.Style { opacity: if there { 1.0 } else { 0.0 }, animate: true, group_opacity: true, ..style } }
+
+/// For the node that was drawn last.
+priv fn untouched(there: bool, mut v: ui.View<Msg>) { if !there { v.describe(ui.DISABLED, ""); v.decorative() } }

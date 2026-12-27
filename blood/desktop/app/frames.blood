@@ -66,6 +66,7 @@ pub struct Window {
     /// Any of it can be seen by a person. Pictures rest while it cannot.
     pub seen: bool = true,
     priv between: Between = .No,
+    pub closing: Option<Closing> = .None,
 }
 
 /// Where the window's own buttons are now. True when that is new.
