@@ -32,7 +32,7 @@ priv fn parent_group(group: str) -> str {
 
 priv fn tabs(f: desk.base.Facts, rows: [str], current: str, terminal: bool, mut v: ui.View<Msg>) {
     let size = if f.window.w < 440.0 { desk.base.SMALL } else { desk.base.BODY }
-    let track = ui.Style { bg: .Some(f.look.side), radius: desk.base.ROUND, pad: ui.Insets.all(3.0) }
+    let track = ui.Style { bg: .Some(f.look.side), radius: f.look.finish.control, pad: ui.Insets.all(3.0) }
     let key = if terminal { "terminal" } else { "sections" }
     v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: TAB_H }, gap: 2.0, style: v.style(track) }) { mut v =>
         for first in navigation_rows(rows, terminal) {
@@ -89,7 +89,7 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
         toggle(f, value == "On", mut v)
         return
     }
-    let box = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), radius: desk.base.ROUND, bg: .Some(f.look.side) }
+    let box = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), radius: f.look.finish.control, bg: .Some(f.look.side) }
     v.row("choice", ui.Box { w: .Hug, max_w: std.num.min(f.window.w * 0.44, 240.0), h: .Fixed { pt: desk.base.BUTTON }, align: .Center, gap: desk.base.PAD, style: v.style(box) }) { mut v =>
         desk.base.one_line("value", value, .Hug, ink, mut v)
         v.text("arrow", "›", v.style(desk.base.words(desk.base.TITLE, f.look.quiet)))
@@ -105,8 +105,8 @@ priv fn switched(name: str) -> bool {
 }
 
 priv fn toggle(f: desk.base.Facts, on: bool, mut v: ui.View<Msg>) {
-    let track = ui.Style { bg: .Some(if on { f.look.accent } else { f.look.edge }), radius: desk.base.ROUNDER, pad: ui.Insets.all(3.0) }
+    let track = ui.Style { bg: .Some(if on { f.look.accent } else { f.look.edge }), radius: f.look.finish.pill, pad: ui.Insets.all(3.0) }
     v.row("switch", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 20.0 }, justify: if on { .End } else { .Start }, style: v.style(track) }) { mut v =>
-        v.rect("knob", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(if on { f.look.ground } else { f.look.text }), radius: desk.base.ROUNDER }) })
+        v.rect("knob", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(if on { f.look.ground } else { f.look.text }), radius: f.look.finish.pill }) })
     }
 }

@@ -26,7 +26,7 @@ pub fn button_later<Msg>(f: Facts, key: str, label: str, mut v: ui.View<Msg>, mo
 
 /// A lower one, for a row or beside a name.
 pub fn small_button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: ui.View<Msg>, move msg: Msg) {
-    v.button_box(key, label, .Hug, .Fixed { pt: 20.0 }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), radius: 5.0, font: ui.Font.sized(SMALL, ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
+    v.button_box(key, label, .Hug, .Fixed { pt: 20.0 }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), font: ui.Font.sized(SMALL, ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
 }
 
 pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
@@ -36,17 +36,28 @@ pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
         .Bare => (f.look.quiet, ui.Color.clear(), f.look.under),
         .Warns => (f.look.warn, f.look.warn.with_alpha(0.14), f.look.warn.with_alpha(0.24)),
     }
-    ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: ROUND, bg: .Some(ground), hover_bg: .Some(under), ..words(BODY, ink) }
+    ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(under), ..words(BODY, ink) }
 }
 
 /// How wide and how high it is.
 pub const PICTURE: f32 = 26.0
 
+/// The same stack and plus on the sidebar and the session prompt.
+pub fn session_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle) {
+    p.line(ui.canvas.Pt.new(1.0, 5.0), ui.canvas.Pt.new(8.0, 1.5), pen)
+    p.line(ui.canvas.Pt.new(8.0, 1.5), ui.canvas.Pt.new(15.0, 5.0), pen)
+    for y in [5.0f32, 8.5, 12.0] { p.line(ui.canvas.Pt.new(1.0, y), ui.canvas.Pt.new(8.0, y + 3.5), pen) }
+    p.line(ui.canvas.Pt.new(8.0, 8.5), ui.canvas.Pt.new(15.0, 5.0), pen)
+    p.line(ui.canvas.Pt.new(8.0, 12.0), ui.canvas.Pt.new(11.0, 10.5), pen)
+    p.line(ui.canvas.Pt.new(11.0, 14.0), ui.canvas.Pt.new(17.0, 14.0), pen)
+    p.line(ui.canvas.Pt.new(14.0, 11.0), ui.canvas.Pt.new(14.0, 17.0), pen)
+}
+
 /// Shows or hides the list: a window with a column on its left. `name` is what a screen reader says.
 pub fn list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg) {
     v.stack("list-button", ui.Box.fixed(PICTURE, PICTURE)) { mut v =>
         // The name lies under the picture and has no colour.
-        let look = v.style(ui.Style { radius: ROUND, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
+        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), color: .Some(ui.Color.clear()), font: ui.Font.sized(4.0, ui.FACE_REGULAR), text_trim: .Cap })
         v.button_box("press", name, .Fill, .Fill, look, move msg)
         let at = ui.Insets.xy((PICTURE - 16.0) / 2.0, (PICTURE - 12.0) / 2.0)
         v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: at }) }) { mut v =>

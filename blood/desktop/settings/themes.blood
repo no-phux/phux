@@ -18,7 +18,16 @@ pub struct Theme {
     pub ansi: [vt.Rgb; 16] = [vt.Rgb { r: 236, g: 233, b: 226 }; 16],
 }
 
-pub fn Theme.ink(t: Theme) -> desk.base.Ink { desk.base.Ink { fg: t.fg, bg: t.bg, cursor: t.cursor, ansi: t.ansi, dark: t.dark } }
+pub fn Theme.ink(t: Theme) -> desk.base.Ink {
+    let ink = desk.base.Ink { fg: t.fg, bg: t.bg, cursor: t.cursor, ansi: t.ansi, dark: t.dark }
+    if t.from is .House {
+        let (accent, good, quiet) = palette_overrides(t.id)
+        if accent is .Some(bits) { ink.accent = .Some(desk.base.rgb_of(bits)) }
+        if good is .Some(bits) { ink.good = .Some(desk.base.rgb_of(bits)) }
+        if quiet is .Some(bits) { ink.quiet = .Some(desk.base.rgb_of(bits)) }
+    }
+    ink
+}
 
 priv fn house() -> Vec<Theme> {
     let out: Vec<Theme> = [Theme { title: "System", from: .System }, ours("Dark", .Dark, .Dark), ours("Light", .Light, .Light)]

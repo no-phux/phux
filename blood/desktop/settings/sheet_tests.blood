@@ -6,7 +6,7 @@ test "Terminal groups Mac keyboard choices and General opens with update checks"
         let first = sections(rows)
         assert [section_title(rows[i - 1]) for i in navigation_rows(rows, false)] == ["Appearance", "Terminal", "Notifications", "General"]
         assert [group_title(rows[i - 1]) for i in navigation_rows(rows, true)] == ["Typography", "Cursor", "Input"]
-        assert rows[first[0]..(first[1] - 1)] == ["theme", "motion", "keys"]
+        assert rows[first[0]..(first[1] - 1)] == ["theme", "interface-style", "motion-style", "motion", "keys"]
         assert rows[first[1]..(first[2] - 1)] == ["font", "size", "padding"]
         assert rows[first[2]..(first[3] - 1)] == ["cursor", "rounded", "cursor-motion", "laser"]
         assert rows[first[4]..(first[5] - 1)] == ["notes", "ended"]

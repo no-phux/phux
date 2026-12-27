@@ -15,7 +15,7 @@ pub struct PaneRef { pub line: LineId, pub pane: bphux.state.PaneId }
 pub fn if_any(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
 
 pub struct Facts {
-    pub smoothing: Smoothing = .Medium,
+    pub smoothing: Timing = Timing {},
     /// What this window shows side by side.
     pub frames: Vec<Frame> = [],
     /// The lines between panes, whatever is on each side.

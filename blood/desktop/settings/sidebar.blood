@@ -5,7 +5,7 @@ priv const SIDE: f32 = 196.0
 priv fn wide(f: desk.base.Facts) -> bool { f.window.w >= 720.0 && f.window.h >= 500.0 }
 
 priv fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>) {
-    let style = ui.Style { bg: .Some(f.look.side), pad: ui.Insets.xy(desk.base.PAD, desk.base.ASKS), radius: desk.base.ROUNDER }
+    let style = ui.Style { bg: .Some(f.look.side), pad: ui.Insets.xy(desk.base.PAD, desk.base.ASKS), radius: f.look.finish.panel }
     v.col("sidebar", ui.Box { w: .Fixed { pt: SIDE }, h: .Fill, gap: 4.0, style: v.style(style) }) { mut v =>
         desk.base.list_title(f, "Settings", mut v)
         search(s, f, mut v)
@@ -24,7 +24,7 @@ priv fn sidebar(s: State, f: desk.base.Facts, current: str, mut v: ui.View<Msg>)
 }
 
 priv fn search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let style = ui.Style { bg: .Some(f.look.under), radius: desk.base.ROUNDER, pad: ui.Insets.xy(desk.base.PAD, 0.0) }
+    let style = ui.Style { bg: .Some(f.look.under), radius: f.look.finish.panel, pad: ui.Insets.xy(desk.base.PAD, 0.0) }
     v.row("search", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, align: .Center, gap: 7.0, style: v.style(style) }) { mut v =>
         v.canvas_static("glass", ui.Size { w: 14.0, h: 14.0 }) { mut p =>
             let ink = ui.canvas.StrokeStyle { width: 1.5, ink: f.look.quiet }
@@ -59,7 +59,7 @@ priv fn destination(f: desk.base.Facts, key: str, title: str, here: bool, move m
             "check-update" => ("↓", f.look.good),
             _ => ("⌘", f.look.accent),
         }
-        let tile = ui.Style { bg: .Some(color.with_alpha(0.16)), radius: desk.base.ROUND }
+        let tile = ui.Style { bg: .Some(color.with_alpha(0.16)), radius: f.look.finish.control }
         v.row("tile", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(tile) }) { mut v =>
             v.decorative()
             v.text("mark", mark, v.style(ui.Style { font: ui.Font.sized(desk.base.SMALL, ui.FACE_SEMIBOLD), ..desk.base.words(desk.base.SMALL, color) }))

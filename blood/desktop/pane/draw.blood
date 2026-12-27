@@ -3,19 +3,28 @@ namespace desk.pane
 /// Draws the panes in view, each at its place, and their names above them.
 pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
     for i in 0..f.frames.len() {
-        names(f, f.frames[i], i, mut v)
-        v.stack_at("frame", i, ui.Box.fill()) { mut v =>
-            for k in 0..f.frames[i].tiles.len() {
-                let t: view desk.base.Tile = f.frames[i].tiles[k]
-                at(mut v, "pane", k, t.at) { mut v => tile(s, f, t, if f.frames[i].notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { BESIDE } else { 0.0 }, panes, pages, mut v) }
-            }
-            for k in 0..f.frames[i].still.len() {
-                let t: view desk.base.Tile = f.frames[i].still[k]
-                at(mut v, "still", k, t.at) { mut v => still(f, t, panes, pages, mut v) }
-            }
+        let frame: view desk.base.Frame = f.frames[i]
+        names(f, frame, i, mut v)
+        for t in frame.tiles {
+            // Blood skips hits at zero opacity. Keep the terminal's target
+            // underneath the picture so a page can still handle its own hits.
+            placed(t.pane, "input", t.at, ui.Style {}, mut v) { mut v => target(f, t, mut v) }
+            let back = if frame.notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 { BESIDE } else { 0.0 }
+            placed(t.pane, "pane", t.at, desk.base.reveal_pane(f), mut v) { mut v => tile(s, f, t, back, panes, pages, mut v) }
+        }
+        for t in frame.still {
+            placed(t.pane, "still", t.at, ui.Style {}, mut v) { mut v => still(f, t, panes, pages, mut v) }
         }
     }
     here_mark(f, mut v)
+}
+
+/// A split can insert before a sibling. Fade only the new identity within this
+/// connection. The column fills the window; its padding places text and hits
+/// at their final coordinates from the first frame.
+priv fn placed(on: desk.base.PaneRef, name: str, r: ui.Rect, style: ui.Style, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let look = ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, ..style }
+    v.col_at("$name:${on.line.n}:${on.line.gen}:${on.pane.host}", on.pane.id.to_u64(), ui.Box.fill().with_style(v.style(look))) { mut v => body(mut v) }
 }
 
 /// A box at that place of a stack.
@@ -38,6 +47,10 @@ priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: 
         if back > 0.0 { pale(f, t, back, mut v) }
         if !s.composing.is_empty() && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
     }
+}
+
+priv fn target(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    v.rect("target", ui.Box.fixed(t.at.w, t.at.h))
     v.describe(0, t.name)
     v.on_input { move e => match e.kind {
         .Key { .. } | .Text { .. } | .KeyUp { .. } | .Focus | .Blur | .Mods | .Composing { .. } => .Pass,
@@ -66,8 +79,8 @@ priv fn picture(t: desk.base.Tile, g: view Glass, follows: bool, manner: desk.ba
 priv const CARET: motion.Spring = motion.Spring { duration: 0.05, bounce: 0.0 }
 
 priv fn glide(t: desk.base.Tile, g: view Glass, manner: desk.base.Manner, mut cursor: ui.terminal.CursorPaint, mut v: ui.View<Msg>) {
-    let smoothing = manner.cursor_motion ?? manner.smoothing
-    if smoothing is .Off || g.cursor is .Some(_) { return }
+    let smoothing = manner.cursor_timing()
+    if smoothing.level is .Off || g.cursor is .Some(_) { return }
     let .Some((col, row)) = g.view.movable_cursor() else { return }
     // A tile can change panes or pan to another part of a larger grid.
     let id = "${t.pane.line.n}:${t.pane.line.gen}:${t.pane.pane.host}:${t.pane.pane.id}:${t.left}:${t.top}:${g.cursor_epoch}"

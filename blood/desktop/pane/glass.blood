@@ -64,6 +64,9 @@ pub struct Panes {
     priv shape: Option<vt.CursorShape> = .None,
     /// A theme file's colours are in use, so a text-size change must not put the house colours back.
     priv custom: bool = false,
+    priv accent: Option<vt.Rgb> = .None,
+    priv good: Option<vt.Rgb> = .None,
+    priv quiet: Option<vt.Rgb> = .None,
 }
 
 pub fn Panes.new() -> Panes {
@@ -108,7 +111,7 @@ pub fn Panes.selected(p: Panes, pane: desk.base.PaneRef) -> bool {
 
 /// Another theme. The window takes its colours from it too. A text-size change keeps a theme file's colours.
 pub fn Panes.themed(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32) -> desk.base.Look {
-    if p.custom && p.kind == kind { return desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg) }
+    if p.custom && p.kind == kind { return p.look(size) }
     p.custom = false
     p.wear(kind, size, .None)
 }
@@ -119,6 +122,9 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
     p.kind = kind
     p.palette = one.term.palette.clone()
     p.custom = ink is .Some(_)
+    p.accent = if ink is .Some(c) { c.accent } else { .None }
+    p.good = if ink is .Some(c) { c.good } else { .None }
+    p.quiet = if ink is .Some(c) { c.quiet } else { .None }
     if ink is .Some(c) {
         p.palette.base_fg = c.fg
         p.palette.base_bg = c.bg
@@ -132,7 +138,15 @@ pub fn Panes.wear(mut p: Panes, kind: ui.terminal.ThemeKind, size: f32, ink: Opt
         g.seen = .None
         g.fitted = false
     }
-    desk.base.Look.of(kind, size, p.palette.base_fg, p.palette.base_bg)
+    p.look(size)
+}
+
+priv fn Panes.look(p: Panes, size: f32) -> desk.base.Look {
+    let look = desk.base.Look.of(p.kind, size, p.palette.base_fg, p.palette.base_bg)
+    if p.accent is .Some(c) { look.accent = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    if p.good is .Some(c) { look.good = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    if p.quiet is .Some(c) { look.quiet = ui.Color.srgb(c.r, c.g, c.b, 1.0) }
+    look
 }
 
 /// The cursor the person asked for, until they leave it to the program.

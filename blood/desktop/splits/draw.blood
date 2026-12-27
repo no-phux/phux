@@ -7,10 +7,22 @@ pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
         let x: view desk.base.Frame = f.frames[i]
         if x.tiles.is_empty() && x.still.is_empty() { at(mut v, "empty", i, x.body) { mut v => empty(f, x, mut v) } }
     }
-    for i in 0..f.dividers.len() {
-        let d: view desk.base.Divider = f.dividers[i]
-        let look = ui.Style { pad: ui.Insets { left: d.at.x, top: d.at.y, right: 0.0, bottom: 0.0 }, ..desk.base.comes(f, 0.0) }
-        v.col_at("divider", i, ui.Box.fill().with_style(v.style(look))) { mut v => divider(f, d, mut v) }
+    for d in f.dividers {
+        let look = ui.Style { pad: ui.Insets { left: d.at.x, top: d.at.y, right: 0.0, bottom: 0.0 }, ..desk.base.reveal_pane(f) }
+        v.col(divider_key(d.of), ui.Box.fill().with_style(v.style(look))) { mut v => divider(f, d, mut v) }
+    }
+}
+
+/// A split in one branch must not replay the entrances of later branches.
+priv fn divider_key(edge: desk.base.Edge) -> str {
+    match edge {
+        .Split { line, path } => {
+            let route = std.text.join([if second { "1" } else { "0" } for second in path], "")
+            "split:${line.n}:${line.gen}:$route"
+        },
+        .Frames { before, after } => "frames:$before:$after",
+        .List => "list",
+        .Dock => "dock",
     }
 }
 

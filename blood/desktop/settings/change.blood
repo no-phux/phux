@@ -14,6 +14,14 @@ priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out)
         "meta" => write_config(mut s, f, [set_string("rune.option-as-meta", meta_beside(read_now(s).manner.meta, by))], mut out),
         "size" => command(mut s, f, desk.base.named(if by < 0 { "smaller-text" } else { "bigger-text" }), .None, mut out),
         "scrollback" => step_scroll(mut s, f, by, mut out),
+        "interface-style" => {
+            let next = if read_now(s).manner.finish == finish_of("angular") { "classic" } else { "angular" }
+            write_desk(mut s, f, [set_string("interface-style", next)], mut out)
+        },
+        "motion-style" => {
+            let next = if read_now(s).manner.motion is .Smooth { "snappy" } else { "smooth" }
+            write_desk(mut s, f, [set_string("motion", next)], mut out)
+        },
         "motion" => step_motion(mut s, f, by, mut out),
         "cursor-motion" => step_cursor_motion(mut s, f, by, mut out),
         "padding" => write_desk(mut s, f, [set_value("padding", pad_beside(read_now(s).manner.pad, by))], mut out),

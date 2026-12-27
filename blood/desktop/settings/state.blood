@@ -255,7 +255,7 @@ priv fn change_setting(mut s: State, f: desk.base.Facts, name: str, read: Read, 
         "repeat" => write_desk(mut s, f, [set_value("key-repeat", flipped(read.repeat_letters))], mut out),
         "rounded" => write_desk(mut s, f, [set_value("cursor-rounded", flipped(read.manner.rounded))], mut out),
         "laser" => write_desk(mut s, f, [set_value("cursor-laser", flipped(read.manner.laser))], mut out),
-        "meta" => nudge(mut s, f, 1, mut out),
+        "meta" | "interface-style" | "motion-style" => nudge(mut s, f, 1, mut out),
         "copy" => write_config(mut s, f, [set_value("rune.copy-on-select", flipped(read.copy))], mut out),
         "bell" => write_config(mut s, f, [set_value("rune.activity.bell.sound", flipped(read.manner.bell))], mut out),
         "notes" => write_config(mut s, f, [set_string("notifications.mode", if read.notes { "off" } else { "system" })], mut out),
@@ -365,7 +365,7 @@ priv fn matches_setting(name: str, query: str) -> bool {
 
 pub fn value_of(name: str, read: Read, mac: bool) -> str {
     match name {
-        "theme" | "font" | "size" | "motion" | "padding" => appearance_value(name, read),
+        "theme" | "font" | "size" | "interface-style" | "motion-style" | "motion" | "padding" => appearance_value(name, read),
         "cursor" | "rounded" | "laser" | "cursor-motion" => cursor_value(name, read),
         "scrollback" => "${read.scrollback} lines",
         "repeat" => repeat_label(read.repeat_letters),
@@ -398,6 +398,8 @@ priv fn appearance_value(name: str, read: Read) -> str {
         "theme" => theme_value(read),
         "font" => if read.fonts.is_empty() { "System" } else { read.fonts[0].clone() },
         "size" => "${read.size} pt",
+        "interface-style" => if read.manner.finish == finish_of("angular") { "Angular" } else { "Classic" },
+        "motion-style" => if read.manner.motion is .Smooth { "Smooth" } else { "Snappy" },
         "motion" => SMOOTHING[level_of(read.manner.smoothing)].2.clone(),
         _ => if read.manner.pad > 0.0 { "${read.manner.pad.round().to_i64()} pt" } else { "None" },
     }

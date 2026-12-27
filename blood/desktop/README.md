@@ -103,6 +103,21 @@ To add to an area, change only its folder. When it needs a fact or an ask that i
 `app/` in a commit of its own and push that first, since others build on those files. To add an area, copy
 the folder `waiting` and add its lines to `app/areas.blood`.
 
+## Appearance
+
+Under **Settings → Appearance**, choose **Theme** for colors and **Interface style** for shapes and depth.
+For example, `theme = "cyber-terminal"` works with both `interface-style = "classic"` (rounded, the default)
+and `interface-style = "angular"` (flat). Changing one leaves the other alone.
+`motion = "smooth"` (default) or `"snappy"` changes how quickly the interface settles. `motion-smoothing = "off"`
+turns it off. An explicit `cursor-motion` keeps its own timing. The system's reduced motion preference still applies.
+
+Desktop and phone share [themes.json](../../crates/phux-design/tokens/src/themes.json) for colors, including
+optional `accent`, `quiet` and `good` overrides. [finishes.json](../../crates/phux-design/tokens/src/finishes.json)
+defines corner radii in points (`control`, `panel`, `pill`, `icon`) and `depth` from 0 (flat) to 1 (full relief).
+Run `bun tools/main.ts design-gen` and `bun tools/main.ts design-gen --check` after editing either catalog.
+
+Draw with `f.look` and `f.look.finish`. Keep hit areas, keyboard behavior and accessibility independent of style.
+
 ## Check and look
 
 From the root of the repo. The first build takes some minutes, later ones seconds.

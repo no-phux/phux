@@ -17,14 +17,19 @@ pub fn dialog_top(f: Facts, stand: Stand) -> f32 { if stand is .Middle { FREE } 
 /// It goes at once: `ui` would fade what is in it half as fast as itself, and the words would stay after their card.
 pub fn comes(f: Facts, rise: f32) -> ui.Style { ui.Style { fade_enter: true, enter_dy: rise, transition: f.smoothing.curve(MOVES) } }
 
+/// Give a pane, its header and the new divider longer to appear than a menu.
+pub fn reveal_pane(f: Facts) -> ui.Style {
+    ui.Style { fade_enter: true, transition: f.smoothing.curve(motion.Spring { duration: 0.17, bounce: 0.0 }) }
+}
+
 /// What has nothing in it also fades away.
 pub fn fades(f: Facts) -> ui.Style { ui.Style { fade_exit: true, ..comes(f, 0.0) } }
 
 /// The ground of what lies over the window.
 pub fn raised(f: Facts) -> ui.Style {
     ui.Style {
-        bg: .Some(f.look.raised), radius: ROUNDER, border_w: 1.0, border: .Some(f.look.edge), blocks_input: true,
-        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: if f.look.kind is .Dark { 0.55 } else { 0.22 },
+        bg: .Some(f.look.raised), radius: f.look.finish.panel, border_w: 1.0, border: .Some(f.look.edge), blocks_input: true,
+        shadow_blur: 36.0, shadow_dy: 14.0, shadow_alpha: f.look.finish.depth * if f.look.kind is .Dark { 0.55 } else { 0.22 },
     }
 }
 

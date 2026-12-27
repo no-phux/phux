@@ -186,9 +186,14 @@ pub enum Ask {
 @derive(Copy, Eq)
 pub enum Meta { Off, Both, Left, Right }
 
+@derive(Copy, Eq)
+pub enum Motion { Smooth, Snappy }
+
 /// How the panes look and behave, besides colours and text size.
 @derive(Copy, Eq)
 pub struct Manner {
+    pub finish: Finish = Finish {},
+    pub motion: Motion = .Smooth,
     pub smoothing: Smoothing = .Medium,
     pub cursor_motion: Option<Smoothing> = .None,
     pub rounded: bool = false,
@@ -221,8 +226,10 @@ pub enum Notices {
 }
 
 /// Colours taken from a theme file. The pane's own colours still win where it set them.
-@derive(Copy)
 pub struct Ink {
+    pub accent: Option<vt.Rgb> = .None,
+    pub good: Option<vt.Rgb> = .None,
+    pub quiet: Option<vt.Rgb> = .None,
     pub fg: vt.Rgb,
     pub bg: vt.Rgb,
     pub cursor: vt.Rgb,

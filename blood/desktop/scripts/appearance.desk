@@ -1,0 +1,35 @@
+# Color, geometry and motion can change independently.
+# before mkdir -p "$XDG_CONFIG_HOME/phux"; printf 'theme = "cyber-terminal"\n' > "$XDG_CONFIG_HOME/phux/desktop.toml"
+focus
+size 1000 640
+wait $
+run split-right
+type echo cyber-$((2+2))
+key enter
+wait cyber-4
+run settings
+wait Cyber Terminal
+wait Classic
+click Interface style
+wait Angular
+click Motion style
+wait Snappy
+shot cyber-settings.png
+key escape
+wait This computer
+shot cyber-split.png
+run toggle-list
+gone This computer
+run toggle-list
+wait This computer
+run settings
+wait Snappy
+click Theme
+wait keep it
+key home
+click Light
+wait Snappy
+wait Angular
+key escape
+wait cyber-4
+shot light-split.png

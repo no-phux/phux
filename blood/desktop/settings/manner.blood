@@ -33,10 +33,32 @@ pub fn Read.room(mut r: Read, own: str, doc: toml.Value) {
     r.manner.pad = r.number("Line ${line_of(own, "padding")} of desktop.toml", doc, "padding", (0.0, 40.0), 0.0)
     r.manner.rounded = r.switch_value(own, doc, "cursor-rounded", false)
     r.manner.laser = r.switch_value(own, doc, "cursor-laser", false)
+    r.manner.finish = finish_of(r.interface_style(own, doc))
+    r.manner.motion = r.motion_style(own, doc)
     let app = r.motion_level(own, doc, "motion-smoothing")
     let cursor = r.motion_level(own, doc, "cursor-motion")
     r.manner.smoothing = app ?? .Medium
     r.manner.cursor_motion = cursor
+}
+
+priv fn Read.interface_style(mut r: Read, own: str, doc: toml.Value) -> str {
+    if doc.get("interface-style") is .None { return "classic" }
+    let id = doc.get_str("interface-style") ?? ""
+    if id == "classic" || id == "angular" { return id }
+    r.fault = "Line ${line_of(own, "interface-style")} of desktop.toml: interface-style must be classic or angular."
+    "classic"
+}
+
+priv fn Read.motion_style(mut r: Read, own: str, doc: toml.Value) -> desk.base.Motion {
+    if doc.get("motion") is .None { return .Smooth }
+    match doc.get_str("motion") ?? "" {
+        "smooth" => .Smooth,
+        "snappy" => .Snappy,
+        _ => {
+            r.fault = "Line ${line_of(own, "motion")} of desktop.toml: motion must be smooth or snappy."
+            .Smooth
+        },
+    }
 }
 
 priv fn Read.motion_level(mut r: Read, own: str, doc: toml.Value, key: str) -> Option<desk.base.Smoothing> {

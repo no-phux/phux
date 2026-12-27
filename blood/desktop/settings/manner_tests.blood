@@ -55,6 +55,64 @@ test "holding letters repeats by default on Mac and the choice survives restart"
     }
 }
 
+test "Interface style saves independently of theme and motion" {
+    let s = loaded("", "theme = \"nord\"\nmotion = \"snappy\"\n")
+    let f = facts()
+    let row = sheet(false).find_index({ name => name == "interface-style" }) ?? 0
+    assert row > 0 && value_of("interface-style", read_now(s), false) == "Classic"
+    for name in ["Angular", "Classic"] {
+        let out = desk.base.Out {}
+        if name == "Angular" { update(mut s, f, .Pick { row }, mut out) }
+        else { update(mut s, f, .Nudge { by: -1 }, mut out) }
+        let text = saved_text(desk_of(s), out)
+        assert text.contains("interface-style = \"${name.lower()}\"")
+        heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
+        let read = read_now(s)
+        assert read.fault.is_empty() && value_of("interface-style", read, false) == name
+        assert theme_value(read) == "Nord" && read.manner.motion is .Snappy
+        assert (read.manner.finish.control == 0.0) == (name == "Angular")
+        assert out.asks.any({ ask => ask is .Manner { manner } && manner.finish == read.manner.finish })
+    }
+}
+
+test "invalid interface styles report both choices and fall back to Classic" {
+    for text in ["interface-style = false\n", "interface-style = \"flat\"\n"] {
+        let read = read_of([], "motion = \"snappy\"\n${text}")
+        assert read.fault == "Line 2 of desktop.toml: interface-style must be classic or angular."
+        assert read.manner.finish == finish_of("classic") && read.manner.motion is .Snappy
+    }
+}
+
+test "motion style saves independently of smoothing and respects reduced motion" {
+    let s = loaded("", "# keep\nmotion-smoothing = \"off\"\ncursor-motion = \"low\"\n")
+    let f = facts()
+    let row = sheet(false).find_index({ name => name == "motion-style" }) ?? 0
+    assert row > 0 && value_of("motion-style", read_now(s), false) == "Smooth"
+    for name in ["Snappy", "Smooth"] {
+        let out = desk.base.Out {}
+        if name == "Snappy" { update(mut s, f, .Pick { row }, mut out) }
+        else { update(mut s, f, .Nudge { by: -1 }, mut out) }
+        assert out.asks[0] is .Save { what, .. } && what == "desk"
+        let text = saved_text(desk_of(s), out)
+        assert text.contains("# keep") && text.contains("motion = \"${name.lower()}\"")
+        heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
+        let read = read_now(s)
+        assert read.fault.is_empty() && value_of("motion-style", read, false) == name
+        assert read.manner.smoothing is .Off && read.manner.cursor_motion is .Some(.Low)
+        assert read.manner.window_motion(.Reduced) is .Reduced
+        assert read.manner.window_motion(.Instant) is .Instant
+        assert out.asks.any({ ask => ask is .Manner { manner } && manner.motion == read.manner.motion })
+    }
+}
+
+test "invalid motion styles report the allowed choices and fall back to Smooth" {
+    for text in ["motion = false\n", "motion = \"fast\"\n"] {
+        let read = read_of([], "motion-smoothing = \"high\"\n${text}")
+        assert read.fault.starts_with("Line 2 of desktop.toml")
+        assert read.manner.motion is .Smooth && read.fault.contains("motion must be smooth or snappy")
+    }
+}
+
 test "motion smoothing steps through saved levels and applies each change" {
     let s = loaded("", "# keep\n")
     let f = facts()
