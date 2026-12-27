@@ -60,7 +60,8 @@ test "a key wakes a resting socket and only its pane's first output skips the pi
         assert a.lines[0].server.watch() is .Some(_)
         let rx = std.bytes.Bytes.new()
         bphux.pong(mut rx, 1)
-        desk.line.frames(mut rx, mut a.lines[0].core, mut a.lines[0].server.typing)?
+        assert std.os.send(theirs, rx.view_of())? == rx.len()
+        let _ = a.lines[0].server.read(mut a.lines[0].core)
         assert a.lines[0].server.typing.probe is .None
         assert a.news(false) is .Nothing && p.wake() is .None
         a.lines[0].core.printed = true

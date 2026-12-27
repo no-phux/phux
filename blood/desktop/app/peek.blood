@@ -23,16 +23,64 @@ priv fn peek_tab(f: desk.base.Facts, r: desk.list.Row) -> Option<view desk.base.
     .None
 }
 
+priv fn Window.preview_tab(w: Window) -> Option<view desk.base.Tab> {
+    let s: view desk.list.State = w.areas.list
+    let .Some((row, y)) = s.preview else { return .None }
+    if s.pull is .Some(_) || w.areas.splits.carried is .Some(_) || w.top() is .Some(_) { return .None }
+    if peek_at(w.drawn(), y) is .None { return .None }
+    peek_tab(w.drawn(), row)
+}
+
+priv fn Window.wanted_previews(w: Window) -> Vec<desk.base.PaneRef> {
+    if w.stowed || !(w.between is .No) { return [] }
+    let f: view desk.base.Facts = w.drawn()
+    if w.areas.splits.carried is .Some(on) {
+        if f.tile(on) is .None && f.share(on) is .None && f.row(on) is .Some(_) { return [on.clone()] }
+        return []
+    }
+    let .Some(tab) = w.preview_tab() else { return [] }
+    [p.pane.clone() for p in tab.panes if f.tile(p.pane) is .None && f.share(p.pane) is .None]
+}
+
+pub fn App.tend_previews(mut a: App) -> bool {
+    let wanted: Vec<(desk.base.PaneRef, f32)> = []
+    for w in a.windows {
+        for on in w.wanted_previews() { wanted.push((on.clone(), w.facts.window.scale)) }
+    }
+    let kept: Vec<desk.base.PaneRef> = []
+    let changed = false
+    for i in 0..a.lines.len() {
+        if preview_line(mut a.lines[i], mut a.panes, wanted, mut kept, a.now) { changed = true }
+    }
+    let before = a.panes.previews.len()
+    a.panes.previews.retain { g => kept.contains(g.pane) }
+    changed || before != a.panes.previews.len()
+}
+
+priv fn preview_line(mut l: desk.line.Line, mut panes: desk.pane.Panes, wanted: Vec<(desk.base.PaneRef, f32)>, mut kept: Vec<desk.base.PaneRef>, now: u64) -> bool {
+    let line = l.id
+    l.preview([x.0.pane.clone() for x in wanted if x.0.line == line], now)
+    let changed = false
+    l.server.pictures { id, picture =>
+        let on = desk.base.PaneRef { line, pane: id.clone() }
+        kept.push(on.clone())
+        if picture is .Some(p) && wanted.find({ x => x.0 == on }) is .Some(x) {
+            panes.preview(on, p.rows, p.cols, p.bytes, x.1)
+            changed = true
+        }
+    }
+    changed
+}
+
 priv fn peek(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
     let s: view desk.list.State = w.areas.list
     let .Some((row, y)) = s.preview else { return }
-    if s.pull is .Some(_) || w.areas.splits.carried is .Some(_) || w.top() is .Some(_) { return }
+    let .Some(tab) = w.preview_tab() else { return }
     let f: view desk.base.Facts = w.drawn()
     let at = peek_at(f, y) ?? { return }
     let list = v.scope_id().child("beside").child("shown").child("side").child("list").child("list")
     let id = list.child("tree").child("rows").child("row").index(row.same()).child("in")
     if !v.hover_within(id) || v.hover_within(id.child("close")) || v.hover_within(id.child("pop")) { return }
-    let .Some(tab) = peek_tab(f, row) else { return }
     let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }
     v.stack("peek", ui.Box.fill().with_style(v.style(ui.Style { pad, ..desk.base.comes(f, 3.0) }))) { mut v =>
         tab_card(f, tab, panes, at, mut v)

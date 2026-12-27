@@ -10,7 +10,8 @@ linux wait Ctrl+Shift+D
 mac wait Cmd+D
 shot finder-split.png
 key enter
-gone Split
+gone Commands
+wait shell @3
 # Letters outside ASCII go one at a time, and Tab moves the marked row. What is typed stays in the field.
 linux key ctrl-shift-k
 mac key cmd-k
