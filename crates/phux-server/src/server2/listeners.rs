@@ -26,7 +26,7 @@ use super::old::Old;
 use super::rights::{self, Rights};
 use super::socket::{Entry, accept_outside};
 use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
-use crate::auth::{BearerAdmission, ConnectionIdentity, Standing};
+use crate::auth::{BearerAdmission, ConnectionIdentity, Link, LinkTo, Standing};
 use crate::edge2::No;
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
 use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError};
@@ -92,6 +92,26 @@ impl fmt::Debug for Outside {
 }
 
 impl Server {
+    /// Whether what the link was made for is still there. A block that was
+    /// closed and opened again can have the key it had, and is younger than the
+    /// link: so this holds also when the end of the link could not be written.
+    pub(super) fn has_what_it_shows(&self, link: Link) -> bool {
+        let created = match link.to {
+            LinkTo::Session(key) => {
+                let session = self
+                    .known
+                    .session(phux_core::SessionKey::from_bytes(*key.as_bytes()));
+                session.map(|session| session.created)
+            }
+            LinkTo::Block(key) => {
+                let block = self.known.block(BlockKey::from_bytes(*key.as_bytes()));
+                block.map(|block| block.created)
+            }
+        };
+        let made = u64::try_from(link.made.as_millisecond()).unwrap_or(0);
+        created.is_some_and(|created| created.as_millis() <= made)
+    }
+
     /// Browser links to a block that is gone, and can't come back, end with it.
     pub(super) fn end_links_to(&self, block: BlockKey) {
         let (Some(outside), Some(key)) = (&self.outside, ResourceKey::new(*block.as_bytes()))
@@ -219,6 +239,8 @@ pub(super) struct Who {
     pub(super) caller: Caller,
     /// The same for the audit log.
     pub(super) actor: AuditActor,
+    /// The browser link it came with.
+    pub(super) link: Option<Link>,
 }
 
 impl Guests {
@@ -261,6 +283,10 @@ impl Guests {
             return None;
         }
         let credential = identity.credential.as_ref();
+        let link = credential.and_then(Link::of);
+        if link.is_some_and(|link| !host.with(|server, _| server.has_what_it_shows(link))) {
+            return None;
+        }
         let grant = self.policy.authorize_hello(&identity.peer, credential);
         let grant = grant.await.ok()?;
         let caller = if grant.is_owner() {
@@ -284,6 +310,7 @@ impl Guests {
             bearer,
             caller,
             actor: audit_actor(identity),
+            link,
         })
     }
 }

@@ -85,8 +85,9 @@ its live connections end at once, with no overlap.
 `phux share link` makes a [link](./remote-reference.md#share-links) that shows one
 session, or one block and nothing beside it: `inventory,observe` on one
 `session:KEY` or one `resource:KEY`, and it always ends. Its holder sees all of a
-session. Of a block they see all that it has, with its whole history, and the
-names of its session and tab. They can't type, resize, close or open anything.
+session, also what is opened or shared there later. Of a block they see all that it
+has, with its whole history, and the names of its session and tab. They can't type,
+resize, close or open anything.
 
 Only the WebSocket listener takes such a link. It ends when its time is over, with
 `phux pair revoke ID`, and with the block: when that is closed and can't be brought

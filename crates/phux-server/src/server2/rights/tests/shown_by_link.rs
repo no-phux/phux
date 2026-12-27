@@ -2,21 +2,23 @@
 //! its tab and its session, and no trace of what is beside it.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use jiff::{SignedDuration, Timestamp};
 use phux_core::block::{Share, Side};
-use phux_protocol::ids::ResourceKey;
+use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::policy::TransportType;
 
 use super::guest::{size, view};
 use super::*;
-use crate::auth::{LinkTo, ReloadingTokenStore, mint_share_link};
+use crate::auth::{ConnectionIdentity, LinkTo, ReloadingTokenStore, mint_share_link};
 use crate::policy::{PolicyEngine as _, ScopedPolicy};
+use crate::server2::listeners::Guests;
 use crate::test_support::peer;
 use crate::workload::ReloadingWorkloadRegistry;
 
-/// The grant that a server in paired mode gives to a browser with a link.
-async fn by_link(dir: &Path, to: LinkTo) -> Tested<ConnectionGrant> {
+/// Who comes with a new link, and the policy of a server in paired mode.
+fn comes(dir: &Path, to: LinkTo) -> Tested<(ConnectionIdentity, ScopedPolicy)> {
     let tokens = dir.join("remote-tokens");
     let ends = Timestamp::now() + SignedDuration::from_hours(1);
     let made = mint_share_link(&tokens, to, ends)?;
@@ -25,8 +27,16 @@ async fn by_link(dir: &Path, to: LinkTo) -> Tested<ConnectionGrant> {
     let came = store.authenticate_browser(&secret).ok_or("no such link")?;
     let records = ReloadingWorkloadRegistry::load(dir.join("registry"))?;
     let policy = ScopedPolicy::paired(records.into());
-    let peer = peer(TransportType::WebSocket);
-    Ok(policy.authorize_hello(&peer, Some(&came)).await?)
+    let mut identity = ConnectionIdentity::from(peer(TransportType::WebSocket));
+    identity.credential = Some(came);
+    Ok((identity, policy))
+}
+
+/// The grant that it gives to a browser with a link.
+async fn by_link(dir: &Path, to: LinkTo) -> Tested<ConnectionGrant> {
+    let (who, policy) = comes(dir, to)?;
+    let grant = policy.authorize_hello(&who.peer, who.credential.as_ref());
+    Ok(grant.await?)
 }
 
 fn reads_host(request_id: u32) -> FromClient {
@@ -140,4 +150,36 @@ async fn a_link_to_a_block_shows_it_and_nothing_beside_it() -> Tested {
         Ok(())
     };
     LocalSet::new().run_until(shows).await
+}
+
+/// A block that its creator takes back and offers again has the key it had, and
+/// is as old as the second time. The store of links is told nothing here, as
+/// when it could not be written.
+#[tokio::test(start_paused = true)]
+async fn an_old_link_does_not_show_what_has_the_key_later() -> Tested {
+    let refused = async {
+        let dir = tempfile::tempdir()?;
+        let place = Place::new().await?;
+        let block = place.block(LINE, place.ours).await?;
+        let block_key = ResourceKey::new(*block.as_bytes()).ok_or("no key")?;
+        let session = SessionKey::new(*place.ours.as_bytes()).ok_or("no key")?;
+        let (to_block, policy) = comes(dir.path(), LinkTo::Block(block_key))?;
+        let (to_session, _) = comes(dir.path(), LinkTo::Session(session))?;
+        let guests = Guests::new(Arc::new(policy));
+        let is_in = async |who: &_| guests.who(&place.host, who).await.is_some();
+        for link in [&to_block, &to_session] {
+            assert!(is_in(link).await);
+            let mut older = link.clone();
+            let made = older.credential.as_mut().ok_or("no link")?;
+            made.issued_at -= SignedDuration::from_hours(1);
+            assert!(!is_in(&older).await, "made before what it names");
+        }
+        let mut owner = place.join(&ConnectionGrant::owner());
+        let closes = Request::close(CloseTarget::Block(block), 0);
+        assert_eq!(reason(owner.apply(&closes).await?), "done");
+        assert!(!is_in(&to_block).await, "it is closed");
+        assert!(is_in(&to_session).await);
+        Ok(())
+    };
+    LocalSet::new().run_until(refused).await
 }

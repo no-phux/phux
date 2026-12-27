@@ -86,6 +86,30 @@ pub(crate) fn end_links_to(path: &Path, block: ResourceKey) -> Result<bool, Auth
     Ok(super::lifecycle::revoke_where(path, is_to_it)?.is_some())
 }
 
+/// A link that somebody came with.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Link {
+    /// What it shows.
+    pub(crate) to: LinkTo,
+    /// When it was made. What came to be later under the same key is something
+    /// else, which it does not show.
+    pub(crate) made: Timestamp,
+}
+
+impl Link {
+    /// `None` for every other credential, and for a link that names nothing.
+    pub(crate) fn of(credential: &AuthenticatedCredential) -> Option<Self> {
+        let [scope] = credential.scopes.as_slice() else {
+            return None;
+        };
+        let to = LinkTo::of(&ScopeGrant::parse(scope).ok()?.selector)?;
+        is_share_link(credential).then_some(Self {
+            to,
+            made: credential.issued_at,
+        })
+    }
+}
+
 /// Whether `credential` is a share link.
 #[must_use]
 pub(crate) fn is_share_link(credential: &AuthenticatedCredential) -> bool {
