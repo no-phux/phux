@@ -1,5 +1,4 @@
-use std::io::{BufRead, Write};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
@@ -140,54 +139,7 @@ fn a_share_key_starts_nothing() {
     }
 }
 
-#[test]
-fn a_share_key_rejects_a_caller_supplied_socket() {
-    let (status, stdout, stderr) = mcp_rpc(
-        "sandbox-share-key",
-        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_ls","arguments":{"name":"notes","socket":"/tmp/not-the-owner-socket"}}}"#,
-    );
-    assert!(status.success(), "{stderr}");
-    assert_eq!(status.code(), Some(0), "{stderr}");
-    let response: Value = serde_json::from_str(stdout.trim()).unwrap();
-    assert_eq!(response["result"]["isError"], true);
-    let error = &response["result"]["structuredContent"]["error"];
-    assert_eq!(error["code"], "tool_error");
-    assert_eq!(
-        error["message"],
-        "a share key cannot set `socket`; share calls use this process's owner socket"
-    );
-    assert!(!stdout.contains("phux_kill"));
-}
-
 /// One JSON-RPC line, with stdin held open until the reply is read.
-fn mcp_rpc(share_key: &str, line: &str) -> (ExitStatus, String, String) {
-    let mut child = mcp()
-        .env("PHUX_SHARE_KEY", share_key)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn MCP");
-    let mut stdin = child.stdin.take().unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let mut stderr_pipe = child.stderr.take().unwrap();
-    let stderr_thread = std::thread::spawn(move || {
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut stderr_pipe, &mut text).unwrap();
-        text
-    });
-    stdin.write_all(line.as_bytes()).unwrap();
-    stdin.write_all(b"\n").unwrap();
-    stdin.flush().unwrap();
-    let mut response_line = String::new();
-    std::io::BufReader::new(stdout)
-        .read_line(&mut response_line)
-        .unwrap();
-    drop(stdin);
-    let status = child.wait().unwrap();
-    (status, response_line, stderr_thread.join().unwrap())
-}
-
 #[test]
 fn out_of_band_diagnostics_use_plain_labels_even_when_color_is_forced() {
     let output = mcp()

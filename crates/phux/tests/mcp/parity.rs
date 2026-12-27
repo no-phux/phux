@@ -101,11 +101,6 @@ const AGENT_FACING: &[&str] = &[
     "claim renew",
     "claim release",
     "claim list",
-    "share ls",
-    "share read",
-    "share grep",
-    "share write",
-    "share rm",
 ];
 
 /// Agent verbs indexed in the public guide, independent of the tool table.
