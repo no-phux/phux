@@ -20,7 +20,7 @@ import { Failure, required, UsageError } from "../lib/command.ts";
 import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import { desk } from "./desk.ts";
-import { latePhux, lateServer } from "./late.ts";
+import { lateBy, latePhux, lateServer } from "./late.ts";
 import { Server } from "./rig.ts";
 
 /** The app must be done by then, or it hangs. Each wait of a script has a limit of its own. */
@@ -168,7 +168,7 @@ async function drive(
   else await server.create("work");
   const bin = join(folder, "bin");
   mkdirSync(bin, { recursive: true });
-  const late = Number(process.env["DESK_LATE"] ?? 0);
+  const late = lateBy(process.env["DESK_LATE"]);
   if (late > 0) latePhux(phux, folder, bin, late);
   else symlinkSync(phux, join(bin, "phux"));
   writeFileSync(join(folder, "home", "ask"), ASKS[options.line], { mode: 0o755 });

@@ -2,6 +2,15 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect, createServer, type Server as Listener } from "node:net";
 import { basename, join } from "node:path";
+import { UsageError } from "../lib/command.ts";
+
+/** The milliseconds of `DESK_LATE`; 0 without it. */
+export function lateBy(said: string | undefined): number {
+  if (said === undefined || said === "") return 0;
+  if (!/^\d+$/.test(said))
+    throw new UsageError(`DESK_LATE is milliseconds, such as 300, and not ${said}`);
+  return Number(said);
+}
 
 /** Puts a `phux` into `bin` that starts so much later. A script may put another in its place. */
 export function latePhux(phux: string, folder: string, bin: string, ms: number): void {

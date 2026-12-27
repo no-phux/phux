@@ -3,9 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { latePhux, lateServer } from "./late.ts";
+import { lateBy, latePhux, lateServer } from "./late.ts";
 
 const LATE = 200;
+
+test("a delay that is no number is refused, so that no run is on time by mistake", () => {
+  expect([undefined, "", "0", "300"].map(lateBy)).toEqual([0, 0, 0, 300]);
+  for (const bad of ["300ms", "-1", "0.3"]) expect(() => lateBy(bad)).toThrow("DESK_LATE");
+});
 
 test("the app hears late what the server and phux say, and all of it in order", async () => {
   const folder = mkdtempSync(join(tmpdir(), "late-"));
