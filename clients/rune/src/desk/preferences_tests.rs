@@ -10,6 +10,28 @@ fn configuration(endpoint: &str) -> Configuration {
     serde_json::from_value(serde_json::json!({"endpoint": endpoint})).unwrap()
 }
 
+fn configured() -> Configuration {
+    let mut configuration = configuration("quic://localhost:8788");
+    configuration.name = Some("private mini".into());
+    configuration.certificate_pin = Some("11".repeat(32));
+    configuration.token = Some("22".repeat(32));
+    configuration.session = Some("work".into());
+    configuration
+}
+
+fn assert_reopens_as_saved(theme: &'static crate::theme::Theme, path: &std::path::Path) {
+    let mut saved = configured();
+    saved.resume = true;
+    let reopened = state_with_identity(saved, None).unwrap();
+    assert!(reopened.link.prefer_remembered);
+    assert_eq!(reopened.settings.font_size, 16.0);
+    assert_eq!(reopened.settings.theme, Some(theme));
+    assert_eq!(reopened.settings.phone_style.id(), "angular");
+    assert!(!reopened.settings.square_phone_corners);
+    assert_eq!(reopened.prefs.get::<bool>("tour_offered"), Some(false));
+    assert_eq!(reopened.prefs.path(), Some(path));
+}
+
 #[test]
 fn public_native_factories_load_save_and_reopen_only_private_preferences() {
     isolated_preferences(
@@ -22,14 +44,6 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             seed.set("font_size", &15.0_f32).unwrap();
             seed.set("tour_offered", &false).unwrap();
             let before = std::fs::read(&path).unwrap();
-            let configured = || {
-                let mut configuration = configuration("quic://localhost:8788");
-                configuration.name = Some("private mini".into());
-                configuration.certificate_pin = Some("11".repeat(32));
-                configuration.token = Some("22".repeat(32));
-                configuration.session = Some("work".into());
-                configuration
-            };
             let mut first = state(configured()).unwrap();
             assert_eq!(first.prefs.path(), Some(path.as_path()));
             assert_eq!(first.settings.font_size, 15.0);
@@ -64,16 +78,7 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             assert_eq!(first.settings.phone_style.id(), "classic");
             first.choose_phone_style("angular");
             drop(first);
-            let mut saved = configured();
-            saved.resume = true;
-            let reopened = state_with_identity(saved, None).unwrap();
-            assert!(reopened.link.prefer_remembered);
-            assert_eq!(reopened.settings.font_size, 16.0);
-            assert_eq!(reopened.settings.theme, Some(cyber));
-            assert_eq!(reopened.settings.phone_style.id(), "angular");
-            assert!(!reopened.settings.square_phone_corners);
-            assert_eq!(reopened.prefs.get::<bool>("tour_offered"), Some(false));
-            assert_eq!(reopened.prefs.path(), Some(path.as_path()));
+            assert_reopens_as_saved(cyber, &path);
         },
     );
 }

@@ -86,3 +86,27 @@ test "a focused narrow detached pane keeps a drag handle and pop-back without ho
     let _ = scene.input_serial_with(mut h, .Up { x, y: 17.0 }, 1, draw_header, press_header)
     assert h.out.asks[0] is .Run { act, on: .Some(p) } && act.name == "pop-back" && p == t.pane
 }
+
+test "a button in the head stays where it is when the pointer comes to it" {
+    let t = tile_of()
+    t.name = "shell"
+    t.head = ui.Rect.new(0.0, 0.0, 400.0, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, 400.0, 100.0)
+    t.below = 3
+    let h = Header { f: facts(t) }
+    h.f.focus = .Some(desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(2) })
+    let scene = ui.Scene.open<Msg>(256, 400.0, 122.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    let below = strip_id(t).child("label").child("below")
+    let r = scene.rect_of(below) ?? { assert false; return }
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    scene.input_with(mut h, .Move { x, y }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(below) is .Some(now) && now.x == r.x
+    h.out.asks.clear()
+    let _ = scene.input_serial_with(mut h, .Down { x, y }, 1, draw_header, press_header)
+    let _ = scene.input_serial_with(mut h, .Up { x, y }, 1, draw_header, press_header)
+    assert h.out.asks.any({ a => a is .Touch { on, touch: .Bottom } && on == t.pane })
+}
