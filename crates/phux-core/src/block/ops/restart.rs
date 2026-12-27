@@ -51,6 +51,13 @@ impl Model {
             .map(|open| (open.block, open.run.id))
     }
 
+    /// Whether nobody said yet that this run ended. Its block may be gone.
+    #[must_use]
+    pub fn is_open(&self, block: BlockKey, run: RunId) -> bool {
+        self.open_runs()
+            .any(|open| (open.block, open.run.id) == (block, run))
+    }
+
     /// Every run that may be going, on a block or without one.
     fn open_runs(&self) -> impl Iterator<Item = OpenRun<'_>> {
         let blocks = self.blocks().filter_map(|block| {

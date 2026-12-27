@@ -29,7 +29,7 @@ use crate::state::OsKeys;
 
 type Answer = Result<(), No>;
 
-fn not_found(what: &str) -> No {
+pub(super) fn not_found(what: &str) -> No {
     No::new(
         ErrorCode::NotFound,
         "not_found",
@@ -37,7 +37,7 @@ fn not_found(what: &str) -> No {
     )
 }
 
-fn not_yet(what: &str) -> No {
+pub(super) fn not_yet(what: &str) -> No {
     let why = format!("this server does not do {what} yet");
     No::new(ErrorCode::Unsupported, "not_yet", why)
 }
@@ -49,6 +49,7 @@ impl Server {
         let (request, is_for_another) = heading(&message);
         let operation = match &message {
             FromClient::Apply(ask) => Some(ask.operation),
+            FromClient::BlockCall(ask) => Some(ask.operation),
             _ => None,
         };
         let name = message.spec().name;
@@ -87,6 +88,9 @@ impl Server {
                 Ok(())
             }
             FromClient::SizeClaim(ask) => self.size_claim(client, &ask),
+            FromClient::LeaseClaim(ask) => self.lease_claim(client, &ask, now),
+            FromClient::BlockRead(ask) => self.use_method(client, ask.into()),
+            FromClient::BlockCall(ask) => self.use_method(client, ask.into()),
             FromClient::Seen(ask) => {
                 if let Some(one) = self.clients.get(&client) {
                     let news = self.live.seen(&self.known, &one.viewer(), &ask.looked, now);
@@ -95,6 +99,7 @@ impl Server {
                 self.done(client, ask.request_id);
                 Ok(())
             }
+            FromClient::AskAnswer(ask) => self.answer(client, &ask, now),
             _ => Err(not_yet(name)),
         };
         if let Err(no) = answer {
@@ -113,7 +118,7 @@ impl Server {
         }
     }
 
-    fn done(&self, client: u32, request_id: u32) {
+    pub(super) fn done(&self, client: u32, request_id: u32) {
         let done = Done {
             request_id,
             operation: None,
@@ -222,7 +227,7 @@ impl Server {
     }
 
     /// The block a client named, if there is one it may know of.
-    fn seen_block(&self, client: &Client, asked: wire::BlockRef) -> Result<&Block, No> {
+    pub(super) fn seen_block(&self, client: &Client, asked: wire::BlockRef) -> Result<&Block, No> {
         let key = BlockKey::from_bytes(*asked.block.as_bytes());
         let block = self.known.block(key).filter(|_| self.is_here(asked.host));
         let block = block.filter(|block| client.viewer().sees_row(block));
@@ -325,6 +330,9 @@ impl Server {
             let why = "this view takes no such input";
             return self.refuse_input(id, input.seq, "no_input", why);
         };
+        if let Some(no) = self.held_from(block, id.0) {
+            return self.refuse_with(id, input.seq, no);
+        }
         if input.act.is_typing() {
             self.typed_in(block, id);
         }
@@ -357,7 +365,10 @@ impl Server {
     }
 
     fn refuse_input(&self, id: ViewId, seq: u64, reason: &str, why: &str) {
-        let no = No::new(ErrorCode::InvalidCommand, reason, why);
+        self.refuse_with(id, seq, No::new(ErrorCode::InvalidCommand, reason, why));
+    }
+
+    fn refuse_with(&self, id: ViewId, seq: u64, no: No) {
         let refused = ViewRefused {
             stream: id.1,
             input: Some(seq),

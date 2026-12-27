@@ -113,8 +113,11 @@ fn prepare_tick_renders_only_rows_the_pool_rebuilt() {
     t.vt_write(b"TWO");
     synth.prepare_tick(&t).expect("partial tick");
     assert_eq!(synth.last_rendered_rows, 1, "only the written row");
-    assert!(synth.tick_rows[1].starts_with(b"\x1b[0mTWO"));
-    assert!(synth.tick_rows[0].starts_with(b"\x1b[0mone"), "kept row 0");
+    assert!(synth.tick_rows[1].starts_with(b"\x1b[K\x1b[0mTWO"));
+    assert!(
+        synth.tick_rows[0].starts_with(b"\x1b[K\x1b[0mone"),
+        "kept row 0"
+    );
 }
 
 /// The agent detector's and `GET_SCREEN`'s viewport projection reads the
@@ -134,7 +137,7 @@ fn screen_state_leaves_the_next_tick_incremental() {
     let _ = synth.screen_state(&t, 0).expect("second projection");
     synth.prepare_tick(&t).expect("partial tick");
     assert_eq!(synth.last_rendered_rows, 1, "only the written row");
-    assert!(synth.tick_rows[1].starts_with(b"\x1b[0mTWO"));
+    assert!(synth.tick_rows[1].starts_with(b"\x1b[K\x1b[0mTWO"));
 }
 
 /// A projection after a foreign walk honours the pending rebuild, so it

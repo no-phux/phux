@@ -1,5 +1,6 @@
 import { retryUpgradeSeal } from "./agent-session.js";
 import { commandFailed, diagnosticSuffix, screenParser, treeWaitOutcome } from "./cli-failure.js";
+import { errorText, invalidResponse, parseAgentConfirmation, parseJson, parseTagRows, parseWatchLines } from "./cli-output.js";
 import { PhuxError } from "./errors.js";
 import {
   pushSpatialGeometry,
@@ -21,7 +22,6 @@ import {
   isAgentEventType,
   parseAgentEmitResult,
   parseAgentSessionCloseResult,
-  parseAgentRecord,
   parseAgentSessionOpenResult,
   parseAgentStateList,
   parseAskedEvent,
@@ -34,7 +34,6 @@ import {
   parseSessionList,
   parseSpawnResult,
   parseSwapPaneResult,
-  parseWatchEvent,
   parseAgentPromptResult,
   parseAgentWaitResult,
   parseResourceWaitResult,
@@ -42,7 +41,6 @@ import {
   parseSurfaceFacts,
   parseTreeDocument,
   parseVersionedDocument,
-  SchemaValidationError,
   type SurfaceFacts,
   type TreeDocument,
   type TreeWaitResult,
@@ -101,6 +99,8 @@ export interface ExecutionOptions {
   readonly signal?: AbortSignal;
   /** Kill this local subprocess if it has not exited within this many ms. */
   readonly timeoutMs?: number;
+  /** The agent whose own integration asks, and no person: a 2.0 server then keeps a name that a person gave. */
+  readonly agentKind?: string;
 }
 
 export interface SnapshotOptions extends ExecutionOptions {
@@ -809,7 +809,7 @@ export class PhuxCli {
       executable: this.executable,
       args,
       ...(this.cwd === undefined ? {} : { cwd: this.cwd }),
-      ...(this.env === undefined ? {} : { env: this.env }),
+      ...(this.env === undefined && options.agentKind === undefined ? {} : { env: this.envFor(options) }),
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       timeoutMs: options.timeoutMs ?? 10_000,
       maxStdoutBytes: this.maxStdoutBytes,
@@ -817,6 +817,10 @@ export class PhuxCli {
       ...(stdin === undefined ? {} : { stdin }),
     };
     return this.runner(request);
+  }
+
+  private envFor({ agentKind }: ExecutionOptions): NodeJS.ProcessEnv {
+    return { ...(this.env ?? process.env), ...(agentKind === undefined ? {} : { PHUX_AGENT_KIND: agentKind }) };
   }
 
   private throwTermination(result: ProcessResult, argv: readonly string[]): void {
@@ -867,95 +871,6 @@ function pushUntil(args: string[], states: readonly AgentLifecycleState[] | unde
   }
 }
 
-function parseJson<T>(
-  verb: string,
-  executable: string,
-  stdout: string,
-  args: string[],
-  parser: (value: unknown) => T,
-): T {
-  let value: unknown;
-  try {
-    value = JSON.parse(stdout);
-  } catch (cause) {
-    throw new PhuxError("malformed_json", `phux ${verb} returned malformed JSON: ${errorText(cause)}`, {
-      argv: [executable, ...args],
-      cause,
-    });
-  }
-  try {
-    return parser(value);
-  } catch (cause) {
-    if (cause instanceof SchemaValidationError) {
-      throw invalidResponse(verb, executable, args, cause.message, cause);
-    }
-    throw cause;
-  }
-}
-
-function parseAgentConfirmation(
-  verb: string,
-  executable: string,
-  stdout: string,
-  args: string[],
-): AgentRecord {
-  const line = stdout.trim();
-  const tab = line.indexOf("\t");
-  if (tab < 2 || !/^@\d+$/.test(line.slice(0, tab))) {
-    throw invalidResponse(verb, executable, args, "expected @N\\t<record-json> confirmation");
-  }
-  return parseJson(verb, executable, line.slice(tab + 1), args, parseAgentRecord);
-}
-
-function parseWatchLines(stdout: string, executable: string, args: string[]): WatchEvent[] {
-  const lines = stdout.split("\n").filter((line) => line.trim().length > 0);
-  return lines.map((line, index) => {
-    let value: unknown;
-    try {
-      value = JSON.parse(line);
-    } catch (cause) {
-      throw new PhuxError("malformed_json", `phux watch returned malformed JSON on line ${String(index + 1)}: ${errorText(cause)}`, {
-        argv: [executable, ...args], cause,
-      });
-    }
-    try {
-      return parseWatchEvent(value, `$[${index}] (phux watch --json line)`);
-    } catch (cause) {
-      if (cause instanceof SchemaValidationError) {
-        throw invalidResponse("watch", executable, args, cause.message, cause);
-      }
-      throw cause;
-    }
-  });
-}
-
-function parseTagRows(stdout: string, verb: string, executable: string, args: string[]): TagRow[] {
-  const lines = stdout.trim().length === 0 ? [] : stdout.trim().split("\n");
-  if (lines.length === 0) throw invalidResponse(verb, executable, args, "expected at least one @N\\t<tag text> confirmation");
-  return lines.map((line) => {
-    const tab = line.indexOf("\t");
-    const terminal = tab < 0 ? "" : line.slice(0, tab);
-    if (!/^@\d+$/.test(terminal)) {
-      throw invalidResponse(verb, executable, args, "expected @N\\t<tag text> confirmation");
-    }
-    return { terminal, tagsText: line.slice(tab + 1) };
-  });
-}
-
-function invalidResponse(
-  verb: string,
-  executable: string,
-  args: string[],
-  detail: string,
-  cause?: unknown,
-): PhuxError {
-  return new PhuxError(
-    "invalid_response",
-    `phux ${verb} JSON does not match its documented CLI shape: ${detail}`,
-    { argv: [executable, ...args], cause },
-  );
-}
-
 function failureMessage(result: ProcessResult): string {
   return `phux --version exited ${String(result.exitCode)}${diagnosticSuffix(result.stderr)}`;
 }
@@ -972,10 +887,6 @@ function isCompatiblePhuxVersion(version: string): boolean {
 
 function isMissingExecutable(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;

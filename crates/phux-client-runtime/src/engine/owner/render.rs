@@ -158,6 +158,7 @@ impl Owner {
                 offset: bar.offset,
                 len: bar.len,
             },
+            scrolled: self.presentation_mut(id)?.scrolled,
             colors,
             images,
             // Publication has no metadata-only damage channel. Multi-view
@@ -230,6 +231,7 @@ mod tests {
             rows: 1,
             cursor: Cursor::default(),
             scrollbar: Scrollbar::default(),
+            scrolled: 0,
             colors: FrameColors::default(),
             images: Vec::new(),
             damage: GridDamage::Full,

@@ -237,3 +237,16 @@ fn back_and_unread_find_their_commands() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The words people reach for from other tools find the action.
+#[test]
+fn kill_finds_close() {
+    let top = |query| {
+        rank(items(None, &[], &[], |_| None), query)[0]
+            .item
+            .target
+            .clone()
+    };
+    assert_eq!(top("kill"), Target::Action(Shortcut::CloseTerminal));
+    assert_eq!(top("kill tab"), Target::Action(Shortcut::CloseTab));
+}

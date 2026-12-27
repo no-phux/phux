@@ -35,6 +35,7 @@ fn config() -> EngineConfig {
         limits: BootstrapLimits::default(),
         scrollback_lines: 100,
         history: None,
+        lag_screens: false,
     }
 }
 

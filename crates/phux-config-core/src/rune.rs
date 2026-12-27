@@ -186,6 +186,10 @@ pub struct RuneCfg {
     /// Milliseconds after the first key of a `[rune.keys]` sequence before
     /// a panel lists the keys that can follow; 400 when unset.
     pub which_key_delay_ms: Option<u64>,
+    /// Milliseconds an answer from the Inbox or a question card waits in the
+    /// app, with Undo (Esc on a desktop), before it is sent; 0 sends at
+    /// once. 1500 when unset, at most 10000.
+    pub answer_hold_ms: Option<u64>,
     /// `[rune.keys]`: a chord such as `"cmd+shift+d"`, or a sequence such
     /// as `"ctrl+b>v"`, and the command it runs, or `"none"` to take a
     /// built-in chord away. `[rune.keys.modes.NAME]` holds a key mode.

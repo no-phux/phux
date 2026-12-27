@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use phux_core::block::{BlockKey, Opaque, Outcome, RunId};
 use phux_core::{ExitOutcome, ProcIdentity};
-use phux_protocol::v2::terminal::{HISTORY_STEP, USUAL_HISTORY, read_older};
-use phux_protocol::wire::frame::AgentEvent;
+use phux_protocol::caps::ImageProtocolSet;
+use phux_protocol::v2::terminal::{USUAL_HISTORY, read_older};
+use phux_protocol::wire::frame::{AgentEvent, ResourceLifecycle};
 use phux_resource::creator::{
     Answer, AnswerVerdict, BlockIo, BlockPort, Call, CallFailed, Cut, CutWhy, Gone, Input,
     InputVerdict, Local, MAX_DIRECTORY_BYTES, MAX_STATUS_TEXT_BYTES, OpenView, Refused, Size,
@@ -22,10 +23,17 @@ use phux_terminal_api::actor::{
 use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use super::last::Last;
+use super::says::Says;
+use super::signals::Signals;
 use super::start::cells;
 use super::typing;
-use super::{Runs, SCREEN, VT, lock, named, no_such_method, ready};
+use super::{FROZEN, Runs, SCREEN, VT, lock, named, ready};
 use crate::server2::before;
+
+/// A picture has a multiple of this many lines of history, so that few are
+/// tried until one fits.
+const HISTORY_STEP: u32 = 1000;
 
 /// Most lines of history in any picture.
 const MOST_HISTORY: u32 = 128 * HISTORY_STEP;
@@ -43,6 +51,7 @@ pub(super) struct Run {
     port: BlockPort,
     terminal: TerminalHandle,
     typed: typing::Queue,
+    signals: Signals,
     proc: Option<ProcIdentity>,
     /// Ends the engine, and the program with it.
     token: CancellationToken,
@@ -60,6 +69,8 @@ impl Run {
         key: (BlockKey, RunId),
         engine: EngineBundle,
         port: BlockPort,
+        last: Last,
+        notes: bool,
         runs: Runs,
     ) -> Result<Arc<Self>, String> {
         let terminal = engine.handle.terminal().map_err(|why| why.to_string())?;
@@ -71,6 +82,7 @@ impl Run {
             port,
             terminal: terminal.clone(),
             typed,
+            signals: Signals::default(),
             proc: engine.proc,
             token: engine.token.clone(),
             over: AtomicBool::new(false),
@@ -81,6 +93,8 @@ impl Run {
             exit: engine.exit_notify,
             events: engine.events,
             status: Status::default(),
+            last,
+            says: Says::new(notes.then_some(engine.program_note)),
             screen: Some(screen),
             run: run.clone(),
             runs,
@@ -119,7 +133,8 @@ impl Run {
 }
 
 /// `last`, or what a terminal looks like now with so many lines of history, 0
-/// for all, or with as many as fit.
+/// for all, or with as many as fit. Images go only when no history is left to
+/// leave out.
 async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Option<Cut> {
     if last.is_some() {
         return last;
@@ -129,13 +144,32 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
         lines => lines.clamp(USUAL_HISTORY, MOST_HISTORY),
     }
     .div_ceil(HISTORY_STEP);
+    if let Some(drawn) = draw_most(terminal, steps, ImageProtocolSet::all()).await {
+        return Some(drawn);
+    }
+    let drawn = draw_most(terminal, steps, ImageProtocolSet::new()).await;
+    if drawn.is_some() {
+        tracing::warn!(
+            "the images of a terminal are too large for a picture of it and are left out"
+        );
+    }
+    drawn
+}
+
+/// What it looks like with these images and at most so many steps of history.
+async fn draw_most(terminal: &TerminalHandle, steps: u32, images: ImageProtocolSet) -> Option<Cut> {
     let (mut fits, mut not) = (steps, steps + 1);
+    let mut bare = None;
     let mut best = loop {
         if fits == 0 {
-            return draw_with(terminal, None).await;
+            return bare;
         }
-        if let Some(drawn) = draw_with(terminal, Some(fits * HISTORY_STEP)).await {
+        if let Some(drawn) = draw_with(terminal, Some(fits * HISTORY_STEP), images).await {
             break drawn;
+        }
+        if bare.is_none() {
+            // Less history is no help where the screen alone does not fit.
+            bare = Some(draw_with(terminal, None, images).await?);
         }
         not = fits;
         fits /= 2;
@@ -145,7 +179,7 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
         if middle == fits {
             break;
         }
-        match draw_with(terminal, Some(middle * HISTORY_STEP)).await {
+        match draw_with(terminal, Some(middle * HISTORY_STEP), images).await {
             Some(drawn) => (best, fits) = (drawn, middle),
             None => not = middle,
         }
@@ -154,11 +188,15 @@ async fn draw(terminal: &TerminalHandle, last: Option<Cut>, lines: u32) -> Optio
 }
 
 /// What it looks like with exactly so many lines of history, if that fits.
-async fn draw_with(terminal: &TerminalHandle, lines: Option<u32>) -> Option<Cut> {
+async fn draw_with(
+    terminal: &TerminalHandle,
+    lines: Option<u32>,
+    images: ImageProtocolSet,
+) -> Option<Cut> {
     let (reply, answer) = oneshot::channel();
     let asked = SnapshotRequest {
         scrollback: lines,
-        image_protocols: phux_protocol::caps::ImageProtocolSet::default(),
+        image_protocols: images,
         max_bytes: PICTURE_BYTES,
         max_frames: usize::MAX,
         chunk_bytes: PICTURE_BYTES,
@@ -183,6 +221,7 @@ async fn draw_with(terminal: &TerminalHandle, lines: Option<u32>) -> Option<Cut>
             cell: None,
         }),
         after,
+        leaves_out: drawn.leaves_out,
         body: body.into(),
     })
 }
@@ -194,10 +233,37 @@ struct Follow {
     events: EventSource,
     /// What was last said of it.
     status: Status,
+    last: Last,
+    says: Says,
     /// Always there, but while it is moved past a picture.
     screen: Option<StreamWriter>,
     run: Arc<Run>,
     runs: Runs,
+}
+
+/// What an engine said after `last` and up to `after`, which is what a picture
+/// stands for and nobody was sent yet. A copy is heard only in what a program
+/// says, never in a picture. The engine said all of it before it drew. After a
+/// gap there is nothing to go on from.
+fn missed(
+    output: &mut broadcast::Receiver<ResourceOutput>,
+    mut last: u64,
+    after: u64,
+) -> Vec<bytes::Bytes> {
+    let mut missed = Vec::new();
+    while last < after {
+        match output.try_recv() {
+            Ok(ResourceOutput::Live { seq, .. }) if seq > last + 1 => break,
+            Ok(ResourceOutput::Live { seq, bytes, .. }) if seq > last => {
+                missed.push(bytes);
+                last = seq;
+            }
+            // The picture is newer than whatever asked for one meanwhile.
+            Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+            Err(_) => break,
+        }
+    }
+    missed
 }
 
 impl Follow {
@@ -207,6 +273,13 @@ impl Follow {
             let exited = async {
                 match &mut exit {
                     Some(exit) => exit.await.ok(),
+                    None => std::future::pending().await,
+                }
+            };
+            let due = self.last.due();
+            let owed = async {
+                match due {
+                    Some(due) => tokio::time::sleep_until(due).await,
                     None => std::future::pending().await,
                 }
             };
@@ -225,6 +298,8 @@ impl Follow {
                 },
                 outcome = exited => break outcome,
                 Some(said) = self.events.recv() => self.event(said.event),
+                () = owed => self.keep(),
+                due = self.says.due() => self.says.tell(due, &self.run.port),
             }
         };
         self.end(outcome).await;
@@ -248,7 +323,10 @@ impl Follow {
         let Some(cut) = self.run.picture().await else {
             return;
         };
-        if let Some(screen) = self.screen.take() {
+        if let Some(mut screen) = self.screen.take() {
+            for bytes in missed(&mut self.output, screen.seq(), cut.after) {
+                screen.write(bytes);
+            }
             let screen = screen.after(cut.after);
             screen.cut(why, cut);
             self.screen = Some(screen);
@@ -264,16 +342,39 @@ impl Follow {
             }
             AgentEvent::CwdChanged { cwd } => {
                 let fits = cwd.len() <= MAX_DIRECTORY_BYTES;
+                if fits {
+                    self.last.moved(cwd.clone());
+                }
                 self.status.directory = fits.then(|| cwd.into());
+            }
+            AgentEvent::Bell => return self.says.ring(),
+            AgentEvent::TerminalControl { lifecycle, .. } => {
+                let is_frozen = lifecycle == ResourceLifecycle::Frozen;
+                self.status.note = is_frozen.then(|| FROZEN.to_owned());
             }
             _ => return,
         }
         self.run.port.status(self.status.clone());
     }
 
+    /// Write where it is, for its next run.
+    fn keep(&mut self) {
+        if let Some(saved) = self.last.write() {
+            self.run.port.keep(saved);
+        }
+    }
+
     /// The program is gone. Its last picture stays as long as its block does,
     /// and everything else goes.
     async fn end(mut self, outcome: Option<ExitOutcome>) {
+        while let Some(said) = self.events.try_recv() {
+            self.event(said.event);
+        }
+        if self.status.note.take().is_some() {
+            self.run.port.status(self.status.clone());
+        }
+        self.says.rest(&self.run.port);
+        self.keep();
         self.redraw(CutWhy::Final).await;
         *lock(&self.run.last) = self.run.picture().await;
         self.run.over.store(true, Ordering::Relaxed);
@@ -316,7 +417,10 @@ impl BlockIo for Run {
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        ready(Err(no_such_method(&call)))
+        if self.is_over() {
+            return ready(Err(Refused::new("its program is gone").into()));
+        }
+        Box::pin(self.signals.clone().call(self.terminal.clone(), call))
     }
 
     fn answer(&self, _: Answer) -> Local<AnswerVerdict> {
@@ -374,3 +478,6 @@ impl BlockIo for Run {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

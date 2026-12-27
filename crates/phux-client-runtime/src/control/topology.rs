@@ -111,6 +111,9 @@ pub struct PaneDescriptor {
     /// `None` until read, when the sizing client left, for a satellite pane,
     /// or on an older server.
     pub sized_by: Option<phux_client_core::sized_by::SizedBy>,
+    /// What its agent's last turn did (`phux.recap/v1`); `None` until read,
+    /// before any turn stopped, and for a satellite pane.
+    pub recap: Option<phux_client_core::recap::Recap>,
 }
 
 /// One `AgentSession` resource: a record stream bound to a Terminal.
@@ -250,6 +253,7 @@ impl Topology {
                     ports: None,
                     password: false,
                     sized_by: None,
+                    recap: None,
                 }
             })
             .collect();

@@ -367,6 +367,11 @@ fn an_absence_is_measured_on_the_wall_clock_from_its_first_edge() {
             // A clock set back while away is no time at all, not a panic.
             assert_eq!(native.set_active(false, at(200)), None);
             assert_eq!(native.set_active(true, at(150)), Some(Duration::ZERO));
+            // Coming to the front measures the absence; the activation
+            // after it has none left to measure.
+            assert_eq!(native.set_active(false, at(300)), None);
+            assert_eq!(native.foreground(at(340)), Some(Duration::from_secs(40)));
+            assert_eq!(native.set_active(true, at(341)), None);
         },
     );
 }

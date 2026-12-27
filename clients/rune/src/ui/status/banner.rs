@@ -127,5 +127,7 @@ fn desktop_banner(
         .px(s.s3)
         .items_center()
         // The notifications' own card: one material for all that floats.
-        .child(crate::ui::overlay::notice_card::dress(surface, false, false, t))
+        .child(crate::ui::overlay::notice_card::dress(
+            surface, false, false, t,
+        ))
 }

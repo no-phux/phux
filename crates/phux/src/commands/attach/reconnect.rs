@@ -393,7 +393,9 @@ async fn probe_once(dial: &Dial) -> ProbeAttempt {
         // satisfy. A 401/403 on the upgrade or a refused QUIC preamble
         // ends the wait; everything else — an unanswered dial, a 503, a
         // half-open lane — may heal and walks the ladder.
-        Err(err) if err.is_fatal_refusal() => ProbeAttempt::Refused(err),
+        Err(err) if err.is_fatal_refusal() || is_changed_certificate(&err) => {
+            ProbeAttempt::Refused(err)
+        }
         // A changed key or a refused sign-in does not heal by waiting, and
         // saying "it may have crashed" after a minute would hide the one
         // thing to do.
@@ -402,6 +404,12 @@ async fn probe_once(dial: &Dial) -> ProbeAttempt {
             _ => ProbeAttempt::Unavailable,
         },
     }
+}
+
+/// The host showed another certificate than the pinned one. The pin stays
+/// what it is, so the same dial fails the same way every time.
+fn is_changed_certificate(err: &AttachError) -> bool {
+    matches!(err, AttachError::Connect(detail) if detail.contains("certificate fingerprint mismatch"))
 }
 
 pub(super) fn ssh_probe_failure(said: &str, destination: &str) -> ProbeAttempt {

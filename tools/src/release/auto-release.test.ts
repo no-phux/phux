@@ -116,7 +116,7 @@ function execute(
         }),
       stdout: result.stdout.toString(),
       output: readFileSync(output, "utf8"),
-      code: result.exitCode,
+      code: result.exitCode ?? -1,
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

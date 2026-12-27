@@ -4,7 +4,7 @@
 use phux_protocol::ids::ResourceId;
 use rune::{El, text};
 
-use super::{chips, header, mark_icon, words_font};
+use super::{chips, header, held_reply, mark_icon, words_font};
 use crate::activity::{Ask, Mark};
 use crate::desk::Desk;
 use crate::inbox;
@@ -87,6 +87,7 @@ pub(crate) fn ask_card(desk: &Desk, p: &Tokens) -> Option<(ResourceId, El)> {
         .and_then(|top| top.pane(&id));
     let session = session.map_or("", |pane| pane.session_name.as_str());
     card.body.extend(open_surface(&ask, session, phone, t));
+    card.body.extend(held_reply(desk, &id, t));
     let card = notice_card::card(card, phone, false, t)
         .role("group")
         .label("Agent question")

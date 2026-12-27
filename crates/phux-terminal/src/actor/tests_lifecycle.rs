@@ -455,6 +455,9 @@ mod construction;
 #[path = "tests_lifecycle_pty.rs"]
 mod pty;
 
+#[path = "tests_lifecycle_leave.rs"]
+mod leave;
+
 #[path = "tests_lifecycle_termination.rs"]
 mod termination;
 

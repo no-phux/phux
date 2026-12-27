@@ -308,7 +308,7 @@ test("reload refuses absent, foreign, mismatched or unverifiable ownership witho
     { record: own, session: { ...ownSession, provider: "claude" } },
     { record: own, session: { ...ownSession, native_id: "other-session" } },
     { record: { ...own, session: "pi:other-session" }, session: ownSession },
-    { record: { ...own, name: "claude" }, session: null },
+    { record: { ...own, name: "claude", kind: "claude" }, session: null },
   ];
   const setups: Array<(adapter: FakeAdapter) => void> = [
     ...ownership.map(({ record, session }) => (adapter: FakeAdapter) => {

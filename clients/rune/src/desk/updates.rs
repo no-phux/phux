@@ -374,12 +374,14 @@ impl Updater {
         });
     }
 
+    /// A routine update is the titlebar's pill and never covers the
+    /// terminal; the card opens by itself only for a choice to make: an app
+    /// that waits on a server, or a move to 2.0. Asked, or opened from the
+    /// pill, it answers.
     pub fn card_open(&self) -> bool {
         let closed = self.dismissed.is_some() && self.dismissed == self.card_version();
-        let live = self.action().is_some()
-            || !self.left_behind().is_empty()
-            || !matches!(self.work, Work::Idle | Work::Checking);
-        (live || self.asked) && !closed
+        let choice = !self.left_behind().is_empty() || self.moves_here_to_2();
+        (choice || self.asked) && !closed
     }
 
     fn card_version(&self) -> Option<String> {
@@ -396,6 +398,7 @@ impl Updater {
     }
 
     pub fn reopen(&mut self) {
+        self.asked = true;
         self.dismissed = None;
     }
 

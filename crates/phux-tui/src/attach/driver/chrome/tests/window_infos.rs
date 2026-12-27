@@ -67,9 +67,7 @@ fn window_infos_marks_a_split_when_the_unfocused_leaf_exited() {
     );
 }
 
-/// Tab labels: the focused leaf's OSC title beats the stored name, a
-/// declared agent record beats the title, and no (or a blank) title falls
-/// back to the stored name.
+/// A task names the tab. A path or blank title leaves the agent name in place.
 #[test]
 fn window_infos_label_precedence() {
     let id = ResourceId::local(1);
@@ -83,7 +81,9 @@ fn window_infos_label_precedence() {
         (&b"\x1b]2;~/src/phux\x07"[..], None, "~/src/phux"),
         (b"", None, "1"),
         (b"\x1b]2;   \x07", None, "1"),
-        (b"\x1b]2;~/src/phux\x07", Some(reviewer), "reviewer"),
+        (b"\x1b]2;~/src/phux\x07", Some(reviewer.clone()), "reviewer"),
+        (b"", Some(reviewer.clone()), "reviewer"),
+        (b"\x1b]2;OC | Fix login\x07", Some(reviewer), "Fix login"),
     ] {
         let (_, _, panes) = published_test_state(&[(&id, 80, 24, title)]);
         let records: HashMap<ResourceId, AgentRecord> =

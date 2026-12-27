@@ -88,6 +88,12 @@ impl Release {
         Version::parse(&self.version) > Version::parse(VERSION)
     }
 
+    /// Where `version`'s release notes say what is in it.
+    pub fn notes_url(version: &str) -> String {
+        let releases = RELEASES.trim_end_matches("/download");
+        format!("{releases}/tag/rune-v{version}")
+    }
+
     fn archive(&self) -> String {
         format!("phux-rune-{}-{PLATFORM}", self.version)
     }
@@ -210,6 +216,14 @@ mod tests {
 
     fn v(text: &str) -> Version {
         Version::parse(text).unwrap()
+    }
+
+    #[test]
+    fn release_notes_are_the_versions_release_page() {
+        assert_eq!(
+            Release::notes_url("0.1.104"),
+            "https://github.com/no-phux/phux/releases/tag/rune-v0.1.104"
+        );
     }
 
     #[test]

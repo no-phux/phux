@@ -151,12 +151,7 @@ fn visible_search_hits(
     ) else {
         return Vec::new();
     };
-    view.matches
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| Some(*index) != view.current)
-        .filter_map(|(_, hit)| hit.viewport_rect(top, rows, cols))
-        .collect()
+    view.others_in(top, rows, cols)
 }
 
 /// The copy-mode key legends, longest first; the strip paints the longest one

@@ -23,6 +23,7 @@ mod clipboard_e2e;
 mod cursor_color_e2e;
 #[cfg(feature = "decision-inbox")]
 mod decision;
+mod ending_signals_e2e;
 mod fleet_sidebar_e2e;
 mod ghostty_theme_e2e;
 mod native_e2e;

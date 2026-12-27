@@ -112,7 +112,7 @@ On a server already accepting remote connections, run `phux pair` in a private t
 
 On the `next` channel; not in a numbered release yet.
 
-`phux pair --confirm` stops a copied link from pairing silently. When a device opens the link, `phux pair` shows a six-digit code made from the link's ticket and the device's own key, and asks whether the device shows the same one; an enrolling computer prints it during `phux host add`. Nothing pairs and the link's token does not work until you answer yes; no, or no answer within 45 seconds, refuses the device and spends the link. From another terminal, `phux pair confirm CODE` or `phux pair reject CODE` answers. The server must run a phux that knows `--confirm` (`phux upgrade` first): an older one refuses every enrollment ticket until the confirm ticket is cleaned out a day later.
+`phux pair --confirm` stops a copied link from pairing silently. When a device opens the link, `phux pair` shows a six-digit code made from the link's ticket and the device's own key, and asks whether the device shows the same one; an enrolling computer prints it during `phux host add`, and the phux phone app shows it on its pairing screen. Nothing pairs and the link's token does not work until you answer yes; no, or no answer within 45 seconds, refuses the device and spends the link. From another terminal, `phux pair confirm CODE` or `phux pair reject CODE` answers. The server must run a phux that knows `--confirm` (`phux upgrade` first): an older one refuses every enrollment ticket until the confirm ticket is cleaned out a day later.
 
 ## Sharing a session read-only
 

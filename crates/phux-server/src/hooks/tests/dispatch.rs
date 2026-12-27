@@ -100,13 +100,12 @@ async fn dispatcher_executes_plugin_event_in_plugin_root_with_plugin_env() {
     assert!(records[0].succeeded(), "{records:?}");
 }
 
-/// Poll for `path` to appear (the hook child writes it asynchronously).
+/// Poll until `path` has content. The hook child writes it asynchronously, and
+/// its shell makes the file before anything is in it.
 async fn wait_for_file(path: &Path) {
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !path.exists() {
+    while std::fs::read(path).map_or(true, |text| text.is_empty()) {
         assert!(Instant::now() < deadline, "hook never wrote {path:?}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    // A final beat so the write is complete, not just the file created.
-    tokio::time::sleep(Duration::from_millis(20)).await;
 }

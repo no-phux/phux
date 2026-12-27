@@ -15,6 +15,7 @@ set -u
 
 phux=${PHUX_AGENT_PHUX_BIN:-phux}
 target="@$PHUX_TERMINAL_ID"
+export PHUX_AGENT_KIND=grok
 
 run_phux() {
   "$phux" "$@" >/dev/null 2>&1 || true
@@ -24,15 +25,28 @@ run_phux() {
 # `resource_kinds` under `features` when it does. Probed once per hook. The
 # same answer has a `pane_problem` when this process does not run in the pane
 # its environment names, as one that was detached from it does not: nothing
-# here is about that pane then. PHUX_TIMEOUT bounds that whole answer, so a
-# slow server costs one short wait here and not one per call: the hook has 5 s.
-export PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}"
+# here is about that pane then. PHUX_TIMEOUT bounds each answer, since
+# the hook has 5 s and the person waits for it.
+#
+# One that hangs is left alone for a minute by what comes with each prompt and
+# tool, here and in the mail's hook. The others ask it again.
+export PHUX_TIMEOUT="${PHUX_TIMEOUT:-1}"
+hangs=${GROK_PLUGIN_DATA:+$GROK_PLUGIN_DATA/hangs}
+case $1:$hangs in
+  working:?* | tool-*:?*) [ -z "$(find "$hangs" ! -mmin +1 2>/dev/null)" ] || exit 0 ;;
+esac
 streams=no
-status=$("$phux" status --json 2>/dev/null) || exit 0
+status=$("$phux" status --json 2>/dev/null)
+case $?:$hangs in
+  0:*) [ ! -e "$hangs" ] || rm -f "$hangs" ;;
+  # It did not answer in time.
+  4:?*) { mkdir -p "${hangs%/*}" && : > "$hangs"; } 2>/dev/null; exit 0 ;;
+  *) exit 0 ;;
+esac
 case $status in
   *'"pane_problem": "'* | *'"pane_problem":"'*) exit 0 ;;
 esac
-# A phux of another protocol major gets no reports: a command could mean
+# A phux of a protocol major above 2 gets no reports: a command could mean
 # something else there. One that does not name its protocol is not refused.
 major=
 case $status in
@@ -44,12 +58,14 @@ case $status in
     major=${major%%[!0-9]*}
     ;;
 esac
-if [ "${major:-1}" != 1 ]; then
+if [ "${major:-1}" != 1 ] && [ "$major" != 2 ]; then
   exit 0
 fi
 case $status in
   *'"resource_kinds"'*) streams=yes ;;
 esac
+# A 2.0 server lists no features: every one keeps the sessions of agents.
+[ "${major:-1}" != 2 ] || streams=yes
 
 # Payload fields as `phux agent hook-payload` prints them: one line of
 # shell-safe tokens, `-` when absent. A phux without the helper leaves
@@ -63,9 +79,10 @@ hook_reason=-
 hook_source=-
 payload=
 entry=
-# The payload copy and a transcript entry are removed however the hook
-# leaves, including Grok killing it at its timeout.
-trap 'rm -f ${payload:+"$payload"} ${entry:+"$entry"}' EXIT
+turn=
+# The payload copy, a transcript entry and its turn are given up however the
+# hook leaves, including Grok killing it at its timeout.
+trap 'rm -f ${payload:+"$payload"} ${entry:+"$entry"}; [ -z "$turn" ] || rmdir "$turn" 2>/dev/null' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
@@ -87,6 +104,68 @@ if [ ! -t 0 ] && payload=$(mktemp 2>/dev/null); then
   set -- "$1"
 fi
 
+# Which conversation this Grok has on the screen, and the session in the pane
+# that is for it. Grok does not say when it leaves one for another, and another
+# agent can have a session in the pane too, as a `grok -p` that this one runs
+# does. So it is kept for each running Grok, which is what started this hook.
+kept=
+[ -z "${GROK_PLUGIN_DATA:-}" ] || kept="$GROK_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-$PPID"
+# Grok runs the hooks for a new conversation and for its first prompt at once:
+# they take turns, and the first opens the session. None waits longer than 2 s,
+# and a turn that a killed hook left is taken away once it is old.
+case $1:$kept in
+  start:?* | working:?*)
+    mkdir -p "$GROK_PLUGIN_DATA" 2>/dev/null
+    tries=0
+    until mkdir "$kept.turn" 2>/dev/null && turn=$kept.turn; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 20 ] && sleep 0.1 2>/dev/null && continue
+      [ -z "$(find "$kept.turn" -prune -mmin +1 2>/dev/null)" ] || rmdir "$kept.turn" 2>/dev/null
+      break
+    done
+    ;;
+esac
+on=
+stream=
+[ -z "$kept" ] || [ ! -s "$kept" ] || read -r on stream < "$kept"
+case $1:$on in
+  start:* | *:"$hook_session") ;;
+  # It went back to one that it had before, or this hook came first.
+  working:*) [ -z "$kept" ] || [ "$hook_session" = - ] || set -- back ;;
+  # Word of one that it left. A question there waits for the person all the same.
+  *:?*)
+    [ "$1" != blocked ] || run_phux ask "$target" "Grok needs attention"
+    exit 0
+    ;;
+esac
+stream=${stream:-$target}
+
+# What one that was killed here kept goes.
+forget_killed() {
+  [ -n "${GROK_PLUGIN_DATA:-}" ] || return 0
+  for mark in "$GROK_PLUGIN_DATA/pane-$PHUX_TERMINAL_ID-"*; do
+    [ -e "$mark" ] || continue
+    pid=${mark##*"pane-$PHUX_TERMINAL_ID-"}
+    pid=${pid%%[!0-9]*}
+    kill -0 "$pid" 2>/dev/null || rm -f "$mark" 2>/dev/null || rmdir "$mark" 2>/dev/null
+  done
+}
+
+# A 2.0 server keeps a name that a person gave the pane. That a hook names it, it
+# knows by a name that is the kind; that one clears it, by PHUX_AGENT_KIND.
+name_pane() {
+  run_phux agent set "$target" --name grok --kind grok
+}
+
+# Say which conversation it has now.
+begin() {
+  [ -z "$on" ] || run_phux agent session close "$stream"
+  stream=$("$phux" agent session open "$target" --provider grok --native-id="$hook_session" 2>/dev/null) || stream=
+  stream=${stream:-$target}
+  [ -z "$kept" ] || printf '%s %s\n' "$hook_session" "$stream" 2>/dev/null > "$kept"
+  emit session_start
+}
+
 # One `agent emit`, its stdin from file $1 (empty: none). A graceful upgrade
 # refuses appends from its cut of the stream until the re-exec ("the server
 # is upgrading"), with nothing appended, so that refusal alone is resent for
@@ -96,7 +175,7 @@ emit_once() {
   shift
   tries=0
   while :; do
-    err=$("$phux" agent emit "$target" "$@" < "$input" 2>&1 >/dev/null) && return 0
+    err=$("$phux" agent emit "$stream" "$@" < "$input" 2>&1 >/dev/null) && return 0
     case $err in *'server is upgrading'*) ;; *) return 0 ;; esac
     tries=$((tries + 1))
     [ "$tries" -lt 10 ] || return 0
@@ -149,14 +228,15 @@ emit_transcript() {
 
 case "$1" in
   start)
-    run_phux agent set "$target" --name grok --kind grok
-    if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_source" != compact ]; then
-      run_phux agent session open "$target" --provider grok --native-id="$hook_session"
-      emit session_start
+    forget_killed
+    name_pane
+    if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_session" != "$on" ] && [ "$hook_source" != compact ]; then
+      begin
     fi
     emit_raw
     ;;
-  working)
+  working | back)
+    [ "$1" = working ] || [ "$streams" = no ] || begin
     emit prompt "{\"chars\":$hook_chars}"
     emit_transcript
     emit_raw
@@ -190,6 +270,9 @@ case "$1" in
     run_phux ask "$target" "Grok needs attention"
     ;;
   done)
+    # Another one that was here for a while took the name along. On a 1.x server
+    # this would take a name away that a person gave.
+    [ "$major" != 2 ] || name_pane
     emit_transcript
     emit stop
     emit_raw
@@ -201,7 +284,8 @@ case "$1" in
     else
       emit session_end
     fi
-    [ "$streams" = yes ] && run_phux agent session close "$target"
+    [ "$streams" = yes ] && run_phux agent session close "$stream"
+    [ -z "$kept" ] || rm -f "$kept"
     run_phux agent clear "$target"
     ;;
   *)

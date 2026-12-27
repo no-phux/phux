@@ -85,7 +85,10 @@ fn field(rows: &Rows<'_>, font: rune::TextStyle) -> El {
         // A narrow window truncates the hint rather than overflowing.
         .min_w(0.0)
         .color(r.text.text.paint())
-        .placeholder(prompt(desk.palette_mode, rows.grid.phone), placeholder.paint())
+        .placeholder(
+            prompt(desk.palette_mode, rows.grid.phone),
+            placeholder.paint(),
+        )
         .on_edit(|d: &mut Desk| &mut d.palette_query)
         .on_input_key(|d: &mut Desk, event, tx| d.palette_key(event, tx))
         .on_input_change(|d: &mut Desk, tx| {
@@ -240,12 +243,14 @@ pub(super) fn phone_header(rows: &Rows<'_>) -> El {
         .radius(t.radius.full)
         .continuous_corners()
         .fill(super::card_fill(t))
-        .child(g.mark_cell(
-            "palette-glyph".to_owned(),
-            rune::icon(&icons::SEARCH, t.icon.grid * bar_scale(t))
-                .color(dim)
-                .a11y_hidden(),
-        ))
+        .child(
+            g.mark_cell(
+                "palette-glyph".to_owned(),
+                rune::icon(&icons::SEARCH, t.icon.grid * bar_scale(t))
+                    .color(dim)
+                    .a11y_hidden(),
+            ),
+        )
         // The hint says what is searched without taking the field's room
         // for a separate scope label at large text sizes.
         .child(crate::ui::centred_line(

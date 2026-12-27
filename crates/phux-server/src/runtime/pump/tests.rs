@@ -259,7 +259,9 @@ async fn a_fenced_pump_gives_up_once_its_budget_is_spent() {
                 assert!(retries < 32, "the fence must not retry forever");
             }
             PumpWait::GapUnrecoverable => break,
-            PumpWait::Event(_) | PumpWait::FinalDrain => panic!("nothing was ever broadcast"),
+            PumpWait::Event(_) | PumpWait::FinalDrain | PumpWait::LeaveScreens => {
+                panic!("nothing was ever broadcast")
+            }
         }
     }
     assert_eq!(

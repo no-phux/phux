@@ -108,10 +108,12 @@ pub(super) fn install_effect_hooks(
     Ok(())
 }
 
-/// The UTF-8 `text/plain` representation of a clipboard write, or `None` for
-/// a clear, a non-text write, or one over [`MAX_CLIPBOARD_BYTES`]. Every
-/// destination (standard, selection, primary) means the host clipboard.
-fn clipboard_text(write: &ClipboardWrite<'_>) -> Option<String> {
+/// The UTF-8 `text/plain` representation of a clipboard write.
+///
+/// `None` for a clear, a non-text write, or one over the limit for a copy.
+/// Every destination (standard, selection, primary) means the host clipboard.
+#[must_use]
+pub fn clipboard_text(write: &ClipboardWrite<'_>) -> Option<String> {
     let content = write
         .contents()
         .find(|content| content.mime.starts_with(b"text/plain"))?;

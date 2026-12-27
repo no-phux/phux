@@ -96,6 +96,8 @@ fn a_folder_link_must_name_a_directory_here() {
     desk.open_system_link(&link);
     assert_eq!(held(&desk), None);
     assert_eq!(notice(&desk), None);
+    let asked = Some(crate::desk::Pending::Folder(dir.clone()));
+    assert_eq!(desk.pending, asked, "anyone can open a link");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -32,8 +32,9 @@ use crate::state::upgrade_blob::{KindRebuild, RebuildError, ResumeCx};
 use crate::state::{ServerState, SharedState};
 use crate::upgrade::blob::{PaneBlob, RetainedExitBlob, StateBlob};
 
-/// The PTY handoff of every pane one upgrade carries. Dropping it closes
-/// the duplicated masters; the running engines keep their own.
+/// The PTY handoff of every pane one upgrade carries. No engine reads its PTY
+/// while it is held, so what a program writes now waits there for the next
+/// image. Dropping it closes the duplicated masters and the engines read on.
 #[derive(Debug, Default)]
 pub(crate) struct TerminalCut {
     handoffs: HashMap<ResourceId, ProcessHandoff>,
@@ -77,7 +78,8 @@ impl UpgradeCut for TerminalCut {
     }
 
     fn lift(&mut self) -> LocalBoxFuture<'_, ()> {
-        // The engines never stopped; there is nothing to reopen.
+        // Each engine reads on once its handoff is gone.
+        self.handoffs.clear();
         Box::pin(std::future::ready(()))
     }
 }
@@ -97,25 +99,21 @@ pub(crate) fn pane_senders(
 /// so a closed upgrade mailbox means a pane whose engine already exited and
 /// whose exit watcher has not reaped it yet: [`UpgradeError::PaneExiting`],
 /// which a retry clears. Carrying it would resurrect a killed pane as a
-/// blank one that never exits. Any failure after the request was accepted
-/// (a dropped reply, a half PTY pair, the deadline) means a live actor could
-/// not hand off.
+/// blank one that never exits. So does a program that ends while it
+/// is handed over, which drops the reply.
 pub(crate) async fn request_pane_handoff(
     pane: ResourceId,
     upgrade: &mpsc::Sender<UpgradeHandleRequest>,
 ) -> Result<ProcessHandoff, UpgradeError> {
     let (reply, rx) = oneshot::channel();
-    if upgrade.send(UpgradeHandleRequest { reply }).await.is_err() {
-        tracing::warn!(
-            ?pane,
-            "upgrade: pane engine already exited and is awaiting its reap; aborting for retry"
-        );
-        return Err(UpgradeError::PaneExiting { pane });
+    let asked = upgrade.send(UpgradeHandleRequest { reply }).await;
+    if asked.is_ok()
+        && let Ok(handoff) = rx.await
+    {
+        return Ok(handoff);
     }
-    rx.await.map_err(|_| UpgradeError::PaneHandoff {
-        pane,
-        reason: "actor dropped its reply",
-    })
+    tracing::warn!(?pane, "upgrade: pane is exiting; aborting for retry");
+    Err(UpgradeError::PaneExiting { pane })
 }
 
 /// Every pane's handoff within one aggregate `deadline`. A pane that cannot
@@ -124,32 +122,28 @@ pub(crate) async fn collect_pane_handoffs(
     handles: Vec<(ResourceId, mpsc::Sender<UpgradeHandleRequest>)>,
     deadline: Duration,
 ) -> Result<HashMap<ResourceId, ProcessHandoff>, UpgradeError> {
-    tokio::time::timeout(deadline, async move {
-        let pane_count = handles.len();
-        let mut pending = handles
-            .into_iter()
-            .map(|(pane, sender)| async move {
-                request_pane_handoff(pane, &sender)
-                    .await
-                    .map(|handoff| (pane, handoff))
-            })
-            .collect::<FuturesUnordered<_>>();
-        let mut handoffs = HashMap::with_capacity(pane_count);
-        while let Some(result) = pending.next().await {
-            let (pane, handoff) = result?;
-            let pair_is_valid = matches!(
-                (&handoff.master_fd, handoff.child_pid),
-                (Some(_), Some(1..)) | (None, None)
-            );
-            if !pair_is_valid {
-                return Err(UpgradeError::InvalidPaneHandoff { pane });
-            }
-            handoffs.insert(pane, handoff);
+    let mut pending = handles
+        .into_iter()
+        .map(|(pane, sender)| async move {
+            tokio::time::timeout(deadline, request_pane_handoff(pane, &sender))
+                .await
+                .map_err(|_| UpgradeError::HandoffDeadline { pane })?
+                .map(|handoff| (pane, handoff))
+        })
+        .collect::<FuturesUnordered<_>>();
+    let mut handoffs = HashMap::with_capacity(pending.len());
+    while let Some(result) = pending.next().await {
+        let (pane, handoff) = result?;
+        let pair_is_valid = matches!(
+            (&handoff.master_fd, handoff.child_pid),
+            (Some(_), Some(1..)) | (None, None)
+        );
+        if !pair_is_valid {
+            return Err(UpgradeError::InvalidPaneHandoff { pane });
         }
-        Ok(handoffs)
-    })
-    .await
-    .map_err(|_| UpgradeError::HandoffDeadline)?
+        handoffs.insert(pane, handoff);
+    }
+    Ok(handoffs)
 }
 
 /// Fill each live pane in `blob` with its engine's handoff: live size,
@@ -184,6 +178,7 @@ fn apply_handoff(pane: &mut PaneBlob, h: &ProcessHandoff) {
     pane.master_fd = h.master_fd.as_ref().map(AsRawFd::as_raw_fd);
     pane.vt_replay_bytes.clone_from(&h.vt_replay_bytes);
     pane.scrollback_bytes.clone_from(&h.scrollback_bytes);
+    pane.unfinished.clone_from(&h.unfinished);
     pane.program_resume_token
         .clone_from(&h.program_resume_token);
 }
@@ -357,7 +352,8 @@ const fn exit_facet(blob: RetainedExitBlob) -> phux_protocol::wire::info::ExitFa
 /// Concatenate a pane's scrollback then viewport replay — the order a client
 /// applies them, so seeding a fresh `Terminal` reproduces the same grid —
 /// then the program's OSC title as an `OSC 2`, so the rebuilt engine reports
-/// the title the program set rather than none.
+/// the title the program set rather than none. Last comes the start of what
+/// the program was in the middle of writing; the PTY has the rest.
 fn pane_seed(p: &PaneBlob) -> Vec<u8> {
     let mut seed = Vec::with_capacity(p.scrollback_bytes.len() + p.vt_replay_bytes.len());
     seed.extend_from_slice(&p.scrollback_bytes);
@@ -365,6 +361,7 @@ fn pane_seed(p: &PaneBlob) -> Vec<u8> {
     if let Some(title) = p.osc_title.as_deref() {
         seed.extend_from_slice(&osc_title_sequence(title));
     }
+    seed.extend_from_slice(&p.unfinished);
     seed
 }
 

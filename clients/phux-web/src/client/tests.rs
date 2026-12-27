@@ -1,4 +1,5 @@
 mod lifetime;
+mod sessions;
 
 use std::future::Future as _;
 use std::rc::{Rc, Weak};

@@ -18,13 +18,14 @@ interface Binding {
 }
 const declaration = (id: string): AgentRecord => ({ name: "omp", kind: "omp", session: `omp:${id}` });
 
-function owns(pane: AgentPane, id: string): boolean {
+// Its name may be one that a person gave. Whoever does that while OMP `isThere` says
+// nothing of its session, and another owner would.
+function owns(pane: AgentPane, id: string, isThere = false): boolean {
   const sources = pane.sources.filter(source => source.kind === "agent_record");
   if (sources.length !== 1) return false;
   try {
     const record = JSON.parse(sources[0]!.observed);
-    // phux stores a second pane's name as `omp-2`.
-    return /^omp(-\d+)?$/.test(record.name) && record.kind === "omp" && record.session === `omp:${id}`;
+    return record.kind === "omp" && ((isThere && record.session === undefined) || record.session === `omp:${id}`);
   } catch { return false; }
 }
 
@@ -59,6 +60,8 @@ function unboundDeclaration(observed: string): boolean {
 
 function unboundIdentity(record: Record<string, unknown>): boolean {
   if (Object.keys(record).some(key => !UNBOUND_FIELDS.has(key))) return false;
+  // A person only named the pane, and nobody is in it.
+  if (record.kind === undefined && record.session === undefined && typeof record.name === "string") return true;
   if (typeof record.name !== "string" || !/^omp(-\d+)?$/.test(record.name) || record.kind !== "omp") return false;
   if (record.session != null || record.attention != null) return false;
   return record.state == null || OBSERVED_STATES.has(record.state as string);
@@ -88,7 +91,9 @@ export class OmpLifecycle {
   private deadline = Infinity;
   private pending: AbortController | undefined;
 
-  constructor(private readonly cli: OmpLifecycleCli, private readonly host?: string, private readonly timeoutMs = 250) {}
+  // One late answer ends reporting for good, and OMP starts on a busy machine:
+  // a quarter of a second was often too short there.
+  constructor(private readonly cli: OmpLifecycleCli, private readonly host?: string, private readonly timeoutMs = 1_000) {}
 
   navigate(id: string, coldStart = false, replaceChild = false): Promise<void> {
     if (this.stopped || this.disabled || !this.host) return this.tail;
@@ -187,7 +192,7 @@ export class OmpLifecycle {
 
   private async verify(binding: Binding): Promise<AgentPane> {
     const pane = await this.show();
-    if (!samePlace(pane, binding.pane) || !owns(pane, binding.id)) throw new Error("OMP owner changed");
+    if (!samePlace(pane, binding.pane) || !owns(pane, binding.id, true)) throw new Error("OMP owner changed");
     const child = pane.agent_session;
     if (binding.child === null) {
       if (child !== null) throw new Error("Unexpected OMP child");
@@ -254,7 +259,7 @@ export class OmpLifecycle {
   private async retire(): Promise<void> {
     if (!this.binding) return;
     await this.closeChild();
-    await this.command(options => this.cli.agentClear(this.host!, options));
+    await this.command(options => this.cli.agentClear(this.host!, { ...options, agentKind: "omp" }));
     this.binding = undefined;
   }
 }

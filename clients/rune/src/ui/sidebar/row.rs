@@ -78,6 +78,8 @@ pub(super) struct Row<'a> {
     pub(super) identity: Identity,
     /// The loudest of its panes' marks.
     pub(super) mark: Mark,
+    /// Output nobody has seen, under no louder mark.
+    pub(super) unread: bool,
     /// How many panes the tab splits into.
     pub(super) panes: usize,
     /// The whole tab to lift from a split title. Members keep their own clicks.
@@ -142,6 +144,8 @@ impl<'a> Row<'a> {
             agent: activities.agent_name(id),
             identity: presentation.identity,
             mark: item.mark(activities),
+            unread: item.loudest(activities).is_none()
+                && (item.members().iter()).any(|m| activities.unseen(&m.id)),
             panes: item.members().len(),
             split: item
                 .as_tab()
@@ -180,6 +184,7 @@ impl<'a> Row<'a> {
             agent: desk.activities.agent_name(id),
             identity: presentation.identity,
             mark: desk.activities.mark(id),
+            unread: false,
             panes: 1,
             split: None,
             tab: None,
@@ -229,33 +234,6 @@ impl<'a> Row<'a> {
             words.push_str(&part);
         }
         (!words.is_empty()).then_some((words, tinted))
-    }
-
-    /// Attention earns a word in the row, in its state's tone. The tile's
-    /// badge already shows routine states, and every state is named in the
-    /// row's description.
-    fn attention(&self, t: &Tokens) -> Option<El> {
-        self.attention_el(false, t)
-    }
-
-    fn attention_el(&self, truncate: bool, t: &Tokens) -> Option<El> {
-        if !self.mark.needs_you() || self.mark == Mark::Done {
-            return None;
-        }
-        let f = face(self.mark, t);
-        f.word.map(|word| {
-            let word = text(word)
-                .key(STATE_WORD)
-                .font(t.ty.caption.medium())
-                .color(f.ink)
-                .a11y_hidden();
-            let word = if truncate {
-                word.min_w(0.0).truncate()
-            } else {
-                word
-            };
-            motion::turn(word, t)
-        })
     }
 
     fn place(&self, quiet: Color, room: f32, t: &Tokens) -> Option<El> {
@@ -460,7 +438,11 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
         .selected(pane.selected)
         .slides(pane.group)
         .role("treeitem")
-        .label(super::super::state_marks::spoken(&pane.name, pane.mark, t))
+        .label(if pane.unread {
+            format!("{}, new output", pane.name)
+        } else {
+            super::super::state_marks::spoken(&pane.name, pane.mark, t)
+        })
         .description(spoken_detail(pane, &said))
         .help(tip);
     let row = pressed(row, pane)

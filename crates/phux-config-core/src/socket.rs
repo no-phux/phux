@@ -13,8 +13,10 @@ use crate::{guard, instance};
 
 mod denied;
 mod path_len;
+mod shared_tmp;
 pub use denied::denied_remedy;
 pub use path_len::{MAX_SOCKET_PATH_LEN, path_too_long, path_too_long_message};
+pub use shared_tmp::refuse_shared_tmp;
 
 /// Resolve the default Unix-domain-socket path.
 ///

@@ -79,7 +79,8 @@ enum PairingFailure: Error, Equatable {
 /// save retries the issued identity, never the consumed enrollment ticket.
 @MainActor
 final class PairingFlow {
-    typealias Enrollment = @MainActor (PairingInvite) async throws -> [String: Any]
+    /// Enrolls an invite, handing its pairing code to the closure first.
+    typealias Enrollment = @MainActor (PairingInvite, @escaping @Sendable (String) -> Void) async throws -> [String: Any]
     /// Saves an issued identity under the computer's display name.
     typealias Save = @MainActor ([String: Any], String) throws -> Void
     typealias Store = @MainActor ([String: Any]) throws -> Void
@@ -96,6 +97,8 @@ final class PairingFlow {
 
     private(set) var stage: Stage = .welcome
     private(set) var problem: Problem?
+    /// While enrolling: the code the computer shows, spaced `123 456`.
+    private(set) var code: String?
     var message: String? { problem?.message }
     var changed: (() -> Void)?
     var connected: (([String: Any]) -> Void)?
@@ -108,7 +111,7 @@ final class PairingFlow {
     private var generation = 0
 
     init(enroll: @escaping Enrollment = {
-        try await NativeIdentity.enroll(configuration: $0.configuration, ticket: $0.ticket)
+        try await NativeIdentity.enroll(configuration: $0.configuration, ticket: $0.ticket, shown: $1)
     }, save: @escaping Save = { try HostSettings.save($0, name: $1) },
          discard: @escaping Store = NativeIdentity.discard) {
         self.enroll = enroll; self.save = save; self.discard = discard
@@ -168,12 +171,16 @@ final class PairingFlow {
         let current = generation
         stage = .enrolling(invite.name)
         problem = nil
+        code = nil
         OnboardingStatus.record(.enrolling, invite: invite)
         changed?()
         let enroll = enroll, discard = discard
+        let shown: @Sendable (String) -> Void = { [weak self] code in
+            Task { @MainActor in self?.show(code, generation: current) }
+        }
         operation = Task { [weak self] in
             do {
-                let issued = try await enroll(invite)
+                let issued = try await enroll(invite, shown)
                 guard let self, self.generation == current, !Task.isCancelled else {
                     try discard(issued)
                     return
@@ -190,6 +197,13 @@ final class PairingFlow {
                 self.report(failure.problem(name: invite.name))
             }
         }
+    }
+
+    /// `123 456`, as `phux pair` prints it, while that enrollment runs.
+    private func show(_ code: String, generation: Int) {
+        guard generation == self.generation, case .enrolling = stage else { return }
+        self.code = "\(code.prefix(3)) \(code.dropFirst(3))"
+        changed?()
     }
 
     private func saveIssued(_ issued: [String: Any], name: String) {

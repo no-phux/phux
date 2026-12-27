@@ -71,9 +71,6 @@ test("PR updates, close and dispatch share a group without crossing repo/ref bou
   expect(group(CI, pr)).toBe(group(CI, dispatch));
   expect(group(CI, { ...dispatch, ref: "refs/tags/topic" })).not.toBe(group(CI, pr));
   expect(group(CI, { ...pr, ref: "refs/heads/main" })).toBe(group(CI, pr));
-  expect(
-    group(CI, context("merge_group", { ref: "refs/heads/gh-readonly-queue/main/pr-1" })),
-  ).not.toBe(group(CI, dispatch));
   const fork = {
     ...pr,
     head_ref: "bar",
@@ -82,7 +79,7 @@ test("PR updates, close and dispatch share a group without crossing repo/ref bou
   expect(group(CI, fork)).not.toBe(
     group(CI, { ...dispatch, ref_name: "foo-bar", ref: "refs/heads/foo-bar" }),
   );
-  for (const event of ["pull_request", "workflow_dispatch", "merge_group"]) {
+  for (const event of ["pull_request", "workflow_dispatch"]) {
     expect(
       evaluate(table(CI["concurrency"])["cancel-in-progress"], { github: context(event) }),
     ).toBe(true);

@@ -7,8 +7,8 @@ use super::{
     MAX_PTY_COALESCE, MAX_PTY_COALESCE_BYTES, NativeOrPty, Outbound, ProcessHandoff, PtyEvent,
     PwdRequest, RESIZE_RESYNC_DEBOUNCE, ResizeRequest, ResourceOutput, ResyncAudience,
     ResyncReason, ResyncTarget, ScreenReply, ScreenRequest, SetDefaultColorsRequest, SnapshotBytes,
-    SnapshotRequest, TerminalActor, TerminalInput, UpgradeHandleRequest, debug, error, mpsc,
-    recv_native_or_pty, trace, warn,
+    SnapshotRequest, TerminalActor, TerminalInput, debug, error, mpsc, recv_native_or_pty, trace,
+    warn,
 };
 use crate::grid::SnapshotSynthesizer;
 use crate::grid::SynthesisError;

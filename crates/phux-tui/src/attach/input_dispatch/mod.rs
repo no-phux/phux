@@ -13,7 +13,7 @@ mod effects;
 mod local_geometry;
 // The handler modules the action registry's rows name.
 pub(super) mod organize;
-mod pickers;
+pub(in crate::attach) mod pickers;
 pub(super) mod run_action;
 pub(super) mod session_management;
 pub(super) mod size_lock;
@@ -45,6 +45,8 @@ pub(super) use dispatch::{
 };
 pub(super) use effects::PendingSessionRename;
 pub use effects::ReattachTarget;
+#[cfg(feature = "line2")]
+pub(super) use pickers::tab_row;
 /// The session picker's rows and its live-refresh key, so the
 /// driver can rebuild an open picker when a fresh host inventory lands.
 pub(super) use pickers::{SESSION_PICKER_LIVE_KEY, WindowNames, session_picker_rows};

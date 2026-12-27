@@ -300,7 +300,10 @@ impl Lane {
         let mut attempt = 1;
         loop {
             match self.run(&argv, secs, None) {
-                Err(error) if attempt < tries && error.is::<Stalled>() => attempt += 1,
+                Err(error) if attempt < tries && error.is::<Stalled>() => {
+                    attempt += 1;
+                    writeln!(std::io::stderr(), "{error}; try {attempt} of {tries}")?;
+                }
                 result => return result,
             }
         }

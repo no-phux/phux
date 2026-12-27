@@ -4,7 +4,7 @@ use phux_terminal::actor::TerminalResource as _;
 
 #[tokio::test(flavor = "current_thread")]
 async fn image_resync_recaptures_resident_payload_and_its_own_geometry_and_cut() {
-    local(async {
+    Box::pin(local(async {
         let seed = format!(
             "visible\x1b_Ga=t,f=32,s=16,v=12,i=9,q=2;{}\x1b\\",
             "AAAA".repeat(256)
@@ -86,6 +86,6 @@ async fn image_resync_recaptures_resident_payload_and_its_own_geometry_and_cut()
         );
         token.cancel();
         run.await.unwrap();
-    })
+    }))
     .await;
 }

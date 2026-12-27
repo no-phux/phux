@@ -372,6 +372,9 @@ pub struct EngineConfig {
     pub scrollback_lines: u32,
     /// An exact binding-supplied history policy, when present.
     pub history: Option<HistoryCacheConfig>,
+    /// Whether `HELLO` offered `LAG_SCREENS`: the kernel then admits a
+    /// state-sync generation on a native stream.
+    pub lag_screens: bool,
 }
 
 impl EngineConfig {

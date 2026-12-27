@@ -1,45 +1,25 @@
 // macOS runner budget and the cancel-in-progress guards for release runs.
 // Split from workflows.test.ts so that file stays under the token ratchet.
 import { expect, test } from "bun:test";
-import { runInNewContext } from "node:vm";
 import { list, str, strings, table, type Table } from "../lib/value.ts";
-import { job, jobs, uses, workflow, workflowNames } from "../policy/workflows.ts";
+import { evaluate, job, jobs, needs, uses, workflow, workflowNames } from "../policy/workflows.ts";
 import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
-  "cache-warm.yml rune → rune-build.yml macos (macos-arm64) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-native (ios-native-simulator) on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify quic on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify wss on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify opencode-quic on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-qualify opencode-wss on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "cache-warm.yml rune → rune-build.yml ios-device on macos-26 | schedule 10 0 * * * 17 6 * * *, workflow_dispatch",
-  "ci.yml queue-apple → rune-build.yml macos (macos-arm64) on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-native (ios-native-simulator) on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify quic on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify wss on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify opencode-quic on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-qualify opencode-wss on macos-26 | merge_group, pull_request",
-  "ci.yml queue-apple → rune-build.yml ios-device on macos-26 | merge_group, pull_request",
   "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
-  "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 8 * * *, workflow_dispatch",
-  "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * *, workflow_dispatch",
+  "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
+  // The second schedule builds only when GitHub dropped the first: still one build in four hours.
+  "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   "release.yml cli-build → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
   "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
   "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
   "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-qualify quic on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-qualify wss on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-qualify opencode-quic on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-qualify opencode-wss on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-device on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {
@@ -144,9 +124,9 @@ test("dynamic matrices cannot silently reduce the Apple budget", () => {
   }
 });
 
-test("selecting iOS adds six required Apple legs including four qualification shards", () => {
+test("selecting iOS adds two required Apple legs with all four journeys", () => {
   const build = workflow("rune-build.yml");
-  // Every Apple runner the five-slot pool sees for a macOS iOS call.
+  // Every Apple runner an ordinary main-push macOS call can schedule.
   const selected = (ios: boolean): string[] =>
     Object.entries(jobs(build))
       .flatMap(([id, lane]) => {
@@ -154,32 +134,36 @@ test("selecting iOS adds six required Apple legs including four qualification sh
         if (legs.length === 0) return [];
         const gate = str(lane["if"]);
         const inputs = { ios, hosts: "macos", qualify: true };
-        if (gate !== undefined && runInNewContext(gate, { inputs }) !== true) return [];
+        const github = { workflow: "rune-macos", event_name: "push" };
+        if (
+          gate !== undefined &&
+          evaluate(gate, { inputs, github, cancelled: () => false }) !== true
+        )
+          return [];
         return legs.map((leg) => leg.leg ?? id);
       })
       .toSorted();
-  expect(selected(false)).toEqual(["macos", "macos-motion"]);
-  // ios-native builds the simulator bundle; ios-qualify shards its four journeys;
-  // ios-device builds the unsigned device sibling.
-  expect(selected(true)).toEqual([
-    "ios-device",
-    "ios-native",
-    "macos",
-    "macos-motion",
-    "opencode-quic",
-    "opencode-wss",
-    "quic",
-    "wss",
-  ]);
-  for (const id of ["ios-native", "ios-qualify", "ios-device"]) {
+  expect(selected(false)).toEqual(["macos"]);
+  expect(selected(true)).toEqual(["ios-native", "ios-qualify", "macos"]);
+  for (const id of ["ios-native", "ios-qualify"]) {
     const lane = job(build, id);
     expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
     expect([id, str(lane["runs-on"])]).toEqual([id, "macos-26"]);
-    expect([id, str(lane["if"])]).toEqual([
-      id,
+    expect(str(lane["if"])).toContain(
       "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
-    ]);
+    );
   }
+});
+
+test("a run of rune-build holds two of the five Mac runners, so a publish finds one", () => {
+  const build = workflow("rune-build.yml");
+  const first = Object.entries(jobs(build))
+    .filter(([id, lane]) => appleLegs(id, lane).length > 0 && needs(lane).length === 0)
+    .map(([id]) => id);
+  expect(first).toEqual(["macos", "ios-native"]);
+  const chain = ["macos-motion", "ios-qualify"].map((id) => needs(job(build, id)));
+  expect(chain).toEqual([["macos"], ["ios-native"]]);
+  expect(job(build, "ios-qualify")["strategy"]).toBeUndefined();
 });
 
 test("tag, release, and workflow_run runs are not cancelled", () => {
@@ -315,12 +299,6 @@ function calledIos(lane: Table): boolean {
 /** A caller that refuses pull_request does not put that event in the pool. */
 function poolTriggers(lane: Table, triggers: string[]): string[] {
   const gate = str(lane["if"]) ?? "";
-  if (gate.includes("needs.plan.outputs.release_qualify")) {
-    return triggers.filter((label) => label === "merge_group" || label === "pull_request");
-  }
-  if (gate === "github.event_name == 'merge_group'") {
-    return triggers.filter((label) => label === "merge_group");
-  }
   if (gate.includes("github.event_name != 'pull_request'")) {
     return triggers.filter((label) => label !== "pull_request");
   }

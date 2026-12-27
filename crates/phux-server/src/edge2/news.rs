@@ -28,6 +28,8 @@ pub(super) struct Stirred {
     session: SessionKey,
     live: u64,
     changes: Vec<(BlockKey, Change)>,
+    /// What comes beside a [`Change::Custom`], which is then the only one.
+    body: Option<wire::Opaque>,
 }
 
 /// What changed in the host's lists, under one number.
@@ -78,6 +80,34 @@ impl Gathered {
 }
 
 impl Live {
+    /// A creator says something of its own about a block. It happens once and
+    /// is kept nowhere.
+    pub fn custom(
+        &mut self,
+        model: &Model,
+        block: BlockKey,
+        name: &str,
+        body: wire::Opaque,
+    ) -> News {
+        let Some(session) = model.block(block).map(|block| block.session) else {
+            return News::default();
+        };
+        let change = Change::Custom {
+            block: convert::block(block),
+            name: name.to_owned(),
+        };
+        let said = Stirred {
+            session,
+            live: self.raise(session),
+            changes: vec![(block, change)],
+            body: Some(body),
+        };
+        News {
+            sessions: vec![said],
+            host: None,
+        }
+    }
+
     /// Number what changed.
     pub(super) fn publish(&mut self, gathered: Gathered) -> News {
         let recounted = gathered.0.iter().filter(|(_, changed)| changed.recount);
@@ -94,6 +124,7 @@ impl Live {
             session,
             live: self.raise(session),
             changes: changed.changes,
+            body: None,
         });
         stirred.collect()
     }
@@ -174,7 +205,13 @@ impl News {
                 }
             }
             let number = Number::Live(one.live);
-            out.extend(group(model, Some(one.session), number, changes, operation));
+            let shows = !changes.is_empty();
+            let mut told = group(model, Some(one.session), number, changes, operation);
+            // Who is not told what it is about gets nothing of it.
+            if let (true, [event]) = (shows, &mut told[..]) {
+                event.body.clone_from(&one.body);
+            }
+            out.extend(told);
         }
         if let Some(host) = &self.host {
             let mut changes = Vec::new();

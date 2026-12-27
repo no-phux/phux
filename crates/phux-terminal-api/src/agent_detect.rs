@@ -62,6 +62,36 @@ pub struct ProgramNote {
     pub title: String,
     pub body: String,
 }
+
+impl ProgramNote {
+    /// Longest title and body a person is shown, in characters.
+    const MAX_TITLE_CHARS: usize = 120;
+    const MAX_BODY_CHARS: usize = 480;
+
+    /// Its title, and its body if it has one, each cut and on one plain line.
+    /// OSC 9 carries only a body, so that becomes the title. `None` when
+    /// there is nothing to show.
+    #[must_use]
+    pub fn plain(&self) -> Option<(String, Option<String>)> {
+        let title = clip(&self.title, Self::MAX_TITLE_CHARS);
+        let body = clip(&self.body, Self::MAX_BODY_CHARS);
+        if !title.is_empty() {
+            return Some((title, Some(body).filter(|body| !body.is_empty())));
+        }
+        let title = clip(&body, Self::MAX_TITLE_CHARS);
+        (!title.is_empty()).then_some((title, None))
+    }
+}
+
+/// `text` on one line, trimmed, at most `max` characters.
+fn clip(text: &str, max: usize) -> String {
+    let flat: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    flat.trim().chars().take(max).collect()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ProgramStatusRecord {
     pub id: String,

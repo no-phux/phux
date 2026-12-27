@@ -140,6 +140,7 @@ pub(crate) fn snapshot_bytes(bytes: &[u8]) -> SnapshotBytes {
         rows: 24,
         bytes: bytes.to_vec(),
         scrollback: Vec::new(),
+        leaves_out: false,
     }
 }
 
@@ -151,6 +152,7 @@ pub(crate) fn state_sync_outcome(bytes: &[u8]) -> ConsumerAttachOutcome {
             snapshot: snapshot_bytes(bytes),
             base_seq: 0,
         }),
+        replaced_last_seq: None,
     }
 }
 

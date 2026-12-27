@@ -107,6 +107,34 @@ fn the_unseen_mark_survives_a_refresh() {
     assert_eq!(unseen(&plane), Some(PaneUnseen::Seen));
 }
 
+/// `phux.recap/v1` says what the pane's agent's last turn did, survives a
+/// refresh, and clears when deleted.
+#[test]
+fn the_recap_follows_the_record_and_survives_a_refresh() {
+    use phux_protocol::wire::frame::RESOURCE_RECAP_KEY;
+    let mut plane = settled();
+    let recap = |plane: &ControlPlane| {
+        (plane.topology())
+            .and_then(|topology| topology.pane(&terminal())?.recap.clone())
+            .map(|r| (r.message, r.diff.and_then(|d| d.words())))
+    };
+    assert_eq!(recap(&plane), None);
+    let record = br#"{"message":"Fixed it.","diff":{"files":1,"added":1,"deleted":1}}"#;
+    metadata_changed(&mut plane, RESOURCE_RECAP_KEY, Some(record));
+    assert!(
+        (plane.take_events().iter()).any(|event| matches!(event, Event::TopologyChanged)),
+        "lists re-read the topology"
+    );
+    let _ = refresh_after_settling(&mut plane, snapshot());
+    let expected = (
+        "Fixed it.".to_owned(),
+        Some("1 file changed +1 \u{2212}1".to_owned()),
+    );
+    assert_eq!(recap(&plane), Some(expected), "a refresh keeps it");
+    metadata_changed(&mut plane, RESOURCE_RECAP_KEY, None);
+    assert_eq!(recap(&plane), None, "a delete clears it");
+}
+
 /// `phux.sized-by/v1` names the client whose view sized the pane, survives a
 /// topology refresh, and clears when deleted.
 #[test]

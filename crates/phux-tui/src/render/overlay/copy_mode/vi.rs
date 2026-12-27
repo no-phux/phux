@@ -11,12 +11,14 @@ use phux_client_core::motion::{
 };
 
 use super::{CopyModeOverlay, PinnedAnchor};
+#[cfg(feature = "line2")]
+use crate::render::overlay::OverlayState;
 use crate::render::overlay::{
     CopyRequest, OverlayCommand, ScreenSelectionPoint, SelectionGrab, SelectionMode,
 };
 
 /// A scroll far enough to reach either end of any scrollback.
-const FAR: isize = i32::MAX as isize;
+pub(crate) const FAR: isize = i32::MAX as isize;
 
 /// A move that depends on the pane's text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,6 +102,28 @@ impl CopyModeOverlay {
         self.selecting = false;
         self.mode = SelectionMode::Char;
         self.collapse();
+    }
+
+    /// The pane was drawn anew: what was on one row is `by` rows further, or
+    /// with `None` nowhere that can be told, and nothing stays selected.
+    #[cfg(feature = "line2")]
+    pub(super) fn rows_moved(&mut self, by: Option<i64>) {
+        if let Some(search) = self.search.as_mut() {
+            search.rows_moved(by);
+        }
+        let Some(by) = by else {
+            self.screen_top = None;
+            self.clear_selection();
+            return;
+        };
+        let moved = |row: u32| {
+            let row = i64::from(row).saturating_add(by).max(0);
+            u32::try_from(row).unwrap_or(u32::MAX)
+        };
+        self.screen_top = self.screen_top.map(moved);
+        if let Some(pinned) = self.pinned_anchor.as_mut() {
+            pinned.screen.row = moved(pinned.screen.row);
+        }
     }
 
     /// The dispatcher's report of the full-screen row now on viewport row 0:
@@ -300,6 +324,17 @@ impl CopyModeOverlay {
             PhysicalKey::Q => OverlayCommand::Dismiss,
             _ => return None,
         })
+    }
+}
+
+#[cfg(feature = "line2")]
+impl OverlayState {
+    /// Tell copy mode that its pane was drawn anew, with every row `by`
+    /// further than before, or with `None` in another shape.
+    pub(crate) fn move_copy_rows(&mut self, by: Option<i64>) {
+        if let Some(top) = self.top_mut::<CopyModeOverlay>() {
+            top.rows_moved(by);
+        }
     }
 }
 

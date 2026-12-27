@@ -202,7 +202,7 @@ fn reported_marker(question: CurrentQuestion) -> Option<AskMarker> {
         } => Some(AskMarker {
             id,
             question,
-            suggestions,
+            suggestions: phux_protocol::text::plain_answers(suggestions),
         }),
         _ => None,
     }

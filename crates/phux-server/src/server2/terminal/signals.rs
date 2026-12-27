@@ -1,0 +1,125 @@
+//! Signals for the program of a terminal: the methods [`SIGNAL`] and [`END`].
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::Duration;
+
+use phux_core::OperationId;
+use phux_core::block::Opaque;
+use phux_protocol::ClientId;
+use phux_protocol::kinds::Verb;
+use phux_protocol::v2::terminal::{END, SENT, SIGNAL, SIGNAL_ARGS, Signal, SignalArgs};
+use phux_protocol::wire::frame::TerminalSignal;
+use phux_resource::creator::{
+    Call, CallFailed, Effect, MethodSpec, Need, REMEMBER_MS, Refused, Repeat,
+};
+use phux_terminal_api::actor::{ControlRequest, TerminalHandle};
+use tokio::sync::{Mutex, oneshot};
+use tokio::time::Instant;
+
+use super::{named, no_such_method};
+
+/// Most calls of one terminal that are remembered.
+const MOST: usize = 4096;
+
+type Result<T = Opaque> = std::result::Result<T, CallFailed>;
+
+/// What became of each call. It is locked for as long as one is carried out,
+/// so a repeat waits for the first and gets its result.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Signals(Arc<Mutex<VecDeque<Sent>>>);
+
+#[derive(Debug)]
+struct Sent {
+    at: Instant,
+    operation: OperationId,
+    result: Result,
+}
+
+/// Both methods, as they are declared.
+pub(super) fn methods() -> Vec<MethodSpec> {
+    let method = |name, effect| MethodSpec {
+        name: named(name),
+        effect,
+        need: Need::of(&[Verb::Signal]),
+        drives: false,
+        args_schema: None,
+        result_schema: None,
+        repeat: Repeat::Once,
+        timeout_ms: 10_000,
+    };
+    vec![
+        method(SIGNAL, Effect::Write),
+        method(END, Effect::Dangerous),
+    ]
+}
+
+/// What a call asks for. Only [`END`] ends a program, since only that is
+/// declared to.
+fn read(call: &Call) -> Result<TerminalSignal> {
+    if call.args.format.as_ref() != SIGNAL_ARGS {
+        return Err(Refused::new(format!("its arguments are {SIGNAL_ARGS}")).into());
+    }
+    let args = serde_json::from_slice(&call.args.bytes);
+    let args: SignalArgs = args.map_err(|why| Refused::new(why.to_string()))?;
+    match (call.method.as_str(), args.signal) {
+        (SIGNAL, Signal::Interrupt) => Ok(TerminalSignal::Interrupt),
+        (SIGNAL, Signal::Freeze) => Ok(TerminalSignal::Freeze),
+        (SIGNAL, Signal::Resume) => Ok(TerminalSignal::Resume),
+        (END, Signal::Terminate) => Ok(TerminalSignal::Terminate),
+        (END, Signal::Kill) => Ok(TerminalSignal::Kill),
+        (SIGNAL | END, _) => Err(Refused::new("that signal is for the other method").into()),
+        _ => Err(no_such_method(call)),
+    }
+}
+
+impl Signals {
+    pub(super) async fn call(self, terminal: TerminalHandle, call: Call) -> Result {
+        let signal = read(&call)?;
+        let Some(operation) = call.operation else {
+            return Err(Refused::new("it does more than read").into());
+        };
+        let mut sent = self.0.lock().await;
+        let oldest = Duration::from_millis(REMEMBER_MS);
+        while sent.front().is_some_and(|sent| sent.at.elapsed() > oldest) {
+            sent.pop_front();
+        }
+        if let Some(sent) = sent.iter().find(|sent| sent.operation == operation) {
+            return sent.result.clone();
+        }
+        let result = send(&terminal, signal).await;
+        if sent.len() == MOST {
+            sent.pop_front();
+        }
+        sent.push_back(Sent {
+            at: Instant::now(),
+            operation,
+            result: result.clone(),
+        });
+        result
+    }
+}
+
+async fn send(terminal: &TerminalHandle, signal: TerminalSignal) -> Result {
+    let (reply, answer) = oneshot::channel();
+    let request = ControlRequest::Signal {
+        signal,
+        // These are of 1.x, and nobody reads them here.
+        input_holder: None,
+        by: ClientId::new(0),
+        operation_id: None,
+        reply,
+    };
+    let gone = |_| Refused::new("its program is gone");
+    terminal.control.send(request).await.map_err(gone)?;
+    match answer.await {
+        Ok(Ok(())) => Ok(Opaque {
+            format: SENT.into(),
+            bytes: Vec::new().into(),
+        }),
+        Ok(Err(why)) => Err(CallFailed::Failed { why }),
+        Err(_) => Err(CallFailed::Unknown {
+            why: "its program ended meanwhile".to_owned(),
+        }),
+    }
+}

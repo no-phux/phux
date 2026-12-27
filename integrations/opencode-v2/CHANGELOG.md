@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.16.5](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.4...opencode-plugin-v0.16.5) (2026-12-26)
+
+
+### Bug Fixes
+
+* **integrations:** report agents to a 2.0 server ([#3990](https://github.com/no-phux/phux/issues/3990)) ([58f5152](https://github.com/no-phux/phux/commit/58f51522d66b384c24e75dbc7c0589da191f80a9))
+
+## [0.16.4](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.3...opencode-plugin-v0.16.4) (2026-12-25)
+
+
+### Build System
+
+* move to bun 1.5.0, just 1.60.0 and usage 7.7.0 ([#3945](https://github.com/no-phux/phux/issues/3945)) ([4f86f99](https://github.com/no-phux/phux/commit/4f86f99a5139b7a7d6d1c80e985bb868d9fd930f))
+
 ## [0.16.3](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.2...opencode-plugin-v0.16.3) (2026-12-23)
 
 

@@ -134,6 +134,11 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     } else {
         returning(top_bar(desk, controls), desk)
     };
+    let find = if desk.settings_open {
+        None
+    } else {
+        find::view(desk, controls)
+    };
     let screen = col()
         .key("phone-screen")
         .w_full()
@@ -143,8 +148,8 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .child(stage)
         // What docks on the keyboard rides its edge as it moves.
         .children(composer::view(desk, controls).map(ride))
-        // Find docks over the key bar, out of the terminal it searches.
-        .children((!desk.settings_open).then(|| find::view(desk, controls)).flatten().map(ride));
+        // Find docks over the key bar, off the terminal.
+        .children(find.map(ride));
     let fill = edge_fill(desk, &p);
     let (floating, mut frames) = surfaces(desk, &p, top, cx);
     let content = overlays(
@@ -408,13 +413,23 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
             )
         }
     };
+    // A conversation reads down to its question, as a chat does.
+    let below = desk
+        .shown_resource()
+        .is_some_and(|id| crate::features::conversation(desk, id));
+    let (above, below) = if below {
+        (None, question)
+    } else {
+        (question, None)
+    };
     stage
         .grow(1.0)
         .w_full()
         .min_h(0.0)
         .min_w(0.0)
-        .children(question)
+        .children(above)
         .child(terminal)
+        .children(below)
         .children(status::confirm_bar(desk, p).map(|e| notice_ride(desk, e)))
         .children(stack.map(|e| notice_ride(desk, e)))
 }

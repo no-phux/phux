@@ -2,12 +2,9 @@ name: rune-macos
 
 # Rune's macOS legs, off the pull-request and main-push `ci` gate.
 #
-# A standalone pull request reports a cheap check named `rune-macos`. For a
-# release bot's PR, ci calls the required qualifying PR child.
-# On the queue, ci.yml calls this workflow and requires its
-# result in the existing `ci` aggregate. A main push, a nightly run, and a dispatch
-# run macos-arm64, the iOS simulator and the unsigned device bundle through
-# rune-build.yml. A direct push
+# A pull request reports a cheap check named `rune-macos` and builds nothing.
+# A main push and a dispatch run macos-arm64, the iOS simulator and the unsigned device bundle through
+# rune-build.yml; the nightly run measures Rune's frame times. A direct push
 # to main can land a red result: it blocks stable/Rune publication, not main.
 # Metadata release commits qualify BOTH legs on their own tree. A parent or
 # an intervening docs commit never stands in for the code that will ship.
@@ -18,15 +15,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, closed]
   push:
     branches: [main]
-  # Only ci calls the queue leg, avoiding a duplicate standalone native run.
-  workflow_call:
-    inputs:
-      qualify:
-        description: Required ci child; qualify a merge group or a release bot's PR.
-        type: boolean
-        default: false
   schedule:
-    # After cache-warm's 06:17 UTC, so the two macOS passes do not start together.
     - cron: "47 11 * * *"
   workflow_dispatch:
 
@@ -38,7 +27,7 @@ concurrency:
   # ready/sync/close cannot cancel an exact-head manual run, while repeated
   # dispatches still coalesce on one ref.
   group: >-
-    rune-macos-${{ github.event_name == 'pull_request' && inputs.qualify && 'required:' || github.event_name == 'workflow_dispatch' && 'dispatch:' || 'standalone:' }}${{ github.event_name == 'push' && github.sha
+    rune-macos-${{ github.event_name == 'workflow_dispatch' && 'dispatch:' || 'standalone:' }}${{ github.event_name == 'push' && github.sha
     || github.event_name == 'pull_request' && format('{0}:refs/heads/{1}', github.event.pull_request.head.repo.full_name, github.head_ref)
     || github.event_name == 'workflow_dispatch' && format('{0}:{1}', github.repository, github.ref)
     || github.ref }}
@@ -71,24 +60,23 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          PHUX_RUNE_QUALIFY: ${{ inputs.qualify }}
         run: bun tools/main.ts rune-macos-plan
 
   build:
     needs: plan
     # Finish the active build; keep only one waiting ordinary native push.
     # A replacement runs the full Apple suite. A displaced SHA earns no
-    # receipt. Releases, dispatches and required checks keep their own slots.
+    # receipt. Releases and dispatches keep their own slots.
     concurrency:
       group: rune-apple-build-${{ github.event_name == 'push' && needs.plan.outputs.release_push == 'false' && 'latest' || github.run_id }}
       cancel-in-progress: false
-    # Only ci's explicit qualifying child can build for a PR. Standalone PR
-    # plans stay false; an exact-tree validated main push can skip too.
-    if: (github.event_name != 'pull_request' || inputs.qualify) && needs.plan.outputs.macos == 'true'
+    # A pull request never builds; an exact-tree validated main push can skip too.
+    if: github.event_name != 'pull_request' && needs.plan.outputs.macos == 'true'
     uses: ./.github/workflows/rune-build.yml
     with:
-      hosts: macos
-      ios: ${{ needs.plan.outputs.ios == 'true' }}
+      # At night only the frame timing: main's pushes have built and run the rest.
+      hosts: ${{ github.event_name == 'schedule' && 'motion' || 'macos' }}
+      ios: ${{ github.event_name != 'schedule' && needs.plan.outputs.ios == 'true' }}
 
   rune-macos:
     name: rune-macos
@@ -106,14 +94,14 @@ jobs:
             and (.plan.outputs.macos != "true" or .build.result == "success")' \
             <<<"$RESULTS" >/dev/null
       - name: write the validation receipt
-        if: (github.event_name == 'merge_group' || github.event_name == 'push' || inputs.qualify) && needs.plan.outputs.coverage != ''
+        if: github.event_name == 'push' && needs.plan.outputs.coverage != ''
         env:
           RECEIPT: ${{ needs.plan.outputs.receipt }}
         run: |
           mkdir -p "$RUNNER_TEMP/receipt"
           printf '%s\n' "$RECEIPT" > "$RUNNER_TEMP/receipt/receipt.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (github.event_name == 'merge_group' || github.event_name == 'push' || inputs.qualify) && needs.plan.outputs.coverage != ''
+        if: github.event_name == 'push' && needs.plan.outputs.coverage != ''
         with:
           name: ${{ needs.plan.outputs.receipt_name }}
           path: ${{ runner.temp }}/receipt/receipt.json
@@ -121,14 +109,14 @@ jobs:
           retention-days: 7
           if-no-files-found: error
       - name: write the content validation receipt
-        if: (github.event_name == 'merge_group' || github.event_name == 'push' || inputs.qualify) && needs.plan.outputs.macos == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
+        if: github.event_name == 'push' && needs.plan.outputs.macos == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
         env:
           CONTENT_RECEIPT: ${{ needs.plan.outputs.content_receipt }}
         run: |
           mkdir -p "$RUNNER_TEMP/content-receipt"
           printf '%s\n' "$CONTENT_RECEIPT" > "$RUNNER_TEMP/content-receipt/receipt.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (github.event_name == 'merge_group' || github.event_name == 'push' || inputs.qualify) && needs.plan.outputs.macos == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
+        if: github.event_name == 'push' && needs.plan.outputs.macos == 'true' && needs.build.result == 'success' && needs.plan.outputs.content_receipt_name != ''
         with:
           name: ${{ needs.plan.outputs.content_receipt_name }}
           path: ${{ runner.temp }}/content-receipt/receipt.json

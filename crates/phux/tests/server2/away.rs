@@ -24,7 +24,7 @@ fn it_waits_for_the_server_and_starts_the_shell_again() {
         !screen.iter().any(|line| line.contains("Press Enter"))
     });
     desk.runs("echo $((50+5))", "55");
-    desk.runs("clear; stty size", "24 80");
+    desk.runs("clear; stty size", "23 80");
     desk.detaches();
 }
 

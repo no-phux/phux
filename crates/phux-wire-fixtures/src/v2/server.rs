@@ -138,6 +138,7 @@ fn views() -> Vec<ToClient> {
             after: 30,
             size: Some(SIZE),
             format: "acme.a/1".into(),
+            leaves_out: Some(true),
         }
         .into(),
         CutChunk {

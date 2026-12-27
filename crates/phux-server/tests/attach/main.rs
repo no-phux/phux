@@ -17,6 +17,7 @@ mod detach_terminal;
 mod end_to_end;
 mod hello_survives_detach;
 mod lagged_attach_terminal_resync;
+mod open_directory;
 mod pane_without_history;
 mod reattach;
 mod release_bootstrap_milestones;

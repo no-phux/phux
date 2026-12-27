@@ -25,3 +25,4 @@ mod screen_state;
 mod scrollback;
 mod snapshot;
 mod styling;
+mod wrap;

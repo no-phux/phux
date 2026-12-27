@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.1](https://github.com/no-phux/phux/compare/claude-plugin-v0.9.0...claude-plugin-v0.9.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **integrations:** report agents to a 2.0 server ([#3990](https://github.com/no-phux/phux/issues/3990)) ([58f5152](https://github.com/no-phux/phux/commit/58f51522d66b384c24e75dbc7c0589da191f80a9))
+
+## [0.9.0](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.5...claude-plugin-v0.9.0) (2026-12-25)
+
+
+### Features
+
+* **inbox:** recap a finished agent's turn with its last reply and files changed ([#3784](https://github.com/no-phux/phux/issues/3784)) ([a3092e7](https://github.com/no-phux/phux/commit/a3092e70b48cde19aaf6c20390208df877ebb579))
+
 ## [0.8.5](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.4...claude-plugin-v0.8.5) (2026-12-23)
 
 

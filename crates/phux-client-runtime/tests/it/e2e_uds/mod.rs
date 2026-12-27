@@ -26,30 +26,18 @@ mod approvals_live;
 mod fixtures;
 use fixtures::*;
 #[cfg(feature = "engine")]
+mod flood_probe;
+#[cfg(feature = "engine")]
 mod geometry_live;
 #[cfg(feature = "engine")]
 mod idle_history;
 mod roster_live;
 mod scoped_live;
+#[cfg(feature = "engine")]
+mod screens_live;
 mod websocket;
 
 mod organize_live;
-
-fn options() -> ClientOptions {
-    ClientOptions {
-        control: ControlOptions {
-            client_name: "phux-client-runtime-e2e".to_owned(),
-            attach: Some(AttachTarget::ByName("main".to_owned())),
-            viewport: (40, 8),
-            ..ControlOptions::default()
-        },
-        connect: ConnectOptions {
-            // A local socket comes back in well under a second.
-            ladder: Ladder::AGENT_VERB,
-            ..ConnectOptions::default()
-        },
-    }
-}
 
 /// Wall-clock poll for a predicate that has no delivery signal of its own
 /// (topology, input eligibility). [`DEADLINE`] is still the failure bound.

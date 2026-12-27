@@ -6,8 +6,9 @@ use libghostty_vt::point::{Coordinate, Point};
 use libghostty_vt::screen::Screen;
 use libghostty_vt::terminal::ScrollViewport;
 
-use phux_protocol::v2::terminal::{USUAL_HISTORY, leaves_out};
+use phux_protocol::v2::terminal::USUAL_HISTORY;
 
+use super::says::Copied;
 use crate::attach::outcome::AttachError;
 
 /// More than any picture has, or it could not be told whether that is all.
@@ -23,10 +24,12 @@ pub(super) struct Picture {
     pub(super) terminal: Terminal<'static>,
     /// Tells it from the one before, for the renderer.
     pub(super) number: u128,
-    /// It came without some older lines, as far as can be told.
+    /// There are older lines than it came with, or it can't be told.
     pub(super) leaves_out: bool,
     /// It came with more lines than one that nobody asked for.
     pub(super) is_deep: bool,
+    /// What its program copied since it is all here.
+    pub(super) copied: Copied,
     extent: (u16, u16),
 }
 
@@ -46,6 +49,7 @@ impl Picture {
             number,
             leaves_out: false,
             is_deep: false,
+            copied: Copied::default(),
             extent: (cols, rows),
         })
     }
@@ -60,6 +64,11 @@ impl Picture {
         bar.map_or((0, 0), |bar| (bar.offset, bar.total))
     }
 
+    /// The first line on screen, counted from the oldest it has.
+    pub(super) fn first(&self) -> i64 {
+        i64::try_from(self.at().0).unwrap_or(i64::MAX)
+    }
+
     /// How many lines it has, the screen included.
     fn lines(&self) -> u64 {
         self.at().1
@@ -69,8 +78,9 @@ impl Picture {
     pub(super) fn complete(&mut self) {
         let history = self.lines().saturating_sub(self.extent.1.into());
         // What is behind a program's own screen can't be counted.
-        self.leaves_out = self.is_other_screen() || leaves_out(history);
+        self.leaves_out |= self.is_other_screen();
         self.is_deep = history > USUAL_HISTORY.into();
+        self.copied.listen(&mut self.terminal);
     }
 
     /// How many lines there are below what is on screen.

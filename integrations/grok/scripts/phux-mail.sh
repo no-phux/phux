@@ -17,4 +17,9 @@ if [ -z "${PHUX_TERMINAL_ID:-}" ]; then
   [ -n "${PHUX_CHAT_RECORD:-}" ] || exit 0
 fi
 
-"${PHUX_AGENT_PHUX_BIN:-phux}" mail hook-context --event "$1" 2>/dev/null || :
+# A server that hangs is asked once a minute: see `phux-hook.sh`.
+export PHUX_TIMEOUT="${PHUX_TIMEOUT:-1}"
+hangs=${GROK_PLUGIN_DATA:+$GROK_PLUGIN_DATA/hangs}
+[ -z "$hangs" ] || [ -z "$(find "$hangs" ! -mmin +1 2>/dev/null)" ] || exit 0
+"${PHUX_AGENT_PHUX_BIN:-phux}" mail hook-context --event "$1" 2>/dev/null
+exit 0

@@ -67,6 +67,7 @@ pub mod other_major;
 pub mod pane_label;
 pub mod perf;
 pub mod predict;
+pub mod recap;
 pub mod rename;
 pub mod session;
 pub mod sized_by;

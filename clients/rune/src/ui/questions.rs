@@ -141,7 +141,12 @@ pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -
         ButtonVariant::Outline,
         t,
     )));
-    status(panel, questions, view, &at, t)
+    let held = super::inbox::held::line(
+        desk,
+        |send| matches!(send, crate::desk::HeldSend::Question { owner: o, .. } if o == owner),
+        t,
+    );
+    status(panel.children(held), questions, view, &at, t)
 }
 
 /// Why nothing can be sent, and the question's latest status or error.

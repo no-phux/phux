@@ -124,7 +124,7 @@ impl PaneDescriptor {
 }
 
 impl Topology {
-    /// Keep the foregrounds, icons, parents and marks `previous` read: a snapshot
+    /// Keep the foregrounds, icons, parents, marks and recaps `previous` read: a snapshot
     /// carries none, and their metadata only arrives again when it changes.
     pub(in crate::control) fn keep_foregrounds(&mut self, previous: Option<&Self>) {
         let Some(previous) = previous else { return };
@@ -137,6 +137,7 @@ impl Topology {
             pane.password = old.is_some_and(|old| old.password);
             pane.ports = old.and_then(|old| old.ports.clone());
             pane.sized_by = old.and_then(|old| old.sized_by.clone());
+            pane.recap = old.and_then(|old| old.recap.clone());
         }
     }
 }

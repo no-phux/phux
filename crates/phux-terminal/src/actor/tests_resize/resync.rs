@@ -89,10 +89,9 @@ async fn pixel_only_resize_updates_winsize_without_resync() {
         );
 
         resize(&handle, grid_resize(40, 10)).await;
-        tokio::time::sleep(RESIZE_RESYNC_DEBOUNCE * 4).await;
         assert_eq!(
-            drain_resync_dims(&mut out),
-            vec![(40, 10)],
+            await_resync_with(&mut out, b"\x1b[!p").await.0,
+            Some((40, 10)),
             "a resize that changes the grid must still resync",
         );
 

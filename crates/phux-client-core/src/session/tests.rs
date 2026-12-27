@@ -27,6 +27,7 @@ use super::test_rig::*;
 
 mod deadlines;
 mod history;
+mod profiles;
 
 /// The session rig over the synthesized [`FakeAdapter`].
 type Rig<E = FakeAdapter> = super::test_rig::Rig<E>;
@@ -1139,56 +1140,6 @@ fn two_pane_attach_barrier_accepts_one_ready_and_one_close() {
         rig.k.input_eligibility(&closed_terminal),
         InputEligibility::Ineligible(InputBlockReason::Closed)
     );
-}
-
-#[test]
-fn host_boundary_rejects_profile_and_pre_ready_data_with_typed_errors() {
-    let g = gen_of(70, 71, 72);
-    let mut rig = Rig::new(ReadyMode::ChunkFirst);
-    assert_eq!(rig.k.selected_profile(), BootstrapProfile::SynthesizedVtRaw);
-    rig.ok(attach_started(73, std::slice::from_ref(&g.id)));
-
-    let wrong_profile = rig.up(g.begin_as(BootstrapStreamProfile::SynthesizedVtStateSync, 100));
-    assert!(matches!(
-        wrong_profile,
-        Err(KernelError::ProfileMismatch {
-            selected: BootstrapProfile::SynthesizedVtRaw,
-            incoming: BootstrapStreamProfile::SynthesizedVtStateSync,
-        })
-    ));
-    assert!(rig.k.staging(&g.id).is_none());
-
-    rig.begin(&g, 100);
-    let staging_before = rig.k.staging(&g.id).unwrap();
-    let key_before = staging_before.key().clone();
-    let geometry_before = staging_before.geometry();
-    let engine_ready_before = staging_before.engine_ready();
-    let protocol_ready_before = staging_before.protocol_ready();
-    assert!(staging_before.engine().transcript.is_empty());
-    assert!(rig.fx.is_empty());
-    assert!(matches!(
-        rig.up(g.output(101, b"\xfflive-before-ready")),
-        Err(KernelError::GenerationMismatch { .. })
-    ));
-    assert!(rig.fx.is_empty());
-    let history_before_ready = rig.up(g.page(
-        b"cursor-0",
-        Some(b"cursor-1"),
-        b"\xfefuture-history-before-ready",
-        0,
-    ));
-    assert!(matches!(
-        history_before_ready,
-        Err(KernelError::GenerationMismatch { .. })
-    ));
-    assert!(rig.fx.is_empty());
-    let staging_after = rig.k.staging(&g.id).unwrap();
-    assert_eq!(staging_after.key(), &key_before);
-    assert_eq!(staging_after.geometry(), geometry_before);
-    assert_eq!(staging_after.engine_ready(), engine_ready_before);
-    assert_eq!(staging_after.protocol_ready(), protocol_ready_before);
-    assert!(staging_after.engine().transcript.is_empty());
-    assert!(rig.k.published(&g.id).is_none());
 }
 
 fn published_recording_native(g: &Gen) -> Rig<RecordingNativeAdapter> {

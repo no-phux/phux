@@ -115,6 +115,10 @@ impl From<LinkError> for SessionError {
         match error {
             LinkError::Read(error) | LinkError::Write(error) => Self::Io(error),
             LinkError::Framing(violation) => Self::Framing(violation),
+            LinkError::Ws(DialError::Io(error)) if is_cut(&error) => {
+                tracing::info!(%error, "the WebSocket link broke; treating it as a disconnect");
+                Self::Disconnected
+            }
             LinkError::Ws(error) => Self::from(error),
             LinkError::Closed(error) => closed(error),
             // A peer that stopped taking bytes is gone for every purpose a
@@ -125,6 +129,16 @@ impl From<LinkError> for SessionError {
             }
         }
     }
+}
+
+/// Whether an established WebSocket lost its TCP connection: it ended with no
+/// TLS `close_notify`, or was reset. What TLS itself objects to, such as a bad
+/// record, has another kind.
+fn is_cut(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+    )
 }
 
 /// A QUIC close is a disconnection, unless its reason is a refusal no
@@ -169,6 +183,32 @@ mod tests {
         assert!(matches!(
             SessionError::from(LinkError::Stalled),
             SessionError::Disconnected
+        ));
+    }
+
+    /// Only an established link can be cut: a handshake that fails the same way
+    /// is reported, and so is a record TLS cannot accept.
+    #[test]
+    fn a_cut_websocket_is_a_disconnect_and_a_failed_handshake_is_not() {
+        for kind in [
+            io::ErrorKind::UnexpectedEof,
+            io::ErrorKind::ConnectionReset,
+            io::ErrorKind::BrokenPipe,
+        ] {
+            assert!(matches!(
+                SessionError::from(LinkError::Ws(DialError::Io(kind.into()))),
+                SessionError::Disconnected
+            ));
+            assert!(matches!(
+                SessionError::from(DialError::Io(kind.into())),
+                SessionError::Io(_)
+            ));
+        }
+        assert!(matches!(
+            SessionError::from(LinkError::Ws(DialError::Io(
+                io::ErrorKind::InvalidData.into()
+            ))),
+            SessionError::Io(_)
         ));
     }
 

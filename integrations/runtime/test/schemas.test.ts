@@ -112,7 +112,7 @@ test("session-list parser projects the installed 0.51.0+next.c420325 v3 CLI fixt
 
 test("session-list v3 retains strict summary validation and rejects future schemas", () => {
   const valid = { schema_version: 3, sessions: [{ name: "work", windows: 1, attached: false }], terminals: ["@3", "devbox/@7"] };
-  for (const schema_version of [0, 5, 99, "3", null]) {
+  for (const schema_version of [0, 6, 99, "3", null]) {
     assert.throws(() => parseSessionList({ ...valid, schema_version }), /\$\.schema_version/);
   }
   for (const sessions of [null, {}, [{ name: "", windows: 1, attached: false }], [{ name: "work", windows: -1, attached: false }], [{ name: "work", windows: 1, attached: "false" }]]) {

@@ -1,0 +1,278 @@
+//! Answers to what blocks ask.
+//!
+//! The creator of the block decides on an answer. This gives each one to it
+//! once, however often its sender asks what became of it, and one at a time
+//! for each question. What is remembered of an answer is which question it was
+//! for and the verdict, only here and only while the server runs. What it says
+//! goes to the creator and nowhere else.
+//!
+//! A creator may take too long, or never say. Whoever waits then hears that
+//! nobody knows. The answer stays with the creator, which may still take it,
+//! so the question gets no other one until the creator says, changes or
+//! closes the question, or goes.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::time::Duration;
+
+use phux_core::block::{BlockKey, RunId};
+use phux_core::{OperationId, Stamp};
+use phux_protocol::v2::client::AskAnswer;
+use phux_protocol::v2::server::Answered;
+use phux_protocol::v2::{self as wire, Verdict};
+use phux_protocol::wire::frame::ErrorCode;
+use phux_resource::creator::{self, AnswerVerdict, AskId};
+use tokio::sync::oneshot::Receiver;
+
+use super::host::{Server, owner};
+use super::same;
+use crate::edge2::No;
+
+/// How many verdicts are remembered.
+const KEPT: usize = 512;
+
+/// How long a creator gets to judge an answer. Its sender waits for that.
+pub const JUDGES_WITHIN: Duration = Duration::from_secs(10);
+
+/// A block, what it asks, and which revision of that.
+type Question = (BlockKey, AskId, u64);
+
+/// A client, and its number for the request.
+type Waiter = (u32, u32);
+
+/// See the [module](self).
+#[derive(Debug)]
+pub(super) struct Answers {
+    /// How long a creator gets to judge one.
+    within: Duration,
+    /// Those that a creator has and did not judge yet.
+    sent: BTreeMap<OperationId, Sent>,
+    /// What became of the others, the newest last.
+    judged: VecDeque<(OperationId, Question, AnswerVerdict)>,
+}
+
+#[derive(Debug)]
+struct Sent {
+    question: Question,
+    /// The run that asked. The next one may ask the same again.
+    run: Option<RunId>,
+    waiting: Vec<Waiter>,
+    /// The creator took too long. Whoever sent it was told so.
+    is_late: bool,
+}
+
+/// What is known of an answer by its id.
+enum Known {
+    New,
+    /// Its creator has it.
+    Sent,
+    Judged(AnswerVerdict),
+    /// The id is of an answer to something else.
+    Other,
+}
+
+impl Answers {
+    pub(super) const fn new(within: Duration) -> Self {
+        Self {
+            within,
+            sent: BTreeMap::new(),
+            judged: VecDeque::new(),
+        }
+    }
+
+    /// What is known of this answer. If it is with its creator, `waiter` hears
+    /// the verdict too.
+    fn ask(&mut self, id: OperationId, question: &Question, waiter: Waiter) -> Known {
+        if let Some(sent) = self.sent.get_mut(&id) {
+            if sent.question != *question {
+                return Known::Other;
+            }
+            if sent.is_late {
+                return Known::Judged(AnswerVerdict::Unknown);
+            }
+            sent.waiting.push(waiter);
+            return Known::Sent;
+        }
+        match self.judged.iter().find(|(judged, ..)| *judged == id) {
+            None => Known::New,
+            Some((_, of, verdict)) if of == question => Known::Judged(verdict.clone()),
+            Some(_) => Known::Other,
+        }
+    }
+
+    fn is_answered(&self, question: &Question, run: Option<RunId>) -> bool {
+        let mut sent = self.sent.values();
+        sent.any(|sent| sent.question == *question && sent.run == run)
+    }
+
+    /// The creator took too long for this one. Who waited for it.
+    fn late(&mut self, id: OperationId) -> Vec<Waiter> {
+        let Some(sent) = self.sent.get_mut(&id) else {
+            return Vec::new();
+        };
+        sent.is_late = true;
+        std::mem::take(&mut sent.waiting)
+    }
+
+    /// The creator said, or never will. Who still waited for it.
+    fn judge(&mut self, id: OperationId, verdict: &AnswerVerdict) -> Vec<Waiter> {
+        let Some(sent) = self.sent.remove(&id) else {
+            return Vec::new();
+        };
+        if self.judged.len() >= KEPT {
+            self.judged.pop_front();
+        }
+        // What its sender was told stays so.
+        let told = if sent.is_late {
+            AnswerVerdict::Unknown
+        } else {
+            verdict.clone()
+        };
+        self.judged.push_back((id, sent.question, told));
+        sent.waiting
+    }
+}
+
+impl Server {
+    /// Someone answers what a block asks. The verdict follows.
+    pub(super) fn answer(&mut self, client: u32, ask: &AskAnswer, now: Stamp) -> Result<(), No> {
+        let Some(one) = self.clients.get(&client) else {
+            return Ok(());
+        };
+        let block = self.seen_block(one, ask.block)?.key;
+        let id = OperationId::from_bytes(*ask.operation.as_bytes());
+        let unreadable = || No::new(ErrorCode::InvalidCommand, "malformed", "that is no answer");
+        let asked: AskId = same::record(&ask.ask).ok_or_else(unreadable)?;
+        let question = (block, asked, ask.revision);
+        let waiter = (client, ask.request_id);
+        match self.answers.ask(id, &question, waiter) {
+            Known::New => {}
+            Known::Sent => return Ok(()),
+            Known::Judged(verdict) => {
+                self.say_judged(waiter, id, verdict);
+                return Ok(());
+            }
+            Known::Other => {
+                let why = "another answer had this id";
+                return Err(No::new(ErrorCode::InvalidCommand, "id_used", why));
+            }
+        }
+        match self.give(id, &question, ask, now) {
+            Err(verdict) => self.say_judged(waiter, id, verdict),
+            Ok(verdict) => {
+                let sent = Sent {
+                    run: self.run_of(block),
+                    question,
+                    waiting: vec![waiter],
+                    is_late: false,
+                };
+                self.answers.sent.insert(id, sent);
+                self.await_verdict(id, verdict);
+            }
+        }
+        Ok(())
+    }
+
+    fn run_of(&self, block: BlockKey) -> Option<RunId> {
+        let block = self.registry.model().block(block)?;
+        Some(block.run.as_ref()?.id)
+    }
+
+    /// Give an answer to the block's creator, or say why it is not given.
+    fn give(
+        &mut self,
+        id: OperationId,
+        question: &Question,
+        ask: &AskAnswer,
+        now: Stamp,
+    ) -> Result<Receiver<AnswerVerdict>, AnswerVerdict> {
+        let (block, asked, revision) = question;
+        let refused = |why: &str| AnswerVerdict::Refused { why: why.into() };
+        let open = self.registry.asks(*block);
+        let open = open.iter().find(|open| open.id == *asked);
+        let open = open.filter(|open| open.revision == *revision);
+        if open.is_none_or(|open| open.until.is_some_and(|until| now > until)) {
+            return Err(AnswerVerdict::TooLate);
+        }
+        if self.answers.is_answered(question, self.run_of(*block)) {
+            return Err(refused("another answer to this is on its way"));
+        }
+        let answer = creator::Answer {
+            ask: asked.clone(),
+            revision: *revision,
+            operation: id,
+            by: owner().attribution(),
+            reply: same::record(&ask.reply.0).ok_or_else(|| refused("the answer can't be read"))?,
+        };
+        self.registry.answer(*block, answer, now)
+    }
+
+    fn await_verdict(&self, id: OperationId, mut verdict: Receiver<AnswerVerdict>) {
+        let Some(host) = self.host() else {
+            return;
+        };
+        let within = self.answers.within;
+        tokio::task::spawn_local(async move {
+            let said = if let Ok(said) = tokio::time::timeout(within, &mut verdict).await {
+                said
+            } else {
+                host.with(|server, _| {
+                    for waiter in server.answers.late(id) {
+                        server.say_judged(waiter, id, AnswerVerdict::Unknown);
+                    }
+                });
+                // Still taken when it comes: it was asked for.
+                verdict.await
+            };
+            // Without one the creator went away with it.
+            let verdict = said.unwrap_or(AnswerVerdict::Unknown);
+            host.with(|server, _| {
+                for waiter in server.answers.judge(id, &verdict) {
+                    server.say_judged(waiter, id, verdict.clone());
+                }
+            });
+        });
+    }
+
+    fn say_judged(&self, (client, request_id): Waiter, id: OperationId, verdict: AnswerVerdict) {
+        let (verdict, why) = match verdict {
+            AnswerVerdict::Taken => (Verdict::Taken, None),
+            AnswerVerdict::Refused { why } => (Verdict::Refused, Some(why)),
+            AnswerVerdict::TooLate => (Verdict::TooLate, None),
+            AnswerVerdict::Unknown => (Verdict::Unknown, None),
+        };
+        let answered = Answered {
+            request_id,
+            verdict,
+            why,
+            operation: Some(wire::OperationId::from_bytes(*id.as_bytes())),
+        };
+        self.say(client, answered);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+
+    use super::*;
+
+    /// A creator that never says holds up its own question, and not the same
+    /// one of a later run.
+    #[test]
+    fn the_next_run_may_ask_the_same() -> Result<(), Box<dyn Error>> {
+        let question = (BlockKey::from_bytes([1; 16]), "word".parse()?, 1);
+        let id = OperationId::from_bytes([2; 16]);
+        let sent = Sent {
+            question: question.clone(),
+            run: Some(RunId(1)),
+            waiting: vec![(1, 1)],
+            is_late: false,
+        };
+        let mut answers = Answers::new(JUDGES_WITHIN);
+        answers.sent.insert(id, sent);
+        assert_eq!(answers.late(id), [(1, 1)]);
+        assert!(answers.is_answered(&question, Some(RunId(1))));
+        assert!(!answers.is_answered(&question, Some(RunId(2))));
+        Ok(())
+    }
+}

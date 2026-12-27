@@ -637,9 +637,19 @@ export const MCP_INPUTS = {
   },
   "phux_wait": {
     "idle_ms": {
-      "description": "Succeed once the screen holds still this long. Default when `until` is absent.",
+      "description": "Succeed once the screen holds still this long. Default when neither `until` nor `regex` is given.",
       "minimum": 0,
       "type": "integer"
+    },
+    "output_only": {
+      "description": "Ignore lines the shell marked as typed input (OSC-133), so a command's own echo cannot match. Without shell marks nothing is filtered. Default false.",
+      "type": "boolean"
+    },
+    "regex": {
+      "description": "Succeed once any single line matches this Rust regular expression. Cannot be combined with `until`; an invalid pattern is refused.",
+      "maxLength": 4096,
+      "minLength": 1,
+      "type": "string"
     },
     "resource_id": {
       "description": "Exact resource ID (@N or host/@N). Preferred over target selectors; mutually exclusive with target. IDs belong to one server incarnation.",
@@ -653,6 +663,11 @@ export const MCP_INPUTS = {
       "maxLength": 4096,
       "minLength": 1,
       "type": "string"
+    },
+    "tail": {
+      "description": "Match only within the last N lines with content, reading that much history. 0 = all retained history, capped at 10000. Omit for the viewport only.",
+      "minimum": 0,
+      "type": "integer"
     },
     "target": {
       "description": "For resource_show, a full ^KEY inspects the durable record/current activation without a live engine (schema 2). Otherwise prefer a direct resource ID returned by inventory (@N or host/@N), or use resource_id. Selector strings remain supported for compatibility; names, tags, and focus can resolve differently over time.",

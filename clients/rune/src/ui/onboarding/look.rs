@@ -243,6 +243,7 @@ fn theme_strip(current: Option<&'static Theme>, scheme: Option<bool>, t: &Tokens
         .w_full()
         .min_w(0.0)
         .scroll_x()
+        .scroll_x_wheel(true)
         .scroll_edge_fade(s.s4)
         .child(
             row()

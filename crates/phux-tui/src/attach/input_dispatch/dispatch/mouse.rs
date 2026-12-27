@@ -10,8 +10,6 @@ use super::{
 mod chrome;
 mod pane;
 
-#[cfg(test)]
-pub(in crate::attach::input_dispatch) use chrome::bar_click_action;
 pub(in crate::attach::input_dispatch) use chrome::{drag_resize, open_context_menu};
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {

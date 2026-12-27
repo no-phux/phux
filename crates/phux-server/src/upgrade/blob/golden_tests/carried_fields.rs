@@ -155,6 +155,7 @@ fn pane_fields() -> Vec<Fields> {
                 master_fd,
                 vt_replay_bytes,
                 scrollback_bytes,
+                unfinished,
                 retained_exit,
                 retain_secs,
                 asked,

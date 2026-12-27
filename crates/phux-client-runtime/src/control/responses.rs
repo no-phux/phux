@@ -104,6 +104,7 @@ impl ControlPlane {
             limits,
             scrollback_lines: self.options.scrollback_lines,
             history: self.history_config,
+            lag_screens: self.options.lag_screens,
         };
         // Explicit history policies override the requested scrollback depth.
         // Compare effective settings so reconnect does not discard committed
@@ -223,7 +224,7 @@ impl ControlPlane {
         let mut topology = self.project_topology(snapshot);
         topology.keep_foregrounds(self.topology.as_ref());
         // Retire the previous attachment's questions before installing fresh titles.
-        self.forget_roster_subscriptions();
+        self.retire_attachment_questions();
         self.topology = Some(topology);
         self.error = None;
         self.apply_engine(EngineEvent::AttachStarted {

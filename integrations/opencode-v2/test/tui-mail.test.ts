@@ -140,7 +140,7 @@ test("a TUI detached from its pane reports for no pane and takes no pane's mail"
 });
 
 test("a phux of another protocol major gets no reports and no mail wait, and the message once", async () => {
-  const newer = JSON.stringify({ protocol: { major: 2, minor: 0, patch: 0 } });
+  const newer = JSON.stringify({ protocol: { major: 3, minor: 0, patch: 0 } });
   const pane = await launch({ PHUX_TERMINAL_ID: "42", TEST_RUNTIME: newer });
   expect(pane.slots).toEqual([]);
   expect(pane.lifecycle).toEqual([]);

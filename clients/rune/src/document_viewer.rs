@@ -4,7 +4,16 @@
 use std::path::Path;
 use std::sync::mpsc;
 
+#[cfg(unix)]
 mod process;
+// ponytail: the filter's output sockets are Unix streams; Windows shows source
+// until it gets a named-pipe or temp-file sink.
+#[cfg(not(unix))]
+mod process {
+    pub(super) fn render(_: &[String], _: &str, _: u16) -> Result<String, String> {
+        Err("Viewers don't run on Windows yet · showing source".into())
+    }
+}
 #[cfg(test)]
 mod tests;
 

@@ -76,11 +76,7 @@ impl TerminalActor {
                 .try_recv()
                 .map(|r| self.reply_screen_state(r))
                 .is_ok(),
-            3 => self
-                .upgrade_rx
-                .try_recv()
-                .map(|r| self.reply_upgrade_handle(r))
-                .is_ok(),
+            3 => self.upgrade_rx.try_recv().map(|r| self.leave(r)).is_ok(),
             4 => self
                 .consumer_attach_rx
                 .try_recv()

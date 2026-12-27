@@ -16,6 +16,8 @@ pub(super) struct Presentation {
     pub(super) gesture_anchors: Vec<u64>,
     pub(super) unread_rows: u64,
     pub(super) tail_distance: Option<u64>,
+    /// [`GridFrame::scrolled`](crate::GridFrame::scrolled).
+    pub(super) scrolled: i64,
     // Closed replicas cannot allocate kernel document anchors. Their content
     // is immutable, so an offset is sufficient for retained-close scrolling.
     pub(super) closed_offset: Option<u64>,
@@ -35,6 +37,7 @@ impl Presentation {
             gesture_anchors: Vec::new(),
             unread_rows: 0,
             tail_distance: None,
+            scrolled: 0,
             closed_offset: None,
             alternate: None,
         }

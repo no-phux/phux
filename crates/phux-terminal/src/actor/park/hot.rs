@@ -15,7 +15,7 @@ pub(in crate::actor) fn hot_loop(
     id: u64,
     mut file: PtyMaster,
     mut tx: mpsc::Sender<PtyEvent>,
-    cancel: std::sync::Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
     pending: Vec<PtyEvent>,
 ) {
     if !flush_pending(&tx, &mut file, pending) {
@@ -207,28 +207,34 @@ pub(in crate::actor) fn poll_readable(file: &File, wait: Duration) -> PollRead {
     }
 }
 
-pub(in crate::actor) fn spawn_dedicated(
-    file: PtyMaster,
-    tx: mpsc::Sender<PtyEvent>,
-) -> JoinHandle<()> {
-    std::thread::Builder::new()
+pub(in crate::actor) fn spawn_dedicated(file: PtyMaster, tx: mpsc::Sender<PtyEvent>) -> PtyReader {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let is_stopped = Arc::clone(&cancel);
+    let handle = std::thread::Builder::new()
         .name("phux-pty-reader".to_owned())
         .stack_size(READER_STACK)
         .spawn(move || {
             let mut file = file;
-            dedicated_loop(&mut file, &tx);
+            dedicated_loop(&mut file, &tx, &is_stopped);
         })
         .unwrap_or_else(|err| {
             tracing::error!(?err, "pty reader thread failed to start");
             // A joined dummy keeps `PtyReader`'s shutdown path uniform.
             std::thread::spawn(|| {})
-        })
+        });
+    PtyReader {
+        inner: Some(ReaderInner::Dedicated(handle, cancel)),
+    }
 }
 
-pub(in crate::actor) fn dedicated_loop(file: &mut PtyMaster, tx: &mpsc::Sender<PtyEvent>) {
+pub(in crate::actor) fn dedicated_loop(
+    file: &mut PtyMaster,
+    tx: &mpsc::Sender<PtyEvent>,
+    cancel: &AtomicBool,
+) {
     crate::perf::promote_helper_thread("phux-pty-reader");
     let mut bufs = CoalesceBufs::new();
-    loop {
+    while !cancel.load(Ordering::Acquire) {
         match gather_wake(&mut MasterFile { file }, &mut bufs.scratch, &mut bufs.batch) {
             // The nonblocking master is empty; wait for the next wake
             // instead of spinning.

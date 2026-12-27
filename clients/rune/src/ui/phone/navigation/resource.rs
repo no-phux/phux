@@ -232,13 +232,13 @@ fn pane_button(desk: &Desk, resource: &Addressable, place: Place, p: &Look) -> E
     // Picked, it stays pressed while Sessions waits on its pane.
     let picking = desk.phone_picking() == Some(&resource.id);
     let row = target(resource, place, &label, current, p)
-    .w_full()
-    .gap(s.s2)
-    .px(grid::inset(p))
-    .py(s.s1)
-    // The mark stays on the title's line when the detail wraps under it.
-    .items_start()
-    .child(content);
+        .w_full()
+        .gap(s.s2)
+        .px(grid::inset(p))
+        .py(s.s1)
+        // The mark stays on the title's line when the detail wraps under it.
+        .items_start()
+        .child(content);
     let row = if picking {
         row.fill(p.roles.wash.press.paint())
     } else {

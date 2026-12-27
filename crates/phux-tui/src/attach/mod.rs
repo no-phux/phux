@@ -37,6 +37,7 @@ mod ghost_stress_tests;
 pub mod input_dispatch;
 // Background work that reports back as a toast.
 mod jobs;
+mod kept_typing;
 mod kitty_heal;
 mod notify;
 mod onboarding;

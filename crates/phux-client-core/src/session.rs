@@ -199,6 +199,9 @@ struct AttachState {
 pub struct SessionKernel<E: EngineAdapter> {
     adapter: E,
     selected_profile: BootstrapProfile,
+    /// `HELLO` offered `LAG_SCREENS`: a native stream may also open a
+    /// state-sync generation.
+    lag_screens: bool,
     /// Every streamed resource's lane: Terminal replicas, `AgentSession`
     /// record streams, and document cuts.
     lanes: LaneRegistry<E::Replica>,
@@ -279,6 +282,7 @@ impl<E: EngineAdapter> SessionKernel<E> {
         Self {
             adapter,
             selected_profile,
+            lag_screens: false,
             lanes: LaneRegistry::default(),
             closed_replicas: HashMap::new(),
             retain_replica_on_close: HashSet::new(),
@@ -337,6 +341,14 @@ impl<E: EngineAdapter> SessionKernel<E> {
             self.frozen_now_ms.set(Some(now_ms));
         }
         now_ms
+    }
+
+    /// Admit a state-sync generation on a native stream, as `HELLO` offered
+    /// with `LAG_SCREENS`.
+    #[must_use]
+    pub const fn with_lag_screens(mut self, enabled: bool) -> Self {
+        self.lag_screens = enabled;
+        self
     }
 
     /// The immutable profile selected for this connection.

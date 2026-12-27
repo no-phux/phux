@@ -79,6 +79,35 @@ fn option_as_meta_sends_the_chord() {
     };
     assert_eq!(event.key, physical_key_for_char('a'));
     assert!(event.mods.contains(ModSet::ALT));
+    assert_eq!(event.text.as_deref(), Some("a"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn option_arrows_jump_words() {
+    let alt = m(|m| m.alt = true);
+    for (key, ch) in [(Key::Left, 'b'), (Key::Right, 'f')] {
+        let Some(Typed::Key(event)) = typed(&key, alt, None, None, false) else {
+            panic!("option arrow is a key atom");
+        };
+        assert_eq!(event.key, physical_key_for_char(ch));
+        assert_eq!(event.mods, ModSet::ALT);
+        assert_eq!(event.text, Some(ch.to_string()));
+    }
+    // Shift still selects or reports the arrow.
+    let Some(Typed::Key(event)) = typed(
+        &Key::Left,
+        m(|m| {
+            m.alt = true;
+            m.shift = true;
+        }),
+        None,
+        None,
+        false,
+    ) else {
+        panic!("arrow");
+    };
+    assert_eq!(event.key, PhysicalKey::ArrowLeft);
 }
 
 #[cfg(target_os = "macos")]

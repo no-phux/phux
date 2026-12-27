@@ -368,13 +368,12 @@ impl Desk {
         }
     }
 
-    /// Whether closing `terminal` asks first. An idle prompt never asks.
-    /// With "Confirm before closing" on, anything else does. With it never
-    /// chosen, a terminal an agent or another program runs in still does,
-    /// so a stray Cmd+W or tap cannot end a server; turning the setting off
-    /// by hand stops that too.
+    /// Whether closing `terminal` asks first: never for an idle prompt with
+    /// nothing unseen; with "Confirm before closing" on, always. Never
+    /// chosen, an agent, a program or unseen output asks.
     pub(super) fn asks_to_close(&self, terminal: &ResourceId) -> bool {
-        if self.vouched_idle(terminal) {
+        let unseen = self.activities.unseen(terminal);
+        if self.vouched_idle(terminal) && !unseen {
             return false;
         }
         if self.settings.confirm_close {
@@ -388,7 +387,8 @@ impl Desk {
             .iter()
             .flat_map(|t| &t.agent_sessions);
         !chosen
-            && (self.runs_program(terminal)
+            && (unseen
+                || self.runs_program(terminal)
                 || agents
                     .into_iter()
                     .any(|a| a.parent.as_ref() == Some(terminal)))

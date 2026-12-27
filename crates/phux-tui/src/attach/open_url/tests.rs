@@ -239,3 +239,45 @@ fn a_forwarded_link_opens_where_the_forward_listens() -> Result<(), &'static str
     );
     Ok(())
 }
+
+/// Debian's `/bin/sh` is dash, which gives a background job no stdin of its
+/// own; macOS has it beside its own.
+#[test]
+fn a_forward_runs_until_its_client_ends_whichever_shell_it_is_run_by() -> std::io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let phux = dir.path().join("phux");
+    std::fs::write(&phux, "echo listening\nexec sleep 30\n")?;
+    for shell in ["/bin/sh", "/bin/dash"] {
+        if !std::path::Path::new(shell).exists() {
+            continue;
+        }
+        // The stand-in needs no execute bit: `$0` is run by the same shell.
+        let script = FORWARD_SCRIPT.replacen("\"$0\"", &format!("{shell} \"$0\""), 1);
+        let mut child = Command::new(shell)
+            .args(["-c", &script])
+            .arg(&phux)
+            .args(["5173", "mini"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let mut line = String::new();
+        if let Some(stdout) = child.stdout.take() {
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(stdout), &mut line)?;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        let early = child.try_wait()?;
+        drop(child.stdin.take());
+        let by = Instant::now() + Duration::from_secs(10);
+        while child.try_wait()?.is_none() && Instant::now() < by {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let ended = child.try_wait()?.is_some();
+        if !ended {
+            child.kill()?;
+        }
+        assert_eq!(early, None, "{shell} ended it at once");
+        assert_eq!(line, "listening\n", "{shell}");
+        assert!(ended, "{shell} left it running");
+    }
+    Ok(())
+}

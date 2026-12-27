@@ -66,8 +66,7 @@ mod status;
 mod tabs;
 pub(crate) use tabs::tab_hits;
 mod tile;
-#[cfg(feature = "opencode-view")]
-pub(crate) use tile::pane_mode;
+pub(crate) use tile::{PaneMode, pane_mode};
 #[allow(clippy::disallowed_methods)] // owner path: the tokens' own raw values
 pub(crate) mod tokens;
 mod updates;
@@ -251,7 +250,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                     TabBar::Bottom,
                     [0.0, s.titlebar_h],
                 ))
-                 .children(status::hover_toolbar(desk, p, chrome)),
+                .children(status::hover_toolbar(desk, p, chrome)),
         )
         // Over both sides of the sidebar's edge, so after the stage.
         .children(sidebar::edge::grip(desk, p))

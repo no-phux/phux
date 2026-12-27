@@ -21,7 +21,9 @@ fn computer() -> Computer {
 fn enroll(flow: &mut Flow) -> u64 {
     assert!(flow.receive(&link("Studio%20mini")).0);
     match flow.confirm() {
-        Some(Job::Enroll { generation, invite }) => {
+        Some(Job::Enroll {
+            generation, invite, ..
+        }) => {
             assert_eq!(invite.ticket, "12".repeat(32));
             generation
         }
@@ -96,7 +98,7 @@ fn a_link_is_reviewed_then_enrolled_then_saved_and_opened() {
         Some(Job::Enroll { generation, .. }) => generation,
         other => panic!("{other:?}"),
     };
-    assert!(matches!(flow.stage, Stage::Enrolling(_)));
+    assert!(matches!(flow.stage, Stage::Enrolling(..)));
     assert!(flow.is_busy());
     assert!(flow.confirm().is_none(), "one enrollment at a time");
     let effect = flow.finished(generation, Outcome::Saved(computer()));
@@ -134,7 +136,7 @@ fn a_bad_link_or_one_during_enrollment_is_a_problem_not_a_stage() {
         flow.problem.as_ref().unwrap().title,
         "Pairing is already under way"
     );
-    assert!(matches!(flow.stage, Stage::Enrolling(_)));
+    assert!(matches!(flow.stage, Stage::Enrolling(..)));
 }
 
 #[test]
@@ -235,7 +237,7 @@ fn an_outcome_from_a_cancelled_or_superseded_pairing_lands_nowhere() {
     assert_ne!(stale, current);
     assert_eq!(flow.generation().load(Ordering::SeqCst), current);
     let _ = flow.finished(stale, Outcome::Failed("did not answer".into()));
-    assert!(matches!(flow.stage, Stage::Enrolling(_)));
+    assert!(matches!(flow.stage, Stage::Enrolling(..)));
     assert!(flow.is_busy());
     assert!(matches!(
         flow.finished(current, Outcome::Saved(computer())),
@@ -262,4 +264,20 @@ fn only_pairing_links_are_taken_from_the_system() {
     assert!(!is_pairing_link("phux://inbox/1"));
     assert!(!is_pairing_link("phux://pane?id=1"));
     assert!(!is_pairing_link("https://phux.sh/connections"));
+}
+
+#[test]
+fn enrolling_shows_the_code_of_the_key_it_enrolls() {
+    let mut flow = Flow::default();
+    assert!(flow.receive(&link("Studio%20mini")).0);
+    let Some(Job::Enroll { invite, key, .. }) = flow.confirm() else {
+        panic!("expected an enrollment");
+    };
+    let code = pairing_code(&invite.ticket, key.as_ref()).unwrap();
+    let Stage::Enrolling(_, Some(shown)) = &flow.stage else {
+        panic!("enrolling shows a code");
+    };
+    assert_eq!(shown.replace(' ', ""), code);
+    assert_eq!(shown.len(), 7, "{shown} is grouped 3 + 3");
+    assert_eq!(spaced("123456"), "123 456");
 }

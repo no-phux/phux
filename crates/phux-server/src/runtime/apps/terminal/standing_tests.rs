@@ -127,12 +127,9 @@ async fn an_adopted_producer_on_a_replaced_binary_restarts() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().expect("tempdir");
     let fake = dir.path().join("phux");
-    let sleep = ["/bin/sleep", "/usr/bin/sleep"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .expect("sleep");
-    // macOS kills a copied system binary: link it, swap in a script.
-    std::os::unix::fs::symlink(sleep, &fake).expect("link");
+    // macOS kills a copied system binary: link it, swap in a script. A shell
+    // runs under any name; the coreutils of some systems do not.
+    std::os::unix::fs::symlink("/bin/sh", &fake).expect("link");
     crate::runtime::test_support::local(async move {
         let state = SharedState::new();
         state.set_terminal_engine(Arc::new(phux_terminal::TerminalEngine));
@@ -140,7 +137,7 @@ async fn an_adopted_producer_on_a_replaced_binary_restarts() {
         let token = CancellationToken::new();
         let producer = ProducerConfigEntry {
             name: "feed".to_owned(),
-            command: vec!["phux".to_owned(), "30".to_owned()],
+            command: ["phux", "-c", "read -r line"].map(str::to_owned).to_vec(),
         };
         let (wanted, _) = units(&[], &[producer]);
         let name = "producer-feed";

@@ -427,6 +427,10 @@ impl<R: FrameReader> FrameReader for TrackedReader<R> {
         self.inner.frame_origin()
     }
 
+    fn frame_waiting(&self) -> bool {
+        self.inner.frame_waiting()
+    }
+
     fn take_stream_events(
         &mut self,
     ) -> Option<tokio::sync::mpsc::Receiver<crate::transport::quic::QuicStreamEvent>> {

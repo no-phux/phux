@@ -148,11 +148,9 @@ pub(crate) fn handle_report_asked(
 }
 
 fn validate_asked_payload(id: &str, question: &str, suggestions: &[String]) -> Option<String> {
+    use phux_protocol::text::{MAX_SUGGESTION_BYTES, MAX_SUGGESTIONS};
     const MAX_ID_BYTES: usize = 128;
     const MAX_QUESTION_BYTES: usize = 4096;
-    const MAX_SUGGESTIONS: usize = 16;
-    const MAX_SUGGESTION_BYTES: usize = 512;
-
     if question.trim().is_empty() {
         return Some("asked question must not be empty".to_owned());
     }
@@ -168,7 +166,7 @@ fn validate_asked_payload(id: &str, question: &str, suggestions: &[String]) -> O
         ));
     }
     for suggestion in suggestions {
-        if suggestion.trim().is_empty() {
+        if phux_protocol::text::plain_answer(suggestion).is_empty() {
             return Some("asked suggestions must not be empty".to_owned());
         }
         if suggestion.len() > MAX_SUGGESTION_BYTES {

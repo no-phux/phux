@@ -51,15 +51,33 @@ fn progress(percent: u8, t: &Tokens) -> El {
 
 /// What the updater says now. `in_place` is Settings' own line, whose
 /// button says it is checking: the line keeps its last answer meanwhile.
-fn headline(updater: &Updater, in_place: bool) -> String {
-    let incoming = updater.staged.as_ref().or_else(|| {
-        updater
-            .release
-            .as_ref()
+/// The app version on its way: staged, else due.
+fn incoming(updater: &Updater) -> Option<&String> {
+    updater.staged.as_ref().or_else(|| {
+        (updater.release.as_ref())
             .filter(|_| updater.app_due())
             .map(|release| &release.version)
-    });
-    match (updater.work, updater.action(), incoming) {
+    })
+}
+
+/// What is in the incoming app, from its release notes.
+fn notes_button(updater: &Updater, t: &Tokens) -> Option<El> {
+    let url = crate::updates::Release::notes_url(incoming(updater)?);
+    let open = move |_: &mut Desk, tx: &mut rune::Tx| drop(tx.open_url(&url));
+    Some(
+        button(
+            "update-notes",
+            "What's new",
+            ButtonVariant::Outline,
+            Size::SMALL,
+            t,
+        )
+        .on_press(open),
+    )
+}
+
+fn headline(updater: &Updater, in_place: bool) -> String {
+    match (updater.work, updater.action(), incoming(updater)) {
         (Work::Downloading(percent), ..) => format!("Downloading… {percent}%"),
         (Work::Verifying, ..) => "Verifying…".to_owned(),
         (Work::Server, ..) => "Updating phux and handing the server off…".to_owned(),
@@ -197,6 +215,7 @@ pub(super) fn card(desk: &Desk, p: &Tokens) -> Option<El> {
     card.body
         .extend(percent.map(|percent| progress(percent, t).key("update-card-progress")));
     // The way around comes before the one primary action, at the corner.
+    card.actions.extend(notes_button(updater, t));
     card.actions
         .extend(anyway_button(updater, "update-anyway", Size::SMALL, t));
     card.actions
@@ -233,21 +252,18 @@ fn check_button(desk: &Desk, t: &Tokens) -> [El; 2] {
     [check, spinner]
 }
 
-/// Reopens a closed card, so closing it never loses the update.
+/// The update in the titlebar, off the terminal: opens its card.
 pub(super) fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let updater = &desk.updater;
-    let due = updater.action().is_some() || !matches!(updater.work, Work::Idle | Work::Checking);
-    (due && !updater.card_open()).then(|| {
-        button(
-            "update-pill",
-            "Update ready",
-            ButtonVariant::Submit,
-            Size::SMALL,
-            t,
-        )
-        .on_press(Desk::reopen_update)
-        .radius(t.radius.full)
+    let label = match updater.work {
+        Work::Idle | Work::Checking => updater.action().map(|_| "Update ready")?,
+        _ => "Updating…",
+    };
+    (!updater.card_open()).then(|| {
+        button("update-pill", label, ButtonVariant::Submit, Size::SMALL, t)
+            .on_press(Desk::reopen_update)
+            .radius(t.radius.full)
     })
 }
 
@@ -510,6 +526,7 @@ mod tests {
         );
         desk.updater.install = Ok("/not-an-installed-app".into());
         desk.updater.staged = Some("999.0.0".into());
+        desk.updater.reopen();
         let mut rt = crate::test_support::runtime(
             desk,
             crate::ui::view,
@@ -521,5 +538,6 @@ mod tests {
         assert!(action.focusable, "the card's action is a Tab stop");
         assert!(!action.focused, "the card never takes the keyboard");
         assert!(crate::ui::element(&rt, "update-dismiss").focusable);
+        assert!(crate::ui::element(&rt, "update-notes").focusable);
     }
 }

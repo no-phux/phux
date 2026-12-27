@@ -269,6 +269,7 @@ impl Screen {
             format: named(TEXT),
             size: self.size,
             after: self.writer.seq(),
+            leaves_out: false,
             body: self.shown.clone().into(),
         }
     }

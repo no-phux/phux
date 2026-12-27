@@ -32,6 +32,8 @@ pub use phux_terminal_api::input::DirectWrite;
 
 struct WriterSlot {
     writer: Option<std::mem::ManuallyDrop<Box<dyn Write + Send>>>,
+    /// What a direct write had no room for. It goes before anything queued.
+    rest: Vec<u8>,
 }
 
 /// Held from the moment a key is queued to the input lane until the writer
@@ -123,6 +125,7 @@ impl PtyFastPath {
             master,
             io: Mutex::new(WriterSlot {
                 writer: Some(std::mem::ManuallyDrop::new(writer)),
+                rest: Vec::new(),
             }),
         })
     }
@@ -177,7 +180,9 @@ impl PtyFastPath {
         }
     }
 
-    /// Write `bytes` on this thread when the writer is idle in `recv`.
+    /// Write `bytes` on this thread when the writer is idle in `recv` and the
+    /// program has room. Bytes that do not fit beside the first ones are left
+    /// to the writer, so a program that reads nothing never holds this thread.
     #[allow(
         clippy::significant_drop_tightening,
         reason = "the admit lock covers both the idle checks and the phase claim"
@@ -203,7 +208,12 @@ impl PtyFastPath {
                 return DirectWrite::Busy;
             }
         }
-        let outcome = self.write_direct(bytes);
+        let (outcome, is_whole) = self.write_direct(bytes);
+        if !is_whole {
+            // Any request makes the writer write the rest first. When there is
+            // no room for one, others wait there and do it.
+            let _ = self.enqueue(EncodedInputRequest::legacy_probe(Vec::new(), false));
+        }
         self.release_busy();
         outcome
     }
@@ -269,6 +279,7 @@ impl PtyFastPath {
     )]
     fn service(&self, request: EncodedInputRequest) -> WriterLoopControl {
         let mut io = lock(&self.io);
+        let rest = std::mem::take(&mut io.rest);
         let Some(writer) = io.writer.as_mut() else {
             drop(io);
             if let Some(completion) = request.completion {
@@ -279,17 +290,20 @@ impl PtyFastPath {
         if request.echo_probe {
             self.input_since_reflow.store(true, Ordering::Relaxed);
         }
+        // If this fails, so does the request, which tells of it.
+        let _ = spawn::write_all_pty(&mut **writer, &self.master, &rest);
         service_write_request(&mut **writer, &self.master, request)
     }
 
+    /// Also says whether all of it is written.
     #[allow(
         clippy::significant_drop_tightening,
         reason = "the writer borrow lives inside the mutex guard for the whole write and flush"
     )]
-    fn write_direct(&self, bytes: &[u8]) -> DirectWrite {
+    fn write_direct(&self, bytes: &[u8]) -> (DirectWrite, bool) {
         let mut io = lock(&self.io);
         let Some(writer) = io.writer.as_mut() else {
-            return DirectWrite::Busy;
+            return (DirectWrite::Busy, true);
         };
         if let Some(overflow) = spawn::canonical_refusal(&self.master, bytes) {
             crate::perf::INPUT_CANONICAL_REFUSED.incr();
@@ -299,25 +313,29 @@ impl PtyFastPath {
                 "pty fast path: refusing write; pane is in canonical mode and this \
                  payload has no line terminator within its canonical-line limit"
             );
-            return DirectWrite::Handled;
+            return (DirectWrite::Handled, true);
         }
         self.input_since_reflow.store(true, Ordering::Relaxed);
         let started = Instant::now();
         // Before the write: the echo can follow it at once.
         self.echo.arm(started);
-        let outcome = spawn::write_all_pty(&mut **writer, &self.master, bytes)
-            .and_then(|()| spawn::flush_pty(&mut **writer, &self.master));
+        let outcome = spawn::write_what_fits(&mut **writer, bytes);
         crate::perf::INPUT_PTY_WRITE.record_elapsed(started);
         match outcome {
-            Ok(()) => {
+            Ok(0) => {
+                self.echo.disarm();
+                (DirectWrite::Busy, true)
+            }
+            Ok(written) => {
+                io.rest.extend_from_slice(&bytes[written..]);
                 phux_perf::echo_hop::record("pty_write");
                 crate::perf::INPUT_EVENTS.incr();
-                DirectWrite::Wrote
+                (DirectWrite::Wrote, written == bytes.len())
             }
             Err(err) => {
                 self.echo.disarm();
                 tracing::debug!(?err.failure, "pty fast path write failed");
-                DirectWrite::Handled
+                (DirectWrite::Handled, true)
             }
         }
     }

@@ -101,13 +101,18 @@ pub(super) fn plan(
 }
 
 /// The browser's flags: no first-run prompts, a debugging port the browser
-/// picks and writes to `DevToolsActivePort` in `profile`.
+/// picks and writes to `DevToolsActivePort` in `profile`. The page keeps
+/// painting while its window counts as covered: on macOS a headless window
+/// goes hidden once the display sleeps, and a hidden page sends no frames,
+/// so a mirror would freeze while clicks and typing still land.
 pub(super) fn browser_args(profile: &Path, headless: bool) -> Vec<String> {
     let mut args = vec![
         "--remote-debugging-port=0".to_owned(),
         format!("--user-data-dir={}", profile.display()),
         "--no-first-run".to_owned(),
         "--no-default-browser-check".to_owned(),
+        "--disable-backgrounding-occluded-windows".to_owned(),
+        "--disable-renderer-backgrounding".to_owned(),
     ];
     if headless {
         args.push("--headless=new".to_owned());
@@ -411,6 +416,8 @@ mod tests {
                 "--user-data-dir=/tmp/p",
                 "--no-first-run",
                 "--no-default-browser-check",
+                "--disable-backgrounding-occluded-windows",
+                "--disable-renderer-backgrounding",
                 "--headless=new"
             ]
         );

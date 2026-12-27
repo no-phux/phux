@@ -51,7 +51,18 @@ guards: brand-check shellcheck tools-check docs-check install-surface-check
 # catch opt-out builds that workspace feature unification masks.
 [group('gates')]
 [doc('Rust lint debt, format, clippy, rustdoc, deny, and feature-boundary checks.')]
-rust-lint: worktree-claim lint-debt fmt-check lint doc deny
+rust-lint: worktree-claim rust-lint-clippy rust-lint-builds
+
+
+# The two halves of `rust-lint`, which CI runs side by side.
+[group('gates')]
+[private]
+rust-lint-clippy: worktree-claim lint-debt fmt-check lint deny
+
+
+[group('gates')]
+[private]
+rust-lint-builds: worktree-claim doc
     bun tools/main.ts build-features-check
     cargo check --locked -p phux-client -p phux-mcp --all-targets --no-default-features --features phux-client/testkit
     cargo check --locked -p phux --no-default-features --bin phux

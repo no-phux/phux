@@ -23,8 +23,8 @@ impl TerminalActor {
 
     /// Arm the state-sync tick, the detector, and idle bookkeeping.
     pub(super) async fn arm_run_loop(&mut self) -> RunLoopState {
-        // State-sync tick: starts at `DEFAULT_TICK_INTERVAL` and adapts to
-        // the fastest consumer's RTT/2 (see `adaptive_tick_interval`).
+        // State-sync tick: `DEFAULT_TICK_INTERVAL` until a consumer
+        // registers (see `adaptive_tick_interval`).
         let tick_interval = DEFAULT_TICK_INTERVAL;
         let tick = armed_interval(tick_interval).await;
 
@@ -134,7 +134,9 @@ impl TerminalActor {
                     self.reply_screen_state(req),
 
                 Some(req) = self.upgrade_rx.recv(), if !bootstrap_pending =>
-                    self.reply_upgrade_handle(req),
+                    self.leave(req),
+
+                step = self.leave.next() => self.leave_step(step),
 
                 Some(req) = self.pwd_rx.recv() => self.reply_pane_cwd(req),
 

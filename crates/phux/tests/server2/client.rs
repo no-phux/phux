@@ -19,7 +19,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::FromClient;
 use phux_protocol::v2::server::{EndWhy, ToClient};
-use phux_protocol::v2::terminal::{act_of, event_bytes};
+use phux_protocol::v2::terminal::{SIGNAL_ARGS, Signal, SignalArgs, act_of, event_bytes};
 use phux_protocol::wire::framing::split_frame;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -69,8 +69,14 @@ pub struct Client {
     pub mirror: Mirror,
     changes: Vec<Change>,
     pub views: BTreeMap<StreamId, Screen>,
+    /// What creators said of their own: the block, the name and the body.
+    pub said: Vec<(BlockKey, String, wire::Opaque)>,
     /// Refusals of what was put into views.
     pub refused: Vec<wire::server::ViewRefused>,
+    /// Bytes read so far.
+    pub read: usize,
+    /// All output of every view, without the pictures.
+    pub output: Vec<u8>,
 }
 
 impl Client {
@@ -88,7 +94,10 @@ impl Client {
             mirror: Mirror::new(),
             changes: Vec::new(),
             views: BTreeMap::new(),
+            said: Vec::new(),
             refused: Vec::new(),
+            read: 0,
+            output: Vec::new(),
         };
         client.send(ask::Hello::new("a test"));
         let ToClient::HelloOk(hello) = client.hear() else {
@@ -119,6 +128,7 @@ impl Client {
                 );
             });
             assert_ne!(n, 0, "the server hung up");
+            self.read += n;
             self.bytes.extend_from_slice(&some[..n]);
         }
     }
@@ -166,6 +176,7 @@ impl Client {
                 assert!(view.ready, "output in the middle of a picture");
                 assert_eq!((output.cut, output.seq), (view.cuts, view.last + 1));
                 view.last = output.seq;
+                self.output.extend_from_slice(&output.bytes.0);
                 view.bytes.extend_from_slice(&output.bytes.0);
             }
             ToClient::ViewEnd(end) => self.views.get_mut(&end.stream).unwrap().end = Some(end.why),
@@ -180,6 +191,10 @@ impl Client {
             .map(|key| SessionKey::from_bytes(*key.as_bytes()));
         if session.is_none() || session != self.session {
             return;
+        }
+        if let Some(wire::Change::Custom { block, name }) = event.event.change.known() {
+            let body = event.body.clone().unwrap();
+            self.said.push((same(block), name.clone(), body));
         }
         self.changes
             .extend(change(event.event.change.known().unwrap()));
@@ -224,6 +239,8 @@ impl Client {
                 ToClient::HostViewed(ok) => ok.request_id,
                 ToClient::SessionViewed(ok) => ok.request_id,
                 ToClient::ViewOpened(ok) => ok.request_id,
+                ToClient::Answered(ok) => ok.request_id,
+                ToClient::BlockResult(ok) => ok.request_id,
                 _ => continue,
             };
             assert_eq!(answers, id);
@@ -410,6 +427,60 @@ impl Client {
         })
     }
 
+    /// Ask to be the only one who types into a block, or give that up.
+    pub fn lease(
+        &mut self,
+        block: BlockKey,
+        claim: ask::Hold,
+        for_ms: Option<u32>,
+    ) -> Result<ToClient, wire::server::Failed> {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        self.ask(|request_id| {
+            let claim = ask::LeaseClaim {
+                request_id,
+                caller: None,
+                block,
+                claim,
+                for_ms,
+                asked_by: None,
+            };
+            claim.into()
+        })
+    }
+
+    /// Use one of the methods of a terminal that send signals.
+    pub fn signal(
+        &mut self,
+        block: BlockKey,
+        method: &str,
+        signal: Signal,
+        operation: OperationId,
+        confirm: bool,
+    ) -> Result<ToClient, wire::server::Failed> {
+        let block = wire::BlockRef {
+            host: same(&self.host),
+            block: same(&block),
+        };
+        let args = serde_json::to_vec(&SignalArgs { signal }).unwrap();
+        self.ask(|request_id| {
+            let call = ask::BlockCall {
+                request_id,
+                caller: None,
+                to: Box::new(ask::Target::Block(block)),
+                method: method.to_owned(),
+                args: wire::Opaque::new(SIGNAL_ARGS, args),
+                operation: same(&operation),
+                confirm: confirm.then_some(true),
+                within_ms: None,
+                asked_by: None,
+            };
+            call.into()
+        })
+    }
+
     pub fn resize(&mut self, stream: StreamId, width: u32, height: u32) {
         let size = cells((width, height));
         self.send(ask::Resize { stream, size });
@@ -435,7 +506,6 @@ fn cells((width, height): (u32, u32)) -> wire::Size {
 }
 
 fn block(view: &wire::BlockView) -> BlockRead {
-    assert_eq!(view.asks, [], "a terminal asks nothing");
     BlockRead {
         block: same(&view.block),
         live: Live {
@@ -443,7 +513,7 @@ fn block(view: &wire::BlockView) -> BlockRead {
             status: same(&view.status),
             size: same(&view.size),
             lease: same(&view.lease),
-            asks: Vec::new(),
+            asks: same(&view.asks),
             finished: same(&view.finished),
             unseen: same(&view.unseen),
         },
@@ -472,9 +542,12 @@ fn change(change: &wire::Change) -> Vec<Change> {
         Told::Finished { block, at } => Change::Finished(same(block), same(at)),
         Told::Size { block, size } => Change::Size(same(block), Some(same(size))),
         Told::Lease { block, lease } => Change::Lease(same(block), same(lease)),
+        Told::Ask { block, ask } => Change::Ask(same(block), Box::new(same(ask))),
+        Told::AskOver { block, ask } => Change::AskOver(same(block), same(ask)),
         Told::Down { block, down } => Change::Down(same(block), same(down)),
         // Nothing these records keep.
         Told::Other
+        | Told::Custom { .. }
         | Told::Ending(_)
         | Told::EndingOver { .. }
         | Told::Owed(_)

@@ -30,18 +30,16 @@ mod tests {
     /// A process keeps its image when the file at its path is replaced by
     /// rename, as `phux update` does; until then it runs the installed one.
     /// macOS kills a copied system binary, so the "installed" file starts
-    /// as a symlink to `sleep` and is replaced by a fresh script.
+    /// as a symlink to the shell, which runs under any name (the coreutils of
+    /// some systems do not), and is replaced by a fresh script.
     #[test]
     fn a_replaced_binary_is_seen_after_the_swap_and_not_before() {
         let dir = tempfile::tempdir().expect("tempdir");
         let exe = dir.path().join("sleeper");
-        let sleep = ["/bin/sleep", "/usr/bin/sleep"]
-            .into_iter()
-            .find(|p| Path::new(p).exists())
-            .expect("sleep");
-        std::os::unix::fs::symlink(sleep, &exe).expect("link");
+        std::os::unix::fs::symlink("/bin/sh", &exe).expect("link");
         let mut child = std::process::Command::new(&exe)
-            .arg("30")
+            .args(["-c", "read -r line"])
+            .stdin(std::process::Stdio::piped())
             .spawn()
             .expect("spawn");
         let pid = i32::try_from(child.id()).expect("pid");

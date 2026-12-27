@@ -8,8 +8,8 @@
 //! - output `seq` allocation from the bootstrap cut;
 //! - `FRAME_ACK` admission: matching generation, strictly newer than the
 //!   last ack, below the next `seq`. A rejected ack changes nothing;
-//! - an RTT sample from the newest emit instant an ack covers, which drives
-//!   the adaptive cadence ([`RttEstimator::desired_tick_interval`]);
+//! - an RTT and delivery-rate sample from the newest emit an ack covers,
+//!   which size the in-flight window ([`ConsumerSync::may_send`]);
 //! - the `needs_initial_emit` and `behind` walk flags.
 //!
 //! Emit instants are capped at [`MAX_EMIT_INSTANTS`], so a consumer that
@@ -25,12 +25,39 @@ use phux_protocol::ids::{BootstrapId, StreamId};
 use tokio::time::Instant;
 
 pub use cadence::{
-    DEFAULT_TICK_INTERVAL, MAX_TICK_INTERVAL, MIN_TICK_INTERVAL, RTT_EMA_ALPHA, RttEstimator,
-    TICK_RESET_DEADBAND, adaptive_tick_interval,
+    DEFAULT_TICK_INTERVAL, MIN_TICK_INTERVAL, RTT_EMA_ALPHA, RttEstimator, TICK_RESET_DEADBAND,
 };
 
 /// Cap on [`ConsumerSync::emit_instants`], for a consumer that never acks: about 5 s of ticks at the 20 ms floor.
 pub const MAX_EMIT_INSTANTS: usize = 256;
+
+/// Smallest in-flight window, in body bytes.
+///
+/// It is what a consumer may have unacked before any rate sample, and the
+/// floor after. 8 KiB stalled a flood's first round trip (a 563 ms freeze at
+/// 600 ms RTT on the Linux rig); 64 KiB did not, and cost nothing on a
+/// 100 KB/s link.
+pub const MIN_WINDOW_BYTES: u64 = 64 * 1024;
+
+/// Window gain over the measured bandwidth-delay product, so the delivery
+/// rate can grow past what was last sent (BBR's `cwnd_gain`).
+pub const WINDOW_GAIN: u64 = 2;
+
+/// Per-ack decay of the delivery-rate maximum, as a divisor: each ack
+/// lowers it by 1/50, so a link that slows is noticed within a few dozen
+/// acks.
+pub const RATE_DECAY: u64 = 50;
+
+/// One shipped `seq` still awaiting its ack.
+#[derive(Debug, Clone, Copy)]
+pub struct Emit {
+    /// When it shipped.
+    pub at: Instant,
+    /// Its body length.
+    pub bytes: u64,
+    /// [`ConsumerSync::delivered`] when it shipped.
+    pub delivered: u64,
+}
 
 /// Why [`ConsumerSync::ack`] refused a `FRAME_ACK`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,9 +97,17 @@ pub struct ConsumerSync<R> {
     pub behind: bool,
     /// Smoothed RTT for the adaptive cadence.
     pub rtt: RttEstimator,
-    /// Emit instants of in-flight `seq`s, for RTT on ack. Pruned on ack and
-    /// capped at [`MAX_EMIT_INSTANTS`].
-    pub emit_instants: BTreeMap<u64, Instant>,
+    /// In-flight `seq`s, for RTT, delivery rate and the window. Pruned on ack
+    /// and capped at [`MAX_EMIT_INSTANTS`].
+    pub emit_instants: BTreeMap<u64, Emit>,
+    /// Body bytes acked so far.
+    pub delivered: u64,
+    /// Lowest RTT sample seen: the path's delay without queueing.
+    // ponytail: never expires, so a path that gets slower keeps a small
+    // window; refresh it over a time window if consumers roam.
+    pub min_rtt: Option<std::time::Duration>,
+    /// Decaying maximum of the delivery-rate samples, bytes per second.
+    pub delivery_rate: u64,
 }
 
 impl<R> std::fmt::Debug for ConsumerSync<R> {
@@ -105,6 +140,9 @@ impl<R> ConsumerSync<R> {
             // Cold-start cadence until the first ack round-trip.
             rtt: RttEstimator::default(),
             emit_instants: BTreeMap::new(),
+            delivered: 0,
+            min_rtt: None,
+            delivery_rate: 0,
         }
     }
 
@@ -147,25 +185,50 @@ impl<R> ConsumerSync<R> {
         Ok(self.fold_rtt_sample(seq))
     }
 
-    /// Turn the ack into an RTT sample from the newest covered emit instant,
-    /// then prune every covered instant.
+    /// Turn the ack into RTT and delivery-rate samples from the newest
+    /// covered emit, then prune every covered emit.
     fn fold_rtt_sample(&mut self, seq: u64) -> Option<std::time::Duration> {
-        let now = Instant::now();
-        let rtt_sample = self
+        let newest = self
             .emit_instants
             .range(..=seq)
             .next_back()
-            .map(|(_, &emitted_at)| now.saturating_duration_since(emitted_at));
-        while self
-            .emit_instants
-            .first_key_value()
-            .is_some_and(|(&key, _)| key <= seq)
+            .map(|(_, &e)| e);
+        while let Some(entry) = self.emit_instants.first_entry()
+            && *entry.key() <= seq
         {
-            self.emit_instants.pop_first();
+            self.delivered += entry.remove().bytes;
         }
-        let sample = rtt_sample?;
+        let newest = newest?;
+        let sample = Instant::now().saturating_duration_since(newest.at);
         self.rtt.observe(sample);
+        self.min_rtt = Some(self.min_rtt.map_or(sample, |min| min.min(sample)));
+        // Bytes acked while `newest` was in flight, over its round trip.
+        let micros = u64::try_from(sample.as_micros()).unwrap_or(u64::MAX).max(1);
+        let rate = (self.delivered - newest.delivered).saturating_mul(1_000_000) / micros;
+        self.delivery_rate = rate.max(self.delivery_rate - self.delivery_rate / RATE_DECAY);
         Some(sample)
+    }
+
+    /// Body bytes shipped and not yet acked.
+    #[must_use]
+    pub fn in_flight(&self) -> u64 {
+        self.emit_instants.values().map(|e| e.bytes).sum()
+    }
+
+    /// Whether another delta may ship: nothing is in flight, or less than
+    /// [`WINDOW_GAIN`] bandwidth-delay products, floored at
+    /// [`MIN_WINDOW_BYTES`]. Keeps stale deltas out of the send buffer; a
+    /// held delta costs nothing, since the next one diffs against the last
+    /// one sent.
+    #[must_use]
+    pub fn may_send(&self) -> bool {
+        let bdp = self.min_rtt.map_or(0, |rtt| {
+            let micros = u64::try_from(rtt.as_micros()).unwrap_or(u64::MAX);
+            self.delivery_rate.saturating_mul(micros) / 1_000_000
+        });
+        let window = WINDOW_GAIN.saturating_mul(bdp).max(MIN_WINDOW_BYTES);
+        let in_flight = self.in_flight();
+        in_flight == 0 || in_flight < window
     }
 
     /// Start this consumer's tick turn: clear `needs_initial_emit`.
@@ -198,10 +261,15 @@ impl<R> ConsumerSync<R> {
         seq
     }
 
-    /// Record a shipped `seq`'s emit instant for RTT on ack, bounded by
-    /// [`MAX_EMIT_INSTANTS`].
-    pub fn record_emit(&mut self, seq: u64) {
-        self.emit_instants.insert(seq, Instant::now());
+    /// Record a shipped `seq` of `bytes` for RTT, rate and the window,
+    /// bounded by [`MAX_EMIT_INSTANTS`].
+    pub fn record_emit(&mut self, seq: u64, bytes: usize) {
+        let emit = Emit {
+            at: Instant::now(),
+            bytes: bytes as u64,
+            delivered: self.delivered,
+        };
+        self.emit_instants.insert(seq, emit);
         while self.emit_instants.len() > MAX_EMIT_INSTANTS {
             self.emit_instants.pop_first();
         }

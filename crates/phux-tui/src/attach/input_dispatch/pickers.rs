@@ -14,6 +14,8 @@ use super::ctx::DispatchCtx;
 use super::effects::ActionEffects;
 
 mod sessions;
+#[cfg(feature = "line2")]
+pub(in crate::attach) use sessions::needs_you;
 #[cfg(test)]
 pub(super) use sessions::{
     LOCAL_HOST_HEADER, SessionCounts, host_grouped_session_items, session_picker_items,
@@ -160,16 +162,14 @@ pub(in crate::attach) struct WindowNames<'a> {
 }
 
 impl WindowNames<'_> {
-    /// The tab bar's label for the window at `index`, with its index in
-    /// front, since `C-a <index>` is how the keyboard reaches it.
-    fn label(&self, index: usize, window: &crate::layout::Group) -> String {
-        let name = crate::attach::pane_state::display_window_name(
+    /// The tab bar's label for a window.
+    fn name(&self, window: &crate::layout::Group) -> String {
+        crate::attach::pane_state::display_window_name(
             &window.name,
             window.state.focus.as_ref(),
             self.panes,
             self.agent_meta,
-        );
-        format!("{index} {name}")
+        )
     }
 }
 
@@ -203,22 +203,28 @@ pub(super) fn current_session_window_rows(
                 .tree
                 .as_ref()
                 .map_or(0, |tree| crate::layout::leaves(tree).len());
-            let label = names.label(index, window);
-            let secondary = if panes == 1 {
-                "1 pane".to_owned()
-            } else {
-                format!("{panes} panes")
-            };
-            let mut args = std::collections::BTreeMap::new();
-            // Window counts never approach i64::MAX; the lossless path is
-            // the only one that can fire in practice.
-            let idx_i64 = i64::try_from(index).unwrap_or(i64::MAX);
-            args.insert("index".to_owned(), toml::Value::Integer(idx_i64));
-            SelectItem::new(label, crate::attach::resolved("select-tab", args))
-                .secondary(secondary)
-                .indented()
+            tab_row(index, &names.name(window), panes)
         })
         .collect()
+}
+
+/// The row for a tab of the session on screen, with its index in front, since
+/// `C-a <index>` is how the keyboard reaches it. Commits `select-tab { index }`.
+pub(in crate::attach) fn tab_row(index: usize, name: &str, panes: usize) -> SelectItem {
+    let secondary = if panes == 1 {
+        "1 pane".to_owned()
+    } else {
+        format!("{panes} panes")
+    };
+    let mut args = std::collections::BTreeMap::new();
+    // Window counts never approach i64::MAX; the lossless path is the only
+    // one that can fire in practice.
+    let idx_i64 = i64::try_from(index).unwrap_or(i64::MAX);
+    args.insert("index".to_owned(), toml::Value::Integer(idx_i64));
+    let action = crate::attach::resolved("select-tab", args);
+    SelectItem::new(format!("{index} {name}"), action)
+        .secondary(secondary)
+        .indented()
 }
 
 /// One-step `switch-session { name, window }` rows for a foreign session's
@@ -256,7 +262,7 @@ pub(super) fn foreign_session_window_rows(
 }
 
 /// The trailing "+ New session" row (opens the name prompt).
-pub(super) fn new_session_item() -> SelectItem {
+pub(in crate::attach) fn new_session_item() -> SelectItem {
     SelectItem::new(
         "+ New session…".to_owned(),
         crate::attach::resolved("new-session", std::collections::BTreeMap::new()),

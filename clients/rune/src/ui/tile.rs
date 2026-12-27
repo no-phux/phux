@@ -14,10 +14,39 @@ use crate::ui::tokens::Voice;
 #[path = "identity_marks.rs"]
 mod marks;
 
+/// The view a pane switches to from its terminal.
+#[derive(Clone, Copy)]
+pub(crate) enum PaneMode {
+    /// OpenCode's own conversation.
+    #[cfg_attr(
+        not(feature = "opencode-view"),
+        expect(dead_code, reason = "only OpenCode's switch picks it")
+    )]
+    OpenCode,
+    /// An agent's transcript, read as a chat.
+    Chat,
+}
+
+impl PaneMode {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::OpenCode => "OpenCode",
+            Self::Chat => "Chat",
+        }
+    }
+
+    fn mark(self) -> &'static Icon {
+        match self {
+            Self::OpenCode => &marks::OPENCODE,
+            Self::Chat => &icons::CHAT,
+        }
+    }
+}
+
 /// The same two marks as the inventory, in a stable order in either mode.
-#[cfg(feature = "opencode-view")]
 pub(crate) fn pane_mode(
     native: bool,
+    mode: PaneMode,
     desk: &crate::desk::Desk,
     in_pane_header: bool,
     action: El,
@@ -25,6 +54,7 @@ pub(crate) fn pane_mode(
     t: &Tokens,
 ) -> El {
     let phone = desk.phone.is_some();
+    let mode_name = |agent: bool| if agent { mode.name() } else { "Terminal" };
     let selected = mode_name(native);
     let compact = phone || in_pane_header || desk.compact_toolbar();
     let segment = |e: El, agent: bool| {
@@ -36,11 +66,7 @@ pub(crate) fn pane_mode(
         };
         let control = e.center().radius(t.radius.md).min_h(t.space.pointer_min);
         let control = if compact {
-            let mark = if agent {
-                &marks::OPENCODE
-            } else {
-                &icons::PROMPT
-            };
+            let mark = if agent { mode.mark() } else { &icons::PROMPT };
             let side = if phone {
                 t.space.touch_min
             } else {
@@ -87,11 +113,6 @@ pub(crate) fn pane_mode(
         .fill(t.roles.layer.ground.paint())
         .border(t.space.hairline, t.roles.border.muted.paint())
         .children(halves)
-}
-
-#[cfg(feature = "opencode-view")]
-const fn mode_name(native: bool) -> &'static str {
-    if native { "OpenCode" } else { "Terminal" }
 }
 
 /// The declared tool slugs phux bundles a logo for, each with its logo.

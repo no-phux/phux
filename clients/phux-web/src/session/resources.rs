@@ -16,7 +16,7 @@ pub(super) struct AgentDiscovery {
 
 impl Connection {
     pub(super) fn accept_snapshot(&mut self, attach_id: u32, snapshot: SessionSnapshot) -> Outcome {
-        if attach_id != ATTACH_ID {
+        if attach_id != self.attach_id {
             return self.protocol_failure("ATTACHED used the wrong attach identifier");
         }
         self.learn_session_key(&snapshot);

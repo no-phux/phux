@@ -98,6 +98,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.which-key-delay-ms` | `400` |
 | `labs.block-model` | unset — off. `true` repeats every change to sessions, tabs and panes in the form phux 2.0 will use and logs any difference, after `phux config reload` |
 | `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout |
+| `labs.flood-screens` | unset — off. `true` has the app follow a flooding pane as screens, then restore its history once output stops |
 | `labs.opencode-auto-view` | unset — off. `true` switches a shown terminal to a new OpenCode conversation automatically and requires `labs.opencode-timeline` |
 | `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in the app on desktop and phone |
 | `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a desktop app build with the `plugin-ui` feature |

@@ -120,6 +120,10 @@ impl crate::transport::FrameReader for BridgedReader {
             .read_frame_capped(&mut self.stream, max_len)
             .await
     }
+
+    fn frame_waiting(&self) -> bool {
+        self.frames.frame_waiting()
+    }
 }
 
 impl crate::transport::FrameWriter for BridgedWriter {

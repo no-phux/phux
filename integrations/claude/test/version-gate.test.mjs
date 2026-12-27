@@ -10,7 +10,7 @@ test("hooks report nothing to a phux of another protocol major, and Claude's per
   });
   const arms = ["start", "blocked", "clear"].map((arm) => [arm, "{}"]);
   const asked = [["status --json"], ["status --json"], ["status --json"]];
-  for (const [major, says] of [[2, "claude plugin update phux@phux"], [0, "phux update"]]) {
+  for (const [major, says] of [[3, "claude plugin update phux@phux"], [0, "phux update"]]) {
     // Only a `systemMessage`, which Claude shows to the person and not the model.
     const told = new RegExp(`^\\{"systemMessage":"[^"]*needs updating[^"]*\`${says}\`[^"]*"\\}\\n$`);
     assert.deepEqual(await driven(speaking(major), arms, undefined, [told, /^$/, /^$/]), asked);
@@ -25,6 +25,9 @@ test("hooks report nothing to a phux of another protocol major, and Claude's per
     const grok = fileURLToPath(new URL("../../grok/scripts/phux-hook.sh", import.meta.url));
     assert.deepEqual(await driven(speaking(major), arms, grok), asked);
   }
-  const [start] = await driven(speaking(1), [["start", "{}"]]);
-  assert.ok(start.length > 1, "this major is reported to");
+  const [first] = await driven(speaking(1), [["start", "{}"]]);
+  assert.ok(first.length > 1, "this major is reported to");
+  // A 2.0 server names no features, and keeps the sessions all the same.
+  const [second] = await driven({ ...speaking(2), FAKE_FEATURES: "[]" }, [["start", "{}"]]);
+  assert.deepEqual(second, first);
 });

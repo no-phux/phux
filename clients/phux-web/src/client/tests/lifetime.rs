@@ -76,6 +76,7 @@ async fn a_version_refusal_marks_the_canvas_and_never_redials() {
         .replace(Some(crate::client::ReconnectConfig {
             ws_url: "ws://127.0.0.1:9/".to_owned(),
             token: None,
+            session: None,
             canvas: canvas.clone(),
             cols: 80,
             rows: 24,
@@ -127,6 +128,7 @@ async fn a_revoked_link_stops_redialing_and_says_so() {
         .replace(Some(crate::client::ReconnectConfig {
             ws_url: "ws://127.0.0.1:9/".to_owned(),
             token: None,
+            session: None,
             canvas: canvas.clone(),
             cols: 80,
             rows: 24,

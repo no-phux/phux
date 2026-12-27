@@ -135,6 +135,9 @@ struct Held {
     screen: Option<Screen>,
     /// The block of the layout, what is drawn there, and the zoom.
     tabs: BTreeMap<TabKey, (BlockKey, BlockKey, bool)>,
+    /// Those that nobody looks at, where the block that was chosen is closing.
+    /// Another only stands in for it, and was never chosen.
+    stood_in: Vec<TabKey>,
     fronts: BTreeMap<BlockKey, Vec<BlockKey>>,
     closing: Vec<BlockKey>,
 }
@@ -148,6 +151,7 @@ fn held(client: &Client) -> Held {
     let mut held = Held {
         screen,
         tabs: BTreeMap::new(),
+        stood_in: Vec::new(),
         fronts: BTreeMap::new(),
         closing: Vec::new(),
     };
@@ -155,8 +159,14 @@ fn held(client: &Client) -> Held {
     held.closing = blocks.filter(|key| view.closing(*key).is_some()).collect();
     for tab in view.tabs() {
         if let Some(left) = own.screen_in(view, tab.key) {
-            held.tabs
-                .insert(tab.key, (member(&left), left.focus, left.zoomed));
+            let member = member(&left);
+            held.tabs.insert(tab.key, (member, left.focus, left.zoomed));
+            let mates = stack_of(&tab.layout, member).into_iter().flatten();
+            let closes = mates.into_iter().any(|mate| held.closing.contains(mate));
+            let shown = held.screen.as_ref().and_then(|screen| screen.tab);
+            if closes && shown != Some(tab.key) {
+                held.stood_in.push(tab.key);
+            }
         }
     }
     // Only stacks where the person chose something other than the default
@@ -223,7 +233,8 @@ fn survived(before: &Held, popups: &[BlockKey], client: &Client) {
             .is_some_and(|screen| screen.tab == Some(*tab) && on_screen != Some(*tab));
         // Or an undo gave it back to the block that had it.
         let back = looked_at.is_some_and(|(focus, _)| before.closing.contains(&focus));
-        if here && !joined && !back && (*zoomed || on_screen == Some(*tab)) {
+        let stood_in = before.stood_in.contains(tab);
+        if here && !joined && !back && !stood_in && (*zoomed || on_screen == Some(*tab)) {
             assert_eq!(looked_at, Some((*focus, *zoomed)));
         }
     }

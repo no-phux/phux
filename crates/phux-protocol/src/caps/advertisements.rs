@@ -94,6 +94,10 @@ pub struct ClientCapabilities {
     /// The client handles `clipboard` events as its focused pane's OSC 52
     /// writes and reads (HELLO field 15). Only such a client is sent one.
     pub clipboard: bool,
+    /// While this client lags, a native stream may switch to a
+    /// `SynthesizedVtStateSync` generation of row diffs paced by `FRAME_ACK`,
+    /// and back to native once the pane is quiet (HELLO field 17).
+    pub lag_screens: bool,
     /// The dropped connection's [`ServerCapabilities::typed_stream`] (HELLO
     /// field 16): the server answers how much of its typed input arrived
     /// in [`ServerCapabilities::typed_resumed`].
@@ -141,6 +145,7 @@ impl ClientCapabilities {
             credential_approvals: false,
             open_url: false,
             clipboard: false,
+            lag_screens: false,
             typed_resume: None,
         }
     }
@@ -151,6 +156,7 @@ impl ClientCapabilities {
         const fn with_credential_approvals(enabled: bool) => credential_approvals;
         const fn with_open_url(enabled: bool) => open_url;
         const fn with_clipboard(enabled: bool) => clipboard;
+        const fn with_lag_screens(enabled: bool) => lag_screens;
         const fn with_resource_kinds(kinds: ResourceKindSet) => resource_kinds;
         const fn with_compression(compression: CompressionSet) => compression;
     }

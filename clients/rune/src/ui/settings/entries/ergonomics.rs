@@ -19,7 +19,7 @@ pub(super) const GLASS: Spec = Spec {
     category: Category::Appearance,
     title: "Liquid Glass",
     detail: |_| "Glass behind the window chrome. Reduce Transparency and Increase Contrast take priority.",
-    aliases: "glass transparency material native macos blur",
+    aliases: "glass transparent transparency translucent material native macos blur",
     shown: |d| cfg!(target_os = "macos") && desktop_only(d),
     managed: |d| d.file.glass.is_some(),
     row: Row::Choice(super::choice::GLASS_CHOICE),

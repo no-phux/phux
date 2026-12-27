@@ -25,7 +25,7 @@ pub(in crate::render::overlay) use click::ClickRecord;
 pub(crate) use keys::set_copy_mode_keys;
 use search::SearchState;
 pub(crate) use search::{CopySearchRequest, CopySearchResult, CopySearchView};
-pub(crate) use vi::{CopyMotion, CopyMotionRequest};
+pub(crate) use vi::{CopyMotion, CopyMotionRequest, FAR};
 
 const WHEEL_SCROLL_LINES: isize = 3;
 

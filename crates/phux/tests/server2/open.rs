@@ -52,7 +52,7 @@ fn a_split_gets_what_is_typed_after_it() {
     desk.runs("clear; echo $((1+1))left", "2left");
     desk.types(b"\x01%clear; stty size; basename $PWD; echo $((2+1))right\r");
     desk.until("typed on the right", |screen| {
-        has(screen, true, "24 39") && has(screen, true, "deep") && has(screen, true, "3right")
+        has(screen, true, "23 39") && has(screen, true, "deep") && has(screen, true, "3right")
     });
     desk.until("not on the left", |screen| has(screen, false, "2left"));
     // The keys go on from the pane they were typed for.
