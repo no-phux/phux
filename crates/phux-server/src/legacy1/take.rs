@@ -31,19 +31,6 @@ use super::given::unknown;
 mod layout;
 mod run;
 
-pub(super) use layout::{Layout, share};
-pub(super) use run::outcome;
-
-/// Every 1.x kind.
-pub(super) const KINDS: [ResourceKind; 6] = [
-    ResourceKind::Terminal,
-    ResourceKind::AgentSession,
-    ResourceKind::AccessibilityTree,
-    ResourceKind::PixelSurface,
-    ResourceKind::Document,
-    ResourceKind::Process,
-];
-
 /// The whole model the 1.x records describe.
 pub(crate) fn take(org: &Org) -> Rows {
     let read = Reader { org };
