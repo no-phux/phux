@@ -189,6 +189,7 @@ pub enum Meta { Off, Both, Left, Right }
 /// How the panes look and behave, besides colours and text size.
 @derive(Copy, Eq)
 pub struct Manner {
+    pub smoothing: Smoothing = .Medium,
     pub meta: Meta = .Off,
     /// Text differs at least this much from what is behind it. 1 leaves all as it is.
     pub contrast: f32 = 1.0,

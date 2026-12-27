@@ -20,6 +20,8 @@ pub fn title(what: str) -> str {
     if what == "computers" { return "Computers" }
     if what == "pair" { return "Add a Computer?" }
     if what == "update" { return "Software Update" }
+    if what == "channels" { return "Update Channel" }
+    if what.starts_with("switch ") { return "Switch to ${channel_name(what[7..])}?" }
     if what == "check" { return "This Computer" }
     if what == "phones" { return "Phones" }
     if what == "phone-code" { return "Pair a Phone" }
@@ -44,7 +46,11 @@ pub fn state_of(c: desk.base.Computer) -> str {
 
 pub fn rows(s: State, f: desk.base.Facts, what: str) -> Vec<Row> {
     if what == "computers" { return all_computers(s, f) }
-    if what == "update" { return update_rows(s) }
+    if what == "update" { return update_rows(s, f.update_channel) }
+    if what == "channels" { return channel_rows(f.update_channel) }
+    if what.starts_with("switch ") {
+        return [Row { title: "Cancel", leaves: true }, Row { title: "Switch and Install", run: with("update-channel", "channel", what[7..].clone()), leaves: true }]
+    }
     if what == "pair" { return pair_rows(s) }
     if what == "check" { return check_rows(s) }
     if what.starts_with("phone") { return phone_rows(s, what) }
@@ -81,18 +87,26 @@ priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
     out
 }
 
-priv fn update_rows(s: State) -> Vec<Row> {
+priv fn channel_rows(current: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for c in CHANNELS {
+        if current == c.1 {
+            out.push(Row { title: c.1.clone(), detail: "Current · Check for updates", run: .Some(desk.base.named("check-update")), leaves: true })
+        } else {
+            out.push(Row { title: c.1.clone(), detail: c.2.clone(), run: with("channels", "channel", c.0), leaves: true })
+        }
+    }
+    out
+}
+
+priv fn update_rows(s: State, current: str) -> Vec<Row> {
     if !s.doing.is_empty() { return [] }
     let out = match s.update {
         .Newer { next, .. } => [Row { title: "Install ${next}", detail: "Sessions keep running", run: .Some(desk.base.named("install-update")) }],
         .Installed => [Row { title: "Restart to Finish Updating", detail: "Reopens your windows", run: .Some(desk.base.named("restart-app")) }, Row { title: "What Is New", run: .Some(desk.base.named("whats-new")) }],
         .Current { .. } | .Unknown => [Row { title: "Check Again", run: .Some(desk.base.named("check-update")) }],
     }
-    match s.channel {
-        .Stable => out.push(Row { title: "Take Early Versions", detail: "each change as soon as it is ready", run: with("update-channel", "channel", "next") }),
-        .Early => out.push(Row { title: "Take Stable Versions", detail: "you have the early ones", run: with("update-channel", "channel", "stable") }),
-        .Unknown | .Other => {},
-    }
+    out.push(Row { title: "Update Channel", detail: if current.is_empty() { "Choose" } else { current.clone() }, run: .Some(desk.base.named("channels")), leaves: true })
     out
 }
 
@@ -102,13 +116,19 @@ pub fn words(s: State, f: desk.base.Facts, what: str) -> str {
     if what == "pair" { return pair_words(s, f) }
     if what == "check" { return check_words(s) }
     if what.starts_with("phone") { return phone_words(s, what) }
-    if what == "update" { return update_status(s) }
+    if what == "channels" { return "Only Blood updates this desktop app. Other channels update the CLI only." }
+    if what == "switch blood" { return "Install the Blood CLI and desktop updates now and follow Blood for future updates." }
+    if what.starts_with("switch ") { return "This installs the CLI and changes future updates. The desktop stays as it is. You may need to switch back to Blood to reach 2.0 sessions." }
+    if what == "update" { return update_status(s, f.update_channel) }
     for c in f.computers { if "computer ${c.name}" == what { if c.why is .Some(why) { if !c.up { return "${state_of(c)}: ${why}" } }; return state_of(c) } }
     "It is no longer in the list"
 }
 
-priv fn update_status(s: State) -> str {
+priv fn update_status(s: State, current: str) -> str {
     if !s.doing.is_empty() || s.failed { return "" }
+    if !current.is_empty() && current != "Blood" && s.update is .Current { now } {
+        return "${current} CLI is up to date: ${now}. Only Blood updates this desktop app."
+    }
     match s.update {
         .Unknown => "",
         .Current { now } => "Phux is up to date. Current version: ${now}",

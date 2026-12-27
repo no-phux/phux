@@ -34,6 +34,10 @@ command that installs it.
 Type `update` in **Find** and choose **Check for Updates**, or use **Settings › General › Check now**.
 If an update is available, choose **Install** and then **Restart to Finish Updating** when prompted.
 Your sessions keep running. Checking manually leaves the daily check setting alone.
+Choose **Update channel** in General or the Software Update dialog to review a switch.
+**Switch and Install** changes the CLI and saves the channel for future updates.
+Only **Blood** updates this desktop app. **Stable**, **Next**, and **LTS** leave it in place.
+You may need to switch back to Blood to access 2.0 sessions.
 From a terminal, `phux update` brings the next version of both. Then quit the app and open it again.
 [Install options](./install-options.md) says where the files are and how to remove them.
 
@@ -85,7 +89,10 @@ space is tight, the sections appear as tabs. Scrolling stays in the current sect
 Up and Down move through all four
 sections. Type the first letter of a setting to jump to it.
 
-Use **−** and **+** or Left and Right to adjust text size, padding, and scrollback.
+Use **−** and **+** or Left and Right to adjust text size, padding, scrollback, and motion smoothing.
+Under **Appearance › Motion smoothing**, choose **Off** for instant movement, **Low** for
+short transitions, **Medium** (the default), or **High** for a longer glide. This affects
+the cursor and interface animations. System reduced motion takes priority.
 Press Enter to open a list or switch an option. In the theme list, use Up and Down
 to preview colors, Enter to keep them, or Esc to go back.
 

@@ -11,21 +11,22 @@ pub fn group_title(row: str) -> str {
 /// The rows of the settings, in groups. Only a Mac has an Option key, a menu bar, and asks the system about opening at login.
 pub fn sheet(mac: bool) -> Vec<str> {
     let rows = [
-        "group-look", "theme", "font", "size", "cursor", "padding",
+        "group-look", "theme", "font", "size", "cursor", "padding", "motion",
         "group-terminal", "scrollback", "copy", "meta", "keys",
         "group-alerts", "notes", "ended", "bell",
-        "group-app", "start", "check-update", "quick", "icon", "login", "awake", "updates",
+        "group-app", "start", "check-update", "channels", "quick", "icon", "login", "awake", "updates",
     ].to_vec()
     if !mac { rows.retain { r => r != "meta" && r != "icon" && r != "login" } }
     rows
 }
 
-priv const LABELS: [(str, str, str); 20] = [
+priv const LABELS: [(str, str, str); 22] = [
     ("theme", "Theme", "Colors for the window and terminal"),
     ("font", "Font", "Typeface for terminal text"),
     ("size", "Text size", "Terminal text in points"),
     ("cursor", "Cursor", "Shape of the terminal cursor"),
     ("padding", "Space around text", "Inset from each edge of a pane"),
+    ("motion", "Motion smoothing", "Smooth cursor movement and UI animations"),
     ("scrollback", "Scrollback", "Applies when the server starts"),
     ("copy", "Copy on select", "Send selected text to the clipboard"),
     ("meta", "Option key types Alt", "Choose which Option key sends Alt"),
@@ -39,6 +40,7 @@ priv const LABELS: [(str, str, str); 20] = [
     ("login", "Open at login", "Start Phux when you sign in"),
     ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
     ("check-update", "Check for updates", "Review the latest version before installing"),
+    ("channels", "Update channel", "Blood, Stable, Next or LTS"),
     ("updates", "Look for new versions", "Automatically check for updates once a day"),
     ("old", "From the old app", "Review imported preferences"),
 ]

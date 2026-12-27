@@ -28,11 +28,19 @@ wait Text size
 click Search settings
 type update
 wait Check now
+wait Update channel
 wait Look for new versions
 shot updates.png
 click Clear search
 click button, Appearance
 wait Text size
+click Decrease Motion smoothing
+wait Low
+click Decrease Motion smoothing
+wait Off
+click Increase Motion smoothing
+click Increase Motion smoothing
+wait Medium
 click Increase Text size
 wait 14 pt
 click Decrease Text size
@@ -73,3 +81,16 @@ wait Commands
 shot finder-light.png
 type update
 wait Check for Updates
+key escape
+run settings
+click button, General
+key down down
+wait Update channel
+key enter
+wait Long-term support
+shot channels.png
+click Stable
+wait Switch and Install
+shot confirm.png
+click Cancel
+gone Switch and Install
