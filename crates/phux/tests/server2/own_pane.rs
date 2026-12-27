@@ -133,6 +133,23 @@ fn a_daemon_from_a_block_is_not_the_person() -> Tested {
     Ok(())
 }
 
+/// Somebody who goes to this server from a pane of another phux has the number
+/// of that pane beside the socket of this server.
+#[test]
+fn one_in_a_block_of_another_phux_is_the_person() -> Tested {
+    let asking = Asking::new()?;
+    let other = Server::new();
+    let shell = with(&other, "elsewhere", &["sh"]);
+    let how = format!("env PHUX_SOCKET={}", asking.server.socket().display());
+    let begins = other.home.path().join("begins");
+    std::fs::write(&begins, asking.line(&how))?;
+    let line = format!("sh {}", begins.display());
+    phux(&other, &["run", "--timeout", "30", &shell, &line]).ok();
+    let said = asking.answer()?;
+    assert!(said.contains(IS_A_PERSON), "{said}");
+    Ok(())
+}
+
 /// The desktop app does this at its start (`left_pane` in blood/desktop), in a
 /// process session of its own.
 #[cfg(target_os = "linux")]

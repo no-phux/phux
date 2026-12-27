@@ -22,7 +22,9 @@ use phux_core::block::{BlockRef, Caller, Evidence};
 use phux_protocol::v2::client::Resolve;
 use phux_protocol::v2::server::Resolved;
 use phux_protocol::wire::frame::ErrorCode;
-use phux_resource::proc_query::{ancestry, proc_identity, process_env, process_parent};
+use phux_resource::proc_query::{
+    TERMINAL_ID_ENV, TERMINAL_SERVER_ENV, ancestry, proc_identity, process_env, process_parent,
+};
 
 use super::client::Client;
 use super::host::{Server, owner};
@@ -43,9 +45,10 @@ fn sessions(pid: i32) -> impl Iterator<Item = i32> {
 }
 
 /// Whether a process was started with the variables that a block's program has
-/// from the server at `socket`. False when that can't be read.
+/// from the server at `socket`. False when that can't be read. `PHUX_SOCKET`
+/// does not tell: whoever goes to this server from a pane of another sets it.
 fn is_marked(pid: i32, socket: &Path) -> bool {
-    let found = process_env(pid, &["PHUX_TERMINAL_ID", "PHUX_SOCKET"]);
+    let found = process_env(pid, &[TERMINAL_ID_ENV, TERMINAL_SERVER_ENV]);
     matches!(found.as_deref(), Some([_, (_, at)]) if Path::new(at) == socket)
 }
 
@@ -69,10 +72,10 @@ impl Server {
     }
 
     /// Whether this process was started in a block of this server, and is in
-    /// none now. What the server runs itself, such as a hook, has the same
-    /// variables and never was in one. Nor was what the system started for a
-    /// pane, such as an app with `open` on a Mac: it runs in the session of
-    /// init, which nothing gets into from a pane.
+    /// none now. What the server runs itself, such as a hook, never was in one,
+    /// though the server may have been started there. Nor was what the system
+    /// started for a pane, such as an app with `open` on a Mac: it runs in the
+    /// session of init, which nothing gets into from a pane.
     pub(super) fn has_left_a_block(&self, pid: i32) -> bool {
         let above = ancestry(pid).pids;
         let is_ours = above.contains(&std::process::id().cast_signed());

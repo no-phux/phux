@@ -45,11 +45,14 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         title: "Set in a pane",
         about: "The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` \
                 is the pane's id as bare digits; `phux` verbs read it to mean \"this pane\" \
-                in a process that still runs there.",
+                in a process that still runs there. `PHUX_TERMINAL_SERVER` is the \
+                socket of the server that gave that id, also where you set \
+                `PHUX_SOCKET` to another one.",
         names: &[
             "PHUX_FD_SHRINK_CWD",
             "PHUX_FD_SHRINK_STRICT_CWD",
             "PHUX_TERMINAL_ID",
+            "PHUX_TERMINAL_SERVER",
             "PHUX_ZDOTDIR",
         ],
     },
