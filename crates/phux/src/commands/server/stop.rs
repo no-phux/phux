@@ -12,16 +12,26 @@ const NAMED: usize = 5;
 /// See the module docs.
 pub(super) fn run(socket: Option<PathBuf>, yes: bool, json: bool) -> ExitCode {
     let socket_path = socket.unwrap_or_else(default_socket_path);
+    with(&socket_path, yes, json, || {
+        crate::commands::kill::run_kill_server(Some(socket_path.clone()))
+    })
+}
+
+/// Ask, and let `end` stop it.
+pub(crate) fn with(
+    socket_path: &Path,
+    yes: bool,
+    json: bool,
+    end: impl FnOnce() -> ExitCode,
+) -> ExitCode {
     // With no server there is nothing to ask about, and the stop says so.
-    if !yes && probe(&socket_path) == SocketState::Live {
-        let action = action(&socket_path);
+    if !yes && probe(socket_path) == SocketState::Live {
+        let action = action(socket_path);
         if let Err(code) = crate::commands::confirm::confirmed_for(json, yes, &action) {
             return code;
         }
     }
-    crate::output::prose_as_json(json, "server stop", || {
-        crate::commands::kill::run_kill_server(Some(socket_path))
-    })
+    crate::output::prose_as_json(json, "server stop", end)
 }
 
 /// The question, with what the server says it runs. One that does not

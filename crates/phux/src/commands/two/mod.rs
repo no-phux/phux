@@ -76,6 +76,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client::attach::AttachError;
 use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_client::contract::socket_denied_remedy;
@@ -283,10 +284,22 @@ const fn stays(command: &Command) -> bool {
 
 /// What is wrong with a way to another computer, which said `why`.
 async fn no_way(socket: &Path, why: Refusal) -> Refusal {
-    if why.err.code != codes::UNSUPPORTED_SERVER && super::attach::far::is_old(socket).await {
-        return old::there(super::attach::far::asked_at(socket).as_deref());
+    use super::attach::far::{asked_at, failed, is_old};
+    if why.err.code == codes::UNSUPPORTED_SERVER {
+        return why;
     }
-    why
+    let computer = asked_at(socket);
+    if is_old(socket).await {
+        return old::there(computer.as_deref());
+    }
+    match computer {
+        // Here it only hung up. Whoever carries it there knows more.
+        Some(computer) if why.err.code == codes::NO_SERVER => failed(
+            &computer,
+            &AttachError::Io(io::Error::other(why.err.message)),
+        ),
+        _ => why,
+    }
 }
 
 /// A server that is replaced just then hangs up, and the next one answers.

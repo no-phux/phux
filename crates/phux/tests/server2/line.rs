@@ -2,7 +2,7 @@
 
 use std::error::Error;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use crate::cli::Said;
 use crate::client::Client;
 use crate::common::PtyAttach;
 use crate::life::{made, session, shell, state};
-use crate::server::{built, in_this_thread, plain, until};
+use crate::server::{SOON, built, in_this_thread, plain, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -49,6 +49,69 @@ impl Computer {
             .stdin(Stdio::null())
             .args(args);
         command
+    }
+
+    /// The phux of a person who has not updated: a released 1.x, on the socket
+    /// that it has here.
+    pub fn in_1x(&self, args: &[&str]) -> Command {
+        self.runs_1x(&self.program_1x().unwrap(), args)
+    }
+
+    /// On a Mac it is where phux keeps its versions, or this one would not
+    /// start it.
+    fn program_1x(&self) -> Result<PathBuf, Box<dyn Error + Send + Sync>> {
+        let program = phux_old_server::program()?;
+        if !cfg!(target_os = "macos") {
+            return Ok(program);
+        }
+        let version = "Library/Application Support/sh.phux/Server/Versions/v0";
+        let folder = self
+            .home
+            .path()
+            .join(version)
+            .join("phux Server.app/Contents/MacOS");
+        let kept = folder.join("phux");
+        if !kept.exists() {
+            std::fs::create_dir_all(folder)?;
+            std::fs::copy(program, &kept)?;
+        }
+        Ok(kept)
+    }
+
+    fn runs_1x(&self, program: &Path, args: &[&str]) -> Command {
+        let mut old = Command::new(program);
+        let environment = self.command(&[]);
+        let set = environment
+            .get_envs()
+            .filter_map(|(name, value)| Some((name, value?)));
+        old.env_clear()
+            .envs(set)
+            .env("PHUX_SOCKET", self.old())
+            // Where this phux, a dev build, looks for what it left.
+            .env("PHUX_PROFILE", "dev")
+            // Else it takes fixed ports, which are others'.
+            .env("PHUX_NO_AUTO_LISTEN", "1")
+            .env("PHUX_NO_UPDATE_CHECK", "1")
+            .current_dir(self.home.path())
+            .stdin(Stdio::null())
+            .args(args);
+        old
+    }
+
+    /// `phux ARGS` of whoever has the server on `socket`.
+    pub fn command_at(&self, socket: &Path, args: &[&str]) -> Command {
+        if socket == self.old() {
+            return self.in_1x(args);
+        }
+        let mut command = self.command(args);
+        command.env("PHUX_SOCKET", socket);
+        command
+    }
+
+    pub fn starts_1x(&self) -> Tested {
+        let started = self.in_1x(&["server", "--ensure", "--no-seed"]).output()?;
+        assert!(started.status.success(), "{started:?}");
+        Ok(())
     }
 
     pub fn phux(&self, args: &[&str]) -> Result<Said, Box<dyn Error>> {
@@ -216,7 +279,7 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
     let old = here.old();
     let old = old.to_str().ok_or("no text")?;
     let counts = "i=0; while :; do i=$((i+1)); echo $i > count; sleep 0.05; done";
-    here.does(&["--socket", old, "server", "--ensure", "--no-seed"])?;
+    here.starts_1x()?;
     here.does(&["--socket", old, "new", "--json", "-s", "old"])?;
     here.does(&["--socket", old, "send-keys", "old", counts, "Enter"])?;
     let count = || -> Option<u32> {
@@ -262,6 +325,62 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
     assert!(listed["old_server"].is_null(), "{listed}");
     assert!(here.phux(&["ls"])?.err.is_empty());
     Ok(())
+}
+
+/// An update puts another file in the place of the one that it runs.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_1x_server_is_reached_after_two_updates() -> Tested {
+    let here = Computer::new()?;
+    let old = here.old();
+    let old = old.to_str().ok_or("no text")?;
+    let bin = here.home.path().join("bin");
+    std::fs::create_dir(&bin)?;
+    let installed = bin.join("phux");
+    std::fs::copy(phux_old_server::program().unwrap(), &installed)?;
+    let mut starts = here.runs_1x(&installed, &["server", "--ensure", "--no-seed"]);
+    assert!(starts.status()?.success());
+    for _ in 0..2 {
+        let next = bin.join("next");
+        std::fs::copy(built("phux"), &next)?;
+        std::fs::rename(&next, &installed)?;
+    }
+    here.does(&["--socket", old, "new", "--json", "-s", "work"])?;
+    let mut person = here.at_a_terminal_with(&[("PHUX_SOCKET", old)], "attach", &["work"]);
+    person.await_painted(&["work"], SOON);
+    person.send(b"echo is-$((40+2))\r");
+    person.await_painted(&["is-42"], SOON);
+    person.send(b"\x01d");
+    assert!(person.wait_exit(SOON).success(), "{}", person.painted());
+    // By words that only 1.x knows.
+    here.does(&["--socket", old, "perf", "--json"])?;
+    let said = here.phux(&["--socket", old, "server", "stop", "--yes", "--json"])?;
+    assert_eq!(said.code, Some(0), "{said:?}");
+    assert!(UnixStream::connect(old).is_err());
+    Ok(())
+}
+
+/// Else it would start itself without end.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_program_that_is_none_of_1x_after_all_says_so() -> Tested {
+    let here = Computer::new()?;
+    let (old, two) = (here.old(), here.socket());
+    let copy = here.home.path().join("phux");
+    std::fs::copy(built("phux"), &copy)?;
+    let two = two.to_str().ok_or("no text")?;
+    let mut starts = here.runs_1x(&copy, &["--socket", two, "server", "--ensure"]);
+    assert!(starts.status()?.success());
+    // A link by path would be followed to its name.
+    std::fs::hard_link(two, &old)?;
+    let old = old.to_str().ok_or("no text")?;
+    for args in [&["ls"][..], &["server", "stop", "--yes"]] {
+        let said = here.phux(&[&["--socket", old], args].concat())?;
+        assert_eq!(said.code, Some(1), "{said:?}");
+        assert!(said.err.contains("none of 1.x"), "{said:?}");
+    }
+    std::fs::remove_file(old)?;
+    here.stops()
 }
 
 #[test]

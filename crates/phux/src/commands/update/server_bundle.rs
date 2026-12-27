@@ -165,7 +165,7 @@ pub(crate) fn publish(root: &Path, app: &Path, release: &str) -> std::io::Result
 }
 
 /// The entry of `root/Versions` that `program` is in.
-fn version_of(root: &Path, program: &Path) -> Option<OsString> {
+pub(crate) fn version_of(root: &Path, program: &Path) -> Option<OsString> {
     // The system names a program without the links on the way to it.
     let versions = root.join("Versions").canonicalize().ok()?;
     let inside = program.strip_prefix(versions).ok()?;

@@ -26,7 +26,7 @@ mod model;
 mod outcome;
 pub(crate) mod progress;
 pub(crate) mod release;
-mod server_bundle;
+pub(crate) mod server_bundle;
 pub(crate) mod signature;
 pub(crate) mod source;
 

@@ -234,6 +234,10 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             Err(code) => code,
         };
     }
+    if let (None, None, Some(computer)) = (&quic, &ws, &session) {
+        // Any other attach is a request to the server.
+        return attach_remote_target(computer, None, None, no_enroll, rec_spec);
+    }
     match (quic, ws) {
         (Some(addr), None) => commands::attach::remote::run_attach_quic(
             session,
@@ -251,7 +255,6 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             tls_server_name,
             rec_spec,
         ),
-        // Any other attach is a request to the server.
         _ => {
             error!("choose only one remote attach transport (--quic or --ws)");
             ExitCode::FAILURE

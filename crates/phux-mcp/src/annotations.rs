@@ -231,11 +231,10 @@ mod tests {
     ];
 
     /// Each dangerous method and the CLI verb that asks before sending it.
-    const CLI_GATES: [(&str, &str); 11] = [
+    const CLI_GATES: [(&str, &str); 10] = [
         ("KILL_RESOURCE", "kill"),
         ("KILL_RESOURCE_IF", "kill"),
         ("KILL_RESOURCES", "kill"),
-        ("PROCESS_STOP", "process stop"),
         ("SESSION_KILL", "kill"),
         ("RESOURCE_TERMINATE", "kill"),
         ("RESOURCE_REMOVE", "rm"),
@@ -246,10 +245,14 @@ mod tests {
     ];
 
     /// The dangerous methods no CLI verb asks before, and why.
-    const CLI_UNGATED: [(&str, &str); 7] = [
+    const CLI_UNGATED: [(&str, &str); 8] = [
         (
             "CREDENTIALS",
             "every request is held by the server for separate, exact approval; no MCP tool requests or provides values",
+        ),
+        (
+            "PROCESS_STOP",
+            "of the 1.x wire, which the iPhone app still speaks; nothing here sends it",
         ),
         (
             "CLOSE_TAB_RESOURCES",

@@ -746,10 +746,6 @@
     },
     "required": []
   },
-  "organize": {
-    "positionals": [],
-    "properties": {}
-  },
   "paste": {
     "positionals": [
       "target",
@@ -763,11 +759,6 @@
       "untrusted": {},
       "when-quiet": {}
     }
-  },
-  "perf": {
-    "positionals": [],
-    "properties": {},
-    "required": []
   },
   "project inspect": {
     "positionals": [

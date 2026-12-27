@@ -12,7 +12,7 @@ mod restore;
 mod run;
 mod spawn;
 mod startup;
-mod stop;
+pub(crate) mod stop;
 pub(crate) mod two;
 
 pub use ensure::ENSURE_TIMEOUT_ENV;

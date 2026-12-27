@@ -16,7 +16,6 @@ rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/no-phux/phux"
 authors = ["phall <phallsignup@gmail.com>"]
-homepage = "https://github.com/no-phux/phux"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -90,7 +89,6 @@ phux-plugin = { path = "crates/phux-plugin" }
 phux-lua = { path = "crates/phux-lua" }
 phux-mcp = { path = "crates/phux-mcp" }
 phux-usage = { path = "crates/phux-usage" }
-phux-producer = { path = "crates/phux-producer" }
 phux-frozen = { path = "crates/phux-frozen" }
 # Dev-only: a released 1.x server for the tests of the 1.x client.
 phux-old-server = { path = "crates/phux-old-server" }

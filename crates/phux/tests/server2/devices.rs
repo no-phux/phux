@@ -122,11 +122,7 @@ fn a_1x_server_keeps_its_port_when_it_is_restarted() -> Result<(), Box<dyn Error
         "127.0.0.1:{}",
         TcpListener::bind("127.0.0.1:0")?.local_addr()?.port()
     );
-    let old = |args: &[&str]| {
-        let mut command = here.command(args);
-        command.env("PHUX_SOCKET", here.old());
-        command
-    };
+    let old = |args: &[&str]| here.in_1x(args);
     let starts = || -> std::io::Result<Child> {
         let mut server = old(&["server", "--no-seed", "--listen", &at]);
         let child = server.stdout(Stdio::null()).stderr(Stdio::null()).spawn();
@@ -146,13 +142,13 @@ fn a_1x_server_keeps_its_port_when_it_is_restarted() -> Result<(), Box<dyn Error
         if round % 2 == 0 {
             assert!(old(&["upgrade"]).output()?.status.success());
         } else {
-            assert!(old(&["server", "stop", "--yes"]).output()?.status.success());
+            assert!(old(&["kill", "--server"]).output()?.status.success());
             first.wait()?;
             first = starts()?;
         }
         until("its port again", || has_port()?.then_some(()));
     }
-    assert!(old(&["server", "stop", "--yes"]).output()?.status.success());
+    assert!(old(&["kill", "--server"]).output()?.status.success());
     first.wait()?;
     here.stops()?;
     new.wait()?;
@@ -165,8 +161,7 @@ fn a_port_that_the_1x_server_does_not_have_is_taken_at_once() -> Result<(), Box<
     let here = Computer::new()?;
     configure(here.home.path(), "[policy]\nmode = \"paired\"\n")?;
     std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
-    let mut old = here.command(&["server", "--no-seed"]);
-    let mut old = old.env("PHUX_SOCKET", here.old()).spawn()?;
+    let mut old = here.in_1x(&["server", "--no-seed"]).spawn()?;
     until("a 1.x server", || UnixStream::connect(here.old()).ok());
     let at = TcpListener::bind("127.0.0.1:0")?.local_addr()?;
     let mut server = here.starts(&["--no-seed", "--listen", &at.to_string()])?;
@@ -202,9 +197,8 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
     let (quic_at, web_at) = (quic.to_string(), web.to_string());
     let ports = ["--quic", &quic_at, "--listen", &web_at];
     std::fs::create_dir_all(here.old().parent().ok_or("no folder")?)?;
-    let mut old = here.command(&[&["server", "--session", "old"], &ports[..]].concat());
-    old.env("PHUX_SOCKET", here.old())
-        .env("PHUX_WS_SECURE", "1");
+    let mut old = here.in_1x(&[&["server", "--session", "old"], &ports[..]].concat());
+    old.env("PHUX_WS_SECURE", "1");
     let mut old = old.spawn()?;
     until("the ports of 1.x", || {
         let mut status = here.command(&["status"]);

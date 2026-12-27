@@ -245,7 +245,7 @@ fn what_was_made_in_the_old_server_since_is_named() -> Tested {
     fs::create_dir(&my_work)?;
     let my_work = my_work.to_str().ok_or("no text")?;
     let in_old = |args: &[&str]| here.does(&[&["--socket", old], args].concat());
-    in_old(&["server", "--ensure", "--no-seed"])?;
+    here.starts_1x()?;
     in_old(&["new", "--json", "-s", "both"])?;
     in_old(&["new", "--json", "-s", "closed"])?;
 
@@ -286,7 +286,7 @@ fn what_still_runs_in_the_old_server_waits() -> Tested {
     let work = here.home.path().join("work");
     fs::create_dir(&work)?;
     let in_old = |args: &[&str]| here.does(&[&["--socket", old], args].concat());
-    in_old(&["server", "--ensure", "--no-seed"])?;
+    here.starts_1x()?;
     in_old(&["new", "--json", "-s", "shell"])?;
     let went = format!("cd {}; touch there", work.display());
     in_old(&["send-keys", "shell", &went, "Enter"])?;

@@ -16,6 +16,21 @@ pub(crate) fn nothing_to_kill() -> json_err::Refusal {
     )
 }
 
+/// `phux kill --server`. The server ends when it is told so on its own socket
+/// alone, so nothing is dialed for one elsewhere (`is_far`).
+pub(crate) fn kill_server(is_far: bool, socket: Option<PathBuf>) -> ExitCode {
+    if !is_far {
+        return run_kill_server(socket);
+    }
+    json_err::Refusal::new(
+        codes::USAGE_ERROR,
+        "`kill --server` is local-socket only: no server is ended from another computer",
+        "`ssh HOST phux kill --server` ends it there; `phux kill --remote HOST NAME` ends a session",
+        crate::exit_codes::EXIT_USAGE,
+    )
+    .emit(crate::json_output_requested())
+}
+
 /// `phux kill --server` — stop the running server, ending every session.
 /// A `SHUTDOWN` wire command rather than a signal, so the server exits 0 and
 /// launchd's `KeepAlive{SuccessfulExit: false}` leaves it stopped.

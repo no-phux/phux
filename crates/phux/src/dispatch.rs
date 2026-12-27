@@ -48,6 +48,9 @@ fn run(command: Command, socket: Option<std::path::PathBuf>) -> ExitCode {
         Command::Update(args) => commands::update::run(args, socket.as_deref()),
         Command::Channel(args) => commands::channel::run(args, socket.as_deref()),
         Command::Upgrade(args) => commands::upgrade::run_upgrade(socket, args.all, args.json.json),
+        Command::Kill(args) if args.server => {
+            commands::kill::kill_server(args.remote.remote.is_some(), socket)
+        }
         Command::Launch(args) => commands::launch::run(args),
         Command::Rec(args) => commands::rec::run(args),
         Command::Play(args) => commands::play::run(args, socket),

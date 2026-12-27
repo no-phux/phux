@@ -312,9 +312,24 @@ fn run_cli() -> ExitCode {
         output::bytes(answer.as_bytes());
         return ExitCode::SUCCESS;
     }
-    let cli = match Cli::parse_from_argv(&refs) {
+    let mut cut = Vec::new();
+    let parsed = Cli::parse_from_argv(&refs).or_else(|err| {
+        cut = parse_error::with_what_is_refused(&refs, &err).ok_or(err)?;
+        Cli::parse_from_argv(&cut)
+    });
+    let cli = match parsed {
         Ok(cli) => cli,
-        Err(err) => return report_parse_error(&refs[1..], err),
+        Err(err) => {
+            // 1.x may know words that are none here, for its own server.
+            let asks = matches!(
+                err,
+                usage::Error::Help { .. } | usage::Error::Version { .. }
+            );
+            let answered = (!asks).then(|| commands::own_program::run_unread(&raw[1..]));
+            return answered
+                .flatten()
+                .unwrap_or_else(|| report_parse_error(&refs[1..], err));
+        }
     };
 
     // Clap's root args intentionally coexist with subcommands so the global

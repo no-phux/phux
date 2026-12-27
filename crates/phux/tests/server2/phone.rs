@@ -53,10 +53,9 @@ pub struct Paired {
 
 /// Start its server, of 1.x or of 2.0.
 fn serves(here: &Computer, at: &Path, quic: SocketAddr, web: SocketAddr) -> io::Result<Child> {
-    here.command(&["server", "--session", "work"])
+    here.command_at(at, &["server", "--session", "work"])
         .args(["--quic", &quic.to_string(), "--listen", &web.to_string()])
         .env("PHUX_WS_SECURE", "1")
-        .env("PHUX_SOCKET", at)
         .env("PHUX_SSH", here.home.path().join("ssh"))
         .spawn()
 }
@@ -113,8 +112,7 @@ impl Paired {
         std::fs::create_dir_all(at.parent().ok_or("no folder")?)?;
         let server = serves(&here, &at, quic, web)?;
         let pair: Value = until("a door to pair with", || {
-            let mut pair = here.command(&["pair", "--json"]);
-            let said = pair.env("PHUX_SOCKET", &at).output().ok()?;
+            let said = here.command_at(&at, &["pair", "--json"]).output().ok()?;
             serde_json::from_slice(&said.stdout).ok()
         });
         let text = |key: &str| pair[key].as_str().ok_or("not said");

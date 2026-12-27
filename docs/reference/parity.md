@@ -32,7 +32,6 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_kill` | `phux kill` | in-process | no | yes |
 | `phux_rm` | `phux rm` | in-process | no | yes |
 | `phux_relaunch` | `phux relaunch` | in-process | no | no |
-| `phux_organize` | `phux organize` | in-process | no | no |
 | `phux_detach` | `phux detach` | in-process | no | yes |
 | `phux_watch` | `phux watch` | in-process | yes | no |
 | `phux_ask` | `phux ask` | in-process | no | no |
@@ -73,8 +72,6 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_status` | `phux status` | CLI | yes | no |
 | `phux_doctor` | `phux doctor` | CLI | yes | no |
 | `phux_whoami` | `phux whoami` | in-process | yes | no |
-| `phux_perf` | `phux perf` | CLI | yes | no |
-| `phux_perf_trace` | `phux perf trace` | CLI | no | no |
 | `phux_resource_show` | `phux resource show` | in-process | yes | no |
 | `phux_resource_wait` | `phux resource wait` | in-process | yes | no |
 | `phux_resource_methods` | `phux resource methods` | in-process | yes | no |
@@ -113,8 +110,6 @@ These tools still run the `phux` binary as a subprocess, bounded in time and out
 - `phux_agent_log`: the Terminal-to-AgentSession resolution and the result documents are assembled in the CLI command (`commands/agent/resource_session.rs`).
 - `phux_status`: the status document (peer-credential pid, service state, log paths) is assembled by the CLI command.
 - `phux_doctor`: the health checks are the CLI's; a second copy could disagree with `phux doctor`.
-- `phux_perf`: the report document is the CLI command's.
-- `phux_perf_trace`: the capture window and the trace file are the CLI command's.
 
 ## Automation-only tools
 

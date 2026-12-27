@@ -326,12 +326,7 @@ mod tests {
 
     #[test]
     fn a_verb_changes_something_unless_it_is_known_to_read() {
-        for line in [
-            "snapshot a",
-            "git status a",
-            "tag ls a",
-            "agent show a",
-        ] {
+        for line in ["snapshot a", "git status a", "tag ls a", "agent show a"] {
             assert!(asks(&parsed(line)) == Asks::Read, "{line}");
         }
         for line in [
